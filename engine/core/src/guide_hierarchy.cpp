@@ -1227,7 +1227,7 @@ static std::vector<float> pinRoot(HierarchyGuide& g, const ScalpMesh& scalp, flo
     auto unpinned = [&] { return rolls ? sectionRoll(g.points, frames, g.tube, scalp, scale) : std::vector<float>{}; };
     if (!(across0.length() > 0.5f) || !(way.length() > 0.5f) || !(way.dot(n) > -1.0f + 1e-4f)) return unpinned();
     const Rotation onto(way, n);
-    auto angle = [&](const Vec3f& a, const Vec3f& b) { return std::atan2(n.dot(a.cross(b)), a.dot(b)); };
+    auto angle = [&](const Vec3f& a, const Vec3f& b) { return pm::atan2(n.dot(a.cross(b)), a.dot(b)); };
     if (!g.rootTurnSet) {
         float now = 0.0f;
         if (!g.pinFromFrame && rolls) {  // (pinFromFrame: its frame up already carries the way it lay)
@@ -1243,14 +1243,14 @@ static std::vector<float> pinRoot(HierarchyGuide& g, const ScalpMesh& scalp, flo
         const Vec3f up0 = g.rootLocal.empty() ? g.frameUp : rootFrame(scalp, g.root).toWorld(g.frameUpLocal);
         const std::vector<Frame> measured = rotationMinimizingFrames(g.points.data(), g.points.size(), up0);
         const Frame& f = measured.front();
-        Vec3f lies = onto(f.normal * std::cos(now) + f.binormal * std::sin(now));
+        Vec3f lies = onto(f.normal * pm::cos(now) + f.binormal * pm::sin(now));
         lies = lies - n * lies.dot(n);
         if (!(lies.length() > 1e-6f)) return unpinned();
         g.rootTurn = angle(across0, lies.normalized());
         g.rootTurnSet = true;
     }
     // The across turned by rootTurn, carried back off the scalp onto the plane across the root way.
-    const Vec3f across = across0 * std::cos(g.rootTurn) + n.cross(across0) * std::sin(g.rootTurn);
+    const Vec3f across = across0 * pm::cos(g.rootTurn) + n.cross(across0) * pm::sin(g.rootTurn);
     Vec3f up = Rotation(n, way)(across);
     up = up - way * up.dot(way);
     if (up.length() > 1e-6f) {

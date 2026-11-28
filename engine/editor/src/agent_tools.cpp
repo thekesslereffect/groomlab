@@ -1119,7 +1119,10 @@ struct AgentTools::Impl {
         bool waves = false;      // wavy hair: the guides follow the strands' waves (their own paths)
         float maxLength = 0.0f;  // the guides' longest
     };
-    json applyPhotoLook(AgentGroom& g, const ReferenceLookFit& look, const LockLook& locks = {}) {
+    // (No default argument: GCC cannot take {} for a nested struct with member initializers while
+    // its class is incomplete.)
+    json applyPhotoLook(AgentGroom& g, const ReferenceLookFit& look) { return applyPhotoLook(g, look, LockLook{}); }
+    json applyPhotoLook(AgentGroom& g, const ReferenceLookFit& look, const LockLook& locks) {
         std::vector<std::pair<std::string, json>> wants;
         wants.push_back({"HairColor", {{"mode", "melanin"}, {"melanin", r4(look.melanin)}, {"redness", r4(look.redness)}}});
         if (locks.waves && !locks.on) {
