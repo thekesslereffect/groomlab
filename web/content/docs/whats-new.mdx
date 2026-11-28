@@ -13,6 +13,74 @@ version. While GroomLab is in early access, a node's params can still change bet
 param renamed, or two merged into one); the entries below say when one does and what to set. Once
 it leaves early access, saved grooms will keep their look across updates.
 
+## 0.52.0 (November 28, 2026)
+
+- **AI agents groom in GroomLab.** `groomlab-cli mcp` is an MCP server: Claude Code, Claude Desktop,
+  VS Code or any MCP client can build the graph, place and comb guides, paint maps, render and
+  undo. With `--live` the agent works on the groom open in Maya, Blender or the app. See
+  [AI agents](/docs/ai-agents).
+- **Guides from reference photos (agents).** An agent lines photos up with the head (one shoot
+  solved together, facial landmarks) and grows guides from them:
+  - the hair's volume, its hairline and its lengths;
+  - wavy hair traced lock by lock, and curls baked into each guide;
+  - guides rooted on the scalp, and each photo scored against the groom.
+
+  It can also block a haircut in from strokes drawn on the photos, filling between them with a
+  field of directions, and comb it.
+- **Tube roots pinned to the scalp** (#116). A tube's root stays put on the head, as a drawn root's
+  does, however often you comb, pose or simulate its guide. Twist, width and flatness still shape
+  it. New tubes are pinned. Grooms saved before look as they did; to pin their tubes, use **Pin
+  roots** under the Tube brush's Fill (**Unpin** undoes it).
+- **Braids among root tubes** (thanks to Omar Hesham, #129, #140):
+  - **Make braid** braids any tube, with every tube under it; the other tubes' hair is left as it is.
+  - Each braid is as wide as its tube (`tubeWidth`).
+  - The **Braid** level on the levels row brushes the braid's sections, and the Tube brush sets
+    their width, flatness and twist.
+  - New preset: **Braids and tubes**.
+- **Tube workflow** (thanks to Omar Hesham, #130–#139):
+  - **Fill** sets one channel (width, flatness or twist) on the selected tubes, the picked level or
+    every tube.
+  - Comb and Erase show the levels row.
+  - Hiding the guides leaves the tubes in view.
+  - Shift+click **Select root** selects every root of the level.
+  - A root's middle is the middle of the scalp it covers, and its guides start there.
+  - Graph Editor wires no longer knot between close cards.
+- **SculptStrands:** brush the strands themselves, XGen-interactive style. A **Sculpt / Done
+  Sculpting** button on a Sculpt node's panel enters and leaves its brushing (no more Esc only).
+- **Tubes and maps** (thanks to Omar Hesham, #109–#124):
+  - Flatness with Ctrl flattens the other way.
+  - Tube bases no longer dip into the scalp or snap to an open neck edge.
+  - Drawing flow adds the Flow node.
+  - Vertex maps are saved onto the mesh (Maya color sets, Blender color attributes).
+  - **Min** and **Max** paint modes (Clamp is now Max).
+  - An eye on Layers and ColorLayers shows their result on the scalp.
+  - Smaller clumps inside clumps, and locks inside a braid's sections.
+  - New preset: **Basic braids**.
+- **New Map for a setting** adds a Map node wired into it, and its name can be changed; it still
+  starts as the default, so you can click straight through (#128).
+- **SelfCollide** gets a **locks** mode: whole locks (tubes, clumps or braid sections) press against
+  each other. **SkinResponse** is a new node: fur reacts to the skin's squash and stretch. Clump
+  writes **clumpDist** and **clumpSide** channels (new **Feathered fur** preset). Vector expressions
+  color the hair, and a **Debug** node shows a channel (#108).
+- **Simple UI in every host:** the Tube brush is split into **Tube** and **Roots**; one **Tubes**
+  switch draws the tubes with their look, and a tube level can be kept in view. The app's guides
+  get **Width** and **On top**. Picking a tool keeps the Groom Tools' scroll (#114).
+- **Radial menu and Graph Editor** (thanks to tsimonato-collab, #121, #123): Select only hides,
+  Groups picks the working groups, A frames every node, and moves inside compounds are kept.
+  Shake to Disconnect is gone.
+- **Resample** treats braided strands by a mode of their own (`braidMode`), and new Resample nodes
+  lay added points on the smooth curve through each strand. Nodes saved before keep straight spans
+  until you click **Upgrade**.
+- **Param changes:**
+  - The **Sculpt** node is now **SculptGuides**: a groom saved with a Sculpt node needs it replaced
+    by a SculptGuides node.
+  - Braid's Loose params (`pancake`, `loops`, `loopSize`) and the Loose braids preset are gone;
+    saved values are ignored.
+  - Blender: Scatter's density slider runs 0 to 200 per cm², and a typed length is read in the unit
+    its field shows.
+- **Fixes:** Resample nodes saved before now treat braided hair as they did. The website's docs
+  build again.
+
 ## 0.51.0 (November 23, 2026)
 
 - **The Graph Editor by hand** (thanks to tsimonato-collab, #107), in Maya, Blender and the app:
