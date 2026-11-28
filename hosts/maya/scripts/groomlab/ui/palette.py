@@ -3138,7 +3138,7 @@ class ToolPalette(QtWidgets.QWidget):
 
     def _hold_scroll(self):
         hold = getattr(self, "_scroll_hold", None)
-        if not hold:
+        if not hold or not widgets.alive(self.scroll):  # (the timers outlive a palette closed meanwhile)
             return
         tool, want, since = hold
         if tool != getattr(self, "_scroll_tool", False) or since.elapsed() > 500:

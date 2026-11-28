@@ -2064,8 +2064,10 @@ class GraphEditorTest(unittest.TestCase):
                 self.assertLess(differ, 20, "wheel step %d (%s): %d sampled pixels differ from a fresh paint"
                                 % (k, "in" if up else "out", differ))
             # An Alt+right-drag zoom shows its picture of the view scaled about the point pressed: at
-            # the zoom it started from, what was there; after the release, the view painted afresh.
-            view.frame_all()
+            # the zoom it started from, what was there; after the release, the view painted afresh. (At
+            # a readable zoom: A's fit of every node draws names so small a picture of them differs
+            # from a paint by a pixel here and there.)
+            view.frame_readable()
             before = shown()
             right, alt = QtCore.Qt.RightButton, QtCore.Qt.AltModifier
             self.app.sendEvent(port, QtGui.QMouseEvent(QtCore.QEvent.MouseButtonPress, at, right, right, alt))
