@@ -2657,8 +2657,9 @@ void DisplayBuilder::buildBrushTubes(const DisplayInputs& in, const DisplaySetti
     item(DisplayItemId::TubeSurfaces).color = s.theme.tubeSurfaces;
     const HierarchyPtr& hierarchy = in.hierarchy;
     // (Shown with every tool, the Tubes switch alone: hiding the guides leaves them, issue #139; or
-    // with the Tube or Roots tool up; drawn as the look says.)
-    const bool on = hierarchy && (s.tubes || s.toolTubes) && (s.tubeWires || s.tubeShaded);
+    // with the Tube or Roots tool up; drawn as the look says. None for guides that stand for strands:
+    // a SculptStrands node's, one a strand.)
+    const bool on = hierarchy && !hierarchy->standsForStrands() && (s.tubes || s.toolTubes) && (s.tubeWires || s.tubeShaded);
     const bool colors = on && s.tubeColors;
     if (colors) item(DisplayItemId::TubeWires).color = {0.62f, 0.62f, 0.62f, s.theme.tubeWires[3]};  // (buildTubeDisplay's gray)
     std::uint64_t key = on ? hashCombine(hashCombine(hash64(in.hierarchyVersion), in.selectionHash),

@@ -2644,6 +2644,7 @@ struct AgentTools::Impl {
         s.brush.propagate = flag(a, "propagate", false);
         s.brush.collide = flag(a, "collide", true);
         s.brush.stretch = flag(a, "stretch", false);
+        s.brush.stretchAddsPoints = flag(a, "stretch_adds_points", true);
         if (a.contains("tube_channel")) s.brush.tubeChannel = tubeChannelFromString(str(a, "tube_channel"));
         if (mode == "paint") {
             if (!a.contains("attribute")) throw ToolError("paint needs \"attribute\": the guide layer it paints (paint_map paints scalp maps)");
@@ -6483,6 +6484,8 @@ struct AgentTools::Impl {
                       {"propagate", prop("boolean", "Also brush locked children of the guides touched.")},
                       {"collide", prop("boolean", "Keep guides out of the scalp (default true).")},
                       {"stretch", prop("boolean", "comb: guides stretch with the drag instead of keeping their length.")},
+                      {"stretch_adds_points", prop("boolean", "comb with stretch: a guide gains or loses points as it grows or "
+                                                              "shrinks (default true); false keeps its points, respaced.")},
                       {"length", prop("number", "place and draw: a new guide's length where no guides are near to copy (default 0.4 x "
                                                 "the scalp's size).")},
                       {"segments", prop("integer", "place and draw: a new guide's segments (default 12).")},

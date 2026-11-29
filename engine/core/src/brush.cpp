@@ -295,6 +295,22 @@ std::vector<Vec3f> stretched(const std::vector<Vec3f>& moved, std::size_t first,
     return out;
 }
 
+// Comb with Stretch, its points kept (BrushSettings::stretchAddsPoints off): the span the drag
+// moved (the point before the first moved to the point after the last) respaced evenly along its
+// new path with the points it had, so its segments grow or shrink together; the parts outside it
+// kept point for point.
+std::vector<Vec3f> respacedSpan(const std::vector<Vec3f>& moved, std::size_t first, std::size_t last) {
+    const std::size_t n = moved.size();
+    const std::size_t from = first - 1;  // (first >= 1: the root never moves)
+    const std::size_t to = std::min(last + 1, n - 1);
+    const std::size_t spanPoints = to - from + 1;
+    if (spanPoints < 3) return moved;
+    const std::vector<Vec3f> span = resampleByArcLength(moved.data() + from, spanPoints, spanPoints);
+    std::vector<Vec3f> out = moved;
+    std::copy(span.begin(), span.end(), out.begin() + static_cast<std::ptrdiff_t>(from));
+    return out;
+}
+
 // Comb's Shift smoothing with Stretch on: the span the brush smoothed (the point before the first
 // moved to the point after the last) respaced to as many segments as its length over `spacing`
 // gives, so points go as it relaxes and shortens (and the span stays evenly spaced); the parts
@@ -349,9 +365,13 @@ Edit brushGuide(const HierarchyGuide& g, const ScalpMesh* scalp, const BrushSett
             }
             if (moved.empty()) return e;
             // Stretch (Snake Hook): the guide takes the length the drag gives it, gaining or
-            // losing points to keep its segments' length (stretched); else each segment keeps its
-            // length.
-            e.points = s.stretch ? stretched(moved, first, last, spacing) : keepLengths(moved, segmentLengths(pts));
+            // losing points to keep its segments' length (stretched), or with the points it has
+            // (respacedSpan); else each segment keeps its length.
+            if (s.stretch) {
+                e.points = s.stretchAddsPoints ? stretched(moved, first, last, spacing) : respacedSpan(moved, first, last);
+            } else {
+                e.points = keepLengths(moved, segmentLengths(pts));
+            }
             return e;
         }
         case BrushMode::Smooth: {
@@ -374,8 +394,10 @@ Edit brushGuide(const HierarchyGuide& g, const ScalpMesh* scalp, const BrushSett
             if (moved.empty()) return e;
             // Comb's Shift smoothing with Stretch on: the shape relaxes and shortens where it
             // straightens (its lengths forced back, short segments a Snake Hook left would kink),
-            // points going with the length (relaxedSpan); else each segment keeps its length.
-            e.points = s.stretchSmoothing ? relaxedSpan(moved, first, last, spacing) : keepLengths(moved, segmentLengths(pts));
+            // points going with the length (relaxedSpan; kept with stretchAddsPoints off: no spacing to
+            // go by); else each segment keeps its length.
+            e.points = s.stretchSmoothing ? relaxedSpan(moved, first, last, s.stretchAddsPoints ? spacing : 0.0f)
+                                          : keepLengths(moved, segmentLengths(pts));
             return e;
         }
         case BrushMode::Lift: {

@@ -350,7 +350,6 @@ void MainWindow::buildProperties() {
     keep("flow", flow_);
     parts_ = check(settings_.parts);
     keep("parts", parts_);
-    settings_.tubes = true;  // (the tubes shown with every tool at first, as Maya's and Blender's)
     tubes_ = check(settings_.tubes);
     keep("tubes", tubes_);
     instances_ = check(settings_.instances);
@@ -741,10 +740,10 @@ void MainWindow::refreshProperties() {
 
 void MainWindow::fillGuideDisplay() {
     // The Groom Tools' guides arrow (the Simple layout, Maya's guides display): one row of what
-    // shows (Guides, Parts, Flow, Tubes, Instances), then how the guides draw (Width, Points and
-    // Colors as segments, Smoothed); the tubes' look follows (the Groom Tools' Tubes block). The
-    // pills and segments mirror the display's own controls (they carry the settings; hidden off the
-    // Attributes page).
+    // shows (Guides, Parts, Flow, Instances), then how the guides draw (Width, Points and Colors as
+    // segments, Smoothed). The pills and segments mirror the display's own controls (they carry the
+    // settings; hidden off the Attributes page). The tubes have an eye and an arrow of their own in
+    // the Groom Tools' header (the eye mirrors the display's Tubes; the arrow: the tubes' look).
     QVBoxLayout* rows = groomTools_->guideDisplayRows();
     QWidget* host = rows->parentWidget();
     auto mirror = [&](FlowLayout* flow, const QString& label, const char* name, QCheckBox* box, const QString& tip) {
@@ -767,8 +766,14 @@ void MainWindow::fillGuideDisplay() {
     mirror(shown, tr("Guides"), "display_guides", guides_, tr("The guides (with their part lines and flow; the eye beside the arrow)"));
     mirror(shown, tr("Parts"), "display_parts", parts_, tr("The part lines the Part tool draws"));
     mirror(shown, tr("Flow"), "display_flow", flow_, tr("The flow arrows and the field they make (a pale preview)"));
-    mirror(shown, tr("Tubes"), "display_tubes", tubes_,
-           tr("Each guide's tube, drawn with every tool as set below (the Tube and Roots tools show them either way)"));
+    groomTools_->setTubesVisible(tubes_->isChecked());
+    // The guides hidden: the brushes' hover draws none of them either.
+    brush_.setGuidesShown(guides_->isChecked());
+    connect(guides_, &QCheckBox::toggled, this, [this](bool on) { brush_.setGuidesShown(on); });
+    connect(groomTools_, &GroomTools::tubesVisibilityToggled, tubes_, [this](bool on) {
+        if (tubes_->isChecked() != on) tubes_->setChecked(on);
+    });
+    connect(tubes_, &QCheckBox::toggled, groomTools_, [this](bool on) { groomTools_->setTubesVisible(on); });
     mirror(shown, tr("Instances"), "display_instances", instances_, tr("Each Instance node's copies of its prototype mesh (else small markers)"));
     rows->addWidget(chips);
 

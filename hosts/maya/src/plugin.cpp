@@ -274,12 +274,16 @@ PLUGIN_EXPORT MStatus initializePlugin(MObject obj) {
     // node it renders (groomlab.sync_renderman), made or repaired now, when a scene opens or is
     // imported, when RfM loads after GroomLab, and when a groom is made or deleted.
     callGroomlab("sync_renderman");
+    // Grooms saved before a node type was renamed (Sculpt: SculptGuides) get the new names in their
+    // graphs: now (a scene opened before the plugin loaded), when a scene opens, when a file is imported.
+    callGroomlab("rename_retired_node_types");
     for (const MSceneMessage::Message m : {MSceneMessage::kAfterNew, MSceneMessage::kAfterOpen}) {
         gCallbacks.append(MSceneMessage::addCallback(m, [](void*) {
             // Nothing may be thrown into Maya from a callback: it would end the session.
             try {
                 groomlab::maya::refreshMayaPaths();
                 callGroomlab("remember_scene_folder");
+                callGroomlab("rename_retired_node_types");
                 callGroomlab("sync_file_nodes");  // the File Path Editor's nodes as the grooms resolve here
                 callGroomlab("sync_renderman");
             } catch (...) {
@@ -289,6 +293,7 @@ PLUGIN_EXPORT MStatus initializePlugin(MObject obj) {
     if (gLoadedAs != "GroomLab") gCallbacks.append(MSceneMessage::addCallback(MSceneMessage::kAfterSave, requireGroomLabByName));
     gCallbacks.append(MSceneMessage::addCallback(MSceneMessage::kAfterImport, [](void*) {
         try {
+            callGroomlab("rename_retired_node_types");
             callGroomlab("sync_file_nodes");
             callGroomlab("sync_renderman");
         } catch (...) {

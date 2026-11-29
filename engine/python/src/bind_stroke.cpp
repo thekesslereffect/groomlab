@@ -118,6 +118,7 @@ void applySettings(BrushToolSettings& s, const py::dict& kwargs) {
         } else if (key == "value") s.brush.value = v.cast<float>();
         else if (key == "collide") s.brush.collide = v.cast<bool>();
         else if (key == "stretch") s.brush.stretch = v.cast<bool>();
+        else if (key == "stretch_adds_points") s.brush.stretchAddsPoints = v.cast<bool>();
         else if (key == "straighten") s.brush.straighten = v.cast<bool>();
         else if (key == "smooth_mode") s.brush.smoothMode = smoothModeFromString(v.cast<std::string>());
         else if (key == "tube_channel") s.brush.tubeChannel = tubeChannelFromString(v.cast<std::string>());
@@ -148,6 +149,7 @@ void applySettings(BrushToolSettings& s, const py::dict& kwargs) {
         else if (key == "paint_mode") s.brush.paintMode = paintModeFromString(v.cast<std::string>());
         else if (key == "pressure") s.pressure = v.cast<bool>();
         else if (key == "mask_by_scalp") s.maskByScalp = v.cast<bool>();
+        else if (key == "highlight") s.highlight = v.cast<bool>();
         else if (key == "erase_guides") s.eraseGuides = v.cast<bool>();
         else if (key == "erase_parts") s.eraseParts = v.cast<bool>();
         else if (key == "erase_flow") s.eraseFlow = v.cast<bool>();
@@ -264,6 +266,7 @@ void bindStroke(py::module_& m) {
         .def_readwrite("screen_radius", &BrushToolSettings::screenRadius)
         .def_readwrite("paint_kind", &BrushToolSettings::paintKind)
         .def_readwrite("mask_by_scalp", &BrushToolSettings::maskByScalp)
+        .def_readwrite("highlight", &BrushToolSettings::highlight)
         .def_readwrite("pressure", &BrushToolSettings::pressure)
         .def_readwrite("selected_only", &BrushToolSettings::selectedOnly)
         .def("__repr__", [](const BrushToolSettings& s) {
@@ -566,6 +569,7 @@ void bindStroke(py::module_& m) {
             all["collide"] = true;
             all["part_name"] = "part";
             all["stretch"] = false;
+            all["stretch_adds_points"] = true;
             all["straighten"] = false;
             all["smooth_mode"] = "curve";
             all["targets"] = "guides";

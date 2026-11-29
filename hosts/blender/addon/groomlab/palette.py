@@ -369,9 +369,9 @@ def help_text(tool):
 
 
 def header_buttons(row, context):
-    """The current groom's eyes (the strands; the guides, with how they draw beside it: Maya's split
-    button; Shift+click or right-click an eye: every groom's), the Graph Editor, Find Command and
-    More (palette.json's header)."""
+    """The current groom's eyes (the strands; the guides and the tubes, each with how they draw
+    beside it: Maya's split buttons; Shift+click or right-click an eye: every groom's), the Graph
+    Editor, Find Command and More (palette.json's header)."""
     scalp = active_groom(context)
     window = in_window(row)  # (the window's glyphs: Maya's; the sidebar Blender's own icons)
     if scalp is not None:
@@ -385,6 +385,11 @@ def header_buttons(row, context):
             op = guides.operator("groomlab.eye", text="", icon="OUTLINER_DATA_CURVES", depress=bool(d.show_guides))
         op.what, op.mode = "GUIDES", "TOGGLE"
         guides.popover(GROOMLAB_PT_guide_display.__name__, text="", icon="DISCLOSURE_TRI_DOWN")
+        # The tubes' eye (show_tubes: with every tool; the Tube and Roots tools show them either way).
+        tubes = row.row(align=True)
+        op = tubes.operator("groomlab.eye", text="", icon="MESH_CYLINDER", depress=bool(d.show_tubes))
+        op.what, op.mode = "TUBES", "TOGGLE"
+        tubes.popover(GROOMLAB_PT_tube_display.__name__, text="", icon="DISCLOSURE_TRI_DOWN")
     agent_link.draw_badge(row)  # (while an AI agent is connected: the badge and its Stop)
     row.operator("groomlab.graph_open", text="", icon_value=icons.icon("ui_network" if window else "graph"))
     row.operator("groomlab.find_command", text="", icon="VIEWZOOM")
@@ -604,9 +609,12 @@ class VIEW3D_PT_groomlab_tools(bpy.types.Panel):
         toggles = [(p, text) for k, p, text in (("symmetry", "symmetry", "Mirror"),
                                                 ("pressure", "pressure", "Pressure"),
                                                 ("collide", "collide", "Keep off scalp"),
+                                                ("highlight", "highlight", "Highlight"),
                                                 ("stretch", "stretch", "Stretch"),
                                                 ("straighten", "straighten", "Straighten"))
                    if k in uses]
+        if "stretchAddsPoints" in uses and t.stretch:  # (Stretch's points: shown while it is on)
+            toggles.insert([p for p, _ in toggles].index("stretch") + 1, ("stretch_adds_points", "Add points"))
         m = tools.current_map(context.scene) if "map" in uses else None
         if "map" in uses and (m is None or m.kind in ("vertices", "texture")):  # (a guide layer paints guides)
             toggles.append(("paint_whole_faces", "Whole faces"))
@@ -1158,8 +1166,8 @@ class _Popover(object):
 
 
 class GROOMLAB_PT_guide_display(_Popover, bpy.types.Panel):
-    """How the guides draw (beside the guides' eye; Maya's Attribute Editor had them): flow and
-    tubes, the guides' width, points, colors and smoothing; then the Tube brush's tubes."""
+    """How the guides draw (beside the guides' eye; Maya's Attribute Editor had them): parts and
+    flow, the guides' width, points, colors and smoothing. The tubes: their own eye and popover."""
     bl_label = "Guide Display"
 
     def draw(self, context):
@@ -1169,15 +1177,11 @@ class GROOMLAB_PT_guide_display(_Popover, bpy.types.Panel):
             layout.label(text="No groom")
             return
         d = scalp.groomlab_tools
-        t = context.scene.groomlab_tools
         prefs = getattr(context, "preferences", None)
         width = self.bl_ui_units_x * 20 * ((prefs.system.ui_scale if prefs else 1.0) or 1.0)  # (its content: a bit wider)
-        # One row of what shows (Maya's guides display): Guides (the header's eye), Parts, Flow,
-        # Tubes (the groom's Tubes switch: with every tool; the Tube and Roots tools show them either
-        # way); then how the guides draw; then the tubes' look. Which level's tubes stay in view: a
-        # level row's tube in Guide groups (the Roots card's Lock view).
-        pills(layout, context, [(d, "show_guides", None), (d, "show_parts", None), (d, "show_flow", None),
-                                (d, "show_tubes", "Tubes")], width)
+        # One row of what shows (Maya's guides display): Guides (the header's eye), Parts, Flow; then
+        # how the guides draw.
+        pills(layout, context, [(d, "show_guides", None), (d, "show_parts", None), (d, "show_flow", None)], width)
         layout.separator(type="LINE")
         layout.label(text="Guides")
         layout.prop(d, "guide_width", slider=True)
@@ -1186,7 +1190,18 @@ class GROOMLAB_PT_guide_display(_Popover, bpy.types.Panel):
         if d.guide_color_mode == "layer":
             layout.prop(d, "guide_color_layer")
         pills(layout, context, [(d, "guides_smoothed", None)], width)
-        layout.separator(type="LINE")
+
+
+class GROOMLAB_PT_tube_display(_Popover, bpy.types.Panel):
+    """How the tubes draw (beside the tubes' eye): Shaded, Wireframe, Colors, Level colors. Which
+    level's tubes stay in view: a level row's tube in Guide groups (the Roots card's Lock view)."""
+    bl_label = "Tube Display"
+
+    def draw(self, context):
+        layout = self.layout
+        t = context.scene.groomlab_tools
+        prefs = getattr(context, "preferences", None)
+        width = self.bl_ui_units_x * 20 * ((prefs.system.ui_scale if prefs else 1.0) or 1.0)
         layout.label(text="Tubes")
         pills(layout, context, [(t, "tube_shaded", None), (t, "tube_wireframe", None), (t, "tube_colors", None),
                                 (t, "tube_level_colors", "Level colors")], width)
@@ -1374,6 +1389,7 @@ class VIEW3D_PT_groomlab_tools_display(GroomToolsSubpanel, bpy.types.Panel):
 
 # Under the main panel: Display (the strands' colors), folded.
 classes = (VIEW3D_PT_groomlab_tools, GROOMLAB_OT_row_popup, GROOMLAB_OT_map_show_reader, GROOMLAB_PT_guide_display,
+           GROOMLAB_PT_tube_display,
            GROOMLAB_PT_group_segments, GROOMLAB_PT_corrective_weight, GROOMLAB_MT_tube_levels,
            GROOMLAB_MT_tube_library, GROOMLAB_UL_groups, GROOMLAB_UL_maps, GROOMLAB_UL_parts,
            GROOMLAB_UL_correctives, VIEW3D_PT_groomlab_tools_display)

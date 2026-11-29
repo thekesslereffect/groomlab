@@ -140,6 +140,7 @@ struct ToolState {
     std::vector<GuideId> selection;
     float softRadius = 0.0f;
     std::set<std::string> hidden;
+    bool guidesShown = true;  // the display's guides (show_guides), for the hover
     std::uint64_t selectionVersion = 1;
 
     // The corrective layer strokes sculpt into ("" the base groom; setShotLayer).
@@ -564,6 +565,7 @@ void prepareHost(ToolState& t) {
     pruneSelection(t);
     t.host.setSelection(t.selection, t.softRadius);
     t.host.setHiddenGroups(t.hidden);
+    t.host.setGuidesShown(t.guidesShown);
     applyShotLayer(t);
 }
 
@@ -2638,6 +2640,7 @@ json display(ToolState& t, const json& args) {
     GroomSession& session = *s.groom;
     const HostSpace& space = s.space;
     DisplaySettings settings = displaySettingsOf(t, args.contains("settings") ? args["settings"] : json(nullptr));
+    t.guidesShown = settings.guides;  // (the groom's guides eye: hidden, the brushes' hover draws none)
     if (t.tool.settings.tool == BrushToolSettings::Tool::Roots && !t.selectTool && t.tool.roots().hidesGuides()) {
         // Edit roots: the guides and their tubes hidden, only the roots' outlines (Maya's too).
         settings.guides = settings.tubes = settings.tubeWires = settings.tubeShaded = false;

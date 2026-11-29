@@ -95,6 +95,12 @@ bool blankGraph(const std::string& text);
 // The graph a groom evaluates, as text: defaultGraphJson() for a blank one, else `text` as is.
 std::string graphOrDefault(const std::string& text);
 
+// A graph saved before a node type was renamed, with its nodes' types renamed (in compounds too):
+// Sculpt is SculptGuides since 0.52.0. `text` as is when it names no old type. parse() and
+// GroomSession::setGraphJson rename as they read; Maya writes the result back to a groom's graph
+// when a scene opens, so its own checks of a node's type see the new name.
+std::string renameRetiredNodeTypes(const std::string& text);
+
 // Every registered operator as JSON, for editors and docs:
 //   [{"type": "Clump", "version": 1, "category": "look", "fixedChannels": [],
 //     "inputs": [{"name": "strands", "type": "Strands", "optional": false}, ...],

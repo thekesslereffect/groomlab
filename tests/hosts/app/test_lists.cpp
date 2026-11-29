@@ -272,14 +272,7 @@ TEST(AppLists, ATubeLevelKeptInViewWhileAnotherLevelIsCombed) {
     };
     tools->tile("comb")->click();
     EXPECT_FALSE(window.displaySettings().toolTubes) << "Comb: no tube tool up";
-    EXPECT_TRUE(window.displaySettings().tubes) << "the tubes shown at first";
-    {
-        auto* pill = tools->findChild<QToolButton*>(QStringLiteral("display_tubes"));
-        ASSERT_TRUE(pill);
-        pill->setChecked(false);  // (off, so the pin is seen to turn them on)
-        QCoreApplication::processEvents();
-    }
-    EXPECT_FALSE(window.displaySettings().tubes);
+    EXPECT_FALSE(window.displaySettings().tubes) << "the tubes off at first";
     panel->refresh();
     ASSERT_TRUE(tubeOf(deeper)) << "a level row has its tube";
     EXPECT_TRUE(tubeOf(base));
@@ -289,9 +282,8 @@ TEST(AppLists, ATubeLevelKeptInViewWhileAnotherLevelIsCombed) {
     EXPECT_EQ(doc->tubeViewGroup(), deeper) << "level 2's tubes kept in view";
     EXPECT_EQ(window.displaySettings().tubeViewGroup, deeper);
     EXPECT_TRUE(window.displaySettings().tubes) << "pinned with Comb up: the Tubes switch on";
-    auto* tubesPill = tools->findChild<QToolButton*>(QStringLiteral("display_tubes"));
-    ASSERT_TRUE(tubesPill) << "the guides display's Tubes pill";
-    EXPECT_TRUE(tubesPill->isChecked());
+    ASSERT_TRUE(tools->tubesEyeButton()) << "the header's tubes eye";
+    EXPECT_TRUE(tools->tubesEyeButton()->isChecked());
     // (the levels row sits on the brush card with Comb up, issue #132: its own block, not the panel)
     auto* lock = tubes->levelsBlock()->findChild<QCheckBox*>(QStringLiteral("tubeLockView"));
     ASSERT_TRUE(lock);
@@ -344,8 +336,8 @@ TEST(AppLists, ATubeLevelKeptInViewWhileAnotherLevelIsCombed) {
     tools->tile("comb")->click();
     EXPECT_FALSE(window.displaySettings().toolTubes);
     EXPECT_TRUE(window.displaySettings().tubeWires) << "Wireframe: the look, whatever tool";
-    // The Tubes pill off: the Tubes switch (Properties > Display > Tubes).
-    tubesPill->click();
+    // The tubes eye off: the Tubes switch (Properties > Display > Tubes).
+    tools->tubesEyeButton()->click();
     EXPECT_FALSE(window.displaySettings().tubes);
     // The kept level's row tube again: no pin, no Lock view.
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -384,7 +376,20 @@ TEST(AppLists, TheGuidesDisplayIsOneRowOfWhatShowsThenTheLook) {
     ASSERT_TRUE(shown);
     std::vector<std::string> pills;
     for (QToolButton* b : shown->findChildren<QToolButton*>()) pills.push_back(b->text().toStdString());
-    EXPECT_EQ(pills, (std::vector<std::string>{"Guides", "Parts", "Flow", "Tubes", "Instances"}));
+    EXPECT_EQ(pills, (std::vector<std::string>{"Guides", "Parts", "Flow", "Instances"}));  // (the tubes: their own eye)
+    // The tubes' eye and arrow: the display's Tubes, off at first; the arrow's popup: how they draw.
+    ASSERT_TRUE(tools->tubesEyeButton());
+    EXPECT_FALSE(tools->tubesEyeButton()->isChecked());
+    EXPECT_FALSE(window.displaySettings().tubes);
+    tools->tubesEyeButton()->click();
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(window.displaySettings().tubes);
+    tools->tubesEyeButton()->click();
+    QCoreApplication::processEvents();
+    EXPECT_FALSE(window.displaySettings().tubes);
+    ASSERT_TRUE(tools->tubeDisplayPopup());
+    EXPECT_TRUE(tools->tubeDisplayPopup()->isAncestorOf(tools->tubePanel()->displayBlock()));
+    EXPECT_FALSE(popup->isAncestorOf(tools->tubePanel()->displayBlock()));
     EXPECT_EQ(popup->findChild<QComboBox*>(QStringLiteral("tubeViewLevel")), nullptr);
     EXPECT_EQ(popup->findChild<QCheckBox*>(QStringLiteral("displayTubes")), nullptr);
     // Guides: the header's guides eye's setting.
@@ -437,9 +442,10 @@ TEST(AppLists, TheGuidesDisplayIsOneRowOfWhatShowsThenTheLook) {
     EXPECT_FALSE(view->renderer().overlaysOnTop()) << "off: depth tested";
     onTop->click();
     EXPECT_TRUE(view->renderer().overlaysOnTop());
-    // The tubes' look under it.
+    // The tubes' look: the tubes' own popup (the arrow beside their eye), not this one.
     for (const char* look : {"tubeShadedPill", "tubeWireframePill", "tubeColorsPill", "tubeLevelColorsPill"}) {
-        EXPECT_TRUE(popup->findChild<QToolButton*>(QLatin1String(look))) << look;
+        EXPECT_TRUE(tools->tubeDisplayPopup()->findChild<QToolButton*>(QLatin1String(look))) << look;
+        EXPECT_FALSE(popup->findChild<QToolButton*>(QLatin1String(look))) << look;
     }
     // Sized to its rows at its width (the wrapped pill rows leave no gaps).
     popup->showUnder(tools);

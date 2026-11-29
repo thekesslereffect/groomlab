@@ -138,6 +138,10 @@ struct BrushSettings {
     // parts before the first point moved and after the last stay as they
     // were, point for point: pulled from its middle, its ends keep their shape).
     bool stretch = false;
+    // Stretch's points (Comb's, and its Shift smoothing's): on, a guide gains points as it grows
+    // and loses them as it shrinks, its segments keeping their length (the Snake Hook above); off,
+    // it keeps the points it has, the part the brush moves respaced evenly along its new path.
+    bool stretchAddsPoints = true;
     // Smooth as Comb's Shift smoothing with Stretch on (useShiftSmoothing): the guides relax
     // without keeping their segments' lengths (shorter where they straighten), the smoothed part
     // keeping as many points as its length over the stroke's starting spacing gives (points go as

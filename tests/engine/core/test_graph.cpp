@@ -2474,5 +2474,45 @@ TEST(Instance, ObjectsTextListsEachMeshOnceSeparatedByCommas) {
     EXPECT_EQ(instancePrototypeNames(""), (std::vector<std::string>{""}));
 }
 
+TEST(GraphIo, GraphsSavedWithARetiredNodeTypeOpenRenamed) {
+    // Sculpt is SculptGuides since 0.52.0: a groom saved with a Sculpt node (here inside a compound
+    // too) opens with SculptGuides nodes, keeping their names and params.
+    const std::string saved = R"j({"version": 1, "output": "output", "nodes": [
+        {"name": "scalp", "type": "Scalp"}, {"name": "guides", "type": "Guides"},
+        {"name": "sculpt1", "type": "Sculpt", "params": {"strength": 0.7}},
+        {"name": "group", "type": "Compound", "params": {"definition": {"inputs": [{"name": "guides", "type": "Guides"}],
+            "graph": {"nodes": [{"name": "in_guides", "type": "Input", "params": {"name": "guides", "type": "Guides"}},
+                                {"name": "inner", "type": "Sculpt"}],
+                      "connections": [{"from": "in_guides", "to": "inner", "input": "guides"}], "output": "inner"}}}},
+        {"name": "scatter", "type": "Scatter"}, {"name": "interpolate", "type": "Interpolate"}, {"name": "output", "type": "Output"}],
+      "connections": [{"from": "guides", "to": "sculpt1", "input": "guides"}, {"from": "sculpt1", "to": "group", "input": "guides"},
+        {"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "interpolate", "input": "strands"},
+        {"from": "group", "to": "interpolate", "input": "guides"}, {"from": "interpolate", "to": "output", "input": "strands"}]})j";
+    const nlohmann::json renamed = nlohmann::json::parse(renameRetiredNodeTypes(saved));
+    std::map<std::string, nlohmann::json> byName;
+    for (const nlohmann::json& n : renamed["nodes"]) byName[n["name"]] = n;
+    EXPECT_EQ(byName["sculpt1"]["type"], "SculptGuides");
+    EXPECT_EQ(byName["sculpt1"]["params"]["strength"], 0.7);
+    EXPECT_EQ(byName["group"]["params"]["definition"]["graph"]["nodes"][1]["type"], "SculptGuides");
+    EXPECT_EQ(byName["group"]["params"]["definition"]["graph"]["nodes"][0]["type"], "Input");  // the rest as it was
+    EXPECT_EQ(byName["group"]["params"]["definition"]["inputs"][0]["type"], "Guides");
+    const std::string current = renamed.dump();
+    EXPECT_EQ(renameRetiredNodeTypes(current), current);  // nothing to rename: the same text
+
+    // Read as it is: the graph loads, its node a SculptGuides.
+    const GraphDocument doc = loadGraphJson(saved);
+    EXPECT_EQ(doc.graph.node(doc.nodesByName.at("sculpt1")).typeName(), "SculptGuides");
+    EXPECT_EQ(saveGraphJson(doc).find("\"Sculpt\""), std::string::npos);
+
+    // A session keeps the renamed graph (what a host reads back), and evaluates it.
+    GroomData d;
+    d.scalp = test::makePlane(4);
+    GroomSession session(d);
+    session.setGraphJson(saved);
+    EXPECT_EQ(session.data().graphJson.find("\"Sculpt\""), std::string::npos);
+    EXPECT_NE(session.data().graphJson.find("\"SculptGuides\""), std::string::npos);
+    EXPECT_TRUE(session.evaluate(ViewRequest{}).errors.empty());
+}
+
 }  // namespace
 }  // namespace groomlab

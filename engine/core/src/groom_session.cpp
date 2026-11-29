@@ -28,6 +28,7 @@
 #include "groomlab/flow.h"
 #include "groomlab/follow_scalp.h"
 #include "groomlab/frame_time.h"
+#include "groomlab/graph_io.h"
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/hair_color.h"
 #include "groomlab/instances.h"
@@ -476,7 +477,8 @@ std::unique_ptr<GraphDocument> GroomSession::parseScaled(const std::string& grap
     return std::make_unique<GraphDocument>(loadGraphJson(flattened(scaleGraphJson(graphJson, groomScale_), flat)));
 }
 
-void GroomSession::setGraphJson(const std::string& graphJson) {
+void GroomSession::setGraphJson(const std::string& given) {
+    const std::string graphJson = renameRetiredNodeTypes(given);  // a graph saved before a type's rename
     if (graphSet_ && graphJson == data_.graphJson) return;
     GraphEdit::FlatCompounds flat;
     installGraph(parseScaled(graphJson, &flat));  // throws before anything changes
@@ -2108,6 +2110,9 @@ const ViewResult& GroomSession::evaluate(const ViewRequest& request) {
                     const std::shared_ptr<GuideHierarchy> made =
                         groomlab::sculptHierarchy(*output, sculptTarget_, following_ ? nullptr : scalp_.get());
                     if (stored) layFrozen(*made, *stored);
+                    const auto node = viewed->nodesByName.find(sculptTarget_);
+                    made->setStandsForStrands(node != viewed->nodesByName.end() &&
+                                              viewed->graph.node(node->second).typeName() == op::kSculptStrands);
                     sculptShown_ = made;
                     sculptShownFrom_ = output;
                     sculptShownOn_ = scalp_;

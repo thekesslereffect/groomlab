@@ -238,6 +238,11 @@ def _build(scalp, rt, scene):
     if g.graph_json and not restored:
         try:
             _call("set_graph", session=rt.session, graph=g.graph_json)
+            # A graph saved before a node type was renamed (Sculpt: SculptGuides): the session's,
+            # with the new names, is Blender's copy from now on.
+            graph = _call("get_graph", session=rt.session)["graph"]
+            if graph != json.loads(g.graph_json):
+                g.graph_json = json.dumps(graph)
         except HelperError as e:
             rt.error = "the groom's graph did not load: %s" % e.message
     elif restored:

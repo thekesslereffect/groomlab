@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -19,6 +20,32 @@ namespace groomlab {
 namespace {
 
 using json = nlohmann::json;
+
+// Node types renamed after grooms were saved with them: {old name, new name}.
+constexpr std::pair<const char*, const char*> kRetiredTypes[] = {
+    {"Sculpt", "SculptGuides"},  // 0.52.0 (SculptStrands came in)
+};
+
+// Renames the retired types of the nodes in `value` (a graph, or anything holding one: a compound's
+// definition, its graph). A node is an object with a name and a type. Returns whether any was.
+bool renameRetired(json& value) {
+    bool renamed = false;
+    if (value.is_object()) {
+        const auto type = value.find("type");
+        if (type != value.end() && type->is_string() && value.contains("name")) {
+            for (const auto& [old, now] : kRetiredTypes) {
+                if (type->get_ref<const std::string&>() == old) {
+                    *type = now;
+                    renamed = true;
+                }
+            }
+        }
+        for (auto item : value.items()) renamed = renameRetired(item.value()) || renamed;
+    } else if (value.is_array()) {
+        for (json& child : value) renamed = renameRetired(child) || renamed;
+    }
+    return renamed;
+}
 
 ParamValue paramFromJson(const json& j, const ParamValue* declared, const std::string& name) {
     if (j.is_boolean()) return j.get<bool>();
@@ -161,6 +188,7 @@ std::size_t inputSlot(const Graph& graph, NodeId id, const std::string& inputNam
 
 GraphDocument parse(json root) {
     if (!root.is_object()) throw GraphError("graph JSON must be an object");
+    renameRetired(root);  // a graph saved before a node type was renamed
     try {
         detail::checkVersion(DocumentKind::Graph, root);  // refuses graphs from a newer GroomLab
     } catch (const SchemaError& e) {
@@ -641,6 +669,15 @@ bool blankGraph(const std::string& text) {
 }
 
 std::string graphOrDefault(const std::string& text) { return blankGraph(text) ? defaultGraphJson() : text; }
+
+std::string renameRetiredNodeTypes(const std::string& text) {
+    bool named = false;  // (most graphs name none: no parse then)
+    for (const auto& [old, now] : kRetiredTypes) named = named || text.find('"' + std::string(old) + '"') != std::string::npos;
+    if (!named) return text;
+    json root = json::parse(text, nullptr, false);
+    if (root.is_discarded() || !renameRetired(root)) return text;
+    return root.dump();
+}
 
 const std::string& defaultGraphJson() {
     static const std::string text = R"({

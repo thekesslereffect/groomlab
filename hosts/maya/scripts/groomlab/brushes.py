@@ -40,7 +40,7 @@ def _check_mode(mode):
 def brush_stroke(groom, mode, points, radius=0.25, strength=1.0, level=0, group=None, propagate=False,
                  length=0.5, segments=12, tube_radius=0.1, selected_only=False, symmetry=None, symmetry_center=0.0,
                  attribute=None, value=1.0, match_neighbors=True, collide=True, part_name="part", stretch=False,
-                 targets="guides", paint_kind="guides", paint_texture="", paint_resolution=1024, hardness=0.0,
+                 stretch_adds_points=True, targets="guides", paint_kind="guides", paint_texture="", paint_resolution=1024, hardness=0.0,
                  smooth_strength=1.0, paint_color=None, paint_channels="rgba", strength_profile=None,
                  falloff_profile=None, solo_new_guides=False, tube_channel="width", tube=None,
                  paint_mode="replace", paint_whole_faces=False, clone_replace=False):
@@ -49,7 +49,8 @@ def brush_stroke(groom, mode, points, radius=0.25, strength=1.0, level=0, group=
     `points` is the stroke path in world space; each point stamps a brush
     sphere of `radius`.
     - comb drags along the path; with `stretch` guides get longer or shorter
-      with the drag instead of keeping their length.
+      with the drag instead of keeping their length, gaining or losing points as they do
+      (`stretch_adds_points` False: keeping the points they have, respaced).
     - smooth, straighten, lift, twist, attract, length, cut, shape and erase
       act where the path passes. shape paints the guides' tubes near the path, section by
       section (one per guide point): `tube_channel` "width" grows them (negative strength
@@ -106,7 +107,7 @@ def brush_stroke(groom, mode, points, radius=0.25, strength=1.0, level=0, group=
               "point": [tuple(p) for p in points], "length": length, "segments": segments, "tubeRadius": tube_radius,
               "selectedOnly": selected_only, "symmetry": symmetry or "none", "symmetryCenter": symmetry_center,
               "value": value, "matchNeighbors": match_neighbors, "collide": collide, "partName": part_name,
-              "stretch": stretch, "targets": targets, "hardness": float(hardness), "smoothStrength": float(smooth_strength),
+              "stretch": stretch, "stretchAddsPoints": bool(stretch_adds_points), "targets": targets, "hardness": float(hardness), "smoothStrength": float(smooth_strength),
               "strengthProfile": curve_text(strength_profile), "falloffProfile": curve_text(falloff_profile),
               "soloNewGuides": bool(solo_new_guides), "tubeChannel": _tube_channel(tube_channel),
               "cloneReplace": bool(clone_replace)}
@@ -189,8 +190,10 @@ def brush_tool(mode="comb", radius=60, strength=1.0, level=0, group="", propagat
                segments=12, tube_radius=0.1, selected_only=False, symmetry=None, symmetry_center=0.0,
                attribute=None, value=1.0, match_neighbors=True, spacing=0.1, collide=True, pressure=True,
                part_name="part", erase_guides=True, erase_parts=True, erase_flow=True, stretch=False, straighten=False,
+               stretch_adds_points=True,
                flow_sink="",
-               targets="guides", paint_color=None, paint_channels="rgba", mask_by_scalp=True, strength_profile=None,
+               targets="guides", paint_color=None, paint_channels="rgba", mask_by_scalp=True, highlight=True,
+               strength_profile=None,
                falloff_profile=None, solo_new_guides=False, tube_channel="width", tube=None, activate=True,
                paint_mode="replace", alpha="", alpha_rotation="fixed", alpha_angle=0.0, alpha_spacing=0.25,
                alpha_invert=False, paint_whole_faces=False, clone_replace=False):
@@ -277,9 +280,10 @@ def brush_tool(mode="comb", radius=60, strength=1.0, level=0, group="", propagat
                           selectedOnly=selected_only, symmetry=symmetry or "none", symmetryCenter=symmetry_center,
                           value=value, matchNeighbors=match_neighbors, spacing=spacing, collide=collide,
                           pressure=pressure, partName=part_name, eraseGuides=erase_guides, eraseParts=erase_parts,
-                          eraseFlow=erase_flow, stretch=stretch, straighten=straighten, flowSink=flow_sink or "",
+                          eraseFlow=erase_flow, stretch=stretch, stretchAddsPoints=bool(stretch_adds_points),
+                          straighten=straighten, flowSink=flow_sink or "",
                           targets=targets,
-                          maskByScalp=mask_by_scalp, **kwargs)
+                          maskByScalp=mask_by_scalp, highlight=bool(highlight), **kwargs)
     if activate:
         # (The Flow tool changes nothing as it is picked: its first stroke makes the graph's Flow
         # node when it has none, core BrushTool::commitFlow, issue #112.)

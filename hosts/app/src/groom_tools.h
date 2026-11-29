@@ -154,6 +154,8 @@ public:
     bool hairVisible() const;
     void setGuidesVisible(bool visible);  // the guides' eye (no signal)
     bool guidesVisible() const;
+    void setTubesVisible(bool visible);  // the tubes' eye (no signal)
+    bool tubesVisible() const;
     // A line under the header (a tool that could not start, what to do first); "" hides it.
     void setStatus(const QString& text);
     QString status() const;
@@ -189,13 +191,17 @@ public:
     QComboBox* symmetryMode() const;
     QToolButton* eyeButton() const { return eye_; }
     QToolButton* guidesEyeButton() const { return guidesEye_; }
+    QToolButton* tubesEyeButton() const { return tubesEye_; }
     QToolButton* graphButton() const { return graph_; }
     QToolButton* findButton() const { return find_; }
     QToolButton* groomPicker() const { return groomPicker_; }
-    // The guides' split button's arrow and its popup (the window fills it: Flow, Tubes, Instances,
-    // Smoothed, Width, Points, Colors, then the tubes' display).
+    // The guides' split button's arrow and its popup (the window fills it: Parts, Flow, Instances,
+    // Smoothed, Width, Points, Colors).
     QToolButton* guidesDisplayButton() const { return guidesDisplay_; }
     PopupPanel* guideDisplayPopup() const { return guideDisplay_; }
+    // The tubes' split button's arrow and its popup: how they draw (the Tube panel's display block).
+    QToolButton* tubesDisplayButton() const { return tubesDisplay_; }
+    PopupPanel* tubeDisplayPopup() const { return tubeDisplay_; }
     QVBoxLayout* guideDisplayRows() const { return guideRows_; }  // its top: the window's rows
     // What the card's header says the next stroke edits ("● primary on Base groom"; Paint: "on density").
     QString editingText(const std::string& tool) const;
@@ -228,6 +234,7 @@ signals:
     void isolateChanged();        // Isolate or the group: the display's isolated level
     void hairVisibilityToggled(bool visible);    // the hair's eye: the strands alone
     void guidesVisibilityToggled(bool visible);  // the guides' eye: every guide group (Properties > Guides)
+    void tubesVisibilityToggled(bool visible);   // the tubes' eye: with every tool (the display's Tubes)
     void graphRequested();
     void findRequested();          // the header's search: Find Command
     void agentStopRequested();     // the Agent badge's Stop
@@ -266,6 +273,9 @@ private:
     int groomIndex_ = -1;
     QToolButton* guidesDisplay_ = nullptr;
     PopupPanel* guideDisplay_ = nullptr;
+    QToolButton* tubesEye_ = nullptr;
+    QToolButton* tubesDisplay_ = nullptr;
+    PopupPanel* tubeDisplay_ = nullptr;
     QVBoxLayout* guideRows_ = nullptr;
     QToolButton* find_ = nullptr;
     QWidget* pages_ = nullptr;  // the tabs' row, pinned under the header

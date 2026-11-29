@@ -4590,7 +4590,7 @@ class DockableWindowsTest(unittest.TestCase):
             self.assertFalse(window.root_card.root_block.isVisibleTo(window))  # (the Roots brush's)
             self.assertTrue(window.tube_channel_row.isVisibleTo(window))  # what it paints
             self.assertTrue(window.brush_block.isVisibleTo(window))
-            self.assertTrue(window.display_popup.isAncestorOf(window.tube_channel_box))  # (the guides menu)
+            self.assertTrue(window.tube_popup.isAncestorOf(window.tube_channel_box))  # (the tubes menu)
             self.assertTrue(window.tube_panel.profile_block.isVisibleTo(window))
             self.assertTrue(window.tube_panel.selected_block.isVisibleTo(window))
             self.assertFalse(window.tube_panel.tube_block.isVisibleTo(window))  # (Place's and Draw's)

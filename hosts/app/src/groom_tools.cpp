@@ -405,16 +405,45 @@ GroomTools::GroomTools(QWidget* parent) : QWidget(parent) {
         if (!updating_) emit guidesVisibilityToggled(on);
     });
     head->addWidget(guidesEye_);
-    // The arrow beside it: how the guides draw (Flow, Tubes, Instances, Smoothed, Width, Points,
-    // Colors, then the tubes' display): the window fills the popup (guideDisplayPopup).
+    // The arrow beside it: how the guides draw (Parts, Flow, Instances, Smoothed, Width, Points,
+    // Colors): the window fills the popup (guideDisplayPopup).
     guideDisplay_ = new PopupPanel(this, 270);
     guideDisplay_->setObjectName(QStringLiteral("guideDisplayPopup"));
-    guidesDisplay_ = glyphButton("chevron_down", tr("How the guides draw: flow, tubes, instances, width, points, colors"), header_);
+    guidesDisplay_ = glyphButton("chevron_down", tr("How the guides draw: parts, flow, instances, width, points, colors"), header_);
     guidesDisplay_->setObjectName(QStringLiteral("guidesDisplay"));
     guidesDisplay_->setFixedSize(14, 26);
     guidesDisplay_->setIconSize(QSize(10, 10));
     connect(guidesDisplay_, &QToolButton::clicked, this, [this] { guideDisplay_->showUnder(guidesDisplay_); });
     head->addWidget(guidesDisplay_);
+    // The tubes' eye: each guide's tube with every tool (the display's Tubes; Maya's displayTubes;
+    // the Tube and Roots tools show them either way), off at first; its arrow: how they draw.
+    const QString tubesTip = tr("Show or hide the tubes with every tool (the Tube and Roots tools show them either way)");
+    tubesEye_ = glyphButton("tube", tubesTip, header_);
+    tubesEye_->setObjectName(QStringLiteral("tubesVisible"));
+    tubesEye_->setCheckable(true);
+    {
+        const qreal dpr = devicePixelRatioF();
+        QIcon icon;
+        icon.addPixmap(tintedIcon(uiIcon("tube"), theme::text(), 16, dpr), QIcon::Normal, QIcon::On);
+        icon.addPixmap(tintedIcon(uiIcon("tube"), theme::text(), 16, dpr), QIcon::Active, QIcon::On);
+        icon.addPixmap(tintedIcon(uiIcon("tube"), theme::textDim(), 16, dpr), QIcon::Normal, QIcon::Off);
+        icon.addPixmap(tintedIcon(uiIcon("tube"), theme::text(), 16, dpr), QIcon::Active, QIcon::Off);
+        tubesEye_->setIcon(icon);
+    }
+    tubesEye_->setChecked(false);
+    connect(tubesEye_, &QToolButton::toggled, this, [this, tubesTip](bool on) {
+        tubesEye_->setToolTip(on ? tubesTip : tr("The tubes show with the Tube and Roots tools alone: click to show them always"));
+        if (!updating_) emit tubesVisibilityToggled(on);
+    });
+    head->addWidget(tubesEye_);
+    tubeDisplay_ = new PopupPanel(this, 240);
+    tubeDisplay_->setObjectName(QStringLiteral("tubeDisplayPopup"));
+    tubesDisplay_ = glyphButton("chevron_down", tr("How the tubes draw: shaded, wireframe, colors"), header_);
+    tubesDisplay_->setObjectName(QStringLiteral("tubesDisplay"));
+    tubesDisplay_->setFixedSize(14, 26);
+    tubesDisplay_->setIconSize(QSize(10, 10));
+    connect(tubesDisplay_, &QToolButton::clicked, this, [this] { tubeDisplay_->showUnder(tubesDisplay_); });
+    head->addWidget(tubesDisplay_);
     // While an AI agent is connected through the agent link: a chip saying so and its Stop.
     agentBadge_ = new QWidget(header_);
     agentBadge_->setObjectName(QStringLiteral("agentBadge"));
@@ -635,8 +664,8 @@ GroomTools::GroomTools(QWidget* parent) : QWidget(parent) {
         emit tubeViewChanged(group);
     });
     card_->setTubes(tubes_);
-    // The guides' display popup: the window's rows (Flow, Tubes, Instances, Smoothed, Width,
-    // Points, Colors: guideDisplayRows), then the tubes' display (Maya's Tube card's Visibility).
+    // The guides' display popup: the window's rows (Parts, Flow, Instances, Smoothed, Width,
+    // Points, Colors: guideDisplayRows); the tubes' popup: their display (Maya's tubes menu).
     {
         auto* rows = new QWidget(guideDisplay_);
         rows->setObjectName(QStringLiteral("guideDisplayRows"));
@@ -644,9 +673,9 @@ GroomTools::GroomTools(QWidget* parent) : QWidget(parent) {
         guideRows_->setContentsMargins(0, 0, 0, 0);
         guideRows_->setSpacing(6);
         guideDisplay_->add(rows);
-        guideDisplay_->add(label(tr("Tubes"), "listTitle", guideDisplay_));
-        tubes_->displayBlock()->setParent(guideDisplay_);
-        guideDisplay_->add(tubes_->displayBlock());
+        tubeDisplay_->add(label(tr("Tubes"), "listTitle", tubeDisplay_));
+        tubes_->displayBlock()->setParent(tubeDisplay_);
+        tubeDisplay_->add(tubes_->displayBlock());
         tubes_->displayBlock()->show();
     }
     noTool_ = label(tr("Pick a tool, then drag over the groom in the viewport."), "hint", work_);
@@ -1032,6 +1061,14 @@ void GroomTools::setGuidesVisible(bool visible) {
 
 bool GroomTools::guidesVisible() const { return guidesEye_->isChecked(); }
 
+void GroomTools::setTubesVisible(bool visible) {
+    updating_ = true;
+    tubesEye_->setChecked(visible);
+    updating_ = false;
+}
+
+bool GroomTools::tubesVisible() const { return tubesEye_->isChecked(); }
+
 void GroomTools::setStatus(const QString& text) {
     status_->setText(text);
     status_->setVisible(!text.isEmpty());
@@ -1175,6 +1212,8 @@ void GroomTools::refreshVisibility() {
     eye_->setEnabled(open);
     guidesEye_->setEnabled(open);
     guidesDisplay_->setEnabled(open);
+    tubesEye_->setEnabled(open);
+    tubesDisplay_->setEnabled(open);
     graph_->setEnabled(open);
     refreshCard();
 }

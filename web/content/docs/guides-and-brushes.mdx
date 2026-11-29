@@ -674,6 +674,10 @@ One groom is **current**: the Groom Tools, the Graph Editor and every brush work
   to see the guides alone, the guides to judge the hair. Both are viewport switches: renders and
   exports always have the hair. **Shift+click** an eye, or right-click it for **Show All** /
   **Hide All**, to do it for every groom in the scene.
+- **The tubes' eye**, after the guides', shows each guide's tube with every tool (the groom's
+  **Display Tubes**; off for a new groom). The Tube and Roots tools show the tubes either way.
+  The arrow beside it sets how they draw: **Shaded**, **Wireframe**, **Colors** and **Level
+  colors**. **Shift+click** it for every groom.
 - **GroomLab > Display** has **Show All Hair**, **Hide All Hair**, **Show All Guides** and
   **Hide All Guides**. With the GroomLab hotkey set, **Alt+Shift+G** turns every groom's guides
   off, and on again. (To hide a whole groom, hide its node as any other: **Ctrl+H**.)
@@ -685,6 +689,8 @@ groomlab.set_guides_visible(groom, False)
 groomlab.set_all_guides_visible(True)    # every groom's (GroomLab > Display)
 groomlab.set_hair_visible(groom, False)  # the strands alone (displayHair)
 groomlab.set_all_hair_visible(True)
+groomlab.set_tubes_visible(groom, True)  # the tubes with every tool (displayTubes)
+groomlab.set_all_tubes_visible(False)
 ```
 
 <Callout title="In the app and in Blender">
@@ -725,7 +731,9 @@ With no tool picked, the card says how to start.
 | **Smooth** | Brush | Painting: how much Shift+drag smooths per stamp (past 1: several passes). |
 | **Pressure** | Brush | A tablet's pen pressure scales the strength. |
 | **Keep off scalp** | Brush | Guides never go below the scalp; points pushed under it slide along it. |
+| **Highlight** | Brush | On (the default): before you press, the guides the brush would touch are drawn under the cursor. Off: none are. While the guides are hidden (their eye), none are either way. |
 | **Stretch** | Brush (Comb) | Combing lengthens or shortens guides as you pull, instead of keeping their length, like ZBrush's Snake Hook: points are added as a guide grows and removed as it shrinks, so its segments keep their length. |
+| **Add points** | Brush (Comb, with Stretch on) | On (the default): Stretch adds and removes points as above. Off: a stretched guide keeps the points it has, and the part the brush moves is respaced evenly, so its segments grow or shrink together. |
 | **Falloff curve** | Brush | The falloff as a curve, center (left) to edge (right), shown under the chips while it is on. Right-click it for presets. |
 | **Root to tip** | Brush | How much of the strength each part of a guide receives, root (left) to tip (right); for example, style the ends and leave the roots. |
 | **Guides / Parts / Flow** | Applies to | What a shaping brush moves: guides, part lines, flow arrows. |

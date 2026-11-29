@@ -563,12 +563,12 @@ class GROOMLAB_OT_bake_card_maps(GroomOperator):
         return {"FINISHED"}
 
 
-_EYE_PROPS = {"STRANDS": "show_strands", "GUIDES": "show_guides"}
+_EYE_PROPS = {"STRANDS": "show_strands", "GUIDES": "show_guides", "TUBES": "show_tubes"}
 
 
 def set_shown(what, on, scalps=None):
-    """Show or hide the strands or the guides (every guide group) of `scalps` (default: every groom
-    in the file). Returns the grooms changed."""
+    """Show or hide the strands, the guides (every guide group) or the tubes (with every tool) of
+    `scalps` (default: every groom in the file). Returns the grooms changed."""
     prop = _EYE_PROPS[what]
     changed = []
     for scalp in (groom.scalps() if scalps is None else scalps):
@@ -580,23 +580,25 @@ def set_shown(what, on, scalps=None):
 
 
 class GROOMLAB_OT_eye(bpy.types.Operator):
-    """Show or hide the groom's strands or its guides. Shift+click (or right-click): every groom in the file"""
+    """Show or hide the groom's strands, its guides or its tubes. Shift+click (or right-click): every groom in the file"""
     bl_idname = "groomlab.eye"
     bl_label = "Show or Hide"
     bl_options = {"REGISTER", "UNDO"}
 
-    what: EnumProperty(name="What", items=[("STRANDS", "Strands", "The hair"), ("GUIDES", "Guides", "Every guide group")])
+    what: EnumProperty(name="What", items=[("STRANDS", "Strands", "The hair"), ("GUIDES", "Guides", "Every guide group"),
+                                           ("TUBES", "Tubes", "Each guide's tube, with every tool")])
     mode: EnumProperty(name="Mode", items=[("TOGGLE", "Toggle", "Shown: hide; hidden: show"),
                                            ("SHOW", "Show", "Show"), ("HIDE", "Hide", "Hide")])
     every: BoolProperty(name="Every Groom", default=False, description="Every groom in the file, not only the current one")
 
     @classmethod
     def description(cls, context, properties):
+        what = {"GUIDES": "guides", "TUBES": "tubes"}.get(properties.what, "strands")
         if properties.every and properties.mode != "TOGGLE":
-            return "%s the %s of every groom in the file" % (properties.mode.capitalize(),
-                                                             "guides" if properties.what == "GUIDES" else "strands")
-        return ("Show or hide the groom's guides, every guide group" if properties.what == "GUIDES" else
-                "Show or hide the groom's strands") + ". Shift+click (or right-click): every groom in the file"
+            return "%s the %s of every groom in the file" % (properties.mode.capitalize(), what)
+        own = {"GUIDES": "Show or hide the groom's guides, every guide group",
+               "TUBES": "Show or hide the groom's tubes with every tool (the Tube and Roots tools show them either way)"}
+        return own.get(properties.what, "Show or hide the groom's strands") + ". Shift+click (or right-click): every groom in the file"
 
     def invoke(self, context, event):
         if event.shift:

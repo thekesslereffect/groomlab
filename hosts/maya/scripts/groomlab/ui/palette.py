@@ -1092,14 +1092,12 @@ class TubePanel(QtWidgets.QWidget):
 
 class GuideDisplay(widgets.PopupPanel):
     """What the viewport shows of the groom's guides, under the header's guides arrow: one row of
-    what shows (Guides, Parts, Flow, Tubes, Instances), then how the guides draw (width, points,
-    colors, smoothed, on top), then how the tubes draw (add_tubes: the look)."""
+    what shows (Guides, Parts, Flow, Instances), then how the guides draw (width, points, colors,
+    smoothed, on top). The tubes have an eye and an arrow of their own (TubeDisplay)."""
 
     SHOWN = (("displayGuides", "Guides", "The guides (with their part lines and flow; the eye beside the arrow)"),
              ("displayParts", "Parts", "The part lines the Part tool draws"),
              ("displayFlow", "Flow", "The flow arrows and sinks"),
-             ("displayTubes", "Tubes", "Each guide's tube, drawn with every tool as set below, whether the guides show or "
-                                       "not (the Tube and Roots tools show them either way)"),
              ("displayInstances", "Instances", "Instanced meshes on the strands"))
     LOOK = (("guideSmoothing", "Smoothed", "Guides draw as a smooth curve through their points"),
             ("displayOverlaysOnTop", "On top", "Guides, parts and flow draw over the strands"))
@@ -1142,13 +1140,6 @@ class GuideDisplay(widgets.PopupPanel):
         self.guides_block.add(row)
         return group
 
-    def add_tubes(self, block):
-        """The tubes' display (Shaded, Wireframe, Colors, level colors, with every tool)."""
-        block.setVisible(True)
-        if hasattr(block, "title"):
-            block.title.setText("Tubes")
-        self.add(block)
-
     def groom(self):
         return groomlab.active_groom()
 
@@ -1186,6 +1177,23 @@ class GuideDisplay(widgets.PopupPanel):
                 cmds.setAttr(groom + "." + attr, value)
             except RuntimeError as e:
                 self.owner.status.setText(str(e))
+
+
+class TubeDisplay(widgets.PopupPanel):
+    """How the tubes draw, under the header's tubes arrow (the tubes eye beside it shows or hides
+    them with every tool): Shaded, Wireframe, Colors, Level colors (add_tubes: the Groom Tools' tube
+    look block)."""
+
+    def __init__(self, owner):
+        super(TubeDisplay, self).__init__(owner, width=300)
+        self.owner = owner
+        self.setObjectName("tubeDisplayPopup")
+
+    def add_tubes(self, block):
+        block.setVisible(True)
+        if hasattr(block, "title"):
+            block.title.setText("Tubes")
+        self.add(block)
 
 
 class _Work(QtWidgets.QWidget):
@@ -1281,6 +1289,17 @@ class ToolPalette(QtWidgets.QWidget):
         self.guides_display.setIconSize(QtCore.QSize(theme.px(10), theme.px(10)))
         self.display_popup = GuideDisplay(self)
         self.guides_display.clicked.connect(lambda: self.display_popup.show_under(self.guides_display))
+        # The tubes' eye (displayTubes: with every tool; the Tube and Roots tools show them either
+        # way), a split button as the guides': the arrow opens how they draw.
+        self.tubes_eye = self.header_button("tube", header["tubes"]["tip"], checkable=True)
+        self.tubes_eye.setObjectName("tubesVisible")
+        self.tubes_eye.toggled.connect(self.tubes_visibility)
+        self.tubes_display = self.header_button("chevronDown", "How the tubes draw: shaded, wireframe, colors")
+        self.tubes_display.setObjectName("tubesDisplay")
+        self.tubes_display.setFixedWidth(theme.px(14))
+        self.tubes_display.setIconSize(QtCore.QSize(theme.px(10), theme.px(10)))
+        self.tube_popup = TubeDisplay(self)
+        self.tubes_display.clicked.connect(lambda: self.tube_popup.show_under(self.tubes_display))
         # Find Command: every GroomLab command, brush and graph preset by name.
         find = self.header_button("search", definitions.action("commands.find")["tip"])
         find.setObjectName("findCommand")
@@ -1295,7 +1314,8 @@ class ToolPalette(QtWidgets.QWidget):
         # While an AI agent is connected through the agent link: a badge saying so, with Stop.
         self.agent_badge = self.make_agent_badge()
         top.addWidget(self.agent_badge)
-        self.header_buttons = [self.visible, self.guides_eye, self.guides_display, graph, find, more]
+        self.header_buttons = [self.visible, self.guides_eye, self.guides_display, self.tubes_eye, self.tubes_display,
+                               graph, find, more]
         for b in self.header_buttons:
             top.addWidget(b)
         self.header = QtWidgets.QWidget()
@@ -1527,8 +1547,18 @@ class ToolPalette(QtWidgets.QWidget):
         self.collide = self.toggle_chip(CHIP_LABELS["collide"], _setting("collide", "hint"), _default("collide"),
                                         "chip_collide")
         self.collide.toggled.connect(lambda on: self.push(collide=on))
+        # Highlight: the guides a press would touch drawn under the cursor (none while the guides are hidden).
+        self.highlight = self.toggle_chip(_setting("highlight", "label"), _setting("highlight", "hint"),
+                                          _default("highlight"), "chip_highlight")
+        self.highlight.toggled.connect(lambda on: self.push(highlight=on))
         self.stretch = self.toggle_chip("Stretch", _setting("stretch", "hint"), _default("stretch"), "stretch")
         self.stretch.toggled.connect(lambda on: self.push(stretch=on))
+        # Stretch's points: added and taken out as a guide grows and shrinks (Snake Hook), or kept.
+        self.stretch_points = self.toggle_chip(_setting("stretchAddsPoints", "label"), _setting("stretchAddsPoints", "hint"),
+                                               _default("stretchAddsPoints"), "stretchAddsPoints")
+        self.stretch_points.toggled.connect(lambda on: self.push(stretchAddsPoints=on))
+        self.stretch_points.setEnabled(self.stretch.isChecked())
+        self.stretch.toggled.connect(self.stretch_points.setEnabled)
         self.straighten = self.toggle_chip("Straighten", _setting("straighten", "hint"), _default("straighten"),
                                            "straighten")
         self.straighten.toggled.connect(lambda on: self.push(straighten=on))
@@ -1652,11 +1682,11 @@ class ToolPalette(QtWidgets.QWidget):
         self.tube_pin_row.setLayout(pin_row)
         self.brush_block.body.insertWidget(2, self.tube_pin_row)
         self.show_tube_fill_value()
-        # The tubes' look (the header's guides menu, add_tubes); whether they show with every tool
-        # is its Tubes pill (the groom's displayTubes: tube_show), which level's a level row's tube.
+        # The tubes' look (the header's tubes menu, add_tubes); whether they show with every tool
+        # is the header's tubes eye (the groom's displayTubes: tube_show), which level's a level row's tube.
         self.tube_channel_box = widgets.Block("Tubes", name="paintsBlock")
         self.tube_channel_box.setToolTip("How the tubes are drawn")
-        self.tube_show = self.display_popup.chips["displayTubes"]
+        self.tube_show = self.tubes_eye
         # The look, each on its own: shaded surfaces (off by default) to judge the profiles' shapes,
         # see-through wires (on), each tube in its root tube's color, each split tube a shade of its own.
         self.tube_shaded = widgets.chip("Shaded", "Draw the tubes as shaded surfaces, to judge the profiles' shapes",
@@ -1675,7 +1705,7 @@ class ToolPalette(QtWidgets.QWidget):
         self.tube_look = widgets.pill_row((self.tube_shaded, self.tube_wireframe, self.tube_colors,
                                            self.tube_level_colors))
         self.tube_channel_box.add(self.tube_look)
-        self.display_popup.add_tubes(self.tube_channel_box)  # (the tubes' display: the header's guides menu)
+        self.tube_popup.add_tubes(self.tube_channel_box)  # (the tubes' display: the header's tubes menu)
 
         # Select: the soft radius (its selection's), then the profile and the selected guides' tubes.
         self.select_box = widgets.Block(_setting("selection", "label"), name="selectionBlock")
@@ -1839,8 +1869,9 @@ class ToolPalette(QtWidgets.QWidget):
         targets_label.setToolTip(self.target_box.toolTip())
         # The toggles row, then More settings: Falloff, Smooth, Mirror across, Applies to, the
         # curves, the stamp, Spacing, Solo new.
-        self.toggles = widgets.pill_row((self.symmetry, self.pressure, self.collide, self.stretch, self.straighten,
-                                         self.paint_tab.whole_faces))
+        self.toggles = widgets.pill_row((self.symmetry, self.pressure, self.collide, self.highlight, self.stretch,
+                                         self.stretch_points,
+                                         self.straighten, self.paint_tab.whole_faces))
         self.toggles.setObjectName("brushToggles")
         card.addWidget(self.toggles)
         for widget in (self.falloff, self.smooth_strength, self.symmetry_row, self.targets_row, self.brush_chips,
@@ -2471,11 +2502,12 @@ class ToolPalette(QtWidgets.QWidget):
         from maya import cmds
         shapes = sorted(cmds.ls(type=groomlab.GROOM_TYPE) or [])
         rows = [(shape, self._short((cmds.listRelatives(shape, parent=True) or [shape])[0])) for shape in shapes]
-        visible = guides = None
+        visible = guides = tubes = None
         if active and cmds.objExists(active):
             visible, guides = groomlab.hair_visible(active), groomlab.guides_visible(active)
+            tubes = groomlab.tubes_visible(active)
         current = (cmds.ls(active) or [active])[0] if active and cmds.objExists(active) else None
-        state = (rows, current, visible, guides)
+        state = (rows, current, visible, guides, tubes)
         if state == getattr(self, "_groom_rows", None):
             return
         self._groom_rows = state
@@ -2486,7 +2518,8 @@ class ToolPalette(QtWidgets.QWidget):
         self.grooms.setCurrentIndex(self.grooms.findData(current) if current else -1)
         self.grooms.blockSignals(False)
         for button, on, glyphs in ((self.visible, visible, ("eye", "eyeOff")),
-                                   (self.guides_eye, guides, ("guides", "guidesOff"))):
+                                   (self.guides_eye, guides, ("guides", "guidesOff")),
+                                   (self.tubes_eye, tubes, ("tube", "tubeOff"))):
             button.blockSignals(True)
             button.setEnabled(on is not None)
             button.setChecked(bool(on))
@@ -2565,6 +2598,11 @@ class ToolPalette(QtWidgets.QWidget):
         """The eye: show or hide the current groom's hair, the strands alone (its displayHair;
         Shift+click: every groom's)."""
         self._eye("hair", on, groomlab.set_hair_visible)
+
+    def tubes_visibility(self, on):
+        """The tubes' eye: show or hide the current groom's tubes with every tool (its displayTubes;
+        Shift+click: every groom's)."""
+        self._eye("tubes", on, groomlab.set_tubes_visible)
 
     def guides_visibility(self, on):
         """The guides' eye: show or hide every guide group of the current groom (its displayGuides;
@@ -2957,11 +2995,12 @@ class ToolPalette(QtWidgets.QWidget):
                       group=self.current_group(), selected_only=False,
                       erase_guides=self.erase_guides.isChecked(), erase_parts=self.erase_parts.isChecked(),
                       erase_flow=self.erase_flow.isChecked(), stretch=self.stretch.isChecked(),
+                      stretch_adds_points=self.stretch_points.isChecked(),
                       straighten=self.straighten.isChecked(),
                       tube_channel=self.tube_channel_name(),
                       flow_sink=self.flow_sink.currentData() or "",
                       symmetry=self.symmetry_name(), pressure=self.pressure.isChecked(),
-                      collide=self.collide.isChecked(), mask_by_scalp=True,
+                      collide=self.collide.isChecked(), mask_by_scalp=True, highlight=self.highlight.isChecked(),
                       match_neighbors=self.match.isChecked(), solo_new_guides=self.solo_new.isChecked(),
                       clone_replace=self.clone_replace.isChecked(),
                       length=self.length.value() / self.length_factor, segments=self.segments.value(),
@@ -3044,6 +3083,7 @@ class ToolPalette(QtWidgets.QWidget):
         self.pressure.row.setVisible("pressure" in uses)
         self.pressure.setEnabled("pressure" in uses)
         self.collide.row.setVisible("collide" in uses)
+        self.highlight.row.setVisible("highlight" in uses)
         for chip_, editor, setting in ((self.falloff_curve_box, self.falloff_curve, "falloffProfile"),
                                        (self.strength_curve_box, self.strength_curve, "strengthProfile")):
             chip_.setVisible(setting in uses)
@@ -3068,6 +3108,7 @@ class ToolPalette(QtWidgets.QWidget):
             panel.set_mode("new" if new_tube else "edit")
             panel.refresh(self.groom())
         self.stretch.row.setVisible("stretch" in uses)
+        self.stretch_points.row.setVisible("stretchAddsPoints" in uses)
         self.straighten.row.setVisible("straighten" in uses)
         self.tube_channel_row.setVisible("tubeChannel" in uses)
         self.tube_fill_row.setVisible("tubeChannel" in uses)
@@ -3094,7 +3135,7 @@ class ToolPalette(QtWidgets.QWidget):
         self.targets_row.setVisible("targets" in uses and not tube_card)
         self.paint_tab.whole_faces.setVisible(paints)
         self.toggles.setVisible(any(b.isVisibleTo(self.toggles) for b in (
-            self.symmetry, self.pressure, self.collide, self.stretch, self.straighten,
+            self.symmetry, self.pressure, self.collide, self.highlight, self.stretch, self.stretch_points, self.straighten,
             self.paint_tab.whole_faces)) and tool is not None)
         self.more_section.setVisible(tool is not None and (brush or "symmetry" in uses or "targets" in uses
                                                            or "newGuides" in uses or "map" in uses))
@@ -3299,8 +3340,10 @@ class ToolPalette(QtWidgets.QWidget):
         return info["levels"].index(group) + 1 if info and group in info["levels"] else 0
 
     def read_tube_display(self):
-        """The guides display as the groom stands (a pin from a level row, an undo)."""
+        """The guides display and the tubes eye as the groom stands (a pin from a level row, an undo)."""
         self.display_popup.read()
+        self._groom_rows = None
+        self.fill_grooms(self.groom())
 
     def push_tube_display(self):
         """The tubes' look (the guides display: Shaded, Wireframe, Colors, Level colors) to the brush

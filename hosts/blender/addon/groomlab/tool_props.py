@@ -609,8 +609,15 @@ class GroomLabTools(bpy.types.PropertyGroup):
     front_facing: BoolProperty(name="Front facing only", default=True, update=_push(),
                                description="What the scalp hides from the camera gets no weight: a stroke never reaches "
                                            "guides, parts, flow arrows or paint on the far side of the head")
+    highlight: BoolProperty(name="Highlight", default=True, update=_push(),
+                            description="On: the guides the brush would touch are drawn under the cursor before you "
+                                        "press. Off: none (while the guides are hidden, none either way)")
     stretch: BoolProperty(name="Stretch", default=False, update=_push(),
                           description="On: guides get longer (or shorter) as you pull them. Off: they keep their length")
+    stretch_adds_points: BoolProperty(name="Add points", default=True, update=_push(),
+                                      description="With Stretch on. On: a guide gains points as it grows and loses them as "
+                                                  "it shrinks, its segments keeping their length (Snake Hook). Off: it keeps "
+                                                  "the points it has, its segments growing or shrinking evenly")
     straighten: BoolProperty(name="Straighten", default=False, update=_push(),
                              description="On: guides relax toward the straight line along their root direction. "
                                          "Off: only their kinks are taken out")
@@ -923,7 +930,7 @@ STRAND_COLORS = defs.enum_items("strandColor")
 class GroomLabGroomDisplay(bpy.types.PropertyGroup):
     """A groom's viewport display (Maya's groom attributes) and its kept state."""
     show_guides: BoolProperty(name="Guides", default=True, update=_display, description="Draw the guides")
-    show_tubes: BoolProperty(name="Tubes", default=True, update=_display,
+    show_tubes: BoolProperty(name="Tubes", default=False, update=_display,
                              description="Draw each guide's tube with every tool (Comb, Select, ...), with the "
                                          "tubes' look; the Tube and Roots tools show them either way")
     show_flow: BoolProperty(name="Flow", default=True, update=_display, description="Draw parts and flow arrows")

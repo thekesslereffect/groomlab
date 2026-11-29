@@ -66,6 +66,30 @@ def set_graph(groom, graph):
     follow_nodes(groom, text if graph else groomlab_core.default_graph_json())
 
 
+
+def rename_retired_node_types():
+    """Every groom's graph saved before a node type was renamed (Sculpt: SculptGuides since 0.52.0),
+    written back with the new names: called as a scene opens or a file is imported, so what reads a
+    node's type (the brushes' Sculpt nodes, the Graph Editor) sees the new name. Not an undo step:
+    the file's graph as this GroomLab reads it. Returns the grooms changed."""
+    changed = []
+    keep = cmds.undoInfo(query=True, stateWithoutFlush=True)
+    cmds.undoInfo(stateWithoutFlush=False)
+    try:
+        for groom in cmds.ls(type="groomLabShape", long=True) or []:
+            text = cmds.getAttr(groom + ".graph") or ""
+            renamed = groomlab_core.rename_retired_node_types(text)
+            if renamed == text:
+                continue
+            try:
+                cmds.setAttr(groom + ".graph", renamed, type="string")
+            except RuntimeError:  # a locked attribute: its graph evaluates renamed all the same
+                continue
+            changed.append(groom)
+    finally:
+        cmds.undoInfo(stateWithoutFlush=keep)
+    return changed
+
 # What names the graph's nodes on the groom: the Sculpt nodes' edits, the brushes' Sculpt node,
 # Show Tubes' nodes, the node viewed (Focus).
 _FOLLOWERS = {"sculpts": "sculptData", "sculpt_target": "sculptNode", "braid_tubes": "braidTubes", "view_node": "viewNode"}

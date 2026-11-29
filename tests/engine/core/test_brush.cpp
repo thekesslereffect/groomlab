@@ -129,6 +129,35 @@ TEST(Brush, CombPullsTipsAndKeepsLengthAndRoot) {
     EXPECT_NEAR(totalLength(s.pts(id)), length, 1e-4f);
 }
 
+TEST(Brush, CombWithStretchCanKeepItsPoints) {
+    // Stretch with Add points off (stretchAddsPoints): the guide grows with the pull but keeps the
+    // points it had, the part the brush moved respaced evenly; the root part stays exactly.
+    GuideHierarchy h;
+    const GroupId g = h.addGroup("primary");
+    const GuideId id = h.addGuide(g, test::straightCurve({0, 0, 0}, {0, 1, 0}, 10));
+    h.evaluate(nullptr);
+    BrushSettings s;
+    s.mode = BrushMode::Comb;
+    s.radius = 0.3f;
+    s.strength = 1.0f;
+    s.stretch = true;
+    s.stretchAddsPoints = false;
+    const std::vector<Vec3f> start = h.guide(id)->points;
+    applyBrushStroke(h, nullptr, s, {{0, 1.0f, 0}, {0, 1.2f, 0}, {0, 1.4f, 0}});
+    const auto& pts = h.guide(id)->points;
+    ASSERT_EQ(pts.size(), start.size());
+    EXPECT_GT(arcLength(pts.data(), pts.size()), 1.1f);  // longer, as with points added
+    for (std::size_t i = 0; i < 5; ++i) EXPECT_EQ(pts[i], start[i]) << i;
+    // Its moved part about evenly spaced: no segment far longer than another.
+    float shortest = 1e9f, longest = 0.0f;
+    for (std::size_t i = 8; i < pts.size(); ++i) {
+        const float segment = (pts[i] - pts[i - 1]).length();
+        shortest = std::min(shortest, segment);
+        longest = std::max(longest, segment);
+    }
+    EXPECT_LT(longest, 1.4f * shortest);  // (each dab respaces the span it moved)
+}
+
 TEST(Brush, CombWithStretchChangesLength) {
     GuideHierarchy h;
     const GroupId g = h.addGroup("primary");

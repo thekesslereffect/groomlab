@@ -1090,7 +1090,7 @@ MStatus GroomShape::initialize() {
     nAttr.setKeyable(false);
     nAttr.setChannelBox(true);
 
-    aDisplayTubes = nAttr.create("displayTubes", "gldt", MFnNumericData::kBoolean, true, &status);  // (the tubes on at first)
+    aDisplayTubes = nAttr.create("displayTubes", "gldt", MFnNumericData::kBoolean, false, &status);  // (off at first)
     CHECK_MSTATUS_AND_RETURN_IT(status);
     nAttr.setKeyable(false);
     nAttr.setChannelBox(true);

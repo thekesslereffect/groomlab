@@ -99,7 +99,9 @@ void applyToolSettings(BrushToolSettings& settings, const json& given, const Too
         else if (key == "pointwise") s.brush.pointwise = boolean(v, key);
         else if (key == "collide") s.brush.collide = boolean(v, key);
         else if (key == "frontFacingOnly" || key == "maskByScalp") s.maskByScalp = boolean(v, key);
+        else if (key == "highlight") s.highlight = boolean(v, key);
         else if (key == "stretch") s.brush.stretch = boolean(v, key);
+        else if (key == "stretchAddsPoints") s.brush.stretchAddsPoints = boolean(v, key);
         else if (key == "straighten") s.brush.straighten = boolean(v, key);
         else if (key == "pressure") s.pressure = boolean(v, key);
         else if (key == "partName") s.partName = text(v, key).empty() ? std::string("part") : text(v, key);
@@ -208,7 +210,9 @@ json toolSettingsJson(const BrushToolSettings& s, const ToolSpace& space) {
     j["pointwise"] = s.brush.pointwise;
     j["collide"] = s.brush.collide;
     j["frontFacingOnly"] = s.maskByScalp;
+    j["highlight"] = s.highlight;
     j["stretch"] = s.brush.stretch;
+    j["stretchAddsPoints"] = s.brush.stretchAddsPoints;
     j["straighten"] = s.brush.straighten;
     j["pressure"] = s.pressure;
     j["partName"] = s.partName;

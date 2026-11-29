@@ -1478,6 +1478,7 @@ std::vector<std::vector<Vec3f>> BrushTool::affectedLines(StrokeHost& host, const
         }
         return lines;
     }
+    if (!settings.highlight || !host.guidesShown()) return lines;  // Highlight off, or the guides hidden: none drawn
     const std::shared_ptr<const GuideHierarchy> h = host.shownHierarchy();
     if (!h) return lines;
     visibility(settings.maskByScalp ? host.scalp() : nullptr, view);

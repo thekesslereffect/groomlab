@@ -580,6 +580,17 @@ def set_guides_visible(groom, on):
     cmds.setAttr(groom + ".displayGuides", bool(on))
 
 
+def tubes_visible(groom):
+    """Whether the groom's tubes show with every tool (displayTubes: the Groom Tools' tubes eye; the
+    Tube and Roots tools show them either way)."""
+    return bool(cmds.getAttr(groom + ".displayTubes"))
+
+
+def set_tubes_visible(groom, on):
+    """Show or hide the groom's tubes with every tool (displayTubes), one undo step."""
+    cmds.setAttr(groom + ".displayTubes", bool(on))
+
+
 def set_all_hair_visible(on):
     """Show or hide every groom's hair in the viewport (GroomLab > Display; Shift+click the Groom
     Tools' eye), one undo step. Returns the grooms."""
@@ -589,6 +600,20 @@ def set_all_hair_visible(on):
             try:
                 if hair_visible(groom) != bool(on):
                     set_hair_visible(groom, on)
+            except RuntimeError:  # locked, keyed or driven: left as it is
+                pass
+    return grooms
+
+
+def set_all_tubes_visible(on):
+    """Show or hide every groom's tubes (Shift+click the Groom Tools' tubes eye), one undo step.
+    Returns the grooms."""
+    grooms = list_grooms()
+    with undo_chunk("%s all tubes" % ("show" if on else "hide")):
+        for groom in grooms:
+            try:
+                if tubes_visible(groom) != bool(on):
+                    set_tubes_visible(groom, on)
             except RuntimeError:  # locked, keyed or driven: left as it is
                 pass
     return grooms

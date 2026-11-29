@@ -619,6 +619,8 @@ void bindGraph(py::module_& m) {
           "Parses a graph from JSON text (or a dict). Empty text or '{}' gives the default graph. Raises GraphError.");
     m.def("save_graph_json", &saveGraphJson, py::arg("document"));
     m.def("default_graph_json", []() { return defaultGraphJson(); }, "Scalp -> Scatter -> Interpolate (with Guides) -> Length -> Width -> Resample -> Output, as JSON.");
+    m.def("rename_retired_node_types", &renameRetiredNodeTypes, py::arg("graph_json"),
+          "The graph with node types renamed since it was saved (Sculpt: SculptGuides), compounds' too; as is when none.");
     m.def("default_graph", []() { return jsonLoads(defaultGraphJson()); }, "The default graph parsed into Python objects.");
     m.def("operator_specs_json", &operatorSpecsJson, "Every registered operator (ports, params) as JSON text.");
     m.def("operator_specs", []() { return jsonLoads(operatorSpecsJson()); }, "Every registered operator (ports, params) as a list of dicts.");

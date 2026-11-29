@@ -863,6 +863,25 @@ class GroomingTest(unittest.TestCase):
         self.assertEqual(cmds.getAttr(groom + ".sculptData"), second)
         self.assertEqual(sculpts.target(groom), "sculpt1")
         self.assertGreater(cmds.getAttr(groom + ".outStrandCount"), 0)
+        # Saved before 0.52.0, when the node was a Sculpt: it opens as a SculptGuides, its edits and
+        # the brushes' target kept, and the brushes find it (rename_retired_node_types).
+        with open(scene) as f:
+            text = f.read()
+        self.assertIn('SculptGuides\\"', text)
+        old_scene = os.path.join(folder, "sculpt_051.ma")
+        with open(old_scene, "w") as f:
+            f.write(text.replace('SculptGuides\\"', 'Sculpt\\"'))
+        cmds.file(old_scene, open=True, force=True)
+        groom = cmds.ls(type="groomLabShape")[0]
+        self.assertEqual([n["type"] for n in groomlab.get_graph(groom)["nodes"] if n["name"] == "sculpt1"], ["SculptGuides"])
+        self.assertEqual(cmds.getAttr(groom + ".sculptData"), second)
+        self.assertEqual(sculpts.sculpt_nodes(groom), ["sculpt1"])
+        self.assertEqual(sculpts.target(groom), "sculpt1")
+        self.assertEqual(groomlab.errors(groom), [])
+        self.assertGreater(cmds.getAttr(groom + ".outStrandCount"), 0)
+        self.assertEqual(groomlab.rename_retired_node_types(), [])  # done once
+        cmds.file(scene, open=True, force=True)
+        groom = cmds.ls(type="groomLabShape")[0]
 
         # Renamed in the graph model: the edits and the target go along, in its undo step.
         model = GraphModel.from_groom(groom)

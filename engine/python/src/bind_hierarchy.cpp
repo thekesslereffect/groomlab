@@ -831,6 +831,7 @@ void bindHierarchy(py::module_& m) {
         .def_readwrite("collide", &PyBrushSettings::collide)
         .def_readwrite("collide_offset", &PyBrushSettings::collideOffset)
         .def_readwrite("stretch", &PyBrushSettings::stretch)
+        .def_readwrite("stretch_adds_points", &PyBrushSettings::stretchAddsPoints)
         .def_readwrite("straighten", &PyBrushSettings::straighten, "Smooth: relax toward the straight line along the root direction.")
         .def_readwrite("tube_channel", &PyBrushSettings::tubeChannel, "Tube brush: width, flatness or twist.")
         .def_readwrite("freeze", &PyBrushSettings::freeze)

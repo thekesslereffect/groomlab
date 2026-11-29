@@ -44,6 +44,7 @@ from groomlab.base import (  # noqa: F401
 from groomlab.params import (  # noqa: F401
     CONTROL_PREFIX, VECTOR_SUFFIXES, add_control, control_base, copy_graph_text, delete_param_key, get_graph,
     list_controls, param_control, param_key_state, param_plugs, param_value, paste_graph_text, remove_param_animation,
+    rename_retired_node_types,
     select_param_attribute, set_graph, set_param, set_param_key, set_param_value, sync_controls, _control_plugs_of,
     _controls_in, _graph_nodes)
 from groomlab.nodes import (import_node, library_nodes, node_dirs, save_node, update_node, add_script_node, set_script,  # noqa: F401
@@ -95,7 +96,7 @@ from groomlab.groom import (  # noqa: F401
     groom_scale, inputs_summary, list_grooms, lock_groom, pin_groom, pin_new_groom, pinned_groom, rest_mesh, scalp_mesh,
     SEEN_VAR, current_groom, on_current_groom, remove_current_groom_listener, set_current_groom,
     selected_grooms, hair_visible, guides_visible, set_all_hair_visible, set_all_guides_visible, set_hair_visible,
-    set_guides_visible, toggle_all_guides,
+    set_guides_visible, toggle_all_guides, tubes_visible, set_tubes_visible, set_all_tubes_visible,
     set_follow_scalp, set_scale_reference, set_scale_source, scale_source, set_scale_with_scalp, store_scale_references,
     set_rest_mesh, set_scalp)
 from groomlab.transfer import (transfer_groom, get_transfer_markers, set_transfer_markers,  # noqa: F401

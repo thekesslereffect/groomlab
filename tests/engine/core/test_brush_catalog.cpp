@@ -140,7 +140,7 @@ TEST(BrushCatalog, EveryValuesDefaultIsTheSettingsOwn) {
         EXPECT_NEAR(*own, s.defaultValue, 1e-6) << s.id;
     }
     EXPECT_EQ(values, (std::set<std::string>{"radius", "strength", "falloff", "smoothStrength", "selectedOnly", "pressure", "collide",
-                                             "frontFacingOnly", "stretch", "straighten", "length", "segments", "matchNeighbors",
+                                             "frontFacingOnly", "highlight", "stretch", "stretchAddsPoints", "straighten", "length", "segments", "matchNeighbors",
                                              "spacing", "soloNewGuides", "cloneReplace", "alphaAngle", "alphaSpacing",
                                              "alphaInvert"}));
     EXPECT_EQ(brushSettingValue(fresh, "newGuides"), std::nullopt);

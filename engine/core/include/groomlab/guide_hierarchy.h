@@ -613,6 +613,11 @@ public:
     std::uint64_t contentHash() const;
     std::uint64_t computeContentHash() const;
 
+    // Guides that stand for strands (a SculptStrands node's, shown for the brushes to shape them:
+    // GroomSession::sculptHierarchy): drawn without tubes. Display only: not saved, not hashed.
+    void setStandsForStrands(bool on) { standsForStrands_ = on; }
+    bool standsForStrands() const { return standsForStrands_; }
+
     // JSON round trip, for storage on the Maya node.
     std::string toJson() const;
     static GuideHierarchy fromJson(const std::string& text);  // throws std::runtime_error
@@ -675,6 +680,7 @@ private:
     GuideId nextGuideId_ = 1;
     std::uint64_t boundTopology_ = 0;
     float scale_ = 1.0f;  // setScale
+    bool standsForStrands_ = false;  // setStandsForStrands
     // The library's owned shapes (kOwnedTubeShapePrefix) no guide takes any more, removed.
     void pruneOwnedTubeShapes();
     // setTubeShape's and setOwnedTubeShape's work, once the name is checked.

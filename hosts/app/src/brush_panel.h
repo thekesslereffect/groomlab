@@ -175,6 +175,8 @@ private:
     QToolButton* pressure_ = nullptr;
     QToolButton* collide_ = nullptr;
     QToolButton* stretch_ = nullptr;
+    QToolButton* highlight_ = nullptr;  // the guides a press would touch drawn under the cursor
+    QToolButton* stretchPoints_ = nullptr;  // Stretch's points: added (Snake Hook) or kept
     QToolButton* straighten_ = nullptr;
     QToolButton* wholeFaces_ = nullptr;
     QCheckBox* wholeFacesBox_ = nullptr;

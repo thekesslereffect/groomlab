@@ -648,7 +648,7 @@ def main():
                         < card.indexOf(tools.tube_panel.profile_block) < card.indexOf(tools.tube_panel.selected_block),
                         "%s: the levels under the header, the profile under the brush" % tool)
             _expect(not hasattr(tools, "tube_job_row"), "no job switch")
-            _expect(tools.display_popup.isAncestorOf(tools.tube_channel_box), "the tubes' display: the guides menu")
+            _expect(tools.tube_popup.isAncestorOf(tools.tube_channel_box), "the tubes' display: the tubes menu")
             # The pages: Paint's card over its maps (no tile); Photos: no card.
             tools.tool = None
             tools.tabs.setCurrentIndex(palette.TABS.index("paint"))

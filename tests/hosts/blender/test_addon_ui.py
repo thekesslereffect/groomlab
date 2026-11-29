@@ -696,8 +696,8 @@ class ToolsTest(unittest.TestCase):
         self.assertIn(("prop", "tube_mid_shape"), log)
         self.assertIn(("prop", "tube_mid_hold"), log)
         t.tube_profile = "ROOT"
-        self.assertNotIn(("prop", "tube_shaded"), log)  # the tubes' display: the header's guides popover
-        display = drawn(palette.GROOMLAB_PT_guide_display)
+        self.assertNotIn(("prop", "tube_shaded"), log)  # the tubes' display: the header's tubes popover
+        display = drawn(palette.GROOMLAB_PT_tube_display)
         self.assertIn(("prop", "tube_shaded"), display)  # the brush's tubes shaded, and as wires
         self.assertIn(("prop", "tube_wireframe"), display)
         # The library: Edit as Custom, New, Duplicate, Rename, Apply, Delete.
@@ -928,14 +928,18 @@ class ToolsTest(unittest.TestCase):
         self.assertIn(("prop", "segments_by_length"), segments)
         self.assertNotIn(("prop", "guide_color_mode"), log)  # how the guides draw: the guides' popover
         display = drawn(palette.GROOMLAB_PT_guide_display)
-        # One row of what shows, then the guides' look, then the tubes' look; no Level menu.
-        for name in ("show_guides", "show_parts", "show_flow", "show_tubes", "guide_width", "guide_points",
-                     "guide_color_mode", "guides_smoothed", "tube_shaded", "tube_wireframe", "tube_colors",
-                     "tube_level_colors"):
+        # One row of what shows, then the guides' look; no Level menu. The tubes: their own eye
+        # (show_tubes) and popover (their look).
+        for name in ("show_guides", "show_parts", "show_flow", "guide_width", "guide_points",
+                     "guide_color_mode", "guides_smoothed"):
             self.assertIn(("prop", name), display)
-        for gone in ("tubes_always", "tube_view_level"):
+        for gone in ("tubes_always", "tube_view_level", "show_tubes", "tube_shaded"):
             self.assertNotIn(("prop", gone), display)
         self.assertIn(("popover", "GROOMLAB_PT_guide_display"), log)  # beside the guides' eye
+        self.assertIn(("popover", "GROOMLAB_PT_tube_display"), log)  # beside the tubes' eye
+        tube_display = drawn(palette.GROOMLAB_PT_tube_display)
+        for name in ("tube_shaded", "tube_wireframe", "tube_colors", "tube_level_colors"):
+            self.assertIn(("prop", name), tube_display)
         # The card's header: the brush's name and what the next stroke edits.
         self.assertIn(("label", "Comb"), log)
         self.assertIn(("label", "primary on Base groom"), log)
@@ -955,10 +959,11 @@ class ToolsTest(unittest.TestCase):
         # The pie: the tail after the catalog's overflow.
         log = drawn(bpy.types.GROOMLAB_MT_pie)
         self.assertEqual(texts(log)[-8:-5], ["Select", "Freeze", "Groom Tools"])
-        # The header's eyes: the strands and the guides (groomlab.eye; Shift+click or right-click:
+        # The header's eyes: the strands, the guides and the tubes (groomlab.eye; Shift+click or right-click:
         # every groom's), and the right-click menu's Show / Hide All from palette.json.
         header = [e for e in drawn(palette.VIEW3D_PT_groomlab_tools) if e[0] == "op_text" and e[1] == "groomlab.eye"]
-        self.assertEqual([(e[3].what, e[3].mode) for e in header], [("STRANDS", "TOGGLE"), ("GUIDES", "TOGGLE")])
+        self.assertEqual([(e[3].what, e[3].mode) for e in header],
+                         [("STRANDS", "TOGGLE"), ("GUIDES", "TOGGLE"), ("TUBES", "TOGGLE")])
 
         class EyeContext(object):
             scene = bpy.context.scene

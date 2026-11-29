@@ -13,10 +13,10 @@ namespace {
 
 // The settings a sculpting brush's card always shows.
 const std::vector<std::string> kBrushCommon = {"radius", "strength", "falloff", "falloffProfile", "symmetry", "selectedOnly",
-                                               "pressure", "collide", "frontFacingOnly"};
+                                               "pressure", "collide", "frontFacingOnly", "highlight"};
 // The shaping brushes' too: their strength from root to tip.
 const std::vector<std::string> kShaping = {"radius", "strength", "falloff", "falloffProfile", "strengthProfile", "symmetry",
-                                           "selectedOnly", "pressure", "collide", "frontFacingOnly"};
+                                           "selectedOnly", "pressure", "collide", "frontFacingOnly", "highlight"};
 
 std::vector<std::string> with(std::vector<std::string> base, std::initializer_list<const char*> more) {
     for (const char* s : more) base.emplace_back(s);
@@ -58,7 +58,7 @@ std::vector<BrushEntry> makeCatalog() {
         // Shape.
         {"comb", "Comb", C::Shape, 0, "comb", 1.0f, false,
          "Drag guides along the stroke, roots pinned (Stretch: they get longer or shorter as you pull).",
-         with(kShaping, {"stretch", "targets", "tubeLevels"})},  // (the levels' row: a groom with tube levels, #132)
+         with(kShaping, {"stretch", "stretchAddsPoints", "targets", "tubeLevels"})},  // (the levels' row: a groom with tube levels, #132)
         {"slide", "Slide", C::Shape, 0, "slide", 1.0f, false,
          "Move roots along the scalp; guides keep their shape (fix a root without redrawing). Strength along the "
          "guide: how much of each guide follows its root (Root Only: the root alone moves, the rest stays put)",
@@ -212,11 +212,16 @@ const std::vector<BrushSettingSpec>& brushSettingSpecs() {
         flag({"selectedOnly", "Selected only", "Only the selected guides, scaled by the soft selection"}, false),
         flag({"pressure", "Pen pressure", "A tablet's pressure scales the strength"}, true),
         flag({"collide", "Keep off scalp", "Guides never dip into the scalp"}, true),
+        flag({"highlight", "Highlight", "On: the guides the brush would touch are drawn under the cursor before you press. "
+                                        "Off: none (while the guides are hidden, none either way)"}, true),
         flag({"frontFacingOnly", "Front facing only", "What the scalp hides from the camera gets no weight: a stroke never reaches "
                                                       "guides, parts, flow arrows or paint on the far side of the head"},
              true),
         flag({"stretch", "Stretch", "On: guides get longer (or shorter) as you pull them, like ZBrush's Snake Hook: points are added or "
                    "removed so the segments keep their length. Off: they keep their length"}, false),
+        flag({"stretchAddsPoints", "Add points", "With Stretch on. On: a guide gains points as it grows and loses them as it "
+                                                 "shrinks, its segments keeping their length (Snake Hook). Off: it keeps the "
+                                                 "points it has, its segments growing or shrinking evenly"}, true),
         flag({"straighten", "Straighten", "On: guides relax toward the straight line along their root direction. Off: only "
                                           "their kinks are taken out"},
              false),

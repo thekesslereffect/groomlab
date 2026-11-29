@@ -2213,13 +2213,15 @@ def open_graph_editor():
 def show_all(what, on):
     """GroomLab > Display (and the Groom Tools' eyes, Shift+click or right-click): every groom's hair
     (`what` "hair": the strands alone) or guides ("guides"), shown or hidden in one undo step; said
-    in the viewport."""
+    in the viewport. "tubes": every groom's tubes (the Groom Tools' tubes eye, Shift+click)."""
     import groomlab
-    grooms = (groomlab.set_all_guides_visible if what == "guides" else groomlab.set_all_hair_visible)(on)
+    setter = {"guides": groomlab.set_all_guides_visible, "tubes": groomlab.set_all_tubes_visible}.get(
+        what, groomlab.set_all_hair_visible)
+    grooms = setter(on)
     if cmds.about(batch=True):
         return grooms
-    messages.say("%s %s" % (
-        "every groom's guides" if what == "guides" else "every groom's hair", "shown" if on else "hidden"), warning=False)
+    messages.say("every groom's %s %s" % (what if what in ("guides", "tubes") else "hair", "shown" if on else "hidden"),
+                 warning=False)
     return grooms
 
 
