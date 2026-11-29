@@ -13,6 +13,21 @@ version. While GroomLab is in early access, a node's params can still change bet
 param renamed, or two merged into one); the entries below say when one does and what to set. Once
 it leaves early access, saved grooms will keep their look across updates.
 
+## 0.52.1 (November 29, 2026)
+
+- **Grooms with a Sculpt node open again** (#141). 0.52.0 renamed the node to SculptGuides; a groom
+  saved before it now opens with the node renamed, keeping its name, settings and sculpted edits.
+  Save the scene (or the groom) to keep the new name.
+- **Tubes are off by default** and have an eye of their own in the Groom Tools header, after the
+  guides' eye (#142). The arrow beside it sets how they draw: Shaded, Wireframe, Colors, Level
+  colors. The guides menu no longer has a Tubes pill. A SculptStrands node's strands, shown while
+  you brush them, no longer draw tubes.
+- **Stretch can keep a guide's points** (#143): Comb's **Add points**, on by default, adds and
+  removes points as a guide grows or shrinks (Snake Hook); off, a stretched guide keeps the points
+  it has, respaced evenly as you pull.
+- **Highlight** in the guides menu (#144): turn it off and brushes no longer outline the guides
+  they would touch under the cursor. While the guides are hidden, nothing is outlined.
+
 ## 0.52.0 (November 28, 2026)
 
 - **AI agents groom in GroomLab.** `groomlab-cli mcp` is an MCP server: Claude Code, Claude Desktop,
