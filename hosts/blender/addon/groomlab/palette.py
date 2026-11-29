@@ -609,7 +609,6 @@ class VIEW3D_PT_groomlab_tools(bpy.types.Panel):
         toggles = [(p, text) for k, p, text in (("symmetry", "symmetry", "Mirror"),
                                                 ("pressure", "pressure", "Pressure"),
                                                 ("collide", "collide", "Keep off scalp"),
-                                                ("highlight", "highlight", "Highlight"),
                                                 ("stretch", "stretch", "Stretch"),
                                                 ("straighten", "straighten", "Straighten"))
                    if k in uses]
@@ -1189,7 +1188,7 @@ class GROOMLAB_PT_guide_display(_Popover, bpy.types.Panel):
         layout.prop(d, "guide_color_mode", text="Colors", expand=True)
         if d.guide_color_mode == "layer":
             layout.prop(d, "guide_color_layer")
-        pills(layout, context, [(d, "guides_smoothed", None)], width)
+        pills(layout, context, [(d, "guides_smoothed", None), (d, "guide_highlight", "Highlight")], width)
 
 
 class GROOMLAB_PT_tube_display(_Popover, bpy.types.Panel):

@@ -137,6 +137,7 @@ def settings_for(scalp, scene):
     s = {"guides": bool(d.show_guides), "parts": bool(d.show_parts), "tubes": bool(d.show_tubes), "flow": bool(d.show_flow),
          "guidePoints": d.guide_points, "guideColorMode": d.guide_color_mode,
          "guideWidth": float(d.guide_width), "guideSmoothing": 4 if d.guides_smoothed else 1,
+         "guideHighlight": bool(d.guide_highlight),
          # The automatic guide colors start from the groom's own hue (its name, as Maya's transform).
          "guideColorSeed": scalp.name, "theme": tools.theme()}
     if d.guide_color_mode == "layer" and d.guide_color_layer:

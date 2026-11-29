@@ -149,7 +149,6 @@ void applySettings(BrushToolSettings& s, const py::dict& kwargs) {
         else if (key == "paint_mode") s.brush.paintMode = paintModeFromString(v.cast<std::string>());
         else if (key == "pressure") s.pressure = v.cast<bool>();
         else if (key == "mask_by_scalp") s.maskByScalp = v.cast<bool>();
-        else if (key == "highlight") s.highlight = v.cast<bool>();
         else if (key == "erase_guides") s.eraseGuides = v.cast<bool>();
         else if (key == "erase_parts") s.eraseParts = v.cast<bool>();
         else if (key == "erase_flow") s.eraseFlow = v.cast<bool>();
@@ -266,7 +265,6 @@ void bindStroke(py::module_& m) {
         .def_readwrite("screen_radius", &BrushToolSettings::screenRadius)
         .def_readwrite("paint_kind", &BrushToolSettings::paintKind)
         .def_readwrite("mask_by_scalp", &BrushToolSettings::maskByScalp)
-        .def_readwrite("highlight", &BrushToolSettings::highlight)
         .def_readwrite("pressure", &BrushToolSettings::pressure)
         .def_readwrite("selected_only", &BrushToolSettings::selectedOnly)
         .def("__repr__", [](const BrushToolSettings& s) {

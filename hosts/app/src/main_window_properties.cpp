@@ -358,6 +358,8 @@ void MainWindow::buildProperties() {
     p->setControl("scalp", scalp_);
     onTop_ = check(true);
     keep("overlaysOnTop", onTop_);
+    highlight_ = check(settings_.guideHighlight);
+    keep("guideHighlight", highlight_);
     gpuPreview_ = check(gpu_.enabled());
     p->setControl("gpuPreview", gpuPreview_);
     // The strand colors (Maya's strandColorMode): solid or lit under the look, a color set of the
@@ -530,6 +532,7 @@ void MainWindow::buildProperties() {
     connect(guides_, &QCheckBox::toggled, groomTools_, &GroomTools::setGuidesVisible);  // the guides' eye follows
     toggle(flow_, &DisplaySettings::flow);
     toggle(parts_, &DisplaySettings::parts);
+    toggle(highlight_, &DisplaySettings::guideHighlight);
     toggle(tubes_, &DisplaySettings::tubes);
     toggle(instances_, &DisplaySettings::instances);
     toggle(lighting_, &DisplaySettings::lighting);
@@ -767,9 +770,11 @@ void MainWindow::fillGuideDisplay() {
     mirror(shown, tr("Parts"), "display_parts", parts_, tr("The part lines the Part tool draws"));
     mirror(shown, tr("Flow"), "display_flow", flow_, tr("The flow arrows and the field they make (a pale preview)"));
     groomTools_->setTubesVisible(tubes_->isChecked());
-    // The guides hidden: the brushes' hover draws none of them either.
-    brush_.setGuidesShown(guides_->isChecked());
-    connect(guides_, &QCheckBox::toggled, this, [this](bool on) { brush_.setGuidesShown(on); });
+    // The brushes' hover outline: the guides shown and their Highlight on.
+    auto highlights = [this] { brush_.setHighlightsGuides(guides_->isChecked() && highlight_->isChecked()); };
+    highlights();
+    connect(guides_, &QCheckBox::toggled, this, highlights);
+    connect(highlight_, &QCheckBox::toggled, this, highlights);
     connect(groomTools_, &GroomTools::tubesVisibilityToggled, tubes_, [this](bool on) {
         if (tubes_->isChecked() != on) tubes_->setChecked(on);
     });
@@ -849,6 +854,8 @@ void MainWindow::fillGuideDisplay() {
     look->addWidget(smoothed);
     mirror(look, tr("On top"), "display_overlaysOnTop", onTop_,
            tr("Guides, parts and flow draw over the hair (off: hidden behind the hair and the head)"));
+    mirror(look, tr("Highlight"), "display_guideHighlight", highlight_,
+           tr("Before you press, the guides a brush would touch are outlined under the cursor (none while the guides are hidden)"));
     rows->addWidget(lookRow);
 }
 

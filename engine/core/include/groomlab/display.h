@@ -507,6 +507,9 @@ struct DisplaySettings {
     // Guides (off: their part lines and flow arrows hidden with them); `parts`: the part lines
     // (the Part tool's), shown with the guides.
     bool guides = true, parts = true;
+    // The brushes' hover outline of the guides a press would touch (the guides display's Highlight;
+    // StrokeHost::highlightsGuides): hosts hand it to their brushes, the builder draws nothing of it.
+    bool guideHighlight = true;
     // The tubes (buildTubeDisplay, every host's, as Maya's draw override shows them), one way of
     // drawing them: shown with every tool (`tubes`: the groom's Tubes switch, the guides display;
     // hiding the guides leaves them, issue #139) or

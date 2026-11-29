@@ -75,9 +75,6 @@ struct BrushToolSettings {
     // Interactive: what the scalp hides from the camera gets no weight (guide points, part points,
     // flow arrows, painted vertices behind the head), so a stroke never reaches through the head.
     bool maskByScalp = true;
-    // Interactive: before a press, the guides the brush would touch drawn under the cursor
-    // (BrushTool::affectedLines); off, none (the guides hidden: none either way).
-    bool highlight = true;
     // What the Erase brush removes where it passes (interactive); the Part tool with Ctrl erases
     // parts the same way.
     bool eraseGuides = true;
@@ -490,9 +487,10 @@ public:
     virtual std::set<std::string> hiddenGroups() { return {}; }
     virtual std::string mixedView() { return {}; }  // the tube hierarchy's Mixed view (display.h MixedView)
     virtual int guideSmoothing() { return 0; }  // how hover lines are drawn (smoothPolyline)
-    // Whether the groom's guides show (its guides eye): hidden, the brush's hover draws none of the
-    // guides it would touch (affectedLines); strokes shape them all the same.
-    virtual bool guidesShown() { return true; }
+    // Whether the brush's hover outlines the guides it would touch (affectedLines): the groom's guides
+    // shown (their eye) and its guides display's Highlight on (DisplaySettings::guideHighlight).
+    // Strokes shape the guides all the same.
+    virtual bool highlightsGuides() { return true; }
     // Shot sculpting: strokes reshape the groom as shown and record a corrective at this time.
     virtual bool shotSculpt() { return false; }
     virtual double seconds() { return 0.0; }
@@ -547,7 +545,7 @@ public:
     bool paintSelection(const std::vector<GuideId>& selection, bool final) override;
     float softSelectRadius() override { return softRadius_; }
     std::set<std::string> hiddenGroups() override { return hidden_; }
-    bool guidesShown() override { return guidesShown_; }
+    bool highlightsGuides() override { return highlights_; }
     std::string mixedView() override { return mixedView_; }
     int guideSmoothing() override { return smoothing_; }
     bool shotSculpt() override { return shot_; }
@@ -574,7 +572,7 @@ public:
         softRadius_ = softRadius;
     }
     void setHiddenGroups(std::set<std::string> groups) { hidden_ = std::move(groups); }
-    void setGuidesShown(bool shown) { guidesShown_ = shown; }  // the guides eye (guidesShown)
+    void setHighlightsGuides(bool on) { highlights_ = on; }  // the guides shown and Highlight on
     void setMixedView(std::string view) { mixedView_ = std::move(view); }  // the Tube hierarchy's Mixed view (display.h MixedView)
     void setGuideSmoothing(int smoothing) { smoothing_ = smoothing; }
     void setShotSculpt(bool on, double seconds = 0.0, long frame = 0, std::string layer = {});
@@ -597,7 +595,7 @@ private:
     GroomSession& session_;
     std::vector<GuideId> selection_;
     float softRadius_ = 0.0f;
-    bool guidesShown_ = true;
+    bool highlights_ = true;
     std::set<std::string> hidden_;
     std::string mixedView_;
     int smoothing_ = 0;

@@ -140,7 +140,7 @@ struct ToolState {
     std::vector<GuideId> selection;
     float softRadius = 0.0f;
     std::set<std::string> hidden;
-    bool guidesShown = true;  // the display's guides (show_guides), for the hover
+    bool highlights = true;  // the display's guides shown and Highlight on, for the hover
     std::uint64_t selectionVersion = 1;
 
     // The corrective layer strokes sculpt into ("" the base groom; setShotLayer).
@@ -565,7 +565,7 @@ void prepareHost(ToolState& t) {
     pruneSelection(t);
     t.host.setSelection(t.selection, t.softRadius);
     t.host.setHiddenGroups(t.hidden);
-    t.host.setGuidesShown(t.guidesShown);
+    t.host.setHighlightsGuides(t.highlights);
     applyShotLayer(t);
 }
 
@@ -2541,6 +2541,7 @@ DisplaySettings displaySettingsOf(ToolState& t, const json& v) {
     for (const auto& [key, x] : v.items()) {
         const char* k = key.c_str();
         if (key == "guides") s.guides = settingBool(x, k);
+        else if (key == "guideHighlight") s.guideHighlight = settingBool(x, k);  // (the brushes' hover outline)
         else if (key == "parts") s.parts = settingBool(x, k);            // the part lines (with the guides)
         else if (key == "tubes") s.tubes = settingBool(x, k);            // the Tubes switch: the tubes with every tool
         else if (key == "toolTubes") s.toolTubes = settingBool(x, k);    // the Tube or Roots tool up: its tubes shown
@@ -2640,7 +2641,7 @@ json display(ToolState& t, const json& args) {
     GroomSession& session = *s.groom;
     const HostSpace& space = s.space;
     DisplaySettings settings = displaySettingsOf(t, args.contains("settings") ? args["settings"] : json(nullptr));
-    t.guidesShown = settings.guides;  // (the groom's guides eye: hidden, the brushes' hover draws none)
+    t.highlights = settings.guides && settings.guideHighlight;  // (the brushes' hover outline)
     if (t.tool.settings.tool == BrushToolSettings::Tool::Roots && !t.selectTool && t.tool.roots().hidesGuides()) {
         // Edit roots: the guides and their tubes hidden, only the roots' outlines (Maya's too).
         settings.guides = settings.tubes = settings.tubeWires = settings.tubeShaded = false;

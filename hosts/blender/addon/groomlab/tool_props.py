@@ -609,9 +609,6 @@ class GroomLabTools(bpy.types.PropertyGroup):
     front_facing: BoolProperty(name="Front facing only", default=True, update=_push(),
                                description="What the scalp hides from the camera gets no weight: a stroke never reaches "
                                            "guides, parts, flow arrows or paint on the far side of the head")
-    highlight: BoolProperty(name="Highlight", default=True, update=_push(),
-                            description="On: the guides the brush would touch are drawn under the cursor before you "
-                                        "press. Off: none (while the guides are hidden, none either way)")
     stretch: BoolProperty(name="Stretch", default=False, update=_push(),
                           description="On: guides get longer (or shorter) as you pull them. Off: they keep their length")
     stretch_adds_points: BoolProperty(name="Add points", default=True, update=_push(),
@@ -957,6 +954,9 @@ class GroomLabGroomDisplay(bpy.types.PropertyGroup):
     # The rest of the guides' display (Maya's Attribute Editor had them; the Groom Tools' guides menu now).
     guide_width: FloatProperty(name="Width", default=2.0, min=0.5, max=20.0, soft_min=1.0, soft_max=6.0, update=_display,
                                description="The guides' width in pixels (selected guides one more)")
+    guide_highlight: BoolProperty(name="Highlight", default=True, update=_display,
+                                  description="Before you press, the guides a brush would touch are outlined under the "
+                                              "cursor (none while the guides are hidden)")
     guides_smoothed: BoolProperty(name="Smoothed", default=True, update=_display,
                                   description="Guides draw as a smooth curve through their points (off: straight "
                                               "segments)")

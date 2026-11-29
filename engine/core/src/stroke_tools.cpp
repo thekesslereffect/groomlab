@@ -233,7 +233,6 @@ std::optional<double> brushSettingValue(const BrushToolSettings& s, const std::s
     if (id == "pressure") return s.pressure ? 1.0 : 0.0;
     if (id == "collide") return s.brush.collide ? 1.0 : 0.0;
     if (id == "frontFacingOnly") return s.maskByScalp ? 1.0 : 0.0;
-    if (id == "highlight") return s.highlight ? 1.0 : 0.0;
     if (id == "stretch") return s.brush.stretch ? 1.0 : 0.0;
     if (id == "stretchAddsPoints") return s.brush.stretchAddsPoints ? 1.0 : 0.0;
     if (id == "straighten") return s.brush.straighten ? 1.0 : 0.0;

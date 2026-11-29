@@ -936,6 +936,7 @@ private:
     QCheckBox* coverageDensity_ = nullptr;
     QCheckBox* clumpLod_ = nullptr;
     QCheckBox* scalp_ = nullptr;
+    QCheckBox* highlight_ = nullptr;  // the brushes' hover outline (the guides display's Highlight)
     QCheckBox* onTop_ = nullptr;  // the guides, parts and flow over the hair (the guides display's On top)
     QCheckBox* lookdev_ = nullptr;
     QCheckBox* gpuPreview_ = nullptr;

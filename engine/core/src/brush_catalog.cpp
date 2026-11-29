@@ -13,10 +13,10 @@ namespace {
 
 // The settings a sculpting brush's card always shows.
 const std::vector<std::string> kBrushCommon = {"radius", "strength", "falloff", "falloffProfile", "symmetry", "selectedOnly",
-                                               "pressure", "collide", "frontFacingOnly", "highlight"};
+                                               "pressure", "collide", "frontFacingOnly"};
 // The shaping brushes' too: their strength from root to tip.
 const std::vector<std::string> kShaping = {"radius", "strength", "falloff", "falloffProfile", "strengthProfile", "symmetry",
-                                           "selectedOnly", "pressure", "collide", "frontFacingOnly", "highlight"};
+                                           "selectedOnly", "pressure", "collide", "frontFacingOnly"};
 
 std::vector<std::string> with(std::vector<std::string> base, std::initializer_list<const char*> more) {
     for (const char* s : more) base.emplace_back(s);
@@ -212,8 +212,6 @@ const std::vector<BrushSettingSpec>& brushSettingSpecs() {
         flag({"selectedOnly", "Selected only", "Only the selected guides, scaled by the soft selection"}, false),
         flag({"pressure", "Pen pressure", "A tablet's pressure scales the strength"}, true),
         flag({"collide", "Keep off scalp", "Guides never dip into the scalp"}, true),
-        flag({"highlight", "Highlight", "On: the guides the brush would touch are drawn under the cursor before you press. "
-                                        "Off: none (while the guides are hidden, none either way)"}, true),
         flag({"frontFacingOnly", "Front facing only", "What the scalp hides from the camera gets no weight: a stroke never reaches "
                                                       "guides, parts, flow arrows or paint on the far side of the head"},
              true),

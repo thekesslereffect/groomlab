@@ -633,7 +633,6 @@ QString radialIcon(const std::string& stem) {
 bool* optionSwitch(BrushToolSettings& s, const std::string& setting) {
     if (setting == "stretch") return &s.brush.stretch;
     if (setting == "stretchAddsPoints") return &s.brush.stretchAddsPoints;
-    if (setting == "highlight") return &s.highlight;
     if (setting == "straighten") return &s.brush.straighten;
     if (setting == "collide") return &s.brush.collide;
     if (setting == "pressure") return &s.pressure;

@@ -124,8 +124,9 @@ public:
     std::vector<std::string> takeWarnings();
 
     // ---- Hover and the overlay -----------------------------------------------------------------
-    // Whether the guides show (the guides eye): hidden, the hover draws none of them.
-    void setGuidesShown(bool shown);
+    // Whether the hover outlines the guides a press would touch: the guides shown (their eye) and
+    // their Highlight on (the guides display's).
+    void setHighlightsGuides(bool on);
     // The cursor at `at` (not pressed): the guides the brush would touch and the ring under it
     // go into the overlay. The ring alone while a stroke is live; clearHover empties it.
     void hover(const QPointF& at);
@@ -173,7 +174,7 @@ private:
 
     GroomDocument* document_ = nullptr;
     std::unique_ptr<DocumentStrokeHost> host_;
-    bool guidesShown_ = true;  // setGuidesShown
+    bool highlights_ = true;  // setHighlightsGuides
     BrushTool tool_;
     ToolView view_;
     int width_ = 0, height_ = 0;

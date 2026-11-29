@@ -201,9 +201,6 @@ BrushPanel::BrushPanel(QWidget* parent) : QFrame(parent) {
         };
         pressure_ = toggle("pressure", tr("Pressure"), [this] { return session_->settings().pressure; }, switchSetter("pressure"));
         collide_ = toggle("collide", tr("Keep off scalp"), [this] { return session_->settings().brush.collide; }, switchSetter("collide"));
-        // Highlight: the guides a press would touch drawn under the cursor (none while the guides are hidden).
-        highlight_ = toggle("highlight", settingLabel("highlight"), [this] { return session_->settings().highlight; },
-                            switchSetter("highlight"));
         stretch_ = toggle("stretch", tr("Stretch"), [this] { return session_->settings().brush.stretch; }, switchSetter("stretch"));
         // Stretch's points: added and taken out as a guide grows and shrinks (Snake Hook), or kept.
         stretchPoints_ = toggle("stretchAddsPoints", settingLabel("stretchAddsPoints"),
@@ -999,7 +996,6 @@ void BrushPanel::setTool(const std::string& id) {
     setRowVisible(soloNew_, uses("newGuides"));
     setRowVisible(placeCollide_, false);  // (the toggles row's Keep off scalp)
     stretch_->setVisible(uses("stretch"));
-    highlight_->setVisible(uses("highlight"));
     stretchPoints_->setVisible(uses("stretchAddsPoints"));
     stretchPoints_->setEnabled(stretch_->isChecked());
     straighten_->setVisible(uses("straighten"));
@@ -1051,8 +1047,7 @@ void BrushPanel::setTool(const std::string& id) {
     applies_->setVisible(false);
     bool anyToggle = false;
     for (QAbstractButton* b : {static_cast<QAbstractButton*>(symmetry_), static_cast<QAbstractButton*>(pressure_), static_cast<QAbstractButton*>(collide_),
-                               static_cast<QAbstractButton*>(highlight_), static_cast<QAbstractButton*>(stretch_),
-                               static_cast<QAbstractButton*>(stretchPoints_),
+                               static_cast<QAbstractButton*>(stretch_), static_cast<QAbstractButton*>(stretchPoints_),
                                static_cast<QAbstractButton*>(straighten_), static_cast<QAbstractButton*>(wholeFaces_)}) {
         anyToggle = anyToggle || !b->isHidden();
     }

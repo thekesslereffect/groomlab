@@ -231,9 +231,9 @@ std::vector<std::string> BrushSession::takeWarnings() {
     return out;
 }
 
-void BrushSession::setGuidesShown(bool shown) {
-    guidesShown_ = shown;
-    if (host_) host_->setGuidesShown(shown);
+void BrushSession::setHighlightsGuides(bool on) {
+    highlights_ = on;
+    if (host_) host_->setHighlightsGuides(on);
 }
 
 void BrushSession::hover(const QPointF& at) {
@@ -296,7 +296,7 @@ void BrushSession::rebuildOverlay(const QPointF& at, bool withLines) {
     // Every host's overlay (the editor's brushOverlay, tool_overlay.h): the guides the brush would
     // touch, the line of symmetry, the ring (on the scalp, else at the camera target's depth; the
     // shaping brushes' in the theme's tone, a held key's state on it) and a Part or Flow path.
-    host_->setGuidesShown(guidesShown_);
+    host_->setHighlightsGuides(highlights_);
     OverlayRequest request;
     request.x = p[0];
     request.y = p[1];

@@ -597,13 +597,10 @@ TEST(Stroke, PickLevelAndHover) {
     EXPECT_FALSE(tool.affectedLines(*g.host, view, x, y).empty());
     EXPECT_TRUE(tool.affectedLines(*g.host, view, 2, 2).empty());
     EXPECT_EQ(tool.affectedLines(*g.host, view, x, y).size(), tool.affectedLines(*g.host, hostOnly(view), x, y).size());
-    // The guides hidden (their eye): the hover draws none of them.
-    g.host->setGuidesShown(false);
+    // The guides hidden, or their Highlight off (the host's highlightsGuides): the hover draws none.
+    g.host->setHighlightsGuides(false);
     EXPECT_TRUE(tool.affectedLines(*g.host, view, x, y).empty());
-    g.host->setGuidesShown(true);
-    tool.settings.highlight = false;  // (Highlight off: none either)
-    EXPECT_TRUE(tool.affectedLines(*g.host, view, x, y).empty());
-    tool.settings.highlight = true;
+    g.host->setHighlightsGuides(true);
 
     // Issue 93: with guides selected (every other guide frozen), hover lights only what the
     // brush would edit: the selection, never the frozen guides under the circle.

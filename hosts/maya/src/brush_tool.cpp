@@ -87,7 +87,6 @@ const char* kPlaceTubeFlag[] = {"-ptb", "-placeTube"};
 const char* kSpacingFlag[] = {"-sp", "-spacing"};
 const char* kCollideFlag[] = {"-col", "-collide"};
 const char* kMaskScalpFlag[] = {"-msk", "-maskByScalp"};
-const char* kHighlightFlag[] = {"-hlt", "-highlight"};  // the guides a press would touch drawn under the cursor
 const char* kStretchFlag[] = {"-sr", "-stretch"};
 const char* kStretchAddsPointsFlag[] = {"-sap", "-stretchAddsPoints"};  // Stretch's points: added (on) or kept
 const char* kStraightenFlag[] = {"-stn", "-straighten"};
@@ -351,7 +350,6 @@ void addBrushFlags(MSyntax& s) {
     s.addFlag(kSpacingFlag[0], kSpacingFlag[1], MSyntax::kDouble);
     s.addFlag(kCollideFlag[0], kCollideFlag[1], MSyntax::kBoolean);
     s.addFlag(kMaskScalpFlag[0], kMaskScalpFlag[1], MSyntax::kBoolean);
-    s.addFlag(kHighlightFlag[0], kHighlightFlag[1], MSyntax::kBoolean);
     s.addFlag(kStretchFlag[0], kStretchFlag[1], MSyntax::kBoolean);
     s.addFlag(kStretchAddsPointsFlag[0], kStretchAddsPointsFlag[1], MSyntax::kBoolean);
     s.addFlag(kStraightenFlag[0], kStraightenFlag[1], MSyntax::kBoolean);
@@ -398,7 +396,7 @@ const SettingFlag kSettingFlags[] = {
     {kLengthFlag, "length", 'd'}, {kSegmentsFlag, "segments", 'i'}, {kTubeRadiusFlag, "tubeRadius", 'd'},
     {kSpacingFlag, "spacing", 'd'}, {kMatchFlag, "matchNeighbors", 'b'}, {kSoloNewFlag, "soloNewGuides", 'b'},
     {kCloneReplaceFlag, "cloneReplace", 'b'},
-    {kCollideFlag, "collide", 'b'}, {kPaintWholeFacesFlag, "paintWholeFaces", 'b'}, {kMaskScalpFlag, "maskByScalp", 'b'}, {kHighlightFlag, "highlight", 'b'},
+    {kCollideFlag, "collide", 'b'}, {kPaintWholeFacesFlag, "paintWholeFaces", 'b'}, {kMaskScalpFlag, "maskByScalp", 'b'},
     {kStretchFlag, "stretch", 'b'}, {kStretchAddsPointsFlag, "stretchAddsPoints", 'b'}, {kStraightenFlag, "straighten", 'b'}, {kSelectedOnlyFlag, "selectedOnly", 'b'},
     {kSymmetryCenterFlag, "symmetryCenter", 'd'}, {kAttributeFlag, "attribute", 's'}, {kPartNameFlag, "partName", 's'},
     {kValueFlag, "value", 'd'}, {kPaintTextureFlag, "paintTexture", 's'}, {kPaintResolutionFlag, "paintResolution", 'i'},
@@ -891,7 +889,10 @@ public:
     }
     float softSelectRadius() override { return readSoftSelectRadius(c_.groom_.node()); }
     std::set<std::string> hiddenGroups() override { return readHiddenGuideGroups(c_.groom_.node()); }
-    bool guidesShown() override { return MPlug(c_.shape_->thisMObject(), GroomShape::aDisplayGuides).asBool(); }
+    bool highlightsGuides() override {  // the guides shown and their Highlight on (the guides display's)
+        const MObject node = c_.shape_->thisMObject();
+        return MPlug(node, GroomShape::aDisplayGuides).asBool() && MPlug(node, GroomShape::aGuideHighlight).asBool();
+    }
     std::string mixedView() override { return MPlug(c_.shape_->thisMObject(), GroomShape::aMixedView).asString().asChar(); }
     int guideSmoothing() override { return MPlug(c_.shape_->thisMObject(), GroomShape::aGuideSmoothing).asInt(); }
     bool shotSculpt() override { return plug("shotSculpt").asBool(); }
@@ -1833,7 +1834,6 @@ MStatus BrushContextCmd::doQueryFlags() {
         else if (args.isFlagSet(kPlaceTubeFlag[0])) setResult(MString(placementTubeJson(s.place).c_str()));
         else if (args.isFlagSet(kCollideFlag[0])) setResult(s.brush.collide);
         else if (args.isFlagSet(kMaskScalpFlag[0])) setResult(s.maskByScalp);
-        else if (args.isFlagSet(kHighlightFlag[0])) setResult(s.highlight);
         else if (args.isFlagSet(kStretchFlag[0])) setResult(s.brush.stretch);
         else if (args.isFlagSet(kStretchAddsPointsFlag[0])) setResult(s.brush.stretchAddsPoints);
         else if (args.isFlagSet(kStraightenFlag[0])) setResult(s.brush.straighten);

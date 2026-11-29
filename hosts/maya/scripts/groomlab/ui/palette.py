@@ -1100,7 +1100,9 @@ class GuideDisplay(widgets.PopupPanel):
              ("displayFlow", "Flow", "The flow arrows and sinks"),
              ("displayInstances", "Instances", "Instanced meshes on the strands"))
     LOOK = (("guideSmoothing", "Smoothed", "Guides draw as a smooth curve through their points"),
-            ("displayOverlaysOnTop", "On top", "Guides, parts and flow draw over the strands"))
+            ("displayOverlaysOnTop", "On top", "Guides, parts and flow draw over the strands"),
+            ("guideHighlight", "Highlight", "Before you press, the guides a brush would touch are outlined under the "
+                                            "cursor (none while the guides are hidden)"))
     POINTS = (("Off", "No dots"), ("Ends", "A dot at each guide's root and tip"), ("All", "A dot at every point"))
     COLORS = (("Group", "Each guide group's own color"), ("Layer", "A painted guide layer's values, black to white"))
 
@@ -1547,10 +1549,6 @@ class ToolPalette(QtWidgets.QWidget):
         self.collide = self.toggle_chip(CHIP_LABELS["collide"], _setting("collide", "hint"), _default("collide"),
                                         "chip_collide")
         self.collide.toggled.connect(lambda on: self.push(collide=on))
-        # Highlight: the guides a press would touch drawn under the cursor (none while the guides are hidden).
-        self.highlight = self.toggle_chip(_setting("highlight", "label"), _setting("highlight", "hint"),
-                                          _default("highlight"), "chip_highlight")
-        self.highlight.toggled.connect(lambda on: self.push(highlight=on))
         self.stretch = self.toggle_chip("Stretch", _setting("stretch", "hint"), _default("stretch"), "stretch")
         self.stretch.toggled.connect(lambda on: self.push(stretch=on))
         # Stretch's points: added and taken out as a guide grows and shrinks (Snake Hook), or kept.
@@ -1869,7 +1867,7 @@ class ToolPalette(QtWidgets.QWidget):
         targets_label.setToolTip(self.target_box.toolTip())
         # The toggles row, then More settings: Falloff, Smooth, Mirror across, Applies to, the
         # curves, the stamp, Spacing, Solo new.
-        self.toggles = widgets.pill_row((self.symmetry, self.pressure, self.collide, self.highlight, self.stretch,
+        self.toggles = widgets.pill_row((self.symmetry, self.pressure, self.collide, self.stretch,
                                          self.stretch_points,
                                          self.straighten, self.paint_tab.whole_faces))
         self.toggles.setObjectName("brushToggles")
@@ -3000,7 +2998,7 @@ class ToolPalette(QtWidgets.QWidget):
                       tube_channel=self.tube_channel_name(),
                       flow_sink=self.flow_sink.currentData() or "",
                       symmetry=self.symmetry_name(), pressure=self.pressure.isChecked(),
-                      collide=self.collide.isChecked(), mask_by_scalp=True, highlight=self.highlight.isChecked(),
+                      collide=self.collide.isChecked(), mask_by_scalp=True,
                       match_neighbors=self.match.isChecked(), solo_new_guides=self.solo_new.isChecked(),
                       clone_replace=self.clone_replace.isChecked(),
                       length=self.length.value() / self.length_factor, segments=self.segments.value(),
@@ -3083,7 +3081,6 @@ class ToolPalette(QtWidgets.QWidget):
         self.pressure.row.setVisible("pressure" in uses)
         self.pressure.setEnabled("pressure" in uses)
         self.collide.row.setVisible("collide" in uses)
-        self.highlight.row.setVisible("highlight" in uses)
         for chip_, editor, setting in ((self.falloff_curve_box, self.falloff_curve, "falloffProfile"),
                                        (self.strength_curve_box, self.strength_curve, "strengthProfile")):
             chip_.setVisible(setting in uses)
@@ -3135,7 +3132,7 @@ class ToolPalette(QtWidgets.QWidget):
         self.targets_row.setVisible("targets" in uses and not tube_card)
         self.paint_tab.whole_faces.setVisible(paints)
         self.toggles.setVisible(any(b.isVisibleTo(self.toggles) for b in (
-            self.symmetry, self.pressure, self.collide, self.highlight, self.stretch, self.stretch_points, self.straighten,
+            self.symmetry, self.pressure, self.collide, self.stretch, self.stretch_points, self.straighten,
             self.paint_tab.whole_faces)) and tool is not None)
         self.more_section.setVisible(tool is not None and (brush or "symmetry" in uses or "targets" in uses
                                                            or "newGuides" in uses or "map" in uses))

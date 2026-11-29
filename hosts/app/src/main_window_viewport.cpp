@@ -713,7 +713,6 @@ bool MainWindow::setBrushText(const QString& text) {
         else if (name == QStringLiteral("group")) s.brush.group = value.toStdString();
         else if (name == QStringLiteral("pressure")) flag(&s.pressure);
         else if (name == QStringLiteral("maskbyscalp")) flag(&s.maskByScalp);
-        else if (name == QStringLiteral("highlight")) flag(&s.highlight);
         else if (name == QStringLiteral("selectedonly")) flag(&s.selectedOnly);
         else if (name == QStringLiteral("collide")) flag(&s.brush.collide);
         else if (name == QStringLiteral("stretch")) flag(&s.brush.stretch);

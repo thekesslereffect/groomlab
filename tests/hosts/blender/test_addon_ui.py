@@ -931,7 +931,7 @@ class ToolsTest(unittest.TestCase):
         # One row of what shows, then the guides' look; no Level menu. The tubes: their own eye
         # (show_tubes) and popover (their look).
         for name in ("show_guides", "show_parts", "show_flow", "guide_width", "guide_points",
-                     "guide_color_mode", "guides_smoothed"):
+                     "guide_color_mode", "guides_smoothed", "guide_highlight"):
             self.assertIn(("prop", name), display)
         for gone in ("tubes_always", "tube_view_level", "show_tubes", "tube_shaded"):
             self.assertNotIn(("prop", gone), display)

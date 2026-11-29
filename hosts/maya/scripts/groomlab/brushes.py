@@ -192,7 +192,7 @@ def brush_tool(mode="comb", radius=60, strength=1.0, level=0, group="", propagat
                part_name="part", erase_guides=True, erase_parts=True, erase_flow=True, stretch=False, straighten=False,
                stretch_adds_points=True,
                flow_sink="",
-               targets="guides", paint_color=None, paint_channels="rgba", mask_by_scalp=True, highlight=True,
+               targets="guides", paint_color=None, paint_channels="rgba", mask_by_scalp=True,
                strength_profile=None,
                falloff_profile=None, solo_new_guides=False, tube_channel="width", tube=None, activate=True,
                paint_mode="replace", alpha="", alpha_rotation="fixed", alpha_angle=0.0, alpha_spacing=0.25,
@@ -283,7 +283,7 @@ def brush_tool(mode="comb", radius=60, strength=1.0, level=0, group="", propagat
                           eraseFlow=erase_flow, stretch=stretch, stretchAddsPoints=bool(stretch_adds_points),
                           straighten=straighten, flowSink=flow_sink or "",
                           targets=targets,
-                          maskByScalp=mask_by_scalp, highlight=bool(highlight), **kwargs)
+                          maskByScalp=mask_by_scalp, **kwargs)
     if activate:
         # (The Flow tool changes nothing as it is picked: its first stroke makes the graph's Flow
         # node when it has none, core BrushTool::commitFlow, issue #112.)
