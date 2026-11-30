@@ -28,6 +28,7 @@ parts with firsthand data and measurements. The second pass's full reports are t
 - [Physically grounded defaults](#physically-grounded-defaults)
 - [The other tools at a glance](#the-other-tools-at-a-glance)
 - [Where GroomLab leads](#where-groomlab-leads)
+- [Decided](#decided)
 - [Open decisions](#open-decisions)
 - [Not verified](#not-verified)
 - [Sources](#sources)
@@ -470,17 +471,31 @@ Worth keeping, and worth saying in the docs:
 - **Workflow:** one graph, a 5 ms redraw, the preview is the render's strands, brushing that
   survives upstream edits, Maya, Blender and the app from one engine.
 
+## Decided
+
+Owner, 2026-11-30:
+
+- **Presets always pick up the newest nodes** when a release ships, so people start from the most
+  up-to-date code; a node's version goes up at most once per release.
+- **Physical lengths are absolute**, the most accurate choice: ℓ (4.6 cm), the taper length, the
+  wet start and the new-growth length are real lengths in the engine's centimetres. A groom made at
+  the wrong scale, or the scale tests' tenth-size head, then hangs differently, as real hair of
+  that size would; `ScaleInvariance` exempts the physics nodes.
+- **`keepLength` on by default** for new Curl, Noise, Clump and Twist nodes.
+- **Curl's `frequency` counts turns per unit of hair length** once Curl keeps length.
+- **Curly presets accept the shorter reach** keeping length gives them; they are not lengthened to
+  keep today's silhouette.
+
 ## Open decisions
 
 Each changes saved looks or moves a param, so it needs a yes first.
 
-1. **Physical lengths, fitted.** ℓ, the taper length, the wet start and the new-growth length
-   become length params fitted to the scalp: scale invariance holds while short and long hair
-   differ.
-2. **Which looks change for new nodes:** Gravity v2, Curl keeping length (and what `frequency` then
-   counts), Width's default, `keepCurls`, `clumpBy`, Scatter's randomness and follicles, Part's
-   strength and width, Flyaway's `standOut`; and node versions for the kernel fixes that change
-   looks (Noise per length, Twist, Part, Wind, Braid). Saved nodes keep theirs.
+1. **Physics on absolute lengths in detail** (phase 5): whether a stylized or wrong-scale groom
+   gets a "hair size" factor on Gravity, Jiggle and Wind.
+2. **Which other looks change for new nodes:** Gravity v2, Width's default, `keepCurls`,
+   `clumpBy`, Scatter's randomness and follicles, Part's strength and width, Flyaway's `standOut`;
+   and node versions for the kernel fixes that change looks (Noise per length, Twist, Part, Wind,
+   Braid).
 3. **Moving jobs between nodes:** Subdivide into Resample, `take: length` out of Interpolate,
    SelfCollide's `locks` into a node of its own, Repel out of Clump. Under the principles, splitting
    a second job out is in keeping; folding a primitive away needs a reason.
