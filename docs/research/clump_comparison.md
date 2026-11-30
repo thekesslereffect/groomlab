@@ -271,7 +271,7 @@ param list (Blender, Yeti).
 | `profile` | The pull along the length, root to tip | Kept |
 | `thickness` | 1: as tight as the strands' widths allow; 0: onto a line. Replaces `volumize` as a hand-set length | Houdini's `Accurate Bundling` |
 | `keepLength` | On by default. Replaces `pastTip` | Blender, Ornatrix, XGen Interactive, Houdini |
-| `strays` | The share of strands that leave their clump | Houdini, Yeti, Ornatrix |
+| `strays` | The share of strands that leave their clump. *Reconsidered under the owner's primitives principle: strays are Flyaway's job, paired with Clump in a compound if wanted* | Houdini, Yeti, Ornatrix |
 
 Notes:
 
@@ -302,6 +302,9 @@ Notes:
 - Centers picked on the moving hair (Houdini's complaint): ours stay on the rest scalp.
 
 ## Multi-level clumps
+
+**Owner, 2026-11-30: multi-level clumping is a compound of single Clumps.** GroomLab builds hair
+from primitives and leaves the final decision to the artist.
 
 A single node with built-in levels cannot take a Noise, a Collide or a Simulate between its
 levels. So:

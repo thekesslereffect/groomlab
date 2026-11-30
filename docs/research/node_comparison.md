@@ -140,7 +140,7 @@ Counts exclude the common `affect`. "Shown" is basic params; conditional ones ma
 | Bun | 10 | 9 / 1 | 8 basic |
 | Tangle | 9 | 7 / 2 | 5 basic |
 | Transform | 9 | 8 / 1 | 6 basic |
-| Direction | 8 | 7 / 1 | Removed or folded |
+| Direction | 8 | 7 / 1 | Kept (owner); about 6 basic |
 | Jiggle | 8 | 7 / 1 | 5 basic |
 | Noise | 8 | 6 / 2 | 7 basic |
 | Resample | 8 | 8 / 0 | 6 basic |
@@ -289,11 +289,11 @@ cache, nothing found beats Wind with Jiggle; Ornatrix's Oscillator is the only l
 
 | Node | Take | Simplify | Issue |
 | --- | --- | --- | --- |
-| **Flow** | An `along: direction` mode, if Direction goes | Lean | `bend` falls off by point index |
+| **Flow** | Nothing (Direction stays) | Lean | `bend` falls off by point index |
 | **Bend** | Nothing | Show `direction` only with `along: direction` | All three preset uses are angle 180 along a direction: a comb. Start and end by point index |
-| **Direction** | A direction from a map or expression | Remove, or keep and rename `inclination` to `lift` and drop `tangent` | No preset uses it. `inclination` plus its random is unclamped |
+| **Direction** | A direction from a map or expression | Kept (owner). Rename `inclination` to `lift` and drop `tangent` | No preset uses it. `inclination` plus its random is unclamped |
 | **Gravity** | Nothing | Hide `stiffness`: it overlaps `strength` | Droop ignores strand length. The removed `directionColorSet` is still in `docs/reference/nodes.md` |
-| **Displace** | Displacement that moves hair with displaced skin | Remove, or repurpose as that | No preset uses it. Ours pins the root |
+| **Displace** | Displacement that moves hair with displaced skin | Kept (owner); add that as a mode | No preset uses it. Ours pins the root |
 | **Transform** | Nothing | Hide `translateRandom`, `rotateRandom` | All five preset uses set only scale |
 | **Collide** | Nothing | `maxDepth` to advanced, defaulted from the scalp's size: every preset overrides it | None found |
 | **SelfCollide** | No equivalent found elsewhere | Split `locks` into its own node: another algorithm with disjoint params | No preset uses it |
@@ -366,9 +366,9 @@ cache, nothing found beats Wind with Jiggle; Ornatrix's Oscillator is the only l
 
 These lose saved values or change saved looks, so they need a yes first.
 
-1. **Remove Direction and Displace?** No preset uses either, and the audit named them the weakest
-   nodes while saying none should go. Folding Direction into Flow and repurposing Displace as
-   skin displacement is the middle path.
+1. **Remove Direction and Displace?** **Owner, 2026-11-30: no, both stay.** GroomLab builds hair
+   from primitives and leaves the final decision to the artist, so a node no preset uses is not a
+   reason to remove it. Their fixes (Direction's clamp, the renames) still stand.
 2. **Fold Subdivide into Resample, and split `take: length` out of Interpolate?** Both move a job
    between nodes.
 3. **Default changes for new nodes:** Scatter `randomness` about 0.3, Width's profile flat then
