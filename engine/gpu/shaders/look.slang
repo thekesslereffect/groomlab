@@ -2696,7 +2696,6 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
     float arc = 0.0f;  // the strand's length up to point i, as it came
     uint k = 0;        // the center's sample at or before it
     float3 previous = loadPoint(begin);
-    float3 before = previous, pulledBefore = previous;  // (keepLength: the point rebuilt before, the pull's last)
     for (uint i = 1; i < n; ++i) {
         const float amount = fieldPerPoint(0) ? fieldAt(0, gValue.x, s, begin + i) * escape : strandAmount;
         const float raw = amount * rampAlong(i, n);
@@ -2735,23 +2734,19 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
                 if (shaped) moved = flattened(moved, at, frameBetween(centerFrame(c, k), centerFrame(c, k + 1), f), thin, w, flatness);
             }
         }
-        const float3 pulled = moved;
         if (repelling) {
             const float3 step = moved - previous;
             const float len = len3(step);
             const float3 was = p - loadPoint(begin + i - 1);
             const float l = len3(was);
             if (len != l) moved = len > 1e-12f ? previous + step * (l / len) : previous + was;
-        } else if (gValue.w != 0.0f) {
-            // keepLength: the segment the pull made, at the length it came with (keepLengthOf's step).
-            moved = keepSegment(previous, pulled - pulledBefore, len3(p - loadPoint(begin + i - 1)),
-                                i > 1u ? previous - before : loadPoint(begin + 1) - loadPoint(begin));
         }
         storePoint(gOut, begin + i, moved);
-        before = previous;
         previous = moved;
-        pulledBefore = pulled;
     }
+    // keepLength (gValue.w): the pulled strand rebuilt at the lengths it came with (a repelling
+    // one keeps its own walk above).
+    if (gValue.w != 0.0f && !repelling) keepLengthOf(begin, n);
 }
 
 // ---- Gradient noise (shared/groom_math.h latticeNoise: noise.cpp's lattice and gradients) -------
