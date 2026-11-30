@@ -27,11 +27,14 @@ right-click menu: Linear).
 
 The operators one row each (what each does and its main parameters): [nodes.md](nodes.md).
 
-For multi-level clumping, chain Clumps from small to large: the small clumps form first and the
-large ones then carry them whole, so each lock reads as clumps of clumps (as `cinematic_hair` and
-`everyday_sim` do). Large first, the small clumps' centers fall without regard to the locks and
-pull strands across their borders. Each Clump writes its own `clumpChannel` (say `clumpId` for
-the small, `lockId` for the large), which HairColor's `clumpChannel` can share randomness by.
+For multi-level clumping, chain Clumps from large to small, the small one with `centersFrom`
+`upstreamClump`: it picks its centers inside the large clumps, and each strand gathers only toward
+those inside its own lock, so each lock reads as clumps of clumps and no small clump crosses a
+lock's border. Adding a Clump after a Clump in an editor sets this up; the viewport previews such a
+Clump on the CPU. In the other order the editor nests the large Clump inside the small clumps,
+where it finds almost no centers and does next to nothing. Each Clump writes its own
+`clumpChannel` (`clumpId` for the large, `subClumpId` for the small, as the editor names them),
+which HairColor's `clumpChannel` can share randomness by.
 
 Put `Collide` last when strands are combed or clumped into the scalp. Each point of its walk asks
 how far above a surface it is, along the closest point's normal: with `method` `field` (the

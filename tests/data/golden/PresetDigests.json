@@ -360,15 +360,16 @@
     "strand.colorG": "8a779aac01416370",
     "strand.colorR": "700e2fecbe31619f",
     "strand.melanin": "461ddd06f058d8e1",
-    "strand.melaninRedness": "88dc3bf9277a8513"
+    "strand.melaninRedness": "88dc3bf9277a8513",
+    "strand.subClumpId": "bc7447e6e031053d"
    },
-   "everything": "4aee28135ed9127f",
+   "everything": "77632be3daf0e695",
    "ids": "20ed751c376a9e91",
    "points": 86241,
-   "positions": "e43e687da6a08ede",
+   "positions": "617c26b8fe546a7b",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "c628db3f81782147"
+   "widths": "26e17f5b9dff3017"
   },
   "expression_driven": {
    "channels": {

@@ -221,9 +221,9 @@ Scatter, a guide group or a ToGuides node. Connecting `centers` sets `centersFro
 - `inputCurves` uses the center curves themselves as clump axes (groomed clump curves, like
   Yeti's clump input). A Noise on the center curves moves each clump as a unit.
 
-**Multi-level clumping:** chain Clumps from small to large. The small clumps form first and the
-large ones move them as a whole (`cinematic_hair` and `everyday_sim` do this). In the opposite
-order, the small clumps pull strands across the borders of the large ones.
+**Multi-level clumping:** chain Clumps from large to small, the small one inside the large ones
+(see Clumps inside clumps above). In the opposite order, adding the large Clump after the small
+one nests it inside the small clumps, where it finds almost no centers and does next to nothing.
 
 **Displaying the centers:** **V** on a Clump shows its result with the centers drawn as dots on
 the scalp.

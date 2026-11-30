@@ -316,9 +316,10 @@ Add a **Clump**. By default it picks its own clump centers among the strands (`c
   or a Noise on the centers that waves each clump as one. With `pick`, a connected `centers` is
   ignored; an input mode with nothing connected leaves the strands unclumped. The node's note says
   so.
-- **Clumps of clumps:** chain Clumps from small to large. The small ones form first and the large
-  ones carry them whole. Give each its own `clumpChannel` (`clumpId` for the small, `lockId` for
-  the large) so a Twist, Cards or HairColor's `clumpShare` can follow the one it names.
+- **Clumps of clumps:** chain Clumps from large to small. Adding a Clump after a Clump sets the
+  second to `upstreamClump`, so its smaller clumps form inside the large ones and never cross their
+  borders. Each keeps its own `clumpChannel` (`clumpId` for the large, `subClumpId` for the small)
+  so a Twist, Cards or HairColor's `clumpShare` can follow the one it names.
 - **Strand length in a clump:** by default each strand lies along its clump's axis tip to tip
   (`pastTip` `fit`), so it takes the axis's length as much as it clumps; `extend` keeps each
   strand's own length instead, carrying a longer one on past the axis's tip.

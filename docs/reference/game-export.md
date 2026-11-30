@@ -68,7 +68,7 @@ Game cards as glTF, below).
   flyaways that cards can't show). Several Cards nodes make layers of cards in one atlas and
   one bake: the bake's resolution is the largest `atlasSize` any of them asks for (unless Bake
   Maps is given one) and the padding between textures the smallest.
-- **Thinnest Strand** (`thinnestStrand`, in the atlas's pixels, 1 by default): the narrowest a strand
+- **Thinnest Strand** (`thinnestStrand`, in the atlas's pixels, 0 by default): the narrowest a strand
   bakes, solid. At 1 every strand is at least a pixel wide in the maps, so cards cut out at a
   coverage cutoff (alpha tested, the usual game setup) don't break up, but the cards read denser
   than the groom: a real hair is a fraction of a pixel, and the viewport's width coverage and
