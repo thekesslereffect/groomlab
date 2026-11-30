@@ -167,15 +167,15 @@ Kernel bugs, from the first pass (each confirmed against the code):
 | 17 | **HairColor multiplies `melaninRandom`:** it is added then clamped, so very light and very dark hair vary one-sided | `color_ops.cpp:480` |
 | 18 | **Wind's flutter is capped:** it runs at 2 × frequency × speed Hz with no cap and aliases at film frame rates | `motion_ops.cpp:548` |
 | 19 | **Blend with `keepLength` does not snap:** a point at weight exactly 0 or 1 snaps to that look's own point after earlier points were integrated | `look.slang:4940` |
-| 20 | Smaller: Direction's `inclination` plus its random is unclamped and can dip under the skin; Bun's start angle jumps where its axis's frame switches world axes; RestoreLength passes through silently with nothing wired; Merge's seam match keeps no length and searches by current roots; Spectrum's `highGain` defaults to 0, so a new node is not the identity; ToGuides picks by ID hash, so its guides are unevenly spaced; a typo in Guides' group name throws; Twist, ToGuides and ToStrands report one category and register another | Node by node |
+| 20 | Smaller: Direction's `inclination` plus its random is unclamped and can dip under the skin; Bun's start angle jumps where its axis's frame switches world axes; RestoreLength passes through silently with nothing wired; Merge's seam match keeps no length and searches by current roots; Spectrum's `highGain` defaults to 0, so a new node is not the identity; ToGuides picks by ID hash, so its guides are unevenly spaced; a typo in Guides' group name throws | Node by node |
 
 Docs:
 
 | # | Change |
 | --- | --- |
-| 21 | `USER_GUIDE.md:334` names Clump's `flatten` (the param is `flatAlong`); `USER_GUIDE.md:360-365` describes a Collide `smoothing` param that does not exist |
-| 22 | `deform_ops.cpp:360` says Gravity follows "Yeti's gravity node"; Yeti's docs list none (Bend is the nearest) |
-| 23 | Scatter and Interpolate have no parameter table anywhere in `docs/reference` |
+| 21 | Done (phase 1): `USER_GUIDE.md` named Clump's `flatten` (the param is `flatAlong`) and described Collide's `smoothing`, merged into `softness` on 2026-10-28 |
+| 22 | Done (phase 1): Gravity's comment named "Yeti's gravity node" (Yeti has none; Bend is the nearest); Scatter's density comment counted follicular units as hairs |
+| 23 | Dropped: Scatter's and Interpolate's params are described in `getting-started.md` and `guides-and-brushes.md`. Also not a bug: an operator's `category()` is its role in a chain, kept apart from its menu category on purpose (`graph_io.cpp:583`) |
 | — | Done on 2026-11-30 (`3e656fdf`): clump chain order large to small in the docs and `everyday_sim`, Thinnest Strand's default, Gravity's removed `directionColorSet` |
 
 ### Simplify: fewer params, better defaults
@@ -262,7 +262,7 @@ part.
 | **Interpolate** | Soft parts and regions; auto parts before Interpolate | See Simplify 27 | `keepCurls` 0 by default (Fix 6) |
 | **Guides** | A picker for `group` and `exclude` | Take `input` and `hierarchy` off the UI | A typo in a group name throws |
 | **ToGuides** | An even `count` | Replace `fraction` and `seed`; hide `channels` | Picks by ID hash: uneven spacing |
-| **ToStrands** | Nothing | Cut `width` (Width's job) and `segments` (its 0 means something else than Scatter's); hide `channels` | Category "grow", registered "convert" |
+| **ToStrands** | Nothing | Cut `width` (Width's job) and `segments` (its 0 means something else than Scatter's); hide `channels` | None found |
 | **Part** | Per-line strength and radius | Hide `part`; move `strength` (1) and `width` (1.5) toward the one preset's 0.35 and 0.4 | Flattens curls (Fix 12) |
 
 ### Curl and noise: Curl, Noise, Flyaway, Twist, Static, Spectrum
