@@ -573,6 +573,7 @@ TEST(FillTubes, ACurlOnTheGuidesCoilsTheirTubes) {
     f.g.node(curl).params().set("frequency", 2.0);
     f.g.node(curl).params().set("radius", 0.15);
     f.g.node(curl).params().set("profile", Ramp::constant(1.0f));
+    f.g.node(curl).params().set("keepLength", false);  // (a curl this wide for its turns needs more hair)
     f.g.connect(guides, curl, 0);
     f.g.connect(curl, f.interp, 1);
 

@@ -159,9 +159,9 @@
   },
   "braids_curly_ends": {
    "channels": {
-    "point.braidPress": "2e6c922bda5f1729",
-    "point.braidTail": "30c08336922e4602",
-    "point.braidWoven": "90ff99f1aee04662",
+    "point.braidPress": "e0c9649a7886b2ca",
+    "point.braidTail": "290c77225a6542e8",
+    "point.braidWoven": "69bc77c0e2691cf7",
     "strand.braidFlat": "30608ee6eb63767c",
     "strand.braidId": "23594d4345e1c229",
     "strand.braidSection": "cd26f39258320dc2",
@@ -171,13 +171,13 @@
     "strand.melanin": "c720e5903ce46757",
     "strand.melaninRedness": "ba12ffef6db79a34"
    },
-   "everything": "c151f8248b955026",
+   "everything": "867f8a152d79839d",
    "ids": "20ed751c376a9e91",
-   "points": 532977,
-   "positions": "9c02c1c37ddb8125",
+   "points": 532665,
+   "positions": "79c2b85ddcc1bba7",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "df1b0c0fc234a07b"
+   "widths": "99b5d9bd787b4d72"
   },
   "braids_fishtail_ponytail": {
    "channels": {
@@ -216,13 +216,13 @@
     "strand.melanin": "6ff04f37ad3aebf2",
     "strand.melaninRedness": "ba12ffef6db79a34"
    },
-   "everything": "12a0ed074adeb215",
+   "everything": "e4fdba953450957d",
    "ids": "20ed751c376a9e91",
    "points": 532665,
-   "positions": "7f61a9c4d6f939eb",
+   "positions": "03053f89fc6c31ee",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "e0d86b7108c7cc06"
+   "widths": "86a1c88a0886272d"
   },
   "braids_french": {
    "channels": {
@@ -326,13 +326,13 @@
     "strand.melanin": "6f1808afdf8bc833",
     "strand.melaninRedness": "e10b4fe3f7ad70b5"
    },
-   "everything": "8a1e014876db9cea",
+   "everything": "e223dc52eb7f6935",
    "ids": "20ed751c376a9e91",
    "points": 207993,
-   "positions": "dcd17eb3c6bc6782",
+   "positions": "238cebc14805d054",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "6c31e7e797fb2ecf"
+   "widths": "dafabb59f4092405"
   },
   "dragon_scales": {
    "channels": {
@@ -410,9 +410,9 @@
   },
   "feathers_afterfeather": {
    "channels": {
-    "point.colorB": "50c3d0f8e894ea79",
-    "point.colorG": "f225da7529b69af2",
-    "point.colorR": "c1e064f9d92d0f4d",
+    "point.colorB": "402c31abb3f7cc59",
+    "point.colorG": "9a81955171c1a42a",
+    "point.colorR": "4520545a15a8d8e7",
     "strand.barbIndex": "0cc15a7718166ac6",
     "strand.clumpId": "bc592b6547371cb8",
     "strand.colorB": "1e976091e1422584",
@@ -427,20 +427,20 @@
     "strand.shaftU": "8cb8dfe980440ffe",
     "strand.side": "05cf5a0841bb2fe6",
     "strand.specular": "2e317b7407f10b26",
-    "strand.vaneNormalX": "32cc0e2209f5851b",
-    "strand.vaneNormalY": "76c8dd9d0bd2313a",
-    "strand.vaneNormalZ": "6ce194d03aaef6bf",
-    "strand.vaneTipU": "3dd6f5337093db23",
+    "strand.vaneNormalX": "1afd5b24596451c5",
+    "strand.vaneNormalY": "288d20e8651ef661",
+    "strand.vaneNormalZ": "027bca7b6107dcaf",
+    "strand.vaneTipU": "5b6ba34ec4d3d6fb",
     "strand.vaneTipV": "bfd3a3c7db3289ae",
-    "strand.vaneU": "e9c1f98ae05628da"
+    "strand.vaneU": "c19aa75da6c18b1b"
    },
-   "everything": "0be3a32dd955a020",
+   "everything": "eae3dd2fb6daed6a",
    "ids": "d4cd893c387c02f4",
-   "points": 910486,
-   "positions": "51ba0c9668bd5940",
+   "points": 910266,
+   "positions": "5a0c458f3f283417",
    "roots": "b857798ad3499341",
    "strands": 198198,
-   "widths": "b12d5b53ddc25794"
+   "widths": "3240499d4532a3b7"
   },
   "feathers_barred": {
    "channels": {
@@ -518,13 +518,13 @@
     "strand.vaneTipV": "573b70428b69e676",
     "strand.vaneU": "769e3d4733eead0b"
    },
-   "everything": "6aba4327708caf1b",
+   "everything": "38b9c476c7e221d3",
    "ids": "8ef411d0e95f3cbd",
-   "points": 135044,
-   "positions": "071c98ca9637689b",
+   "points": 107652,
+   "positions": "31687ea5f39de801",
    "roots": "6f66daaa3e86fc6c",
    "strands": 7540,
-   "widths": "468db035bce2eeb6"
+   "widths": "1cfad55ef9d0df26"
   },
   "feathers_eye_spot": {
    "channels": {
@@ -981,13 +981,13 @@
   },
   "vine_leaves": {
    "channels": {},
-   "everything": "261e6af0c726fe1c",
+   "everything": "a17f4e79a44ccd51",
    "ids": "893e2472d443d35c",
    "points": 93775,
-   "positions": "81bf11f58d57fe34",
+   "positions": "e11f1bba80fb7272",
    "roots": "5dc722313535672f",
    "strands": 3751,
-   "widths": "f5eb6a9cb9448125"
+   "widths": "ebf2b4e2972da228"
   },
   "wet": {
    "channels": {

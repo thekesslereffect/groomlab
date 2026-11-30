@@ -1145,7 +1145,11 @@ struct AgentTools::Impl {
             if (look.clumped) {
                 wants.push_back({"Clump", {{"clumpBy", "size"}, {"size", r4(look.clumpSize)}, {"strength", r4(std::min(0.5f, look.clumpStrength))}}});
             }
-            if (look.curly) wants.push_back({"Curl", {{"radius", r4(look.curlRadius)}, {"frequency", r4(look.curlFrequency)}}});
+            // (keepLength off: the guides trace the reach the photos show, and the curl's frequency is
+            // measured along it)
+            if (look.curly) {
+                wants.push_back({"Curl", {{"radius", r4(look.curlRadius)}, {"frequency", r4(look.curlFrequency)}, {"keepLength", false}}});
+            }
         }
         if (look.flyawayFraction > 0.0f) wants.push_back({"Flyaway", {{"fraction", r4(look.flyawayFraction)}}});
         json done = json::object();

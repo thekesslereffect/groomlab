@@ -28,6 +28,15 @@ namespace {
 
 constexpr float kTwoPi = 6.28318530718f;
 
+// A Curl's params as a node saved before version 2 has them where a test leaves them out: the
+// curl wound about the strand where it lies (keepLength off) at 0.4 turns a unit of reach, which
+// these tests measure against the strands they curl. The tests of keepLength set it.
+std::map<std::string, ParamValue> curlAsBefore(std::map<std::string, ParamValue> params) {
+    params.emplace("keepLength", false);
+    params.emplace("frequency", 0.4);
+    return params;
+}
+
 // Straight strands grown up from a plane scalp (+Y), and nodes after them.
 struct ShapeGraph {
     Graph g;
@@ -46,7 +55,7 @@ struct ShapeGraph {
     NodeId add(const char* type, NodeId input, const std::map<std::string, ParamValue>& params = {}) {
         const NodeId id = g.addNode(type);
         g.connect(input, id, 0);
-        for (const auto& [k, v] : params) g.node(id).params().set(k, v);
+        for (const auto& [k, v] : std::string(type) == op::kCurl ? curlAsBefore(params) : params) g.node(id).params().set(k, v);
         return id;
     }
     StrandsPtr eval(NodeId id) {
@@ -87,7 +96,7 @@ std::shared_ptr<StrandSet> bends(std::size_t n) {
 }
 StrandsPtr curledBends(std::size_t n, const std::map<std::string, ParamValue>& params) {
     auto curl = OperatorRegistry::instance().create(op::kCurl);
-    for (const auto& [k, v] : params) curl->params().set(k, v);
+    for (const auto& [k, v] : curlAsBefore(params)) curl->params().set(k, v);
     EvalContext ctx;
     return valueAs<StrandsPtr>(curl->evaluate(ctx, {Value(StrandsPtr(bends(n)))}));
 }
@@ -627,9 +636,112 @@ std::shared_ptr<StrandSet> hanging(std::size_t n, float length, float sway = 0.0
 }
 StrandsPtr curled(const StrandsPtr& in, const std::map<std::string, ParamValue>& params) {
     auto curl = OperatorRegistry::instance().create(op::kCurl);
-    for (const auto& [k, v] : params) curl->params().set(k, v);
+    for (const auto& [k, v] : curlAsBefore(params)) curl->params().set(k, v);
     EvalContext ctx;
     return valueAs<StrandsPtr>(curl->evaluate(ctx, {Value(in)}));
+}
+
+// Strand s's length along its points, and its reach (root to tip).
+float lengthOf(const StrandSet& c, std::size_t s) {
+    const Vec3f* p = c.strandPoints(s);
+    float total = 0.0f;
+    for (std::size_t i = 1; i < c.strandPointCount(s); ++i) total += (p[i] - p[i - 1]).length();
+    return total;
+}
+float reachOf(const StrandSet& c, std::size_t s) {
+    const Vec3f* p = c.strandPoints(s);
+    return (p[c.strandPointCount(s) - 1] - p[0]).length();
+}
+
+TEST(Curl, KeepLengthKeepsEachHairsLengthAndPullsItsReachIn) {
+    // Hair 10 long, hanging straight or swaying, sampled densely (its chords short of the curve by
+    // a thousandth): with keepLength (a new node's default) each curl keeps the hair's length, by
+    // strand and by clump, for each shape, and pulls its reach in; a helix of radius 0.5 at 0.25
+    // turns a unit of hair to sqrt(1 - (2 pi r f)^2) = 0.62 of it, a little more where it eases in
+    // at the root. Off, as before: the hair grows, the reach stays.
+    const float length = 10.0f;
+    for (const float sway : {0.0f, 1.0f}) {
+        const StrandsPtr in = hanging(401, length, sway);
+        for (const char* coherence : {"strand", "clump"}) {
+            for (const char* shape : {"helix", "wave", "zigzag"}) {
+                SCOPED_TRACE(std::string(coherence) + " " + shape + (sway > 0.0f ? " swaying" : " straight"));
+                const std::map<std::string, ParamValue> params{{"radius", 0.5},         {"frequency", 0.25},
+                                                               {"randomness", 0.0},     {"tolerance", 0.0},
+                                                               {"keepLength", true},
+                                                               {"shape", std::string(shape)}, {"coherence", std::string(coherence)}};
+                const StrandsPtr out = curled(in, params);
+                for (std::size_t s = 0; s < out->strandCount(); ++s) {
+                    EXPECT_NEAR(lengthOf(*out, s) / lengthOf(*in, s), 1.0f, 0.01f) << "strand " << s;
+                    const float pulled = reachOf(*out, s) / reachOf(*in, s);
+                    EXPECT_LT(pulled, 0.92f) << "strand " << s;
+                    if (std::string(shape) == "helix" && sway == 0.0f) EXPECT_NEAR(pulled, 0.65f, 0.04f) << "strand " << s;
+                }
+                if (std::string(shape) == "helix" && std::string(coherence) == "strand") {
+                    auto off = params;
+                    off["keepLength"] = false;
+                    off["frequency"] = 0.4;  // (the same curl, 0.4 turns a unit of reach)
+                    const StrandsPtr before = curled(in, off);
+                    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+                        EXPECT_GT(lengthOf(*before, s) / lengthOf(*in, s), 1.45f) << "strand " << s;
+                        if (sway == 0.0f) EXPECT_NEAR(reachOf(*before, s), reachOf(*in, s), 0.02f) << "strand " << s;
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST(Curl, KeepLengthHoldsACurlNoWiderThanItsHairAllows) {
+    // Radius 2 at 0.25 turns a unit of hair would need a turn 12.6 around from 4 of hair: the
+    // radius is held to what the hair allows (0.95 / (2 pi f) = 0.60), the length kept.
+    const StrandsPtr in = hanging(401, 10.0f);
+    const StrandsPtr out = curled(in, {{"radius", 2.0}, {"frequency", 0.25}, {"randomness", 0.0}, {"tolerance", 0.0}, {"keepLength", true}});
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        EXPECT_NEAR(lengthOf(*out, s) / lengthOf(*in, s), 1.0f, 0.01f) << "strand " << s;
+        float widest = 0.0f;
+        const Vec3f* p = out->strandPoints(s);
+        for (std::size_t i = 0; i < out->strandPointCount(s); ++i) {
+            widest = std::max(widest, Vec3f(p[i].x - p[0].x, 0.0f, p[i].z - p[0].z).length());
+        }
+        EXPECT_LT(widest, 0.95f / (kTwoPi * 0.25f) + 0.02f) << "strand " << s;
+        EXPECT_GT(widest, 0.5f) << "strand " << s;
+    }
+}
+
+TEST(Curl, KeepLengthReachesAlikeAtAnyPointCount) {
+    // The same hair at 33 to 257 points reaches alike (each segment's reach integrated along the
+    // curl, not from its chords): its tip within a hundredth of the hair's length of the densest.
+    for (const char* shape : {"helix", "wave", "zigzag"}) {
+        const std::map<std::string, ParamValue> params{{"radius", 0.3}, {"frequency", 0.5}, {"shape", std::string(shape)}, {"keepLength", true}};
+        const StrandsPtr dense = curled(hanging(257, 10.0f, 0.5f), params);
+        for (const std::size_t n : {33u, 65u, 129u}) {
+            const StrandsPtr coarse = curled(hanging(n, 10.0f, 0.5f), params);
+            for (std::size_t s = 0; s < coarse->strandCount(); ++s) {
+                EXPECT_NEAR(reachOf(*coarse, s), reachOf(*dense, s), 0.1f) << shape << " at " << n << " points, strand " << s;
+            }
+        }
+    }
+}
+
+TEST(Curl, SavedNodesKeepTheCurlTheyMade) {
+    // A Curl saved before version 2 keeps its curl: keepLength off and 0.4 turns a unit of reach
+    // by default (ParamSpec::formerDefault), as a new node with those set makes it.
+    GraphDocument doc = loadGraphJson(R"({"nodes": [{"name": "old", "type": "Curl", "version": 1, "params": {}},
+                                                    {"name": "new", "type": "Curl", "params": {}}], "output": "old"})");
+    const ParamSet& old = doc.graph.node(doc.node("old")).params();
+    const ParamSet& fresh = doc.graph.node(doc.node("new")).params();
+    EXPECT_FALSE(old.getBool("keepLength"));
+    EXPECT_DOUBLE_EQ(old.getDouble("frequency"), 0.4);
+    EXPECT_TRUE(fresh.getBool("keepLength"));
+    EXPECT_DOUBLE_EQ(fresh.getDouble("frequency"), 0.25);
+    // Off, the curl exactly as version 1 made it (its own code path, curlStrand).
+    const StrandsPtr in = hanging(129, 6.0f, 0.4f);
+    auto saved = OperatorRegistry::instance().create(op::kCurl);
+    saved->params() = old;
+    EvalContext ctx;
+    const StrandsPtr made = valueAs<StrandsPtr>(saved->evaluate(ctx, {Value(in)}));
+    EXPECT_EQ(made->positions(), curled(in, {{"keepLength", false}, {"frequency", 0.4}})->positions());
+    EXPECT_NE(curled(in, {{"keepLength", true}, {"frequency", 0.25}})->positions(), made->positions());
 }
 
 TEST(Curl, WeightZeroIsTheCurlAsBefore) {

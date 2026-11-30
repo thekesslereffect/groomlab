@@ -2057,7 +2057,7 @@ TEST(GraphEdit, NewNodesFitTheGroomsSize) {
     EXPECT_DOUBLE_EQ(params["fur"]["density"].get<double>(), 80.0 * 100.0);  // a density: over the square
     EXPECT_DOUBLE_EQ(params["fur"]["length"].get<double>(), 0.1);
     EXPECT_DOUBLE_EQ(params["curl"]["radius"].get<double>(), 1.0);
-    EXPECT_DOUBLE_EQ(params["curl"]["frequency"].get<double>(), 0.2);  // a rate per length: divided
+    EXPECT_DOUBLE_EQ(params["curl"]["frequency"].get<double>(), 0.125);  // a rate per length: divided (0.25 at the reference)
 
     // A preset fitted to another scalp: the defaults its nodes leave fitted with the rest.
     const nlohmann::json preset = nlohmann::json::parse(fitPresetJson(
@@ -2065,7 +2065,7 @@ TEST(GraphEdit, NewNodesFitTheGroomsSize) {
         10.0));
     EXPECT_DOUBLE_EQ(preset["nodes"][0]["params"]["amplitude"].get<double>(), 0.05);
     EXPECT_DOUBLE_EQ(preset["nodes"][1]["params"]["radius"].get<double>(), 0.25);
-    EXPECT_DOUBLE_EQ(preset["nodes"][1]["params"]["frequency"].get<double>(), 0.8);
+    EXPECT_DOUBLE_EQ(preset["nodes"][1]["params"]["frequency"].get<double>(), 0.5);
 }
 
 TEST(GroomSession, StrandsThatAreNotNumbersAreSaidAtTheirNode) {

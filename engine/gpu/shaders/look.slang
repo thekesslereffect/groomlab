@@ -3028,7 +3028,8 @@ void NoisePointsCS(uint3 id : SV_DispatchThreadID) {
 // shape (0 helix, 1 wave, 2 zigzag, 3 coil: a helix whose radius is coilWidths (gValue.x) strand
 // widths, its field the widths, or with gFlag.w the widths a Width before it made, in gAux0),
 // gFlag.y: the phase's randomness (a float's bits), gFlag.z: coherent by clump; the profile;
-// gValue2.x: spacingRandom; gFlag2.x: a frequencyProfile other than 1 everywhere, in gRamp2 (the
+// gValue2.x: spacingRandom; gValue2.z: keepLength (curlStrandKeepingLength); gFlag2.x: a
+// frequencyProfile other than 1 everywhere, in gRamp2 (the
 // angle by the profiled arc: curl_phase.h); weighted curls: gValue2.y the weight over
 // kWeightTurns (0: none), gFlag2.yzw the unit weightDirection's bits (the stretch at each axis
 // sample, from the hang and the unweighted turns below it, divides the profiled arc's weight and
@@ -3603,6 +3604,14 @@ float clumpAxisAt(uint c, float t, out Frame frame, out float parc, out float st
 // weighted, the axis's stretch there (0: none).
 float3 curlOffset(uint s, uint begin, uint i, uint n, Frame fr, float w, float phase, float vary, float frequency, float plane,
                   uint key, float strandRadius, float stretch, float spacing) {
+    return curlOffsetOf(fr, curlTurnOf(s, begin, i, n, w, phase, vary, frequency, key, strandRadius, stretch, spacing), plane);
+}
+// The curl's radius and angle at point i (curlOffset's, before the frame).
+struct CurlTurn {
+    float r, angle;
+}
+CurlTurn curlTurnOf(uint s, uint begin, uint i, uint n, float w, float phase, float vary, float frequency, uint key, float strandRadius,
+                    float stretch, float spacing) {
     const float t = paramAt(i, n);
     // Per point: the field's value there (as the CPU reads it before the point moves); a coil's:
     // the width there (gAux0 where a Width before it made them in the run) times coilWidths.
@@ -3614,11 +3623,211 @@ float3 curlOffset(uint s, uint begin, uint i, uint n, Frame fr, float w, float p
         const float local = curlLocalFrequency(frequency, curlProfiled() ? rampAtOf(gRamp2, t) : 1.0f, w, spacing, key);
         r *= curlStretchedShare(base * vary, stretch, local);
     }
-    const float angle = curlAngle(frequency, w, phase, spacing, key);
-    if (gFlag.x == 0u || gFlag.x == 3u) return fr.n * (r * cos(angle)) + fr.b * (r * sin(angle));
+    CurlTurn c;
+    c.r = r;
+    c.angle = curlAngle(frequency, w, phase, spacing, key);
+    return c;
+}
+float3 curlOffsetOf(Frame fr, CurlTurn c, float plane) {
+    if (gFlag.x == 0u || gFlag.x == 3u) return fr.n * (c.r * cos(c.angle)) + fr.b * (c.r * sin(c.angle));
     // A wave or zigzag in the plane at the strand's angle about it.
     const float3 across = fr.n * cos(plane) + fr.b * sin(plane);
-    return across * (r * (gFlag.x == 1u ? sin(angle) : zigzagWave(angle)));
+    return across * (c.r * (gFlag.x == 1u ? sin(c.angle) : zigzagWave(c.angle)));
+}
+
+// ---- Curl keeping the hair's length (keepLength: gValue2.z 1) ------------------------------------
+//
+// A fibre does not stretch: curling it pulls its reach in, as real curly hair hangs shorter than
+// straight hair of the same length. Each point keeps its radius and angle (curlTurnOf's, counted
+// along the hair: the strand's own arc, so `frequency` is turns per unit of hair), and is placed
+// on the strand's own curve not at its own arc s but at the reach a the curled hair covers by
+// then: da = ds sqrt(1 - k^2), k the share of the hair's run the curl's sideways turning takes
+// there (curlRunSquared: a helix's (r dθ)^2 + dr^2 per unit of hair, a wave's or zigzag's its
+// one way across), two-point Gauss along each segment, so a curl at any point count reaches
+// alike. A curl cannot be wider
+// than its hair allows: the radius is held to CURL_MOST_SLOPE over the local turning rate (a
+// helix whose turn is longer around than its hair would have to stretch), and its run to CURL_MOST_RUN.
+// The point and its frame are on the strand's own points (PointWalk) and the axis there, so what
+// shaped the strand before the Curl (a Noise, a Bend) stays in its reach.
+
+#define CURL_MOST_SLOPE 0.95f  // the most a curl's radius may turn of its hair's run
+#define CURL_MOST_RUN 0.99f    // the most its run may take, its radius changing too (the ease at the root)
+
+bool curlKeepsLength() { return gValue2.z != 0.0f; }
+
+// How much of a turn's run its sideways part takes per unit of its radius and angle (a zigzag's
+// sides run 2/π of a helix's).
+float curlSlopeShare() { return gFlag.x == 2u ? 0.636619772f : 1.0f; }
+
+// The angle's rate along the hair at share t (radians per unit of hair), at profiled arc w and
+// (weighted) the stretch there.
+float curlRateAt(float t, float w, float frequency, float spacing, uint key, float stretch) {
+    const float local = curlLocalFrequency(frequency, curlProfiled() ? rampAtOf(gRamp2, t) : 1.0f, w, spacing, key);
+    return kTwoPi * abs(local) / (stretch > 1.0f ? stretch : 1.0f);
+}
+
+// The square of the curl's sideways run per unit of hair at radius r and angle `angle`, the
+// radius changing by rp and the angle by `rate` per unit of hair: a helix's rp^2 + (r rate)^2; a
+// wave's or zigzag's (its one way across) the rate of r times its wave there.
+float curlRunSquared(float r, float rp, float rate, float angle) {
+    if (gFlag.x == 1u) {
+        const float o = rp * sin(angle) + r * rate * cos(angle);
+        return o * o;
+    }
+    if (gFlag.x == 2u) {
+        const float u = angle * (1.0f / kTwoPi) + 0.25f;
+        const float slope = u - floor(u) - 0.5f > 0.0f ? -0.636619772f : 0.636619772f;  // zigzagWave's, per radian
+        const float o = rp * zigzagWave(angle) + r * rate * slope;
+        return o * o;
+    }
+    return rp * rp + r * rate * (r * rate);
+}
+// The share of a segment's hair (ds) its reach keeps, the curl's radius and angle going from
+// (r0, a0) to (r1, a1) along it (each linear along the hair there): the mean of sqrt(1 - run^2),
+// two-point Gauss.
+float curlReachShare(float ds, float r0, float a0, float r1, float a1) {
+    if (!(ds > 0.0f)) return 1.0f;
+    const float rp = (r1 - r0) / ds, rate = (a1 - a0) / ds, floorShare = 1.0f - CURL_MOST_RUN * CURL_MOST_RUN;
+    const float g0 = curlRunSquared(r0 + (r1 - r0) * CURL_GAUSS0, rp, rate, a0 + (a1 - a0) * CURL_GAUSS0);
+    const float g1 = curlRunSquared(r0 + (r1 - r0) * CURL_GAUSS1, rp, rate, a0 + (a1 - a0) * CURL_GAUSS1);
+    return 0.5f * (sqrt(max(1.0f - g0, floorShare)) + sqrt(max(1.0f - g1, floorShare)));
+}
+// The radius r1 a segment (ds of hair, turning by `turned`) may reach from r0: the curl's radius
+// grows (eases in at the root) no faster than its hair allows, its run (a helix's, the most any
+// shape's is) at most CURL_MOST_RUN: where r1 would ask more, the radius on r0's side of it where
+// the run is that most, (m (r0 + r) )^2 + ((r - r0) / ds)^2 = most^2, m half the turning rate.
+float curlRadiusWithin(float r0, float r1, float ds, float turned) {
+    if (!(ds > 0.0f)) return r0;
+    const float m = 0.5f * abs(turned) / ds * curlSlopeShare(), e = 1.0f / ds, most = CURL_MOST_RUN * CURL_MOST_RUN;
+    const float sum = m * (r0 + r1), grow = (r1 - r0) * e;
+    if (sum * sum + grow * grow <= most) return r1;
+    const float a = m * m + e * e, b = 2.0f * r0 * (m * m - e * e), c = r0 * r0 * a - most;
+    const float disc = b * b - 4.0f * a * c;
+    if (disc < 0.0f) return r0;
+    const float root = sqrt(disc);
+    return r1 > r0 ? min(r1, (-b + root) / (2.0f * a)) : max(r1, (-b - root) / (2.0f * a));
+}
+
+// A walk along the strand's own points as a smooth curve (curvePointAt's), by its arc length.
+struct PointWalk {
+    uint j;
+    float arc, h, seg;
+    float3 p0, p1, d0, d1;
+}
+PointWalk pointWalkStart(uint begin, uint n) {
+    PointWalk p;
+    p.j = 0u;
+    p.arc = 0.0f;
+    p.p0 = loadPoint(begin);
+    p.p1 = loadPoint(begin + 1);
+    p.d0 = strandSlope(begin, n, 0u);
+    p.d1 = strandSlope(begin, n, 1u);
+    secantOf(p.p0, p.p1, p.h);
+    p.seg = segmentArc(p.p0, p.p1, p.d0, p.d1, p.h, 1.0f);
+    return p;
+}
+// The point at arc a (a no less than the last asked), the walk moved on to it; its share of the
+// strand's points into `share`.
+float3 pointWalkAt(inout PointWalk p, uint begin, uint n, float a, out float share) {
+    while (a > p.arc + p.seg && p.j + 2u < n) {
+        p.arc += p.seg;
+        p.j += 1u;
+        p.p0 = p.p1;
+        p.p1 = loadPoint(begin + p.j + 1u);
+        p.d0 = p.d1;
+        p.d1 = strandSlope(begin, n, p.j + 1u);
+        secantOf(p.p0, p.p1, p.h);
+        p.seg = segmentArc(p.p0, p.p1, p.d0, p.d1, p.h, 1.0f);
+    }
+    const float u = p.seg > 0.0f ? clamp((a - p.arc) / p.seg, 0.0f, 1.0f) : 0.0f;
+    share = (float(p.j) + u) / float(n - 1u);
+    return u > 0.0f ? hermiteAt(p.p0, p.p1, p.d0, p.d1, p.h, u) : p.p0;
+}
+
+// Strand s (n of 2 or more points, its root stored) curled keeping its length.
+void curlStrandKeepingLength(uint s, uint begin, uint n) {
+    const float strandRadius = fieldPerPoint(0) ? 0.0f : fieldAt(0, gValue.x, s, 0);
+    const uint clump = gFlag.z != 0u ? gAux0.Load(s * 4) : 0xffffffffu;
+    const bool byClump = clump != 0xffffffffu;
+    // Its draw and numbers: its clump's (at the clump's first core strand), or its own.
+    const float4 u = byClump ? asfloat(gAux2.Load4((clump * 8 + 4) * 4)) : strandData(s);
+    const CurlNumbers cn = curlNumbersAt(byClump ? gAux2.Load((clump * 8 + 3) * 4) : s);
+    const float phase = kTwoPi * (cn.phase + cn.phaseRandom * u.x);
+    const float vary = 1.0f + cn.randomness * (-1.0f + 2.0f * u.y);
+    const float frequency = cn.frequency * (1.0f + 0.5f * cn.randomness * (-1.0f + 2.0f * u.z));
+    const float plane = kTwoPi * u.w;
+    const uint key = curlSpacingKey(u);
+    // Alone: its own axis, walked for the profiled arc (w) and, weighted, its stretch (curlStrand's);
+    // and again (wa) behind it, to where the points are placed, for the frames there.
+    AxisWalk w = {}, wa = {};  // (by clump: unused)
+    const bool weighed = curlWeighed();
+    float stretch[CURL_SAMPLES] = {};
+    if (!byClump) {
+        const float4 root = asfloat(gStrandData.Load4((gTable.y + s) * 16));
+        w = ownAxisStart(begin, n, root.w != 0.0f ? root.xyz : float3(0.0f, 0.0f, 0.0f));
+        wa = w;
+        if (weighed) {
+            const float3 down = asfloat(gFlag2.yzw);
+            float turns[CURL_SAMPLES] = {};
+            AxisWalk v = w;
+            for (uint k = 0; k < v.samples; ++k) {
+                if (k > 0u) v = ownAxisStep(v, begin, n, kNoStretch);
+                stretch[k] = max(0.0f, exactDot(v.f.t, down));
+                turns[k] = curlTurns(frequency, curlProfiled() ? v.parc : v.arc, cn.spacing, key);
+            }
+            curlStretchOf(stretch, turns, v.samples, cn.weight);
+        }
+    }
+    PointWalk walk = pointWalkStart(begin, n);
+    float3 x0 = loadPoint(begin), d0 = strandSlope(begin, n, 0u);
+    float hair = 0.0f, reach = 0.0f, hairBefore = 0.0f, rBefore = 0.0f, angleBefore = phase;
+    for (uint i = 1; i < n; ++i) {
+        // The hair to point i, along the strand's own curve.
+        const float3 x1 = loadPoint(begin + i), d1 = strandSlope(begin, n, i);
+        float h;
+        secantOf(x0, x1, h);
+        hair += segmentArc(x0, x1, d0, d1, h, 1.0f);
+        x0 = x1;
+        d0 = d1;
+        // Its profiled arc and stretch on the axis, at its share (curlStrand's).
+        const float t = paramAt(i, n);
+        float parc, pointStretch = 0.0f;
+        Frame unused;
+        if (byClump) {
+            clumpAxisAt(clump, t, unused, parc, pointStretch);
+        } else {
+            const float xs = t * float(w.samples - 1u);
+            const uint k = min(uint(max(xs, 0.0f)), w.samples - 2u);
+            while (w.k < k) w = ownAxisStep(w, begin, n, weighed ? float2(stretch[w.k], stretch[w.k + 1u]) : kNoStretch);
+            axisWalkAt(w, xs - float(k), unused, parc, weighed ? float2(stretch[k], stretch[k + 1u]) : kNoStretch);
+            if (weighed) pointStretch = stretch[k] + (stretch[k + 1u] - stretch[k]) * (xs - float(k));
+        }
+        CurlTurn c = curlTurnOf(s, begin, i, n, parc, phase, vary, frequency, key, strandRadius, pointStretch, cn.spacing);
+        // No wider than its hair allows.
+        const float most = curlRateAt(t, parc, frequency, cn.spacing, key, pointStretch) * curlSlopeShare();
+        if (most > 0.0f) c.r = clamp(c.r, -CURL_MOST_SLOPE / most, CURL_MOST_SLOPE / most);
+        const float ds = hair - hairBefore;
+        c.r = curlRadiusWithin(rBefore, c.r, ds, c.angle - angleBefore);
+        // Its reach, and the point there on the strand's own curve, with the frame of the axis there.
+        reach += ds * curlReachShare(ds, rBefore, angleBefore, c.r, c.angle);
+        float share;
+        const float3 at = pointWalkAt(walk, begin, n, reach, share);
+        Frame fr;
+        if (byClump) {
+            float parcThere, stretchThere;
+            clumpAxisAt(clump, share, fr, parcThere, stretchThere);
+        } else {
+            const float xs = share * float(wa.samples - 1u);
+            const uint k = min(uint(max(xs, 0.0f)), wa.samples - 2u);
+            while (wa.k < k) wa = ownAxisStep(wa, begin, n, kNoStretch);
+            float parcThere;
+            axisWalkAt(wa, xs - float(k), fr, parcThere, kNoStretch);
+        }
+        storePoint(gOut, begin + i, at + curlOffsetOf(fr, c, plane));
+        hairBefore = hair;
+        rBefore = c.r;
+        angleBefore = c.angle;
+    }
 }
 
 // Strand s curled (CurlCS: a strand a thread).
@@ -3628,6 +3837,10 @@ void curlStrand(uint s) {
     if (n == 0) return;
     storePoint(gOut, begin, loadPoint(begin));  // the root stays
     if (n < 2) return;
+    if (curlKeepsLength()) {
+        curlStrandKeepingLength(s, begin, n);
+        return;
+    }
     const float strandRadius = fieldPerPoint(0) ? 0.0f : fieldAt(0, gValue.x, s, 0);
     const uint clump = gFlag.z != 0u ? gAux0.Load(s * 4) : 0xffffffffu;
     if (clump != 0xffffffffu) {
@@ -3858,7 +4071,7 @@ FrameLanes reflectLanes(FrameLanes f, Lanes3 v1, Lanes3 t1) {
 
 // Strands first to first + 3 curled side by side, or false (left to curlStrand) where they can't be.
 bool curlFour(uint first) {
-    if (first + 4u > gStrandCount || gFlag.z != 0u || curlSpaced()) return false;
+    if (first + 4u > gStrandCount || gFlag.z != 0u || curlSpaced() || curlKeepsLength()) return false;
     const uint n = strandCountOf(first);
     if (n < 3u || n > uint(CURL_SAMPLES)) return false;
     uint begin[4];

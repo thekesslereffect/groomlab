@@ -106,6 +106,10 @@ struct Curve {
 // (ringlets).
 class CurlOp : public Operator {
 public:
+    // 2: keepLength on by default (the hair keeps its length and the curl pulls its reach in), and
+    // frequency counted along the hair, 0.25 by default (the curl 0.4 a unit of reach made at
+    // radius 0.5); nodes saved before keep both as they were (ParamSpec::formerDefault).
+    int version() const override { return 2; }
     // The scalp's normal at each root seeds the frames the curls turn in.
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::string typeName() const override { return op::kCurl; }
@@ -117,7 +121,14 @@ public:
             ParamSpec{"radius", 0.5, "Curl radius, scene units (mappable, per point); a coil's is coilWidths", "length"}
                 .soft(0, 2)
                 .when("shape", {"helix", "wave", "zigzag"}),
-            ParamSpec{"frequency", 0.4, "Turns per unit of length (mappable; coherence clump: its first core strand's)", "perLength"}.soft(0, 2),
+            ParamSpec{"frequency", 0.25, "Turns per unit of length: of the hair with keepLength, else of the strand's reach (mappable; "
+                                         "coherence clump: its first core strand's)", "perLength"}
+                .soft(0, 2)
+                .formerDefault(2, 0.4),
+            ParamSpec{"keepLength", true, "Keep each hair's length: the curl pulls the strand's reach in, as curly hair hangs shorter "
+                                          "than straight hair of the same length, and a curl is no wider than its hair allows. Off: "
+                                          "the curl winds around the strand where it lies, lengthening the hair"}
+                .formerDefault(2, false),
             {"frequencyProfile", Ramp::constant(1.0f),
              "Frequency along the length, root to tip, a share of frequency (the tightest): curls loosening or tightening "
              "toward the tip"},

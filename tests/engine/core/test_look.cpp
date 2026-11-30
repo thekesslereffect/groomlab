@@ -1415,6 +1415,8 @@ TEST(Curl, WrapsAtTheGivenRadius) {
     lg.g.node(curl).params().set("radius", 0.05);
     lg.g.node(curl).params().set("randomness", 0.0);
     lg.g.node(curl).params().set("profile", Ramp::constant(1.0f));
+    lg.g.node(curl).params().set("keepLength", false);  // (about the strand where it lies, as version 1 curls)
+    lg.g.node(curl).params().set("frequency", 0.4);
     const StrandsPtr before = lg.eval(lg.scatter);
     const StrandsPtr out = lg.eval(curl);
     // The radius everywhere past the first quarter turn (the root stays: the curl eases in from it).
@@ -1462,6 +1464,8 @@ TEST(Curl, CurlsTurnWithTheScalp) {
         curl->params().set("randomness", 0.0);
         curl->params().set("phaseRandom", 0.0);
         curl->params().set("profile", Ramp::constant(1.0f));
+        curl->params().set("keepLength", false);  // (its offsets from the strand where it lies)
+        curl->params().set("frequency", 0.4);
         ExternalInputs ext;
         ext.set("scalp", s.mesh, s.mesh->contentHash());
         EvalContext ctx;
@@ -1609,12 +1613,14 @@ TEST(Blend, MixesTwoLooksOfTheSameStrands) {
         lg.g.node(blend).params().set("mix", mix);
         EXPECT_EQ(lg.eval(blend)->positions(), (mix == 0.0 ? dry : wet)->positions()) << mix;
     }
-    // Off: the points blended.
+    // Off: the points blended (at 1, dry + (wet - dry): wet to a rounding, a curl that keeps its
+    // length being no offset of the dry points).
     lg.g.node(blend).params().set("keepLength", false);
     lg.g.node(blend).params().set("mix", 0.0);
     EXPECT_EQ(lg.eval(blend)->positions(), dry->positions());
     lg.g.node(blend).params().set("mix", 1.0);
-    EXPECT_EQ(lg.eval(blend)->positions(), wet->positions());
+    const StrandsPtr all = lg.eval(blend);
+    for (std::size_t i = 0; i < all->pointCount(); ++i) EXPECT_LT((all->positions()[i] - wet->positions()[i]).length(), 1e-5f) << i;
     lg.g.node(blend).params().set("mix", 0.5);
     const StrandsPtr half = lg.eval(blend);
     for (std::size_t i = 0; i < half->pointCount(); i += 7) {
