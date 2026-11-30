@@ -357,7 +357,7 @@ private:
 // so a curl or a wave hangs as a whole. The rate is per unit of the strand's length, so the shape
 // does not depend on the point count. Fully stiff at the root (the profile's 1 there), strands
 // leave the scalp in their own direction. Strands bent into the scalp: a Collide after it.
-// Implemented from the behaviour artists know from Yeti's and Ornatrix's gravity nodes;
+// Implemented from the behaviour artists know from Ornatrix's Gravity and Yeti's Bend;
 // nothing of theirs is used.
 class GravityOp : public Operator {
 public:

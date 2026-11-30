@@ -330,8 +330,9 @@ Add a **Clump**. By default it picks its own clump centers among the strands (`c
   `centersFrom` `inputCurves`, and keep the radius small. Click the field and type a negative value,
   or right-click it for **Set Range**.
 - **Locks and ribbons:** `volumize` gathers strands into round locks instead of onto the center
-  (dreads, wet strings), `volumizeProfile` shaping the lock root to tip; a **Twist** node after it turns them into ropes. `flatness` squashes clumps
-  into flat ribbons (wet hair); `flatten` says which way they lie.
+  (dreads, wet strings), `volumizeProfile` shaping the lock root to tip; a **Twist** node after it
+  turns them into ropes. `flatness` squashes clumps into flat ribbons (wet hair); `flatAlong` says
+  which way they lie (along the scalp, at random per clump, or along `flatDirection`).
 
 ### Shape and detail
 
@@ -358,11 +359,11 @@ Add a **Clump**. By default it picks its own clump centers among the strands (`c
 - **Collide**, best last, keeps strands off the scalp and any collider. It keeps a distance field,
   so brushing with it in the graph stays fast; `method` `exact` is slower and the reference. By
   default a strand that meets a surface folds flat onto it. For a softer meeting (hair settling on
-  a floor or a shoulder), raise `softness`: strands start curving away that far above the offset
-  instead of kinking where they touch. `smoothing` (a length along the strand) spreads the push
-  back toward the root, so the strand bends onto the surface over that length and lies along it,
-  keeping its length. Neither ever leaves a point inside the surface. Both act on the collider
-  (the floor, a shoulder); the scalp, which the hair grows from, keeps its firm push.
+  a floor or a shoulder), raise `softness` (a length along the strand): the push spreads back toward
+  the root over that length, so the strand curves onto the surface before it touches, then slides
+  along it, keeping its length, instead of kinking where it meets it. No point is ever left inside
+  the surface. It acts on the collider (the floor, a shoulder); the scalp, which the hair grows
+  from, keeps its firm push.
 - **SelfCollide** stops hair passing through itself: where strands are packed tighter than
   `packing` (the share of space hair may fill), they are pushed apart, so layers rest on one
   another and hair gains volume where it piles up (behind the ears, over a collar, at the crown).
