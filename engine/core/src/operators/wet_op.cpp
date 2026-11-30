@@ -225,6 +225,7 @@ public:
                 p.set("size", size * pm::pow(2.0, -static_cast<double>(j)));
                 p.set("randomness", randomness);
                 p.set("pastTip", std::string("extend"));  // long hair keeps its length past a shorter axis
+                p.set("keepLength", false);               // (Wet's look as it was made; a Clump's version 3 keeps length)
                 p.set("clumpChannel", channelOf(j));
                 // Within the clumps of the level above; the largest within the strands' own regions.
                 p.set("regionChannel", j == 0 ? std::string("region") : channelOf(j - 1));

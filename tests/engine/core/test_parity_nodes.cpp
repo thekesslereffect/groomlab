@@ -482,9 +482,12 @@ TEST(ClumpVariation, ClumpNoiseAndCopyMoveEachClumpAsOne) {
     with["copyNeighbors"] = std::int64_t{2};
     const NodeId centers = c.rig.add(op::kToGuides, c.strands, {{"fraction", 0.02}});
     const NodeId plain = c.rig.add(op::kClump, c.strands, full);
+    c.rig.g.node(plain).params().set("keepLength", false);  // (as saved before keepLength)
     c.rig.g.connect(centers, plain, 1);
     const NodeId wave = c.rig.add(op::kNoise, centers, {{"amplitude", 0.2}, {"frequency", 3.0}, {"octaves", std::int64_t{1}}});
+    c.rig.g.node(wave).params().set("keepLength", false);  // (as saved before keepLength)
     const NodeId waved = c.rig.add(op::kClump, c.strands, with);
+    c.rig.g.node(waved).params().set("keepLength", false);  // (as saved before keepLength)
     c.rig.g.connect(wave, waved, 1);
     const StrandsPtr a = c.rig.eval(plain), b = c.rig.eval(waved);
     const std::vector<float>& ids = *b->strandChannel("clumpId");
@@ -535,7 +538,7 @@ TEST(ClumpVariation, VolumizeGivesEachClumpItsVolume) {
 // Clump took.
 TEST(ClumpVariation, RestoreLengthAfterAClumpKeepsEveryStrandsLength) {
     Clumped c;
-    const NodeId plain = c.clump({{"strength", 1.0}});
+    const NodeId plain = c.clump({{"strength", 1.0}, {"keepLength", false}});  // (as saved before keepLength: lengths changed)
     const NodeId keeping = c.rig.add(op::kRestoreLength, plain);
     c.rig.g.connect(c.strands, keeping, 1);
     const StrandsPtr in = c.rig.eval(c.strands), a = c.rig.eval(plain), b = c.rig.eval(keeping);

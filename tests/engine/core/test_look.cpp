@@ -615,6 +615,7 @@ TEST(Clump, PullsTipsOntoTheirCenter) {
     const NodeId src = lg.g.addNode(op::kGuides);
     lg.g.node(src).params().set("input", std::string("centers"));
     const NodeId clump = lg.add(op::kClump, lg.scatter);
+    lg.g.node(clump).params().set("keepLength", false);  // (as saved before keepLength)
     lg.g.connect(src, clump, 1);
     lg.g.node(clump).params().set("centersFrom", std::string("inputCurves"));  // onto the center curves themselves
     lg.g.node(clump).params().set("strength", 1.0);  // all the way onto the center at the tip
@@ -740,6 +741,7 @@ TEST(Clump, StrandStrengthRandomLetsEachStrandHangLooseItsOwnWay) {
     const NodeId src = lg.g.addNode(op::kGuides);
     lg.g.node(src).params().set("input", std::string("centers"));
     const NodeId clump = lg.add(op::kClump, lg.scatter);
+    lg.g.node(clump).params().set("keepLength", false);  // (as saved before keepLength)
     lg.g.connect(src, clump, 1);
     lg.g.node(clump).params().set("centersFrom", std::string("inputCurves"));
     lg.g.node(clump).params().set("strength", 1.0);
@@ -781,6 +783,7 @@ TEST(Clump, VolumizeProfileShapesTheLockAlongItsLength) {
         strands->addStrand(static_cast<StrandId>(k + 1), test::straightCurve({r * std::cos(a), 0, r * std::sin(a)}, {0, 1, 0}, 8));
     }
     auto clump = OperatorRegistry::instance().create(op::kClump);
+    clump->params().set("keepLength", false);  // (as saved before keepLength)
     clump->params().set("strength", 1.0);
     clump->params().set("profile", Ramp::constant(1.0f));
     clump->params().set("centersFrom", std::string("inputCurves"));
@@ -831,6 +834,7 @@ TEST(Clump, StrandsFollowCoiledCentersTurnByTurn) {
                            test::straightCurve({0.12f * std::cos(a), 0, 0.12f * std::sin(a)}, {0, kHeight, 0}, 300));
     }
     auto clump = OperatorRegistry::instance().create(op::kClump);
+    clump->params().set("keepLength", false);  // (as saved before keepLength)
     clump->params().set("strength", 1.0);
     clump->params().set("profile", Ramp::constant(1.0f));
     clump->params().set("centersFrom", std::string("inputCurves"));
@@ -878,6 +882,7 @@ TEST(Clump, FitLaysEachStrandAlongItsCenterTipToTipAndExtendByItsOwnLength) {
     strands->addStrand(2, test::straightCurve({-0.1f, 0, 0.05f}, {0, 0.4f, 0}, 8));
     strands->addStrand(3, test::straightCurve({0, 0, -0.1f}, {0.2f, 1.5f, 0}, 8));
     auto clump = OperatorRegistry::instance().create(op::kClump);
+    clump->params().set("keepLength", false);  // (as saved before keepLength)
     clump->params().set("strength", 1.0);
     clump->params().set("profile", Ramp::constant(1.0f));
     clump->params().set("centersFrom", std::string("inputCurves"));
@@ -1042,6 +1047,7 @@ TEST(Clump, ScatteredPointsAsCentersPlaceClumpsTheStrandsShape) {
     lg.g.node(spots).params().set("density", 25.0);
     lg.g.node(spots).params().set("seed", std::int64_t{4});
     const NodeId clump = lg.add(op::kClump, interp);
+    lg.g.node(clump).params().set("keepLength", false);  // (as saved before keepLength)
     lg.g.connect(spots, clump, 1);
     lg.g.node(clump).params().set("centersFrom", std::string("inputPoints"));
     lg.g.node(clump).params().set("strength", 0.8);
@@ -4699,6 +4705,7 @@ TEST(Twist, TurnsStrandsAroundTheirAxis) {
     // Half a turn around an upright axis over its unit length: tips end up across it.
     BraidScene scene("three");
     const NodeId twist = scene.lg.add(op::kTwist, scene.lg.scatter);
+    scene.lg.g.node(twist).params().set("keepLength", false);  // (as saved before keepLength)
     scene.lg.g.connect(scene.guides, twist, 1);
     scene.lg.g.node(twist).params().set("turns", 0.5);
     const StrandsPtr before = scene.lg.eval(scene.lg.scatter);
@@ -4713,6 +4720,7 @@ TEST(Twist, TurnsStrandsAroundTheirAxis) {
     }
     // No axes and no clumps to turn around: a clear error.
     const NodeId alone = scene.lg.add(op::kTwist, scene.lg.scatter);
+    scene.lg.g.node(alone).params().set("keepLength", false);  // (as saved before keepLength)
     EXPECT_THROW(scene.lg.eval(alone), GraphError);
 }
 
@@ -6689,6 +6697,7 @@ TEST(Clump, PastTipNearestKeepsAStrandWithTheStretchOfItsCenterItWindsWith) {
     auto strands = std::make_shared<StrandSet>();
     strands->addStrand(1, strand);
     auto clump = OperatorRegistry::instance().create(op::kClump);
+    clump->params().set("keepLength", false);  // (as saved before keepLength)
     clump->params().set("strength", 1.0);
     clump->params().set("profile", Ramp::constant(1.0f));
     clump->params().set("centersFrom", std::string("inputCurves"));

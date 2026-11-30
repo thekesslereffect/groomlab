@@ -2355,8 +2355,9 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
                 b.aux[2] = auxBuffer(k, 0);  // the fields' tables, read as the clearance walk reads its
                 break;
             case StageKind::Noise: {
-                // Kinky in world space walks each strand's arc length: a thread a strand.
-                const bool byPoint = perPoint() && !(p.flag[1] != 0 && p.flag[2] != 0);
+                // Kinky in world space walks each strand's arc length, and keepLength (flag 3) rebuilds
+                // each strand from its root: a thread a strand.
+                const bool byPoint = perPoint() && !(p.flag[1] != 0 && p.flag[2] != 0) && p.flag[3] == 0;
                 kernel = byPoint ? Kernel::NoisePoints : Kernel::Noise;
                 groups = byPoint ? pointGroups : strandGroups;
                 break;

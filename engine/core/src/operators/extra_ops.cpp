@@ -33,6 +33,8 @@ namespace {
 class TwistOp : public Operator {
 public:
     std::string typeName() const override { return op::kTwist; }
+    // 2: keepLength on by default (nodes saved before keep the hair the twist lengthened).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override {
         return {{"strands", PortType::Curves}, {"axes", PortType::Guides, true}};
@@ -50,6 +52,10 @@ public:
                       "their core strands' mean (those every preview holds). Unused while axes are connected"}
                 .adv()
                 .readsChannel(),
+            ParamSpec{"keepLength", true, "Keep each hair's length: the strand rebuilt from its root, each segment the length it came "
+                                          "with along the way the twist turned it, so twisting a lock pulls its strands' tips in. "
+                                          "Off: the points turned alone, lengthening the hair"}
+                .formerDefault(2, false),
         };
     }
 

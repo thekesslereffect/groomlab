@@ -2462,7 +2462,8 @@ void ShareCS(uint3 id : SV_DispatchThreadID) {
 // flatness), their root normals after them (a float4 a center), and their variation at word
 // gAux.z (a float4 a center: its strength's draw, its volume's, its random flatten's turn).
 // gValue: strength (mapped: field 0), volumize (mapped: field 1, per strand: the lock's radius),
-// flatness (field 2);
+// flatness (field 2), keepLength (w 1: each segment the pull made rebuilt to its length from the
+// root, keepSegment);
 // gFlag.x: the repel radius' float bits (field 3), gFlag.y: pastTip: 1 extend (each point by its length from
 // the root; past the center's tip, on along its last way; 0: fit, each point by its share of the
 // strand's length, laid along the center's whole length; 2 nearest, the center's nearest point
@@ -2655,7 +2656,10 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
     // which on a braid is the same spot along it, so a strand gathers across its section only.
     const uint samples = clumpSamples();
     const float centerLength = centerArc(c, samples - 1);
-    const bool extend = gFlag.y == 1u;
+    // keepLength (gValue.w): a strand keeping its own length lies along the axis as far as along
+    // itself, so fit is extend (fit's share would space the points closer than its own segments where
+    // the axis is shorter, and the walk back to their lengths would chase them).
+    const bool extend = gFlag.y == 1u || (gFlag.y == 0u && gValue.w != 0.0f);
     const bool nearest = gFlag.y == 2u;
     const bool byPoint = gFlag.y == 3u;
     float strandLength = 0.0f;  // (fit: the strand's length as it came)
@@ -2692,6 +2696,7 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
     float arc = 0.0f;  // the strand's length up to point i, as it came
     uint k = 0;        // the center's sample at or before it
     float3 previous = loadPoint(begin);
+    float3 before = previous, pulledBefore = previous;  // (keepLength: the point rebuilt before, the pull's last)
     for (uint i = 1; i < n; ++i) {
         const float amount = fieldPerPoint(0) ? fieldAt(0, gValue.x, s, begin + i) * escape : strandAmount;
         const float raw = amount * rampAlong(i, n);
@@ -2730,15 +2735,22 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
                 if (shaped) moved = flattened(moved, at, frameBetween(centerFrame(c, k), centerFrame(c, k + 1), f), thin, w, flatness);
             }
         }
+        const float3 pulled = moved;
         if (repelling) {
             const float3 step = moved - previous;
             const float len = len3(step);
             const float3 was = p - loadPoint(begin + i - 1);
             const float l = len3(was);
             if (len != l) moved = len > 1e-12f ? previous + step * (l / len) : previous + was;
+        } else if (gValue.w != 0.0f) {
+            // keepLength: the segment the pull made, at the length it came with (keepLengthOf's step).
+            moved = keepSegment(previous, pulled - pulledBefore, len3(p - loadPoint(begin + i - 1)),
+                                i > 1u ? previous - before : loadPoint(begin + 1) - loadPoint(begin));
         }
         storePoint(gOut, begin + i, moved);
+        before = previous;
         previous = moved;
+        pulledBefore = pulled;
     }
 }
 
@@ -2779,10 +2791,43 @@ float3 vectorNoise(float3 p, float spacing) {
 // shared/groom_math.h latticeNoise4 at a float4.
 float3 latticeNoise4(float4 q, uint2 seed, uint channels) { return latticeNoise4(q.xyz, q.w, seed, channels); }
 
+// ---- Keep length (a stage's keepLength) ----------------------------------------------------------
+//
+// The strand at [begin, begin + n) as the stage wrote it to gOut, rebuilt from its root with each
+// segment the way the stage's segment runs and the length it came in with (gIn): the stage's
+// shape, the hair's length (Blender's Preserve Length). Each way is the stage's own segment, not
+// the way from the point rebuilt before to the stage's next (RestoreLength's walk), which chases
+// points closer together than the segments (a pull along a coiled axis) and turns on its
+// roundings. A segment the stage collapsed carries on along the one before (or the first as it
+// came). keepSegment is one step of it.
+float3 keepSegment(float3 rebuilt, float3 way, float length, float3 fallback) {
+    float l = len3(way);
+    if (l <= 1e-8f) {
+        way = fallback;
+        l = len3(way);
+    }
+    return l > 1e-8f ? rebuilt + way * (length / l) : rebuilt;
+}
+void keepLengthOf(uint begin, uint n) {
+    if (n < 2) return;
+    float3 rebuilt = loadPoint(begin), before = rebuilt, movedBefore = rebuilt;
+    for (uint i = 1; i < n; ++i) {
+        const float length = len3(loadPoint(begin + i) - loadPoint(begin + i - 1));
+        const float3 moved = loadOut(begin + i);
+        const float3 fallback = i > 1 ? rebuilt - before : loadPoint(begin + 1) - loadPoint(begin);
+        const float3 next = keepSegment(rebuilt, moved - movedBefore, length, fallback);
+        storePoint(gOut, begin + i, next);
+        before = rebuilt;
+        rebuilt = next;
+        movedBefore = moved;
+    }
+}
+
 // ---- Noise -------------------------------------------------------------------------------------
 //
 // gValue: amplitude (field 0, per point allowed), frequency (field 2, per strand), fraction (field 1, at the root);
-// gFlag: octaves, world space, kinky. The strand's numbers: its noise offset, its fraction draw.
+// gFlag: octaves, world space, kinky, keepLength (then keepLengthOf). The strand's numbers: its noise offset, its
+// fraction draw.
 
 // Kinky: knot k's offset, and the offset at u knots along, straight between
 // the knots around it.
@@ -2956,14 +3001,15 @@ void NoiseCS(uint3 id : SV_DispatchThreadID) {
     [branch] if (n > 0) storePoint(gOut, begin, loadPoint(begin));
     if (gFlag.z != 0u && gFlag.y != 0u) {
         noiseKinkyWorld(s, begin, n);
-        return;
+    } else {
+        __target_switch {
+        case cpp:
+            noiseStrandAlone(s, begin, n);
+        default:
+            noiseStrand(s, begin, n);
+        }
     }
-    __target_switch {
-    case cpp:
-        noiseStrandAlone(s, begin, n);
-    default:
-        noiseStrand(s, begin, n);
-    }
+    if (gFlag.w != 0u) keepLengthOf(begin, n);
 }
 
 [shader("compute")]
@@ -7126,7 +7172,8 @@ void DisplaceCS(uint3 id : SV_DispatchThreadID) {
 }
 
 // Twist. gValue.x: turns (field 0, per strand); the profile by point index;
-// gFlag.x: around the axes input's curves (else the clumps' middles), .y: how many; gValue2.x: a
+// gFlag.x: around the axes input's curves (else the clumps' middles), .y: how many, .z: keepLength
+// (keepLengthOf after); gValue2.x: a
 // sample's share (1 / 31). gAux0: per strand its axis (0xffffffff: none) and the root's bits it was
 // found for (around axes: a root the run moved finds its nearest again); gAux1: the axes,
 // TWIST_SAMPLES points each, then each one's arc length. Each point turned about the axis's point at
@@ -7193,6 +7240,7 @@ void TwistCS(uint3 id : SV_DispatchThreadID) {
         tangent = tangent / l;
         storePoint(gOut, begin + i, center + twistAbout(tangent, p - center, rate * t * rampAlong(i, n)));
     }
+    if (gFlag.z != 0u) keepLengthOf(begin, n);  // keepLength
 }
 
 // A Twist's clumps' middles (TwistOp: each clump's core strands' mean at TWIST_SAMPLES shares of

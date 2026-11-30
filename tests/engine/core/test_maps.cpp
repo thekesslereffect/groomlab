@@ -254,6 +254,7 @@ TEST(Maps, AttributeDrivesClumpStrength) {
     mg.g.node(attr).params().set("name", std::string("pull"));
     mg.g.connect(mg.scatter, attr, 0);
     const NodeId clump = mg.g.addNode(op::kClump);
+    mg.g.node(clump).params().set("keepLength", false);  // (as saved before keepLength)
     mg.g.connect(attr, clump, 0);
     mg.g.connect(src, clump, 1);
     mg.g.node(clump).params().set("strength", mapOf(MapRef::Source::Attribute, "pull"));

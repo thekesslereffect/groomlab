@@ -321,6 +321,12 @@ struct LookGraph {
         if (params.find("\"count\"") == std::string::npos) params.insert(params.find('{') + 1, R"("count": 60, )");
         return params;
     }
+    // The Clump's params letting it stretch its strands (unless they say keepLength): the uneven
+    // graph's lengths, and so its point counts after a Resample by length, come from the Clump.
+    static std::string unevenLengths(std::string params) {
+        if (params.find("\"keepLength\"") == std::string::npos) params.insert(params.find('{') + 1, R"("keepLength": false, )");
+        return params;
+    }
     // A Curl's params adding no points (tolerance 0, unless they say one): the GPU runs a Curl at
     // the points it is given (one that added points is the CPU's: CurlAddingPointsIsTheCpus), so a
     // drag whose curls would want more a turn compares with the CPU's at the same points.
@@ -336,7 +342,7 @@ struct LookGraph {
         std::string j = R"({"nodes": [
         {"name": "scalp", "type": "Scalp"},
         {"name": "scatter", "type": "Scatter", )" + scatter + R"(},
-        {"name": "clump", "type": "Clump", )" + ownCenters(clump) + "},\n";
+        {"name": "clump", "type": "Clump", )" + ownCenters(uneven ? unevenLengths(clump) : clump) + "},\n";
         if (guides) {
             j += R"({"name": "guides", "type": "Guides"}, {"name": "interpolate", "type": "Interpolate", )" + interpolate +
                  "},\n";
@@ -5449,8 +5455,9 @@ TEST(GpuPreview, ShapersAreTheGpusAndMirrorStartsARun) {
 
 // Tangle ---------------------------------------------------------------------------------------------
 
-// Noise's params kinking the strands before a shaper (the GPU's Noise ahead of it in a run).
-const std::string kKinks = R"("params": {"amplitude": 0.25, "frequency": 2.5})";
+// Noise's params kinking the strands before a shaper (the GPU's Noise ahead of it in a run),
+// stretching them as it goes (keepLength off), so a RestoreLength after it has lengths to restore.
+const std::string kKinks = R"("params": {"amplitude": 0.25, "frequency": 2.5, "keepLength": false})";
 
 // The shaper `type` (its JSON past the type) after a Noise, then Gravity: its run from itself, from
 // the Noise before it and from Interpolate (a dab's), and a dab on the guides, against the CPU's.

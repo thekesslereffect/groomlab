@@ -1022,7 +1022,8 @@ public:
     std::string typeName() const override { return op::kClump; }
     // 2: centers it picks lie on the scalp, as many as the count asks (CenterPlan::onSpots); nodes
     // saved before keep 1, their centers among the strands' preview core (at most a few thousand).
-    int version() const override { return 2; }
+    // 3: keepLength on by default (nodes saved before keep each strand pulled point by point).
+    int version() const override { return 3; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override {
         return {{"strands", PortType::Strands}, {"centers", PortType::Curves, true}};  // guides or strands
@@ -1101,6 +1102,12 @@ public:
                       "(centersFrom upstreamClump by braidSection) fit takes each point toward its center's point at the "
                       "same spot along the braid, so the clumps gather across each section and keep inside its tube",
                       "", {"fit", "extend", "nearest"}},
+            ParamSpec{"keepLength", true, "Keep each hair's length: each segment rebuilt from the root with the length it came with, "
+                                          "along the way the clump pulls it, so a strand gathers into its lock without stretching "
+                                          "or shrinking and uneven ends stay uneven (pastTip fit then lays each point as far along "
+                                          "the axis as along its strand, as extend). Off: the points pulled alone, each strand "
+                                          "taking the length of the way to its center"}
+                .formerDefault(3, false),
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Per-strand channel receiving the clump's number, from its center's ID (the same while that center "
                       "is; empty: none). Chained Clumps each want their own (lockId, then clumpId), for a Twist, Cards or "
@@ -2390,8 +2397,9 @@ public:
 class NoiseOp : public Operator {
 public:
     std::string typeName() const override { return op::kNoise; }
-    // 2: one octave by default (nodes saved before keep 2: ParamSpec::formerDefault).
-    int version() const override { return 2; }
+    // 2: one octave by default (nodes saved before keep 2: ParamSpec::formerDefault). 3: keepLength
+    // on by default (nodes saved before keep the hair the noise lengthened).
+    int version() const override { return 3; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
@@ -2412,6 +2420,10 @@ public:
             {"mode", std::string("smooth"),
              "smooth: waves; kinky: sharp kinks, straight between random offsets frequency apart (scraggle, frizz)", "",
              {"smooth", "kinky"}},
+            ParamSpec{"keepLength", true, "Keep each hair's length: the strand rebuilt from its root, each segment the length it came "
+                                          "with along the way the noise moved it, so frizz and waves pull the tip in as real hair "
+                                          "does. Off: the points moved alone, lengthening the hair"}
+                .formerDefault(3, false),
         };
     }
 

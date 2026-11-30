@@ -744,6 +744,53 @@ TEST(Curl, SavedNodesKeepTheCurlTheyMade) {
     EXPECT_NE(curled(in, {{"keepLength", true}, {"frequency", 0.25}})->positions(), made->positions());
 }
 
+TEST(KeepLength, NoiseTwistAndClumpKeepEachHairsLength) {
+    // Straight strands frizzed, clumped tight and twisted: with keepLength (new nodes' default)
+    // every strand keeps the length it grew with, each segment its own; off, as before, the noise
+    // and the twist lengthen the hair and the clump pulls it to its center's length.
+    ShapeGraph sg;
+    const StrandsPtr grown = sg.eval(sg.scatter);
+    auto check = [&](const char* what, NodeId node, bool kept) {
+        const StrandsPtr out = sg.eval(node);
+        ASSERT_EQ(out->strandCount(), grown->strandCount()) << what;
+        float worst = 0.0f, most = 0.0f;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            const float ratio = lengthOf(*out, s) / lengthOf(*grown, s);
+            worst = std::max(worst, std::fabs(ratio - 1.0f));
+            most = std::max(most, ratio);
+        }
+        if (kept) {
+            EXPECT_LT(worst, 1e-4f) << what;
+        } else {
+            EXPECT_GT(worst, 0.01f) << what << ": as before, the hair's length changed";
+        }
+    };
+    for (const bool keep : {true, false}) {
+        SCOPED_TRACE(keep ? "keepLength" : "off");
+        const NodeId noise = sg.add(op::kNoise, sg.scatter, {{"amplitude", 0.15}, {"frequency", 6.0}, {"keepLength", keep}});
+        check("Noise", noise, keep);
+        const NodeId clump = sg.add(op::kClump, sg.scatter, {{"strength", 1.0}, {"clumpBy", std::string("size")}, {"size", 1.0},
+                                                             {"profile", Ramp::constant(1.0f)}, {"keepLength", keep}});
+        check("Clump", clump, keep);
+        const NodeId twist = sg.add(op::kTwist, sg.add(op::kClump, sg.scatter, {{"strength", 0.6}, {"keepLength", true}}),
+                                    {{"turns", 2.0}, {"keepLength", keep}});
+        check("Twist", twist, keep);
+    }
+}
+
+TEST(KeepLength, SavedNodesKeepWhatTheyMade) {
+    // Noise, Twist and Clump saved before keepLength (Noise 2, Twist 1, Clump 2) keep it off, so a
+    // saved groom looks as it did; new ones have it on.
+    GraphDocument doc = loadGraphJson(R"({"nodes": [{"name": "noise", "type": "Noise", "version": 2, "params": {}},
+                                                    {"name": "twist", "type": "Twist", "version": 1, "params": {}},
+                                                    {"name": "clump", "type": "Clump", "version": 2, "params": {}},
+                                                    {"name": "newNoise", "type": "Noise", "params": {}},
+                                                    {"name": "newTwist", "type": "Twist", "params": {}},
+                                                    {"name": "newClump", "type": "Clump", "params": {}}], "output": "noise"})");
+    for (const char* name : {"noise", "twist", "clump"}) EXPECT_FALSE(doc.graph.node(doc.node(name)).params().getBool("keepLength")) << name;
+    for (const char* name : {"newNoise", "newTwist", "newClump"}) EXPECT_TRUE(doc.graph.node(doc.node(name)).params().getBool("keepLength")) << name;
+}
+
 TEST(Curl, WeightZeroIsTheCurlAsBefore) {
     // Weight 0 (the default), or no weightDirection: exactly the curl Curl always made, by strand
     // and by clump, spaced and profiled or not, for every shape.
@@ -1088,7 +1135,9 @@ TEST(Clump, DefaultsDoNotFlatten) {
 
 TEST(Clump, FlatnessSquashesClumpsIntoRibbons) {
     // Upright locks flattened with their width along x: no thickness left along z, the width kept.
-    Locks round({}), ribbon({{"flatness", 1.0}, {"flatAlong", std::string("direction")}, {"flatDirection", Vec3f{1, 0, 0}}});
+    // (As saved before keepLength: the ribbon exactly flat, no segment walked back to its length.)
+    Locks round({{"keepLength", false}}),
+        ribbon({{"flatness", 1.0}, {"flatAlong", std::string("direction")}, {"flatDirection", Vec3f{1, 0, 0}}, {"keepLength", false}});
     const StrandsPtr a = round.sg.eval(round.clump), b = ribbon.sg.eval(ribbon.clump);
     const std::size_t tip = a->strandPointCount(0) - 1;
     const std::vector<Vec3f> oa = round.offsets(*a, tip), ob = ribbon.offsets(*b, tip);
@@ -1101,7 +1150,7 @@ TEST(Clump, FlatnessSquashesClumpsIntoRibbons) {
     EXPECT_LT(thick, 1e-4f);
     EXPECT_NEAR(wide, wideBefore, 0.02f);
     // Half flat: half the thickness.
-    Locks half({{"flatness", 0.5}, {"flatAlong", std::string("direction")}, {"flatDirection", Vec3f{1, 0, 0}}});
+    Locks half({{"flatness", 0.5}, {"flatAlong", std::string("direction")}, {"flatDirection", Vec3f{1, 0, 0}}, {"keepLength", false}});
     const std::vector<Vec3f> oh = half.offsets(*half.sg.eval(half.clump), tip);
     for (std::size_t s = 0; s < b->strandCount(); ++s) EXPECT_NEAR(oh[s].z, 0.5f * oa[s].z, 2e-3f);
 }
@@ -1317,9 +1366,11 @@ TEST(Noise, KinkyIsStraightBetweenRandomKnots) {
     sg.g.node(sg.segmentsNode).params().set("segments", std::int64_t{32});
     const StrandsPtr before = sg.eval(sg.scatter);
     const NodeId smooth = sg.add(op::kNoise, sg.scatter);
+    sg.g.node(smooth).params().set("keepLength", false);  // (as saved before keepLength)
     const NodeId spelled = sg.add(op::kNoise, sg.scatter, {{"mode", std::string("smooth")}});
+    sg.g.node(spelled).params().set("keepLength", false);  // (as saved before keepLength)
     EXPECT_EQ(sg.eval(smooth)->positions(), sg.eval(spelled)->positions());  // the default: as before
-    const NodeId kinky = sg.add(op::kNoise, sg.scatter, {{"mode", std::string("kinky")}, {"frequency", 4.0}, {"amplitude", 0.1},
+    const NodeId kinky = sg.add(op::kNoise, sg.scatter, {{"keepLength", false}, {"mode", std::string("kinky")}, {"frequency", 4.0}, {"amplitude", 0.1},
                                                          {"profile", Ramp::constant(1.0f)}, {"octaves", std::int64_t{1}}});
     const StrandsPtr out = sg.eval(kinky);
     std::size_t kinks = 0;
@@ -1338,7 +1389,7 @@ TEST(Noise, KinkyIsStraightBetweenRandomKnots) {
     // World space: neighbours kink alike (their knots from the noise at their roots); strand
     // space: each its own.
     auto spread = [&](const std::string& space) {
-        const NodeId n = sg.add(op::kNoise, sg.scatter, {{"mode", std::string("kinky")}, {"space", space}, {"frequency", 2.0},
+        const NodeId n = sg.add(op::kNoise, sg.scatter, {{"keepLength", false}, {"mode", std::string("kinky")}, {"space", space}, {"frequency", 2.0},
                                                          {"amplitude", 0.1}, {"profile", Ramp::constant(1.0f)}});
         const StrandsPtr k = sg.eval(n);
         double sum = 0.0;

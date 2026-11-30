@@ -155,7 +155,8 @@ TEST(Parts, InterpolateDoesNotBlendAcrossAPart) {
     const float mixed = leftOfPartLean(*run(false, true));
     const float parted = leftOfPartLean(*run(true, true));
     const float ignored = leftOfPartLean(*run(true, false));
-    EXPECT_LT(parted, -0.4f);          // all from the left guides
+    EXPECT_LT(parted, -0.35f);         // all from the left guides (their -0.5, less the reach the
+                                       // default graph's Clump and Noise take keeping each hair's length)
     EXPECT_GT(mixed, parted + 0.1f);   // without the part, right guides pull back
     EXPECT_FLOAT_EQ(ignored, mixed);   // respectParts off: as if there were no part
 }

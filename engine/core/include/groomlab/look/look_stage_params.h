@@ -75,7 +75,8 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
 template <class Get>
 void clumpShape(const ParamSet& clump, const Get& get, StageParams* s) {
     s->value[2] = static_cast<float>(get("flatness"));
-    s->value[3] = 0.0f;  // (the volume: value 1, mapped)
+    // keepLength (look.slang ClumpCS; a Wet's levels and saved version 1-2 nodes: off).
+    s->value[3] = clump.has("keepLength") && clump.getBool("keepLength") ? 1.0f : 0.0f;
     const float repelRadius = static_cast<float>(get("repelRadius"));
     std::memcpy(&s->flag[0], &repelRadius, sizeof(float));  // the kernel reads its bits as a float
     const std::string pastTip = clump.getString("pastTip");

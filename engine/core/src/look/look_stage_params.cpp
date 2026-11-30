@@ -105,6 +105,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             s->flag[0] = static_cast<int>(std::floor(number("octaves")));
             s->flag[1] = params.getString("space") == "world" ? 1 : 0;
             s->flag[2] = params.getString("mode") == "kinky" ? 1 : 0;
+            s->flag[3] = params.getBool("keepLength") ? 1 : 0;  // (look.slang keepLengthOf; saved version 2 nodes: off)
             s->ramp = r.ramp("profile");  // a plugged curve too
             s->tabled = true;
             return true;
@@ -302,6 +303,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
         }
         case StageKind::Twist: {
             if (!mappable("turns", &s->value[0])) return false;
+            s->flag[2] = params.getBool("keepLength") ? 1 : 0;  // (look.slang keepLengthOf; saved version 1 nodes: off)
             s->ramp = r.ramp("profile");
             s->tabled = true;
             return true;
