@@ -90,6 +90,9 @@ private:
 class HairColorOp : public Operator {
 public:
     std::string typeName() const override { return op::kHairColor; }
+    // 2: melaninRandom scales each strand's melanin (a share of it, either way) instead of adding
+    // to it, so light hair varies as much lighter as darker (version 1: added, then clamped).
+    int version() const override { return 2; }
     std::vector<ChannelWrite> channelWrites() const override {
         std::vector<ChannelWrite> out = {{kMelaninChannel, ""}, {kMelaninRednessChannel, ""}};
         for (const char* name : kColorChannels) out.push_back({name, ""});
@@ -144,7 +147,7 @@ public:
                 .in("Base")
                 .when("mode", {"melanin"}),
             // ---- Randomness, per strand; clumpShare of it per clump.
-            ParamSpec{"melaninRandom", 0.1, "Each strand's melanin up to this much more or less, at random (mappable)"}
+            ParamSpec{"melaninRandom", 0.1, "Each strand's melanin up to this share of it more or less, at random (mappable)"}
                 .range(0, 1)
                 .soft(0, 0.5)
                 .in("Random")
@@ -447,6 +450,7 @@ private:
         };
         // A random share of strand s, kept to the param's range (a map can hold any value).
         auto share = [&](const ScalarField& f, std::size_t s) { return std::clamp(f.at(*out, s), 0.0f, 1.0f); };
+        const bool scaledRandom = nodeVersion() >= 2;  // (melaninRandom a share of the melanin)
         auto color = [&](std::size_t s) {
             if (specularOut) (*specularOut)[s] = varied(specularField.at(*out, s), share(specularRandomField, s), s, 1);
             if (roughnessOut) (*roughnessOut)[s] = varied(roughnessField.at(*out, s), share(roughnessRandomField, s), s, 2);
@@ -477,7 +481,11 @@ private:
             float m = 0.0f, r = 0.0f;
             Rgb c = colorMode ? pickedField.at(*out, s) : Rgb{};
             if (!colorMode) {
-                m = melaninField.at(*out, s) + (melaninRandom > 0.0f ? melaninRandom * draw(1) : 0.0f);
+                // Melanin varies by a share of itself (concentrations vary in proportion), so pale
+                // hair varies both ways as dark hair does (version 1 added the draw, then clamped:
+                // pale hair could only darken).
+                m = melaninField.at(*out, s);
+                if (melaninRandom > 0.0f) m = scaledRandom ? m * (1.0f + melaninRandom * draw(1)) : m + melaninRandom * draw(1);
                 r = rednessField.at(*out, s);
                 if (unitFloat(hashCombine(own, 3)) < greysField.at(*out, s)) {
                     m *= 0.05f;

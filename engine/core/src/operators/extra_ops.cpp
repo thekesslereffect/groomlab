@@ -33,7 +33,9 @@ namespace {
 class TwistOp : public Operator {
 public:
     std::string typeName() const override { return op::kTwist; }
-    // 2: keepLength on by default (nodes saved before keep the hair the twist lengthened).
+    // 2: keepLength on by default (nodes saved before keep the hair the twist lengthened), and the
+    // profile scales how fast it turns, its turns added up along the length (version 1 scaled the
+    // angle reached: a profile falling toward the tip untwisted it).
     int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override {
@@ -46,7 +48,7 @@ public:
             ParamSpec{"turns", 1.0, "Turns around the axis per unit of its length; negative turns the other way (mappable)",
                       "perLength"}
                 .soft(-2, 2),
-            {"profile", Ramp::constant(1.0f), "How much of the twist along the length, root to tip"},
+            {"profile", Ramp::constant(1.0f), "How fast it turns along the length, root to tip (a share of turns)"},
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "With nothing on the axes input: strands sharing this channel (a Clump's clumpChannel) twist around "
                       "their core strands' mean (those every preview holds). Unused while axes are connected"}
@@ -114,13 +116,15 @@ private:
         axesOf.twist = gpu::twistInputs(*in, axesIn.get(), channel, false, &whyNot, last ? &changes->strands : nullptr);
         if (!axesOf.twist) throw GraphError("Twist: " + whyNot);
         if (aroundAxes && axesOf.twist->count == 0) return handOn();  // (no axis of two points)
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (version 1: the profile scales the angle reached)
         if (!last) {
-            *result = gpu::runStage(gpu::StageKind::Twist, params(), in, scalpOf(ctx), std::move(axesOf));
+            *result = gpu::runStage(gpu::StageKind::Twist, reader, in, scalpOf(ctx), std::move(axesOf));
             return true;
         }
         auto out = std::make_shared<StrandSet>(*in);
         positionsOfLast(*out, last, *incremental);  // the strands left alone, as they were made
-        gpu::runStageOnStrands(gpu::StageKind::Twist, params(), in, changes->strands, scalpOf(ctx), *out, std::move(axesOf));
+        gpu::runStageOnStrands(gpu::StageKind::Twist, reader, in, changes->strands, scalpOf(ctx), *out, std::move(axesOf));
         *changed = *changes;
         *result = StrandsPtr(out);
         return true;

@@ -319,8 +319,10 @@ struct WindPhase {
     float turnsPer = 0.0f;   // looped: radians of the circle per noise unit along the wind
     float angle = 0.0f;      // looped: radians of the circle the time has turned it
 };
+// `capped` (Wind version 2): the flutter no faster than a quarter of the frame rate, so it never
+// aliases into a slower flicker at film rates (version 1: twice the gusts' rate, uncapped).
 WindPhase windPhase(const Vec3f& direction, float frequency, double speed, double seconds, double framesPerSecond, bool loop,
-                    double loopStart, double loopEnd);
+                    double loopStart, double loopEnd, bool capped = true);
 // The looped noise's point for spot q (noise units; `direction` the wind's, unit): q across the
 // wind as its first two, the circle (by q along the wind) as its last two (the fourth into *w).
 inline Vec3f windLoopPoint(const WindPhase& phase, const Vec3f& direction, const Vec3f& q, float* w) {

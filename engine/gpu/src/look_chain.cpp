@@ -822,7 +822,8 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
         StageParams s;
         s.stage = stage;
         if (stage.prefix) s.strands = mergedA;
-        const PreviewParamReader reader(doc, overrides, id, params);
+        PreviewParamReader reader(doc, overrides, id, params);
+        reader.nodeVersion = graph.node(id).nodeVersion();  // (a stage keeping an older version's behaviour)
         auto number = [&](const std::string& name) { return reader.number(name); };
         auto ramp = [&](const std::string& name) { return reader.ramp(name); };
         auto mappable = [&](const std::string& name, float* value) { return reader.mappable(name, value, why); };

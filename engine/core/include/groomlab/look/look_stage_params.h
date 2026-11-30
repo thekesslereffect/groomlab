@@ -40,6 +40,9 @@ public:
     // the preview's the one its cached result was made at).
     double time = 0.0;
     double framesPerSecond = 24.0;
+    // The node's version (Operator::nodeVersion) where a stage keeps an older one's behaviour
+    // (Wind's flutter); 0: the operator's newest.
+    int nodeVersion = 0;
     // Interpolate's guide samples (interpolateSamples of the strands it takes).
     std::size_t samples = 0;
     // Interpolate filling tubes: the caller hands their spines in (InterpolateInputs::tubes, the CPU

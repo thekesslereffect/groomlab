@@ -214,6 +214,10 @@ private:
 class PartOp : public Operator {
 public:
     std::string typeName() const override { return op::kPart; }
+    // 2: each strand turns away from its part as a whole (its way, root to tip, turned and each
+    // segment with it), so its curls and waves turn with it (version 1 turned each segment on its
+    // own toward the way away, flattening them).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
     std::vector<ParamSpec> paramSpecs() const override {
@@ -330,16 +334,18 @@ private:
         // look.slang's PartCS, the GPU preview's own (look_cpu.h), on each strand's side of the parts:
         // in full, or the strands the input changed in, into the last result's copy.
         gpu::StageInputs sides;
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (version 1: each segment turned on its own)
         if (!last) {
             sides.part = gpu::partInputs(*in, parts.get(), scalp, only, width);
-            *result = gpu::runStage(gpu::StageKind::Part, params(), in, scalp, std::move(sides));
+            *result = gpu::runStage(gpu::StageKind::Part, reader, in, scalp, std::move(sides));
             remember(*result, flow, parts);
             return true;
         }
         auto out = std::make_shared<StrandSet>(*in);
         positionsOfLast(*out, last, *incremental);  // the strands left alone, as they were made
         sides.part = gpu::partInputs(*in, parts.get(), scalp, only, width, &changes->strands);
-        gpu::runStageOnStrands(gpu::StageKind::Part, params(), in, changes->strands, scalp, *out, std::move(sides));
+        gpu::runStageOnStrands(gpu::StageKind::Part, reader, in, changes->strands, scalp, *out, std::move(sides));
         *changed = *changes;
         *result = StrandsPtr(out);
         remember(*result, flow, parts);

@@ -61,6 +61,10 @@ class WindOp : public Operator {
 public:
     std::string typeName() const override { return op::kWind; }
     std::string category() const override { return "motion"; }
+    // 2: the flutter capped at a quarter of the frame rate (windPhase), so it no longer aliases;
+    // and each strand turns with the wind as a whole (its way turned, each segment with it), so its
+    // curls and waves turn with it (version 1 turned each segment on its own, flattening them).
+    int version() const override { return 2; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
@@ -170,6 +174,7 @@ private:
         gpu::StageParamReader own(params(), "");
         own.time = ctx.time;
         own.framesPerSecond = ctx.framesPerSecond;
+        own.nodeVersion = nodeVersion();
         if (!last) {
             *result = strength.isConstant() && strength.maximum() <= 0.0f
                           ? in
@@ -542,10 +547,12 @@ void jiggleLags(const ParamSet& params, const JiggleState& state, const std::vec
 }
 
 WindPhase windPhase(const Vec3f& direction, float frequency, double speed, double seconds, double framesPerSecond, bool loop,
-                    double loopStart, double loopEnd) {
+                    double loopStart, double loopEnd, bool capped) {
     WindPhase p;
-    // In double so late frames keep their precision.
-    const double flutterRate = std::max(1.0, std::abs(static_cast<double>(frequency) * speed)) * 2.0;  // Hz
+    // In double so late frames keep their precision. Capped at a quarter of the frame rate (6 Hz
+    // at 24 fps): faster, frames would sample it into a slower, wrong flicker.
+    double flutterRate = std::max(1.0, std::abs(static_cast<double>(frequency) * speed)) * 2.0;  // Hz
+    if (capped && framesPerSecond > 0.0) flutterRate = std::min(flutterRate, std::max(1.0, 0.25 * framesPerSecond));
     if (!loop || !(loopEnd > loopStart)) {
         p.shift = direction * static_cast<float>(static_cast<double>(frequency) * speed * seconds);
         p.flutterPhase = static_cast<float>(std::fmod(kTwoPi * flutterRate * seconds, kTwoPi));

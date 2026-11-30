@@ -146,8 +146,10 @@ groomlab.list_parts(groom); groomlab.remove_part(groom, "crown"); groomlab.clear
   rather than the two sides of a line, paint regions and name them in Interpolate's `regionMap`
   (see Interpolate keeps to painted regions in [Getting started](getting-started.md)).
 - **Opening the gap:** the `Part` node makes strands within `width` of a part lean away from it,
-  on their own side, keeping their lengths. Its `strength` and `width` parameters are mappable, `profile` sets
-  the lean root to tip, and `part` limits it to one part.
+  on their own side, keeping their lengths. Each strand leans as a whole, so its curls and waves lean
+  with it instead of flattening (Part nodes saved at version 1 turned each segment on its own). Its
+  `strength` and `width` parameters are mappable, `profile` sets the lean root to tip, and `part`
+  limits it to one part.
 - **Auto parts:** set the Part node's `partsFrom` to `auto` and it finds the parts
   itself, where the hair it takes flows away to both sides of a line (a parting combed into the
   guides), and opens them as it opens drawn ones (`width`, `strength`, `profile`). `splitAngle`

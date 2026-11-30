@@ -117,6 +117,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
         }
         case StageKind::Part: {
             if (!mappable("strength", &s->value[0]) || !mappable("width", &s->value[1])) return false;
+            s->flag[0] = r.nodeVersion == 1 ? 1 : 0;  // (look.slang PartCS: each segment turned on its own)
             s->ramp = r.ramp("profile");
             s->tabled = true;
             return true;
@@ -183,7 +184,8 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             const Vec3f direction = params.getVec3("direction");
             const Vec3f dir = direction.length() < 1e-6f ? Vec3f{} : direction.normalized();
             const WindPhase phase = windPhase(dir, frequency, speed, r.time, r.framesPerSecond, params.getBool("loop"),
-                                              static_cast<double>(params.getInt("loopStart")), static_cast<double>(params.getInt("loopEnd")));
+                                              static_cast<double>(params.getInt("loopStart")), static_cast<double>(params.getInt("loopEnd")),
+                                              r.nodeVersion == 0 || r.nodeVersion >= 2);
             auto bits = [](int* to, float v) { std::memcpy(to, &v, sizeof(float)); };  // the kernel reads them as floats
             if (!(direction.length() < 1e-6f)) {
                 s->value2[0] = dir.x;
@@ -202,6 +204,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                     bits(&s->flag[1], phase.shift.y);
                     bits(&s->flag[2], phase.shift.z);
                 }
+                if (r.nodeVersion == 1) s->flag[3] |= 2;  // (look.slang WindCS: each segment turned on its own)
             }
             s->value2[3] = phase.flutterPhase;
             s->ramp = r.ramp("profile");
@@ -219,6 +222,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             s->ramp = r.ramp("profile");
             s->tabled = true;
             s->flag[0] = params.getBool("keepLength") ? 1 : 0;
+            s->flag[1] = r.nodeVersion == 1 || r.nodeVersion == 2 ? 1 : 0;  // (look.slang BlendCS: each point snapped)
             return true;
         }
         case StageKind::Bend:
@@ -304,6 +308,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
         case StageKind::Twist: {
             if (!mappable("turns", &s->value[0])) return false;
             s->flag[2] = params.getBool("keepLength") ? 1 : 0;  // (look.slang keepLengthOf; saved version 1 nodes: off)
+            s->flag[3] = r.nodeVersion == 1 ? 1 : 0;  // (look.slang TwistCS: the profile scales the angle reached)
             s->ramp = r.ramp("profile");
             s->tabled = true;
             return true;

@@ -3110,7 +3110,9 @@ public:
     std::string typeName() const override { return op::kBlend; }
     std::string category() const override { return "utility"; }
     // 2: keepLength on by default (nodes saved before keep blending points: ParamSpec::formerDefault).
-    int version() const override { return 2; }
+    // 3: keepLength gives a look back to the bit only where the whole strand is at 0 or at 1, not
+    // point by point (a profile reaching 0 or 1 partway jumped there: look.slang BlendCS).
+    int version() const override { return 3; }
     std::vector<PortSpec> inputs() const override { return {{"a", PortType::Strands}, {"b", PortType::Strands}}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
@@ -3242,10 +3244,12 @@ private:
             stageParams.setField("mix", nullptr);
             stageIn = withPicks;
         }
+        gpu::StageParamReader reader(stageParams, "");
+        reader.nodeVersion = nodeVersion();  // (version 2: keepLength snaps each point at 0 or 1)
         if (last) {
-            gpu::runStageOnStrands(gpu::StageKind::Blend, stageParams, stageIn, remade, scalpOf(ctx), *out, std::move(with));
+            gpu::runStageOnStrands(gpu::StageKind::Blend, reader, stageIn, remade, scalpOf(ctx), *out, std::move(with));
         } else {
-            gpu::runStageInto(gpu::StageKind::Blend, stageParams, stageIn, scalpOf(ctx), *out, std::move(with));
+            gpu::runStageInto(gpu::StageKind::Blend, reader, stageIn, scalpOf(ctx), *out, std::move(with));
         }
         auto blendStrand = [&](std::size_t s) {
             if (last) {  // made again from a's strand, as a full evaluation's copy of a starts it

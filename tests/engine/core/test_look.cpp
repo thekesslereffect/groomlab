@@ -1649,6 +1649,34 @@ TEST(Blend, MixesTwoLooksOfTheSameStrands) {
     EXPECT_THROW(lg.eval(blend), GraphError);
 }
 
+TEST(Blend, KeepingLengthAProfileReachingZeroPartwayDoesNotJump) {
+    // keepLength, b curled, the profile all b at the root and all a from halfway: past halfway the
+    // strand goes on a's way from where the walk got to, each segment its own length (a node
+    // saved at version 2 jumped onto a's own points there, a segment as long as the gap).
+    LookGraph lg;
+    const NodeId curl = lg.add(op::kCurl, lg.scatter);
+    const NodeId blend = lg.add(op::kBlend, lg.scatter);
+    lg.g.connect(curl, blend, 1);
+    lg.g.node(curl).params().set("radius", 0.2);
+    const Ramp half{{0.0f, 1.0f}, {0.5f, 0.0f}, {1.0f, 0.0f}};
+    lg.g.node(blend).params().set("profile", half);
+    const StrandsPtr dry = lg.eval(lg.scatter), wet = lg.eval(curl);
+    auto worstStretch = [&](const StrandsPtr& s) {
+        float worst = 0.0f;
+        for (std::size_t i = 0; i < s->strandCount(); ++i) {
+            const Vec3f *p = s->strandPoints(i), *a = dry->strandPoints(i), *b = wet->strandPoints(i);
+            for (std::size_t k = 1; k < s->strandPointCount(i); ++k) {
+                const float longest = std::max((a[k] - a[k - 1]).length(), (b[k] - b[k - 1]).length());
+                worst = std::max(worst, (p[k] - p[k - 1]).length() / longest);
+            }
+        }
+        return worst;
+    };
+    EXPECT_LT(worstStretch(lg.eval(blend)), 1.0f + 1e-4f);
+    lg.g.node(blend).setNodeVersion(2);
+    EXPECT_GT(worstStretch(lg.eval(blend)), 1.5f);
+}
+
 TEST(Blend, MixesASideWhoseCurlAddedPoints) {
     // A tight Curl adds points to its strands (blend_two_looks on a small creature): the same
     // strands with points of their own, each resampled to the more points either side has.
@@ -4722,6 +4750,29 @@ TEST(Twist, TurnsStrandsAroundTheirAxis) {
     const NodeId alone = scene.lg.add(op::kTwist, scene.lg.scatter);
     scene.lg.g.node(alone).params().set("keepLength", false);  // (as saved before keepLength)
     EXPECT_THROW(scene.lg.eval(alone), GraphError);
+}
+
+TEST(Twist, AProfileFallingToTheTipSlowsTheTurningWithoutUndoingIt) {
+    // One turn a unit, its profile falling from 1 at the root to 0 at the tip: the turning slows
+    // to nothing at the tip, having added up to half a turn, so tips end across the axis. A node
+    // saved at version 1 scaled the angle reached by the profile: its tips came back untwisted.
+    BraidScene scene("three");
+    const NodeId twist = scene.lg.add(op::kTwist, scene.lg.scatter);
+    scene.lg.g.node(twist).params().set("keepLength", false);  // (around the axis alone)
+    scene.lg.g.connect(scene.guides, twist, 1);
+    scene.lg.g.node(twist).params().set("turns", 1.0);
+    scene.lg.g.node(twist).params().set("profile", Ramp::linear(1.0f, 0.0f));
+    const StrandsPtr before = scene.lg.eval(scene.lg.scatter);
+    const StrandsPtr after = scene.lg.eval(twist);
+    scene.lg.g.node(twist).setNodeVersion(1);
+    const StrandsPtr saved = scene.lg.eval(twist);
+    for (std::size_t s = 0; s < after->strandCount(); s += 37) {
+        const std::size_t n = after->strandPointCount(s);
+        const Vec3f b = before->strandPoints(s)[n - 1], a = after->strandPoints(s)[n - 1], v1 = saved->strandPoints(s)[n - 1];
+        EXPECT_NEAR(a.x - 0.5f, -(b.x - 0.5f), 2e-3f) << s;
+        EXPECT_NEAR(a.z - 0.5f, -(b.z - 0.5f), 2e-3f) << s;
+        EXPECT_LT((v1 - b).length(), 1e-4f) << s;
+    }
 }
 
 TEST(Twist, WithoutAxesTurnsEachClumpAroundItsMiddle) {

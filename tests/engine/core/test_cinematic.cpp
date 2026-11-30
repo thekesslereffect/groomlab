@@ -52,6 +52,31 @@ StrandsPtr run(const std::string& opJson, bool clumped = false) {
     return Groom(d).evaluate(1.0f, 0.0);
 }
 
+TEST(HairColor, PaleHairVariesLighterAsMuchAsDarker) {
+    // melaninRandom a share of the melanin: pale hair (0.05) varies both ways around it, by up to
+    // half of it, its mean about where it was; a node saved at version 1 adds the draw and clamps,
+    // so at 0.05 half its strands sit at 0 and the rest reach far darker.
+    auto stats = [](const char* version) {
+        const StrandsPtr s = run(std::string(R"j({"name": "op", "type": "HairColor", )j") + version +
+                                 R"j("params": {"melanin": 0.05, "melaninRandom": 0.5, "greys": 0.0}})j");
+        const std::vector<float>* melanin = s ? s->strandChannel("melanin") : nullptr;
+        std::array<float, 3> out = {1.0f, 0.0f, 0.0f};  // lowest, highest, mean
+        if (!melanin || melanin->empty()) return out;
+        for (const float m : *melanin) out[0] = std::min(out[0], m), out[1] = std::max(out[1], m), out[2] += m;
+        out[2] /= static_cast<float>(melanin->size());
+        return out;
+    };
+    const std::array<float, 3> now = stats("");
+    EXPECT_GT(now[0], 0.025f - 1e-6f);
+    EXPECT_LT(now[0], 0.03f);
+    EXPECT_LT(now[1], 0.075f + 1e-6f);
+    EXPECT_GT(now[1], 0.07f);
+    EXPECT_NEAR(now[2], 0.05f, 0.005f);
+    const std::array<float, 3> saved = stats(R"j("version": 1, )j");
+    EXPECT_EQ(saved[0], 0.0f);
+    EXPECT_GT(saved[1], 0.4f);
+}
+
 TEST(HairColor, MelaninVariesPerStrandAndSharesPerClump) {
     const StrandsPtr s = run(R"j({"name": "op", "type": "HairColor",
         "params": {"melanin": 0.5, "melaninRandom": 0.2, "clumpShare": 1.0, "greys": 0.0}})j", true);

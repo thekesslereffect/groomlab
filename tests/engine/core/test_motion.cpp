@@ -17,6 +17,7 @@
 #include "groomlab/graph.h"
 #include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
+#include "groomlab/operator_state.h"
 #include "groomlab/operators.h"
 #include "groomlab/scalp_history.h"
 #include "test_helpers.h"
@@ -72,6 +73,23 @@ struct Scene {
 // ---------------------------------------------------------------------------
 // Wind
 
+TEST(Wind, TheFlutterIsNoFasterThanAQuarterOfTheFrameRate) {
+    // Gusts at 10 Hz flutter at 20 Hz: at 24 fps that would alias into a slow flicker, so the
+    // flutter runs at 6 Hz; at 120 fps at its own 20 Hz. A node saved at version 1 keeps 20 Hz.
+    const Vec3f x{1.0f, 0.0f, 0.0f};
+    auto rate = [&](double fps, bool capped) {
+        const double t = 0.01;  // seconds: under a turn at any of these rates
+        const WindPhase p = windPhase(x, 1.0f, 10.0, t, fps, false, 0.0, 0.0, capped);
+        return static_cast<double>(p.flutterPhase) / (2.0 * 3.14159265358979 * t);
+    };
+    EXPECT_NEAR(rate(24.0, true), 6.0, 1e-3);
+    EXPECT_NEAR(rate(120.0, true), 20.0, 1e-3);
+    EXPECT_NEAR(rate(24.0, false), 20.0, 1e-3);
+    // A slow wind is left as it was: 0.05 x 60 = 3 Hz gusts, 6 Hz flutter.
+    EXPECT_NEAR(static_cast<double>(windPhase(x, 0.05f, 60.0, 0.01, 24.0, false, 0.0, 0.0).flutterPhase) / (2.0 * 3.14159265358979 * 0.01),
+                6.0, 1e-3);
+}
+
 TEST(Wind, StrengthZeroGivesTheInputBackToTheBit) {
     Scene scene;
     scene.ctx.time = 1.25;
@@ -97,6 +115,43 @@ TEST(Wind, BendsDownwindKeepingLengthsAndRoots) {
         push += out->strandPoints(s)[tip].x - in->strandPoints(s)[tip].x;
     }
     EXPECT_GT(push / static_cast<float>(in->strandCount()), 0.05f) << "tips go with the wind (+x)";
+}
+
+TEST(Wind, AWavyStrandTurnsAsAWholeInsteadOfFlattening) {
+    // Wavy strands in a steady wind (no gusts, no flutter, the same share all along): each turns
+    // as one, every point as far from its root as before, its wave turned with it. A node saved
+    // at version 1 turned each segment toward the wind on its own, flattening the wave.
+    Scene scene;
+    auto wavy = std::make_shared<StrandSet>();
+    for (int s = 0; s < 12; ++s) {
+        const StrandRoot root{(3 * s) % static_cast<int>(scene.scalp->triangleCount()), 0.3f, 0.3f};
+        const Vec3f at = scene.scalp->position(root);
+        std::vector<Vec3f> points;
+        for (int k = 0; k <= 16; ++k) {
+            points.push_back(at + Vec3f{0.06f * std::sin(0.9f * static_cast<float>(k) + static_cast<float>(s)), 0.08f * static_cast<float>(k),
+                                        0.03f * std::cos(1.3f * static_cast<float>(k))});
+        }
+        wavy->addStrand(static_cast<StrandId>(s + 1), points, {}, root);
+    }
+    const StrandsPtr in = wavy;
+    auto spread = [&](int version) {
+        const auto wind = make(op::kWind, {{"direction", Vec3f{1, 0, 0}}, {"strength", 0.5}, {"gust", 0.0}, {"turbulence", 0.0},
+                                           {"profile", Ramp::constant(1.0f)}});
+        if (version) wind->setNodeVersion(version);
+        const StrandsPtr out = valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {in}));
+        float worst = 0.0f, moved = 0.0f;
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            const Vec3f *a = in->strandPoints(s), *b = out->strandPoints(s);
+            for (std::size_t i = 1; i < in->strandPointCount(s); ++i) {
+                worst = std::max(worst, std::abs((b[i] - b[0]).length() - (a[i] - a[0]).length()));
+                moved = std::max(moved, (b[i] - a[i]).length());
+            }
+        }
+        EXPECT_GT(moved, 0.1f) << "the wind turns the strands";
+        return worst;
+    };
+    EXPECT_LT(spread(0), 1e-4f);
+    EXPECT_GT(spread(1), 1e-2f);
 }
 
 TEST(Wind, VariesOverTimeAndIsTheSameEveryRun) {

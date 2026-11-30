@@ -4274,6 +4274,10 @@ void PartCS(uint3 id : SV_DispatchThreadID) {
         for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, loadPoint(begin + i));
         return;
     }
+    // Each segment turned as the strand's way turns toward away by its share: the strand's shape
+    // (a curl, a wave) turns with it. gFlag.x (Part saved at version 1): each segment turned toward
+    // away on its own, flattening curls.
+    const float3 way = strandWay(begin, n);
     float3 prevOriginal = loadPoint(begin), previous = prevOriginal;
     storePoint(gOut, begin, previous);
     for (uint i = 1; i < n; ++i) {
@@ -4284,7 +4288,8 @@ void PartCS(uint3 id : SV_DispatchThreadID) {
         float3 p = previous;
         if (len > 0.0f) {
             const float w = clamp(amount * rampAlong(i, n), 0.0f, 1.0f);
-            p = previous + turnedToward(seg / len, normalized(away), w) * len;
+            p = gFlag.x != 0u ? previous + turnedToward(seg / len, normalized(away), w) * len
+                              : previous + turnApplied(turnTowardBy(way, normalized(away), w), seg);
         }
         storePoint(gOut, begin + i, p);
         previous = p;
@@ -4639,6 +4644,24 @@ float3 turnedToward(float3 dir, float3 target, float w) {
     axis = sine > 1e-6f ? axis / sine : anyPerpendicular(dir);
     const float angle = atan2(sine, c) * w;
     return angle > 0.0f ? turnApplied(turnAboutAxis(axis, angle), dir) : dir;
+}
+// The turn taking unit `from` toward unit `target` by the share w of the angle between them
+// (turnedToward's, as a quaternion).
+float4 turnTowardBy(float3 from, float3 target, float w) {
+    const float c = clamp(dot(from, target), -1.0f, 1.0f);
+    float3 axis = cross(from, target);
+    const float sine = len3(axis);
+    axis = sine > 1e-6f ? axis / sine : anyPerpendicular(from);
+    const float angle = atan2(sine, c) * w;
+    return angle > 0.0f ? turnAboutAxis(axis, angle) : float4(0.0f, 0.0f, 0.0f, 1.0f);
+}
+// The way a strand runs as a whole: root to tip (else its first segment's), unit. Part and Wind
+// turn it toward their direction and each segment with it, so a curl or wave turns as one instead
+// of each segment flattening toward the direction on its own.
+float3 strandWay(uint begin, uint n) {
+    float3 way = loadPoint(begin + n - 1u) - loadPoint(begin);
+    if (dot(way, way) <= 1e-20f) way = loadPoint(begin + 1u) - loadPoint(begin);
+    return normalized(way);
 }
 float4 turnThen(float4 a, float4 next) {  // a, then `next`, kept a unit quaternion
     float4 t;
@@ -5102,7 +5125,10 @@ void WindCS(uint3 id : SV_DispatchThreadID) {
     // (gust and turbulence per strand, in their params' ranges: a map's values too.)
     const float gust = clamp(fieldAt(1, gValue.y, s, 0), 0.0f, 1.0f), frequency = gValue.z, turbulence = max(fieldAt(2, gValue.w, s, 0), 0.0f);
     const float3 root = loadPoint(begin);
-    const bool looped = gFlag.w != 0u;
+    const bool looped = (gFlag.w & 1u) != 0u;
+    // Each segment turned as the strand's way turns toward the wind there, so a curl or wave turns
+    // with the strand. gFlag.w bit 1 (Wind saved at version 1): each segment on its own, flattening.
+    const bool eachOnItsOwn = (gFlag.w & 2u) != 0u;
     const float3 q = looped ? float3(0.0f, 0.0f, 0.0f) : root * frequency - asfloat(gFlag.xyz);
     const float4 q4 = looped ? windLoopPoint(root * frequency, dir) : float4(0.0f, 0.0f, 0.0f, 0.0f);
     const float g = gust > 0.0f ? (looped ? windGust4(q4) : windGust(q)) : 0.0f;
@@ -5127,6 +5153,7 @@ void WindCS(uint3 id : SV_DispatchThreadID) {
                   turbulence;
         phase = strandData(s).x;
     }
+    const float3 way = strandWay(begin, n);
     float3 previous = root;
     storePoint(gOut, begin, root);
     for (uint i = 1; i < n; ++i) {
@@ -5141,7 +5168,8 @@ void WindCS(uint3 id : SV_DispatchThreadID) {
         const float3 seg = loadPoint(begin + i) - loadPoint(begin + i - 1);
         const float len = len3(seg);
         if (len > 0.0f) {
-            previous = previous + turnedToward(seg / len, target, w) * len;
+            previous = eachOnItsOwn ? previous + turnedToward(seg / len, target, w) * len
+                                    : previous + turnApplied(turnTowardBy(way, target, w), seg);
         }
         storePoint(gOut, begin + i, previous);
     }
@@ -5178,6 +5206,13 @@ void BlendCS(uint3 id : SV_DispatchThreadID) {
     // one keeps its length instead of being pulled in.
     float3 at = blendAt(s, 0u, n, begin);
     storePoint(gOut, begin, at);
+    // A look given back to the bit while the strand so far is all a's (each point's weight 0) or
+    // all b's (1): a strand at 0 or 1 throughout is that look. Past the first point between, the
+    // walk goes on (a profile reaching 0 or 1 partway does not jump there). gFlag.y (Blend saved
+    // at version 1 or 2): each point at 0 or 1 snapped, wherever it is.
+    const float rootMix = fieldPerPoint(0) ? fieldAt(0, gValue.x, s, begin) : fieldAt(0, gValue.x, s, 0);
+    const float rootF = clamp(rootMix, 0.0f, 1.0f) * rampAlong(0u, n);
+    bool allA = rootF == 0.0f, allB = rootF == 1.0f;
     for (uint i = 1; i < n; ++i) {
         const uint p = begin + i;
         const float mix = fieldPerPoint(0) ? fieldAt(0, gValue.x, s, p) : fieldAt(0, gValue.x, s, 0);
@@ -5190,9 +5225,14 @@ void BlendCS(uint3 id : SV_DispatchThreadID) {
         const float l = len3(way);
         PRECISE float3 step = l > 1e-12f ? way * (length / l) : way;
         at = at + step;
-        // All a's, or all b's: that point to the bit (a mix of 0 or 1 gives back that look).
-        if (f == 0.0f) at = loadPoint(p);
-        else if (f == 1.0f) at = asfloat(gAux0.Load3(p * 12));
+        allA = allA && f == 0.0f;
+        allB = allB && f == 1.0f;
+        if (gFlag.y != 0u) {
+            allA = f == 0.0f;
+            allB = f == 1.0f;
+        }
+        if (allA) at = loadPoint(p);
+        else if (allB) at = asfloat(gAux0.Load3(p * 12));
         storePoint(gOut, p, at);
     }
 }
@@ -7222,9 +7262,20 @@ void TwistCS(uint3 id : SV_DispatchThreadID) {
     }
     const float dt = gValue2.x;
     storePoint(gOut, begin, loadPoint(begin));
+    // The angle: the rate times the profile added up along the strand (trapezoids between its
+    // points), so the profile says how fast it turns there and a profile falling toward the tip
+    // slows the turning without undoing it. (Added up as the profile's difference from 1, so a
+    // profile of 1, the default, turns by rate * t to the bit as before.) gFlag.w (saved at version
+    // 1): rate * t * profile(t), the angle reached scaled.
+    float more = 0.0f, tBefore = 0.0f, profileBefore = rampAlong(0u, n);
     for (uint i = 1; i < n; ++i) {
         const float3 p = loadPoint(begin + i);
         const float t = paramAt(i, n);
+        const float profile = rampAlong(i, n);
+        more += (t - tBefore) * (0.5f * (profileBefore + profile) - 1.0f);
+        tBefore = t;
+        profileBefore = profile;
+        const float turned = gFlag.w != 0u ? rate * t * profile : rate * (t + more);
         const float3 center = twistAxisAt(a, t);
         float3 tangent = twistAxisAt(a, min(t + dt, 1.0f)) - twistAxisAt(a, max(t - dt, 0.0f));
         const float l = len3(tangent);
@@ -7233,7 +7284,7 @@ void TwistCS(uint3 id : SV_DispatchThreadID) {
             continue;
         }
         tangent = tangent / l;
-        storePoint(gOut, begin + i, center + twistAbout(tangent, p - center, rate * t * rampAlong(i, n)));
+        storePoint(gOut, begin + i, center + twistAbout(tangent, p - center, turned));
     }
     if (gFlag.z != 0u) keepLengthOf(begin, n);  // keepLength
 }
