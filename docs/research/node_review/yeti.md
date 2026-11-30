@@ -1,7 +1,7 @@
 # Yeti (Peregrine Labs, Maya) vs GroomLab: node-by-node competitive analysis
 
-Date: 2026-11-30. Analyst: Yeti track (one of five). Independent: `docs/research/node_comparison.md` and
-`docs/research/clump_comparison.md` were not read.
+Date: 2026-11-30. Analyst: Yeti track (one of five). Independent: the first analysis's notes
+(since merged into [node_review.md](../node_review.md)) were not read.
 
 ## 0. Sources and method
 

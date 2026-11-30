@@ -1,7 +1,7 @@
 # GroomLab vs Autodesk Maya XGen (classic and Interactive Grooming)
 
-Independent analysis, 2026-11-30. Read-only; nothing in the repo was changed. `docs/research/node_comparison.md`
-and `clump_comparison.md` were not read.
+Independent analysis, 2026-11-30. Read-only; nothing in the repo was changed. The first analysis's notes
+(since merged into [node_review.md](../node_review.md)) were not read.
 
 ## 0. Sources and method
 

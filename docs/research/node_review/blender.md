@@ -35,7 +35,7 @@ GroomLab:
   older than HEAD, and was loaded inside Blender's bundled Python 3.13. Nothing was built. It grew about 2,500
   straight strands, 10 cm long, on a sphere of radius 10 cm and measured length and reach at 8 to 64 segments.
 
-As the brief required, I did not read `docs/research/node_comparison.md` or `clump_comparison.md`.
+As the brief required, I did not read the first analysis's notes (since merged into [node_review.md](../node_review.md)).
 
 Anything marked *(inferred)* is reasoning from the graph or code, not a measurement.
 
