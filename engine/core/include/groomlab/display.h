@@ -515,9 +515,9 @@ struct DisplaySettings {
     // StrokeHost::highlightsGuides): hosts hand it to their brushes, the builder draws nothing of it.
     bool guideHighlight = true;
     // The tubes (buildTubeDisplay, every host's, as Maya's draw override shows them), one way of
-    // drawing them: shown with every tool (`tubes`: the groom's Tubes switch, the guides display;
-    // hiding the guides leaves them, issue #139) or
-    // while the Tube or Roots tool is up (`toolTubes`), each guide's tube as a wire (tubeWires; the
+    // drawing them: shown as the groom's Tubes switch says (`tubes`, the guides display; hiding the
+    // guides leaves them, issue #139), with every tool: the Tube and Roots tools too, which turn it
+    // on as they start (`toolTubes`: one of them is up, the roots colored), each guide's tube as a wire (tubeWires; the
     // selected ones apart, warm) and/or a shaded surface a little inside it (tubeShaded), in its
     // root tube's color with tubeColors: tubeWires, tubeShaded, tubeColors and tubeLevelColors are
     // the look, whether they show or not.
@@ -630,6 +630,9 @@ struct DisplayInputs {
     bool recolorable = true;
     // Show Tubes' mesh (fillBraidTubes); null: none shown.
     std::shared_ptr<const BraidTubeMesh> braidTubes;
+    // A braid's parent guides' tubes as their braids shape them (GroomSession::braidParentTubes,
+    // fillBraidTubes while the tubes show): the Tube brush's tubes draw them so. Null: as stored.
+    std::shared_ptr<const BraidPathTubes> braidParentTubes;
 
     static DisplayInputs fromView(const ViewResult& view, bool stroke = false);
 };

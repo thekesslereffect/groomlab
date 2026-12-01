@@ -68,6 +68,8 @@ private:
     void place();
     std::vector<std::pair<std::string, QToolButton*>> buttons_;
     std::vector<std::pair<QPointer<QAbstractButton>, std::function<bool()>>> enables_;
+    // A checkable action's button and its binding's state (refresh() sets it: the Maps' Paint).
+    std::vector<std::pair<QPointer<QAbstractButton>, std::function<bool()>>> checks_;
     QLabel* title_ = nullptr;
     QString titleText_;
     bool mutedTitle_ = false;

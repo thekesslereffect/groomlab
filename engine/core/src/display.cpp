@@ -426,6 +426,8 @@ void NodeColorChannel::fill(const DisplaySettings& settings, DisplayInputs& in, 
 
 void fillBraidTubes(const DisplaySettings& settings, DisplayInputs& in, const std::function<const GroomSession&()>& session) {
     in.braidTubes = settings.braidTubes.empty() ? nullptr : session().braidTubeMesh(settings.braidTubes);
+    // (The tubes drawn: a braid's parent guides as their braids, issue 148, in every host.)
+    in.braidParentTubes = settings.tubes ? session().braidParentTubes() : nullptr;
 }
 
 bool strandChannelRange(const StrandSet& s, const std::string& source, float& lo, float& hi) {
@@ -2700,10 +2702,10 @@ void DisplayBuilder::buildBrushTubes(const DisplayInputs& in, const DisplaySetti
     item(DisplayItemId::SelectedTubeWires).lineWidth = 2.0f;
     item(DisplayItemId::TubeSurfaces).color = s.theme.tubeSurfaces;
     const HierarchyPtr& hierarchy = in.hierarchy;
-    // (Shown with every tool, the Tubes switch alone: hiding the guides leaves them, issue #139; or
-    // with the Tube or Roots tool up; drawn as the look says. None for guides that stand for strands:
-    // a SculptStrands node's, one a strand.)
-    const bool on = hierarchy && !hierarchy->standsForStrands() && (s.tubes || s.toolTubes) && (s.tubeWires || s.tubeShaded);
+    // (Shown as the Tubes switch says, with every tool: hiding the guides leaves them, issue #139; the
+    // Tube and Roots tools turn it on as they start, and it hides them there too (issue #145); drawn
+    // as the look says. None for guides that stand for strands: a SculptStrands node's, one a strand.)
+    const bool on = hierarchy && !hierarchy->standsForStrands() && s.tubes && (s.tubeWires || s.tubeShaded);
     const bool colors = on && s.tubeColors;
     if (colors) item(DisplayItemId::TubeWires).color = {0.62f, 0.62f, 0.62f, s.theme.tubeWires[3]};  // (buildTubeDisplay's gray)
     std::uint64_t key = on ? hashCombine(hashCombine(hash64(in.hierarchyVersion), in.selectionHash),
@@ -2711,6 +2713,7 @@ void DisplayBuilder::buildBrushTubes(const DisplayInputs& in, const DisplaySetti
                                              (s.tubeLevelColors ? 8u : 0u))
                            : 0;
     if (on) key = hashCombine(hashChars(hashChars(hashChars(key, s.hiddenGuideGroups), s.tubeViewGroup), s.mixedView), reinterpret_cast<std::uintptr_t>(hierarchy.get()));
+    if (on) key = hashCombine(key, reinterpret_cast<std::uintptr_t>(in.braidParentTubes.get()));
     if (!rebuild(DisplayPart::BrushTubes, key)) return;
     TubeDisplay tubes;
     tubes.surfaces.triangles = true;
@@ -2730,6 +2733,7 @@ void DisplayBuilder::buildBrushTubes(const DisplayInputs& in, const DisplaySetti
         options.hiddenGuideGroups = s.hiddenGuideGroups;
         options.tubeViewGroup = s.tubeViewGroup;
         options.mixedView = s.mixedView;
+        options.braids = in.braidParentTubes;
         tubes = buildTubeDisplay(*hierarchy, options, selected);
     }
     tubes.wires.overlay = tubes.selectedWires.overlay = true;

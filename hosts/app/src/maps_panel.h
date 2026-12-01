@@ -120,6 +120,8 @@ public:
     // The pieces (tests, screenshots).
     QListWidget* list() const { return list_; }
     ListBar* bar() const { return bar_; }  // the header's: + New Map, Import...
+    ListBar* paintBar() const { return paintBar_; }  // the header's Paint toggle (lists.json's maps header)
+    void refreshPaintToggle();                       // pressed while Paint is the brush (the window calls it)
     QFrame* infoBlock() const { return infoBlock_; }  // the picked map's: Read by, Use for, Show on (under the list)
     QFrame* mapBox() const { return box_; }           // (the info block)
     QCheckBox* wholeFacesBox() const { return wholeFaces_; }  // Whole Faces (the Paint card's toggles row shows it as a chip)
@@ -173,6 +175,7 @@ private:
     bool deleteFiles_ = true;
     ListHeader* header_ = nullptr;
     ListBar* bar_ = nullptr;
+    ListBar* paintBar_ = nullptr;
     QFrame* box_ = nullptr;  // (the info popup)
     QFrame* infoBlock_ = nullptr;
     QLabel* infoTitle_ = nullptr;

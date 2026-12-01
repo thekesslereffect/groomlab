@@ -149,9 +149,10 @@ def settings_for(scalp, scene):
     if painting and t.show_on_guides and m is not None and m.kind == "guides":
         s["guideColorMode"] = "layer"
         s["guideColorLayer"] = m.name
-    # The tubes, one way: shown with the Tube or Roots brush up (toolTubes) or with every tool (the
-    # groom's Tubes switch, "tubes"), drawn with their look (the guides display's Shaded,
-    # Wireframe, Colors, Level colors) whichever tool is up, in their root tubes' colors.
+    # The tubes, one way: shown as the groom's Tubes switch says ("tubes") with every tool, the Tube
+    # and Roots brushes too (which turn it on as they start: tools.tool_tubes; "toolTubes" one of
+    # them up), drawn with their look (the guides display's Shaded, Wireframe, Colors, Level
+    # colors), in their root tubes' colors.
     s["toolTubes"] = t.tool in ("shape", "roots")
     s["tubeWires"] = bool(t.tube_wireframe)
     s["tubeShaded"] = bool(t.tube_shaded)

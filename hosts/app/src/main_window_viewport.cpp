@@ -284,14 +284,15 @@ void MainWindow::setPaintView(const PaintView& v) {
 void MainWindow::showPaintView(const std::string& map, const std::string& kind) {
     if (map.empty()) return;
     if (!paintBefore_) paintBefore_ = currentPaintView();
+    // Where it is painted, alone (Maya's show_painted_map): a guide map on the guides, each point its
+    // gray; a vertex or texture map on the scalp (the Maps panel shows it there). The strands keep
+    // what they showed.
     PaintView v = currentPaintView();
-    v.colorMode = kAttributeColors;  // Maya's view_map: the strands by the map, black 0 to white 1
-    v.colorSource = map;
-    v.colorMin = 0.0;
-    v.colorMax = 1.0;
-    if (kind == "guides") {  // a guide layer on the guides too (Blender's Show on Guides)
+    if (kind == "guides") {
         v.guideColorMode = 1;
         v.guideColorLayer = map;
+    } else if (v.guideColorMode == 1 && v.guideColorLayer == map) {
+        v.guideColorMode = 0;
     }
     setPaintView(v);
     paintShown_ = currentPaintView();
@@ -598,11 +599,21 @@ void MainWindow::refreshTool() {
     // The Groom Tools' tile and card follow the tool the viewport has (and the settings it uses).
     const Viewport::ToolMode mode = viewport_->toolMode();
     shell_->setTool(mode == Viewport::ToolMode::Brush ? brush_.toolId() : std::string(), mode == Viewport::ToolMode::Select);
-    // The tubes (the core's display, every host's): shown with the Tube or Roots brush up
-    // (toolTubes) or with every tool (the Tubes switch, settings_.tubes); drawn with their look
-    // (the guides display's Shaded, Wireframe, Colors, Level colors) whichever tool is up.
+    if (maps_) maps_->refreshPaintToggle();  // the Maps' Paint toggle pressed while painting
+    // The tubes (the core's display, every host's): shown as the Tubes switch says (settings_.tubes)
+    // whichever tool is up, the Tube and Roots brushes too (issue #145: the switch hides them there
+    // as well); drawn with their look (the guides display's Shaded, Wireframe, Colors, Level colors).
     const TubePanel* tubes = groomTools_ ? groomTools_->tubePanel() : nullptr;
     const bool toolTubes = toolTubesUp();
+    // One of those brushes starting with the switch off turns it on, and ending turns it off again
+    // (left on if it was on before): Maya's tool_tubes.
+    if (tubes_ && toolTubes && !toolTubesEye_ && !tubes_->isChecked()) {
+        toolTubesEye_ = true;
+        tubes_->setChecked(true);
+    } else if (tubes_ && !toolTubes && toolTubesEye_) {
+        toolTubesEye_ = false;
+        if (tubes_->isChecked()) tubes_->setChecked(false);
+    }
     const bool wires = tubes && tubes->wireframe(), shaded = tubes && tubes->shaded();
     const bool colors = tubes && tubes->colors();
     const bool levelColors = tubes && tubes->levelColors();

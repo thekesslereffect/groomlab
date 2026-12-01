@@ -48,6 +48,7 @@ void ListBar::build(const ui::json& entries, const ui::Bindings& bindings, const
     for (auto& [id, b] : buttons_) b->deleteLater();
     buttons_.clear();
     enables_.clear();
+    checks_.clear();
     ui::FillOptions options = given;
     options.liveShortcuts = false;
     const ui::Definitions& d = ui::Definitions::shipped();
@@ -106,8 +107,15 @@ void ListBar::build(const ui::json& entries, const ui::Bindings& bindings, const
             if (const auto it = bindings.find(item.id); it != bindings.end() && it->second.enabled) enables_.emplace_back(b, it->second.enabled);
         } else {
             const ui::Binding binding = bindings.at(item.id);
-            connect(b, &QToolButton::clicked, this, [binding, value = item.value] {
-                if (binding.trigger) binding.trigger(value, false);
+            if (item.checkable) {
+                // A toggle (the Maps' Paint, issue #145): pressed while its binding says on.
+                b->setCheckable(true);
+                b->setProperty("toggle", true);
+                if (binding.checked) checks_.emplace_back(b, [checked = binding.checked, value = item.value] { return checked(value); });
+            }
+            connect(b, &QToolButton::clicked, this, [this, binding, value = item.value](bool on) {
+                if (binding.trigger) binding.trigger(value, on);
+                refresh();  // (a toggle shows what the action made of it)
             });
             if (binding.enabled) enables_.emplace_back(b, binding.enabled);
         }
@@ -227,6 +235,14 @@ std::vector<std::string> ListBar::ids() const {
 void ListBar::refresh() {
     for (auto& [button, enabled] : enables_) {
         if (button) button->setEnabled(enabled());
+    }
+    for (auto& [button, checked] : checks_) {
+        if (!button) continue;
+        const bool on = checked();
+        if (button->isChecked() != on) {
+            const QSignalBlocker quiet(button);
+            button->setChecked(on);
+        }
     }
 }
 

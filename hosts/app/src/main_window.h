@@ -1009,6 +1009,7 @@ private:
     bool lookdevWanted_ = true;  // the Lookdev box: the colored modes draw lines while they are on
     bool hairVisible_ = true;   // the Groom Tools' eye: the hair
     bool rootsHide_ = false;    // Edit roots hides the guides (redisplay)
+    bool toolTubesEye_ = false;  // the Tube or Roots tool turned the Tubes switch on (refreshTool turns it off after)
     QMenu* presetsMenu_ = nullptr;
     QAction* undo_ = nullptr;
     QAction* redo_ = nullptr;
