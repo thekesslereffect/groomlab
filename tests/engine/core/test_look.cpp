@@ -2006,7 +2006,8 @@ TEST(MeshDistance, OneNearTheMeshZeroFarFromItAtRootsOrPoints) {
     const auto unit = test::makeSphere(12, 24, 0.2f);
     std::vector<Vec3f> points = unit->points();
     for (Vec3f& q : points) q += Vec3f{0.2f, 0.4f, 0.2f};
-    setMeshExternals(lg.ext, {{"ball", std::make_shared<const ScalpMesh>(std::move(points), unit->triangles())}});
+    const MeshPtr ballMesh = std::make_shared<const ScalpMesh>(std::move(points), unit->triangles());
+    setMeshExternals(lg.ext, {{"ball", ballMesh}});
     const NodeId ball = lg.g.addNode(op::kColliderMesh);
     lg.g.node(ball).params().set("name", std::string("ball"));
     const NodeId near = lg.g.addNode(op::kMeshDistance);
@@ -2057,6 +2058,24 @@ TEST(MeshDistance, OneNearTheMeshZeroFarFromItAtRootsOrPoints) {
     for (std::size_t s = 0; s < grouped->strandCount(); ++s) {
         EXPECT_EQ((*members)[s], rootValues[s] >= 0.5f ? 1.0f : 0.0f) << "strand " << s;
     }
+    // Its outputs nx, ny, nz: the ball's normal at its point nearest each root (under the ball,
+    // facing down), at any distance.
+    const auto distance = OperatorRegistry::instance().create(op::kMeshDistance);
+    EvalContext ctx;
+    ctx.externals = &lg.ext;
+    const std::vector<Value> outputs = distance->evaluateOutputs(ctx, {Value(ballMesh)});
+    ASSERT_EQ(outputs.size(), 4u);
+    std::size_t under = 0;
+    for (std::size_t s = 0; s < strands->strandCount(); ++s) {
+        const Vec3f root = strands->strandPoints(s)[0];
+        const Vec3f n{std::get<FieldPtr>(outputs[1])->at(*strands, s), std::get<FieldPtr>(outputs[2])->at(*strands, s),
+                      std::get<FieldPtr>(outputs[3])->at(*strands, s)};
+        EXPECT_NEAR(n.length(), 1.0f, 1e-3f);
+        const Vec3f out = (root - Vec3f{0.2f, 0.4f, 0.2f}).normalized();  // (a ball's normal points out from its center)
+        EXPECT_GT(n.dot(out), 0.97f) << "strand " << s;
+        under += std::fabs(root.x - 0.2f) < 0.05f && std::fabs(root.z - 0.2f) < 0.05f ? 1 : 0;
+    }
+    EXPECT_GT(under, 0u);
 }
 
 TEST(ToGuides, SpreadByShapePicksMostWhereShapesDiffer) {

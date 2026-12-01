@@ -4,7 +4,8 @@
 // round), read at each strand's root or at each of its points. Plugged into any mappable param it
 // shortens hair under a hat, thins it against a collar, wets or tangles it where a hand passes,
 // clumps it where it rests on the shoulders (Yeti's Geometry sampler, Houdini's Guide Mask by
-// geometry, XGen's force fields).
+// geometry, XGen's force fields). Its outputs nx, ny and nz: the mesh's normal at the point of it
+// nearest (each component, -1 to 1), at whatever distance.
 
 #include <algorithm>
 #include <memory>
@@ -21,12 +22,22 @@ namespace {
 
 class MeshDistanceFieldValue : public FieldValue {
 public:
-    MeshDistanceFieldValue(MeshPtr mesh, MeshPtr scalp, bool perPoint, float nearDistance, float farDistance, bool invert)
+    // `component`: -1 the distance's value; 0, 1, 2 the nearest normal's x, y, z.
+    MeshDistanceFieldValue(MeshPtr mesh, MeshPtr scalp, bool perPoint, float nearDistance, float farDistance, bool invert,
+                           int component = -1)
         : mesh_(std::move(mesh)), scalp_(std::move(scalp)), perPoint_(perPoint), near_(nearDistance),
-          far_(std::max(farDistance, nearDistance)), invert_(invert) {}
+          far_(std::max(farDistance, nearDistance)), invert_(invert), component_(component) {}
 
-    // The value at p: 1 within near of the mesh, 0 past far, a smooth step between.
+    // The value at p: 1 within near of the mesh, 0 past far, a smooth step between; or a component
+    // of the mesh's normal at its point nearest p.
     float valueAt(const Vec3f& p) const {
+        if (component_ >= 0) {
+            if (!mesh_ || mesh_->triangleCount() == 0) return 0.0f;
+            const SurfacePoint hit = mesh_->closestPoint(p);
+            if (hit.root.face < 0) return 0.0f;
+            const Vec3f n = mesh_->normal(hit.root);
+            return component_ == 0 ? n.x : component_ == 1 ? n.y : n.z;
+        }
         float v = 0.0f;
         if (mesh_ && mesh_->triangleCount() > 0) {
             const SurfacePoint hit = mesh_->closestPoint(p, far_);
@@ -65,6 +76,7 @@ private:
     bool perPoint_;
     float near_, far_;
     bool invert_;
+    int component_;
 };
 
 class MeshDistanceOp : public Operator {
@@ -73,6 +85,10 @@ public:
     std::string category() const override { return "field"; }
     std::vector<PortSpec> inputs() const override { return {{"mesh", PortType::Mesh}}; }
     PortSpec output() const override { return {"field", PortType::Field}; }
+    // The field, then the nearest normal's x, y and z.
+    std::vector<PortSpec> outputs() const override {
+        return {output(), {"nx", PortType::Field}, {"ny", PortType::Field}, {"nz", PortType::Field}};
+    }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
 
     std::vector<ParamSpec> paramSpecs() const override {
@@ -90,12 +106,22 @@ public:
     }
 
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
+        return evaluateOutputs(ctx, inputs).front();
+    }
+    std::vector<Value> evaluateOutputs(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         const MeshPtr mesh = !inputs.empty() ? valueAs<MeshPtr>(inputs[0]) : nullptr;
         if (!mesh) throw GraphError("MeshDistance: connect a mesh (a ColliderMesh node) to 'mesh'");
         const MeshPtr scalp = valueAs<MeshPtr>(ctx.external("scalp"));
-        return FieldPtr(std::make_shared<MeshDistanceFieldValue>(
-            mesh, scalp, params().getString("from") == "point", static_cast<float>(params().getDouble("near")),
-            static_cast<float>(params().getDouble("far")), params().getBool("invert")));
+        const bool perPoint = params().getString("from") == "point";
+        const auto nearDistance = static_cast<float>(params().getDouble("near"));
+        const auto farDistance = static_cast<float>(params().getDouble("far"));
+        const bool invert = params().getBool("invert");
+        std::vector<Value> out;
+        for (int component = -1; component < 3; ++component) {
+            out.push_back(FieldPtr(std::make_shared<MeshDistanceFieldValue>(mesh, scalp, perPoint, nearDistance, farDistance,
+                                                                           invert, component)));
+        }
+        return out;
     }
 };
 
