@@ -686,6 +686,20 @@ std::vector<Case> cases() {
         {"Roll", "op",
          R"({"name": "op", "type": "Roll", "params": {"length": 0.4, "radius": 0.05, "tighten": 0.3, "randomness": 0.3, "seed": 2}})",
          link("interp", "op", "strands")},
+        // MeshDistance: the hair under the ball cut short (Length's keep from 1 far off to 0.4 near
+        // it, by each root); and each point's width thinned where it passes near the ball.
+        {"MeshDistance", "op",
+         R"({"name": "ball", "type": "ColliderMesh", "params": {"name": "collider"}},
+            {"name": "near", "type": "MeshDistance", "params": {"near": 1.1, "far": 1.8}},
+            {"name": "keep", "type": "FieldRemap", "params": {"outMin": 1.0, "outMax": 0.4}},
+            {"name": "op", "type": "Length", "params": {}, "paramInputs": ["keep"]})",
+         link("ball", "near", "mesh") + "," + link("near", "keep", "in") + "," + link("interp", "op", "strands") + "," +
+             link("keep", "op", "keep")},
+        {"MeshDistancePoints", "op",
+         R"({"name": "ball", "type": "ColliderMesh", "params": {"name": "collider"}},
+            {"name": "near", "type": "MeshDistance", "params": {"from": "point", "near": 0.1, "far": 0.6, "invert": true}},
+            {"name": "op", "type": "Width", "params": {"width": 0.02}, "paramInputs": ["width"]})",
+         link("ball", "near", "mesh") + "," + link("interp", "op", "strands") + "," + link("near", "op", "width")},
     };
 }
 
@@ -1016,6 +1030,7 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
     static const std::set<std::string> kUnused = {
         // Length's fraction picks the strands its randomness trims: none without randomness.
         "LengthCutColorSet.fraction", "FieldDrivenLength.fraction", "LayersDrivenLength.fraction", "MapLength.fraction",
+        "MeshDistance.fraction", "MeshDistance.length",
         // The color layers set the colors these would.
         "ColorLayersDrivenColor.melanin", "ColorLayersDrivenColor.redness", "ColorLayersDrivenColor.greys",
         // One prototype (no variants); fixed sizes (fitScale and aspect fit strands); fitted sizes (no scale).

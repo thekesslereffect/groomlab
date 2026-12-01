@@ -1998,6 +1998,55 @@ TEST(ToGuides, AFractionIsSpreadEvenlyOverTheScalp) {
     EXPECT_GT(even, 1.2f * hashed) << "even " << even << ", by ID " << hashed;
 }
 
+TEST(MeshDistance, OneNearTheMeshZeroFarFromItAtRootsOrPoints) {
+    // A ball of radius 0.2 over the plane at (0.2, 0.4, 0.2): 1 within near (0.3) of it, 0 past far
+    // (0.6), between them in between; inverted the other way round; from points, the hair passing
+    // the ball reads near it where its root is not.
+    LookGraph lg(400.0);
+    const auto unit = test::makeSphere(12, 24, 0.2f);
+    std::vector<Vec3f> points = unit->points();
+    for (Vec3f& q : points) q += Vec3f{0.2f, 0.4f, 0.2f};
+    setMeshExternals(lg.ext, {{"ball", std::make_shared<const ScalpMesh>(std::move(points), unit->triangles())}});
+    const NodeId ball = lg.g.addNode(op::kColliderMesh);
+    lg.g.node(ball).params().set("name", std::string("ball"));
+    const NodeId near = lg.g.addNode(op::kMeshDistance);
+    lg.g.connect(ball, near, 0);
+    ParamSet& p = lg.g.node(near).params();
+    p.set("near", 0.3);
+    p.set("far", 0.6);
+    const StrandsPtr strands = lg.eval(lg.scatter);
+    auto fieldNow = [&] { return std::get<FieldPtr>(lg.evalValue(near)); };
+    const FieldPtr byRoot = fieldNow();
+    EXPECT_FALSE(byRoot->perPoint());
+    std::size_t ones = 0, zeros = 0;
+    std::vector<float> rootValues(strands->strandCount());
+    for (std::size_t s = 0; s < strands->strandCount(); ++s) {
+        const float d = (strands->strandPoints(s)[0] - Vec3f{0.2f, 0.4f, 0.2f}).length() - 0.2f;  // (the ball's facets: a little nearer)
+        const float v = byRoot->at(*strands, s);
+        rootValues[s] = v;
+        EXPECT_GE(v, 0.0f);
+        EXPECT_LE(v, 1.0f);
+        if (d < 0.28f) EXPECT_EQ(v, 1.0f) << "strand " << s << " at " << d;
+        if (d > 0.62f) EXPECT_EQ(v, 0.0f) << "strand " << s << " at " << d;
+        ones += v == 1.0f;
+        zeros += v == 0.0f;
+    }
+    EXPECT_GT(ones, 0u);
+    EXPECT_GT(zeros, 0u);
+    p.set("invert", true);
+    const FieldPtr inverted = fieldNow();
+    for (std::size_t s = 0; s < strands->strandCount(); s += 7) EXPECT_FLOAT_EQ(inverted->at(*strands, s), 1.0f - rootValues[s]);
+    p.set("invert", false);
+    p.set("from", std::string("point"));
+    const FieldPtr byPoint = fieldNow();
+    EXPECT_TRUE(byPoint->perPoint());
+    float most = 0.0f;  // the most a strand's nearest point reads above its root
+    for (std::size_t s = 0; s < strands->strandCount(); ++s) {
+        for (std::size_t i = 0; i < strands->strandPointCount(s); ++i) most = std::max(most, byPoint->atPoint(*strands, s, i) - rootValues[s]);
+    }
+    EXPECT_GT(most, 0.5f);
+}
+
 TEST(ToGuides, SpreadByShapePicksMostWhereShapesDiffer) {
     // A tenth of the strands bent over (at random over the plane): spread by shape, many more of the
     // guides are bent ones than their tenth, each guide the strand least like those before it;

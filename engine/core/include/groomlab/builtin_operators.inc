@@ -104,6 +104,7 @@ GROOMLAB_OPERATOR(FieldCombine)          // Field + Field -> Field
 GROOMLAB_OPERATOR(Layers)                // -> Field (a stack of layers: values, maps or masks, each by a mode and an opacity)
 GROOMLAB_OPERATOR(ColorLayers)           // -> Field (the same for colors: color maps and colors)
 GROOMLAB_OPERATOR(Curve)                 // -> Curve (a reusable ramp for ramp params)
+GROOMLAB_OPERATOR(MeshDistance)          // Mesh -> Field (how near the mesh is, at each root or point)
 // [utility]
 GROOMLAB_OPERATOR(Value)                 // -> Value (one value for a whole node: number, integer, switch, vector, text)
 GROOMLAB_OPERATOR(Group)                 // Curves -> Curves (a named 0-1 strand channel: a region, map or guide groups)
