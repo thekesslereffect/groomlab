@@ -567,7 +567,7 @@ TEST(FollowScalp, JiggleReactsToTheHeadsMotionAsItDoesUnfollowed) {
         {"name": "scalp", "type": "Scalp"}, {"name": "guides", "type": "Guides"},
         {"name": "scatter", "type": "Scatter", "params": {"density": 200.0}},
         {"name": "interpolate", "type": "Interpolate"},
-        {"name": "jiggle", "type": "Jiggle", "params": {"history": 6}}, {"name": "output", "type": "Output"}],
+        {"name": "jiggle", "type": "Jiggle", "params": {"history": 6, "hairScale": 30.0}}, {"name": "output", "type": "Output"}],
       "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},
         {"from": "scatter", "to": "interpolate", "input": "strands"}, {"from": "guides", "to": "interpolate", "input": "guides"},
         {"from": "scalp", "to": "interpolate", "input": "scalp"}, {"from": "interpolate", "to": "jiggle", "input": "strands"},

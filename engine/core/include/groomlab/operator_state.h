@@ -462,13 +462,29 @@ bool jiggleState(const Operator& op, const StrandsPtr& output, JiggleState* stat
 // it (zero where none moved); per face its turn's drag (sum of weight x (R_k - I), row major) and
 // whether it turned. Only the faces `used` flags (and their vertices) are worked out, the rest left
 // zero (empty: every face).
+// `byLength` (a Jiggle's version 2): the same in `bands`, one per spring frequency of
+// kJiggleBandsHz (its damping), each strand ringing at its own (hairFrequencyHz) between two of them.
 struct JiggleLags {
     std::size_t frames = 0;
     std::vector<Vec3f> vertexLag;
     std::vector<std::array<double, 9>> faceTurn;
     std::vector<char> faceTurned;
+    struct Band {
+        double hz = 0.0;
+        std::vector<Vec3f> vertexLag;
+        std::vector<std::array<double, 9>> faceTurn;
+        std::vector<char> faceTurned;
+    };
+    std::vector<Band> bands;
 };
-void jiggleLags(const ParamSet& params, const JiggleState& state, const std::vector<char>& used, JiggleLags* out);
+void jiggleLags(const ParamSet& params, const JiggleState& state, const std::vector<char>& used, JiggleLags* out, bool byLength = false);
+// A Jiggle's version 2 bands: spring frequencies (Hz) an octave apart, from long hanging hair's to fur's.
+inline constexpr double kJiggleBandsHz[] = {0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0};
+// The first frequency (Hz) a hair `lengthCm` long rings at, `stiffness` times real hair's (EI): a
+// cantilever's under its own weight, 0.56 sqrt(g l^3) / L^2 (l hair's gravito-bending length,
+// 4.6 cm), and a hanging chain's, 0.19 sqrt(g / L), together (squares added): 1 cm fur about 170 Hz,
+// 5 cm hair 7 Hz, 30 cm hair 1 Hz.
+double hairFrequencyHz(double lengthCm, double stiffness);
 // How many frames of `state`'s history a Jiggle with `params` reads.
 std::size_t jiggleFramesRead(const ParamSet& params, const JiggleState& state);
 

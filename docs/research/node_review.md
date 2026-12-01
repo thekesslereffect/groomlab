@@ -151,7 +151,7 @@ Physics, from the second pass (how many of its parts asked in brackets):
 | 5 | **Clump's `pastTip fit` erases uneven ends** (3 of 5): tips map onto the center's tip, undoing a Length before the Clump. Default to keeping lengths, or map only up to each strand's own length | Five presets put Length before such a Clump |
 | 6 | **Interpolate `keepCurls` on for new nodes** (or automatic when the guides curl): strands between curly guides out of step come out straight | `interpolate.cpp:1255`, default 0 |
 | 7 | **Width: a constant shaft and a tip taper**, randomness about 0.2, for new nodes. Today it thins linearly to 0.3 over the whole strand, so mid-lengths render about 35% thin | `shape_ops.cpp:242`; all 32 preset Widths replace it |
-| 8 | **Jiggle and Wind know length:** each strand's own frequency from L and width (fur rings at tens of Hz, 30 cm hair near 1 Hz) | One 2 Hz spring for every strand |
+| 8 | Done (phase 5, Jiggle and Wind version 2, `hairScale`): Jiggle's springs per strand at hairFrequencyHz (cantilever and hanging chain, an octave band each side), `stiffness` 1 real hair replacing `frequency`; Wind's push bends as Gravity's weight does, strength over the hair's weight. Width not yet. **Jiggle and Wind know length:** each strand's own frequency from L and width (fur rings at tens of Hz, 30 cm hair near 1 Hz) | One 2 Hz spring for every strand |
 | 9 | **Noise frequency per unit length, by arc length, with Curl's refinement:** strand space gives every strand the same number of waves, read by point index, with no limit to what the points can show | `look_ops.cpp:2401`; Houdini's Limit Frequency To Representable Values |
 | 10 | **Curl `weight` scaled physically:** stretch grows with the length below × R², so tight coils hold and loose waves fall out. Today it counts turns below, which gets that backwards | Miller 2014 |
 | 11 | Done for the starts (phase 5, Wet version 2, `hairScale`): each level from sqrt(r_k L_ec) cm, L_ec 3 cm, its Clump's profile over 30 cm (Clump's hidden `profileSpan`, look.slang profileAbsolute). Still open: wetness feeding Gravity and Simulate. **Wet starts at absolute lengths** and its wetness feeds Gravity and Simulate | `wet_op.cpp:41-45` |
@@ -489,6 +489,9 @@ Owner, 2026-11-30:
   read, so a groom built at another scale sets it once (open decision 1).
 - **Gravity version 2 ships**, presets updated to it like every other node (open decision 2, for
   Gravity).
+- **Physics params read as real hair** (owner, 2026-11-30: "whatever is more intuitive and accurate"):
+  Jiggle's `stiffness` (1 real hair, each strand's frequency by its length) replaces `frequency`
+  for new nodes; Wind's `strength` is its push over the hair's weight.
 
 ## Open decisions
 

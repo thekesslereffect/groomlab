@@ -997,6 +997,10 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
                 s.value[2] = static_cast<float>(damping);
                 std::memcpy(&s.more[0], &frequency, sizeof frequency);
                 std::memcpy(&s.more[2], &damping, sizeof damping);
+                // (Version 2: each strand's frequency by its length, at the stiffness and hair scale: more[4-7].)
+                const double stiffness = number("stiffness"), hairScale = number("hairScale");
+                std::memcpy(&s.more[4], &stiffness, sizeof stiffness);
+                std::memcpy(&s.more[6], &hairScale, sizeof hairScale);
                 const std::int64_t own = graph.node(id).params().getInt("history");
                 std::int64_t history = own;
                 if (const double* v = overriddenNumber(doc, overrides, id, "history")) {
@@ -2664,12 +2668,16 @@ bool LookInputs::readJiggle(const GraphDocument& doc, NodeId id, const StagePara
         *why = name + " keeps no scalp motion for its result";
         return false;
     }
-    double frequency = 0.0, damping = 0.0;
+    double frequency = 0.0, damping = 0.0, stiffness = 1.0, hairScale = 1.0;
     std::memcpy(&frequency, &p.more[0], sizeof frequency);
     std::memcpy(&damping, &p.more[2], sizeof damping);
+    std::memcpy(&stiffness, &p.more[4], sizeof stiffness);
+    std::memcpy(&hairScale, &p.more[6], sizeof hairScale);
+    const bool byLength = doc.graph.node(id).nodeVersion() >= 2;  // (JiggleOp's: each strand at its own frequency)
     JiggleMemo& memo = jiggle_[id];
     if (memo.in != in || memo.scalp != state.scalp || memo.history != state.history || memo.nowFrame != state.nowFrame ||
-        memo.frequency != frequency || memo.damping != damping || memo.frames != p.flag[0] || !memo.inputs) {
+        memo.frequency != frequency || memo.damping != damping || memo.frames != p.flag[0] || memo.stiffness != stiffness ||
+        memo.hairScale != hairScale || memo.byLength != byLength || !memo.inputs) {
         // The lags at these params (JiggleOp's: the frames read, the springs' weights, each vertex's
         // and face's drag), for the faces the strands grow from.
         ParamSet params = evaluatedParams(graph, id);
@@ -2683,13 +2691,16 @@ bool LookInputs::readJiggle(const GraphDocument& doc, NodeId id, const StagePara
             if (scalp.contains(root)) used[static_cast<std::size_t>(root.face)] = 1;
         }
         JiggleLags lags;
-        jiggleLags(params, state, used, &lags);
-        auto made = jiggleInputs(*in, scalp, lags);
+        jiggleLags(params, state, used, &lags, byLength);
+        auto made = jiggleInputs(*in, scalp, lags, nullptr, stiffness, hairScale);
         memo.in = in;
         memo.scalp = state.scalp;
         memo.history = state.history;
         memo.nowFrame = state.nowFrame;
         memo.frequency = frequency;
+        memo.stiffness = stiffness;
+        memo.hairScale = hairScale;
+        memo.byLength = byLength;
         memo.damping = damping;
         memo.frames = p.flag[0];
         memo.inputs = std::move(made);

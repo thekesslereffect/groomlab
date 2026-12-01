@@ -188,8 +188,12 @@ std::shared_ptr<FlowInputs> flowInputs(const StrandSet& in, const ScalpMesh* sca
                                        const std::vector<std::uint32_t>* which = nullptr);  // which: those strands alone, in that order
 // Jiggle's lags as the kernel takes them (JiggleInputs) from its operator's (operator_state.h
 // jiggleLags, over `scalp`) for the strands `in`.
+// With `lags`' bands (a Jiggle's version 2): each strand's lag and turn at its own frequency
+// (hairFrequencyHz of its length times `hairScale` in centimetres, at `stiffness`), between the two
+// bands it falls between; its turn a record of its own, after the faces'.
 std::shared_ptr<JiggleInputs> jiggleInputs(const StrandSet& in, const ScalpMesh& scalp, const JiggleLags& lags,
-                                           const std::vector<std::uint32_t>* which = nullptr);  // which: those strands alone, in that order
+                                           const std::vector<std::uint32_t>* which = nullptr,  // which: those strands alone, in that order
+                                           double stiffness = 1.0, double hairScale = 1.0);
 // Curl's clumps as the kernel takes them (CurlInputs, coherence clump), found on the strands `in` by
 // the channel `channel` as CurlOp finds them, their frames from `scalp`'s normals (null: none), their
 // draws by `seed`; null without the channel.

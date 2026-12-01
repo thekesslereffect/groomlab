@@ -5278,6 +5278,15 @@ void WindCS(uint3 id : SV_DispatchThreadID) {
     float3 previous = root;
     storePoint(gOut, begin, root);
     Along along = alongStart(begin, n);
+    // Version 2 (not eachOnItsOwn): real hair against the wind's push, as Gravity's against its
+    // weight (GravityCS): the strength the push on a length of hair over its weight (the hair scale
+    // cubed in it, the CPU's: look_stage_params.cpp), each segment bending by ds L_b^2 / (2 l^3)
+    // times it, summed from the root, the strand turned toward the wind by 1 - exp of that: short
+    // fur barely stirs, long hair streams. Version 1: the share strength x profile.
+    const bool real = !eachOnItsOwn;
+    const float total = real ? strandLength(begin, n) : 0.0f;
+    const float ell3 = GRAVITY_LENGTH_CM * GRAVITY_LENGTH_CM * GRAVITY_LENGTH_CM;
+    float arc = 0.0f, bent = 0.0f;
     for (uint i = 1; i < n; ++i) {
         const float t = alongShare(along, i);
         float3 target = windDir;
@@ -5286,9 +5295,16 @@ void WindCS(uint3 id : SV_DispatchThreadID) {
             const float3 fluttered = windDir + flutter * (t * wave);
             if (len3(fluttered) > 1e-6f) target = normalized(fluttered);
         }
-        const float w = clamp(amount * profileAlong(along, i), 0.0f, 1.0f);
+        const float profiled = amount * profileAlong(along, i);
         const float3 seg = loadPoint(begin + i) - loadPoint(begin + i - 1);
         const float len = len3(seg);
+        float w = clamp(profiled, 0.0f, 1.0f);
+        if (real) {
+            const float beyond = max(0.0f, total - (arc + 0.5f * len));
+            arc += len;
+            bent += max(profiled, 0.0f) * len * beyond * beyond / (2.0f * ell3);
+            w = 1.0f - exp(-bent * GRAVITY_LEVEL_SHARE);
+        }
         if (len > 0.0f) {
             previous = eachOnItsOwn ? previous + turnedToward(seg / len, target, w) * len
                                     : previous + turnApplied(turnTowardBy(way, target, w), seg);

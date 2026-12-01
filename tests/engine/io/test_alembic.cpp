@@ -1176,7 +1176,7 @@ TEST(Alembic, GroomSceneFeedsJiggleTheScalpCachesMotion) {
         return std::string(R"({"version": 1, "nodes": [
             {"name": "scalp", "type": "Scalp"},
             {"name": "scatter", "type": "Scatter", "params": {"density": 300.0}},
-            {"name": "jiggle", "type": "Jiggle", "params": {"history": 8}, "bypass": )") +
+            {"name": "jiggle", "type": "Jiggle", "params": {"history": 8, "hairScale": 30.0}, "bypass": )") +
                (bypass ? "true" : "false") + R"(},
             {"name": "output", "type": "Output"}],
           "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},

@@ -381,7 +381,7 @@ TEST(ScalpPieces, HairOnAMovingOtherScalpJiggles) {
     ASSERT_NE(graph.find(last), std::string::npos);
     graph.replace(graph.find(last), last.size(),
                   R"({"from": "merge", "to": "jiggle", "input": "strands"}, {"from": "jiggle", "to": "output", "input": "strands"})");
-    graph.replace(graph.find(R"({"name": "output")"), 0, R"({"name": "jiggle", "type": "Jiggle"}, )");
+    graph.replace(graph.find(R"({"name": "output")"), 0, R"({"name": "jiggle", "type": "Jiggle", "version": 1}, )");
     GroomData data;
     data.scalp = head;
     data.scalps = {{"ears", ears}};

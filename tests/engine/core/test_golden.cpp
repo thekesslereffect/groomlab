@@ -487,7 +487,7 @@ std::vector<Case> cases() {
          R"({"name": "op", "type": "Wind", "params": {"direction": [1.0, -0.2, 0.3], "strength": 0.5, "gust": 0.8, "frequency": 0.7, "speed": 3.0, "turbulence": 0.4, "seed": 2}})",
          link("interp", "op", "strands"), false, 1.75},
         {"Jiggle", "op",
-         R"({"name": "op", "type": "Jiggle", "params": {"strength": 1.2, "frequency": 2.5, "damping": 0.25, "history": 10}})",
+         R"({"name": "op", "type": "Jiggle", "params": {"strength": 1.2, "damping": 0.25, "history": 10, "hairScale": 30.0}})",
          link("interp", "op", "strands"), false, 0.0, true},
         // Twelve frames of the solver on the guides (the session's frame as the external "sim:op"),
         // the strands grown from them.

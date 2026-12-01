@@ -208,6 +208,12 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             // direction and the flutter's phase (in double, as the CPU's, then rounded to floats as
             // it rounds them).
             if (!mappable("strength", &s->value[0])) return false;
+            // Version 2 (look.slang WindCS: real hair against the push): the hair scale cubed in the
+            // strength (the bend goes as the lengths cubed over hair's bending length's).
+            if (r.nodeVersion != 1) {
+                const double hairScale = std::max(number("hairScale"), 1e-4);
+                s->value[0] *= static_cast<float>(hairScale * hairScale * hairScale);
+            }
             const auto frequency = static_cast<float>(number("frequency"));
             const double speed = number("speed");
             if (!mappable("gust", &s->value[1]) || !mappable("turbulence", &s->value[3])) return false;
@@ -985,38 +991,69 @@ std::shared_ptr<CurlInputs> curlInputs(const StrandSet& in, const ScalpMesh* sca
 }
 
 std::shared_ptr<JiggleInputs> jiggleInputs(const StrandSet& in, const ScalpMesh& scalp, const JiggleLags& lags,
-                                           const std::vector<std::uint32_t>* which) {
+                                           const std::vector<std::uint32_t>* which, double stiffness, double hairScale) {
     const auto& tris = scalp.triangles();
     const std::size_t count = which ? which->size() : in.strandCount();
+    const std::size_t faceCount = std::max<std::size_t>(tris.size(), 1);
+    const bool byLength = !lags.bands.empty();
+    // By length: each strand's turn a record of its own after the faces' (its two bands' blended).
+    const std::size_t records = faceCount + (byLength ? count : 0);
     auto strands = std::make_shared<std::vector<float>>(count * 4, 0.0f);
+    auto faces = std::make_shared<std::vector<float>>(records * 12, 0.0f);
+    auto turns = std::make_shared<std::vector<double>>(records * 9, 0.0);
+    auto putTurn = [&](std::size_t at, const std::array<double, 9>& turn) {
+        float* to = faces->data() + at * 12;
+        for (int r = 0; r < 3; ++r) {
+            for (int col = 0; col < 3; ++col) to[r * 4 + col] = static_cast<float>(turn[static_cast<std::size_t>(r * 3 + col)]);
+        }
+        to[3] = 1.0f;
+        std::copy(turn.begin(), turn.end(), turns->begin() + static_cast<std::ptrdiff_t>(at * 9));
+    };
     parallelFor(0, count, [&](std::size_t k) {
         const std::size_t s = which ? static_cast<std::size_t>((*which)[k]) : k;
         float* to = strands->data() + k * 4;
         std::uint32_t face = 0xFFFFFFFFu;
         const StrandRoot& root = in.roots()[s];
-        if (in.strandPointCount(s) >= 2 && scalp.contains(root) && !lags.vertexLag.empty()) {
+        const bool lagged = byLength || !lags.vertexLag.empty();
+        if (in.strandPointCount(s) >= 2 && scalp.contains(root) && lagged) {
             const auto& t = tris[static_cast<std::size_t>(root.face)];
             const float wa = 1.0f - root.u - root.v;
             const auto a = static_cast<std::size_t>(t[0]), b = static_cast<std::size_t>(t[1]), c = static_cast<std::size_t>(t[2]);
-            const Vec3f lag = lags.vertexLag[a] * wa + lags.vertexLag[b] * root.u + lags.vertexLag[c] * root.v;  // (as JiggleOp blends it)
+            auto lagOf = [&](const std::vector<Vec3f>& v) { return v[a] * wa + v[b] * root.u + v[c] * root.v; };  // (as JiggleOp blends it)
+            Vec3f lag;
+            if (!byLength) {
+                lag = lagOf(lags.vertexLag);
+                face = static_cast<std::uint32_t>(root.face);
+            } else {
+                // Its frequency by its length in real centimetres, between the two bands an octave
+                // apart it falls between (log2: bands are octaves).
+                const double length = static_cast<double>(arcLength(in.strandPoints(s), in.strandPointCount(s))) * hairScale;
+                const double hz = hairFrequencyHz(length, stiffness);
+                const double last = static_cast<double>(lags.bands.size() - 1);
+                const double x = std::clamp(std::log2(hz / lags.bands.front().hz), 0.0, last);
+                const auto b0 = static_cast<std::size_t>(std::floor(x));
+                const std::size_t b1 = std::min(b0 + 1, lags.bands.size() - 1);
+                const double share = x - static_cast<double>(b0);
+                const JiggleLags::Band &lo = lags.bands[b0], &hi = lags.bands[b1];
+                lag = lagOf(lo.vertexLag) * static_cast<float>(1.0 - share) + lagOf(hi.vertexLag) * static_cast<float>(share);
+                const auto f = static_cast<std::size_t>(root.face);
+                face = static_cast<std::uint32_t>(faceCount + k);
+                if (lo.faceTurned[f] || hi.faceTurned[f]) {
+                    std::array<double, 9> turn{};
+                    for (std::size_t i = 0; i < 9; ++i) turn[i] = lo.faceTurn[f][i] * (1.0 - share) + hi.faceTurn[f][i] * share;
+                    putTurn(faceCount + k, turn);
+                }
+            }
             to[0] = lag.x;
             to[1] = lag.y;
             to[2] = lag.z;
-            face = static_cast<std::uint32_t>(root.face);
         }
         std::memcpy(&to[3], &face, sizeof face);
     }, 4096);
-    const std::size_t faceCount = std::max<std::size_t>(tris.size(), 1);
-    auto faces = std::make_shared<std::vector<float>>(faceCount * 12, 0.0f);
-    auto turns = std::make_shared<std::vector<double>>(faceCount * 9, 0.0);
-    for (std::size_t f = 0; f < tris.size() && f < lags.faceTurned.size(); ++f) {
-        if (!lags.faceTurned[f]) continue;
-        float* to = faces->data() + f * 12;
-        for (int r = 0; r < 3; ++r) {
-            for (int col = 0; col < 3; ++col) to[r * 4 + col] = static_cast<float>(lags.faceTurn[f][static_cast<std::size_t>(r * 3 + col)]);
+    if (!byLength) {
+        for (std::size_t f = 0; f < tris.size() && f < lags.faceTurned.size(); ++f) {
+            if (lags.faceTurned[f]) putTurn(f, lags.faceTurn[f]);
         }
-        to[3] = 1.0f;
-        std::copy(lags.faceTurn[f].begin(), lags.faceTurn[f].end(), turns->begin() + static_cast<std::ptrdiff_t>(f * 9));
     }
     auto made = std::make_shared<JiggleInputs>();
     made->strands = std::move(strands);

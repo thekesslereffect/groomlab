@@ -3664,7 +3664,9 @@ TEST_P(LookEngineTest, WindBlowsAsTheCpuDoes) {
         // (Clumps at 0.85: at 0.8, with pastTip fit, one tip's frame lands just past the tangents' check.)
         g.clump = R"("params": {"strength": 0.85})";
         g.after = "Wind";
+        // (The strands, 3 units long, read as 30 cm of hair: real hair against the wind's push, they stream.)
         g.afterParams = p;
+        g.afterParams.insert(g.afterParams.find('{') + 1, R"("hairScale": 10.0, )");
         GroomData data = groom(withoutClearance(g.json()));
         GroomSession session(data);
         ASSERT_TRUE(session.evaluate(late).strands);
@@ -5911,7 +5913,9 @@ GroomData jiggleGroom(const std::string& graphJson, int frame, int frames = 12) 
     d.scalpHistory = ScalpHistory::make(1.0 / 24.0, std::move(past));
     return d;
 }
-std::string jiggleGraph(const std::string& params = R"("params": {"strength": 1.0, "frequency": 2.0, "damping": 0.3})") {
+// (Version 2: each strand springs at its own frequency by its length; the test's strands read as 30 cm
+// of hair, about 1 Hz, by the hair scale.)
+std::string jiggleGraph(const std::string& params = R"("params": {"strength": 1.0, "damping": 0.3, "hairScale": 30.0})") {
     return withoutClearance(chainGraph({{"Jiggle", params}}));
 }
 #define EXPECT_GPU_JIGGLES(graphJson, frame, overrides, committedJson)                  \
@@ -5929,8 +5933,8 @@ TEST_P(LookEngineTest, JiggleSwingsAsTheCpuDoes) {
     // vertices' and turn's), turned about its root on the GPU: from Jiggle and from Interpolate, its
     // strength a number and by a map per strand, and masked.
     const std::string graphs[] = {jiggleGraph(),
-                                  jiggleGraph(R"("params": {"strength": {"expression": "x > 2 ? 1.5 : 0.5"}, "frequency": 3.0, "damping": 0.1})"),
-                                  jiggleGraph(R"("params": {"frequency": 1.5, "affect": {"expression": "z > 0 ? 1 : 0.3"}})")};
+                                  jiggleGraph(R"("params": {"strength": {"expression": "x > 2 ? 1.5 : 0.5"}, "stiffness": 3.0, "damping": 0.1, "hairScale": 30.0})"),
+                                  jiggleGraph(R"("params": {"hairScale": 20.0, "affect": {"expression": "z > 0 ? 1 : 0.3"}})")};
     for (const std::string& graph : graphs) {
         for (const int frame : {4, 9, 13}) {
             SCOPED_TRACE("frame " + std::to_string(frame) + ": " + graph.substr(graph.find("Jiggle"), 120));

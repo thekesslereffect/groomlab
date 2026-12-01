@@ -606,6 +606,7 @@ TEST(Propagate, WindAfterTheFeatherBlowsTheBarbsAndHoldsTheShaft) {
     auto wind = OperatorRegistry::instance().create(op::kWind);
     wind->params().set("strength", 1.0);
     wind->params().set("direction", Vec3f{0.0f, 1.0f, 0.0f});
+    wind->params().set("hairScale", 30.0);  // (the barbs read as long hair: real hair against the push, they stream)
     EvalContext ctx;
     ctx.externals = &f.ext;
     ctx.time = 0.5;

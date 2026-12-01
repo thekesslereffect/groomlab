@@ -64,14 +64,21 @@ public:
     // 2: the flutter capped at a quarter of the frame rate (windPhase), so it no longer aliases;
     // and each strand turns with the wind as a whole (its way turned, each segment with it), so its
     // curls and waves turn with it (version 1 turned each segment on its own, flattening them); its
-    // profile and flutter along the strand by arc length (version 1: by point index).
+    // profile and flutter along the strand by arc length (version 1: by point index); and real
+    // hair against the wind's push, as Gravity against its weight (look.slang WindCS): `strength`
+    // the push over the hair's weight, so short fur barely stirs and long hair streams, `hairScale`
+    // the real centimetres a scene unit holds (version 1: strength the share of the way to bend).
     int version() const override { return 2; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"direction", Vec3f{1.0f, 0.0f, 0.0f}, "Where the wind blows to (world space)"}.world(),
-            ParamSpec{"strength", 0.3, "How far strands bend with the wind, 0-1 (mappable); 0: no wind"}.soft(0, 1),
+            ParamSpec{"strength", 0.05, "How hard the wind pushes on the hair, times its own weight (mappable): a breeze "
+                                      "about 0.05, a gale 1 (as hard as the hair weighs); short fur barely stirs where long "
+                                      "hair streams; 0: no wind. Winds saved at version 1: 0-1, how far strands bend"}
+                .soft(0, 1)
+                .formerDefault(2, 0.3),
             ParamSpec{"gust", 0.5, "How much the wind varies over space and time, 0-1 (mappable; 0: steady)"}.range(0, 1),
             ParamSpec{"frequency", 0.1, "Gust size: noise features per scene unit (smaller: broader gusts)", "perLength"}
                 .atLeast(0)
@@ -79,7 +86,12 @@ public:
             ParamSpec{"speed", 20.0, "How fast the gusts travel with the wind, scene units per second", "length"}
                 .soft(0, 100),
             ParamSpec{"turbulence", 0.2, "A fast small flutter growing toward the tips, 0-1 (mappable)"}.atLeast(0).soft(0, 1),
-            {"profile", Ramp{{0.0f, 0.0f}, {0.4f, 0.25f}, {1.0f, 1.0f}}, "How much each part bends, root to tip"},
+            ParamSpec{"profile", Ramp::constant(1.0f), "How hard the wind pushes along the length, root to tip"}.formerDefault(
+                2, Ramp{{0.0f, 0.0f}, {0.4f, 0.25f}, {1.0f, 1.0f}}),
+            ParamSpec{"hairScale", 1.0, "Real centimetres of hair a scene unit holds: 1 for a groom made in centimetres"}
+                .range(1e-4, 1e4)
+                .soft(0.1, 10)
+                .adv(),
             notAnimatable({"loop", false, "Repeat the wind every loopEnd - loopStart frames, seamlessly: a looping "
                                           "animation (the gusts repeat speed x the loop's length apart along the wind)"}),
             notAnimatable({"loopStart", std::int64_t{1}, "The frame the loop starts at"}).when("loop", {"true"}),
@@ -353,7 +365,10 @@ class JiggleOp : public Operator {
 public:
     std::string typeName() const override { return op::kJiggle; }
     // 2: its profile by arc length, each point's share of its strand's length (version 1: by point index,
-    // so points bunched along a strand bunched it).
+    // so points bunched along a strand bunched it); and each strand springs at its own frequency, by
+    // its length as real hair does (hairFrequencyHz: fur fast, long hair slow), `stiffness` times
+    // real hair's, `hairScale` the real centimetres a scene unit holds (version 1: every strand at
+    // `frequency`).
     int version() const override { return 2; }
     std::string category() const override { return "motion"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
@@ -361,9 +376,20 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"strength", 1.0, "How much of the lag and overshoot the strands take (mappable); 0: none"}.soft(0, 2),
-            ParamSpec{"frequency", 2.0, "How fast the hair springs back: its swing's frequency in cycles per second (Hz)"}
-                .atLeast(1e-3)
+            ParamSpec{"stiffness", 1.0, "How stiff the hair is, times real hair's: each strand springs back at its own "
+                                        "frequency by its length (1 cm fur about 170 Hz: it rides the skin; 5 cm hair 7 Hz; "
+                                        "30 cm hair 1 Hz); more stiffness, faster"}
+                .range(1e-4, 1e4)
                 .soft(0.1, 10),
+            ParamSpec{"hairScale", 1.0, "Real centimetres of hair a scene unit holds: 1 for a groom made in centimetres "
+                                        "(each strand's frequency is by its real length)"}
+                .range(1e-4, 1e4)
+                .soft(0.1, 10)
+                .adv(),
+            ParamSpec{"frequency", 2.0, "Jiggles saved at version 1: every strand's swing frequency in cycles per second (Hz)"}
+                .atLeast(1e-3)
+                .soft(0.1, 10)
+                .adv(),
             ParamSpec{"damping", 0.3, "How quickly the swinging dies out: 0 swings on, 1 settles without overshoot"}
                 .atLeast(0)
                 .soft(0, 1),
@@ -459,9 +485,10 @@ private:
             for (std::size_t s = 0; s < in->strandCount(); ++s) use(s);
         }
         JiggleLags lags;
-        jiggleLags(params(), JiggleState{scalpPtr, history, nowFrame, fps}, usedFace, &lags);
+        const bool byLength = nodeVersion() >= 2;  // (each strand at its own frequency)
+        jiggleLags(params(), JiggleState{scalpPtr, history, nowFrame, fps}, usedFace, &lags, byLength);
         gpu::StageInputs lagged;
-        lagged.jiggle = gpu::jiggleInputs(*in, scalp, lags, which);
+        lagged.jiggle = gpu::jiggleInputs(*in, scalp, lags, which, params().getDouble("stiffness"), params().getDouble("hairScale"));
         gpu::StageParamReader reader(params(), "");
         reader.nodeVersion = nodeVersion();  // (version 2: its profile by arc length)
         if (!last) {
@@ -523,7 +550,16 @@ std::size_t jiggleFramesRead(const ParamSet& params, const JiggleState& state) {
     return jigglePast(params, *state.history, state.scalp->points(), state.nowFrame, state.framesPerSecond).size();
 }
 
-void jiggleLags(const ParamSet& params, const JiggleState& state, const std::vector<char>& used, JiggleLags* out) {
+double hairFrequencyHz(double lengthCm, double stiffness) {
+    constexpr double g = 980.665, ell = 4.6;  // cm/s^2; hair's gravito-bending length, cm
+    const double length = std::max(lengthCm, 1e-3);
+    const double ell3 = ell * ell * ell * std::max(stiffness, 1e-6);
+    const double bending = 0.5596 * std::sqrt(g * ell3) / (length * length);  // (1.875^2 / 2 pi) sqrt(EI / rho A) / L^2
+    const double hanging = 0.1914 * std::sqrt(g / length);                     // 1.2025 sqrt(g / L) / 2 pi
+    return std::sqrt(bending * bending + hanging * hanging);
+}
+
+void jiggleLags(const ParamSet& params, const JiggleState& state, const std::vector<char>& used, JiggleLags* out, bool byLength) {
     *out = JiggleLags{};
     if (!state.scalp || !state.history || state.history->step <= 0.0) return;
     const ScalpMesh& scalp = *state.scalp;
@@ -531,8 +567,6 @@ void jiggleLags(const ParamSet& params, const JiggleState& state, const std::vec
     const auto& tris = scalp.triangles();
     const std::vector<const std::vector<Vec3f>*> past = jigglePast(params, *state.history, now, state.nowFrame, state.framesPerSecond);
     out->frames = past.size();
-    const std::vector<double> weights = springLagWeights(static_cast<int>(past.size()), state.history->step, params.getDouble("frequency"),
-                                                         params.getDouble("damping"));
     std::vector<std::size_t> faces;
     std::vector<char> usedVertex(now.size(), 0);
     for (std::size_t f = 0; f < tris.size(); ++f) {
@@ -540,16 +574,30 @@ void jiggleLags(const ParamSet& params, const JiggleState& state, const std::vec
         faces.push_back(f);
         for (const std::int32_t v : tris[f]) usedVertex[static_cast<std::size_t>(v)] = 1;
     }
-    out->vertexLag.assign(now.size(), Vec3f{});
-    parallelFor(0, now.size(), [&](std::size_t v) {
-        if (usedVertex[v]) out->vertexLag[v] = jiggleVertexLag(past, now, weights, v);
-    }, 1024);
-    out->faceTurn.assign(tris.size(), Mat3{});
-    out->faceTurned.assign(tris.size(), 0);
-    parallelFor(0, faces.size(), [&](std::size_t i) {
-        const std::size_t f = faces[i];
-        out->faceTurned[f] = jiggleFaceTurn(past, now, weights, tris[f], &out->faceTurn[f]) ? 1 : 0;
-    }, 256);
+    // The lags of one spring frequency into `vertexLag`, `faceTurn` and `faceTurned`.
+    auto lagsAt = [&](double hz, std::vector<Vec3f>& vertexLag, std::vector<std::array<double, 9>>& faceTurn, std::vector<char>& faceTurned) {
+        const std::vector<double> weights = springLagWeights(static_cast<int>(past.size()), state.history->step, hz, params.getDouble("damping"));
+        vertexLag.assign(now.size(), Vec3f{});
+        parallelFor(0, now.size(), [&](std::size_t v) {
+            if (usedVertex[v]) vertexLag[v] = jiggleVertexLag(past, now, weights, v);
+        }, 1024);
+        faceTurn.assign(tris.size(), Mat3{});
+        faceTurned.assign(tris.size(), 0);
+        parallelFor(0, faces.size(), [&](std::size_t i) {
+            const std::size_t f = faces[i];
+            faceTurned[f] = jiggleFaceTurn(past, now, weights, tris[f], &faceTurn[f]) ? 1 : 0;
+        }, 256);
+    };
+    if (!byLength) {
+        lagsAt(params.getDouble("frequency"), out->vertexLag, out->faceTurn, out->faceTurned);
+        return;
+    }
+    for (const double hz : kJiggleBandsHz) {
+        out->bands.emplace_back();
+        JiggleLags::Band& band = out->bands.back();
+        band.hz = hz;
+        lagsAt(hz, band.vertexLag, band.faceTurn, band.faceTurned);
+    }
 }
 
 WindPhase windPhase(const Vec3f& direction, float frequency, double speed, double seconds, double framesPerSecond, bool loop,
