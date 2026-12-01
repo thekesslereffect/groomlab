@@ -869,6 +869,7 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
             case StageKind::Direction:
             case StageKind::Displace:
             case StageKind::Transform:
+            case StageKind::Roll:
             case StageKind::Twist:
             case StageKind::Smooth:
             case StageKind::BlendNeighbors:
@@ -2379,7 +2380,7 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
         }
         if (stage.kind == StageKind::Gravity || stage.kind == StageKind::Flyaway || stage.kind == StageKind::Collide ||
             stage.kind == StageKind::Wind || stage.kind == StageKind::SelfCollide || stage.kind == StageKind::Static ||
-            stage.kind == StageKind::Bend || stage.kind == StageKind::Direction ||
+            stage.kind == StageKind::Bend || stage.kind == StageKind::Direction || stage.kind == StageKind::Roll ||
             stage.kind == StageKind::Transform || stage.kind == StageKind::Jiggle || stage.kind == StageKind::SculptStrands ||
             readsNeighbours(stage.kind)) {
             // How far from its root a point the node moves can go: the longest strand it took.
@@ -2510,7 +2511,7 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
         }
         // ---- The shapers working on each strand alone ----
         if (stage.kind == StageKind::Bend || stage.kind == StageKind::Direction || stage.kind == StageKind::Transform ||
-            stage.kind == StageKind::Displace) {
+            stage.kind == StageKind::Displace || stage.kind == StageKind::Roll) {
             if (!shaperRoots(doc, id, groomScalp, &out[k], why)) return false;
         }
         if (stage.kind == StageKind::Twist) {
@@ -3277,6 +3278,7 @@ LookBounds lookBounds(const LookParams& p, const LookFields& fields, const std::
                 break;
             }
             case StageKind::Bend:
+            case StageKind::Roll:
             case StageKind::Direction:
             case StageKind::Part:
             case StageKind::Gravity:

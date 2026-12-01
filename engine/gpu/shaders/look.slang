@@ -7561,6 +7561,81 @@ void TwistCS(uint3 id : SV_DispatchThreadID) {
     if (gFlag.z != 0u) keepLengthOf(begin, n);  // keepLength
 }
 
+// Roll (roll_op.cpp). gValue: length (field 0, per strand), radius (field 1, per strand),
+// randomness (field 2, per strand), tighten (0-0.95); gFlag.x: the way (0 under, toward the
+// scalp: against the root's normal; 1 out; 2 toward gValue2.xyz, the direction). The strand's
+// number: its draw (.x). The last `length` of the strand (at most all of it, each up to randomness
+// less, the radius too) rebuilt from where it starts, each segment turned about the axis across
+// the strand there (its way crossed with the roll's way laid across it) by the angle the roll has
+// reached at the middle of its part past the start: the integral of 1 / r, r shrinking linearly to
+// (1 - tighten) of the radius at the tip.
+float rollAngle(float a, float rolled, float radius, float tighten) {
+    a = clamp(a, 0.0f, rolled);
+    if (!(tighten > 0.0f)) return a / radius;
+    return -(rolled / (radius * tighten)) * log(1.0f - tighten * a / rolled);
+}
+
+[shader("compute")]
+[numthreads(GROUP_SIZE, 1, 1)]
+void RollCS(uint3 id : SV_DispatchThreadID) {
+    const uint s = threadIndex(id, GROUP_SIZE);
+    if (s >= gStrandCount) return;
+    const uint begin = strandBegin(s), n = strandCountOf(s);
+    if (n == 0u) return;
+    if (n < 2u) {
+        copyStrand(begin, n);
+        return;
+    }
+    const float total = strandLength(begin, n);
+    const float random = clamp(fieldAt(2, gValue.z, s, 0), 0.0f, 1.0f);
+    const float less = random > 0.0f ? 1.0f - random * strandData(s).x : 1.0f;
+    const float rolled = min(max(fieldAt(0, gValue.x, s, 0), 0.0f) * less, total);
+    const float radius = max(fieldAt(1, gValue.y, s, 0), 1e-6f) * less;
+    if (!(rolled > 0.0f) || !(total > 0.0f)) {
+        copyStrand(begin, n);
+        return;
+    }
+    const float start = total - rolled, tighten = clamp(gValue.w, 0.0f, 0.95f);
+    // The segment the roll starts in (j: its end), and the strand's way there.
+    uint j = 1u;
+    float arcJ = len3(loadPoint(begin + 1u) - loadPoint(begin));
+    while (j + 1u < n && arcJ <= start) {
+        ++j;
+        arcJ += len3(loadPoint(begin + j) - loadPoint(begin + j - 1u));
+    }
+    const float3 seg = loadPoint(begin + j) - loadPoint(begin + j - 1u);
+    const float segLength = len3(seg);
+    if (!(segLength > 0.0f)) {
+        copyStrand(begin, n);
+        return;
+    }
+    const float3 t = seg / segLength;
+    const float4 f0 = rootFrameOf(s, 0u);
+    const float3 normal = f0.w != 0.0f ? f0.xyz : float3(0.0f, 1.0f, 0.0f);
+    float3 toward = gFlag.x == 0u ? -normal : gFlag.x == 1u ? normal : gValue2.xyz;
+    toward = toward - t * dot(t, toward);
+    if (!(len3(toward) > 1e-6f)) {  // (along the strand: any way across it)
+        toward = abs(t.x) < 0.9f ? float3(1.0f, 0.0f, 0.0f) : float3(0.0f, 1.0f, 0.0f);
+        toward = toward - t * dot(t, toward);
+    }
+    const float3 axis = normalized(cross(t, normalized(toward)));
+    float3 previous = loadPoint(begin);
+    storePoint(gOut, begin, previous);
+    float arc = 0.0f;
+    for (uint i = 1; i < n; ++i) {
+        const float3 d = loadPoint(begin + i) - loadPoint(begin + i - 1u);
+        const float before = arc;
+        arc += len3(d);
+        if (i < j) {
+            previous = loadPoint(begin + i);
+        } else {
+            const float middle = 0.5f * (max(before, start) + arc) - start;
+            previous = previous + twistAbout(axis, d, rollAngle(middle, rolled, radius, tighten));
+        }
+        storePoint(gOut, begin + i, previous);
+    }
+}
+
 // A Twist's clumps' middles (TwistOp: each clump's core strands' mean at TWIST_SAMPLES shares of
 // their points, by point index, summed in strand order; gAux0: gFlag.y + 1 offsets, then the
 // strands), into gOut as TwistCS reads its axes (then each one's arc length). Two clumps a group, a

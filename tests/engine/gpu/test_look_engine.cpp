@@ -5393,6 +5393,26 @@ TEST_P(LookEngineTest, TwistTurnsAsTheCpuDoes) {
                        withParam(graph, "n1", "profile", nlohmann::json::parse("[[0, 0.2], [1, 1]]")));
 }
 
+TEST_P(LookEngineTest, RollRollsAsTheCpuDoes) {
+    // Under, out and toward a direction, tightening or a circle, its length and radius by maps per
+    // strand, randomness; from Roll and from Interpolate; a dab; drags of its numbers, seed and
+    // direction.
+    for (const std::string& params :
+         {std::string(R"("params": {"length": 0.5, "radius": 0.08, "tighten": 0.4, "randomness": 0.3, "seed": 3})"),
+          std::string(R"("params": {"length": 0.6, "radius": 0.1, "tighten": 0.0, "way": "out"})"),
+          std::string(R"("params": {"length": {"expression": "rand", "min": 0.2, "max": 0.8}, "radius": {"expression": "rand", "min": 0.05, "max": 0.15}, "way": "direction", "direction": [1.0, 0.0, 0.5]})")}) {
+        SCOPED_TRACE(params);
+        EXPECT_SHAPER_MATCHES(groom(shaperGraph("Roll", params)), "n0");
+    }
+    const std::string graph = shaperGraph("Roll", R"("params": {"length": 0.5, "radius": 0.08, "randomness": 0.2, "way": "direction", "direction": [0.0, 0.0, 1.0]})");
+    EXPECT_SHAPER_DRAG(graph, "n0", "length", 0.7, 0.7);
+    EXPECT_SHAPER_DRAG(graph, "n0", "radius", 0.05, 0.05);
+    EXPECT_SHAPER_DRAG(graph, "n0", "tighten", 0.6, 0.6);
+    EXPECT_SHAPER_DRAG(graph, "n0", "randomness", 0.5, 0.5);
+    EXPECT_SHAPER_DRAG(graph, "n0", "seed", 7.0, 7);
+    EXPECT_SHAPER_DRAG(graph, "n0", "direction", Vec3f(1.0f, 0.0f, 0.0f), nlohmann::json::array({1.0, 0.0, 0.0}));
+}
+
 TEST_P(LookEngineTest, ShapersStayInTheBounds) {
     // Every point a run of the shapers makes (dragged further than their params) inside lookBounds.
     const std::pair<std::string, std::string> nodes[] = {
@@ -5401,7 +5421,8 @@ TEST_P(LookEngineTest, ShapersStayInTheBounds) {
         {"Transform", R"("params": {"scale": 1.5, "translate": [0.2, 0.3, 0.0], "rotate": [30.0, 0.0, 0.0]})"},
         {"Transform", R"("params": {"space": "world", "scale": 1.3, "pivot": [2.0, 5.0, 0.0], "rotate": [0.0, 0.0, 40.0]})"},
         {"Displace", R"("params": {"distance": 0.6})"},
-        {"Twist", R"("params": {"turns": 3.0})"}};
+        {"Twist", R"("params": {"turns": 3.0})"},
+        {"Roll", R"("params": {"length": 0.8, "radius": 0.05})"}};
     for (const auto& [type, params] : nodes) {
         SCOPED_TRACE(type + " " + params);
         GroomSession session(groom(shaperGraph(type, params, type == "Twist")));
@@ -5462,7 +5483,7 @@ TEST(GpuPreview, ShapersAreTheGpusAndMirrorStartsARun) {
     // again on the scalp): a run's first stage, its result the base (the nodes up its input a run of
     // their own: CullSplitAndMirrorRunADragUpTheirInputAsTheCpuDoes).
     std::string why;
-    for (const char* type : {"Bend", "Direction", "Transform", "Displace", "Twist"}) {
+    for (const char* type : {"Bend", "Direction", "Transform", "Displace", "Twist", "Roll"}) {
         SCOPED_TRACE(type);
         GroomSession session(groom(shaperGraph(type, "", std::string(type) == "Twist")));
         ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);

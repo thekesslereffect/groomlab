@@ -70,6 +70,7 @@ GROOMLAB_KERNEL(Transform)
 GROOMLAB_KERNEL(Displace)
 GROOMLAB_KERNEL(Twist)
 GROOMLAB_KERNEL(TwistAxes)
+GROOMLAB_KERNEL(Roll)
 // The shapers reading their neighbours or a reference.
 GROOMLAB_KERNEL(Smooth)
 GROOMLAB_KERNEL(RestoreLength)

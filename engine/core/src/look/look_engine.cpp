@@ -96,6 +96,7 @@ KernelSet kernelsOf(const LookParams& params, const std::vector<StageInputs>& in
             case StageKind::Transform: set |= bit(K::Transform); break;
             case StageKind::Displace: set |= bit(K::Displace); break;
             case StageKind::Twist: set |= bit(K::Twist) | bit(K::TwistAxes); break;
+            case StageKind::Roll: set |= bit(K::Roll); break;
             case StageKind::Smooth: set |= bit(K::Smooth); break;
             case StageKind::RestoreLength: set |= bit(K::RestoreLength); break;
             case StageKind::BlendNeighbors: set |= bit(K::BlendNeighbors); break;
@@ -603,6 +604,7 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                 }
                 // The shapers' draws (transform_ops.cpp signedRandom, by the node's salt).
                 case StageKind::Bend: d[0] = unitFloat(hashCombine(id, seed ^ 0xBE4Dull)); break;
+                case StageKind::Roll: d[0] = unitFloat(hashCombine(id, seed ^ 0x2011ull)); break;  // (RollOp's draw)
                 case StageKind::Direction: {
                     constexpr std::uint64_t kSalt = 0xD12EC7ull;
                     d[0] = 2.0f * unitFloat(hashCombine(hashCombine(id, seed ^ kSalt), 0)) - 1.0f;
@@ -1309,7 +1311,8 @@ void LookEngine::putStageInputs(const LookRun& run) {
         }
         // ---- The shapers working on each strand alone ----
         const StageKind kind = stages[k].stage.kind;
-        if (kind == StageKind::Bend || kind == StageKind::Direction || kind == StageKind::Transform || kind == StageKind::Displace) {
+        if (kind == StageKind::Bend || kind == StageKind::Direction || kind == StageKind::Transform || kind == StageKind::Displace ||
+            kind == StageKind::Roll) {
             // Each strand's root on the scalp (look.slang rootFrameOf), once per roots and scalp. A
             // sharing engine given none makes them from its base and scalp, in its own memory.
             const RootInputs* data = in ? in->roots.get() : nullptr;
@@ -2447,6 +2450,7 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
             case StageKind::Direction: kernel = Kernel::Direction; b.aux[0] = auxBuffer(k, 0); break;
             case StageKind::Transform: kernel = Kernel::Transform; b.aux[0] = auxBuffer(k, 0); break;
             case StageKind::Displace: kernel = Kernel::Displace; b.aux[0] = auxBuffer(k, 0); break;
+            case StageKind::Roll: kernel = Kernel::Roll; b.aux[0] = auxBuffer(k, 0); break;
             case StageKind::Twist: {
                 kernel = Kernel::Twist;
                 const TwistInputs& in = *r.inputs[k].twist;

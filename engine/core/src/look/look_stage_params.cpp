@@ -278,6 +278,20 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             s->flag[1] = r.nodeVersion == 1 || r.nodeVersion == 2 ? 1 : 0;  // (look.slang BlendCS: each point snapped)
             return true;
         }
+        case StageKind::Roll: {
+            // (look.slang RollCS.)
+            if (!mappable("length", &s->value[0]) || !mappable("radius", &s->value[1]) || !mappable("randomness", &s->value[2])) {
+                return false;
+            }
+            s->value[3] = std::clamp(static_cast<float>(number("tighten")), 0.0f, 0.95f);
+            const std::string way = params.getString("way");
+            s->flag[0] = way == "under" ? 0 : way == "out" ? 1 : 2;
+            const Vec3f direction = r.vector("direction");
+            s->value2[0] = direction.x;
+            s->value2[1] = direction.y;
+            s->value2[2] = direction.z;
+            return true;
+        }
         case StageKind::Bend:
         case StageKind::Direction:
         case StageKind::Displace: {

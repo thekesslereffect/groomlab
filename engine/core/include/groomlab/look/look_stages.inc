@@ -65,13 +65,14 @@ GROOMLAB_STAGE(Blend, "blend", "mix", "profile", "", "mix")
 GROOMLAB_STAGE(SelfCollide, "selfCollide", "strength", "profile", "", "affect strength packing")
 GROOMLAB_STAGE(Static, "static", "strength randomness", "profile", "", "affect strength randomness")
 // The shapers working on each strand alone (transform_ops.cpp, deform_ops.cpp DisplaceOp,
-// extra_ops.cpp TwistOp). Direction's mapped fields are the ones it maps (directionMapped).
+// extra_ops.cpp TwistOp, roll_op.cpp RollOp). Direction's mapped fields are the ones it maps (directionMapped).
 GROOMLAB_STAGE(Bend, "bend", "angle start end randomness", "", "direction", "affect angle start end randomness seed")
 GROOMLAB_STAGE(Direction, "direction", "", "", "direction", "affect lift roll strength liftRandom rollRandom seed")
 GROOMLAB_STAGE(Transform, "transform", "scale scaleRandom", "", "translate rotate pivot translateRandom rotateRandom",
                "affect scale scaleRandom seed")
 GROOMLAB_STAGE(Displace, "displace", "distance", "profile", "direction", "affect distance")
 GROOMLAB_STAGE(Twist, "twist", "turns", "profile", "", "affect turns")
+GROOMLAB_STAGE(Roll, "roll", "length radius randomness", "", "direction", "affect length radius tighten randomness seed")
 // The shapers reading their neighbours or a reference (look_chain.cpp's section of them).
 // (BlendNeighbors' neighbors, Tangle's fraction, radius and seed pick whom a strand reads: the CPU's;
 // a Tangle strand's start and span are those of the strand its span's draw is (TangleInputs).)
