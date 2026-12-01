@@ -3355,6 +3355,350 @@ TEST(Braid, BraidPressMarksTheHairLyingAgainstAnotherSection) {
     }
 }
 
+// Issue 148: the braid's own along-the-length controls and its seams.
+
+// How far a point lies from BraidScene's path (the line x 0.5, z 0.5 up y).
+float offPath(const Vec3f& p) { return std::hypot(p.x - 0.5f, p.z - 0.5f); }
+
+// The braided points (woven, not in the tail) of `out` whose height lies in [lo, hi): their mean
+// distance off the path.
+double meanOffPath(const StrandSet& out, float lo, float hi) {
+    const std::vector<float>* woven = out.pointChannel("braidWoven");
+    const std::vector<float>* tail = out.pointChannel("braidTail");
+    double sum = 0.0;
+    std::size_t count = 0;
+    for (std::size_t s = 0; s < out.strandCount(); ++s) {
+        const std::size_t begin = out.strandBegin(s);
+        for (std::size_t i = 0; i < out.strandPointCount(s); ++i) {
+            const Vec3f& p = out.strandPoints(s)[i];
+            if ((*woven)[begin + i] < 1.0f || (*tail)[begin + i] > 0.0f || p.y < lo || p.y >= hi) continue;
+            sum += offPath(p);
+            ++count;
+        }
+    }
+    return count ? sum / static_cast<double>(count) : 0.0;
+}
+
+// The braided strands' mean length.
+double meanLength(const StrandSet& out) {
+    const std::vector<float>* id = out.strandChannel("braidId");
+    double sum = 0.0;
+    std::size_t count = 0;
+    for (std::size_t s = 0; s < out.strandCount(); ++s) {
+        if ((*id)[s] < 0.0f) continue;
+        sum += arcLength(out.strandPoints(s), out.strandPointCount(s));
+        ++count;
+    }
+    return count ? sum / static_cast<double>(count) : 0.0;
+}
+
+TEST(Braid, BraidIntersectionMarksTheSeamsBetweenSections) {
+    // braidIntersection, per point: 1 where a strand lies at or inside another section (a seam), 0
+    // intersectionFalloff braid widths from every other section (the free bulk of a lobe), 0 at the
+    // root and on the way in. Hair it marks lies nearer the other sections' hair than hair it leaves.
+    for (const char* style : {"three", "five", "rope"}) {
+        for (const bool feed : {false, true}) {
+            BraidScene scene(style);
+            if (feed) {
+                scene.setParam("feed", true);
+                scene.setParam("region", 0.1);
+            }
+            const StrandsPtr after = scene.lg.eval(scene.braid);
+            const std::vector<float>* sections = after->strandChannel("braidSection");
+            const std::vector<float>* cross = after->pointChannel("braidIntersection");
+            const std::vector<float>* woven = after->pointChannel("braidWoven");
+            const std::vector<float>* tail = after->pointChannel("braidTail");
+            ASSERT_TRUE(sections && cross && woven && tail) << style;
+            std::vector<std::vector<Vec3f>> of(16);
+            for (std::size_t s = 0; s < after->strandCount(); ++s) {
+                const int k = static_cast<int>((*sections)[s]);
+                const std::size_t begin = after->strandBegin(s);
+                EXPECT_FLOAT_EQ((*cross)[begin], 0.0f) << style << " " << s;
+                for (std::size_t i = 0; i < after->strandPointCount(s); ++i) {
+                    const float c = (*cross)[begin + i];
+                    EXPECT_GE(c, 0.0f);
+                    EXPECT_LE(c, 1.0f);
+                    if ((*woven)[begin + i] <= 0.0f) EXPECT_FLOAT_EQ(c, 0.0f) << style << " " << s << " " << i;
+                    if (k >= 0 && (*woven)[begin + i] >= 1.0f && (*tail)[begin + i] <= 0.0f) {
+                        of[static_cast<std::size_t>(k)].push_back(after->strandPoints(s)[i]);
+                    }
+                }
+            }
+            std::vector<PointIndex> indices;
+            std::vector<std::vector<Vec3f>> others(of.size());
+            for (std::size_t k = 0; k < of.size(); ++k) {
+                for (std::size_t o = 0; o < of.size(); ++o) {
+                    if (o != k) others[k].insert(others[k].end(), of[o].begin(), of[o].end());
+                }
+                indices.emplace_back(others[k]);
+            }
+            double nearSeam = 0.0, nearFree = 0.0;
+            std::size_t seam = 0, free = 0;
+            for (std::size_t s = 0; s < after->strandCount(); ++s) {
+                const int k = static_cast<int>((*sections)[s]);
+                if (k < 0 || others[static_cast<std::size_t>(k)].empty()) continue;
+                const std::size_t begin = after->strandBegin(s);
+                for (std::size_t i = 0; i < after->strandPointCount(s); ++i) {
+                    if ((*woven)[begin + i] < 1.0f || (*tail)[begin + i] > 0.0f) continue;
+                    const float c = (*cross)[begin + i];
+                    if (c > 0.8f || c < 0.05f) {
+                        float d2 = 0.0f;
+                        indices[static_cast<std::size_t>(k)].nearest(after->strandPoints(s)[i], &d2);
+                        (c > 0.8f ? nearSeam : nearFree) += std::sqrt(d2);
+                        ++(c > 0.8f ? seam : free);
+                    }
+                }
+            }
+            EXPECT_GT(seam, 50u) << style << " feed " << feed;
+            EXPECT_GT(free, 50u) << style << " feed " << feed;
+            if (seam && free) {
+                EXPECT_LT(nearSeam / seam, 0.75 * nearFree / free) << style << " feed " << feed;
+                std::printf("  %s%s: %zu at seams, %zu free; to another section %.4f vs %.4f\n", style, feed ? " fed" : "", seam, free,
+                            nearSeam / seam, nearFree / free);
+            }
+            // A wider falloff marks more of the hair.
+            const auto marked = [](const std::vector<float>& v) {
+                return std::count_if(v.begin(), v.end(), [](float c) { return c > 0.5f; });
+            };
+            const auto narrow = marked(*cross);
+            scene.setParam("intersectionFalloff", 0.6);
+            const StrandsPtr wide = scene.lg.eval(scene.braid);
+            EXPECT_GT(marked(*wide->pointChannel("braidIntersection")), narrow) << style << " feed " << feed;
+        }
+    }
+}
+
+TEST(Braid, BulgeSwellsTheLobesNotTheSeams) {
+    // Bulge swells each section where it lies free of the others (braidIntersection low), not at
+    // the seams: the free hair moves out from the path more than the hair at a seam does.
+    BraidScene scene("three");
+    const StrandsPtr flat = scene.lg.eval(scene.braid);
+    scene.setParam("bulge", 0.8);
+    const StrandsPtr puffed = scene.lg.eval(scene.braid);
+    ASSERT_EQ(flat->pointCount(), puffed->pointCount());
+    const std::vector<float>& cross = *flat->pointChannel("braidIntersection");
+    const std::vector<float>& woven = *flat->pointChannel("braidWoven");
+    const std::vector<float>& tail = *flat->pointChannel("braidTail");
+    double freeGrew = 0.0, seamGrew = 0.0;
+    std::size_t free = 0, seam = 0;
+    for (std::size_t p = 0; p < flat->pointCount(); ++p) {
+        if (woven[p] < 1.0f || tail[p] > 0.0f) continue;
+        const double grew = offPath(puffed->positions()[p]) - offPath(flat->positions()[p]);
+        if (cross[p] < 0.05f) freeGrew += grew, ++free;
+        if (cross[p] > 0.95f) seamGrew += grew, ++seam;
+    }
+    ASSERT_GT(free, 50u);
+    ASSERT_GT(seam, 50u);
+    EXPECT_GT(freeGrew / free, 0.0);
+    EXPECT_GT(freeGrew / free, 2.0 * std::abs(seamGrew / seam)) << "free " << freeGrew / free << " seam " << seamGrew / seam;
+    // None: as before (the default changes nothing).
+    scene.setParam("bulge", 0.0);
+    const StrandsPtr again = scene.lg.eval(scene.braid);
+    EXPECT_EQ(again->positions(), flat->positions());
+}
+
+TEST(Braid, FrequencyProfileSetsHowCloseTheCrossingsAreAlongTheBraid) {
+    // 0.5 (the default): tightness as set; 1 twice the crossings (a braided strand runs longer, its
+    // weave tighter), 0 half.
+    BraidScene scene("three");
+    const double asSet = meanLength(*scene.lg.eval(scene.braid));
+    scene.setParam("frequencyProfile", Ramp::constant(1.0f));
+    const double more = meanLength(*scene.lg.eval(scene.braid));
+    scene.setParam("frequencyProfile", Ramp::constant(0.0f));
+    const double fewer = meanLength(*scene.lg.eval(scene.braid));
+    EXPECT_GT(more, asSet * 1.01);
+    EXPECT_LT(fewer, asSet * 0.99);
+}
+
+TEST(Braid, TwistTurnsTheBraidMoreTowardItsEnd) {
+    // twist (degrees, start to end) by twistProfile (0 to 1 by default): the braid turned about its
+    // path, little near its start and the most near its end; 0 changes nothing.
+    BraidScene scene("three");
+    const StrandsPtr straight = scene.lg.eval(scene.braid);
+    scene.setParam("twist", 0.0);
+    EXPECT_EQ(scene.lg.eval(scene.braid)->positions(), straight->positions());
+    scene.setParam("twist", 180.0);
+    const StrandsPtr twisted = scene.lg.eval(scene.braid);
+    ASSERT_EQ(twisted->pointCount(), straight->pointCount());
+    const std::vector<float>& woven = *straight->pointChannel("braidWoven");
+    const std::vector<float>& tail = *straight->pointChannel("braidTail");
+    double low = 0.0, high = 0.0;
+    std::size_t lows = 0, highs = 0;
+    for (std::size_t p = 0; p < straight->pointCount(); ++p) {
+        if (woven[p] < 1.0f || tail[p] > 0.0f) continue;
+        const float y = straight->positions()[p].y;
+        const double moved = (twisted->positions()[p] - straight->positions()[p]).length();
+        if (y < 0.35f) low += moved, ++lows;
+        if (y > 0.65f) high += moved, ++highs;
+    }
+    ASSERT_GT(lows, 20u);
+    ASSERT_GT(highs, 20u);
+    EXPECT_GT(high / highs, 2.0 * low / lows);
+}
+
+TEST(Braid, LayersPaintedOnItsGuideScaleTheBraidAlongIt) {
+    // A guide layer named as widthLayer (braidWidth) narrows the braid where it is darker; one named
+    // as thicknessLayer (braidThickness) flattens it; none of those names: no change.
+    BraidScene scene("three");
+    const StrandsPtr plain = scene.lg.eval(scene.braid);
+    const double plainTop = meanOffPath(*plain, 0.6f, 0.8f), plainLow = meanOffPath(*plain, 0.25f, 0.4f);
+    auto painted = [&](const char* layer, std::vector<float> values) {
+        auto set = std::make_shared<GuideSet>();
+        Guide& g = set->add(1, {{0.5f, 0, 0.5f}, {0.5f, 0.5f, 0.5f}, {0.5f, 1.0f, 0.5f}});
+        g.pointAttributes[layer] = std::move(values);
+        scene.lg.ext.set("guides", GuidesPtr(set), ++scene.version);
+        return scene.lg.eval(scene.braid);
+    };
+    const StrandsPtr narrowed = painted("braidWidth", {1.0f, 1.0f, 0.4f});
+    EXPECT_LT(meanOffPath(*narrowed, 0.6f, 0.8f), 0.85 * plainTop);
+    EXPECT_NEAR(meanOffPath(*narrowed, 0.25f, 0.4f), plainLow, 0.15 * plainLow);
+    const StrandsPtr other = painted("someLayer", {1.0f, 1.0f, 0.4f});
+    EXPECT_NEAR(meanOffPath(*other, 0.6f, 0.8f), plainTop, 0.02 * plainTop);
+    const StrandsPtr thin = painted("braidThickness", {0.3f, 0.3f, 0.3f});
+    EXPECT_LT(meanOffPath(*thin, 0.3f, 0.8f), meanOffPath(*plain, 0.3f, 0.8f));
+}
+
+TEST(Braid, ItsParentTubeShowsTheBraidAndShapesIt) {
+    // Joining by region along a guide with a tube (the guide workflow): braidPathTubes gives the
+    // guide's tube as the braid is (its width): an untouched tube, the node's width; one brushed or
+    // filled, the node's width times the tube's over an untouched one's (tubeFollow).
+    BraidScene scene("three");
+    auto tubed = [&](std::vector<float> widths) {
+        auto set = std::make_shared<GuideSet>();
+        Guide& g = set->add(1, {{0.5f, 0, 0.5f}, {0.5f, 0.5f, 0.5f}, {0.5f, 1.0f, 0.5f}});
+        g.hasTube = true;
+        g.tube.width = std::move(widths);
+        scene.lg.ext.set("guides", GuidesPtr(set), ++scene.version);
+        EvalContext ctx;
+        ctx.externals = &scene.lg.ext;
+        const std::vector<Value> inputs{scene.lg.evalValue(scene.lg.scatter), scene.lg.evalValue(scene.guides)};
+        return braidPathTubes(scene.lg.g.node(scene.braid), ctx, inputs);
+    };
+    const BraidPathTubes even = tubed({0.1f, 0.1f});
+    ASSERT_EQ(even.count(1), 1u);
+    const BraidPathTube& plain = even.at(1);
+    ASSERT_EQ(plain.width.size(), BraidPathTube::kSamples);
+    const double width = scene.lg.g.node(scene.braid).params().getDouble("width");
+    EXPECT_NEAR(plain.width[BraidPathTube::kSamples / 3], width, 0.25 * width) << "the braid's own width";
+    for (const float a : plain.aspect) EXPECT_LT(a, 1.0f);  // a braid is flatter than round
+    // Filled twice as wide as an untouched tube: the braid twice as wide; wider toward the tip, too.
+    const BraidPathTubes filled = tubed({0.2f, 0.2f});
+    const std::size_t third = BraidPathTube::kSamples / 3;
+    EXPECT_NEAR(filled.at(1).width[third], 2.0f * plain.width[third], 0.1f * plain.width[third]) << "Fill scales the braid";
+    const BraidPathTubes wide = tubed({0.2f, 0.4f});
+    const std::size_t tip = BraidPathTube::kSamples * 3 / 4;
+    EXPECT_GT(wide.at(1).width[tip], 1.3f * filled.at(1).width[tip]) << "brushed wider toward the tip: the braid too";
+    scene.setParam("join", std::string("tube"));
+    EXPECT_TRUE(tubed({0.1f, 0.2f}).empty()) << "join tube: its tubes are the braids";
+}
+
+TEST(Braid, HandsTheMapsPaintedOnItsGuideToItsHair) {
+    // A guide map painted on a braid's guide (the hair never blended from it by Interpolate) reaches
+    // the hair braided along it: a point channel, black where the guide is painted black along it.
+    BraidScene scene("three");
+    auto set = std::make_shared<GuideSet>();
+    Guide& g = set->add(1, {{0.5f, 0, 0.5f}, {0.5f, 0.5f, 0.5f}, {0.5f, 1.0f, 0.5f}});
+    g.attributes["amp"] = 1.0f;
+    g.pointAttributes["amp"] = {1.0f, 1.0f, 0.0f};
+    scene.lg.ext.set("guides", GuidesPtr(set), ++scene.version);
+    const StrandsPtr hair = scene.lg.eval(scene.braid);
+    const std::vector<float>* amp = hair->pointChannel("amp");
+    ASSERT_TRUE(amp);
+    const std::vector<float>& id = *hair->strandChannel("braidId");
+    std::size_t braided = 0;
+    for (std::size_t s = 0; s < hair->strandCount(); ++s) {
+        if (id[s] < 0.0f || hair->strandPointCount(s) < 4) continue;
+        ++braided;
+        const std::size_t b = hair->strandBegin(s), n = hair->strandPointCount(s);
+        EXPECT_NEAR((*amp)[b], 1.0f, 1e-4f);
+        EXPECT_LT((*amp)[b + n - 1], 0.05f);
+    }
+    EXPECT_GT(braided, 10u);
+}
+
+TEST(Braid, AClumpAlongItsSectionsKeepsTheirOutline) {
+    // A Clump after the Braid, by its sections (upstreamClump by braidSection): its locks gather
+    // inside each section and the section keeps its outline (keepTubeThickness, direction by
+    // direction round it: the bulge's lobes, the flatness), however strongly it clumps.
+    BraidScene scene("three");
+    scene.setParam("bulge", 1.5);
+    scene.setParam("flatness", 0.7);
+    const NodeId clump = scene.lg.add(op::kClump, scene.braid);
+    ParamSet& c = scene.lg.g.node(clump).params();
+    c.set("centersFrom", std::string("upstreamClump"));
+    c.set("upstreamChannel", std::string("braidSection"));
+    c.set("count", std::int64_t{600});
+    c.set("strength", 0.9);
+    const StrandsPtr before = scene.lg.eval(scene.braid);
+    const StrandsPtr after = scene.lg.eval(clump);
+    ASSERT_EQ(after->pointCount(), before->pointCount());
+    // Each section's reach at each share along it, four ways across the path (it runs along y):
+    // +x, -x, +z, -z from the section's middle there.
+    auto reach = [&](const StrandSet& set) {
+        std::map<std::pair<int, int>, std::array<double, 4>> most;
+        std::map<std::pair<int, int>, std::pair<Vec3f, int>> middle;
+        const std::vector<float>& sec = *set.strandChannel("braidSection");
+        for (int pass = 0; pass < 2; ++pass) {
+            for (std::size_t s = 0; s < set.strandCount(); ++s) {
+                if (sec[s] < 0.0f || set.strandPointCount(s) < 10) continue;
+                const std::size_t n = set.strandPointCount(s);
+                for (int b = 3; b < 8; ++b) {
+                    const std::size_t i = static_cast<std::size_t>(b) * (n - 1) / 10;
+                    const Vec3f p = set.strandPoints(s)[i];
+                    const auto key = std::make_pair(static_cast<int>(sec[s]), b);
+                    if (pass == 0) {
+                        auto& m = middle[key];
+                        m.first = m.first + p;
+                        ++m.second;
+                    } else {
+                        const Vec3f d = p - middle[key].first / static_cast<float>(middle[key].second);
+                        auto& r = most[key];
+                        r[0] = std::max(r[0], static_cast<double>(d.x));
+                        r[1] = std::max(r[1], static_cast<double>(-d.x));
+                        r[2] = std::max(r[2], static_cast<double>(d.z));
+                        r[3] = std::max(r[3], static_cast<double>(-d.z));
+                    }
+                }
+            }
+        }
+        return most;
+    };
+    const auto was = reach(*before), now = reach(*after);
+    ASSERT_GT(was.size(), 6u);
+    for (const auto& [key, r] : was) {
+        ASSERT_TRUE(now.count(key));
+        for (int k = 0; k < 4; ++k) {
+            if (r[k] < 1e-4) continue;
+            EXPECT_GT(now.at(key)[k], 0.8 * r[k]) << "section " << key.first << " at " << key.second << ", way " << k;
+            EXPECT_LT(now.at(key)[k], 1.05 * r[k]) << "section " << key.first << " at " << key.second << ", way " << k;
+        }
+    }
+}
+
+TEST(Braid, NoiseHeldAtBraidSeamsMovesTheLobesMore) {
+    // Noise's holdAtBraidSeams: its amplitude times 1 - seamHold x smoothstep(braidIntersection, 0,
+    // seamFalloff) at each point (look_stage_params.h holdAtBraidSeams), as loud free of the seams.
+    BraidScene scene("three");
+    const NodeId noise = scene.lg.add(op::kNoise, scene.braid);
+    scene.lg.g.node(noise).params().set("amplitude", 0.05);
+    const StrandsPtr braided = scene.lg.eval(scene.braid);
+    const StrandsPtr loud = scene.lg.eval(noise);
+    scene.lg.g.node(noise).params().set("holdAtBraidSeams", true);
+    const StrandsPtr quiet = scene.lg.eval(noise);
+    ASSERT_EQ(quiet->pointCount(), braided->pointCount());
+    const std::vector<float>& cross = *braided->pointChannel("braidIntersection");
+    double seamLoud = 0.0, seamQuiet = 0.0, freeLoud = 0.0, freeQuiet = 0.0;
+    for (std::size_t p = 0; p < braided->pointCount(); ++p) {
+        const double a = (loud->positions()[p] - braided->positions()[p]).length(), b = (quiet->positions()[p] - braided->positions()[p]).length();
+        if (cross[p] > 0.95f) seamLoud += a, seamQuiet += b;
+        if (cross[p] < 0.02f) freeLoud += a, freeQuiet += b;
+    }
+    ASSERT_GT(seamLoud, 0.0);
+    ASSERT_GT(freeLoud, 0.0);
+    EXPECT_LT(seamQuiet, 0.2 * seamLoud) << "the seams held";
+    EXPECT_GT(freeQuiet, 0.8 * freeLoud) << "the lobes as loud";
+}
+
 TEST(Braid, SmoothChannelSoftensBraidPressAlongEachStrand) {
     // A SmoothChannel after the Braid: braidPress changes less from point to point (its contacts
     // fade in and out over a longer stretch), stays within 0-1 and spreads, no more, over the strand

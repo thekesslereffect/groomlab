@@ -119,6 +119,7 @@ LookRun stageRun(StageKind kind, const StageParamReader& reader, const StrandsPt
             readFieldValues(field, *in, mappedPerPoint(kind, i), &values);
         }
     }
+    holdAtBraidSeams(kind, params, *in, which, &run.fields.stages[0].field[0]);
     return run;
 }
 

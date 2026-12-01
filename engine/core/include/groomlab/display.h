@@ -331,6 +331,10 @@ struct TubeDisplayOptions {
     // guides); the guides draw as hiddenGuideGroups says. "": tubes as their guides.
     std::string tubeViewGroup;
     std::string mixedView;  // the tube hierarchy's Mixed view (MixedView): "<base group>:<level>", "" off
+    // The braids' parent tubes (GroomSession::braidParentTubes): a guide among them draws its tube
+    // as its braid is shaped (the braid's width, flatness and turn along it, its tube's twist in
+    // that), its own shape round it; null: every tube as its guide holds it.
+    std::shared_ptr<const BraidPathTubes> braids;
 };
 // The tube hierarchy's Mixed view ("<base group>:<level>", "" off): working on a level, its guides
 // and tubes show, and the tubes (not the guides) of the levels above that no level below continues

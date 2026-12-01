@@ -267,6 +267,38 @@ TEST(TubeBraids, NothingMarkedPassesTheHairThrough) {
     EXPECT_TRUE(std::all_of(ids->begin(), ids->end(), [](float b) { return b < 0.0f; }));
 }
 
+TEST(TubeBraids, ABraidFollowsItsTubesWidthAlongIt) {
+    // Issue 148: joined by tube, the braid follows its tube's own width along it (tubeFollow 1, a
+    // new node's), on top of its widthProfile: a tube narrowing to its tip narrows the braid there;
+    // tubeFollow 0 keeps the braid's own.
+    BraidGraph f;
+    auto set = std::make_shared<GuideSet>();
+    Guide& g = addTube(*set, 1, 0.5f, 0.5f, 0.2f);
+    g.braid = true;
+    g.tube.width = {0.2f, 0.06f};
+    f.setGuides(set);
+    auto spreadAt = [&](const StrandsPtr& out, float lo, float hi) {
+        const std::vector<float>& woven = *out->pointChannel("braidWoven");
+        const std::vector<float>& tail = *out->pointChannel("braidTail");
+        double sum = 0.0;
+        std::size_t count = 0;
+        for (std::size_t p = 0; p < out->pointCount(); ++p) {
+            const Vec3f& q = out->positions()[p];
+            if (woven[p] < 1.0f || tail[p] > 0.0f || q.y < lo || q.y >= hi) continue;
+            sum += std::hypot(q.x - 0.5f, q.z - 0.5f);
+            ++count;
+        }
+        return count ? sum / static_cast<double>(count) : 0.0;
+    };
+    const StrandsPtr follows = f.eval(f.braid);
+    f.g.node(f.braid).params().set("tubeFollow", 0.0);
+    const StrandsPtr own = f.eval(f.braid);
+    const double followTop = spreadAt(follows, 0.65f, 0.85f), ownTop = spreadAt(own, 0.65f, 0.85f);
+    ASSERT_GT(ownTop, 0.0);
+    EXPECT_LT(followTop, 0.75 * ownTop);
+    EXPECT_NEAR(spreadAt(follows, 0.1f, 0.2f), spreadAt(own, 0.1f, 0.2f), 0.2 * spreadAt(own, 0.1f, 0.2f));
+}
+
 TEST(TubeBraids, TheMarkIsSavedWithTheHierarchy) {
     const auto scalp = test::makePlane(8);
     GuideHierarchy h;

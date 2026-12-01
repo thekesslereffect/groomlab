@@ -7,6 +7,7 @@
 #include "groomlab/portable_math.h"
 
 #include <algorithm>
+#include <deque>
 #include <set>
 #include <cctype>
 #include <cmath>
@@ -1459,6 +1460,20 @@ TubeDisplay buildTubeDisplay(const GuideHierarchy& hierarchy, const TubeDisplayO
         levelShade(g, c);
         return true;
     };
+    // A braid's parent guide drawn with its braid's tube (options.braids), else as it is.
+    std::deque<HierarchyGuide> braided;
+    auto shownOf = [&](const HierarchyGuide* g) -> const HierarchyGuide& {
+        if (!options.braids) return *g;
+        const auto it = options.braids->find(static_cast<std::uint64_t>(g->id));
+        if (it == options.braids->end() || it->second.width.size() < 2) return *g;
+        HierarchyGuide& s = braided.emplace_back(*g);
+        const float scale = hierarchy.scale() > 0.0f ? hierarchy.scale() : 1.0f;  // (drawn times the scale)
+        s.tube.width.clear();
+        for (const float w : it->second.width) s.tube.width.push_back(w / scale);
+        s.tube.aspect = it->second.aspect;
+        s.tube.twist = it->second.turn;  // (the braid's turn: its tube's twist in it already)
+        return s;
+    };
     constexpr float kWireAlpha = 0.6f;
     const std::array<float, 4> plainWire{0.45f, 0.85f, 1.0f, kWireAlpha};
     const std::array<float, 4> grayWire{0.62f, 0.62f, 0.62f, kWireAlpha};  // (Colors and Shaded: the color on the surfaces)
@@ -1476,7 +1491,7 @@ TubeDisplay buildTubeDisplay(const GuideHierarchy& hierarchy, const TubeDisplayO
         for (const HierarchyGuide* g : guides) {
             const bool isSelected = selected.count(g->id) > 0;
             const std::size_t before = wires.size();
-            appendTubeWire(isSelected ? selectedWires : wires, *g, hierarchy.scale(), 8, ringStep);
+            appendTubeWire(isSelected ? selectedWires : wires, shownOf(g), hierarchy.scale(), 8, ringStep);
             if ((colorWires || anyDim) && !isSelected) {
                 std::array<float, 4> c = out.wireColor;
                 if (colorWires && !colorOf(*g, c)) c = plainWire;
@@ -1506,7 +1521,7 @@ TubeDisplay buildTubeDisplay(const GuideHierarchy& hierarchy, const TubeDisplayO
         constexpr float kInset = 0.997f;  // (the wires on the outline itself stay seen, a hair outside the surface)
         for (const HierarchyGuide* g : guides) {
             const std::size_t before = out.surfaces.positions.size() / 3;
-            const std::size_t rings = appendTubeSurface(out.surfaces, *g, hierarchy.scale() * kInset);
+            const std::size_t rings = appendTubeSurface(out.surfaces, shownOf(g), hierarchy.scale() * kInset);
             if (!options.colors && !anyDim) continue;
             std::array<float, 4> c{0.5f, 0.56f, 0.62f, 1.0f};
             if (options.colors && !colorOf(*g, c)) c = {0.5f, 0.56f, 0.62f, 1.0f};
@@ -2433,6 +2448,7 @@ void DisplayBuilder::buildGuides(const DisplayInputs& in, const DisplaySettings&
     }
     if (hierarchy && s.guides) {
         const bool attributes = hierarchy->hasAttributes();
+        const bool layers = hierarchy->hasPointAttributes();  // (a map painted along the guides)
         // Isolate: the group and its child groups at full color, the rest dimmed (none dimmed when
         // the groom has no such group).
         const GroupId isolated = s.isolateGroup.empty() ? kNoGroup : hierarchy->findGroup(s.isolateGroup);
@@ -2477,6 +2493,7 @@ void DisplayBuilder::buildGuides(const DisplayInputs& in, const DisplaySettings&
             const GroupDraw* group = nullptr;
             std::size_t first = 0, count = 0, firstIndex = 0;
             std::array<float, 3> color{};
+            std::vector<float> shades;  // painted along it (a map by layer): its points' grays, else empty
         };
         std::vector<DrawnGuide> drawn;
         std::size_t vertexCount = 0, indexCount = 0;
@@ -2514,6 +2531,10 @@ void DisplayBuilder::buildGuides(const DisplayInputs& in, const DisplaySettings&
             const HierarchyGuide& g = *item.guide;
             std::array<float, 3> c = item.group->color;
             bool isFrozen = false;
+            // A map painted along the guide (per point): shaded point by point, not one gray a guide.
+            std::vector<float> along;
+            if (byLayer && layers && !hierarchy->effectivePointAttribute(g, s.guideColorLayer, &along)) along.clear();
+            if (byLayer && !attributes && along.size() >= 2) c = {0.08f, 0.08f, 0.08f};
             if (attributes) {
                 if (byLayer) {
                     float v = 0.0f;
@@ -2549,6 +2570,24 @@ void DisplayBuilder::buildGuides(const DisplayInputs& in, const DisplaySettings&
             }
             writeSegments(guides.indices.data() + item.firstIndex, static_cast<std::uint32_t>(item.first), item.count);
             float* out = guides.colors.data() + item.first * 4;
+            if (along.size() >= 2 && !isFrozen && !rootColors) {
+                const float dim = (item.group->dimmed ? 0.25f : 1.0f) * (moving ? 0.4f : 1.0f);
+                const std::size_t last = along.size() - 1;
+                for (std::size_t k = 0; k < item.count; ++k, out += 4) {
+                    const float f = item.count > 1 ? static_cast<float>(k) * static_cast<float>(last) / static_cast<float>(item.count - 1) : 0.0f;
+                    const std::size_t j = std::min(static_cast<std::size_t>(f), last - 1);
+                    const float v = std::clamp(along[j] + (along[j + 1] - along[j]) * (f - static_cast<float>(j)), 0.0f, 1.0f);
+                    out[0] = out[1] = out[2] = (0.08f + 0.92f * v) * dim;
+                    out[3] = 1.0f;
+                }
+                // (its points' dots in their own grays: the layer's at each point, resampled to them)
+                item.shades.resize(g.points.size());
+                for (std::size_t k = 0; k < g.points.size(); ++k) {
+                    const std::size_t j = std::min(k, last);
+                    item.shades[k] = (0.08f + 0.92f * std::clamp(along[j], 0.0f, 1.0f)) * dim;
+                }
+                return;
+            }
             for (const float* end = out + item.count * 4; out < end; out += 4) {
                 out[0] = c[0];
                 out[1] = c[1];
@@ -2565,7 +2604,12 @@ void DisplayBuilder::buildGuides(const DisplayInputs& in, const DisplaySettings&
                     const bool end = k == 0 || k + 1 == n;
                     if (pointMode == 1 ? !end : !(end || k % stride == 0)) continue;
                     dots.points.push_back(points[k]);
-                    dots.colors.push_back(item.color);
+                    if (k < item.shades.size()) {
+                        const float v = item.shades[k];
+                        dots.colors.push_back({v, v, v});
+                    } else {
+                        dots.colors.push_back(item.color);
+                    }
                 }
             }
         }

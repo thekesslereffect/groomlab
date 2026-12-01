@@ -39,6 +39,7 @@
       "mirror": ["flow.mirrorNegative", "flow.mirrorPositive"]
     },
     "maps": {
+      "header": ["map.paint"],
       "bar": [{"id": "map.new", "label": "+ New Map"}, {"id": "map.import", "label": "Import..."}],
       "convert": [{"generator": "choices", "choices": "mapKind", "action": "map.convert", "labelField": "convert"}],
       "image": [

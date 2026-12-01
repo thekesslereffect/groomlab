@@ -1364,22 +1364,31 @@ class ListRow(QtWidgets.QWidget):
     """A QListWidget row (setItemWidget): its name, a muted tag, then a RowStrip. Clicks on the name
     reach the list (the row is picked as ever); the icons take their own."""
 
-    def __init__(self, text, tag="", strip=(), parent=None):
+    def __init__(self, text, tag="", strip=(), parent=None, icon=None):
         super(ListRow, self).__init__(parent)
         from groomlab.ui import theme
         row = QtWidgets.QHBoxLayout(self)
         row.setContentsMargins(theme.px(6), 0, 0, 0)
         row.setSpacing(theme.px(4))
+        if icon is not None:  # a small mark before the name (a map's swatch)
+            mark = QtWidgets.QLabel(self)
+            mark.setPixmap(icon.pixmap(theme.px(12), theme.px(12)))
+            mark.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, True)
+            row.addWidget(mark)
+            row.addSpacing(theme.px(2))
         self.label = ElidedLabel()
         self.label.set_full_text(text)
         self.label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         self.label.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, True)
         row.addWidget(self.label, 1)
-        self.tag = QtWidgets.QLabel(tag)
+        # Made inside the row and only ever hidden here: a parentless label shown (setVisible(True))
+        # opens as a window of its own for a moment, each time the list is rebuilt.
+        self.tag = QtWidgets.QLabel(tag, self)
         self.tag.setProperty("role", "count")
         self.tag.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, True)
-        self.tag.setVisible(bool(tag))
         row.addWidget(self.tag)
+        if not tag:
+            self.tag.hide()
         self.strip = RowStrip(strip)
         row.addWidget(self.strip)
         self.setAttribute(QtCore.Qt.WA_TranslucentBackground, True)
@@ -2150,6 +2159,31 @@ class CompactSpinBox(QtWidgets.QDoubleSpinBox):
     dropped: 0.35, not 0.350; the value itself keeps its precision."""
 
     display_decimals = None
+    # The value settled (issue #152): typed (Enter, focus out) or stepped by an arrow button or key,
+    # which commits at once and leaves the text unselected. Once per value: a focus out after an
+    # arrow already committed says nothing again.
+    committed = QtCore.Signal(float)
+
+    def __init__(self, *args, **kwargs):
+        super(CompactSpinBox, self).__init__(*args, **kwargs)
+        self._committed = None
+        self.editingFinished.connect(self._settle)
+
+    def setValue(self, value):
+        """A value set from outside (the param as stored): the one already committed."""
+        super(CompactSpinBox, self).setValue(value)
+        self._committed = self.value()
+
+    def stepBy(self, steps):
+        super(CompactSpinBox, self).stepBy(steps)
+        self.lineEdit().deselect()
+        self._settle()
+
+    def _settle(self):
+        value = self.value()
+        if value != self._committed:
+            self._committed = value
+            self.committed.emit(value)
 
     def textFromValue(self, value):
         return format_number(value, self.display_decimals)

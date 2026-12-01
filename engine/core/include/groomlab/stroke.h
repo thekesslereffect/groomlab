@@ -137,6 +137,10 @@ struct BrushToolSettings {
         return (brush.mode == BrushMode::Attribute || (brush.mode == BrushMode::Smooth && brush.smoothMap)) &&
                paintKind != "guides";
     }
+    // The brush a stroke on the guides takes: painting a guide map (Paint on a map on the guides,
+    // not Freeze or the hidden layer, which are one value a guide) paints it along each guide, a
+    // point at a time (BrushSettings::pointwise), as every host's Paint tool does.
+    BrushSettings guideBrush() const;
     // A scripted stroke's settings (scriptedStroke, a host's scripted brush command): Smooth naming a
     // scalp map (paintKind "vertices" or "texture") smooths that map, as Shift+drag while painting does.
     void smoothNamedMap() {

@@ -335,8 +335,17 @@ BrushWeightFn BrushTool::screenWeight(const ToolView& view, float x, float y) co
     return view.brushWeight(x, y, std::max(settings.screenRadius, 1.0f), falloffOf(settings.brush), visibility_);
 }
 
+BrushSettings BrushToolSettings::guideBrush() const {
+    BrushSettings b = brush;
+    if (b.mode == BrushMode::Attribute && paintKind == "guides" && !b.attribute.empty() && b.attribute != b.freeze &&
+        b.attribute != kHiddenLayer) {
+        b.pointwise = true;
+    }
+    return b;
+}
+
 BrushSettings BrushTool::pressed() const {
-    BrushSettings b = settings.brush;
+    BrushSettings b = settings.guideBrush();
     if (sculpt_) {  // a Sculpt node's guides: one root group, all of it brushable
         b.level = 0;
         b.group.clear();
@@ -1592,7 +1601,7 @@ std::size_t scriptedStroke(StrokeHost& host, BrushToolSettings s, const std::vec
         s.brush.group.clear();
         s.prepareMask(*h, {}, s.selectedOnly ? host.selectedGuides() : std::vector<GuideId>{},
                       s.selectedOnly ? host.softSelectRadius() : 0.0f, scalp.get());
-        applyBrushStroke(*h, scalp.get(), s.brush, path);
+        applyBrushStroke(*h, scalp.get(), s.guideBrush(), path);
         SculptEdits edits = in.edits;
         if (in.strands) {
             strands.record(edits, in.edits, *h, in.strength);
@@ -1731,7 +1740,7 @@ std::size_t scriptedStroke(StrokeHost& host, BrushToolSettings s, const std::vec
         } else if (s.tool == Tool::Draw) {
             drawWithSymmetry(*h, *scalp, s, path);
         } else {
-            applyBrushStroke(*h, scalp.get(), s.brush, path);
+            applyBrushStroke(*h, scalp.get(), s.guideBrush(), path);
         }
         if ((s.tool == Tool::Place || s.tool == Tool::Draw) && s.place.soloNewGuides) {
             std::vector<GuideId> made;

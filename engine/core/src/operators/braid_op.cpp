@@ -1397,6 +1397,7 @@ struct BraidPath {
     Vec3f root;
     StrandId id = 0;           // the guide's (a picked strand's) ID
     StrandRoot guideRoot;      // and its root
+    const Guide* source = nullptr;  // that guide (the braids input's; null: a path of its own)
     std::vector<float> steps;  // weave steps travelled at each point
     // End free (or tailSmoothness): how the tail's one bundle is turned (Braider::layBundle):
     // section k's sector lies at bundleTurn + bundleSign x k of a turn's n-th round the path. And
@@ -1409,6 +1410,10 @@ struct BraidPath {
     std::vector<float> rate;   // steps a unit of length at each point
     float repeats = 0.0f;      // weave steps along the whole path
     std::vector<float> grown;  // feed: the width's factor at each point (empty: 1)
+    // Along the braid (issue 148), a factor at each point (empty: 1): its width, its thickness out
+    // of the scalp, and its bulge, from its tube (tubeFollow) and its guide's painted layers.
+    std::vector<float> widthAlong, depthAlong, bulgeAlong;
+    std::vector<float> rollAlong;  // its frames' turn about the path at each point (radians; empty: none)
     // Version 2: each point's height above the scalp along its normal (negative: below it, down to a
     // braid width; empty: no scalp), so the braid is lifted only as far as keeps it out of the scalp
     // (Braider::liftAt).
@@ -1435,6 +1440,8 @@ struct BraidPath {
         return sample(steps, std::max(at, 0.0f));
     }
     float grownAt(float at) const { return grown.empty() ? 1.0f : sample(grown, at); }
+    // An along factor `at` a distance (widthAlong...; empty: 1).
+    float alongAt(const std::vector<float>& v, float at) const { return v.empty() ? 1.0f : sample(v, std::max(at, 0.0f)); }
     // The distance along the path where the weave has gone `s` steps (past its end: at the end's rate).
     float distanceAt(float s) const {
         if (s >= steps.back()) return length + (s - steps.back()) / std::max(rate.back(), 1e-6f);
@@ -1480,6 +1487,7 @@ struct BraidChannels {
     std::vector<float>* section = nullptr;  // the section a strand runs in, -1 when loose
     std::vector<float>* woven = nullptr;    // per point: 0 on the way in, rising to 1 in the braid
     std::vector<float>* press = nullptr;    // per point: how much it lies against another section (pressAt)
+    std::vector<float>* cross = nullptr;    // per point: how near another section it lies (crossAt)
     int first = 0;             // this node's ids start here (after an earlier Braid node's)
     // Paths of its own: each path's number, from its strand's ID (stableGroupNumbers), so an edit
     // of the scalp in one place renumbers no braid elsewhere; null: the path's index (the guides').
@@ -1583,6 +1591,7 @@ struct PathStation {
     float bundled = 0.0f;          // how much the sections lie as one round bundle (bundledAt)
     float bundleTurn = 0.0f, bundleSign = 1.0f;  // that bundle's (the path's start or tail: BraidPath)
     float rate = 0.0f, steps = 0.0f, lift = 0.0f;  // the weave's steps a unit of length, those gone; raised by
+    float depth = 1.0f, bulge = 1.0f;  // the path's along factors there (BraidPath::depthAlong, bulgeAlong)
     // The nearest tie's hold (braidedFrom): the hair kept within `most` of `tieAxis` (in the
     // frame), let go as `release` rises to 1 (1: no tie holds here).
     float release = 1.0f, most = 0.0f;
@@ -1630,6 +1639,16 @@ struct Braider {
     Style style = Style::Three;
     Weave weave;
     float width = 0.0f, tightness = 1.0f, roll = 0.0f;
+    // Issue 148: the sections swell by `bulge` where they lie free, not where they meet another
+    // (crossAt, the braidIntersection mask: 1 at a contact, 0 `crossFalloff` braid widths from one).
+    float bulge = 0.0f, crossFalloff = 0.15f;
+    // The bulge's center moved: `bulgeAlong` crossings along the braid (the mask it reads taken that
+    // far on), `bulgeOut` of a section's size through the braid's thickness, square to its path and
+    // to its width: out of the scalp above 0, toward it below.
+    float bulgeAlong = 0.0f, bulgeOut = 0.0f;
+    // Along the braid: `twist` radians turned from start to end, spread by twistProfile; `tubeFollow`
+    // of its tube's width, flatness and twist along it.
+    float twist = 0.0f, tubeFollow = 0.0f;
     Ramp taper;
     std::vector<float> taperTangents;  // the taper's (Ramp::tangents), for widthAt at every point
     float region2 = 0.0f, gather = 0.0f, tail = 0.0f;
@@ -1724,7 +1743,39 @@ struct Braider {
     }
 
     float widthAt(const BraidPath& path, float at) const {
-        return width * std::max(taper.at(std::clamp(at / path.length, 0.0f, 1.0f), taperTangents.data()), 0.0f) * path.grownAt(at);
+        return width * std::max(taper.at(std::clamp(at / path.length, 0.0f, 1.0f), taperTangents.data()), 0.0f) * path.grownAt(at) *
+               path.alongAt(path.widthAlong, at);
+    }
+    // The braidIntersection mask of a spot of `section` at `local` (in the frame, its place in the
+    // braid's cross-section at station `st`): 1 where it touches or lies inside another section
+    // there (each taken as the round body of its hair about its course), easing to 0 `crossFalloff`
+    // braid widths away from every other section: the seams where the sections meet and run into
+    // each other, the free bulk of each lobe 0.
+    float crossAt(int section, const PathStation& st, const Vec3f& local) const {
+        if (weave.sections < 2 || !(st.wid > 0.0f)) return 0.0f;
+        const float wid = st.wid;
+        const float radius = std::sqrt(weave.halfWidth * weave.halfThick * keep[0] * keep[1]) * wid;
+        const float reach = std::max(crossFalloff, 1e-3f) * wid;
+        float most = 0.0f;
+        for (int k = 0; k < weave.sections; ++k) {
+            if (k == section) continue;
+            const std::array<float, 2> c = weave.at(k, st.steps);
+            const float dx = local.x - (c[1] * keep[1] + st.lift) * wid, dy = local.y - c[0] * keep[0] * wid;
+            const float gap = std::sqrt(dx * dx + dy * dy) - radius;
+            most = std::max(most, 1.0f - smoothstep(0.0f, reach, gap));
+            if (most >= 1.0f) break;
+        }
+        return most;
+    }
+    // The mask the bulge reads (bulgeAlong): crossAt `bulgeAlong` weave steps on along the braid,
+    // the spot carried with its section's course there.
+    float bulgeMaskAt(int section, const PathStation& st, const Vec3f& local) const {
+        if (bulgeAlong == 0.0f) return crossAt(section, st, local);
+        PathStation moved = st;
+        moved.steps += bulgeAlong;
+        const std::array<float, 2> a = weave.at(section, st.steps), b = weave.at(section, moved.steps);
+        const Vec3f carried{(b[1] - a[1]) * keep[1] * st.wid, (b[0] - a[0]) * keep[0] * st.wid, 0.0f};
+        return crossAt(section, moved, local + carried);
     }
     // Where the weave ends: the tail's start (bound: the path's end).
     float weaveEnd(const BraidPath& path) const { return end == End::Bound ? path.length : (1.0f - tail) * path.length; }
@@ -1988,6 +2039,8 @@ struct Braider {
         st.rate = at < path.length ? path.sample(path.rate, at) : path.rate.back();
         st.steps = path.weaveAt(at);
         st.lift = liftAt(path, at);
+        st.depth = path.alongAt(path.depthAlong, at);
+        st.bulge = path.alongAt(path.bulgeAlong, at);
         // At a tie the hair is held within it, round the tie's straight axis (the rigid bead's, from
         // the braid's raised axis at its start to its end): inside the tie to just within its bore
         // (kTieBore of the braid's width), past its ends within a cone widening from there, so every
@@ -2142,19 +2195,31 @@ struct Braider {
     // `press` (null: not asked) gets how much it lies against another section there (pressAt), none
     // as it lets go of the braid or a tie holds it.
     Vec3f braidedFrom(const PathStation& st, const SectionStation& sec, int section, const StrandDraws& d,
-                      const StrandSpot& spot, float* press = nullptr) const {
+                      const StrandSpot& spot, float* press = nullptr, float* cross = nullptr) const {
         const float wid = st.wid, letGo = st.letGo, bundled = st.bundled;
         // Its spot in its section: of the plain ellipse, or along its ray as far as the pressed
-        // outline lets it.
-        float pressedTo = 1.0f;
-        Vec3f local;
+        // outline lets it; swollen by the bulge where it lies free of the other sections (issue 148:
+        // the braidIntersection mask holds it back at the seams).
+        float pressedTo = sec.rows[0] ? outlineAt(sec.rows, st.between, spot.ray) : 1.0f;
         if (press) *press = sec.rows[0] ? pressAt(sec.rows, st.between, spot) * (1.0f - letGo) * (1.0f - bundled) * st.release : 0.0f;
-        if (sec.rows[0]) {
-            pressedTo = outlineAt(sec.rows, st.between, spot.ray);
-            local = (sec.center + (sec.across * (spot.across * wid) + sec.thick * (spot.thick * wid)) * pressedTo) * (1.0f - letGo);
-        } else {
-            local = (sec.center + sec.across * (spot.across * wid) + sec.thick * (spot.thick * wid)) * (1.0f - letGo);
+        const Vec3f within = sec.across * (spot.across * wid) + sec.thick * (spot.thick * wid);
+        const float bulgeHere = std::max(bulge * st.bulge, 0.0f);
+        const Vec3f spotIn = sec.center + within * pressedTo;
+        if (cross) *cross = crossAt(section, st, spotIn) * (1.0f - letGo) * (1.0f - bundled);
+        Vec3f pushed;  // the bulge's center moved through the braid, out of the scalp or into it (bulgeOut)
+        if (bulgeHere > 0.0f) {
+            // Swollen as its section's rim is along its ray (the mask read there, not where the strand
+            // lies inside), so the hair fills the swollen tube evenly: read at its own spot, a strand
+            // deep inside, nearer the other sections, would swell less than the rim round it.
+            const Vec3f rimPoint = spot.out > 1e-3f ? sec.center + within * (pressedTo / spot.out) : spotIn;
+            const float swell = bulgeHere * (1.0f - bulgeMaskAt(section, st, rimPoint));
+            pressedTo *= 1.0f + swell;
+            if (bulgeOut != 0.0f) {
+                const float size = std::sqrt(weave.halfWidth * weave.halfThick * keep[0] * keep[1]) * wid;
+                pushed = Vec3f{bulgeOut * size * swell, 0.0f, 0.0f};  // (the frame's x: its normal, out of the scalp)
+            }
         }
+        Vec3f local = (sec.center + within * pressedTo + pushed) * (1.0f - letGo);
         Vec3f loose;  // where the strand goes as it lets go
         if (end == End::Tuft) {  // gathered: its spot within the tuft, a little looser down it
             loose = Vec3f{d.inLobe.y, d.inLobe.x, 0.0f} * (letGo * wid * (0.3f + 0.25f * letGo));
@@ -2172,6 +2237,11 @@ struct Braider {
             if (spot.inBundle) loose = loose + bundleSpot(st, section, d) * (bundled * (1.0f - letGo));
         }
         Vec3f offset = local + loose;
+        // Thinner or thicker out of the scalp along the braid (depthAlong), about its raised axis.
+        if (st.depth != 1.0f) {
+            const float axis = st.lift * wid;
+            offset.x = axis + (offset.x - axis) * std::max(st.depth, 0.0f);
+        }
         if (st.release < 1.0f) {  // held by a tie (stationAt)
             const float n = offset.x - st.tieAxis.x, b = offset.y - st.tieAxis.y, r = std::sqrt(n * n + b * b);
             if (r > st.most) {
@@ -2239,7 +2309,7 @@ struct Braider {
     // braidPress. `table`: the path's stations for a strand of n points (tableFor), read in place of
     // working each point's out; null: worked out.
     int braidAlong(Vec3f* pts, std::size_t n, const BraidPath& path, const StrandDraws& d, float* tails, float* woven = nullptr,
-                   const PathTable* table = nullptr, float* presses = nullptr) const {
+                   const PathTable* table = nullptr, float* presses = nullptr, float* crosses = nullptr) const {
         // The section on its side where it comes in, halfway through the gather.
         const float in = 0.5f * gather * path.length;
         const int section = d.section >= 0 ? d.section : sectionOfRoot(pts[0] - path.root, path.frames.front(), path.weaveAt(in), d.lobe);
@@ -2247,19 +2317,20 @@ struct Braider {
         if (tails) tails[0] = 0.0f;
         if (woven) woven[0] = 0.0f;
         if (presses) presses[0] = 0.0f;
+        if (crosses) crosses[0] = 0.0f;
         const SectionStation* bands = table ? table->sections.data() + static_cast<std::size_t>(section) * n : nullptr;
         for (std::size_t i = 1; i < n; ++i) {
-            float blend = 0.0f, letGo = 0.0f, press = 0.0f;  // from the root into the braid; down its tail
+            float blend = 0.0f, letGo = 0.0f, press = 0.0f, cross = 0.0f;  // from the root into the braid; down its tail
             Vec3f braided;
             if (table) {
                 const PathStation& st = table->stations[i];
-                braided = braidedFrom(st, bands[i], section, d, spot, &press);
+                braided = braidedFrom(st, bands[i], section, d, spot, &press, crosses ? &cross : nullptr);
                 blend = table->blend[i];
                 letGo = st.letGo;
             } else {
                 const float u = static_cast<float>(i) / static_cast<float>(n - 1);
                 const PathStation st = stationAt(path, u * path.length);
-                braided = braidedFrom(st, sectionAt(section, st), section, d, spot, &press);
+                braided = braidedFrom(st, sectionAt(section, st), section, d, spot, &press, crosses ? &cross : nullptr);
                 blend = smoothstep(0.0f, gather, u);
                 letGo = st.letGo;
             }
@@ -2268,6 +2339,7 @@ struct Braider {
             if (tails) tails[i] = letGo;
             if (woven) woven[i] = blend;
             if (presses) presses[i] = press * blend;
+            if (crosses) crosses[i] = cross * blend;
         }
         return section;
     }
@@ -2429,6 +2501,93 @@ Vec3f facing(const ScalpMesh* scalp, const Vec3f& headMiddle, const Guide& g, co
     return up;
 }
 
+// The guide layers a braid's settings are painted along with (issue 148: widthLayer...).
+struct LayerNames {
+    std::string width, frequency, twist, thickness, bulge;
+};
+
+// A layer painted along guide `g` (its points'), at `count` points evenly along it by length;
+// empty when it has none of that name (or of another count than its points).
+std::vector<float> layerAlong(const Guide& g, const std::string& name, std::size_t count) {
+    if (name.empty() || count < 2) return {};
+    const auto it = g.pointAttributes.find(name);
+    if (it == g.pointAttributes.end() || it->second.size() != g.points.size() || g.points.size() < 2) return {};
+    const std::vector<float>& v = it->second;
+    std::vector<float> lengths(g.points.size(), 0.0f);
+    for (std::size_t i = 1; i < g.points.size(); ++i) lengths[i] = lengths[i - 1] + (g.points[i] - g.points[i - 1]).length();
+    const float total = lengths.back();
+    std::vector<float> out(count, v.front());
+    std::size_t j = 0;
+    for (std::size_t k = 0; k < count; ++k) {
+        const float at = total * static_cast<float>(k) / static_cast<float>(count - 1);
+        while (j + 2 < lengths.size() && lengths[j + 1] < at) ++j;
+        const float span = lengths[j + 1] - lengths[j];
+        const float w = span > 0.0f ? std::clamp((at - lengths[j]) / span, 0.0f, 1.0f) : 0.0f;
+        out[k] = v[j] + (v[j + 1] - v[j]) * w;
+    }
+    return out;
+}
+
+// A braid path's settings at each of its `count` points (BraidPath's along factors; empty: none
+// there): its crossings (frequencyProfile and the painted layer: a factor on the weave's rate), the
+// turn about its path (twist by twistProfile and the layer, plus its tube's twist, radians), its
+// width, its thickness out of the scalp (its tube's flatness) and its bulge.
+struct Along {
+    std::vector<float> frequency, roll, width, depth, bulge;
+};
+
+template <typename Settings>
+Along alongOf(const Guide& g, std::size_t count, const Settings& b, const Ramp& frequencyProfile, const Ramp& twistProfile,
+              const LayerNames& names, bool byTube) {
+    Along out;
+    if (count < 2) return out;
+    const auto u = [&](std::size_t k) { return static_cast<float>(k) / static_cast<float>(count - 1); };
+    // Crossings: 2 to the power of (profile - 0.5) x 2 (0.5: as set; 1 twice; 0 half), times the layer.
+    const std::vector<float> freqLayer = layerAlong(g, names.frequency, count);
+    const bool freqFlat = frequencyProfile.keys.size() <= 1 && std::abs(frequencyProfile(0.0f) - 0.5f) < 1e-6f;
+    if (!freqFlat || !freqLayer.empty()) {
+        out.frequency.resize(count);
+        for (std::size_t k = 0; k < count; ++k) {
+            float f = std::exp2(2.0f * (frequencyProfile(u(k)) - 0.5f));
+            if (!freqLayer.empty()) f *= freqLayer[k];
+            out.frequency[k] = std::max(f, 0.05f);
+        }
+    }
+    // Twist, and the tube's own along its length (tubeFollow). Joined by tube, against the tube's
+    // root (its root sets the braid's width); joined by region (a guide's tube, which shows the
+    // braid: its parent tube), against an untouched tube (the default width, round, no twist), so
+    // what the Tube brush and Fill set on it scales the braid's own settings, the node's sliders
+    // still working on top.
+    const bool tube = g.hasTube && b.tubeFollow > 0.0f;
+    const TubeProfile untouched;
+    const std::vector<float> twistLayer = layerAlong(g, names.twist, count);
+    if (b.twist != 0.0f || tube) {
+        out.roll.assign(count, 0.0f);
+        const float tubeStart = tube && byTube ? g.tube.twistAt(0.0f) : 0.0f;
+        for (std::size_t k = 0; k < count; ++k) {
+            float r = b.twist * twistProfile(u(k)) * (twistLayer.empty() ? 1.0f : twistLayer[k]);
+            if (tube) r += b.tubeFollow * (g.tube.twistAt(u(k)) - tubeStart);
+            out.roll[k] = r;
+        }
+    }
+    // Width and thickness: the layers, and the tube's width and flatness against its start's.
+    out.width = layerAlong(g, names.width, count);
+    out.depth = layerAlong(g, names.thickness, count);
+    if (tube) {
+        const float w0 = byTube ? g.tube.widthAt(0.0f) : untouched.width.front() * std::max(g.tubeScale, 1e-6f);
+        const float a0 = byTube ? g.tube.aspectAt(0.0f) : 1.0f;
+        if (out.width.empty()) out.width.assign(count, 1.0f);
+        if (out.depth.empty()) out.depth.assign(count, 1.0f);
+        for (std::size_t k = 0; k < count; ++k) {
+            if (w0 > 0.0f) out.width[k] *= 1.0f + b.tubeFollow * (g.tube.widthAt(u(k)) / w0 - 1.0f);
+            if (a0 > 0.0f) out.depth[k] *= 1.0f + b.tubeFollow * (g.tube.aspectAt(u(k)) / a0 - 1.0f);
+        }
+    }
+    for (float& w : out.width) w = std::max(w, 0.0f);
+    out.bulge = layerAlong(g, names.bulge, count);
+    return out;
+}
+
 class BraidOp : public Operator {
 public:
     std::string typeName() const override { return op::kBraid; }
@@ -2436,9 +2595,11 @@ public:
     // four- and a five-strand braid plaited and a fishtail's halves taking turns (weaveFor), more
     // points a weave step for some styles (Braider::press). A
     // version 1 node braids as before, whatever those two params hold.
-    int version() const override { return 2; }
+    // Version 3 (issue 148): a braid follows its tube's width, flatness and twist along it
+    // (tubeFollow, 1: a marked tube's, or its guide's); a version 2 node doesn't until it is upgraded.
+    int version() const override { return 3; }
     std::vector<ChannelWrite> channelWrites() const override {
-        return {{"braidId", ""}, {"braidFlat", ""}, {"braidSection", ""}, {"braidTail", ""}, {"braidWoven", ""}, {"braidPress", ""}};
+        return {{"braidId", ""}, {"braidFlat", ""}, {"braidSection", ""}, {"braidTail", ""}, {"braidWoven", ""}, {"braidPress", ""}, {"braidIntersection", ""}};
     }
     std::string category() const override { return "look"; }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
@@ -2476,11 +2637,14 @@ public:
                 .soft(0.25, 2)
                 .when("join", {"tube"}),
             {"widthProfile", Ramp::linear(1.0f, 0.55f), "Width along the braid, start to end"},
-            ParamSpec{"tightness", 1.0, "How close the crossings are: 1 a natural braid, 2 twice as many in the same "
-                                        "length. A crossing is a share of the width long, so a tapering braid's "
-                                        "crossings shrink with it (mappable, per braid)"}
+            ParamSpec{"tightness", 1.0, "Frequency: how close the crossings are: 1 a natural braid, 2 twice as many "
+                                        "in the same length. A crossing is a share of the width long, so a tapering "
+                                        "braid's crossings shrink with it (mappable, per braid; saved as tightness)"}
                 .atLeast(0.05)
-                .soft(0.25, 3),
+                .soft(0.25, 3)
+                .named("Frequency"),
+            {"frequencyProfile", Ramp::constant(0.5f),
+             "How close the crossings are along the braid, start to end: 0.5 as Frequency says, 1 twice as many, 0 half as many"},
             ParamSpec{"flatness", 0.3, "0: round sections, 1: flat bands (a flatter braid; mappable, per braid)", "fraction"}
                 .range(0, 1),
             ParamSpec{"separate", 1.0, "Presses the sections against each other instead of letting them pass through "
@@ -2502,9 +2666,69 @@ public:
                 .soft(0, 1)
                 .addedIn(2)
                 .in("Sections"),
+            ParamSpec{"bulge", 0.0, "Swells the sections where they lie free of each other, not where they meet "
+                                    "(the braidIntersection mask holds it back at the seams): round puffed lobes "
+                                    "between tight crossings, a sculpted braid. Times the section's size: 1 twice "
+                                    "as big at the most, any amount typed (mappable, per braid)"}
+                .atLeast(0)
+                .soft(0, 2)
+                .in("Sections"),
+            ParamSpec{"bulgeOffsetAlong", 0.0, "Moves the bulge's center along the braid, in crossings: above 0 "
+                                               "toward the end, below toward the root (0: between the crossings) "
+                                               "(mappable, per braid)"}
+                .soft(-1, 1)
+                .in("Sections"),
+            ParamSpec{"bulgeOffsetOut", 0.0, "Pushes the bulge through the braid's thickness, square to its path and "
+                                             "its width: out of the scalp (above 0) or toward it (below), times the "
+                                             "section's size (mappable, per braid)"}
+                .soft(-1, 1)
+                .in("Sections"),
+            ParamSpec{"intersectionFalloff", 0.15, "How far from where the sections meet the braidIntersection mask "
+                                                   "reaches, in braid widths: 1 at a seam, 0 this far from every other "
+                                                   "section. It holds the bulge back, and nodes after the Braid read "
+                                                   "it ($braidIntersection: Noise's Hold at Braid Seams) (mappable, "
+                                                   "per braid)"}
+                .atLeast(0.01)
+                .soft(0.02, 1)
+                .in("Sections"),
             ParamSpec{"roll", 0.0, "Turns the braid's face about its path, degrees (it faces out of the scalp, or away "
                                    "from the head; mappable, per braid)", "angle"}
                 .soft(-180, 180)
+                .adv(),
+            ParamSpec{"twist", 0.0, "Turns the braid about its path along its length, degrees from start to end, as "
+                                    "twistProfile spreads it (mappable, per braid)", "angle"}
+                .soft(-720, 720)
+                .in("Along"),
+            ParamSpec{"twistProfile", Ramp::linear(0.0f, 1.0f), "How much of twist the braid has turned, start to end"}.in("Along"),
+            ParamSpec{"tubeFollow", 1.0, "How much the braid follows its tube's own width, flatness and twist along "
+                                         "its length (the Tube brush's on it), on top of its own settings, each against "
+                                         "the tube's root: join tube, the marked tube's; join region, its guide's tube, "
+                                         "which then shows the braid's shape. 0: its own alone (mappable, per braid)",
+                      "fraction"}
+                .range(0, 1)
+                .addedIn(3)
+                .in("Along"),
+            ParamSpec{"widthLayer", std::string("braidWidth"), "A layer painted on the braid's guide: the braid's width "
+                                                               "along it, times the layer (white: as set). None of that "
+                                                               "name: no change"}
+                .in("Along")
+                .adv(),
+            ParamSpec{"frequencyLayer", std::string("braidFrequency"), "A layer painted on the braid's guide: its "
+                                                                       "crossings along it, times the layer (white: as set)"}
+                .in("Along")
+                .adv(),
+            ParamSpec{"twistLayer", std::string("braidTwist"), "A layer painted on the braid's guide: how much of twist "
+                                                               "it turns along it (white: all of it)"}
+                .in("Along")
+                .adv(),
+            ParamSpec{"thicknessLayer", std::string("braidThickness"), "A layer painted on the braid's guide: its "
+                                                                       "thickness out of the scalp along it, times the "
+                                                                       "layer (white: as set; darker, flatter)"}
+                .in("Along")
+                .adv(),
+            ParamSpec{"bulgeLayer", std::string("braidBulge"), "A layer painted on the braid's guide: its bulge along "
+                                                               "it, times the layer (white: as set)"}
+                .in("Along")
                 .adv(),
             ParamSpec{"join", std::string("region"),
                       "Which hair a braid takes: region (the strands rooted within region of its path's root, or with "
@@ -2622,6 +2846,14 @@ public:
         run(ctx, inputs, nullptr, &none, nullptr, nullptr, nullptr, &tubes, detail.maxPoints);
         return tubes;
     }
+    // Its paths' parent tubes as the braids shape them (braid_tubes.h braidPathTubes).
+    BraidPathTubes pathTubes(const EvalContext& ctx, const std::vector<Value>& inputs) const {
+        BraidPathTubes out;
+        if (params().getString("join") == "tube" || !valueAs<GuidesPtr>(inputs.at(1))) return out;
+        Value none;
+        run(ctx, inputs, nullptr, &none, nullptr, nullptr, nullptr, nullptr, 0, nullptr, &out);
+        return out;
+    }
 
 private:
     // In full (`paths`: the paths' guides, `ties` the ties' strands, `sections` the sections'
@@ -2630,7 +2862,7 @@ private:
     // (sectionTubes), once the paths are laid.
     bool run(const EvalContext& ctx, const std::vector<Value>& inputs, const IncrementalInputs* incremental, Value* result,
              StrandChanges* changed, GuidesPtr* paths, StrandsPtr* ties, BraidTubes* tubes = nullptr,
-             std::size_t tubePoints = 0, GuidesPtr* sections = nullptr) const {
+             std::size_t tubePoints = 0, GuidesPtr* sections = nullptr, BraidPathTubes* pathTubes = nullptr) const {
         const StrandsPtr in = valueAs<StrandsPtr>(inputs.at(0));
         if (!in) throw GraphError("Braid: strands input not connected");
         GuidesPtr braids = valueAs<GuidesPtr>(inputs.at(1));
@@ -2647,6 +2879,7 @@ private:
                 out->addStrandChannel("braidSection", -1.0f);
                 out->addPointChannel("braidWoven", 0.0f);
                 out->addPointChannel("braidPress", 0.0f);
+                out->addPointChannel("braidIntersection", 0.0f);
                 *result = StrandsPtr(out);
             }
             if (paths) *paths = GuidesPtr(std::make_shared<GuideSet>());
@@ -2706,6 +2939,12 @@ private:
             b.width = number("width");
             b.tightness = std::max(number("tightness"), 0.05f);
             b.roll = number("roll");
+            b.twist = number("twist") * kPi / 180.0f;
+            b.tubeFollow = nodeVersion() >= 3 ? std::clamp(number("tubeFollow"), 0.0f, 1.0f) : 0.0f;
+            b.bulge = std::max(number("bulge"), 0.0f);
+            b.crossFalloff = std::max(number("intersectionFalloff"), 0.01f);
+            b.bulgeAlong = number("bulgeOffsetAlong");
+            b.bulgeOut = number("bulgeOffsetOut");
             b.gather = number("gather");
             b.tail = b.end == End::Bound ? 0.0f : number("tail");
             b.release = std::max(number("release"), 0.0f);
@@ -2725,7 +2964,8 @@ private:
         // each path braided with its own settings (Braider::perPath).
         static constexpr const char* kPerPath[] = {"width", "tightness", "flatness", "separate", "inflate", "roll",
                                                    "gather", "gatherSmoothness", "tail", "tailSmoothness", "release",
-                                                   "tieLength", "tieSpacing", "cinch", "tubeWidth"};
+                                                   "tieLength", "tieSpacing", "cinch", "tubeWidth", "twist", "tubeFollow",
+                                                   "bulge", "intersectionFalloff", "bulgeOffsetAlong", "bulgeOffsetOut"};
         bool perPath = byTube;  // (joining by tube, each braid is as wide as its tube)
         for (const char* name : kPerPath) perPath = perPath || paramMapped(params(), name);
         const Braider base = br;  // (before its numbers: what each path's settings start from)
@@ -2739,6 +2979,11 @@ private:
         }
         std::vector<std::shared_ptr<Braider>> ownSettings;  // per path, with perPath (br.perPath once laid)
         const bool showPaths = params().getString("display") == "paths";
+        const Ramp frequencyProfile = params().getRamp("frequencyProfile");
+        const Ramp twistProfile = params().getRamp("twistProfile");
+        const LayerNames layerNames{params().getString("widthLayer"), params().getString("frequencyLayer"),
+                                    params().getString("twistLayer"), params().getString("thicknessLayer"),
+                                    params().getString("bulgeLayer")};
 
         // The head's middle (the scalp's points' mean): a braid leaving along the scalp normal faces
         // away from it.
@@ -2830,6 +3075,7 @@ private:
             p.root = p.points.front();
             p.id = g.id;
             p.guideRoot = g.root;
+            p.source = &g;
             // Its own settings (mapped: its values at its root), else the node's.
             std::shared_ptr<Braider> settings;
             if (perPath) {
@@ -2848,7 +3094,36 @@ private:
                 });
             }
             const Braider& pb = settings ? *settings : br;
+            {
+                // Turned along (twist, its tube's twist): sampled finely enough that the frames turn
+                // half a degree a sample at the most, as a station takes the nearest (frameAt), so a
+                // twisted braid turns smoothly and does not step round, sample to sample.
+                const Along turned = alongOf(g, p.points.size(), pb, frequencyProfile, twistProfile, layerNames, byTube);
+                float most = 0.0f;
+                for (std::size_t k = 1; k < turned.roll.size(); ++k) most = std::max(most, std::abs(turned.roll[k] - turned.roll[k - 1]));
+                constexpr float kMostTurn = 0.5f * kPi / 180.0f;
+                constexpr std::size_t kMostSamples = 16384;
+                if (most > kMostTurn && p.points.size() < kMostSamples) {
+                    const auto finer = static_cast<std::size_t>(std::ceil(static_cast<float>(p.points.size()) * most / kMostTurn));
+                    p.points = resampleByArcLength(g.points.data(), g.points.size(), std::min(finer, kMostSamples));
+                    p.length = arcLength(p.points.data(), p.points.size());
+                }
+            }
             p.frames = rotationMinimizingFrames(p.points.data(), p.points.size(), facing(scalp, headMiddle, g, p, pb.roll));
+            // Along the braid (issue 148): the frequency, twist, width, thickness and bulge its
+            // profiles, its tube and its guide's painted layers give each point.
+            const Along along = alongOf(g, p.points.size(), pb, frequencyProfile, twistProfile, layerNames, byTube);
+            for (std::size_t k = 0; k < p.frames.size() && !along.roll.empty(); ++k) {
+                Frame& f = p.frames[k];
+                const float c = pm::cos(along.roll[k]), sn = pm::sin(along.roll[k]);
+                const Vec3f n = f.normal * c + f.binormal * sn, b = f.binormal * c - f.normal * sn;
+                f.normal = n;
+                f.binormal = b;
+            }
+            p.widthAlong = along.width;
+            p.rollAlong = along.roll;
+            p.depthAlong = along.depth;
+            p.bulgeAlong = along.bulge;
             if (pb.clearLift > 0.0f && scalp && scalp->triangleCount() > 0) {
                 p.overScalp.resize(p.points.size());
                 p.scalpUnder.assign(p.points.size(), 1.0f);
@@ -2879,7 +3154,10 @@ private:
             const float step = p.length / static_cast<float>(count - 1);
             p.rate.resize(count);
             p.steps.assign(count, 0.0f);
-            for (std::size_t k = 0; k < count; ++k) p.rate[k] = pb.rateAt(static_cast<float>(k) / static_cast<float>(count - 1));
+            for (std::size_t k = 0; k < count; ++k) {
+                p.rate[k] = pb.rateAt(static_cast<float>(k) / static_cast<float>(count - 1));
+                if (!along.frequency.empty()) p.rate[k] *= along.frequency[k];
+            }
             for (std::size_t k = 1; k < count; ++k) p.steps[k] = p.steps[k - 1] + 0.5f * (p.rate[k - 1] + p.rate[k]) * step;
             p.repeats = p.steps.back();
             pb.placeTies(p);
@@ -2939,7 +3217,7 @@ private:
             }
             firstId = static_cast<int>(groupNumberBase(static_cast<std::int64_t>(highest)));
         }
-        BraidChannels channels{nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, firstId};
+        BraidChannels channels{nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, firstId};
         std::vector<float> numbers;
         if (own) {
             std::vector<std::uint64_t> ids(br.paths.size());
@@ -3013,6 +3291,10 @@ private:
             sectionTubesOf(br, channels, feed, tubePoints, *tubes);
             return true;
         }
+        if (pathTubes) {
+            pathTubesOf(br, *pathTubes);
+            return true;
+        }
         if (showPaths) {
             *result = pathStrands(br, channels);
             return true;
@@ -3050,7 +3332,11 @@ private:
             channels.section = made->copyStrandChannelFrom("braidSection", *last);
             channels.woven = made->copyPointChannelFrom("braidWoven", *last);
             channels.press = made->copyPointChannelFrom("braidPress", *last);
-            if (!channels.id || !channels.flat || !channels.tail || !channels.section || !channels.woven || !channels.press) return false;
+            channels.cross = made->copyPointChannelFrom("braidIntersection", *last);
+            if (!channels.id || !channels.flat || !channels.tail || !channels.section || !channels.woven || !channels.press ||
+                !channels.cross) {
+                return false;
+            }
             forEachListed(changes->strands, [&](std::size_t s) {
                 for (const auto& [from, to] : strandValues) (*to)[s] = (*from)[s];
                 resampleStrand(*in, *made, s, false, widths, inPoint, outPoint, outWidths);
@@ -3060,8 +3346,10 @@ private:
                 std::fill_n(channels.tail->begin() + static_cast<std::ptrdiff_t>(made->strandBegin(s)), made->strandPointCount(s), 0.0f);
                 std::fill_n(channels.woven->begin() + static_cast<std::ptrdiff_t>(made->strandBegin(s)), made->strandPointCount(s), 0.0f);
                 std::fill_n(channels.press->begin() + static_cast<std::ptrdiff_t>(made->strandBegin(s)), made->strandPointCount(s), 0.0f);
+                std::fill_n(channels.cross->begin() + static_cast<std::ptrdiff_t>(made->strandBegin(s)), made->strandPointCount(s), 0.0f);
                 braidOne(br, *in, joined[s], *made, s, channels);
             });
+            handOnPathMaps(br, channels, *made, changes->all ? nullptr : &changes->strands);
             *result = StrandsPtr(made);
             *changed = *changes;
             return true;
@@ -3087,6 +3375,7 @@ private:
         channels.section = &out->addStrandChannel("braidSection", -1.0f);
         channels.woven = &out->addPointChannel("braidWoven", 0.0f);
         channels.press = &out->addPointChannel("braidPress", 0.0f);
+        channels.cross = &out->addPointChannel("braidIntersection", 0.0f);
         if (!earlierIds.empty()) {
             *channels.id = earlierIds;
             if (earlierFlat.size() == channels.flat->size()) *channels.flat = earlierFlat;
@@ -3106,7 +3395,8 @@ private:
                 channels.set(s, plan.path, br.style);
                 (*channels.section)[s] = static_cast<float>(feedOne(br, plan, pts, n, along, channels.tail->data() + out->strandBegin(s),
                                                                     channels.woven->data() + out->strandBegin(s),
-                                                                    channels.press->data() + out->strandBegin(s)));
+                                                                    channels.press->data() + out->strandBegin(s),
+                                                                    channels.cross->data() + out->strandBegin(s)));
             });
         } else {
             // Path by path: a path's strands of the points its weave needs all lie at the same
@@ -3147,6 +3437,8 @@ private:
                 if (joined[s] < 0) braidOne(br, *in, joined[s], *out, s, channels);
             });
         }
+        phase.next("braid.pathMaps");
+        handOnPathMaps(br, channels, *out);
         *result = StrandsPtr(out);
         return true;
     }
@@ -3176,7 +3468,8 @@ private:
                                           channels.tail ? channels.tail->data() + out.strandBegin(s) : nullptr,
                                           channels.woven ? channels.woven->data() + out.strandBegin(s) : nullptr,
                                           table && best == tablePath && n == table->count ? table : nullptr,
-                                          channels.press ? channels.press->data() + out.strandBegin(s) : nullptr);
+                                          channels.press ? channels.press->data() + out.strandBegin(s) : nullptr,
+                                          channels.cross ? channels.cross->data() + out.strandBegin(s) : nullptr);
         if (channels.section) (*channels.section)[s] = static_cast<float>(section);
     }
 
@@ -3184,7 +3477,7 @@ private:
     // by its own length.
     // Returns the section it joins.
     static int feedOne(const Braider& all, const FedPlan& plan, Vec3f* pts, std::size_t n, const std::vector<float>& along,
-                       float* tail, float* woven, float* press) {
+                       float* tail, float* woven, float* press, float* cross) {
         const BraidPath& path = all.paths[static_cast<std::size_t>(plan.path)];
         const Braider& br = all.of(static_cast<std::size_t>(plan.path));  // (its path's settings)
         // Picked up along the path: the outer section on its side, as a braider adds hair; from
@@ -3209,6 +3502,7 @@ private:
         tail[0] = 0.0f;
         woven[0] = 0.0f;
         press[0] = 0.0f;
+        cross[0] = 0.0f;
         for (std::size_t i = 1; i < n; ++i) {
             const float fitted = along[i] * plan.squeeze;
             Vec3f straight = root + way * fitted;
@@ -3225,13 +3519,15 @@ private:
                 pts[i] = straight;
                 tail[i] = 0.0f;
                 press[i] = 0.0f;
+                cross[i] = 0.0f;
                 continue;
             }
             const PathStation st = br.stationAt(path, std::max(at, 0.0f));
-            float pressed = 0.0f;
-            const Vec3f braided = br.braidedFrom(st, br.sectionAt(section, st), section, plan.draws, spot, &pressed);
+            float pressed = 0.0f, meets = 0.0f;
+            const Vec3f braided = br.braidedFrom(st, br.sectionAt(section, st), section, plan.draws, spot, &pressed, &meets);
             pts[i] = straight + (braided - straight) * w;
             press[i] = pressed * w;
+            cross[i] = meets * w;
             // (in the braid `at` is not below 0: the station's tail is tailAt's there)
             tail[i] = fitted < plan.approach ? 0.0f : st.letGo;
         }
@@ -3274,6 +3570,96 @@ private:
             }
         }
         return StrandsPtr(out);
+    }
+
+    // The maps painted on the braids' guides handed to the hair braided along them (issue 148: a
+    // guide map painted on a braid's guide, say Noise's amplitude, drives that braid's hair, which
+    // Interpolate never blended from those guides). Each map a path's guide carries: a point
+    // channel, each braided point the map's value where it lies along the braid (its layer there,
+    // else the guide's one value), and a strand channel of its value at the root. Strands of no
+    // braid keep what they had (0 where the channel is new). `only` (null: every strand): the
+    // strands braided now.
+    static void handOnPathMaps(const Braider& br, const BraidChannels& channels, StrandSet& out,
+                               const std::vector<std::uint32_t>* only = nullptr) {
+        std::vector<std::string> names;
+        for (const BraidPath& path : br.paths) {
+            if (!path.source) continue;
+            auto note = [&](const std::string& name) {
+                if (name.rfind("braid", 0) == 0) return;  // (the node's own layers and channels)
+                if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+            };
+            for (const auto& [name, value] : path.source->attributes) note(name);
+            for (const auto& [name, values] : path.source->pointAttributes) {
+                if (!values.empty()) note(name);
+            }
+        }
+        if (names.empty()) return;
+        std::unordered_map<std::int64_t, std::size_t> pathOf;  // a braid's number -> its path
+        for (std::size_t b = 0; b < br.paths.size(); ++b) pathOf[std::llround(channels.number(static_cast<int>(b)))] = b;
+        constexpr std::size_t kSamples = 64;
+        const std::size_t strands = only ? only->size() : out.strandCount();
+        for (const std::string& name : names) {
+            // Each path's values along it (kSamples evenly; empty: its guide has none of the name).
+            std::vector<std::vector<float>> along(br.paths.size());
+            for (std::size_t b = 0; b < br.paths.size(); ++b) {
+                const Guide* g = br.paths[b].source;
+                if (!g) continue;
+                along[b] = layerAlong(*g, name, kSamples);
+                if (along[b].empty()) {
+                    const auto it = g->attributes.find(name);
+                    if (it != g->attributes.end()) along[b].assign(kSamples, it->second);
+                }
+            }
+            std::vector<float>* points = out.mutablePointChannel(name);
+            if (!points) points = &out.addPointChannel(name, 0.0f);
+            std::vector<float>* perStrand = out.mutableStrandChannel(name);
+            if (!perStrand) perStrand = &out.addStrandChannel(name, 0.0f);
+            parallelFor(0, strands, [&](std::size_t k) {
+                const std::size_t st = only ? (*only)[k] : k;
+                const float number = (*channels.id)[st];
+                if (number < 0.0f) return;
+                const auto found = pathOf.find(std::llround(number));
+                if (found == pathOf.end() || along[found->second].empty()) return;
+                const std::vector<float>& v = along[found->second];
+                const std::size_t begin = out.strandBegin(st), n = out.strandPointCount(st);
+                for (std::size_t i = 0; i < n; ++i) {
+                    const float f = n > 1 ? static_cast<float>(i) * static_cast<float>(kSamples - 1) / static_cast<float>(n - 1) : 0.0f;
+                    const std::size_t j = std::min(static_cast<std::size_t>(f), kSamples - 2);
+                    (*points)[begin + i] = v[j] + (v[j + 1] - v[j]) * (f - static_cast<float>(j));
+                }
+                (*perStrand)[st] = v.front();
+            }, 256);
+        }
+    }
+
+    // The paths' parent tubes as their braids shape them (braidPathTubes): each path's braid width,
+    // the braid's thickness out of the scalp over its width (the weave's reach each way, pressed or
+    // plain, times its thickness along it) and its turn about the path, BraidPathTube::kSamples evenly.
+    static void pathTubesOf(const Braider& br, BraidPathTubes& out) {
+        for (std::size_t b = 0; b < br.paths.size(); ++b) {
+            const BraidPath& path = br.paths[b];
+            const Braider& s = br.of(b);
+            float side = 0.0f, low = 0.0f, high = 0.0f;
+            for (const auto& t : s.weave.tracks) {
+                for (const auto& c : t) {
+                    side = std::max(side, std::abs(c[0]) + s.weave.halfWidth);
+                    low = std::min(low, c[1] - s.weave.halfThick);
+                    high = std::max(high, c[1] + s.weave.halfThick);
+                }
+            }
+            const float flat = side > 0.0f ? std::clamp((high - low) * s.keep[1] / (2.0f * side * s.keep[0]), 0.05f, 1.0f) : 1.0f;
+            BraidPathTube& tube = out[static_cast<std::uint64_t>(path.id)];
+            const std::size_t n = BraidPathTube::kSamples;
+            tube.width.resize(n);
+            tube.aspect.resize(n);
+            tube.turn.resize(n);
+            for (std::size_t k = 0; k < n; ++k) {
+                const float at = path.length * static_cast<float>(k) / static_cast<float>(n - 1);
+                tube.width[k] = s.braidWidthAt(path, at);
+                tube.aspect[k] = std::max(flat * path.alongAt(path.depthAlong, at), 0.05f);
+                tube.turn[k] = path.rollAlong.empty() ? 0.0f : path.alongAt(path.rollAlong, at);
+            }
+        }
     }
 
     // Each path's sections as tubes over the braid's woven stretch (BraidTubes): rings at stations
@@ -3713,6 +4099,12 @@ BraidTubes braidTubes(Graph& graph, NodeId braid, const EvalContext& ctx, const 
         if (graph.inputSource(braid, slot, &source, &output)) inputs[slot] = graph.evaluateOutput(source, output, whole);
     }
     return braidTubes(op, whole, inputs, detail);
+}
+
+BraidPathTubes braidPathTubes(const Operator& braid, const EvalContext& ctx, const std::vector<Value>& inputs) {
+    const auto* op = dynamic_cast<const BraidOp*>(&braid);
+    if (!op) throw GraphError("braidPathTubes: not a Braid node");
+    return op->pathTubes(ctx, inputs);
 }
 
 int braidTubesAround(const Operator& braid) {

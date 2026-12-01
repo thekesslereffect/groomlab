@@ -646,7 +646,9 @@ public:
     void setTubeWires(bool on, bool shaded = false, bool wireframe = true, bool colors = true, bool levelColors = false);
     void setTubesAlwaysVisible(bool always);
     bool toolTubes() const { return tubeWires_; }  // the Tube or Roots tool up
-    bool tubeWires() const { return tubeWires_ || tubesAlways_ || displayTubes(); }
+    // Drawn as the groom's Tubes switch says whichever tool is up, the Tube and Roots tools too (the
+    // Groom Tools turn it on as they start): the switch hides them in those tools as well.
+    bool tubeWires() const { return tubesAlways_ || displayTubes(); }
     bool displayTubes() const;  // the groom's Tubes switch (displayTubes), with the guides shown (their eye)
     bool tubeShaded() const { return tubeWires() && tubeShaded_; }
     bool tubeWireframe() const { return tubeWires() && tubeWireframe_; }

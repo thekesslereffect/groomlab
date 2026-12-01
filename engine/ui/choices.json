@@ -122,17 +122,17 @@
       "label": "Kind",
       "default": "guides",
       "items": [
-        {"value": "guides", "label": "On the guides", "convert": "A layer on the guides", "tip": "A layer on the guides: children inherit it, strands blend it from their guides, it survives a new scalp. Paint over the guides. As fine as the guides are."},
-        {"value": "vertices", "label": "On the scalp's vertices", "convert": "Values on the scalp's vertices", "tip": "A value per vertex of the scalp mesh, kept with the groom in the scene. Paint over the scalp. As fine as the mesh is."},
-        {"value": "texture", "label": "A texture", "convert": "A texture at the scalp's UVs...", "tip": "An image at the scalp's UVs (needs UVs), a PNG in the scene's groomlab/<scene>/masks folder: the finest detail, editable in any image editor, exportable. Paint over the scalp."}
+        {"value": "guides", "label": "On the guides", "tag": "Guides", "convert": "A layer on the guides", "tip": "A layer on the guides: children inherit it, strands blend it from their guides, it survives a new scalp. Paint over the guides. As fine as the guides are."},
+        {"value": "vertices", "label": "On the scalp's vertices", "tag": "Vertex", "convert": "Values on the scalp's vertices", "tip": "A value per vertex of the scalp mesh, kept with the groom in the scene. Paint over the scalp. As fine as the mesh is."},
+        {"value": "texture", "label": "A texture", "tag": "Texture", "convert": "A texture at the scalp's UVs...", "tip": "An image at the scalp's UVs (needs UVs), a PNG in the scene's groomlab/<scene>/masks folder: the finest detail, editable in any image editor, exportable. Paint over the scalp."}
       ]
     },
     "mapValues": {
       "label": "Values",
       "default": "gray",
       "items": [
-        {"value": "gray", "label": "Gray (one value)", "tip": "One value, 0-1: a mask any param reads through a Map node."},
-        {"value": "color", "label": "Color (r g b a)", "tip": "Red, green, blue and alpha: painted hair color (a HairColor node's map), regions each strand's guides stay within (an Interpolate's regionMap: a color per region), or up to four masks packed in one map (a Map node reads each channel). On the scalp's vertices or a texture; guide layers are gray."}
+        {"value": "gray", "label": "Gray (one value)", "tag": "Gray", "tip": "One value, 0-1: a mask any param reads through a Map node."},
+        {"value": "color", "label": "Color (r g b a)", "tag": "RGBA", "tip": "Red, green, blue and alpha: painted hair color (a HairColor node's map), regions each strand's guides stay within (an Interpolate's regionMap: a color per region), or up to four masks packed in one map (a Map node reads each channel). On the scalp's vertices or a texture; guide layers are gray."}
       ]
     },
     "mapResolution": {

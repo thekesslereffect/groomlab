@@ -26,6 +26,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -150,6 +151,21 @@ BraidTubes braidTubes(const Operator& braid, const EvalContext& ctx, const std::
 // reused; the Braid itself is not evaluated).
 BraidTubes braidTubes(Graph& graph, NodeId braid, const EvalContext& ctx = {}, int around = 12);
 BraidTubes braidTubes(Graph& graph, NodeId braid, const EvalContext& ctx, const BraidTubeDetail& detail);
+// A braid's parent tube as the braid shapes it (issue 148): for a Braid joining by region along
+// guides with tubes (the guide workflow: a braid grown along a guide, no root tubes), each path's
+// braid width, flatness (its thickness out of the scalp over its width) and turn about the path
+// (twist, twistProfile and its tube's twist: radians) at
+// kSamples points evenly along it, by its guide's ID. Hosts draw that guide's tube so
+// (TubeDisplayOptions::braids): the tube shows the braid it grows, and the Tube brush's width,
+// flatness and twist on it, which the braid follows (tubeFollow), show on it too. A Braid joining
+// by tube has none (its tubes are the braids' already); paths of its own (no braids input) none.
+struct BraidPathTube {
+    static constexpr std::size_t kSamples = 32;
+    std::vector<float> width, aspect, turn;
+};
+using BraidPathTubes = std::map<std::uint64_t, BraidPathTube>;
+BraidPathTubes braidPathTubes(const Operator& braid, const EvalContext& ctx, const std::vector<Value>& inputs);
+
 // Show Tubes on a node that gives guides (a Guides node, a Curl or a Noise on them, a Sculpt): the
 // tubes the guides carry (each guide's with a tube of two points or more, then the other levels'
 // tubes: GuideSet::levelTubes), each along its guide's shape and sections as the guide holds them
