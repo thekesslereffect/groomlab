@@ -199,6 +199,21 @@ public:
                 .in("Tip"),
             ParamSpec{"tipProfile", Ramp::linear(0.0f, 1.0f), "Where along the strand the tip color shows, root to tip, times tipStrength"}
                 .in("Tip"),
+            ParamSpec{"sunBleach", 0.0, "How much the sun has bleached the oldest hair, 0-1: the pigment fading with the "
+                                        "hair's age, its distance from the root (hair grows about a centimetre a month), "
+                                        "the brown going first so bleached ends turn warmer (mode melanin)",
+                      "fraction"}
+                .range(0, 1)
+                .in("Tip")
+                .when("mode", {"melanin"}),
+            ParamSpec{"bleachLength", 20.0, "How far from the root the bleaching builds up to most of sunBleach, scene units "
+                                            "(about two thirds of it there; 20: 20 cm of hair, a year and a half of sun)",
+                      "length"}
+                .atLeast(1e-4)
+                .soft(1, 60)
+                .in("Tip")
+                .adv()
+                .when("mode", {"melanin"}),
             ParamSpec{"tipOffsetRandom", 0.0,
                       "Each strand's tip color starts up to this share of its length earlier or later, at random (mappable)",
                       "fraction"}
@@ -327,7 +342,11 @@ private:
         const ScalarField tipField(params(), "tipStrength", scalp);
         tipField.validate(*in);
         const bool tipped = !tipField.isConstant() || tipField.at(*in, 0) > 0.0f;
-        const bool pointColors = tipped || baseAlong;
+        // Sun bleach (mode melanin): the pigment along each strand by the hair's age there.
+        const float sunBleach = colorMode ? 0.0f : std::clamp(static_cast<float>(params().getDouble("sunBleach")), 0.0f, 1.0f);
+        const float bleachLength = std::max(static_cast<float>(params().getDouble("bleachLength")), 1e-4f);
+        const bool bleached = sunBleach > 0.0f;
+        const bool pointColors = tipped || baseAlong || bleached;
         const bool tipPerPoint = tipField.perPoint();
         if (!tipped) {
             const ParamValue* fallback = params().defaultValue("tipColor");
@@ -491,6 +510,7 @@ private:
             // the dye, or the color picked; the map's at the root.
             float m = 0.0f, r = 0.0f;
             Rgb c = colorMode ? pickedField.at(*out, s) : Rgb{};
+            Rgb dye{1.0f, 1.0f, 1.0f}, dyeTint{1.0f, 1.0f, 1.0f};  // (a grey's keratin tint on its dye, along it too)
             if (!colorMode) {
                 // Melanin varies by a share of itself (concentrations vary in proportion), so pale
                 // hair varies both ways as dark hair does (version 1 added the draw, then clamped:
@@ -498,14 +518,13 @@ private:
                 m = melaninField.at(*out, s);
                 if (melaninRandom > 0.0f) m = scaledRandom ? m * (1.0f + melaninRandom * draw(1)) : m + melaninRandom * draw(1);
                 r = rednessField.at(*out, s);
-                Rgb dye = dyeField.at(*out, s);
+                dye = dyeField.at(*out, s);
                 if (unitFloat(hashCombine(own, 3)) < greysField.at(*out, s)) {
                     m *= 0.05f;
                     r = 0.0f;
-                    if (greyTint > 0.0f) {
-                        for (int k = 0; k < 3; ++k) dye[k] *= keratin[k];
-                    }
+                    if (greyTint > 0.0f) dyeTint = keratin;
                 }
+                for (int k = 0; k < 3; ++k) dye[k] *= dyeTint[k];
                 m = std::clamp(m, 0.0f, 1.0f);
                 r = std::clamp(r, 0.0f, 1.0f);
                 c = melaninColor(m, r, dye);
@@ -555,11 +574,26 @@ private:
                 // (Version 2: the tip's profile by the share of the hair's length, arcSharesOf.)
                 std::vector<float> shares;
                 if (scaledRandom) arcSharesOf(*out, s, shares);
+                const Vec3f* pts = out->strandPoints(s);
+                float age = 0.0f;  // (the hair's length from the root to point i: its age there)
                 for (std::size_t i = 0; i < n; ++i) {
-                    // The base color here: the strand's, or the plugged field's at this point.
+                    if (i > 0) age += (pts[i] - pts[i - 1]).length();
+                    // The base color here: the strand's, or the plugged field's at this point; sun
+                    // bleached, its melanin faded by the hair's age, the brown first (redness rising).
                     Rgb ci = c;
-                    if (baseAlong) {
-                        ci = finish(colorMode ? pickedField.atPoint(*out, s, i) : melaninColor(m, r, dyeField.atPoint(*out, s, i)));
+                    if (baseAlong || bleached) {
+                        Rgb dyeHere = dye;
+                        if (baseAlong && !colorMode) {
+                            dyeHere = dyeField.atPoint(*out, s, i);
+                            for (int k = 0; k < 3; ++k) dyeHere[k] *= dyeTint[k];
+                        }
+                        float mi = m, ri = r;
+                        if (bleached) {
+                            const float b = sunBleach * (1.0f - std::exp(-age / bleachLength));
+                            mi = m * (1.0f - b);
+                            ri = r + (1.0f - r) * 0.5f * b;
+                        }
+                        ci = finish(colorMode ? pickedField.atPoint(*out, s, i) : melaninColor(mi, ri, dyeHere));
                     }
                     const float amount = !tipped ? 0.0f : tipPerPoint ? tipField.atPoint(*out, s, i) : strandTip;
                     // Shifted, the profile still ends at the tip: t from the shifted start to 1.

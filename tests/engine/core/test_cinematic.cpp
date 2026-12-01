@@ -237,6 +237,37 @@ TEST(HairColorRgb, GreyTintYellowsTheGreysAlone) {
     EXPECT_EQ(colorOf(*dark, 0), colorOf(*darkTinted, 0));
 }
 
+TEST(HairColorRgb, SunBleachFadesThePigmentWithTheHairsAge) {
+    // Dark brown hair, bleached: each strand's root as it was, its points paler and warmer (red over
+    // blue rising) the farther along, by the hair's length there, not its share: a shorter
+    // bleachLength bleaches the same strand more.
+    auto colored = [](const char* params) { return ColorGroom(test::makePlane(8), params).eval(); };
+    const StrandsPtr plain = colored(R"j({"melanin": 0.7, "melaninRandom": 0.0})j");
+    const StrandsPtr sun = colored(R"j({"melanin": 0.7, "melaninRandom": 0.0, "sunBleach": 0.8, "bleachLength": 1.0})j");
+    const StrandsPtr strong = colored(R"j({"melanin": 0.7, "melaninRandom": 0.0, "sunBleach": 0.8, "bleachLength": 0.3})j");
+    ASSERT_TRUE(sun->pointChannel("colorR") && sun->pointChannel("colorB"));
+    const std::vector<float>& r = *sun->pointChannel("colorR");
+    const std::vector<float>& b = *sun->pointChannel("colorB");
+    const std::size_t s = 0, begin = sun->strandBegin(s), n = sun->strandPointCount(s);
+    const std::array<float, 3> root = colorOf(*plain, s);
+    EXPECT_NEAR(r[begin], root[0], 1e-6f) << "the root as it was";
+    EXPECT_NEAR(b[begin], root[2], 1e-6f);
+    for (std::size_t i = 1; i < n; ++i) EXPECT_GT(r[begin + i], r[begin + i - 1]) << "paler toward the tip";
+    // The tip: the melanin faded by b, the brown first (redness raised by half of b of what is left
+    // of it), so warmer than the same fading alone.
+    float length = 0.0f;
+    for (std::size_t i = 1; i < n; ++i) length += (sun->strandPoints(s)[i] - sun->strandPoints(s)[i - 1]).length();
+    const float bleach = 0.8f * (1.0f - std::exp(-length / 1.0f)), redness = kDefaultMelaninRedness;
+    const std::array<float, 3> tip = melaninColor(0.7f * (1.0f - bleach), redness + (1.0f - redness) * 0.5f * bleach);
+    const std::array<float, 3> fadedOnly = melaninColor(0.7f * (1.0f - bleach), redness);
+    const float g = (*sun->pointChannel("colorG"))[begin + n - 1];
+    EXPECT_NEAR(r[begin + n - 1], tip[0], 1e-4f);
+    EXPECT_NEAR(g, tip[1], 1e-4f);
+    EXPECT_NEAR(b[begin + n - 1], tip[2], 1e-4f);
+    EXPECT_GT(tip[0] / tip[2], fadedOnly[0] / fadedOnly[2]) << "warmer than fading alone";
+    EXPECT_GT((*strong->pointChannel("colorR"))[begin + n - 1], r[begin + n - 1]) << "a shorter bleachLength: more bleached";
+}
+
 TEST(HairColorRgb, ClumpVariationIsSharedPerClump) {
     ColorGroom g(test::makePlane(8), R"j({"mode": "color", "color": [0.5, 0.25, 0.1], "valueRandom": 0.5, "clumpShare": 1.0})j", true);
     const StrandsPtr s = g.eval();
