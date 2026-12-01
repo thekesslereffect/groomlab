@@ -534,6 +534,12 @@ public:
                                                          "strands group into as many as it allows"})
                 .range(0, 100000)
                 .soft(0, 5000),
+            notAnimatable(ParamSpec{"triangleBudget", std::int64_t{0},
+                                    "The most triangles the cards may make (0: no limit): over it, fewer segments along "
+                                    "each card (its texture as it is: segments only add or remove edge loops), then "
+                                    "fewer cards; a note says what it took"}
+                              .range(0, 100000000)
+                              .soft(0, 200000)),
             notAnimatable({"variations", std::int64_t{16}, "Textures the cards share: alike cards (length, width, how their strands "
                                                            "lie, color) use one, for sharper textures in the same atlas (0: every "
                                                            "card its own)"})
@@ -778,6 +784,43 @@ public:
         auto layer = std::make_shared<CardMesh>();
         layer->nodes = {nodePath()};  // every card: node 0
         layer->cards = makeCards(*source, scalpOf(ctx), s);
+        // A triangle budget: over it, the segments along each card scaled down by the share over
+        // (to their least), then the cards' most, made again until within it (a few tries).
+        const auto budget = static_cast<std::size_t>(std::max<std::int64_t>(0, params().getInt("triangleBudget")));
+        if (budget > 0) {
+            auto triangles = [](const std::vector<CardMesh::Card>& cards) {
+                std::size_t t = 0;
+                for (const CardMesh::Card& c : cards) {
+                    t += 2 * static_cast<std::size_t>(std::max(c.stations - 1, 0)) * static_cast<std::size_t>(std::max(c.across, 1));
+                }
+                return t;
+            };
+            const int segmentsWere = s.segments, featherSegmentsWere = s.featherSegments;
+            std::size_t made = triangles(layer->cards);
+            for (int tries = 0; tries < 6 && made > budget && !layer->cards.empty(); ++tries) {
+                const double share = static_cast<double>(budget) / static_cast<double>(made);
+                const int least = std::max(1, s.segmentsByLength ? s.minSegments : 1);
+                const int featherLeast = std::max(1, s.featherSegmentsByLength ? s.featherMinSegments : 1);
+                const int segments = std::max(least, static_cast<int>(std::floor(s.segments * share)));
+                const int featherSegments = std::max(featherLeast, static_cast<int>(std::floor(s.featherSegments * share)));
+                if (segments < s.segments || featherSegments < s.featherSegments) {
+                    s.segments = segments;
+                    s.featherSegments = featherSegments;
+                } else {
+                    // (At their least: fewer cards.)
+                    const int cards = static_cast<int>(layer->cards.size());
+                    s.maxCards = std::max(1, std::min(s.maxCards > 0 ? s.maxCards : cards, static_cast<int>(std::floor(cards * share))));
+                }
+                layer->cards = makeCards(*source, scalpOf(ctx), s);
+                made = triangles(layer->cards);
+            }
+            if (s.segments != segmentsWere || s.featherSegments != featherSegmentsWere || s.maxCards != params().getInt("maxCards")) {
+                ctx.note("triangleBudget " + std::to_string(budget) + ": " + std::to_string(made) + " triangles at " +
+                         std::to_string(s.segments) + " segments" +
+                         (s.maxCards != params().getInt("maxCards") ? ", at most " + std::to_string(s.maxCards) + " cards" : "") +
+                         (made > budget ? " (still over: fewer clumps or a larger budget)" : ""));
+            }
+        }
         const float strandsRootFade = static_cast<float>(params().getDouble("strandsRootFade"));
         const float featherRootFade = static_cast<float>(params().getDouble("featherRootFade"));
         for (CardMesh::Card& card : layer->cards) {

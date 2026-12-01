@@ -89,6 +89,46 @@ TEST(Cards, OneCardPerClumpWithAtlasUVs) {
     EXPECT_LE(fallback.cards.size(), 20u);
 }
 
+TEST(Cards, ATriangleBudgetTakesSegmentsThenCards) {
+    // The Cards node's cards over a budget: fewer segments first (each card's texture as it was),
+    // then fewer cards; within the budget, as they were; 0: no limit.
+    auto cardsAt = [](std::int64_t budget) {
+        GroomData d;
+        d.scalp = test::makePlane(16);
+        d.graphJson = std::string(R"j({"version": 1, "output": "out", "nodes": [
+            {"name": "scalp", "type": "Scalp"},
+            {"name": "scatter", "type": "Scatter", "params": {"density": 800.0}},
+            {"name": "clump", "type": "Clump", "params": {"count": 12, "strength": 0.8}},
+            {"name": "cards", "type": "Cards", "params": {"segments": 12, "widthSegments": 2, "crossStyle": "single",
+             "triangleBudget": )j") + std::to_string(budget) + R"j(}},
+            {"name": "out", "type": "Output"}],
+          "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},
+            {"from": "scatter", "to": "clump", "input": "strands"},
+            {"from": "clump", "to": "cards", "input": "strands"}, {"from": "cards", "to": "out", "input": "strands"}]})j";
+        GraphDocument doc = loadGraphJson(d.graphJson);
+        ExternalInputs externals;
+        setGroomExternals(externals, d.scalp, nullptr, nullptr);
+        EvalContext ctx;
+        ctx.externals = &externals;
+        ctx.buildCards = true;
+        const StrandsPtr strands = doc.graph.evaluateStrands(doc.output, ctx);
+        CardMesh laid = combineCardLayers(strands->cardLayers());
+        layoutCards(laid, laid.padding);  // (its mesh: the quads)
+        return laid;
+    };
+    const CardMesh full = cardsAt(0);
+    const std::size_t all = full.triangleCount();
+    ASSERT_GT(all, 100u);
+    EXPECT_EQ(cardsAt(static_cast<std::int64_t>(all)).triangleCount(), all) << "within the budget: as they were";
+    const CardMesh half = cardsAt(static_cast<std::int64_t>(all / 2));
+    EXPECT_LE(half.triangleCount(), all / 2);
+    EXPECT_GT(half.triangleCount(), all / 4);
+    EXPECT_EQ(half.cards.size(), full.cards.size()) << "segments first";
+    const CardMesh few = cardsAt(static_cast<std::int64_t>(all / 20));
+    EXPECT_LE(few.triangleCount(), all / 20);
+    EXPECT_LT(few.cards.size(), full.cards.size()) << "then cards";
+}
+
 TEST(Cards, ATipNeverFlaresBackOutToItsRootsWidth) {
     // One clump gathering from a wide spread on the scalp into a narrow lock whose ends splay out
     // over the last stretch (frizzed ends, a few strands running on): the card keeps to the lock,

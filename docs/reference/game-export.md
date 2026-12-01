@@ -100,7 +100,10 @@ Game cards as glTF, below).
   count), what the LOD presets set: over it, the clumps with the fewest strands per card give up
   sub-cards first, then neighbouring clumps merge to share wider cards. Merging many clumps of hair that
   turns (short fur combed by a flow) makes wide cards the hair runs across: keep one per clump
-  there, with **Bake Scalp** for the base.
+  there, with **Bake Scalp** for the base. `triangleBudget` (0: no limit) caps the triangles
+  instead: over it, the node makes its cards again with fewer segments along each (their textures
+  as they are: segments only add or remove edge loops), down to their least, then with fewer cards
+  (`maxCards` lowered), and a note says what it took.
 - **Cards lie the way the hair lies:** a card turns to its strands' principal direction across
   (a PCA of their offsets at each station, then one steady turn fitted through them up the card,
   at most 100 degrees; `fitTwist` 1, 0 keeps it facing out of the scalp), so a sheet of hair that
