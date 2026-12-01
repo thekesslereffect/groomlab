@@ -758,6 +758,9 @@ CLI and pipelines can use it too.
 - **Nodes:** one root node named after the groom, a mesh node under it per level of detail:
   `<name>_cards` (the cards as they are), or with `lods=["hero", "mid", "low"]` `<name>_hero` ...
   each baked from a copy of the graph with that preset (cards_preset); the groom is untouched.
+  `shared_atlas=True` (`-sharedAtlas`) puts every level on the first one's atlas: its cards take the
+  first level's cells by the strands they share, so all the levels use one material and one set of
+  maps (their occlusion the ORM's, not the per-mesh aoWorld).
   With `cap`, `<name>_scalpCap` (the scalp lifted just above the skin, with the scalp bake).
 - **Vertices:** POSITION (with its bounds), NORMAL (the cards' strand normals, `volumeNormals`), TANGENT (+U across
   the card, w so that the bitangent runs root to tip), TEXCOORD_0 (the atlas, V flipped to
