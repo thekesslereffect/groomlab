@@ -144,6 +144,11 @@ public:
         return points_[tri[0]] * w + points_[tri[1]] * root.u + points_[tri[2]] * root.v;
     }
     Vec3f normal(const StrandRoot& root) const;  // smooth (area-weighted vertex normals)
+    // The skin's mean curvature at `root`, 1 over scene units: 1 / R on a ball of radius R, 0 on a
+    // plane; above 0 where it bulges out (toward its normals: a crown), below 0 in a hollow (a
+    // nape's). Each triangle's from its vertex normals' spread along its edges, averaged at each
+    // vertex by area, blended as normal() blends the normals.
+    float curvature(const StrandRoot& root) const;
     // A direction across the scalp at `root` fixed to the scalp, whatever grows there: a fixed axis
     // of the rest pose laid flat on it, turned with the scalp as it deforms (unit; the same on
     // whichever triangle holds a root on an edge or a corner). What a root-first tube's footprint
@@ -350,6 +355,7 @@ private:
     std::vector<Vec3f> points_;
     detail::SharedVector<Triangle> triangles_;  // (shared with the meshes withPoints makes, as the arrays below)
     std::vector<Vec3f> vertexNormals_;
+    std::vector<float> vertexCurvatures_;
     std::vector<float> areas_;
     float totalArea_ = 0.0f;
     std::uint64_t hash_ = 0;

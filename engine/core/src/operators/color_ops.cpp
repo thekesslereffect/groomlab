@@ -147,6 +147,13 @@ public:
                 .range(0, 1)
                 .in("Base")
                 .when("mode", {"melanin"}),
+            ParamSpec{"greyTint", 0.0, "How yellow the grey and white hairs are, 0 neutral to 1: keratin's own color, which "
+                                       "shows in hair with no pigment (more in older and sunned grey hair)",
+                      "fraction"}
+                .range(0, 1)
+                .in("Base")
+                .adv()
+                .when("mode", {"melanin"}),
             // ---- Randomness, per strand; clumpShare of it per clump.
             ParamSpec{"melaninRandom", 0.1, "Each strand's melanin up to this share of it more or less, at random (mappable)"}
                 .range(0, 1)
@@ -452,6 +459,9 @@ private:
         // A random share of strand s, kept to the param's range (a map can hold any value).
         auto share = [&](const ScalarField& f, std::size_t s) { return std::clamp(f.at(*out, s), 0.0f, 1.0f); };
         const bool scaledRandom = nodeVersion() >= 2;  // (melaninRandom a share of the melanin)
+        // Keratin's color, dyeing the greys by greyTint (its absorption: blue most, red least).
+        const float greyTint = std::clamp(static_cast<float>(params().getDouble("greyTint")), 0.0f, 1.0f);
+        const Rgb keratin{1.0f - 0.04f * greyTint, 1.0f - 0.14f * greyTint, 1.0f - 0.42f * greyTint};
         auto color = [&](std::size_t s) {
             if (specularOut) (*specularOut)[s] = varied(specularField.at(*out, s), share(specularRandomField, s), s, 1);
             if (roughnessOut) (*roughnessOut)[s] = varied(roughnessField.at(*out, s), share(roughnessRandomField, s), s, 2);
@@ -488,13 +498,17 @@ private:
                 m = melaninField.at(*out, s);
                 if (melaninRandom > 0.0f) m = scaledRandom ? m * (1.0f + melaninRandom * draw(1)) : m + melaninRandom * draw(1);
                 r = rednessField.at(*out, s);
+                Rgb dye = dyeField.at(*out, s);
                 if (unitFloat(hashCombine(own, 3)) < greysField.at(*out, s)) {
                     m *= 0.05f;
                     r = 0.0f;
+                    if (greyTint > 0.0f) {
+                        for (int k = 0; k < 3; ++k) dye[k] *= keratin[k];
+                    }
                 }
                 m = std::clamp(m, 0.0f, 1.0f);
                 r = std::clamp(r, 0.0f, 1.0f);
-                c = melaninColor(m, r, dyeField.at(*out, s));
+                c = melaninColor(m, r, dye);
             }
             melanin[s] = m;
             redness[s] = r;

@@ -821,13 +821,13 @@ TEST(ColorNodes, EachTakesItsOwnParams) {
     };
     std::map<std::string, ParamSpec> hair = specsOf(op::kHairColor), bands = specsOf(op::kBands),
                                       feather = specsOf(op::kFeatherColor);
-    for (const char* name : {"mode", "melanin", "redness", "dye", "color", "map", "greys", "melaninRandom", "valueRandom",
+    for (const char* name : {"mode", "melanin", "redness", "dye", "color", "map", "greys", "greyTint", "melaninRandom", "valueRandom",
                              "hueRandom", "saturationRandom", "clumpShare", "clumpChannel", "seed", "tipColor", "tipStrength",
                              "tipProfile", "tipOffsetRandom", "specular", "specularRandom", "roughness", "roughnessRandom",
                              "tilt"}) {
         EXPECT_TRUE(hair.count(name)) << name;
     }
-    EXPECT_EQ(hair.size(), 23u);
+    EXPECT_EQ(hair.size(), 24u);
     // The highlight, in its own section of the panels, at the look's defaults.
     for (const char* name : {"specular", "specularRandom", "roughness", "roughnessRandom", "tilt"}) {
         EXPECT_EQ(hair[name].group, "Highlight") << name;

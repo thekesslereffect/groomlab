@@ -443,6 +443,12 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             if (!mappable("spacingRandom", &s->value2[0])) return false;
             // Keeping the hair's length (look.slang curlStrandKeepingLength; saved version 1 nodes: off).
             s->value2[2] = params.getBool("keepLength") ? 1.0f : 0.0f;
+            // A helix's or coil's flatness and the share winding left (look.slang curlFlatness,
+            // curlHand; a wave and a zigzag read neither).
+            if (shape == "helix" || shape == "coil") {
+                s->more[0] = std::clamp(static_cast<float>(number("flatness")), 0.0f, 1.0f);
+                s->more[1] = std::clamp(static_cast<float>(number("leftHanded")), 0.0f, 1.0f);
+            }
             s->ramp2 = r.ramp("frequencyProfile");
             s->flag2[0] = std::any_of(s->ramp2.keys.begin(), s->ramp2.keys.end(), [](const auto& k) { return k.second != 1.0f; }) ? 1 : 0;
             s->hasRamp2 = s->flag2[0] != 0;

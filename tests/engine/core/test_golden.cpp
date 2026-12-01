@@ -488,6 +488,9 @@ std::vector<Case> cases() {
          link("interp", "op", "strands")},
         {"CurlZigzag", "op", R"({"name": "op", "type": "Curl", "params": {"shape": "zigzag", "radius": 0.03, "frequency": 6.0}})",
          link("interp", "op", "strands")},
+        {"CurlFlat", "op",  // turns flattened toward ellipses, half the strands winding left
+         R"({"name": "op", "type": "Curl", "params": {"radius": 0.03, "flatness": 0.6, "leftHanded": 0.5}})",
+         link("interp", "op", "strands")},
         {"CurlCoil", "op",
          R"({"name": "width", "type": "Width", "params": {"width": 0.01}},
             {"name": "op", "type": "Curl", "params": {"shape": "coil", "coilWidths": 2.0, "frequency": 12.0}})",

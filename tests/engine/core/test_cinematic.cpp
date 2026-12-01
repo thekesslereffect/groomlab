@@ -223,6 +223,20 @@ TEST(HairColorRgb, WritesTheBaseColorAndVariesItDeterministically) {
     EXPECT_GT(differ, a->strandCount() / 2);
 }
 
+TEST(HairColorRgb, GreyTintYellowsTheGreysAlone) {
+    // Every strand grey: yellower with greyTint (blue the most absorbed), the same
+    // dye leaving pigmented strands as they were.
+    const StrandsPtr neutral = ColorGroom(test::makePlane(8), R"j({"melanin": 0.6, "greys": 1.0, "melaninRandom": 0.0})j").eval();
+    const StrandsPtr tinted =
+        ColorGroom(test::makePlane(8), R"j({"melanin": 0.6, "greys": 1.0, "greyTint": 1.0, "melaninRandom": 0.0})j").eval();
+    const std::array<float, 3> n = colorOf(*neutral, 0), t = colorOf(*tinted, 0);
+    EXPECT_LT(t[2], n[2] - 0.05f);
+    EXPECT_GT(t[0] - t[2], n[0] - n[2] + 0.05f) << "yellower";
+    const StrandsPtr dark = ColorGroom(test::makePlane(8), R"j({"melanin": 0.6, "melaninRandom": 0.0})j").eval();
+    const StrandsPtr darkTinted = ColorGroom(test::makePlane(8), R"j({"melanin": 0.6, "greyTint": 1.0, "melaninRandom": 0.0})j").eval();
+    EXPECT_EQ(colorOf(*dark, 0), colorOf(*darkTinted, 0));
+}
+
 TEST(HairColorRgb, ClumpVariationIsSharedPerClump) {
     ColorGroom g(test::makePlane(8), R"j({"mode": "color", "color": [0.5, 0.25, 0.1], "valueRandom": 0.5, "clumpShare": 1.0})j", true);
     const StrandsPtr s = g.eval();

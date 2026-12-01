@@ -69,6 +69,32 @@ void ScalpMesh::buildGeometry(bool checkIndices) {
         for (std::int32_t idx : tri) vertexNormals_[idx] += cross;
     }
     for (Vec3f& nrm : vertexNormals_) nrm = nrm.normalized();
+    // Each triangle's mean curvature: along each edge the normals turn by (n_j - n_i) . (p_j - p_i)
+    // over its length squared (exactly 1 / R on a ball), the three edges' averaged; each vertex the
+    // mean of its triangles' by area.
+    vertexCurvatures_.assign(points_.size(), 0.0f);
+    std::vector<float> weights(points_.size(), 0.0f);
+    for (std::size_t t = 0; t < triangles_.size(); ++t) {
+        const Triangle& tri = triangles_[t];
+        if (!(areas_[t] > 0.0f)) continue;
+        float sum = 0.0f;
+        int edges = 0;
+        for (int e = 0; e < 3; ++e) {
+            const std::int32_t i = tri[e], j = tri[(e + 1) % 3];
+            const Vec3f d = points_[j] - points_[i];
+            const float d2 = d.dot(d);
+            if (!(d2 > 0.0f)) continue;
+            sum += (vertexNormals_[j] - vertexNormals_[i]).dot(d) / d2;
+            ++edges;
+        }
+        if (edges == 0 || !std::isfinite(sum)) continue;
+        const float k = sum / static_cast<float>(edges);
+        for (const std::int32_t idx : tri) {
+            vertexCurvatures_[idx] += k * areas_[t];
+            weights[idx] += areas_[t];
+        }
+    }
+    for (std::size_t v = 0; v < points_.size(); ++v) vertexCurvatures_[v] = weights[v] > 0.0f ? vertexCurvatures_[v] / weights[v] : 0.0f;
 }
 
 void ScalpMesh::updateHash() {
@@ -211,6 +237,13 @@ Vec3f ScalpMesh::normal(const StrandRoot& root) const {
     const float w = 1.0f - root.u - root.v;
     const Vec3f n = vertexNormals_[tri[0]] * w + vertexNormals_[tri[1]] * root.u + vertexNormals_[tri[2]] * root.v;
     return n.normalized();
+}
+
+float ScalpMesh::curvature(const StrandRoot& root) const {
+    assert(root.face >= 0 && static_cast<std::size_t>(root.face) < triangles_.size());
+    const Triangle& tri = triangles_[static_cast<std::size_t>(root.face)];
+    const float w = 1.0f - root.u - root.v;
+    return vertexCurvatures_[tri[0]] * w + vertexCurvatures_[tri[1]] * root.u + vertexCurvatures_[tri[2]] * root.v;
 }
 
 // ---------------------------------------------------------------------------

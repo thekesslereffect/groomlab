@@ -360,7 +360,8 @@ and any `attribute_map` of that name then reads the strands per point (see below
   updates the groom.
 - **Expressions:** they compile once and run per strand, or per point when they use a point
   variable or point channel.
-  - **Variables:** `u v` (root UV), `x y z` (root position), `nx ny nz` (root normal), `rand`
+  - **Variables:** `u v` (root UV), `x y z` (root position), `nx ny nz` (root normal), `curvature`
+    (the skin's at the root, 1 / scene units: above 0 on a bulge, below 0 in a hollow), `rand`
     (stable per strand), `index`, and any strand channel. The strand's shape: `length`,
     `longest` (the set's longest strand, of its core strands: the same at every preview density;
     `index` is the one variable a thinned preview changes), `reach` (root to tip), `straightness` (reach / length),

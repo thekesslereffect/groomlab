@@ -49,6 +49,22 @@ TEST(Expression, ArithmeticAndPrecedence) {
     EXPECT_FLOAT_EQ(eval("x + y * 10 + z * 100"), 321.0f);  // root position without a scalp: the first point
 }
 
+TEST(Expression, CurvatureIsTheSkinsAtTheRoot) {
+    // 1 / R on a ball of radius R (its normals out: above 0), 0 on a plane.
+    const auto ball = test::makeSphere(24, 48, 2.0f);
+    const auto plane = test::makePlane(6);
+    const Expression e("$curvature");
+    for (int r = 3; r < 21; r += 2) {  // (away from the poles and the seam, whose points are doubled)
+        for (int q = 3; q < 45; q += 5) {
+            const int f = (r * 48 + q) * 2 + (q & 1);
+            EXPECT_NEAR(e.evaluateAt(StrandRoot{f, 0.3f, 0.3f}, ball.get()), 0.5f, 0.02f) << "ring " << r << ", quad " << q;
+        }
+    }
+    for (std::size_t f = 0; f < plane->triangleCount(); ++f) {
+        EXPECT_NEAR(e.evaluateAt(StrandRoot{static_cast<std::int32_t>(f), 0.3f, 0.3f}, plane.get()), 0.0f, 1e-6f);
+    }
+}
+
 TEST(Expression, RandomIsStablePerStrandAndInRange) {
     StrandSet s;
     for (int i = 0; i < 200; ++i) s.addStrand(static_cast<StrandId>(1000 + i), {{0, 0, 0}, {0, 1, 0}});

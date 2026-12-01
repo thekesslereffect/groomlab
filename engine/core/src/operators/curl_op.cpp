@@ -148,6 +148,18 @@ public:
                                          "a Width node before it)"}
                 .soft(0, 10)
                 .when("shape", {"coil"}),
+            ParamSpec{"flatness", 0.0, "Helix and coil: how flat each turn is, 0 round to 1 flat (a wave in each strand's plane): "
+                                       "hair between curly and wavy, its turns ellipses",
+                      "fraction"}
+                .range(0, 1)
+                .when("shape", {"helix", "coil"}),
+            ParamSpec{"leftHanded", 0.0, "Helix and coil: the share of the strands winding the other way round, picked at random "
+                                         "(each clump's with coherence clump); 0: all one way, 0.5: half each way, as real "
+                                         "curly hair winds both ways",
+                      "fraction"}
+                .range(0, 1)
+                .adv()
+                .when("shape", {"helix", "coil"}),
             ParamSpec{"phase", 0.0, "Where along a turn every curl starts, in turns (0-1; mappable)", "turns"}.soft(0, 1)
                 .adv(),
             ParamSpec{"phaseRandom", 1.0, "How much of a turn each strand's (or clump's) start varies at random, 0-1 (mappable)",

@@ -1998,6 +1998,24 @@ TEST(ToGuides, AFractionIsSpreadEvenlyOverTheScalp) {
     EXPECT_GT(even, 1.2f * hashed) << "even " << even << ", by ID " << hashed;
 }
 
+TEST(ToGuides, ACountMakesThatManyGuides) {
+    // by count: exactly that many guides (spread as a fraction's are), all of them where there are fewer.
+    LookGraph lg(400.0);
+    const NodeId toGuides = lg.add(op::kToGuides, lg.scatter);
+    ParamSet& p = lg.g.node(toGuides).params();
+    p.set("by", std::string("count"));
+    p.set("count", std::int64_t{37});
+    EXPECT_EQ(std::get<GuidesPtr>(lg.evalValue(toGuides))->size(), 37u);
+    p.set("count", std::int64_t{120});
+    EXPECT_EQ(std::get<GuidesPtr>(lg.evalValue(toGuides))->size(), 120u);
+    // (All of them: every strand a preview holds, as fraction 1 takes.)
+    p.set("by", std::string("fraction"));
+    const std::size_t all = std::get<GuidesPtr>(lg.evalValue(toGuides))->size();
+    p.set("by", std::string("count"));
+    p.set("count", static_cast<std::int64_t>(all + 50));
+    EXPECT_EQ(std::get<GuidesPtr>(lg.evalValue(toGuides))->size(), all);
+}
+
 }  // namespace
 }  // namespace groomlab
 

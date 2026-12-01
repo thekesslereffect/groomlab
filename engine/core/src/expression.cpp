@@ -41,13 +41,15 @@ enum Var : std::uint8_t {
     kT, kPT, kPX, kPY, kPZ, kPointIndex,                                   // the point (per point)
     kFrame, kTime,                                                         // the evaluated time
     kId, kFaceId, kPrefX, kPrefY, kPrefZ,                                  // XGen's $id, $faceId, $Pref
+    kCurvature,                                                            // the skin's at the root
     kVarCount
 };
 const char* const kVarNames[] = {"u",      "v",       "x",       "y",     "z",            "nx",   "ny",   "nz",   "rand",
                                  "index",  "length",  "longest", "reach", "straightness", "lift", "tipx", "tipy", "tipz",
                                  "t",      "pt",      "px",      "py",    "pz",           "pointIndex",
                                  "frame",  "time",
-                                 "id",     "faceId",  "prefx",   "prefy", "prefz"};
+                                 "id",     "faceId",  "prefx",   "prefy", "prefz",
+                                 "curvature"};
 static_assert(sizeof(kVarNames) / sizeof(kVarNames[0]) == kVarCount, "every variable has a name");
 
 // Built-in vectors: three variables each.
@@ -2527,7 +2529,7 @@ Expression::Expression(const std::string& text, const std::vector<std::pair<std:
     }
     for (const Op& op : program_) {
         if (op.kind != Op::Variable) continue;
-        readsRoot_ = readsRoot_ || op.code <= kNZ || op.code == kLift;
+        readsRoot_ = readsRoot_ || op.code <= kNZ || op.code == kLift || op.code == kCurvature;
         readsRef_ = readsRef_ || (op.code >= kPrefX && op.code <= kPrefZ);
         readsShape_ = readsShape_ || (op.code >= kLength && op.code <= kTipZ);
         readsLongest_ = readsLongest_ || op.code == kLongest;
@@ -2585,6 +2587,7 @@ void rootVariables(std::array<float, kVarCount>& vars, const StrandRoot& root, c
     vars[kNX] = n.x;
     vars[kNY] = n.y;
     vars[kNZ] = n.z;
+    vars[kCurvature] = rooted ? scalp->curvature(root) : 0.0f;
     if (reference) {
         const Vec3f r = rooted ? scalp->restPositionOr(root, p) : p;
         vars[kPrefX] = r.x;

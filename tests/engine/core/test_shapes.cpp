@@ -1083,6 +1083,61 @@ TEST(Curl, WavesAndZigzagsLieInAPlane) {
     EXPECT_GT(turned, out->strandCount() / 2);
 }
 
+TEST(Curl, FlatnessFlattensEachTurnAndLeftHandedWindsTheOtherWay) {
+    // Straight strands, every helix starting at the same phase, the strands' own points.
+    ShapeGraph sg;
+    const StrandsPtr before = sg.eval(sg.scatter);
+    auto curl = [&](double flatness, double left) {
+        return sg.eval(sg.add(op::kCurl, sg.scatter,
+                              {{"radius", 0.05}, {"randomness", 0.0}, {"phaseRandom", 0.0}, {"frequency", 3.0},
+                               {"profile", Ramp::constant(1.0f)}, {"tolerance", 0.0}, {"keepLength", false},
+                               {"flatness", flatness}, {"leftHanded", left}}));
+    };
+    // Which way strand s winds about its own line: +1 or -1 (most of its turns), 0 if flat.
+    auto winding = [&](const StrandSet& out, std::size_t s) {
+        const std::size_t n = out.strandPointCount(s);
+        const Vec3f way = (before->strandPoints(s)[n - 1] - before->strandPoints(s)[0]).normalized();
+        float sum = 0.0f;
+        for (std::size_t i = 2; i < n; ++i) sum += moved(out, *before, s, i - 1).cross(moved(out, *before, s, i)).dot(way);
+        return sum > 1e-6f ? 1 : sum < -1e-6f ? -1 : 0;
+    };
+    const StrandsPtr round = curl(0.0, 0.0), flat = curl(1.0, 0.0), half = curl(0.5, 0.0);
+    const StrandsPtr left = curl(0.0, 1.0), mixed = curl(0.0, 0.5);
+    std::size_t lefts = 0;
+    for (std::size_t s = 0; s < round->strandCount(); ++s) {
+        const int hand = winding(*round, s);
+        ASSERT_NE(hand, 0);
+        EXPECT_EQ(winding(*left, s), -hand) << "strand " << s;
+        EXPECT_EQ(winding(*flat, s), 0) << "flat: a wave in one plane";
+        lefts += winding(*mixed, s) == -hand ? 1 : 0;
+        Vec3f across;
+        float shortest = 1.0f, longest = 0.0f;
+        for (std::size_t i = 1; i < round->strandPointCount(s); ++i) {
+            // Wound left: the same distance from the line, the mirror image of the helix.
+            EXPECT_NEAR(moved(*left, *before, s, i).length(), moved(*round, *before, s, i).length(), 1e-5f);
+            const Vec3f d = moved(*flat, *before, s, i);
+            if (d.length() > 1e-3f) {
+                if (across.length() == 0.0f) across = d.normalized();
+                EXPECT_GT(std::fabs(d.normalized().dot(across)), 0.9999f) << "flat: out of its plane";
+            }
+            if (i > round->strandPointCount(s) / 2) {  // (past the ease)
+                const float r = moved(*half, *before, s, i).length();
+                shortest = std::min(shortest, r);
+                longest = std::max(longest, r);
+            }
+        }
+        EXPECT_NEAR(longest, 0.05f, 3e-3f);
+        EXPECT_NEAR(shortest, 0.025f, 3e-3f) << "half flat: an ellipse half as wide as long";
+    }
+    const float share = static_cast<float>(lefts) / static_cast<float>(round->strandCount());
+    EXPECT_NEAR(share, 0.5f, 0.2f) << lefts << " of " << round->strandCount();
+    // None of either: the helix as it was.
+    EXPECT_EQ(round->positions(), sg.eval(sg.add(op::kCurl, sg.scatter,
+                                                 {{"radius", 0.05}, {"randomness", 0.0}, {"phaseRandom", 0.0}, {"frequency", 3.0},
+                                                  {"profile", Ramp::constant(1.0f)}, {"tolerance", 0.0}, {"keepLength", false}}))
+                                       ->positions());
+}
+
 TEST(Curl, PhaseStartsEveryCurlAtTheSamePlace) {
     // No randomness of phase: every strand starts its helix at `phase`; half a turn further,
     // each offset is the opposite one.

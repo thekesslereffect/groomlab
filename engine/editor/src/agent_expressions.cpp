@@ -70,6 +70,7 @@ const std::vector<std::pair<std::string, std::string>>& expressionVariables() {
         {"prefx", "root on the scalp's rest pose x"}, {"prefy", "... y"}, {"prefz", "... z"}, {"Pref", "the rest root (vector)"},
         {"rand", "stable random number in [0, 1) per strand"}, {"id", "the strand's ID (low 24 bits)"},
         {"faceId", "the root's triangle"}, {"index", "the strand's place in the set, 0 to 1"},
+        {"curvature", "the skin's curvature at the root, 1 / scene units: above 0 on a bulge, below 0 in a hollow"},
         {"length", "the strand's length"}, {"longest", "the set's longest strand"},
         {"reach", "root to tip, straight"}, {"straightness", "reach / length (1 straight)"},
         {"lift", "how far it points off the scalp: 1 straight out, 0 along it"},

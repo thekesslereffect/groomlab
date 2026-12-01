@@ -49,7 +49,7 @@ GROOMLAB_STAGE(Clump, "clump", "strength volumize flatness repelRadius strengthR
                "affect strength repelRadius volumize flatness strengthRandom volumizeRandom seed")
 GROOMLAB_STAGE(Noise, "noise", "amplitude fraction frequency", "profile", "", "affect amplitude frequency fraction octaves seed")
 GROOMLAB_STAGE(Curl, "curl", "radius frequency randomness phase phaseRandom spacingRandom weight", "frequencyProfile profile", "weightDirection",
-               "affect radius frequency randomness phase phaseRandom coilWidths spacingRandom weight seed")
+               "affect radius frequency randomness phase phaseRandom coilWidths spacingRandom weight flatness leftHanded seed")
 GROOMLAB_STAGE(Width, "width", "width randomness", "profile", "", "affect width randomness seed")
 // (An auto Part's splitAngle and minLength pick which lines it finds: the CPU's.)
 GROOMLAB_STAGE(Part, "part", "strength width", "profile", "", "affect strength width")

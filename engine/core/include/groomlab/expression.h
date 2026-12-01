@@ -23,6 +23,8 @@
 //   rand        stable random number in [0, 1) per strand (from its ID)
 //   id          the strand's ID, its low 24 bits (a whole number)     faceId   the root's triangle
 //   prefx, prefy, prefz   the root on the scalp's rest pose (where it is without one); Pref whole
+//   curvature   the skin's mean curvature at the root, 1 / scene units (1 / R on a ball of radius
+//               R): above 0 where it bulges (a crown), below 0 in a hollow (a nape), 0 flat
 //   index      strand position in the set, 0 to 1 (its place among the set's strands: strands
 //               added or removed before it change it, and so does a thinned preview, which
 //               holds fewer: the one variable a preview gives otherwise than the render)
@@ -253,7 +255,7 @@ public:
     static int binaryCode(const std::string& op);  // "+", "-", "*", "/", "^", "<", "<=", ">", ">=", "==", "!=", "%"
     // Strand s's variables as an evaluation of it sets them, kVariables floats by Op::code (the
     // strand's own: point variables at its root, as evaluate() reads them).
-    static constexpr std::size_t kVariables = 31;
+    static constexpr std::size_t kVariables = 32;
     void strandVariablesInto(const StrandSet& strands, std::size_t s, const ScalpMesh* scalp, const Bound& bound,
                              float* vars) const;
 

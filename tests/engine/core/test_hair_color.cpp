@@ -246,6 +246,7 @@ TEST(HairColor, EveryParamChangesWhatItWrites) {
         {"map", melanin, "tint"},
         {"map", color, "tint"},
         {"greys", melanin, 0.5},
+        {"greyTint", {{"melaninRandom", 0.0}, {"greys", 1.0}}, 1.0},
         {"melaninRandom", melanin, 0.3},
         {"valueRandom", color, 0.5},
         {"hueRandom", melanin, 0.5},

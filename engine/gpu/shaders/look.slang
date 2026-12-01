@@ -3431,6 +3431,13 @@ float curlEase(float arc, float t, float frequency) {
 // spacingRandom) of key `key` (from the strand's or clump's four draws).
 uint curlSpacingKey(float4 r) { return curlSpacingKey(r.x, r.y, r.z, r.w); }
 bool curlProfiled() { return gFlag2.x != 0u; }
+// A helix's or coil's flatness (gOctaveSeeds[0].x, 0 to 1: each turn an ellipse, at 1 a wave) and
+// the share of the strands, or clumps, winding the other way round (.y), picked by the key's hash.
+float curlFlatness() { return asfloat(gOctaveSeeds[0].x); }
+float curlHand(uint key) {
+    const float left = asfloat(gOctaveSeeds[0].y);
+    return left > 0.0f && float(curlHash(key ^ 0x1EF7A5Du) >> 8) * (1.0f / 16777216.0f) < left ? -1.0f : 1.0f;
+}
 // Weighted curls (gValue2.y: the weight's multiplier, mapped too; 0: none).
 bool curlWeighed() { return gValue2.y > 0.0f; }
 // The load per turn hanging below a point (curlStretchOf's weight) for a curl of radius `radius`
@@ -3821,7 +3828,7 @@ float clumpAxisAt(uint c, float t, out Frame frame, out float parc, out float st
 // weighted, the axis's stretch there (0: none).
 float3 curlOffset(uint s, uint begin, uint i, uint n, Frame fr, float w, float phase, float vary, float frequency, float plane,
                   uint key, float strandRadius, float stretch, float spacing) {
-    return curlOffsetOf(fr, curlTurnOf(s, begin, i, n, w, phase, vary, frequency, key, strandRadius, stretch, spacing), plane);
+    return curlOffsetOf(fr, curlTurnOf(s, begin, i, n, w, phase, vary, frequency, key, strandRadius, stretch, spacing), plane, key);
 }
 // The curl's radius and angle at point i (curlOffset's, before the frame).
 struct CurlTurn {
@@ -3845,8 +3852,16 @@ CurlTurn curlTurnOf(uint s, uint begin, uint i, uint n, float w, float phase, fl
     c.angle = curlAngle(frequency, w, phase, spacing, key);
     return c;
 }
-float3 curlOffsetOf(Frame fr, CurlTurn c, float plane) {
-    if (gFlag.x == 0u || gFlag.x == 3u) return fr.n * (c.r * cos(c.angle)) + fr.b * (c.r * sin(c.angle));
+float3 curlOffsetOf(Frame fr, CurlTurn c, float plane, uint key) {
+    if (gFlag.x == 0u || gFlag.x == 3u) {
+        const float flat = curlFlatness(), hand = curlHand(key);
+        if (flat == 0.0f && hand > 0.0f) return fr.n * (c.r * cos(c.angle)) + fr.b * (c.r * sin(c.angle));
+        // Flattened: each turn an ellipse, its long axis turned toward the strand's plane by the
+        // flatness (at 1 a wave in that plane, as a wave's); wound left: the other way round.
+        const float turn = plane * flat;
+        const float3 across = fr.n * cos(turn) + fr.b * sin(turn), side = fr.b * cos(turn) - fr.n * sin(turn);
+        return across * (c.r * cos(c.angle)) + side * (c.r * (1.0f - flat) * hand * sin(c.angle));
+    }
     // A wave or zigzag in the plane at the strand's angle about it.
     const float3 across = fr.n * cos(plane) + fr.b * sin(plane);
     return across * (c.r * (gFlag.x == 1u ? sin(c.angle) : zigzagWave(c.angle)));
@@ -3896,6 +3911,12 @@ float curlRunSquared(float r, float rp, float rate, float angle) {
         const float slope = u - floor(u) - 0.5f > 0.0f ? -0.636619772f : 0.636619772f;  // zigzagWave's, per radian
         const float o = rp * zigzagWave(angle) + r * rate * slope;
         return o * o;
+    }
+    const float q = 1.0f - curlFlatness();
+    if (q < 1.0f) {
+        // An ellipse's: its long way's and its short way's (q of it) parts.
+        const float a = rp * cos(angle) - r * rate * sin(angle), b = rp * sin(angle) + r * rate * cos(angle);
+        return a * a + q * q * (b * b);
     }
     return rp * rp + r * rate * (r * rate);
 }
@@ -4040,7 +4061,7 @@ void curlStrandKeepingLength(uint s, uint begin, uint n) {
             float parcThere;
             axisWalkAt(wa, xs - float(k), fr, parcThere, kNoStretch);
         }
-        storePoint(gOut, begin + i, at + curlOffsetOf(fr, c, plane));
+        storePoint(gOut, begin + i, at + curlOffsetOf(fr, c, plane, key));
         hairBefore = hair;
         rBefore = c.r;
         angleBefore = c.angle;

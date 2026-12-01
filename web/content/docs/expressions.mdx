@@ -94,6 +94,7 @@ becomes `[x, x, x]`. A vector where a number is needed is an error (write `.x`, 
 | `P` (`x`, `y`, `z`) | `$P`, `$Pg`, `$Pw`, `$Pgw` | The root's position, in world space. |
 | `N` (`nx`, `ny`, `nz`) | `$N`, `$Ng` | The scalp's normal at the root. |
 | `Pref` (`prefx`, `prefy`, `prefz`) | `$Pref`, `$Prefg`, `$Prefw`, `$Prefgw` | The root on the scalp's rest pose; `P` when the scalp has none. |
+| `curvature` | | How curved the skin is at the root, 1 over scene units (1 / R on a ball of radius R): above 0 where it bulges (the crown), below 0 in a hollow (the nape), 0 where it is flat. |
 | `u`, `v` | `$u`, `$v` | The root's UV on the scalp's UV set (0 without UVs). See the note below. |
 | `id` | `$id` | The strand's ID, its low 24 bits: a whole number that stays with the strand as others are added or removed. |
 | `faceId` | `$faceId` | The scalp triangle the root sits on (-1 for a strand not on the scalp). |

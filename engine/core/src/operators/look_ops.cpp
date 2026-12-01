@@ -2473,9 +2473,17 @@ public:
     PortSpec output() const override { return {"guides", PortType::Guides}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
+            notAnimatable({"by", std::string("fraction"),
+                           "fraction: a share of the strands become guides; count: that many guides", "", {"fraction", "count"}}),
             notAnimatable({"fraction", 1.0, "Fraction of the strands that become guides, spread evenly over the scalp (stable), "
                                             "of those every preview holds (all of a small or unthinned set)", "fraction"})
-                .range(0, 1),
+                .range(0, 1)
+                .when("by", {"fraction"}),
+            notAnimatable(ParamSpec{"count", std::int64_t{200}, "How many guides, spread evenly over the scalp (stable): of the "
+                                                                 "strands every preview holds, all of them where there are fewer"}
+                              .range(1, 1000000)
+                              .soft(10, 2000))
+                .when("by", {"count"}),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the choice"}).adv(),
             ParamSpec{"channels", true, "Carry strand channels over as guide attributes (point channels as per-point layers)"}.adv(),
             ParamSpec{"color", Vec3f(0.25f, 0.85f, 0.55f), "The color these guides draw in when they are shown as guides "
@@ -2487,7 +2495,8 @@ public:
         const StrandsPtr in = requireStrands(inputs, 0, op::kToGuides);
         auto out = std::make_shared<GuideSet>();
         out->setDisplayColor(params().getVec3("color"));
-        const float fraction = static_cast<float>(params().getDouble("fraction"));
+        const bool byCount = params().getString("by") == "count";
+        const float fraction = byCount ? 0.0f : static_cast<float>(params().getDouble("fraction"));
         const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
         const bool channels = params().getBool("channels");
         std::vector<std::string> names = channels ? in->strandChannelNames() : std::vector<std::string>{};
@@ -2498,14 +2507,64 @@ public:
         std::vector<const std::vector<float>*> strandValues, pointValues;  // the channels of `names` and `layers`
         for (const std::string& name : names) strandValues.push_back(in->strandChannel(name));
         for (const std::string& name : layers) pointValues.push_back(in->pointChannel(name));
-        // Version 2, a fraction below 1: that share of the core strands, spread evenly over the scalp.
+        // Version 2, a fraction below 1 (or a count): that share of the core strands (that many),
+        // spread evenly over the scalp.
         std::vector<char> picked;
-        if (nodeVersion() >= 2 && fraction < 1.0f) {
+        if (byCount || nodeVersion() >= 2 && fraction < 1.0f) {
             picked.assign(in->strandCount(), 0);
             std::size_t cores = 0;
             for (std::size_t s = 0; s < in->strandCount(); ++s) cores += core.core(s) && in->strandPointCount(s) >= 2 ? 1 : 0;
-            const auto want = static_cast<std::size_t>(std::lround(static_cast<double>(std::max(fraction, 0.0f)) * static_cast<double>(cores)));
-            if (want > 0) {
+            const auto want = byCount ? std::min(cores, static_cast<std::size_t>(std::max<std::int64_t>(1, params().getInt("count"))))
+                                      : static_cast<std::size_t>(std::lround(static_cast<double>(std::max(fraction, 0.0f)) * static_cast<double>(cores)));
+            if (byCount && want >= cores) {
+                for (std::size_t s = 0; s < in->strandCount(); ++s) picked[s] = core.core(s) ? 1 : 0;
+            } else if (byCount && want > 0) {
+                // Exactly that many: the even spots (about as many as asked) asked for more until
+                // there are enough core strands among them, the extra ones dropped at random.
+                std::vector<std::size_t> spots;
+                std::size_t ask = want;
+                for (int tries = 0; tries < 8; ++tries) {
+                    spots.clear();
+                    for (const std::size_t s : pickSpreadCount(*in, scalpOf(ctx), ask, seed)) {
+                        if (s < picked.size() && core.core(s) && in->strandPointCount(s) >= 2) spots.push_back(s);
+                    }
+                    std::sort(spots.begin(), spots.end());  // (two spots can find one strand)
+                    spots.erase(std::unique(spots.begin(), spots.end()), spots.end());
+                    if (spots.size() >= want) break;
+                    ask = std::max(ask + 1, static_cast<std::size_t>(std::ceil(1.05 * static_cast<double>(ask) * static_cast<double>(want) /
+                                                                                 static_cast<double>(std::max<std::size_t>(spots.size(), 1)))));
+                }
+                std::sort(spots.begin(), spots.end(), [&](std::size_t a, std::size_t b) {
+                    return hashCombine(in->ids()[a], seed ^ 0x7C07) < hashCombine(in->ids()[b], seed ^ 0x7C07);
+                });
+                if (spots.size() > want) spots.resize(want);
+                for (const std::size_t s : spots) picked[s] = 1;
+                // Still short (the spots no denser): the core strands farthest from the guides so far.
+                if (spots.size() < want) {
+                    std::vector<std::size_t> rest;
+                    for (std::size_t s = 0; s < in->strandCount(); ++s) {
+                        if (!picked[s] && core.core(s) && in->strandPointCount(s) >= 2) rest.push_back(s);
+                    }
+                    std::vector<float> nearest(rest.size(), std::numeric_limits<float>::max());
+                    auto closer = [&](std::size_t to) {
+                        const Vec3f at = in->strandPoints(to)[0];
+                        parallelFor(0, rest.size(), [&](std::size_t k) {
+                            const Vec3f d = in->strandPoints(rest[k])[0] - at;
+                            nearest[k] = std::min(nearest[k], d.dot(d));
+                        }, 1024);
+                    };
+                    for (const std::size_t s : spots) closer(s);
+                    for (std::size_t added = spots.size(); added < want && !rest.empty(); ++added) {
+                        std::size_t far = 0;
+                        for (std::size_t k = 1; k < rest.size(); ++k) {
+                            if (nearest[k] > nearest[far]) far = k;
+                        }
+                        picked[rest[far]] = 1;
+                        nearest[far] = -1.0f;
+                        closer(rest[far]);
+                    }
+                }
+            } else if (want > 0) {
                 for (const std::size_t s : pickSpreadCount(*in, scalpOf(ctx), want, seed)) {
                     if (s < picked.size()) picked[s] = 1;
                 }

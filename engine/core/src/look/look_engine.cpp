@@ -1820,7 +1820,8 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
             c.flag[3] = in ? static_cast<std::uint32_t>(in->centers) : 0u;  // (its root normals follow its frames)
             c.dispatch[1] = in ? static_cast<std::uint32_t>(in->samples) : 0u;  // a center's samples (look.slang clumpSamples)
         }
-        if (p.stage.kind == StageKind::Transform) std::memcpy(c.octaveSeeds, p.more, sizeof c.octaveSeeds);  // (look.slang gMore)
+        // (Transform's vectors, look.slang gMore; Curl's flatness and left-handed share, curlFlatness.)
+        if (p.stage.kind == StageKind::Transform || p.stage.kind == StageKind::Curl) std::memcpy(c.octaveSeeds, p.more, sizeof c.octaveSeeds);
         return c;
     };
     // FieldCS (and LongestCS before it) making a field's values from the points the stage takes.
