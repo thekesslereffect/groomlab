@@ -823,8 +823,9 @@ Vec3f flowVelocity(const Vec3f& at, const Vec3f& dir, float speed, float gust, s
 
 // ---- Settings ---------------------------------------------------------------------------------
 
-SimSettings SimSettings::fromParams(const ParamSet& p) {
+SimSettings SimSettings::fromParams(const ParamSet& p, int nodeVersion) {
     SimSettings s;
+    s.wetHeavier = nodeVersion == 1 ? 1.0f : 0.3f;  // (version 2: wetWeight 1 the physics)
     auto f = [&](const char* name, float fallback) { return static_cast<float>(p.getDouble(name, fallback)); };
     s.stiffness = f("stretchStiffness", s.stiffness);
     s.bend = f("bend", s.bend);
@@ -919,6 +920,7 @@ std::uint64_t SimSettings::hash() const {
                           currentDirection.z, dryTime, wetWeight, rain}) {
         h = hashFloat(h, v);
     }
+    if (wetHeavier != 1.0f) h = hashFloat(h, wetHeavier);  // (version 1's: the hash made before)
     return h;
 }
 
@@ -1609,8 +1611,9 @@ void GuideSolver::Impl::solve(const SimInputs& in, int frames, const std::functi
                 // Gravity (heavier while wet above the water), buoyancy, and the water's drag toward its
                 // flow taking over from the air's as the point goes under.
                 const float u = under[j];
-                vel = restGravity.empty() ? v[i] + gravity * (h * (1.0f + s.wetWeight * wet[i] * (1.0f - u))) + lift * (h * u)
-                                          : v[i] + pull * h + gravity * (h * s.wetWeight * wet[i] * (1.0f - u)) + lift * (h * u);
+                const float heavier = s.wetHeavier * s.wetWeight;
+                vel = restGravity.empty() ? v[i] + gravity * (h * (1.0f + heavier * wet[i] * (1.0f - u))) + lift * (h * u)
+                                          : v[i] + pull * h + gravity * (h * heavier * wet[i] * (1.0f - u)) + lift * (h * u);
                 const Vec3f inAir = air + (vel - air) * dragHere;
                 const Vec3f inWater = flow + (vel - flow) * waterDragFactor;
                 vel = inAir + (inWater - inAir) * u;

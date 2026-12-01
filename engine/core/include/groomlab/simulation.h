@@ -160,7 +160,11 @@ struct SimSettings {
     float currentSpeed = 0.0f; // the water's flow, scene units per second
     Vec3f currentDirection{1.0f, 0.0f, 0.0f};
     float dryTime = 10.0f;     // seconds a wet point takes to dry most of the way (to 1/e)
-    float wetWeight = 0.5f;    // how much heavier and limper wet hair is above the water, 0-1
+    float wetWeight = 1.0f;    // how much heavier and limper wet hair is above the water, 0-1
+    // How much heavier soaked hair is per unit of wetWeight: 0.3 (version 2: at wetWeight 1 the
+    // physics, 1.3 times the weight and half the bend stiffness); 1 (version 1: 1.5 times the
+    // weight and 0.75 the stiffness at its 0.5).
+    float wetHeavier = 0.3f;
     float rain = 0.0f;         // rain wetting the hair, 0-1 (1: soaked in about a second), no forces
     // Per guide and point (see the top of this file): these are the numbers where no map is set.
     float rootStiffness = 1.0f;       // rootStiffnessProfile scaled, 0 and up
@@ -179,7 +183,8 @@ struct SimSettings {
     // rootStiffness.
     bool perPointSettings() const { return rootStiffness != 1.0f || mass != 1.0f || strength != 1.0f; }
 
-    static SimSettings fromParams(const ParamSet& params);
+    // `nodeVersion`: the Simulate node's (Operator::nodeVersion; 0: the newest).
+    static SimSettings fromParams(const ParamSet& params, int nodeVersion = 0);
     // What the frames depend on (not `live`): stable across sessions and hosts (a bake's stamp).
     std::uint64_t hash() const;
 };

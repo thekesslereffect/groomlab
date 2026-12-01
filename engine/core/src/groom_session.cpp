@@ -3512,7 +3512,7 @@ std::vector<GroomSession::SimRef> GroomSession::simRefs(const std::string& viewN
     for (const auto& [name, id] : simulateNodeIds(viewNode)) {
         std::unique_ptr<SimNode>& node = sims_[name];
         if (!node) node = std::make_unique<SimNode>();
-        node->cache.configure(SimSettings::fromParams(doc_->graph.node(id).params()), fps_);
+        node->cache.configure(SimSettings::fromParams(doc_->graph.node(id).params(), doc_->graph.node(id).nodeVersion()), fps_);
         refs.push_back({name, id, node.get()});
     }
     // A node gone from the graph lets its frames go (a bake set for it stays).
@@ -3525,7 +3525,7 @@ std::vector<GroomSession::SimRef> GroomSession::simRefs(const std::string& viewN
 bool GroomSession::readsEarlierFrames(const std::string& viewNode, int firstFrame, int lastFrame) const {
     if (scalpHistoryFrames(viewNode) > 0) return true;
     for (const auto& [name, id] : simulateNodeIds(viewNode)) {
-        const SimSettings settings = SimSettings::fromParams(doc_->graph.node(id).params());
+        const SimSettings settings = SimSettings::fromParams(doc_->graph.node(id).params(), doc_->graph.node(id).nodeVersion());
         const int from = std::max(firstFrame, settings.startFrame);
         if (from > lastFrame) continue;  // it starts after them: the guides as groomed
         const auto it = sims_.find(name);
@@ -3907,7 +3907,7 @@ std::vector<SimStatus> GroomSession::simulationStatus() const {
     for (const auto& [name, id] : doc_->nodesByName) {
         const Operator& op = doc_->graph.node(id);
         if (op.typeName() != op::kSimulate) continue;
-        const SimSettings settings = SimSettings::fromParams(op.params());
+        const SimSettings settings = SimSettings::fromParams(op.params(), op.nodeVersion());
         SimStatus s;
         s.node = name;
         s.startFrame = settings.startFrame;
@@ -3951,7 +3951,7 @@ std::uint64_t GroomSession::simulationStamp(const std::string& node) const {
     if (!doc_) return 0;
     const auto it = doc_->nodesByName.find(node);
     if (it == doc_->nodesByName.end() || doc_->graph.node(it->second).typeName() != op::kSimulate) return 0;
-    return SimSettings::fromParams(doc_->graph.node(it->second).params()).hash();
+    return SimSettings::fromParams(doc_->graph.node(it->second).params(), doc_->graph.node(it->second).nodeVersion()).hash();
 }
 
 namespace {

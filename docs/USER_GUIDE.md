@@ -689,7 +689,7 @@ Simulate has no loop.
   below it floats (`buoyancy`), slows (`waterDrag`) and drifts with `currentSpeed` along
   `currentDirection`. `rain` wets hair without any force.
 - **Wet hair:** the simulation writes a `wetness` channel (0 dry to 1 soaked; it dries over
-  `dryTime` seconds). Wet hair hangs heavier (`wetWeight`) and shades wet, as after a Wet node. The look can read it as a map, for
+  `dryTime` seconds). Wet hair hangs heavier and limper (`wetWeight`, 1 as real hair: 1.3 times the weight, half the stiffness) and shades wet, as after a Wet node. The look can read it as a map, for
   example a Clump's `strength` set to `{"attribute": "wetness", "min": 0.35, "max": 0.95}`.
 - **The standalone app** shows **Simulate**, **Bake** and **Clear** on its timeline when the graph
   has a Simulate node. Save the groom after baking: the file names the bake.

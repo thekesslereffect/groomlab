@@ -609,12 +609,14 @@ public:
             notAnimatable({"featherSegmentsByLength", true, "Segments in proportion to each feather's length: Feather Segments "
                                                                  "for the longest, fewer for short feathers"})
                 .in("Feathers")
-                .when("featherMode", {"auto", "perFeather"}),
+                .when("featherMode", {"auto", "perFeather"})
+                .adv(),
             notAnimatable({"featherMinSegments", std::int64_t{2}, "With Feather Segments by Length: the fewest segments a feather gets"})
                 .range(1, 256)
                 .soft(1, 16)
                 .in("Feathers")
-                .when("featherSegmentsByLength", {"true"}),
+                .when("featherSegmentsByLength", {"true"})
+                .adv(),
             notAnimatable({"featherMinLength", 0.0, "Feathers shorter than this share of the longest make no card (drop small down "
                                                     "feathers at low LODs)", "fraction"})
                 .range(0, 1)
@@ -673,19 +675,22 @@ public:
                            "How baked values spread outside strand coverage: Full fills all empty texels from the nearest "
                            "strand for mip-safe textures; None leaves them undilated. Coverage is never padded", "",
                            {"Full", "None"}})
-                .in("Texture"),
+                .in("Texture")
+                .adv(),
             notAnimatable({"strandsRootFade", 0.06, "Share of each strands card, from its root, over which coverage fades in so "
                                                       "hair cards blend into the scalp and each other (0: none)", "fraction"})
                 .range(0, 1)
                 .soft(0, 0.2)
                 .in("Texture")
-                .when("featherMode", {"auto", "perVane", "off"}),
+                .when("featherMode", {"auto", "perVane", "off"})
+                .adv(),
             notAnimatable({"featherRootFade", 0.0, "Share of each feather card, from its shaft root, over which coverage fades in "
                                                       "(0 keeps the feather texture planted at the scalp)", "fraction"})
                 .range(0, 1)
                 .soft(0, 0.2)
                 .in("Texture")
-                .when("featherMode", {"auto", "perFeather"}),
+                .when("featherMode", {"auto", "perFeather"})
+                .adv(),
             notAnimatable({"thinnestStrand", 0.0, "Minimum solid strand width in atlas pixels. 0 preserves the upstream Width node "
                                                   "and its root-to-tip profile with antialiased fractional coverage; raise it only for "
                                                   "alpha-tested cards that need minimum solid pixels. Several Cards nodes share one "

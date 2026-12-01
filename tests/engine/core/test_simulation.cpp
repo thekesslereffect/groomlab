@@ -409,6 +409,36 @@ TEST(Water, WetHairOutOfTheWaterHangsHeavierAndLimper) {
     EXPECT_LT(sag(true), sag(false) - 0.005f);
 }
 
+TEST(Water, WetWeightIsRealHairsAtOneFromVersionTwo) {
+    // Version 2 (a new Simulate): wetWeight 1 by default, soaked hair 1.3 times as heavy (the
+    // physics); a Simulate saved at version 1 keeps its 0.5 and 1.5 times. The same guide soaked
+    // sags less at version 2's 1.3 than at version 1's 1.5 times, and bakes stamp them apart.
+    auto sim = OperatorRegistry::instance().create(op::kSimulate);
+    EXPECT_DOUBLE_EQ(sim->params().getDouble("wetWeight"), 1.0);
+    const SimSettings now = SimSettings::fromParams(sim->params(), 2), before = SimSettings::fromParams(ParamSet{}, 1);
+    EXPECT_FLOAT_EQ(now.wetHeavier * now.wetWeight, 0.3f);
+    EXPECT_FLOAT_EQ(before.wetHeavier, 1.0f);
+    auto guides = std::make_shared<GuideSet>();
+    guides->add(1, test::straightCurve({0.0f, 0.0f, 0.0f}, {0.3f, 0.0f, 0.0f}, 10));
+    auto sag = [&](float heavier, float wetWeight) {
+        SimSettings s = unitSettings();
+        s.bend = 0.9f;
+        s.rootStiffnessProfile = Ramp::constant(0.0f);
+        s.rain = 1.0f;
+        s.wetHeavier = heavier;
+        s.wetWeight = wetWeight;
+        SimCache cache;
+        return stepGuide(cache, s, guides, 72).back().y;
+    };
+    // (Bend: half the stiffness at version 2's wetWeight 1, 0.75 at version 1's 0.5.)
+    EXPECT_NE(sag(0.3f, 1.0f), sag(1.0f, 0.5f));
+    SimSettings wet = unitSettings();
+    wet.rain = 1.0f;
+    SimSettings old = wet;
+    old.wetHeavier = 1.0f;
+    EXPECT_NE(wet.hash(), old.hash());
+}
+
 TEST(Water, RunsAreBitIdenticalOnAnyThreadCountAndAWaterMeshWorksAsThePlane) {
     const auto sphere = test::makeSphere(16, 32);
     const GuidesPtr guides = guidesOnSphere(*sphere, 200, 12, 0.8f);

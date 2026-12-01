@@ -26,6 +26,10 @@ namespace {
 class SimulateOp : public Operator {
 public:
     std::string typeName() const override { return op::kSimulate; }
+    // 2: wet hair as real hair's at wetWeight 1, the new default (1.3 times the weight and half the
+    // bend stiffness soaked: SimSettings::wetHeavier); version 1 nodes keep 1.5 times and 0.75 at
+    // their 0.5.
+    int version() const override { return 2; }
     std::string category() const override { return "motion"; }
     std::vector<PortSpec> inputs() const override {
         return {{"guides", PortType::Guides}, {"collider", PortType::Mesh, true}, {"water", PortType::Mesh, true}};
@@ -71,11 +75,13 @@ public:
             notAnimatable({"windDirection", Vec3f{1.0f, 0.0f, 0.0f}, "Where the wind blows to (world space)"}).world().in("Wind"),
             notAnimatable({"windGust", 0.5, "How much the wind varies over space and time, 0-1 (as Wind's gust)"})
                 .range(0, 1)
-                .in("Wind"),
+                .in("Wind")
+                .adv(),
             notAnimatable({"windFrequency", 0.1, "Gust size: noise features per scene unit (smaller: broader gusts)", "perLength"})
                 .atLeast(0)
                 .soft(0, 1)
-                .in("Wind"),
+                .in("Wind")
+                .adv(),
             notAnimatable({"hold", 1.0, "How firmly the hair is held to its groomed shape (moving with its root) each "
                                                  "frame, times holdProfile (mappable, per point): 0 frees it, 2 "
                                                  "holds it twice as firmly"})
@@ -176,8 +182,12 @@ public:
                 .atLeast(0.01)
                 .soft(0.1, 60)
                 .in("Water").adv(),
-            notAnimatable({"wetWeight", 0.5, "How much heavier and limper wet hair is above the water, 0-1"})
-                .range(0, 1)
+            notAnimatable(ParamSpec{"wetWeight", 1.0, "How much heavier and limper wet hair is above the water, 0-1: at 1, "
+                                                     "as real hair (soaked: 1.3 times the weight, half the stiffness). "
+                                                     "Simulates saved at version 1: 1.5 times the weight and 0.75 the "
+                                                     "stiffness at their 0.5"}
+                              .range(0, 1)
+                              .formerDefault(2, 0.5))
                 .in("Water").adv(),
             notAnimatable({"rain", 0.0, "Rain wetting the hair, 0-1 (1: soaked in about a second); no forces"})
                 .range(0, 1)
