@@ -227,8 +227,15 @@ bool holds(const ParamCondition& condition, const State& s, const std::vector<Pa
     const ParamCondition* c = &condition;
     for (std::size_t hops = 0; c && !c->param.empty() && hops <= specs.size(); ++hops) {
         if (!s.params.has(c->param)) return false;
-        const std::string text = conditionText(s.params.get(c->param));
-        if (std::find(c->in.begin(), c->in.end(), text) == c->in.end()) return false;
+        if (c->above) {
+            const ParamValue& v = s.params.get(c->param);
+            const double* d = std::get_if<double>(&v);
+            const std::int64_t* i = std::get_if<std::int64_t>(&v);
+            if (!std::holds_alternative<MapRef>(v) && !((d ? *d : i ? static_cast<double>(*i) : 0.0) > *c->above)) return false;
+        } else {
+            const std::string text = conditionText(s.params.get(c->param));
+            if (std::find(c->in.begin(), c->in.end(), text) == c->in.end()) return false;
+        }
         const auto on = std::find_if(specs.begin(), specs.end(), [&](const ParamSpec& p) { return p.name == c->param; });
         c = on == specs.end() ? nullptr : &on->showWhen;
     }

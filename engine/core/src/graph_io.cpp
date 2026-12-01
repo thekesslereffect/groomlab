@@ -709,7 +709,10 @@ std::string paramSpecJson(const ParamSpec& p) {
     if (p.max) param["max"] = *p.max;
     if (p.softMin || p.min) param["softMin"] = p.softMin ? *p.softMin : *p.min;
     if (p.softMax || p.max) param["softMax"] = p.softMax ? *p.softMax : *p.max;
-    if (!p.showWhen.empty()) param["showWhen"] = {{"param", p.showWhen.param}, {"in", p.showWhen.in}};
+    if (!p.showWhen.empty()) {
+        param["showWhen"] = p.showWhen.above ? json{{"param", p.showWhen.param}, {"above", *p.showWhen.above}}
+                                             : json{{"param", p.showWhen.param}, {"in", p.showWhen.in}};
+    }
     if (p.channelOptional) param["channelOptional"] = true;
     if (!p.label.empty()) param["label"] = p.label;
     if (!p.choiceLabels.empty()) param["choiceLabels"] = p.choiceLabels;

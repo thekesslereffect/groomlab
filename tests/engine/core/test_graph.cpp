@@ -2472,6 +2472,13 @@ TEST(ParamSpecs, ConditionsReadValuesByOneRule) {
     EXPECT_FALSE(conditionHolds(when, json(4)));
     EXPECT_TRUE(conditionHolds(json(), json(4))) << "no condition: it holds";
     EXPECT_TRUE(conditionHolds(json::object(), json(4)));
+    // Numeric: above a number (a switch as 0 or 1); a map always (it varies).
+    const json above = {{"param", "limitDistance"}, {"above", 0.0}};
+    EXPECT_TRUE(conditionHolds(above, json(0.5)));
+    EXPECT_FALSE(conditionHolds(above, json(0.0)));
+    EXPECT_FALSE(conditionHolds(above, json(-1)));
+    EXPECT_TRUE(conditionHolds(above, json(true)));
+    EXPECT_TRUE(conditionHolds(above, json{{"expression", "rand"}}));
 }
 
 TEST(ParamSpecs, EveryOperatorsRangesAreSound) {
@@ -2499,14 +2506,19 @@ TEST(ParamSpecs, EveryOperatorsRangesAreSound) {
             if (p.contains("showWhen")) {
                 // By a param's value alone (never by an input linked: graph.h ParamCondition).
                 const nlohmann::json& when = p["showWhen"];
-                ASSERT_EQ(when.size(), 2u) << what << ": showWhen is {param, in}: " << when.dump();
-                ASSERT_TRUE(when.contains("param") && when.contains("in")) << what << ": " << when.dump();
+                ASSERT_EQ(when.size(), 2u) << what << ": showWhen is {param, in} or {param, above}: " << when.dump();
+                ASSERT_TRUE(when.contains("param") && (when.contains("in") || when.contains("above"))) << what << ": " << when.dump();
                 const std::string other = when["param"].get<std::string>();
                 ASSERT_TRUE(byName.count(other)) << what << " shows when " << other;
                 EXPECT_NE(other, p["name"].get<std::string>()) << what << " shows by itself";
-                const nlohmann::json& choices = byName[other]["choices"];
-                for (const nlohmann::json& v : when["in"]) {
-                    if (!choices.empty()) EXPECT_NE(std::find(choices.begin(), choices.end(), v), choices.end()) << what << ": " << v;
+                if (when.contains("above")) {
+                    // (Numeric: by a number param.)
+                    EXPECT_TRUE(byName[other]["default"].is_number()) << what << " shows above " << other << ", not a number";
+                } else {
+                    const nlohmann::json& choices = byName[other]["choices"];
+                    for (const nlohmann::json& v : when["in"]) {
+                        if (!choices.empty()) EXPECT_NE(std::find(choices.begin(), choices.end(), v), choices.end()) << what << ": " << v;
+                    }
                 }
                 // The chain up (a param shows while the one it names does) ends.
                 std::set<std::string> seen = {p["name"].get<std::string>()};

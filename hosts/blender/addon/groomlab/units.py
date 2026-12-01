@@ -57,10 +57,17 @@ def condition_text(value):
 
 
 def condition_holds(condition, value):
-    """Whether a condition ({"param", "in"}: showWhen, unitWhen) holds for its param's `value` (the
-    core's conditionHolds). No condition: it holds."""
+    """Whether a condition ({"param", "in"}, or {"param", "above"}: showWhen, unitWhen) holds for its
+    param's `value` (the core's conditionHolds). No condition: it holds."""
     if not isinstance(condition, dict) or not condition.get("param"):
         return True
+    above = condition.get("above")
+    if isinstance(above, (int, float)) and not isinstance(above, bool):
+        # (Numeric: while the value, a number or a switch as 0 or 1, is above it.)
+        if isinstance(value, dict):
+            return True  # (a map: it varies)
+        v = float(value) if isinstance(value, (int, float)) else 0.0
+        return v > above
     return condition_text(value) in (condition.get("in") or [])
 
 

@@ -3551,8 +3551,9 @@ centers are linked into a Clump that picks; plain `connect`, pastes and scripts 
 param). A param that is unused while an input is linked (FieldCombine's `b`, Simulate's
 `waterLevel`) shows always and says so in its description. Specs are
 written with chainable helpers: `ParamSpec{"strength", 0.7, "..."}.range(-1, 1).in("Base")`,
-`.soft(lo, hi)`, `.adv()`, `.when("mode", {"scales"})`. The
-catalog writes `"showWhen": {"param", "in"}`; Maya's
+`.soft(lo, hi)`, `.adv()`, `.when("mode", {"scales"})`, or by a number, `.whenAbove("limitDistance",
+0.0)` (shown while that number param is above it; a map on it holds). The catalog writes
+`"showWhen": {"param", "in"}` (or `{"param", "above"}`); Maya's
 Graph Editor, the app's param panel and both of Blender's panels hide a row whose condition does
 not hold, or whose condition's param is hidden. A param shows only where it does something: `ParamUse.EveryDeclaredParamIsReadWhereItShows`
 (`test_param_use.cpp`) evaluates every operator on the shipped presets' inputs in many states (each

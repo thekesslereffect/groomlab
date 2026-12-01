@@ -298,21 +298,25 @@ public:
             notAnimatable({"downCount", std::int64_t{20}, "Down barbs per side in the down zone (around: twice this)"})
                 .range(0, 100000)
                 .soft(0, 100)
-                .in("Down"),
+                .in("Down")
+                .whenAbove("down", 0.0),
             ParamSpec{"downLength", 1.0, "Down barbs' length, times the vane's there (mappable, per shaft)"}
                 .atLeast(0)
                 .soft(0, 2)
-                .in("Down"),
+                .in("Down")
+                .whenAbove("down", 0.0),
             ParamSpec{"downCurl", 140.0, "Degrees each down barb curls over its length (mappable, per shaft)", "angle"}
                 .soft(-360, 360)
-                .in("Down"),
+                .in("Down")
+                .whenAbove("down", 0.0),
             ParamSpec{"downFrizz", 25.0,
                       "Degrees of random kink at every segment of a down barb, in and out of the vane (mappable, per shaft)",
                       "angle"}
                 .atLeast(0)
                 .soft(0, 90)
-                .in("Down"),
-            notAnimatable({"downSegments", std::int64_t{12}, "Segments per down barb"}).range(1, 256).soft(1, 32).in("Down"),
+                .in("Down")
+                .whenAbove("down", 0.0),
+            notAnimatable({"downSegments", std::int64_t{12}, "Segments per down barb"}).range(1, 256).soft(1, 32).in("Down").whenAbove("down", 0.0),
             ParamSpec{"width", 0.0, "Barb width (0: the shaft's width where the barb grows; mappable, per shaft)", "width"}
                 .atLeast(0)
                 .soft(0, 0.05),

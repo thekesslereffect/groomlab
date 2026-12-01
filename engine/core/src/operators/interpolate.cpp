@@ -1322,7 +1322,8 @@ public:
                 .in("Limit"),
             ParamSpec{"falloff", Ramp::linear(1.0f, 0.0f), "With limitDistance above 0: the guides' influence over it, at "
                                                            "the guide to limitDistance away"}
-                .in("Limit"),
+                .in("Limit")
+                .whenAbove("limitDistance", 0.0),
             ParamSpec{"take", std::string("shape"), "shape: the guides' shape and length; length (saved Interpolates; new "
                                                     "ones: the GuideLength node): each strand keeps its own shape and takes "
                                                     "the guides' length", "", {"shape", "length"}}
@@ -1331,6 +1332,7 @@ public:
                                                                        "receiving the guides' influence, 0-1 (empty: none)"}
                 .in("Limit")
                 .adv()
+                .whenAbove("limitDistance", 0.0)
                 .writesChannel(),
             ParamSpec{"regionMap", std::string(),
                       "Regions (empty: none): a strand blends only the guides of its own region, with a hard edge "

@@ -320,6 +320,9 @@ private:
 struct ParamCondition {
     std::string param;
     std::vector<std::string> in;
+    // Numeric (in its place): holds while the param's value is above this (Interpolate's falloff
+    // while limitDistance is above 0). JSON {"param", "above"}.
+    std::optional<double> above;
 
     bool empty() const { return param.empty(); }
 };
@@ -497,6 +500,14 @@ struct ParamSpec {
         ParamSpec s = *this;
         s.showWhen.param = std::move(param);
         s.showWhen.in = std::move(values);
+        return s;
+    }
+    // Shown while number param `param` is above `value` (a numeric ParamCondition).
+    ParamSpec whenAbove(std::string param, double value) const {
+        ParamSpec s = *this;
+        s.showWhen.param = std::move(param);
+        s.showWhen.in.clear();
+        s.showWhen.above = value;
         return s;
     }
     ParamSpec units(std::string u) const {
