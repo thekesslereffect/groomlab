@@ -2456,6 +2456,52 @@ private:
     mutable std::vector<std::pair<std::uint64_t, std::shared_ptr<const Pick>>> pickMemo_;  // newest first
 };
 
+// `want` of the core strands of two points or more, each the one least like those picked before
+// it (farthest-point sampling): a strand's likeness its eight points by arc length, the mean of
+// their squared distances apart (so both where it grows and how it lies), the first the one of the
+// lowest hash by `seed`. Where the hair's shape changes most, the most guides (Houdini's Guide
+// Reduce): a dense groom simulated by a few.
+std::vector<std::size_t> pickByShape(const StrandSet& in, const PreviewCore& core, std::size_t want, std::uint64_t seed) {
+    constexpr std::size_t kSamples = 8;
+    std::vector<std::size_t> candidates;
+    for (std::size_t s = 0; s < in.strandCount(); ++s) {
+        if (core.core(s) && in.strandPointCount(s) >= 2) candidates.push_back(s);
+    }
+    std::vector<std::size_t> chosen;
+    if (candidates.empty() || want == 0) return chosen;
+    std::vector<Vec3f> shapes(candidates.size() * kSamples);
+    parallelFor(0, candidates.size(), [&](std::size_t k) {
+        const std::size_t s = candidates[k];
+        resampleByArcLengthInto(in.strandPoints(s), in.strandPointCount(s), shapes.data() + k * kSamples, kSamples);
+    }, 256);
+    std::size_t first = 0;
+    for (std::size_t k = 1; k < candidates.size(); ++k) {
+        if (hashCombine(in.ids()[candidates[k]], seed ^ 0x5A9E) < hashCombine(in.ids()[candidates[first]], seed ^ 0x5A9E)) first = k;
+    }
+    std::vector<float> nearest(candidates.size(), std::numeric_limits<float>::max());
+    std::size_t next = first;
+    while (chosen.size() < std::min(want, candidates.size())) {
+        chosen.push_back(candidates[next]);
+        const Vec3f* to = shapes.data() + next * kSamples;
+        parallelFor(0, candidates.size(), [&](std::size_t k) {
+            const Vec3f* mine = shapes.data() + k * kSamples;
+            float sum = 0.0f;
+            for (std::size_t i = 0; i < kSamples; ++i) {
+                const Vec3f d = mine[i] - to[i];
+                sum += d.dot(d);
+            }
+            nearest[k] = std::min(nearest[k], sum * (1.0f / kSamples));
+        }, 1024);
+        nearest[next] = -1.0f;
+        next = 0;
+        for (std::size_t k = 1; k < candidates.size(); ++k) {
+            if (nearest[k] > nearest[next]) next = k;
+        }
+        if (!(nearest[next] >= 0.0f)) break;
+    }
+    return chosen;
+}
+
 // Procedural guide curves (Yeti-style): strands grown and shaped in the graph
 // become guides, for Clump centers (secondary clumping), Interpolate or
 // anything else taking guides. Keeps a stable fraction of the core strands (preview_core.h: the
@@ -2484,6 +2530,10 @@ public:
                               .range(1, 1000000)
                               .soft(10, 2000))
                 .when("by", {"count"}),
+            notAnimatable({"spread", std::string("scalp"),
+                           "scalp: the guides spread evenly over the scalp; shape: most where the hair's shapes differ most, "
+                           "each guide the strand least like those picked (where it grows and how it lies): few guides "
+                           "standing for a dense groom, as for simulating it", "", {"scalp", "shape"}}),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the choice"}).adv(),
             ParamSpec{"channels", true, "Carry strand channels over as guide attributes (point channels as per-point layers)"}.adv(),
             ParamSpec{"color", Vec3f(0.25f, 0.85f, 0.55f), "The color these guides draw in when they are shown as guides "
@@ -2518,6 +2568,8 @@ public:
                                       : static_cast<std::size_t>(std::lround(static_cast<double>(std::max(fraction, 0.0f)) * static_cast<double>(cores)));
             if (byCount && want >= cores) {
                 for (std::size_t s = 0; s < in->strandCount(); ++s) picked[s] = core.core(s) ? 1 : 0;
+            } else if (params().getString("spread") == "shape") {
+                for (const std::size_t s : pickByShape(*in, core, want, seed)) picked[s] = 1;
             } else if (byCount && want > 0) {
                 // Exactly that many: the even spots (about as many as asked) asked for more until
                 // there are enough core strands among them, the extra ones dropped at random.

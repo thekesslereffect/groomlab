@@ -1998,6 +1998,36 @@ TEST(ToGuides, AFractionIsSpreadEvenlyOverTheScalp) {
     EXPECT_GT(even, 1.2f * hashed) << "even " << even << ", by ID " << hashed;
 }
 
+TEST(ToGuides, SpreadByShapePicksMostWhereShapesDiffer) {
+    // A tenth of the strands bent over (at random over the plane): spread by shape, many more of the
+    // guides are bent ones than their tenth, each guide the strand least like those before it;
+    // spread over the scalp, about their tenth. Either way exactly the count.
+    LookGraph lg(1000.0);
+    const NodeId bend = lg.add(op::kBend, lg.scatter);
+    ParamSet& b = lg.g.node(bend).params();
+    b.set("angle", ParamValue(MapRef{MapRef::Source::Expression, "rand < 0.1 ? 90 : 0"}));
+    b.set("along", std::string("direction"));
+    b.set("direction", Vec3f{1.0f, 0.0f, 0.0f});
+    const NodeId toGuides = lg.add(op::kToGuides, bend);
+    ParamSet& p = lg.g.node(toGuides).params();
+    p.set("by", std::string("count"));
+    p.set("count", std::int64_t{30});
+    auto bentShare = [&](const char* spread) {
+        p.set("spread", std::string(spread));
+        const GuidesPtr guides = std::get<GuidesPtr>(lg.evalValue(toGuides));
+        EXPECT_EQ(guides->size(), 30u) << spread;
+        std::size_t bent = 0;
+        for (const Guide& g : guides->guides()) {
+            const Vec3f span = g.points.back() - g.points.front();
+            bent += std::fabs(span.x) > 0.3f * span.length() ? 1 : 0;
+        }
+        return static_cast<float>(bent) / static_cast<float>(guides->size());
+    };
+    const float byShape = bentShare("shape"), byScalp = bentShare("scalp");
+    EXPECT_GT(byShape, 0.25f);
+    EXPECT_GT(byShape, 2.0f * byScalp) << "shape " << byShape << ", scalp " << byScalp;
+}
+
 TEST(ToGuides, ACountMakesThatManyGuides) {
     // by count: exactly that many guides (spread as a fraction's are), all of them where there are fewer.
     LookGraph lg(400.0);
