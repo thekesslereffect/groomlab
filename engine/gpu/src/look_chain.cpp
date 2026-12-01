@@ -844,7 +844,17 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
         }
         switch (stage.kind) {
             // (look_stage_params.h: the operators' own reading.)
-            case StageKind::Length:
+            case StageKind::Length: {
+                // Version 2 cuts the widths with the strand (LengthOp's withChannelsCut), which the run
+                // does not: on strands that carry widths, the CPU's. (The run carries no point channels.)
+                const StrandsPtr in = graph.node(id).nodeVersion() >= 2 ? inputStrands(graph, id) : nullptr;
+                if (in && in->widthsSet()) {
+                    *why = doc.nameOf(id) + " cuts the widths the strands carry (the CPU's)";
+                    return false;
+                }
+                if (!readStageParams(stage.kind, reader, &s, why)) return false;
+                break;
+            }
             case StageKind::Collide:
             case StageKind::Noise:
             case StageKind::Gravity:
@@ -1028,6 +1038,9 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
                 break;
             }
         }
+        // Its profiles by arc length from its node's version on (readStageParams' rule, for the
+        // stages read here by hand too: Jiggle's); a Wet's levels as its Clumps (version 1): by index.
+        s.rampByArc = stage.level < 0 && profileByArcSince(stage.kind) > 0 && reader.nodeVersion >= profileByArcSince(stage.kind);
         // ---- Affect masks ----
         // Restricted by its affect (or one dragged): its result mixed back by it after its last stage.
         if (maskedNode(graph, id) || params.field(kAffectParam) != nullptr || overridden(doc, overrides, id, kAffectParam)) {

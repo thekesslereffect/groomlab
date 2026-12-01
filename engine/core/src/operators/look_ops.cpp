@@ -1022,7 +1022,8 @@ public:
     std::string typeName() const override { return op::kClump; }
     // 2: centers it picks lie on the scalp, as many as the count asks (CenterPlan::onSpots); nodes
     // saved before keep 1, their centers among the strands' preview core (at most a few thousand).
-    // 3: keepLength on by default (nodes saved before keep each strand pulled point by point).
+    // 3: keepLength on by default (nodes saved before keep each strand pulled point by point), and
+    // its profiles by arc length, each point's share of its strand's length (before: by point index).
     int version() const override { return 3; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override {
@@ -2132,13 +2133,15 @@ private:
             paired.set("pastTip", std::string("byPoint"));
         }
         const ParamSet& stageParams = alongBraid ? paired : params();
+        gpu::StageParamReader reader(stageParams, "");
+        reader.nodeVersion = nodeVersion();  // (version 3: its profiles by arc length)
         if (!last) {
             auto inputs = gpu::clumpInputs(assigned, curvesMade, normalsMade, ids, seed);
             inputs->spots = !axisOffsets.empty();  // centers on the scalp (ClumpInputs::spots)
             inputs->samples = samples;
             taken.clump = std::move(inputs);
             phase.next("clump.run");
-            gpu::runStageInto(gpu::StageKind::Clump, stageParams, in, scalp, *out, std::move(taken));
+            gpu::runStageInto(gpu::StageKind::Clump, reader, in, scalp, *out, std::move(taken));
             phase.next("clump.channel");
             if (clumpIds) {
                 parallelFor(0, assigned->size(), [&](std::size_t s) {
@@ -2157,7 +2160,7 @@ private:
             inputs->spots = !axisOffsets.empty();  // centers on the scalp (ClumpInputs::spots)
             inputs->samples = samples;
             taken.clump = std::move(inputs);
-            gpu::runStageOnStrands(gpu::StageKind::Clump, stageParams, in, dirty, scalp, *out, std::move(taken));
+            gpu::runStageOnStrands(gpu::StageKind::Clump, reader, in, dirty, scalp, *out, std::move(taken));
             if (clumpIds) {
                 for (const std::uint32_t s : dirty) (*clumpIds)[s] = (*assigned)[s] != kNoCenter ? (*numbers)[(*assigned)[s]] : -1.0f;
             }
@@ -2398,7 +2401,8 @@ class NoiseOp : public Operator {
 public:
     std::string typeName() const override { return op::kNoise; }
     // 2: one octave by default (nodes saved before keep 2: ParamSpec::formerDefault). 3: keepLength
-    // on by default (nodes saved before keep the hair the noise lengthened).
+    // on by default (nodes saved before keep the hair the noise lengthened), and its profile by arc
+    // length, each point's share of its strand's length (before: by point index).
     int version() const override { return 3; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
@@ -2484,12 +2488,14 @@ private:
         // look.slang's NoiseCS, the GPU preview's own (look_cpu.h): in full, or the strands the input
         // changed in, into the last result's copy.
         StrandsPtr out;
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (its profiles by arc length from its version on)
         if (!last) {
-            out = gpu::runStage(gpu::StageKind::Noise, params(), in, scalpOf(ctx));
+            out = gpu::runStage(gpu::StageKind::Noise, reader, in, scalpOf(ctx));
         } else {
             auto made = std::make_shared<StrandSet>(*in);
             if (!pointsOfLast(*made, last, *incremental, *changes)) return false;  // the strands left alone, as they were made
-            gpu::runStageOnStrands(gpu::StageKind::Noise, params(), in, changes->strands, scalpOf(ctx), *made);
+            gpu::runStageOnStrands(gpu::StageKind::Noise, reader, in, changes->strands, scalpOf(ctx), *made);
             *changed = *changes;
             out = made;
         }
@@ -3111,7 +3117,8 @@ public:
     std::string category() const override { return "utility"; }
     // 2: keepLength on by default (nodes saved before keep blending points: ParamSpec::formerDefault).
     // 3: keepLength gives a look back to the bit only where the whole strand is at 0 or at 1, not
-    // point by point (a profile reaching 0 or 1 partway jumped there: look.slang BlendCS).
+    // point by point (a profile reaching 0 or 1 partway jumped there: look.slang BlendCS); and its
+    // profile by arc length, each point's share of its strand's length (before: by point index).
     int version() const override { return 3; }
     std::vector<PortSpec> inputs() const override { return {{"a", PortType::Strands}, {"b", PortType::Strands}}; }
     std::vector<ParamSpec> paramSpecs() const override {
@@ -3264,9 +3271,13 @@ private:
             const std::size_t begin = out->strandBegin(s), n = out->strandPointCount(s);
             // Same totals, different split: the strand stays a's (shape and look).
             const bool same = begin == b->strandBegin(s) && n == b->strandPointCount(s);
+            // (Version 3: the profile by the share of a's strand's length, as BlendCS reads it.)
+            std::vector<float> shares;
+            if (same && nodeVersion() >= 3) arcSharesOf(*a, s, shares);
             const auto weightAt = [&](std::size_t k) {
                 if (!same) return 0.0f;
-                return (perPoint ? std::clamp(amount.atPoint(*a, s, k), 0.0f, 1.0f) : w) * profile(k, n);
+                const float along = shares.empty() ? profile(k, n) : ramp(shares[k]);
+                return (perPoint ? std::clamp(amount.atPoint(*a, s, k), 0.0f, 1.0f) : w) * along;
             };
             float sum = 0.0f;
             if (same) {

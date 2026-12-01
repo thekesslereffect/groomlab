@@ -1636,11 +1636,14 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
     struct RampAt {
         std::uint32_t count = 0, offset = 0, straight = 0, tableCount = 0xffffffffu, tableOffset = 0;
     };
-    auto putRamp = [&](const Ramp& ramp, bool tabled) {
+    // (byArc: the kernel reads it by each point's share of its strand's arc length, look.slang
+    // profileByArc: no table by point index; its straight word's bit 1.)
+    auto putRamp = [&](const Ramp& ramp, bool tabled, bool byArc) {
         RampAt at;
         at.count = static_cast<std::uint32_t>(ramp.keys.size());
         at.offset = static_cast<std::uint32_t>(ramps.size());
-        at.straight = ramp.straight ? 1u : 0u;
+        at.straight = (ramp.straight ? 1u : 0u) | (byArc ? 2u : 0u);
+        tabled = tabled && !byArc;
         for (std::size_t i = 0; i < ramp.keys.size(); ++i) {
             ramps.push_back(ramp.keys[i].first);
             ramps.push_back(ramp.keys[i].second);
@@ -1658,8 +1661,8 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
     };
     std::vector<RampAt> rampAt(stages.size()), rampAt2(stages.size());
     for (std::size_t k = 0; k < stages.size(); ++k) {
-        rampAt[k] = putRamp(stages[k].ramp, stages[k].tabled);
-        if (stages[k].hasRamp2) rampAt2[k] = putRamp(stages[k].ramp2, true);  // (RampAlong: by point index)
+        rampAt[k] = putRamp(stages[k].ramp, stages[k].tabled, stages[k].rampByArc);
+        if (stages[k].hasRamp2) rampAt2[k] = putRamp(stages[k].ramp2, true, stages[k].rampByArc);
     }
     if (ramps.empty()) ramps.push_back(0.0f);
     // The same profiles as the buffer holds (bit for bit: a drag of another param, a playback):

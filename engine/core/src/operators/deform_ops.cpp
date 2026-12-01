@@ -71,6 +71,9 @@ bool collideBeyondBound(const CollideRestState& state, const Vec3f& p, float sea
 class CollideOp : public Operator {
 public:
     std::string typeName() const override { return op::kCollide; }
+    // 2: its profile by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override {
         return {{"strands", PortType::Curves}, {"scalp", PortType::Mesh, true}, {"collider", PortType::Mesh, true}};
@@ -168,6 +171,7 @@ private:
         const bool exact = params().getString("method") == "exact";
         gpu::StageParamReader reader(params(), "");
         reader.exactHost = exact;
+        reader.nodeVersion = nodeVersion();  // (version 2: its profile by arc length)
         std::uint32_t colliderBits = 0;
         for (std::size_t m = 0; m < colliders.size(); ++m) colliderBits |= colliders[m] ? 1u << m : 0u;
         std::string whyNot;
@@ -216,7 +220,8 @@ public:
     std::string typeName() const override { return op::kPart; }
     // 2: each strand turns away from its part as a whole (its way, root to tip, turned and each
     // segment with it), so its curls and waves turn with it (version 1 turned each segment on its
-    // own toward the way away, flattening them).
+    // own toward the way away, flattening them); and its profile by arc length (version 1: by point
+    // index).
     int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }

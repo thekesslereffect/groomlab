@@ -47,7 +47,7 @@ class FlyawayOp : public Operator {
 public:
     std::string typeName() const override { return op::kFlyaway; }
     // 2: fraction 0.01 by default (nodes saved before keep 0.03: ParamSpec::formerDefault).
-    int version() const override { return 2; }
+    int version() const override { return 3; }  // 3: where strays leave (start) by arc length, not point index
     // Its strays flagged, on top of an earlier Flyaway's.
     std::vector<ChannelWrite> channelWrites() const override { return {{"flyaway", "", true}}; }
     std::string category() const override { return "look"; }
@@ -125,16 +125,18 @@ private:
         auto strayed = [&](std::size_t s) {
             return unitFloat(hashCombine(out->ids()[s], seed ^ 0xF1A7)) < fractionField.at(*out, s) && out->strandPointCount(s) >= 2;
         };
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (version 3: where strays leave by arc length)
         if (!last) {
             std::vector<std::uint8_t> strays(out->strandCount(), 0);
             parallelFor(0, out->strandCount(), [&](std::size_t s) { strays[s] = strayed(s); });
-            gpu::runStageInto(gpu::StageKind::Flyaway, params(), in, scalp, *out);
+            gpu::runStageInto(gpu::StageKind::Flyaway, reader, in, scalp, *out);
             for (std::size_t s = 0; s < strays.size(); ++s) {
                 if (strays[s]) flag[s] = 1.0f;
             }
         } else {
             positionsOfLast(*out, last, *incremental);  // the strands left alone, as they were made
-            gpu::runStageOnStrands(gpu::StageKind::Flyaway, params(), in, changes->strands, scalp, *out);
+            gpu::runStageOnStrands(gpu::StageKind::Flyaway, reader, in, changes->strands, scalp, *out);
             for (const std::uint32_t s : changes->strands) flag[s] = strayed(s) ? 1.0f : had ? (*had)[s] : 0.0f;
             *changed = *changes;
         }
@@ -161,6 +163,9 @@ private:
 class TangleOp : public Operator {
 public:
     std::string typeName() const override { return op::kTangle; }
+    // 2: its window (start, span) by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
     std::vector<ParamSpec> paramSpecs() const override {
@@ -280,7 +285,9 @@ public:
         // here.
         gpu::StageInputs partners;
         partners.tangle = gpu::tangleInputs(*in, *state);
-        const StrandsPtr made = gpu::runStage(gpu::StageKind::Tangle, params(), in, scalpOf(ctx), std::move(partners));
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (version 2: its window by arc length)
+        const StrandsPtr made = gpu::runStage(gpu::StageKind::Tangle, reader, in, scalpOf(ctx), std::move(partners));
         remember(made, std::move(state));
         return made;
     }

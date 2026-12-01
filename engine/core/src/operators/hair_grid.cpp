@@ -231,7 +231,7 @@ std::shared_ptr<const std::vector<std::uint32_t>> EngineWalls::of(const MeshPtr&
 }
 
 StrandsPtr onEngine(gpu::StageKind kind, const std::string& type, const ParamSet& params, const EvalContext& ctx, const StrandsPtr& in,
-                    const MeshPtr& scalp, EngineWalls& walls) {
+                    const MeshPtr& scalp, EngineWalls& walls, int nodeVersion) {
     {
         auto layout = std::make_shared<HairGridLayout>();
         std::string why;
@@ -265,7 +265,9 @@ StrandsPtr onEngine(gpu::StageKind kind, const std::string& type, const ParamSet
         grid->layout = std::move(layout);
         gpu::StageInputs stage;
         stage.grid = std::move(grid);
-        const StrandsPtr made = gpu::runStage(kind, params, in, scalp.get(), std::move(stage));
+        gpu::StageParamReader reader(params, "");
+        reader.nodeVersion = nodeVersion;
+        const StrandsPtr made = gpu::runStage(kind, reader, in, scalp.get(), std::move(stage));
         return std::memcmp(made->positions().data(), in->positions().data(), in->pointCount() * sizeof(Vec3f)) == 0 ? in : made;
     }
 }

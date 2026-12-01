@@ -110,6 +110,9 @@ private:
 class BendOp : public Operator {
 public:
     std::string typeName() const override { return op::kBend; }
+    // 2: its start and end by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
@@ -162,6 +165,7 @@ private:
         const bool identity = angle.isConstant() && angle.maximum() == 0.0f;
         // (A direction per strand: each strand's.)
         EngineStage engine{gpu::StageKind::Bend, params(), scalp};
+        engine.nodeVersion = nodeVersion();  // (version 2: start and end by arc length)
         if (!direction.isConstant()) engine.direction = [&](std::size_t s) { return direction.at(*in, s); };
         const bool local = angle.strandLocal() && direction.strandLocal() && paramsStrandLocal(params(), {"start", "end", "randomness"}, scalp, *in);
         return reshapeEach(in, identity, local, incremental, true, result, changed, engine);

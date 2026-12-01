@@ -1649,6 +1649,39 @@ TEST(Blend, MixesTwoLooksOfTheSameStrands) {
     EXPECT_THROW(lg.eval(blend), GraphError);
 }
 
+TEST(Length, CutsTheWidthsAndPointChannelsWithTheStrand) {
+    // A taper (1 at the root to 0 at the tip) cut at half the length: the cut strand ends as wide
+    // as the strand was halfway, and a point channel running 0 to 1 ends at 0.5. A node saved at
+    // version 1 squeezed both onto the shorter strand: its tip as thin as the uncut tip.
+    LookGraph lg;
+    const NodeId width = lg.add(op::kWidth, lg.scatter);
+    lg.g.node(width).params().set("width", 0.01);
+    lg.g.node(width).params().set("randomness", 0.0);
+    lg.g.node(width).params().set("profile", Ramp::linear(1.0f, 0.0f));
+    auto full = std::make_shared<StrandSet>(*lg.eval(width));
+    std::vector<float>& along = full->addPointChannel("along");
+    for (std::size_t s = 0; s < full->strandCount(); ++s) {
+        const std::size_t n = full->strandPointCount(s);
+        for (std::size_t i = 0; i < n; ++i) along[full->offsets()[s] + i] = n > 1 ? static_cast<float>(i) / static_cast<float>(n - 1) : 0.0f;
+    }
+    auto length = OperatorRegistry::instance().create(op::kLength);
+    length->params().set("keep", 0.5);
+    const EvalContext ctx;
+    const StrandsPtr cut = valueAs<StrandsPtr>(length->evaluate(ctx, {Value(StrandsPtr(full))}));
+    const std::vector<float>* channel = cut->pointChannel("along");
+    ASSERT_NE(channel, nullptr);
+    for (std::size_t s = 0; s < cut->strandCount(); s += 11) {
+        const std::size_t n = cut->strandPointCount(s), tip = cut->offsets()[s] + n - 1;
+        EXPECT_FLOAT_EQ(cut->widths()[cut->offsets()[s]], full->widths()[full->offsets()[s]]) << s;
+        EXPECT_NEAR(cut->widths()[tip], 0.005f, 3e-4f) << s;
+        EXPECT_NEAR((*channel)[tip], 0.5f, 0.03f) << s;
+    }
+    length->setNodeVersion(1);
+    const StrandsPtr squeezed = valueAs<StrandsPtr>(length->evaluate(ctx, {Value(StrandsPtr(full))}));
+    const std::size_t tip = squeezed->offsets()[0] + squeezed->strandPointCount(0) - 1;
+    EXPECT_NEAR(squeezed->widths()[tip], full->widths()[tip], 1e-6f);
+}
+
 TEST(Blend, KeepingLengthAProfileReachingZeroPartwayDoesNotJump) {
     // keepLength, b curled, the profile all b at the root and all a from halfway: past halfway the
     // strand goes on a's way from where the walk got to, each segment its own length (a node
@@ -4834,8 +4867,10 @@ StrandsPtr strandOf(const std::vector<Vec3f>& pts) {
     return set;
 }
 
-StrandsPtr smoothed(const std::vector<Vec3f>& pts, double scale, double strength = 1.0, const Ramp& profile = Ramp::constant(1.0f)) {
+StrandsPtr smoothed(const std::vector<Vec3f>& pts, double scale, double strength = 1.0, const Ramp& profile = Ramp::constant(1.0f),
+                    int version = 0) {
     auto smooth = OperatorRegistry::instance().create(op::kSmooth);
+    if (version) smooth->setNodeVersion(version);
     smooth->params().set("scale", scale);
     smooth->params().set("strength", strength);
     smooth->params().set("profile", profile);
@@ -4912,12 +4947,40 @@ TEST(Smooth, ScaleOneStraightensAsStraightenDid) {
         EXPECT_NEAR((d - dir * d.dot(dir)).length(), 0.0f, 1e-5f * length) << i;
     }
     EXPECT_LT(largestGap(straight->strandPoints(0), oldStraighten(in, 1.0f, Ramp::constant(1.0f))), 1e-5f * length);
-    // Partly, growing toward the tip: Straighten's strength and profile, the same.
+    // Partly, growing toward the tip: Straighten's strength and profile, the same (its profile by
+    // point index, as a Smooth saved at version 1 reads it).
     const Ramp toTheTip = Ramp::linear(0.0f, 1.0f);
-    const StrandsPtr half = smoothed(in, 1.0, 0.5, toTheTip);
+    const StrandsPtr half = smoothed(in, 1.0, 0.5, toTheTip, 1);
     expectRootAndLengthsKept(*half, in, 1e-5f * length);
     EXPECT_LT(largestGap(half->strandPoints(0), oldStraighten(in, 0.5f, toTheTip)), 1e-5f * length);
     EXPECT_GT(largestGap(half->strandPoints(0), in), 0.02f * length);
+}
+
+TEST(Profiles, AreReadByTheShareOfTheHairsLengthNotItsPoints) {
+    // A strand whose points crowd its first tenth (21 there, 5 over the rest), bent from halfway
+    // up: its lower half stays as it was, wherever its points are. A Bend saved at version 1 read
+    // `start` by point index, so it bent from the 13th point, a twentieth of the way up.
+    std::vector<Vec3f> pts;
+    for (int i = 0; i <= 20; ++i) pts.push_back({0.0f, 0.1f * static_cast<float>(i) / 20.0f, 0.0f});
+    for (int k = 1; k <= 5; ++k) pts.push_back({0.0f, 0.1f + 0.9f * static_cast<float>(k) / 5.0f, 0.0f});
+    auto bent = [&](int version) {
+        auto bend = OperatorRegistry::instance().create(op::kBend);
+        if (version) bend->setNodeVersion(version);
+        bend->params().set("angle", 60.0);
+        bend->params().set("start", 0.5);
+        bend->params().set("along", std::string("direction"));  // (sideways: +x)
+        bend->params().set("direction", Vec3f{1.0f, 0.0f, 0.0f});
+        EvalContext ctx;
+        return valueAs<StrandsPtr>(bend->evaluate(ctx, {strandOf(pts)}));
+    };
+    auto lowestMoved = [&](const StrandsPtr& s) {
+        for (std::size_t i = 0; i < pts.size(); ++i) {
+            if ((s->strandPoints(0)[i] - pts[i]).length() > 1e-5f) return pts[i].y;
+        }
+        return 2.0f;
+    };
+    EXPECT_GT(lowestMoved(bent(0)), 0.5f);
+    EXPECT_LT(lowestMoved(bent(1)), 0.1f);
 }
 
 TEST(Smooth, SameShapeAtAnyResolution) {

@@ -35,7 +35,8 @@ public:
     std::string typeName() const override { return op::kTwist; }
     // 2: keepLength on by default (nodes saved before keep the hair the twist lengthened), and the
     // profile scales how fast it turns, its turns added up along the length (version 1 scaled the
-    // angle reached: a profile falling toward the tip untwisted it).
+    // angle reached: a profile falling toward the tip untwisted it); its profile and its place along
+    // the axis by arc length, each point's share of its strand's length (version 1: by point index).
     int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override {
@@ -141,6 +142,9 @@ private:
 class SmoothOp : public Operator {
 public:
     std::string typeName() const override { return op::kSmooth; }
+    // 2: its profile by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
@@ -178,7 +182,7 @@ private:
         // look.slang's SmoothCS, the GPU preview's own (look_cpu.h): in full, or the strands the input
         // changed in, into the last result's copy; no scale: the input handed on.
         return reshapeEach(in, !(scale > 0.0f), strength.strandLocal(), incremental, true, result, changed,
-                           EngineStage{gpu::StageKind::Smooth, params(), scalpOf(ctx)});
+                           EngineStage{gpu::StageKind::Smooth, params(), scalpOf(ctx), nullptr, nodeVersion()});
     }
 };
 

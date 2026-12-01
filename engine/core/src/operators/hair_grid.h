@@ -178,8 +178,9 @@ private:
 // hair grid: one source with the GPU preview's): its grid laid on `in` (the engine's room; not where
 // hair spread far wider than the scalp takes coarser cells) and the scalp near its nodes. Nothing
 // moved: `in` itself. Null where the engine cannot run it (the operator's C++ then).
+// `nodeVersion`: the node's (StageParamReader::nodeVersion: its profile by arc length from version 2).
 StrandsPtr onEngine(gpu::StageKind kind, const std::string& type, const ParamSet& params, const EvalContext& ctx, const StrandsPtr& in,
-                    const MeshPtr& scalp, EngineWalls& walls);
+                    const MeshPtr& scalp, EngineWalls& walls, int nodeVersion);
 
 }  // namespace hair_grid
 }  // namespace groomlab

@@ -63,7 +63,8 @@ public:
     std::string category() const override { return "motion"; }
     // 2: the flutter capped at a quarter of the frame rate (windPhase), so it no longer aliases;
     // and each strand turns with the wind as a whole (its way turned, each segment with it), so its
-    // curls and waves turn with it (version 1 turned each segment on its own, flattening them).
+    // curls and waves turn with it (version 1 turned each segment on its own, flattening them); its
+    // profile and flutter along the strand by arc length (version 1: by point index).
     int version() const override { return 2; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
@@ -351,6 +352,9 @@ bool jiggleFaceTurn(const std::vector<const std::vector<Vec3f>*>& past, const st
 class JiggleOp : public Operator {
 public:
     std::string typeName() const override { return op::kJiggle; }
+    // 2: its profile by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "motion"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
@@ -458,14 +462,16 @@ private:
         jiggleLags(params(), JiggleState{scalpPtr, history, nowFrame, fps}, usedFace, &lags);
         gpu::StageInputs lagged;
         lagged.jiggle = gpu::jiggleInputs(*in, scalp, lags, which);
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (version 2: its profile by arc length)
         if (!last) {
-            *result = withShaftsHeld(in, gpu::runStage(gpu::StageKind::Jiggle, params(), in, &scalp, std::move(lagged)));
+            *result = withShaftsHeld(in, gpu::runStage(gpu::StageKind::Jiggle, reader, in, &scalp, std::move(lagged)));
             remember(valueAs<StrandsPtr>(*result), {scalpPtr, history, nowFrame, fps});
             return true;
         }
         auto out = std::make_shared<StrandSet>(*in);
         positionsOfLast(*out, last, *incremental);  // the strands left alone, as they were made
-        gpu::runStageOnStrands(gpu::StageKind::Jiggle, params(), in, changes->strands, &scalp, *out, std::move(lagged));
+        gpu::runStageOnStrands(gpu::StageKind::Jiggle, reader, in, changes->strands, &scalp, *out, std::move(lagged));
         holdShafts(*in, *out);
         *changed = *changes;
         *result = StrandsPtr(out);

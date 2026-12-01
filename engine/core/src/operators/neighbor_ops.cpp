@@ -55,6 +55,9 @@ constexpr std::size_t kMaxCandidates = kMaxNeighbors * 2 + 1;
 class BlendNeighborsOp : public Operator {
 public:
     std::string typeName() const override { return op::kBlendNeighbors; }
+    // 2: its profile by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
@@ -202,7 +205,9 @@ public:
         // look.slang's BlendNeighborsCS, the GPU preview's own (look_cpu.h), on the neighbours found here.
         gpu::StageInputs neighbours;
         neighbours.neighbors = state;
-        const StrandsPtr made = gpu::runStage(gpu::StageKind::BlendNeighbors, params(), in, scalp, std::move(neighbours));
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (version 2: its profile by arc length)
+        const StrandsPtr made = gpu::runStage(gpu::StageKind::BlendNeighbors, reader, in, scalp, std::move(neighbours));
         remember(made, std::move(state));
         return made;
     }

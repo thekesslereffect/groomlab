@@ -72,6 +72,9 @@ private:
 // False with *why where the kernel does not run it so (the CPU's). (Width's feathers' shafts with a
 // rachis, an auto Part's lines: the caller's to refuse.)
 bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, std::string* why);
+// The first version of a node of `kind` reading its profiles (and its start, end and span along
+// the strand) by arc length (StageParams::rampByArc); 0: none does.
+int profileByArcSince(StageKind kind);
 
 // A Clump's (or a Wet's level's) numbers and choices but its strength, volumize and profiles into
 // *s, `get` reading a number of `clump` (the preview's: a drag's).

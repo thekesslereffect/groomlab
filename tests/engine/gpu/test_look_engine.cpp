@@ -3830,6 +3830,7 @@ std::string presetGraph(const std::string& name) {
 
 gpu::PointError cpuShake(GroomSession& session, const std::string& name, float by);
 void expectFlowClose(const Compared& c, const gpu::PointError& shake);
+void expectGridShakenClose(const Compared& c, const gpu::PointError& shake, bool widths);
 
 TEST_P(LookEngineTest, TheLookPresetsRunOnTheGpu) {
     // The shipped looks whose clumps vary, curl by clump, read fields after Interpolate or part:
@@ -3866,9 +3867,15 @@ TEST_P(LookEngineTest, TheLookPresetsRunOnTheGpu) {
             const bool widths = p.run.params.find(gpu::StageKind::Width) != nullptr;
             auto expectRun = [&](const Compared& c) { widths ? expectClose(c) : expectPointsClose(c); };
             const NodeId flow = p.chain.node(gpu::StageKind::Flow);
+            const NodeId collide = p.chain.node(gpu::StageKind::Collide);
             if (flow) {
                 const Compared c = runAndCompare(session, {}, session);
                 expectFlowClose(c, cpuShake(session, session.viewDocument()->nameOf(flow), 1e-5f));
+            } else if (collide) {
+                // (Collide's walk decides at each point whether it is pushed out: a point a rounding
+                // from a decision goes either way, as the CPU's own does for what it takes shaken.)
+                const Compared c = runAndCompare(session, {}, session);
+                expectGridShakenClose(c, cpuShake(session, session.viewDocument()->nameOf(collide), 1e-5f), widths);
             } else {
                 expectRun(runAndCompare(session, {}, session));
             }
@@ -4254,6 +4261,9 @@ TEST_P(LookEngineTest, SelfCollidePushesAsTheCpuDoes) {
         // was tuned on (pastTip fit). Its push is decided cell by cell and slab by slab, so a run from Interpolate
         // can flip a decision the CPU's shaken run does not; on version 2's clumps one does.)
         g.clump = R"("version": 1, "params": {"strength": 0.85})";
+        // (Noise's version 2, its profile by point index, keeping length: the strands as tuned; by
+        // arc length, a run from Interpolate flips a decision the shaken run does not, as above.)
+        g.noise = R"("version": 2, "params": {"amplitude": 0.3, "frequency": 1.0, "octaves": 2, "keepLength": true})";
         g.guides = true;
         g.width = R"("params": {"width": 0.08})";
         g.after = "SelfCollide";
@@ -6755,6 +6765,7 @@ TEST(CpuEngine, TheOperatorsGiveTheirStagesBits) {
         gpu::StageParamReader reader(op.params(), "");
         reader.time = ctx.time;
         reader.framesPerSecond = ctx.framesPerSecond;
+        reader.nodeVersion = op.nodeVersion();  // (as the operator reads its params: its profiles by arc length)
         if (!c.adds && !c.cpus) made[1] = gpu::runStage(kind, reader, valueAs<StrandsPtr>(inputs[0]), session.last().scalp.get(), stageInputs);
         made[2] = valueAs<StrandsPtr>(op.evaluate(ctx, inputs));
         for (int m = 1; m < 3; ++m) {

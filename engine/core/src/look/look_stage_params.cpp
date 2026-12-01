@@ -39,7 +39,34 @@ bool StageParamReader::mappable(const std::string& param, float* value, std::str
     return true;
 }
 
+// The first version of a node of `kind` reading its profiles (and its start, end and span along the
+// strand) by arc length, each point's share of its strand's length; 0: none does. Before it, by
+// point index: strands with points bunched along them took the profile where the points are, not
+// where along the hair. (Gravity's stiffness, Width's and Displace's profiles always were by arc.)
+int profileByArcSince(StageKind kind) {
+    switch (kind) {
+        case StageKind::Clump:
+        case StageKind::Noise:
+        case StageKind::Blend:
+        case StageKind::Flyaway: return 3;
+        case StageKind::Part:
+        case StageKind::Wind:
+        case StageKind::Twist:
+        case StageKind::BlendNeighbors:
+        case StageKind::Collide:
+        case StageKind::Tangle:
+        case StageKind::Jiggle:
+        case StageKind::Smooth:
+        case StageKind::SelfCollide:
+        case StageKind::Static:
+        case StageKind::Bend: return 2;
+        default: return 0;
+    }
+}
+
 bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, std::string* why) {
+    // (A reader without the node's version: an older one's, by point index.)
+    s->rampByArc = profileByArcSince(kind) > 0 && r.nodeVersion >= profileByArcSince(kind);
     const ParamSet& params = r.params();
     auto number = [&](const char* name) { return r.number(name); };
     auto mappable = [&](const char* name, float* value) { return r.mappable(name, value, why); };

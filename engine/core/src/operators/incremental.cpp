@@ -96,6 +96,7 @@ std::vector<float>* pointChannelOfLast(StrandSet& out, const std::string& name, 
 
 StrandsPtr EngineStage::run(const StrandsPtr& in, const std::vector<std::uint32_t>* which, StrandSet* out) const {
     gpu::StageParamReader reader(params, "");
+    reader.nodeVersion = nodeVersion;
     gpu::StageInputs inputs;
     if (direction) {
         reader.directions = true;

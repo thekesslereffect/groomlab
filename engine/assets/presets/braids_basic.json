@@ -24,7 +24,7 @@
     {"name": "output", "params": {"rootDepth": 0.0, "rootDepthInViewport": false}, "type": "Output", "ui": {"x": 2400, "y": 0}, "version": 1},
     {"name": "clump", "params": {"affect": 1.0, "centerWeight": 1.0, "centersFrom": "upstreamClump", "clumpBy": "count", "clumpChannel": "clumpId", "copyAmount": 0.0, "count": 5000, "distChannel": "", "flatAlong": "surface", "flatDirection": [1.0, 0.0, 0.0], "flatness": 0.0, "followTubes": true, "pastTip": "fit", "profile": [[0.0, 0.0], [0.22570532915360503, 0.8783783783783784], [1.0, 1.0]], "randomness": 0.38, "regionChannel": "region", "repelRadius": 0.855349326133728, "respectParts": true, "seed": 0, "sideChannel": "", "size": 1.710698652267456, "strandStrengthRandom": 0.0, "strength": 0.43, "strengthRandom": 0.0, "upstreamChannel": "braidSection", "volumize": 0.0, "volumizeProfile": [[0.0, 1.0]], "volumizeRandom": 0.0}, "type": "Clump", "ui": {"x": 1200, "y": 0}, "version": 3},
     {"name": "noise", "params": {"affect": 1.0, "amplitude": 0.36, "fraction": 0.44, "frequency": 3.5, "mode": "smooth", "octaves": 1, "profile": [[0.0, 0.0], [0.19170984455958548, 0.5675675675675675], [0.5699481865284974, 0.8243243243243243], [1.0, 0.6486486486486487]], "seed": 0, "space": "strand"}, "type": "Noise", "ui": {"x": 1440, "y": 0}, "version": 3},
-    {"name": "length", "params": {"affect": 1.0, "fraction": 1.0, "keep": 1.0, "randomness": 0.04, "seed": 0}, "type": "Length", "ui": {"x": 2160, "y": 0}, "version": 1}
+    {"name": "length", "params": {"affect": 1.0, "fraction": 1.0, "keep": 1.0, "randomness": 0.04, "seed": 0}, "type": "Length", "ui": {"x": 2160, "y": 0}, "version": 2}
   ],
   "connections": [
     {"from": "scalp", "input": "scalp", "to": "scatter"},

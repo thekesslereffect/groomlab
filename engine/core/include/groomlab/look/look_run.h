@@ -155,6 +155,9 @@ struct StageParams {
     std::uint64_t seed = 0;
     Ramp ramp;
     bool tabled = false;  // the ramp by point index (RampAlong; Width's and Interpolate's are not)
+    // Its profiles (and its start, end and span along the strand) by each point's share of its
+    // strand's arc length, not its index (profileByArcSince: the node's version reads them so).
+    bool rampByArc = false;
     Ramp ramp2;           // a second profile (Clump's volumizeProfile), by point index
     bool hasRamp2 = false;
     // Affect masks. Masked (its affect a map, a field plugged

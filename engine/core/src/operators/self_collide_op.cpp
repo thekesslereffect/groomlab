@@ -31,6 +31,9 @@ class SelfCollideOp : public Operator {
 
 public:
     std::string typeName() const override { return op::kSelfCollide; }
+    // 2: its profile by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
@@ -92,7 +95,7 @@ public:
             return pressLocks(in, *lockOf, settings, [&](std::size_t s, float t) { return strandStrength[s] * profile(t); });
         }
         // look.slang's hair grid, the GPU preview's own (hair_grid.h onEngine).
-        return onEngine(gpu::StageKind::SelfCollide, op::kSelfCollide, params(), ctx, in, scalp, walls_);
+        return onEngine(gpu::StageKind::SelfCollide, op::kSelfCollide, params(), ctx, in, scalp, walls_, nodeVersion());
     }
 };
 

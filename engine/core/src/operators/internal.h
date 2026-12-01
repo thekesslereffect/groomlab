@@ -113,6 +113,21 @@ struct Turn {
 // A ramp along the length, sampled once per point index when every strand has
 // the same point count (the usual case), so per-point loops skip the curve
 // evaluation; strands of other counts evaluate it directly.
+// Each point of strand s's share of the strand's arc length, root 0 to tip 1, into `out` (as the
+// kernels' Along walks it, look.slang: a profile by arc length); by index where it has no length.
+inline void arcSharesOf(const StrandSet& set, std::size_t s, std::vector<float>& out) {
+    const std::size_t n = set.strandPointCount(s);
+    const Vec3f* p = set.strandPoints(s);
+    out.assign(n, 0.0f);
+    float total = 0.0f;
+    for (std::size_t i = 1; i < n; ++i) total += (p[i] - p[i - 1]).length();
+    float arc = 0.0f;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (i > 0) arc += (p[i] - p[i - 1]).length();
+        out[i] = total > 1e-12f ? std::min(arc / total, 1.0f) : paramAt(i, n);
+    }
+}
+
 class RampAlong {
 public:
     RampAlong(const Ramp& ramp, const StrandSet& strands) : ramp_(ramp), n_(strands.uniformPointCount()) {

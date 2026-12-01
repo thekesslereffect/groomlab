@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -179,6 +180,8 @@ class LengthOp : public Operator {
 public:
     std::string typeName() const override { return op::kLength; }
     std::string category() const override { return "shape"; }
+    // 2: the widths and point channels cut with the strand (withChannelsCut), not squeezed onto it.
+    int version() const override { return 2; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
@@ -218,8 +221,58 @@ private:
         // changed in, into the last result's copy.
         const bool local = lengthField.strandLocal() && fractionField.strandLocal() &&
                            paramsStrandLocal(params(), {"randomness"}, scalpOf(ctx), *in);
-        return rerunChanged(in, local, incremental, result, changed,
-                            EngineStage{gpu::StageKind::Length, params(), scalpOf(ctx)});
+        if (!rerunChanged(in, local, incremental, result, changed, EngineStage{gpu::StageKind::Length, params(), scalpOf(ctx)})) {
+            return false;
+        }
+        if (nodeVersion() >= 2) *result = withChannelsCut(in, valueAs<StrandsPtr>(*result));
+        return true;
+    }
+
+    // Version 2: the widths and point channels cut with the strand. Each point of `made` lies on
+    // its strand as it came (LengthCS walks the strand's polyline), at or past the one before: found
+    // there, walking on from the segment the one before was on, it takes the widths and channels
+    // of the strand as they came at that spot. So a taper or a painted channel is cut where the
+    // strand is (version 1 left each point its own: squeezed onto the shorter strand).
+    static StrandsPtr withChannelsCut(const StrandsPtr& in, const StrandsPtr& made) {
+        const bool widths = in->widthsSet() && in->widths().size() == in->pointCount();
+        const std::vector<std::string> names = in->pointChannelNames();
+        if (!widths && names.empty()) return made;
+        auto out = std::make_shared<StrandSet>(*made);  // (its arrays shared until written)
+        std::vector<float>* outWidths = widths ? &out->mutableWidths() : nullptr;
+        std::vector<std::pair<const std::vector<float>*, std::vector<float>*>> channels;
+        for (const std::string& name : names) {
+            const std::vector<float>* from = in->pointChannel(name);
+            std::vector<float>* to = out->mutablePointChannel(name);
+            if (from && to && from->size() == in->pointCount() && to->size() == from->size()) channels.push_back({from, to});
+        }
+        parallelFor(0, in->strandCount(), [&](std::size_t s) {
+            const std::size_t n = in->strandPointCount(s), begin = in->offsets()[s];
+            if (n < 2 || out->strandPointCount(s) != n) return;
+            const Vec3f* a = in->strandPoints(s);
+            const Vec3f* b = out->strandPoints(s);
+            std::size_t seg = 0;
+            for (std::size_t i = 0; i < n; ++i) {
+                // The spot on the polyline as it came: the first segment from `seg` on that holds
+                // the point (to a rounding of its coordinates), else the nearest.
+                std::size_t best = seg;
+                float bestT = 0.0f, bestD = std::numeric_limits<float>::max();
+                for (std::size_t j = seg; j + 1 < n; ++j) {
+                    const Vec3f d = a[j + 1] - a[j];
+                    const float ll = d.dot(d);
+                    const float t = ll > 0.0f ? std::clamp((b[i] - a[j]).dot(d) / ll, 0.0f, 1.0f) : 0.0f;
+                    const float dist = (a[j] + d * t - b[i]).length();
+                    if (dist < bestD) best = j, bestT = t, bestD = dist;
+                    const float scale = 1.0f + std::max({std::abs(a[j].x), std::abs(a[j].y), std::abs(a[j].z)});
+                    if (dist <= 1e-5f * scale) break;
+                }
+                seg = best;
+                const std::size_t k = begin + best;
+                auto at = [&](const std::vector<float>& v) { return v[k] + (v[k + 1] - v[k]) * bestT; };
+                if (outWidths) (*outWidths)[begin + i] = at(in->widths());
+                for (const auto& [from, to] : channels) (*to)[begin + i] = at(*from);
+            }
+        }, 256);
+        return out;
     }
 };
 

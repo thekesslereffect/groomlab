@@ -91,7 +91,8 @@ class HairColorOp : public Operator {
 public:
     std::string typeName() const override { return op::kHairColor; }
     // 2: melaninRandom scales each strand's melanin (a share of it, either way) instead of adding
-    // to it, so light hair varies as much lighter as darker (version 1: added, then clamped).
+    // to it, so light hair varies as much lighter as darker (version 1: added, then clamped); and
+    // tipProfile by arc length, each point's share of its strand's length (version 1: by index).
     int version() const override { return 2; }
     std::vector<ChannelWrite> channelWrites() const override {
         std::vector<ChannelWrite> out = {{kMelaninChannel, ""}, {kMelaninRednessChannel, ""}};
@@ -537,6 +538,9 @@ private:
                 const Rgb tipColor = tipped ? vary(tipColorField.at(*out, s)) : c;
                 const float shift =
                     tipOffsetRandom > 0.0f ? tipOffsetRandom * (2.0f * unitFloat(hashCombine(own, 0x71B0)) - 1.0f) : 0.0f;
+                // (Version 2: the tip's profile by the share of the hair's length, arcSharesOf.)
+                std::vector<float> shares;
+                if (scaledRandom) arcSharesOf(*out, s, shares);
                 for (std::size_t i = 0; i < n; ++i) {
                     // The base color here: the strand's, or the plugged field's at this point.
                     Rgb ci = c;
@@ -545,9 +549,11 @@ private:
                     }
                     const float amount = !tipped ? 0.0f : tipPerPoint ? tipField.atPoint(*out, s, i) : strandTip;
                     // Shifted, the profile still ends at the tip: t from the shifted start to 1.
+                    const float t = scaledRandom ? shares[i] : paramAt(i, n);
                     const float profile =
-                        shift != 0.0f ? tipProfile(std::clamp((paramAt(i, n) - shift) / std::max(1.0f - shift, 0.05f), 0.0f, 1.0f))
-                                      : along(i, n);
+                        shift != 0.0f ? tipProfile(std::clamp((t - shift) / std::max(1.0f - shift, 0.05f), 0.0f, 1.0f))
+                        : scaledRandom ? tipProfile(t)
+                                       : along(i, n);
                     const float w = std::clamp(amount * profile, 0.0f, 1.0f);
                     const Rgb tipHere = tipAlong ? vary(tipColorField.atPoint(*out, s, i)) : tipColor;
                     for (int k = 0; k < 3; ++k) ci[k] = ci[k] + (tipHere[k] - ci[k]) * w;
