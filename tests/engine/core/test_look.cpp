@@ -2370,6 +2370,42 @@ TEST(Braid, GathersTheRegionIntoLobesAroundThePath) {
     EXPECT_GT(braided, 200u);
 }
 
+TEST(Braid, KeepLengthEndsShortHairInsideTheBraid) {
+    // keepLength (on for new nodes): a strand runs along its braid as far as its length is of the
+    // longest hair braided along it, its tip there (the path stands straight up, 1 long): short hairs
+    // end inside the braid. Off (nodes saved before version 3): every tip at the braid's end.
+    BraidScene scene("three");
+    const NodeId trim = scene.lg.add(op::kLength, scene.lg.scatter);
+    scene.lg.g.node(trim).params().set("fraction", 1.0);
+    scene.lg.g.node(trim).params().set("randomness", 0.6);
+    scene.lg.g.connect(trim, scene.braid, 0);
+    const StrandsPtr in = scene.lg.eval(trim);
+    for (const bool keep : {true, false}) {
+        SCOPED_TRACE(keep);
+        scene.setParam("keepLength", keep);
+        const StrandsPtr out = scene.lg.eval(scene.braid);
+        const std::vector<float>* ids = out->strandChannel("braidId");
+        ASSERT_TRUE(ids);
+        ASSERT_EQ(out->strandCount(), in->strandCount());
+        float longest = 0.0f;
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            if ((*ids)[s] >= 0.0f) longest = std::max(longest, arcLength(in->strandPoints(s), in->strandPointCount(s)));
+        }
+        ASSERT_GT(longest, 0.9f);
+        std::size_t braided = 0, shortOnes = 0;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            if ((*ids)[s] < 0.0f) continue;
+            ++braided;
+            const float reach = arcLength(in->strandPoints(s), in->strandPointCount(s)) / longest;
+            if (reach < 0.8f) ++shortOnes;
+            const Vec3f tip = out->strandPoints(s)[out->strandPointCount(s) - 1];
+            EXPECT_NEAR(tip.y, keep ? reach : 1.0f, 0.06f) << "strand " << s << " of reach " << reach;
+        }
+        EXPECT_GT(braided, 200u);
+        EXPECT_GT(shortOnes, 50u);
+    }
+}
+
 TEST(Braid, EveryStyleAndCornrowsStayAboveTheScalp) {
     for (const char* style : {"three", "four", "five", "fishtail", "rope"}) {
         BraidScene scene(style);
