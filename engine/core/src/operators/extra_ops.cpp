@@ -46,7 +46,8 @@ public:
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"turns", 1.0, "Turns around the axis per unit of its length; negative turns the other way (mappable)",
+            ParamSpec{"turns", 1.0, "Turns around the axis per unit of its length; negative turns the other way (mappable; "
+                                    "around clumps, read at each clump's first core strand, so a lock twists as one)",
                       "perLength"}
                 .soft(-2, 2),
             {"profile", Ramp::constant(1.0f), "How fast it turns along the length, root to tip (a share of turns)"},

@@ -130,6 +130,10 @@ std::shared_ptr<const std::vector<float>> strandWetness(const StrandSet& in);
 // draws, so the strands of a clump draw alike; a strand in no clump (below 0) its own ID. Null
 // without the channel.
 std::shared_ptr<const std::vector<std::uint64_t>> clumpDrawKeys(const StrandSet& in, const std::string& channel);
+// Each strand's clump's spot (Wind's coherence clump, StageInputs::drawSpots): the mean root of the
+// strands of its key (`keys`, clumpDrawKeys'), of its core strands where it has any (the same at
+// every preview density).
+std::shared_ptr<const std::vector<Vec3f>> clumpSpots(const StrandSet& in, const std::vector<std::uint64_t>& keys);
 
 // A param holding a map of its own, or that or a field plugged in (as its node's evaluation reads it).
 bool ownMap(const ParamSet& params, const std::string& name);

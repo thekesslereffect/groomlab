@@ -491,6 +491,9 @@ struct StageInputs {
     // Noise (coherence clump): the key each strand draws its noise by, one a strand of the run's
     // (clumpDrawKeys: its clump's, so a clump's strands wave as one); null: each its own ID.
     std::shared_ptr<const std::vector<std::uint64_t>> drawKeys;
+    // Wind (coherence clump): where each strand reads the gusts, its clump's spot (clumpSpots: its
+    // core strands' mean root), one a strand of the run's; null: its own root.
+    std::shared_ptr<const std::vector<Vec3f>> drawSpots;
     // Blend on the CPU engine: look b's strands (laid out as the run's, look a's), its points what
     // the stage mixes toward (a run's own Blend: its look b's stage).
     StrandsPtr blendWith;

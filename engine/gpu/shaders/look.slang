@@ -5324,7 +5324,8 @@ void smoothStrand(uint begin, uint n, float softness) {
 // profile, keeping its length. Looped (gFlag.w, operator_state.h WindPhase): the
 // noises are the four-dimensional ones at the root's point on the loop's circle (gFlag.x its
 // angle, .y its turns per noise unit, gFlag2.xyz the first direction across the wind, .w its
-// radius, as float bits).
+// radius, as float bits). gFlag.w bit 2 (coherence clump): the gusts and flutter read at the
+// strand's clump's spot (strand data .yzw), its phase its clump's (each lock blows as one).
 
 // noise.cpp fractalNoise(q, seed, 2): the gusts.
 float windGust(float3 q) {
@@ -5362,12 +5363,14 @@ void WindCS(uint3 id : SV_DispatchThreadID) {
     // (gust and turbulence per strand, in their params' ranges: a map's values too.)
     const float gust = clamp(fieldAt(1, gValue.y, s, 0), 0.0f, 1.0f), frequency = gValue.z, turbulence = max(fieldAt(2, gValue.w, s, 0), 0.0f);
     const float3 root = loadPoint(begin);
+    // Where it reads the gusts: its root, or (gFlag.w bit 2, coherence clump) its clump's spot.
+    const float3 spot = (gFlag.w & 4u) != 0u ? strandData(s).yzw : root;
     const bool looped = (gFlag.w & 1u) != 0u;
     // Each segment turned as the strand's way turns toward the wind there, so a curl or wave turns
     // with the strand. gFlag.w bit 1 (Wind saved at version 1): each segment on its own, flattening.
     const bool eachOnItsOwn = (gFlag.w & 2u) != 0u;
-    const float3 q = looped ? float3(0.0f, 0.0f, 0.0f) : root * frequency - asfloat(gFlag.xyz);
-    const float4 q4 = looped ? windLoopPoint(root * frequency, dir) : float4(0.0f, 0.0f, 0.0f, 0.0f);
+    const float3 q = looped ? float3(0.0f, 0.0f, 0.0f) : spot * frequency - asfloat(gFlag.xyz);
+    const float4 q4 = looped ? windLoopPoint(spot * frequency, dir) : float4(0.0f, 0.0f, 0.0f, 0.0f);
     const float g = gust > 0.0f ? (looped ? windGust4(q4) : windGust(q)) : 0.0f;
     const float amount = base * max(0.0f, 1.0f + gust * 1.5f * g);
     if (!(amount > 0.0f)) {
@@ -7472,7 +7475,8 @@ void DisplaceCS(uint3 id : SV_DispatchThreadID) {
     if (gFlag.y != 0u) keepLengthOf(begin, n);  // keepLength
 }
 
-// Twist. gValue.x: turns (field 0, per strand); the profile by point index;
+// Twist. gValue.x: turns (field 0, per strand: around clumps, version 2, its clump's first core
+// strand's, gAux0's .y, so a lock twists as one); the profile by point index;
 // gFlag.x: around the axes input's curves (else the clumps' middles), .y: how many, .z: keepLength
 // (keepLengthOf after); gValue2.x: a
 // sample's share (1 / 31). gAux0: per strand its axis (0xffffffff: none) and the root's bits it was
@@ -7519,8 +7523,9 @@ void TwistCS(uint3 id : SV_DispatchThreadID) {
         const uint3 root = asuint(loadPoint(begin));
         if (root.x != w.y || root.y != w.z || root.z != w.w) a = nearestTwistAxis(loadPoint(begin));
     }
+    const uint reads = gFlag.x == 0u && gFlag.w == 0u ? w.y : s;
     const float rate = n >= 2u && a < gFlag.y
-                           ? 6.28318530718f * fieldAt(0, gValue.x, s, 0) * asfloat(gAux1.Load((gFlag.y * TWIST_AXIS_FLOATS + a) * 4))
+                           ? 6.28318530718f * fieldAt(0, gValue.x, reads, 0) * asfloat(gAux1.Load((gFlag.y * TWIST_AXIS_FLOATS + a) * 4))
                            : 0.0f;
     if (rate == 0.0f) {
         copyStrand(begin, n);

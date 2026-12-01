@@ -19,6 +19,7 @@
 #include "groomlab/frame_time.h"
 #include "groomlab/graph.h"
 #include "groomlab/look/look_cpu.h"
+#include "groomlab/look/look_stage_params.h"
 #include "groomlab/noise.h"
 #include "groomlab/operator_state.h"
 #include "groomlab/operators.h"
@@ -88,6 +89,13 @@ public:
             ParamSpec{"speed", 20.0, "How fast the gusts travel with the wind, scene units per second", "length"}
                 .soft(0, 100),
             ParamSpec{"turbulence", 0.2, "A fast small flutter growing toward the tips, 0-1 (mappable)"}.atLeast(0).soft(0, 1),
+            {"coherence", std::string("strand"),
+             "strand: each strand meets the gusts and flutters at its own root; clump: the strands of a clump at the "
+             "clump's, so each lock blows as one (after a Clump)", "", {"strand", "clump"}},
+            ParamSpec{"clumpChannel", std::string("clumpId"), "Coherence clump: the channel naming each strand's clump (Clump writes clumpId)"}
+                .adv()
+                .when("coherence", {"clump"})
+                .readsChannel(),
             ParamSpec{"profile", Ramp::constant(1.0f), "How hard the wind pushes along the length, root to tip"}.formerDefault(
                 2, Ramp{{0.0f, 0.0f}, {0.4f, 0.25f}, {1.0f, 1.0f}}),
             ParamSpec{"hairScale", 1.0, "Real centimetres of hair a scene unit holds: 1 for a groom made in centimetres"}
@@ -178,6 +186,7 @@ private:
             changes = someStrandsChanged(*incremental, 0);
             last = changes ? previousStrandsFor(*incremental, *in) : nullptr;
             if (!last || !strength.strandLocal() || !paramsStrandLocal(params(), {"gust", "turbulence"}, scalp, *in)) return false;
+            if (params().getString("coherence") == "clump") return false;  // (a clump's spot: all its strands')
             if (changes->none()) {  // the same strands in: the same result
                 *result = last;
                 *changed = *changes;
@@ -190,10 +199,22 @@ private:
         own.time = ctx.time;
         own.framesPerSecond = ctx.framesPerSecond;
         own.nodeVersion = nodeVersion();
+        // Coherent by clump: each strand meets the wind at its clump's spot, with its clump's phase.
+        gpu::StageInputs clumped;
+        if (params().getString("coherence") == "clump") {
+            const std::string channel = params().getString("clumpChannel");
+            auto keys = gpu::clumpDrawKeys(*in, channel);
+            if (!keys) {
+                ctx.note("no '" + channel + "' channel to find the clumps (a Clump before it writes one): each strand meets the wind alone");
+                keys = std::make_shared<std::vector<std::uint64_t>>(in->ids().begin(), in->ids().end());
+            }
+            clumped.drawSpots = gpu::clumpSpots(*in, *keys);
+            clumped.drawKeys = std::move(keys);
+        }
         if (!last) {
             *result = strength.isConstant() && strength.maximum() <= 0.0f
                           ? in
-                          : withShaftsHeld(in, gpu::runStage(gpu::StageKind::Wind, own, in, scalp));
+                          : withShaftsHeld(in, gpu::runStage(gpu::StageKind::Wind, own, in, scalp, std::move(clumped)));
             return true;
         }
         auto out = std::make_shared<StrandSet>(*in);

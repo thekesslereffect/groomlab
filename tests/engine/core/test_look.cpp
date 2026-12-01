@@ -5433,6 +5433,62 @@ TEST(Twist, WithoutAxesTurnsEachClumpAroundItsMiddle) {
     for (std::size_t s = 0; s < twisted->strandCount(); ++s) EXPECT_EQ(twisted->strandPoints(s)[0], clumped->strandPoints(s)[0]);
 }
 
+TEST(Twist, AroundClumpsAPaintedTurnsTwistsEachLockAsOne) {
+    // turns differing strand by strand: version 2 reads each clump's at its first core strand, so
+    // every strand of a lock turns its tip by the same angle about the lock's middle; version 1 read
+    // each strand's own, tearing the lock.
+    LookGraph lg(2000.0);
+    const NodeId clump = lg.add(op::kClump, lg.scatter);
+    const NodeId centers = lg.add(op::kToGuides, lg.scatter);
+    lg.g.node(centers).params().set("fraction", 0.02);
+    lg.g.connect(centers, clump, 1);
+    lg.g.node(clump).params().set("centersFrom", std::string("inputPoints"));
+    lg.g.node(clump).params().set("strength", 0.5);
+    const NodeId twist = lg.add(op::kTwist, clump);
+    ParamSet& p = lg.g.node(twist).params();
+    p.set("turns", ParamValue(MapRef{MapRef::Source::Expression, "fract($rand * 7) * 0.4"}));
+    p.set("keepLength", false);
+    const StrandsPtr clumped = lg.eval(clump);
+    const std::vector<float>& ids = *clumped->strandChannel("clumpId");
+    // Each clump's members, its tips' and roots' means (the middle's tip and way, near enough).
+    std::map<long long, std::vector<std::size_t>> members;
+    for (std::size_t s = 0; s < clumped->strandCount(); ++s) members[std::llround(ids[s])].push_back(s);
+    // The most two strands of one lock differ in the angle their tips turned (radians).
+    auto tear = [&](const StrandSet& twisted) {
+        float most = 0.0f;
+        for (const auto& [id, list] : members) {
+            if (list.size() < 6) continue;
+            Vec3f tip, root;
+            for (const std::size_t s : list) {
+                const std::size_t n = clumped->strandPointCount(s);
+                tip += clumped->strandPoints(s)[n - 1] * (1.0f / static_cast<float>(list.size()));
+                root += clumped->strandPoints(s)[0] * (1.0f / static_cast<float>(list.size()));
+            }
+            const Vec3f way = (tip - root).normalized();
+            std::vector<float> angles;
+            for (const std::size_t s : list) {
+                const std::size_t n = clumped->strandPointCount(s);
+                Vec3f a = clumped->strandPoints(s)[n - 1] - tip, b = twisted.strandPoints(s)[n - 1] - tip;
+                a = a - way * a.dot(way);
+                b = b - way * b.dot(way);
+                if (a.length() < 0.01f || b.length() < 0.01f) continue;
+                angles.push_back(std::atan2(a.cross(b).dot(way), a.dot(b)));
+            }
+            for (std::size_t i = 1; i < angles.size(); ++i) {
+                float d = std::fabs(angles[i] - angles[0]);
+                d = std::min(d, 6.2831853f - d);
+                most = std::max(most, d);
+            }
+        }
+        return most;
+    };
+    const float whole = tear(*lg.eval(twist));
+    lg.g.node(twist).setNodeVersion(1);
+    const float torn = tear(*lg.eval(twist));
+    EXPECT_LT(whole, 0.15f);
+    EXPECT_GT(torn, 0.5f);
+}
+
 TEST(Smooth, TakesOutKinksAndKeepsLengths) {
     LookGraph lg;
     const NodeId frizz = lg.add(op::kNoise, lg.scatter);  // frizz: fine noise

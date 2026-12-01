@@ -432,6 +432,7 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
         key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].directions.get() : nullptr));
         key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].wetness.get() : nullptr));
         key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].drawKeys.get() : nullptr));
+        key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].drawSpots.get() : nullptr));
     }
     if (key == dataKey_) return;
     const StrandSet& s = *base_;
@@ -451,6 +452,9 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
         }
         if (k < run.inputs.size() && run.inputs[k].drawKeys && run.inputs[k].drawKeys->size() != n) {
             throw std::runtime_error("GPU preview: a stage's draw keys are for other strands");
+        }
+        if (k < run.inputs.size() && run.inputs[k].drawSpots && run.inputs[k].drawSpots->size() != n) {
+            throw std::runtime_error("GPU preview: a stage's draw spots are for other strands");
         }
     }
     // Written in place where the engine holds it in memory (the CPU's), else up from here; each
@@ -565,9 +569,19 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                     break;
                 }
                 case StageKind::Wind: {
-                    // WindOp's flutter phase along the strand (unitFloat of the ID's hash, in radians).
+                    // WindOp's flutter phase along the strand (unitFloat of the ID's hash, in radians),
+                    // and where it reads the gusts: with coherence clump its clump's key and spot
+                    // (StageInputs::drawKeys, drawSpots).
                     const std::uint64_t flutterSeed = hashCombine(seed, 0xF1E7);
-                    d[0] = unitFloat(hash64(id ^ flutterSeed)) * static_cast<float>(6.283185307179586);
+                    const std::vector<std::uint64_t>* keys = k < run.inputs.size() ? run.inputs[k].drawKeys.get() : nullptr;
+                    const std::vector<Vec3f>* spots = k < run.inputs.size() ? run.inputs[k].drawSpots.get() : nullptr;
+                    const std::uint64_t key = keys ? (*keys)[i] : static_cast<std::uint64_t>(id);
+                    d[0] = unitFloat(hash64(key ^ flutterSeed)) * static_cast<float>(6.283185307179586);
+                    if (spots) {
+                        d[1] = (*spots)[i].x;
+                        d[2] = (*spots)[i].y;
+                        d[3] = (*spots)[i].z;
+                    }
                     break;
                 }
                 case StageKind::SelfCollide: {

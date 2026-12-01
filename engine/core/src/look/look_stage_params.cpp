@@ -256,6 +256,8 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                     bits(&s->flag[2], phase.shift.z);
                 }
                 if (r.nodeVersion == 1) s->flag[3] |= 2;  // (look.slang WindCS: each segment turned on its own)
+                // Coherent by clump: the gusts read at each strand's clump's spot (its strand data).
+                if (params.has("coherence") && params.getString("coherence") == "clump") s->flag[3] |= 4;
             }
             s->value2[3] = phase.flutterPhase;
             s->ramp = r.ramp("profile");
@@ -562,6 +564,40 @@ std::shared_ptr<const std::vector<std::uint64_t>> clumpDrawKeys(const StrandSet&
     return keys;
 }
 
+std::shared_ptr<const std::vector<Vec3f>> clumpSpots(const StrandSet& in, const std::vector<std::uint64_t>& keys) {
+    const std::size_t count = in.strandCount();
+    auto spots = std::make_shared<std::vector<Vec3f>>(count);
+    if (keys.size() != count) return spots;
+    const PreviewCore core(in);
+    struct Sum {
+        double x = 0.0, y = 0.0, z = 0.0, n = 0.0, cx = 0.0, cy = 0.0, cz = 0.0, cn = 0.0;
+    };
+    std::unordered_map<std::uint64_t, Sum> sums;
+    for (std::size_t s = 0; s < count; ++s) {
+        if (in.strandPointCount(s) == 0) continue;
+        const Vec3f p = in.strandPoints(s)[0];
+        Sum& a = sums[keys[s]];
+        a.x += p.x;
+        a.y += p.y;
+        a.z += p.z;
+        a.n += 1.0;
+        if (core.core(s)) {
+            a.cx += p.x;
+            a.cy += p.y;
+            a.cz += p.z;
+            a.cn += 1.0;
+        }
+    }
+    for (std::size_t s = 0; s < count; ++s) {
+        const auto it = sums.find(keys[s]);
+        if (it == sums.end()) continue;
+        const Sum& a = it->second;
+        (*spots)[s] = a.cn > 0.0 ? Vec3f{static_cast<float>(a.cx / a.cn), static_cast<float>(a.cy / a.cn), static_cast<float>(a.cz / a.cn)}
+                                 : Vec3f{static_cast<float>(a.x / a.n), static_cast<float>(a.y / a.n), static_cast<float>(a.z / a.n)};
+    }
+    return spots;
+}
+
 bool ownMap(const ParamSet& params, const std::string& name) {
     return params.has(name) && std::get_if<MapRef>(&params.get(name)) != nullptr;
 }
@@ -752,8 +788,12 @@ std::shared_ptr<TwistInputs> twistInputs(const StrandSet& in, const GuideSet* ax
         for (std::size_t s = 0; s < strands; ++s) {
             if (cores[s]) (*list)[clumps + 1 + next[slotOf[s]]++] = static_cast<std::uint32_t>(s);
         }
+        // Each strand's clump (no core strand: it does not turn) and the clump's first core strand,
+        // where TwistCS reads its turns (version 2: a lock twists as one).
         parallelFor(0, strands, [&](std::size_t s) {
-            (*words)[s * 4] = counts[slotOf[s]] ? slotOf[s] : 0xffffffffu;  // no core strand: it does not turn
+            const std::uint32_t c = slotOf[s];
+            (*words)[s * 4] = counts[c] ? c : 0xffffffffu;
+            (*words)[s * 4 + 1] = counts[c] ? (*list)[clumps + 1 + (*list)[c]] : static_cast<std::uint32_t>(s);
         }, 4096);
         made->members = std::move(list);
         made->count = clumps;

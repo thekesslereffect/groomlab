@@ -185,6 +185,34 @@ TEST(Wind, AWavyStrandTurnsAsAWholeInsteadOfFlattening) {
     EXPECT_GT(spread(1), 1e-2f);
 }
 
+TEST(Wind, ClumpCoherenceBlowsEachLockAsOne) {
+    // Four clumps scattered over the plane (clumpId: the strand's number mod 4): with coherence
+    // clump every strand of a clump meets the gusts and flutter at the clump's spot, so alike
+    // strands bend alike; each at its own root, they differ.
+    Scene scene;
+    const StrandsPtr plain = strandsOn(*scene.scalp);
+    auto in = std::make_shared<StrandSet>(*plain);
+    std::vector<float>& ids = in->addStrandChannel("clumpId", -1.0f);
+    for (std::size_t s = 0; s < in->strandCount(); ++s) ids[s] = static_cast<float>(s % 4);
+    auto spread = [&](const char* coherence) {
+        const auto wind = makeWind({{"strength", 0.5}, {"gust", 1.0}, {"gustSize", 0.3}, {"turbulence", 0.5},
+                                    {"coherence", std::string(coherence)}});
+        scene.ctx.time = 0.3;
+        const StrandsPtr out = valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {StrandsPtr(in)}));
+        expectLengthsAndRootsKept(*in, *out);
+        float most = 0.0f;  // the most two strands of a clump's tips differ from their roots
+        for (std::size_t s = 4; s < out->strandCount(); ++s) {
+            const std::size_t n = out->strandPointCount(s), o = s % 4;
+            const Vec3f a = out->strandPoints(s)[n - 1] - out->strandPoints(s)[0];
+            const Vec3f b = out->strandPoints(o)[n - 1] - out->strandPoints(o)[0];
+            most = std::max(most, (a - b).length());
+        }
+        return most;
+    };
+    EXPECT_LT(spread("clump"), 1e-5f);
+    EXPECT_GT(spread("strand"), 1e-2f);
+}
+
 TEST(Wind, VariesOverTimeAndIsTheSameEveryRun) {
     Scene scene;
     const StrandsPtr in = strandsOn(*scene.scalp);

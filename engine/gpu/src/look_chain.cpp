@@ -2306,6 +2306,24 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
                 }
                 out[k].drawKeys = std::move(keys);
             }
+        } else if (stage.kind == StageKind::Wind && graph.node(id).params().has("coherence") &&
+                   graph.node(id).params().getString("coherence") == "clump") {
+            // Coherent by clump: each strand's clump's key and spot (clumpDrawKeys, clumpSpots), as
+            // WindOp finds them on the strands it takes, while nothing before it gathers or splits them.
+            const StrandsPtr in = inputStrands(graph, id);
+            if (!in) {
+                *why = "not evaluated";
+                return false;
+            }
+            auto keys = clumpDrawKeys(*in, graph.node(id).params().getString("clumpChannel"));
+            if (!keys) keys = std::make_shared<std::vector<std::uint64_t>>(in->ids().begin(), in->ids().end());
+            const StrandsPtr base = baseStrands(graph, chain);
+            if (!base || base->strandCount() != in->strandCount()) {
+                *why = name + " blows by the clumps of strands the run gathers or splits before it (the CPU's)";
+                return false;
+            }
+            out[k].drawSpots = clumpSpots(*in, *keys);
+            out[k].drawKeys = std::move(keys);
         } else if (stage.kind == StageKind::Curl && k < params.stages.size() && params.stages[k].flag[2] != 0) {
             // Coherent by clump: the clumps found on the strands it takes, as the CPU finds them.
             const StrandsPtr in = inputStrands(graph, id);
