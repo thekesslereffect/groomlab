@@ -2783,6 +2783,7 @@ std::string GroomSession::hairLookJson() const {
                           {"specularRandom", look.specularRandom},
                           {"roughnessRandom", look.roughnessRandom},
                           {"tilt", look.tilt},
+                          {"coat", look.coat},
                           {"dye",{look.dye[0], look.dye[1], look.dye[2]}},
                           {"colorsByRgb", look.colorsByRgb},
                           {"colorBlends", look.colorBlends},
@@ -2882,6 +2883,7 @@ HairLook GroomSession::hairLook() const {
             look.specularRandom = number("specularRandom", 0.0f);
             look.roughnessRandom = number("roughnessRandom", 0.0f);
             look.tilt = number("tilt", kDefaultHairTilt);
+            look.coat = std::clamp(number("coat", 0.0f), 0.0f, 1.0f);
         }
         if (op.typeName() == "FeatherColor") {
             if (!look.iridescent && on(p, "iridescence")) {

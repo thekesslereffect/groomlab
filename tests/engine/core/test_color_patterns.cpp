@@ -824,10 +824,10 @@ TEST(ColorNodes, EachTakesItsOwnParams) {
     for (const char* name : {"mode", "melanin", "redness", "dye", "color", "map", "greys", "greyTint", "melaninRandom", "valueRandom",
                              "hueRandom", "saturationRandom", "clumpShare", "clumpChannel", "seed", "tipColor", "tipStrength",
                              "tipProfile", "tipOffsetRandom", "specular", "specularRandom", "roughness", "roughnessRandom",
-                             "tilt", "sunBleach", "bleachLength"}) {
+                             "tilt", "sunBleach", "bleachLength", "coat"}) {
         EXPECT_TRUE(hair.count(name)) << name;
     }
-    EXPECT_EQ(hair.size(), 26u);
+    EXPECT_EQ(hair.size(), 27u);
     // The highlight, in its own section of the panels, at the look's defaults.
     for (const char* name : {"specular", "specularRandom", "roughness", "roughnessRandom", "tilt"}) {
         EXPECT_EQ(hair[name].group, "Highlight") << name;

@@ -52,6 +52,7 @@ const std::map<std::string, std::string>& allowlist() {
         // the shaders (Maya's, Arnold's, Blender's), not the strands.
         {"FeatherColor.iridescenceColor", "render look (GroomSession::hairLook)"},
         {"FeatherColor.iridescenceShift", "render look (GroomSession::hairLook)"},
+        {"HairColor.coat", "render look (GroomSession::hairLook: Blender's Principled Hair Coat)"},
         // The slider range of the control a host makes for the node (Maya's ctl_ attribute).
         {"Control.min", "the host's control slider (hosts/maya/scripts/groomlab/params.py)"},
         {"Control.max", "the host's control slider (hosts/maya/scripts/groomlab/params.py)"},

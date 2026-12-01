@@ -277,6 +277,8 @@ TEST(HairColor, EveryParamChangesWhatItWrites) {
         EXPECT_GT(change(*before, *after), 0.01f) << c.param << " " << c.value.dump() << " on " << c.base.dump();
         covered.insert(c.param);
     }
+    // (coat: the render look alone, GroomSession::hairLook: TheHostsLookFollowsItsParams.)
+    covered.insert("coat");
     // No param left out (Groom Tools' panels and the Attribute Editor show every one).
     for (const ParamSpec& spec : OperatorRegistry::instance().create("HairColor")->paramSpecs()) {
         EXPECT_TRUE(covered.count(spec.name)) << spec.name;
@@ -295,7 +297,8 @@ TEST(HairColor, TheHostsLookFollowsItsParams) {
     EXPECT_TRUE(plain["colorsByRgb"].get<bool>());
     EXPECT_EQ(plain["node"], "color");
     for (const auto& [param, value] : std::map<std::string, double>{
-             {"specular", 0.8}, {"specularRandom", 0.4}, {"roughness", 0.2}, {"roughnessRandom", 0.4}, {"tilt", 7.0}}) {
+             {"specular", 0.8}, {"specularRandom", 0.4}, {"roughness", 0.2}, {"roughnessRandom", 0.4}, {"tilt", 7.0},
+             {"coat", 0.6}}) {
         const json changed = look({{param, value}});
         EXPECT_NEAR(changed[param].get<double>(), value, 1e-6) << param;
         EXPECT_NE(changed[param], plain[param]) << param;

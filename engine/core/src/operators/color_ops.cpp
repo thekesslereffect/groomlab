@@ -235,6 +235,12 @@ public:
                 .range(0, 1)
                 .in("Highlight")
                 .adv(),
+            ParamSpec{"coat", 0.0, "Fur's coat, 0-1: the soft, brighter sheen of fur's thick medulla (Blender's Principled "
+                                   "Hair Coat; a host whose hair shader has none leaves it out)",
+                      "fraction"}
+                .range(0, 1)
+                .in("Highlight")
+                .adv(),
             ParamSpec{"tilt", 3.0,
                       "Cuticle tilt, degrees: how far the highlight and its colored second highlight move apart along "
                       "the strand (real hair: 2-4; mappable)",

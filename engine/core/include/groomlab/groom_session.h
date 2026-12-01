@@ -198,6 +198,7 @@ struct HairLook {
     float specularRandom = 0.0f;
     float roughnessRandom = 0.0f;
     float tilt = 3.0f;  // the cuticle tilt, degrees: Arnold's shift (hair_color.h hairLobes)
+    float coat = 0.0f;  // fur's coat, 0-1 (HairColor's: Blender's Principled Hair Coat)
     std::string node;  // the HairColor's path ("compound/inner" inside a compound), "" without one
     // The structural color (iridescentTint, color_patterns.h) of the first FeatherColor making the
     // output with any iridescence (the strands' iridescence channel says how much, point by
