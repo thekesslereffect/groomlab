@@ -682,6 +682,10 @@ std::vector<Case> cases() {
          link("interp", "op", "strands")},
         // SculptStrands with no strokes: the strands as fed (its strokes: test_sculpt_strands.cpp).
         {"SculptStrands", "op", R"({"name": "op", "type": "SculptStrands"})", link("interp", "op", "strands")},
+        // Roll: the ends rolled under into tightening spirals, lengths and radii varied.
+        {"Roll", "op",
+         R"({"name": "op", "type": "Roll", "params": {"length": 0.4, "radius": 0.05, "tighten": 0.3, "randomness": 0.3, "seed": 2}})",
+         link("interp", "op", "strands")},
     };
 }
 

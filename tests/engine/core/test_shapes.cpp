@@ -1138,6 +1138,41 @@ TEST(Curl, FlatnessFlattensEachTurnAndLeftHandedWindsTheOtherWay) {
                                        ->positions());
 }
 
+TEST(Roll, RollsTheEndIntoAFlatCurlKeepingTheHair) {
+    // Straight strands up from the plane: the last half rolled toward +z, one turn (length 2 pi
+    // radius, no tightening): the strand below it as it was, every segment its length, the roll in
+    // the plane of the strand and z, starting toward +z, and its tip back near where it started.
+    ShapeGraph sg;
+    const StrandsPtr before = sg.eval(sg.scatter);
+    const std::size_t n = before->strandPointCount(0);
+    const float length = (before->strandPoints(0)[n - 1] - before->strandPoints(0)[0]).length();
+    const float rolled = 0.5f * length, radius = rolled / 6.2831853f;
+    const NodeId roll = sg.add(op::kRoll, sg.scatter,
+                               {{"length", static_cast<double>(rolled)}, {"radius", static_cast<double>(radius)}, {"tighten", 0.0},
+                                {"way", std::string("direction")}, {"direction", Vec3f{0.0f, 0.0f, 1.0f}}});
+    const StrandsPtr out = sg.eval(roll);
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        const Vec3f* a = before->strandPoints(s);
+        const Vec3f* b = out->strandPoints(s);
+        const std::size_t half = n / 2;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (i < half) EXPECT_EQ(b[i], a[i]) << "strand " << s << " point " << i << ": below the roll";
+            if (i > 0) EXPECT_NEAR((b[i] - b[i - 1]).length(), (a[i] - a[i - 1]).length(), 1e-5f);
+            EXPECT_NEAR(b[i].x, a[i].x, 1e-5f) << "in the strand's plane with z";
+        }
+        EXPECT_GT(b[half + 2].z, a[half + 2].z) << "toward +z";
+        const Vec3f start = (a[half - 1] + a[half]) * 0.5f;  // (where the roll starts: half the length)
+        EXPECT_LT((b[n - 1] - start).length(), 0.15f * rolled) << "one turn: back near its start";
+        float most = 0.0f;  // the roll's height above its start
+        for (std::size_t i = half; i < n; ++i) most = std::max(most, b[i].y - start.y);
+        EXPECT_NEAR(most, radius, 0.2f * radius) << "a circle's top is a radius above where it starts turning";
+    }
+    // Under, on a plane whose normal is the strands' own way: rolled some way across them still.
+    const NodeId under = sg.add(op::kRoll, sg.scatter, {{"length", static_cast<double>(rolled)}, {"radius", static_cast<double>(radius)}});
+    const StrandsPtr rolledUnder = sg.eval(under);
+    EXPECT_GT((rolledUnder->strandPoints(0)[n - 1] - before->strandPoints(0)[n - 1]).length(), radius);
+}
+
 TEST(Curl, PhaseStartsEveryCurlAtTheSamePlace) {
     // No randomness of phase: every strand starts its helix at `phase`; half a turn further,
     // each offset is the opposite one.

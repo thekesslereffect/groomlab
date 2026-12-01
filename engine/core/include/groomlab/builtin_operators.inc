@@ -74,6 +74,7 @@ GROOMLAB_OPERATOR(Wet)                   // Strands -> Strands (small clumps nea
 GROOMLAB_OPERATOR(Instance)              // Strands -> Strands (geometry instanced on them)
 GROOMLAB_OPERATOR(Scales)                // Strands -> Strands (a scale at each root, on the skin)
 GROOMLAB_OPERATOR(Spectrum)              // Curves -> Curves (the shape as bands of bending by wavelength, each scaled)
+GROOMLAB_OPERATOR(Roll)                  // Curves -> Curves (each strand's end rolled into a flat curl)
 // [motion]
 GROOMLAB_OPERATOR(Wind)                  // Curves -> Curves (bent by a wind moving through space and time)
 GROOMLAB_OPERATOR(Jiggle)                // Curves -> Curves (lag and overshoot from the scalp's recent motion)
