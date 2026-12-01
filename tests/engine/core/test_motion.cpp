@@ -102,6 +102,38 @@ TEST(Wind, ShortFurBarelyStirsWhereLongHairStreams) {
     EXPECT_LT(fur, 0.05f * hair);
 }
 
+TEST(Wind, ByWidthThickerHairStirsLess) {
+    // byWidth: the strands as 30 cm of hair, twice and half 70 microns thick (their widths in scene
+    // units over hairScale 30): the thick hair's tips go less far downwind, the thin's further, 70
+    // microns as without widths; off, the widths change nothing.
+    Scene scene;
+    scene.ctx.time = 0.5;
+    const StrandsPtr bare = strandsOn(*scene.scalp);
+    auto withWidth = [&](float cm) {
+        auto set = std::make_shared<StrandSet>(*bare);
+        std::vector<float>& w = set->mutableWidths();
+        std::fill(w.begin(), w.end(), cm / 30.0f);
+        return StrandsPtr(set);
+    };
+    auto push = [&](const StrandsPtr& in, bool byWidth) {
+        const auto wind = makeWind({{"direction", Vec3f{1, 0, 0}}, {"strength", 0.005}, {"gust", 0.0}, {"turbulence", 0.0},
+                                    {"byWidth", byWidth}});
+        const StrandsPtr out = valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {in}));
+        float sum = 0.0f;
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            const std::size_t tip = in->strandPointCount(s) - 1;
+            sum += out->strandPoints(s)[tip].x - in->strandPoints(s)[tip].x;
+        }
+        return sum / static_cast<float>(in->strandCount());
+    };
+    const float plain = push(bare, true), reference = push(withWidth(0.007f), true);
+    const float thick = push(withWidth(0.014f), true), thin = push(withWidth(0.0035f), true), off = push(withWidth(0.014f), false);
+    EXPECT_NEAR(reference, plain, 1e-3f * plain);
+    EXPECT_FLOAT_EQ(off, plain);
+    EXPECT_LT(thick, 0.8f * plain);
+    EXPECT_GT(thin, 1.2f * plain);
+}
+
 TEST(Wind, TheFlutterIsNoFasterThanAQuarterOfTheFrameRate) {
     // Gusts at 10 Hz flutter at 20 Hz: at 24 fps that would alias into a slow flicker, so the
     // flutter runs at 6 Hz; at 120 fps at its own 20 Hz. A node saved at version 1 keeps 20 Hz.
@@ -421,6 +453,33 @@ TEST(Jiggle, EachStrandSpringsAtItsOwnFrequencyByItsLength) {
     const float fur = lagAt(1.0), hair = lagAt(30.0);
     EXPECT_LT(hair, -0.02f) << "long hair trails (the scalp goes +x)";
     EXPECT_LT(std::abs(fur), 0.1f * std::abs(hair)) << "fur rides the skin";
+}
+
+TEST(Jiggle, ByWidthThickHairRidesTheSkinMore) {
+    // byWidth: 30 cm of hair, eight times 70 microns thick, springs back as hair eight times as stiff
+    // (the width squared over its weight): it trails the move less than the same hair as 70 microns,
+    // which trails as without widths; off, the widths change nothing.
+    auto lagAt = [](float widthCm, bool byWidth) {
+        Moving m(24, [](int k) { return path(4 - k); });
+        auto in = std::make_shared<StrandSet>(*strandsOn(*m.scene.scalp));
+        if (widthCm > 0.0f) {
+            std::vector<float>& w = in->mutableWidths();
+            std::fill(w.begin(), w.end(), widthCm / 30.0f);
+        }
+        const auto jiggle = make(op::kJiggle, {{"history", std::int64_t{24}}, {"hairScale", 30.0}, {"byWidth", byWidth}});
+        const StrandsPtr out = valueAs<StrandsPtr>(jiggle->evaluate(m.scene.ctx, {StrandsPtr(in)}));
+        float sum = 0.0f;
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            const std::size_t tip = in->strandPointCount(s) - 1;
+            sum += out->strandPoints(s)[tip].x - in->strandPoints(s)[tip].x;
+        }
+        return sum / static_cast<float>(in->strandCount());
+    };
+    const float plain = lagAt(0.0f, true), reference = lagAt(0.007f, true), thick = lagAt(0.056f, true), off = lagAt(0.056f, false);
+    EXPECT_LT(plain, -0.02f);
+    EXPECT_NEAR(reference, plain, 0.02f * std::abs(plain));
+    EXPECT_FLOAT_EQ(off, plain);
+    EXPECT_LT(std::abs(thick), 0.8f * std::abs(plain)) << "thick hair trails less";
 }
 
 TEST(Jiggle, LagsBehindAMoveOvershootsAndSettles) {

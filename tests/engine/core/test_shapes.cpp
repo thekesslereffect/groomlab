@@ -1476,6 +1476,34 @@ TEST(Gravity, WetHairHangsFlatter) {
     }
 }
 
+TEST(Gravity, ByWidthThickerHairDroopsLess) {
+    // byWidth: a level strand of fur droops (l0 / l)^3, l going as the width to the two thirds: a
+    // hair twice the 70 microns (0.014 cm, hairScale 1) droops a quarter as far (2^-2), one half as
+    // thick four times as far; 70 microns as without it; off, the widths change nothing.
+    auto drops = [](double width, bool byWidth) {
+        ShapeGraph sg;
+        sg.g.node(sg.scatter).params().set("length", 1.0);
+        NodeId combed = sg.add(op::kBend, sg.scatter, {{"angle", 180.0}, {"end", 0.0}, {"along", std::string("direction")},
+                                                         {"direction", Vec3f{1, 0, 0}}});
+        if (width > 0.0) combed = sg.add(op::kWidth, combed, {{"width", width}, {"randomness", 0.0}, {"tipTaper", 0.0}});
+        const StrandsPtr level = sg.eval(combed);
+        const StrandsPtr out = sg.eval(sg.add(op::kGravity, combed, {{"byWidth", byWidth}}));
+        std::vector<double> d;
+        const auto a = tipsOverLength(*level), b = tipsOverLength(*out);
+        for (std::size_t s = 0; s < a.size(); ++s) d.push_back(a[s].y - b[s].y);
+        return d;
+    };
+    const auto plain = drops(0.0, true), reference = drops(0.007, true), thick = drops(0.014, true), thin = drops(0.0035, true),
+               off = drops(0.014, false);
+    ASSERT_EQ(plain.size(), thick.size());
+    for (std::size_t s = 0; s < plain.size(); ++s) {
+        EXPECT_NEAR(reference[s], plain[s], 1e-4 * std::max(plain[s], 1e-3)) << s;
+        EXPECT_NEAR(off[s], plain[s], 1e-6) << s;
+        EXPECT_NEAR(thick[s] / plain[s], 0.25, 0.05) << s;
+        EXPECT_NEAR(thin[s] / plain[s], 4.0, 0.8) << s;
+    }
+}
+
 TEST(Gravity, TheShapeDoesNotDependOnThePointCount) {
     // The same strands at 16 and 64 points: their tips hang to within a few percent of the length.
     auto tips = [](std::int64_t segments) {

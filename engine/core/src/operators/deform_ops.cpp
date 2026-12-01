@@ -397,6 +397,9 @@ public:
                 .soft(0, 4),
             ParamSpec{"stiffnessProfile", Ramp::constant(1.0f), "Stiffness along the length, root to tip"}.formerDefault(
                 2, Ramp{{0.0f, 1.0f}, {0.25f, 0.5f}, {1.0f, 0.5f}}),
+            ParamSpec{"byWidth", false, "Thicker hair stiffer: each strand's bending length by its width at the root (a Width "
+                                        "before it), as a real fibre's (the width to the two thirds: a hair twice as thick bends "
+                                        "as one 1.6 times as stiff). Off, or strands without widths: every strand a 70 micron hair"},
             ParamSpec{"hairScale", 1.0, "Real centimetres of hair a scene unit holds: 1 for a groom made in centimetres; "
                                         "10 for one made ten times too small (its hair as heavy and as stiff as real hair "
                                         "ten times longer)"}
@@ -436,6 +439,7 @@ private:
         EngineStage engine{gpu::StageKind::Gravity, params(), scalp};
         engine.nodeVersion = nodeVersion();  // (version 2: real hair's weight and stiffness by its length)
         if (nodeVersion() >= 2) engine.wetness = gpu::strandWetness(*in);  // (wet hair hangs flatter)
+        if (nodeVersion() >= 2 && params().getBool("byWidth")) engine.bendScales = gpu::widthBendScales(*in, params().getDouble("hairScale"));
         if (!worldDirection.isConstant()) {
             engine.direction = [&](std::size_t s) {
                 const Vec3f down = worldDirection.at(*in, s);

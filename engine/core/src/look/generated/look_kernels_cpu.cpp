@@ -22337,8 +22337,27 @@ void _GravityCS(void* _S2203, void* entryPointParams_22, void* globalParams_23)
 
     Vector<float, 4>  _S2218 = strandData_0(_S2205, &kernelContext_177);
 
-    float ell_0 = 4.59999990463256836f / (groomlab_max(((&kernelContext_177)->globalParams_0->Look_0->gValue_0.z), (0.00009999999747379f))) * (1.0f - 0.30000001192092896f * clamp_0(_S2218.x, 0.0f, 1.0f));
-    float _S2219 = ell_0 * ell_0 * ell_0;
+
+    float bendScale_0 = _S2218.y;
+    float _S2219 = 4.59999990463256836f / (groomlab_max(((&kernelContext_177)->globalParams_0->Look_0->gValue_0.z), (0.00009999999747379f))) * (1.0f - 0.30000001192092896f * clamp_0(_S2218.x, 0.0f, 1.0f));
+
+    float arc_29;
+
+    if(bendScale_0 > 0.0f)
+    {
+
+        arc_29 = bendScale_0;
+
+    }
+    else
+    {
+
+        arc_29 = 1.0f;
+
+    }
+
+    float ell_0 = _S2219 * arc_29;
+    float _S2220 = ell_0 * ell_0 * ell_0;
 
     Vector<float, 3>  previous_5 = _S2214;
 
@@ -22346,7 +22365,7 @@ void _GravityCS(void* _S2203, void* entryPointParams_22, void* globalParams_23)
 
     uint32_t i_76 = 1U;
 
-    float arc_29 = 0.0f;
+    arc_29 = 0.0f;
     for(;;)
     {
 
@@ -22359,29 +22378,29 @@ void _GravityCS(void* _S2203, void* entryPointParams_22, void* globalParams_23)
             break;
         }
 
-        uint32_t _S2220 = _S2206 + i_76;
+        uint32_t _S2221 = _S2206 + i_76;
 
-        Vector<float, 3>  _S2221 = loadPoint_0(_S2220, &kernelContext_177);
+        Vector<float, 3>  _S2222 = loadPoint_0(_S2221, &kernelContext_177);
 
-        Vector<float, 3>  _S2222 = loadPoint_0(_S2220 - 1U, &kernelContext_177);
+        Vector<float, 3>  _S2223 = loadPoint_0(_S2221 - 1U, &kernelContext_177);
 
-        Vector<float, 3>  seg_7 = _S2221 - _S2222;
+        Vector<float, 3>  seg_7 = _S2222 - _S2223;
         float len_7 = len3_0(seg_7);
         if(!(len_7 > 0.0f))
         {
 
-            storePoint_0((&kernelContext_177)->globalParams_0->gOut_0, _S2220, previous_5);
+            storePoint_0((&kernelContext_177)->globalParams_0->gOut_0, _S2221, previous_5);
             i_76 = i_76 + 1U;
 
             continue;
         }
 
         Vector<float, 3>  dir_1 = turnApplied_0(carried_0, seg_7 / (Vector<float, 3> )len_7);
-        float _S2223 = (groomlab_max((0.0f), (total_9 - (arc_29 + 0.5f * len_7))));
-        float load_0 = _S2223 / total_9;
+        float _S2224 = (groomlab_max((0.0f), (total_9 - (arc_29 + 0.5f * len_7))));
+        float load_0 = _S2224 / total_9;
 
-        float _S2224 = rampAt_0(arc_29 / total_9, &kernelContext_177);
-        float profiled_0 = _S2216 * _S2224;
+        float _S2225 = rampAt_0(arc_29 / total_9, &kernelContext_177);
+        float profiled_0 = _S2216 * _S2225;
         float stiff_0 = clamp_0(profiled_0, 0.0f, 1.0f);
         float arc_30 = arc_29 + len_7;
 
@@ -22409,7 +22428,7 @@ void _GravityCS(void* _S2203, void* entryPointParams_22, void* globalParams_23)
         if(_S2217)
         {
 
-            share_3 = 1.0f - (groomlab_pm_exp((- (amount_3 * len_7 * _S2223 * _S2223 / (2.0f * _S2219 * (groomlab_max((profiled_0), (0.00100000004749745f))))) * 0.63661974668502808f)));
+            share_3 = 1.0f - (groomlab_pm_exp((- (amount_3 * len_7 * _S2224 * _S2224 / (2.0f * _S2220 * (groomlab_max((profiled_0), (0.00100000004749745f))))) * 0.63661974668502808f)));
 
         }
         else
@@ -22435,12 +22454,12 @@ void _GravityCS(void* _S2203, void* entryPointParams_22, void* globalParams_23)
 
         }
         Vector<float, 3>  previous_6 = previous_5 + turnApplied_0(turn_3, dir_1) * (Vector<float, 3> )len_7;
-        storePoint_0((&kernelContext_177)->globalParams_0->gOut_0, _S2220, previous_6);
-        Vector<float, 4>  _S2225 = turnThen_0(carried_0, turn_3);
+        storePoint_0((&kernelContext_177)->globalParams_0->gOut_0, _S2221, previous_6);
+        Vector<float, 4>  _S2226 = turnThen_0(carried_0, turn_3);
 
         previous_5 = previous_6;
 
-        carried_0 = _S2225;
+        carried_0 = _S2226;
 
         arc_29 = arc_30;
 
@@ -22471,23 +22490,23 @@ static Vector<float, 3>  pointAlongIn_0(uint32_t begin_40, uint32_t n_57, float 
 
     }
     float f_21 = x_39 - float(i_77);
-    uint32_t _S2226 = begin_40 + i_77;
+    uint32_t _S2227 = begin_40 + i_77;
 
-    Vector<float, 3>  _S2227 = loadPoint_0(_S2226, kernelContext_178);
+    Vector<float, 3>  _S2228 = loadPoint_0(_S2227, kernelContext_178);
 
-    Vector<float, 3>  _S2228 = _S2227 * (Vector<float, 3> )(1.0f - f_21);
+    Vector<float, 3>  _S2229 = _S2228 * (Vector<float, 3> )(1.0f - f_21);
 
-    Vector<float, 3>  _S2229 = loadPoint_0(_S2226 + 1U, kernelContext_178);
+    Vector<float, 3>  _S2230 = loadPoint_0(_S2227 + 1U, kernelContext_178);
 
-    return _S2228 + _S2229 * (Vector<float, 3> )f_21;
+    return _S2229 + _S2230 * (Vector<float, 3> )f_21;
 }
 
 
 
-void _FlyawayCS(void* _S2230, void* entryPointParams_23, void* globalParams_24)
+void _FlyawayCS(void* _S2231, void* entryPointParams_23, void* globalParams_24)
 {
 
-    ComputeThreadVaryingInput * _S2231 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2230));
+    ComputeThreadVaryingInput * _S2232 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2231));
 
     KernelContext_0 kernelContext_179;
 
@@ -22497,82 +22516,82 @@ void _FlyawayCS(void* _S2230, void* entryPointParams_23, void* globalParams_24)
 
     (&kernelContext_179)->sTableBase_0 = 0U;
 
-    uint32_t _S2232 = threadIndex_0(_S2231->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2231->groupThreadID, 64U, &kernelContext_179);
+    uint32_t _S2233 = threadIndex_0(_S2232->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2232->groupThreadID, 64U, &kernelContext_179);
 
-    if(_S2232 >= ((&kernelContext_179)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S2233 >= ((&kernelContext_179)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S2233 = strandBegin_0(_S2232, &kernelContext_179);
+    uint32_t _S2234 = strandBegin_0(_S2233, &kernelContext_179);
 
-    uint32_t _S2234 = strandCountOf_0(_S2232, &kernelContext_179);
+    uint32_t _S2235 = strandCountOf_0(_S2233, &kernelContext_179);
 
-    Vector<float, 4>  _S2235 = strandData_0(_S2232, &kernelContext_179);
+    Vector<float, 4>  _S2236 = strandData_0(_S2233, &kernelContext_179);
 
 
-    float _S2236 = _S2235.w;
+    float _S2237 = _S2236.w;
 
-    float _S2237 = fieldAt_0(1U, (&kernelContext_179)->globalParams_0->Look_0->gValue_0.y, _S2232, 0U, &kernelContext_179);
+    float _S2238 = fieldAt_0(1U, (&kernelContext_179)->globalParams_0->Look_0->gValue_0.y, _S2233, 0U, &kernelContext_179);
 
-    bool _S2238;
+    bool _S2239;
 
-    if(!(_S2236 < _S2237))
+    if(!(_S2237 < _S2238))
     {
 
-        _S2238 = true;
+        _S2239 = true;
 
     }
     else
     {
 
-        _S2238 = _S2234 < 2U;
+        _S2239 = _S2235 < 2U;
 
     }
 
-    if(_S2238)
+    if(_S2239)
     {
 
-        copyStrand_0(_S2233, _S2234, &kernelContext_179);
+        copyStrand_0(_S2234, _S2235, &kernelContext_179);
 
         return;
     }
 
-    float _S2239 = fieldAt_0(0U, (&kernelContext_179)->globalParams_0->Look_0->gValue_0.x, _S2232, 0U, &kernelContext_179);
+    float _S2240 = fieldAt_0(0U, (&kernelContext_179)->globalParams_0->Look_0->gValue_0.x, _S2233, 0U, &kernelContext_179);
 
-    float _S2240 = fieldAt_0(5U, (&kernelContext_179)->globalParams_0->Look_0->gValue2_0.y, _S2232, 0U, &kernelContext_179);
+    float _S2241 = fieldAt_0(5U, (&kernelContext_179)->globalParams_0->Look_0->gValue2_0.y, _S2233, 0U, &kernelContext_179);
 
 
 
-    float _S2241 = (groomlab_max((_S2240), (0.0f)));
+    float _S2242 = (groomlab_max((_S2241), (0.0f)));
 
-    uint32_t _S2242 = ((&kernelContext_179)->globalParams_0->gStrandData_0).Load<uint32_t >(uint32_t(int32_t(((&kernelContext_179)->globalParams_0->Look_0->gDataBlock_0 + (&kernelContext_179)->globalParams_0->Look_0->gStrandCount_0 + _S2232) * 16U)));
+    uint32_t _S2243 = ((&kernelContext_179)->globalParams_0->gStrandData_0).Load<uint32_t >(uint32_t(int32_t(((&kernelContext_179)->globalParams_0->Look_0->gDataBlock_0 + (&kernelContext_179)->globalParams_0->Look_0->gStrandCount_0 + _S2233) * 16U)));
 
-    float _S2243 = _S2241 * (U32_asfloat((_S2242)));
+    float _S2244 = _S2242 * (U32_asfloat((_S2243)));
 
-    float _S2244 = fieldAt_0(4U, (&kernelContext_179)->globalParams_0->Look_0->gValue2_0.x, _S2232, 0U, &kernelContext_179);
-    float _S2245 = clamp_0(_S2244, 0.0f, 1.0f);
+    float _S2245 = fieldAt_0(4U, (&kernelContext_179)->globalParams_0->Look_0->gValue2_0.x, _S2233, 0U, &kernelContext_179);
+    float _S2246 = clamp_0(_S2245, 0.0f, 1.0f);
 
-    float _S2246 = fieldAt_0(2U, (&kernelContext_179)->globalParams_0->Look_0->gValue_0.z, _S2232, 0U, &kernelContext_179);
+    float _S2247 = fieldAt_0(2U, (&kernelContext_179)->globalParams_0->Look_0->gValue_0.z, _S2233, 0U, &kernelContext_179);
 
-    float _S2247 = fieldAt_0(3U, (&kernelContext_179)->globalParams_0->Look_0->gValue_0.w, _S2232, 0U, &kernelContext_179);
-    float _S2248 = clamp_0(_S2247, 0.0f, 0.99000000953674316f);
+    float _S2248 = fieldAt_0(3U, (&kernelContext_179)->globalParams_0->Look_0->gValue_0.w, _S2233, 0U, &kernelContext_179);
+    float _S2249 = clamp_0(_S2248, 0.0f, 0.99000000953674316f);
 
-    Vector<float, 3>  _S2249 = loadPoint_0(_S2233 + 1U, &kernelContext_179);
+    Vector<float, 3>  _S2250 = loadPoint_0(_S2234 + 1U, &kernelContext_179);
 
-    Vector<float, 3>  _S2250 = loadPoint_0(_S2233, &kernelContext_179);
-    Vector<float, 3>  _S2251 = normalized_0(_S2249 - _S2250);
-    storePoint_0((&kernelContext_179)->globalParams_0->gOut_0, _S2233, _S2250);
+    Vector<float, 3>  _S2251 = loadPoint_0(_S2234, &kernelContext_179);
+    Vector<float, 3>  _S2252 = normalized_0(_S2250 - _S2251);
+    storePoint_0((&kernelContext_179)->globalParams_0->gOut_0, _S2234, _S2251);
 
-    Along_0 _S2252 = alongStart_0(_S2233, _S2234, &kernelContext_179);
-    Along_0 along_16 = _S2252;
+    Along_0 _S2253 = alongStart_0(_S2234, _S2235, &kernelContext_179);
+    Along_0 along_16 = _S2253;
 
     uint32_t i_78 = 1U;
     for(;;)
     {
 
-        if(i_78 < _S2234)
+        if(i_78 < _S2235)
         {
         }
         else
@@ -22581,18 +22600,18 @@ void _FlyawayCS(void* _S2230, void* entryPointParams_23, void* globalParams_24)
             break;
         }
 
-        float t_47 = paramAt_0(i_78, _S2234);
+        float t_47 = paramAt_0(i_78, _S2235);
 
-        Vector<float, 3>  _S2253 = pointAlongIn_0(_S2233, _S2234, t_47 * (1.0f + _S2243), &kernelContext_179);
+        Vector<float, 3>  _S2254 = pointAlongIn_0(_S2234, _S2235, t_47 * (1.0f + _S2244), &kernelContext_179);
 
-        float _S2254 = alongShare_0(&along_16, i_78, &kernelContext_179);
+        float _S2255 = alongShare_0(&along_16, i_78, &kernelContext_179);
 
-        float w_51 = smoothstepStd_0(_S2248, 1.0f, _S2254);
+        float w_51 = smoothstepStd_0(_S2249, 1.0f, _S2255);
 
-        Vector<float, 3>  _S2255 = vectorNoise_0(Vector<float, 3> {_S2235.x, _S2235.y, _S2235.z} + Vector<float, 3> (0.0f, 0.0f, t_47 * _S2246), 0.0f, &kernelContext_179);
+        Vector<float, 3>  _S2256 = vectorNoise_0(Vector<float, 3> {_S2236.x, _S2236.y, _S2236.z} + Vector<float, 3> (0.0f, 0.0f, t_47 * _S2247), 0.0f, &kernelContext_179);
 
 
-        storePoint_0((&kernelContext_179)->globalParams_0->gOut_0, _S2233 + i_78, _S2253 + (_S2255 * (Vector<float, 3> )(1.0f - _S2245) + _S2251 * (Vector<float, 3> )(_S2245 * (0.5f + 0.5f * len3_0(_S2255)))) * (Vector<float, 3> )(_S2239 * w_51));
+        storePoint_0((&kernelContext_179)->globalParams_0->gOut_0, _S2234 + i_78, _S2254 + (_S2256 * (Vector<float, 3> )(1.0f - _S2246) + _S2252 * (Vector<float, 3> )(_S2246 * (0.5f + 0.5f * len3_0(_S2256)))) * (Vector<float, 3> )(_S2240 * w_51));
 
         i_78 = i_78 + 1U;
 
@@ -22628,35 +22647,20 @@ static void smoothStrand_0(uint32_t begin_41, uint32_t n_58, float softness_0, K
             break;
         }
 
-        uint32_t _S2256 = begin_41 + i_79;
+        uint32_t _S2257 = begin_41 + i_79;
 
-        Vector<float, 3>  _S2257 = loadPoint_0(_S2256, kernelContext_180);
+        Vector<float, 3>  _S2258 = loadPoint_0(_S2257, kernelContext_180);
 
-        Vector<float, 3>  _S2258 = loadPoint_0(_S2256 - 1U, kernelContext_180);
+        Vector<float, 3>  _S2259 = loadPoint_0(_S2257 - 1U, kernelContext_180);
 
-        float walked_0 = toFirst_0 + apartExact_0(_S2257, _S2258);
+        float walked_0 = toFirst_0 + apartExact_0(_S2258, _S2259);
 
-        Vector<float, 3>  _S2259 = loadOut_0(_S2256, kernelContext_180);
-
-        bool _S2260;
-
-
-        if((_S2259.x) != (_S2257.x))
-        {
-
-            _S2260 = true;
-
-        }
-        else
-        {
-
-            _S2260 = (_S2259.y) != (_S2257.y);
-
-        }
+        Vector<float, 3>  _S2260 = loadOut_0(_S2257, kernelContext_180);
 
         bool _S2261;
 
-        if(_S2260)
+
+        if((_S2260.x) != (_S2258.x))
         {
 
             _S2261 = true;
@@ -22665,11 +22669,26 @@ static void smoothStrand_0(uint32_t begin_41, uint32_t n_58, float softness_0, K
         else
         {
 
-            _S2261 = (_S2259.z) != (_S2257.z);
+            _S2261 = (_S2260.y) != (_S2258.y);
 
         }
 
+        bool _S2262;
+
         if(_S2261)
+        {
+
+            _S2262 = true;
+
+        }
+        else
+        {
+
+            _S2262 = (_S2260.z) != (_S2258.z);
+
+        }
+
+        if(_S2262)
         {
 
             fadeOver_0 = (groomlab_min((softness_0), (walked_0)));
@@ -22701,28 +22720,28 @@ static void smoothStrand_0(uint32_t begin_41, uint32_t n_58, float softness_0, K
             break;
         }
 
-        uint32_t _S2262 = begin_41 + i_79;
+        uint32_t _S2263 = begin_41 + i_79;
 
-        Vector<float, 3>  _S2263 = loadPoint_0(_S2262, kernelContext_180);
+        Vector<float, 3>  _S2264 = loadPoint_0(_S2263, kernelContext_180);
 
-        Vector<float, 3>  _S2264 = loadPoint_0(_S2262 - 1U, kernelContext_180);
+        Vector<float, 3>  _S2265 = loadPoint_0(_S2263 - 1U, kernelContext_180);
 
-        float walked_1 = fromRoot_0 + apartExact_0(_S2263, _S2264);
+        float walked_1 = fromRoot_0 + apartExact_0(_S2264, _S2265);
 
-        Vector<float, 3>  _S2265 = loadOut_0(_S2262, kernelContext_180);
+        Vector<float, 3>  _S2266 = loadOut_0(_S2263, kernelContext_180);
 
-        Vector<float, 3>  _S2266 = _S2265 - _S2263;
+        Vector<float, 3>  _S2267 = _S2266 - _S2264;
 
 
-        uint32_t _S2267 = i_79 + 1U;
+        uint32_t _S2268 = i_79 + 1U;
 
         float apart_5 = 0.0f;
 
-        sum_10 = _S2266;
+        sum_10 = _S2267;
 
         float weight_4 = 1.0f;
 
-        uint32_t j_31 = _S2267;
+        uint32_t j_31 = _S2268;
 
         for(;;)
         {
@@ -22736,13 +22755,13 @@ static void smoothStrand_0(uint32_t begin_41, uint32_t n_58, float softness_0, K
                 break;
             }
 
-            uint32_t _S2268 = begin_41 + j_31;
+            uint32_t _S2269 = begin_41 + j_31;
 
-            Vector<float, 3>  _S2269 = loadPoint_0(_S2268, kernelContext_180);
+            Vector<float, 3>  _S2270 = loadPoint_0(_S2269, kernelContext_180);
 
-            Vector<float, 3>  _S2270 = loadPoint_0(_S2268 - 1U, kernelContext_180);
+            Vector<float, 3>  _S2271 = loadPoint_0(_S2269 - 1U, kernelContext_180);
 
-            float along_17 = apart_5 + apartExact_0(_S2269, _S2270);
+            float along_17 = apart_5 + apartExact_0(_S2270, _S2271);
 
             if(!(along_17 < softness_0))
             {
@@ -22757,8 +22776,8 @@ static void smoothStrand_0(uint32_t begin_41, uint32_t n_58, float softness_0, K
             float cubic_0 = xx_1 * rest_1;
             float w_52 = 1.0f - cubic_0;
 
-            Vector<float, 3>  _S2271 = loadOut_0(_S2268, kernelContext_180);
-            Vector<float, 3>  c_45 = _S2271 - _S2269;
+            Vector<float, 3>  _S2272 = loadOut_0(_S2269, kernelContext_180);
+            Vector<float, 3>  c_45 = _S2272 - _S2270;
             Vector<float, 3>  cw_0 = c_45 * (Vector<float, 3> )w_52;
             Vector<float, 3>  added_2 = sum_10 + cw_0;
 
@@ -22798,20 +22817,20 @@ static void smoothStrand_0(uint32_t begin_41, uint32_t n_58, float softness_0, K
         }
 
         Vector<float, 3>  faded_1 = Vector<float, 3> (divExact_0(sum_10.x, weight_4), divExact_0(sum_10.y, weight_4), divExact_0(sum_10.z, weight_4)) * (Vector<float, 3> )fade_2;
-        Vector<float, 3>  spot_0 = _S2263 + faded_1;
-        storePoint_0(kernelContext_180->globalParams_0->gOut_0, _S2262, spot_0);
+        Vector<float, 3>  spot_0 = _S2264 + faded_1;
+        storePoint_0(kernelContext_180->globalParams_0->gOut_0, _S2263, spot_0);
 
         fromRoot_0 = walked_1;
 
-        i_79 = _S2267;
+        i_79 = _S2268;
 
     }
 
-    Vector<float, 3>  _S2272 = loadOut_0(begin_41, kernelContext_180);
+    Vector<float, 3>  _S2273 = loadOut_0(begin_41, kernelContext_180);
 
-    sum_10 = _S2272;
+    sum_10 = _S2273;
 
-    Vector<float, 3>  p_48 = _S2272;
+    Vector<float, 3>  p_48 = _S2273;
 
     i_79 = 1U;
 
@@ -22827,17 +22846,17 @@ static void smoothStrand_0(uint32_t begin_41, uint32_t n_58, float softness_0, K
             break;
         }
 
-        uint32_t _S2273 = begin_41 + i_79;
+        uint32_t _S2274 = begin_41 + i_79;
 
-        Vector<float, 3>  _S2274 = loadPoint_0(_S2273, kernelContext_180);
+        Vector<float, 3>  _S2275 = loadPoint_0(_S2274, kernelContext_180);
 
-        Vector<float, 3>  _S2275 = loadPoint_0(_S2273 - 1U, kernelContext_180);
+        Vector<float, 3>  _S2276 = loadPoint_0(_S2274 - 1U, kernelContext_180);
 
-        float wanted_2 = apartExact_0(_S2274, _S2275);
+        float wanted_2 = apartExact_0(_S2275, _S2276);
 
-        Vector<float, 3>  _S2276 = loadOut_0(_S2273, kernelContext_180);
+        Vector<float, 3>  _S2277 = loadOut_0(_S2274, kernelContext_180);
 
-        Vector<float, 3>  d_34 = _S2276 - sum_10;
+        Vector<float, 3>  d_34 = _S2277 - sum_10;
         float len_8 = lengthExact_0(d_34);
 
         if(len_8 > 0.0f)
@@ -22853,18 +22872,18 @@ static void smoothStrand_0(uint32_t begin_41, uint32_t n_58, float softness_0, K
 
 
 
-            Vector<float, 3>  segment_0 = _S2274 - _S2275;
+            Vector<float, 3>  segment_0 = _S2275 - _S2276;
             Vector<float, 3>  q_14 = p_48 + segment_0;
 
             p_48 = q_14;
 
         }
 
-        storePoint_0(kernelContext_180->globalParams_0->gOut_0, _S2273, p_48);
+        storePoint_0(kernelContext_180->globalParams_0->gOut_0, _S2274, p_48);
 
         uint32_t i_81 = i_79 + 1U;
 
-        sum_10 = _S2276;
+        sum_10 = _S2277;
 
         i_79 = i_81;
 
@@ -22884,98 +22903,98 @@ static bool collideRest_0(uint32_t m_14, KernelContext_0 * kernelContext_181)
 static bool collideHostSettled_0(uint32_t m_15, Vector<float, 3>  root_13, float within_0, float reach_6, KernelContext_0 * kernelContext_182)
 {
 
-    Vector<uint32_t, 4>  _S2277 = kernelContext_182->globalParams_0->Look_0->gFlag2_0;
+    Vector<uint32_t, 4>  _S2278 = kernelContext_182->globalParams_0->Look_0->gFlag2_0;
 
-    bool _S2278 = (groomlab_collide_settled((Vector<uint32_t, 2> {_S2277.z, _S2277.w}), (m_15), (root_13), (within_0), (reach_6)));
+    bool _S2279 = (groomlab_collide_settled((Vector<uint32_t, 2> {_S2278.z, _S2278.w}), (m_15), (root_13), (within_0), (reach_6)));
 
-    return _S2278;
+    return _S2279;
 }
 
 
 static bool fieldBounds_0(FieldTables_0 * t_48, Vector<float, 3>  p_49, float radius_2, float * heightLow_3, float * distanceLow_3, KernelContext_0 * kernelContext_183)
 {
 
-    float _S2279 = infinity_0();
+    float _S2280 = infinity_0();
 
-    *heightLow_3 = - _S2279;
+    *heightLow_3 = - _S2280;
     *distanceLow_3 = 0.0f;
     Vector<float, 3>  scaledP_1 = p_49 * (Vector<float, 3> )t_48->inverseCell_0;
     Vector<float, 3>  g_34 = scaledP_1 - (Vector<float, 3> )0.5f;
-    float _S2280 = g_34.x;
+    float _S2281 = g_34.x;
 
-    Vector<float, 3>  _S2281 = t_48->lo_0;
+    Vector<float, 3>  _S2282 = t_48->lo_0;
 
-    bool _S2282;
+    bool _S2283;
 
-    if(_S2280 >= (t_48->lo_0.x))
+    if(_S2281 >= (t_48->lo_0.x))
     {
 
-        _S2282 = (g_34.y) >= (_S2281.y);
+        _S2283 = (g_34.y) >= (_S2282.y);
 
     }
     else
     {
 
-        _S2282 = false;
+        _S2283 = false;
 
     }
 
-    if(_S2282)
+    if(_S2283)
     {
 
-        _S2282 = (g_34.z) >= (_S2281.z);
-
-    }
-    else
-    {
-
-        _S2282 = false;
-
-    }
-
-    if(_S2282)
-    {
-
-        _S2282 = _S2280 < (t_48->hi_0.x);
+        _S2283 = (g_34.z) >= (_S2282.z);
 
     }
     else
     {
 
-        _S2282 = false;
+        _S2283 = false;
 
     }
 
-    if(_S2282)
+    if(_S2283)
     {
 
-        _S2282 = (g_34.y) < (t_48->hi_0.y);
-
-    }
-    else
-    {
-
-        _S2282 = false;
-
-    }
-
-    if(_S2282)
-    {
-
-        _S2282 = (g_34.z) < (t_48->hi_0.z);
+        _S2283 = _S2281 < (t_48->hi_0.x);
 
     }
     else
     {
 
-        _S2282 = false;
+        _S2283 = false;
 
     }
 
-    if(!_S2282)
+    if(_S2283)
     {
 
-        Vector<float, 3>  below_1 = _S2281 - g_34;
+        _S2283 = (g_34.y) < (t_48->hi_0.y);
+
+    }
+    else
+    {
+
+        _S2283 = false;
+
+    }
+
+    if(_S2283)
+    {
+
+        _S2283 = (g_34.z) < (t_48->hi_0.z);
+
+    }
+    else
+    {
+
+        _S2283 = false;
+
+    }
+
+    if(!_S2283)
+    {
+
+        Vector<float, 3>  below_1 = _S2282 - g_34;
 
         Vector<float, 3>  above_1 = g_34 - t_48->hi_0;
 
@@ -22985,39 +23004,39 @@ static bool fieldBounds_0(FieldTables_0 * t_48, Vector<float, 3>  p_49, float ra
             return false;
         }
 
-        *distanceLow_3 = _S2279;
+        *distanceLow_3 = _S2280;
         return true;
     }
-    Vector<float, 3>  _S2283 = floor_1(g_34) - _S2281;
+    Vector<float, 3>  _S2284 = floor_1(g_34) - _S2282;
 
-    Vector<int32_t, 3>  _S2284 = Vector<int32_t, 3> {(int32_t)_slang_vector_get_element(_S2283, 0), (int32_t)_slang_vector_get_element(_S2283, 1), (int32_t)_slang_vector_get_element(_S2283, 2)};
-    Vector<int32_t, 3>  brick_2 = _S2284 / (Vector<int32_t, 3> )int(4);
+    Vector<int32_t, 3>  _S2285 = Vector<int32_t, 3> {(int32_t)_slang_vector_get_element(_S2284, 0), (int32_t)_slang_vector_get_element(_S2284, 1), (int32_t)_slang_vector_get_element(_S2284, 2)};
+    Vector<int32_t, 3>  brick_2 = _S2285 / (Vector<int32_t, 3> )int(4);
 
     Vector<int32_t, 3>  region_2 = brick_2 / (Vector<int32_t, 3> )int(4);
-    uint32_t _S2285 = (kernelContext_183->sTableBase_0 + t_48->regions_0 + (uint32_t(region_2.x) + t_48->dims_0.x * (uint32_t(region_2.y) + t_48->dims_0.y * uint32_t(region_2.z))) * 4U) * 4U;
+    uint32_t _S2286 = (kernelContext_183->sTableBase_0 + t_48->regions_0 + (uint32_t(region_2.x) + t_48->dims_0.x * (uint32_t(region_2.y) + t_48->dims_0.y * uint32_t(region_2.z))) * 4U) * 4U;
 
-    ByteAddressBuffer _S2286 = kernelContext_183->globalParams_0->gAux2_0;
+    ByteAddressBuffer _S2287 = kernelContext_183->globalParams_0->gAux2_0;
 
-    uint32_t _S2287 = (kernelContext_183->globalParams_0->gAux2_0).Load<uint32_t >(_S2285);
+    uint32_t _S2288 = (kernelContext_183->globalParams_0->gAux2_0).Load<uint32_t >(_S2286);
 
-    uint32_t _S2288 = (_S2286).Load<uint32_t >(_S2285 + 4U);
+    uint32_t _S2289 = (_S2287).Load<uint32_t >(_S2286 + 4U);
 
-    uint32_t _S2289 = (_S2286).Load<uint32_t >(_S2285 + 8U);
+    uint32_t _S2290 = (_S2287).Load<uint32_t >(_S2286 + 8U);
 
-    uint32_t _S2290 = (_S2286).Load<uint32_t >(_S2285 + 12U);
-    float _S2291 = (U32_asfloat((_S2288)));
-
+    uint32_t _S2291 = (_S2287).Load<uint32_t >(_S2286 + 12U);
     float _S2292 = (U32_asfloat((_S2289)));
-    if(_S2287 == 0U)
+
+    float _S2293 = (U32_asfloat((_S2290)));
+    if(_S2288 == 0U)
     {
 
-        _S2282 = _S2290 != 4294967295U;
+        _S2283 = _S2291 != 4294967295U;
 
     }
     else
     {
 
-        _S2282 = false;
+        _S2283 = false;
 
     }
 
@@ -23025,35 +23044,35 @@ static bool fieldBounds_0(FieldTables_0 * t_48, Vector<float, 3>  p_49, float ra
 
     float d_35;
 
-    if(_S2282)
+    if(_S2283)
     {
 
         Vector<int32_t, 3>  inRegion_2 = brick_2 - region_2 * (Vector<int32_t, 3> )int(4);
-        uint32_t _S2293 = (kernelContext_183->sTableBase_0 + t_48->bricks_0 + (_S2290 + uint32_t(inRegion_2.x + inRegion_2.y * int(4) + inRegion_2.z * int(16))) * 4U) * 4U;
+        uint32_t _S2294 = (kernelContext_183->sTableBase_0 + t_48->bricks_0 + (_S2291 + uint32_t(inRegion_2.x + inRegion_2.y * int(4) + inRegion_2.z * int(16))) * 4U) * 4U;
 
-        ByteAddressBuffer _S2294 = kernelContext_183->globalParams_0->gAux2_0;
+        ByteAddressBuffer _S2295 = kernelContext_183->globalParams_0->gAux2_0;
 
-        uint32_t _S2295 = (kernelContext_183->globalParams_0->gAux2_0).Load<uint32_t >(_S2293);
+        uint32_t _S2296 = (kernelContext_183->globalParams_0->gAux2_0).Load<uint32_t >(_S2294);
 
-        uint32_t _S2296 = (_S2294).Load<uint32_t >(_S2293 + 4U);
+        uint32_t _S2297 = (_S2295).Load<uint32_t >(_S2294 + 4U);
 
-        uint32_t _S2297 = (_S2294).Load<uint32_t >(_S2293 + 8U);
+        uint32_t _S2298 = (_S2295).Load<uint32_t >(_S2294 + 8U);
 
-        uint32_t _S2298 = (_S2294).Load<uint32_t >(_S2293 + 12U);
+        uint32_t _S2299 = (_S2295).Load<uint32_t >(_S2294 + 12U);
 
-        float _S2299 = (U32_asfloat((_S2297)));
+        float _S2300 = (U32_asfloat((_S2298)));
 
-        h_32 = (U32_asfloat((_S2296)));
+        h_32 = (U32_asfloat((_S2297)));
 
-        d_35 = _S2299;
+        d_35 = _S2300;
 
     }
     else
     {
 
-        h_32 = _S2291;
+        h_32 = _S2292;
 
-        d_35 = _S2292;
+        d_35 = _S2293;
 
     }
 
@@ -23070,16 +23089,16 @@ static CollideRestStates_0 collideRestStates_0()
 {
 
     CollideRestStates_0 st_14;
-    Vector<float, 4>  _S2300 = Vector<float, 4> ((U32_asfloat((4294967295U))), 0.0f, 0.0f, 0.0f);
+    Vector<float, 4>  _S2301 = Vector<float, 4> ((U32_asfloat((4294967295U))), 0.0f, 0.0f, 0.0f);
 
-    (&st_14)->a_1[int(1)] = _S2300;
+    (&st_14)->a_1[int(1)] = _S2301;
 
-    (&st_14)->a_1[int(0)] = _S2300;
-    Vector<float, 4>  _S2301 = Vector<float, 4> (-1.0f, 0.0f, 0.0f, 0.0f);
+    (&st_14)->a_1[int(0)] = _S2301;
+    Vector<float, 4>  _S2302 = Vector<float, 4> (-1.0f, 0.0f, 0.0f, 0.0f);
 
-    (&st_14)->b_3[int(1)] = _S2301;
+    (&st_14)->b_3[int(1)] = _S2302;
 
-    (&st_14)->b_3[int(0)] = _S2301;
+    (&st_14)->b_3[int(0)] = _S2302;
     (&st_14)->c_1[int(1)] = -1.0f;
 
     (&st_14)->c_1[int(0)] = -1.0f;
@@ -23090,9 +23109,9 @@ static CollideRestStates_0 collideRestStates_0()
 static void collideRestCursor_0(uint32_t s_71, uint32_t m_16, Vector<float, 3>  root_14, CollideRestStates_0 * rest_3, KernelContext_0 * kernelContext_184)
 {
 
-    Vector<uint32_t, 4>  _S2302 = kernelContext_184->globalParams_0->Look_0->gFlag2_0;
+    Vector<uint32_t, 4>  _S2303 = kernelContext_184->globalParams_0->Look_0->gFlag2_0;
 
-    groomlab_collide_cursor((Vector<uint32_t, 2> {_S2302.z, _S2302.w}), (m_16), (s_71), (root_14), (&rest_3->a_1[m_16]), (&rest_3->b_3[m_16]), (&rest_3->c_1[m_16]));
+    groomlab_collide_cursor((Vector<uint32_t, 2> {_S2303.z, _S2303.w}), (m_16), (s_71), (root_14), (&rest_3->a_1[m_16]), (&rest_3->b_3[m_16]), (&rest_3->c_1[m_16]));
 
     return;
 }
@@ -23102,11 +23121,11 @@ static void collideRestCursor_0(uint32_t s_71, uint32_t m_16, Vector<float, 3>  
 static bool collideRestPush_0(uint32_t m_17, Vector<float, 3>  * p_50, float to_1, CollideRestStates_0 * rest_4, KernelContext_0 * kernelContext_185)
 {
 
-    Vector<uint32_t, 4>  _S2303 = kernelContext_185->globalParams_0->Look_0->gFlag2_0;
+    Vector<uint32_t, 4>  _S2304 = kernelContext_185->globalParams_0->Look_0->gFlag2_0;
 
-    bool _S2304 = (groomlab_collide_push((Vector<uint32_t, 2> {_S2303.z, _S2303.w}), (m_17), (p_50), (to_1), (&rest_4->a_1[m_17]), (&rest_4->b_3[m_17]), (&rest_4->c_1[m_17])));
+    bool _S2305 = (groomlab_collide_push((Vector<uint32_t, 2> {_S2304.z, _S2304.w}), (m_17), (p_50), (to_1), (&rest_4->a_1[m_17]), (&rest_4->b_3[m_17]), (&rest_4->c_1[m_17])));
 
-    return _S2304;
+    return _S2305;
 }
 
 
@@ -23114,11 +23133,11 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
 {
 
     bool touched_0;
-    float _S2305 = kernelContext_186->globalParams_0->Look_0->gValue_0.x;
+    float _S2306 = kernelContext_186->globalParams_0->Look_0->gValue_0.x;
 
-    float _S2306 = kernelContext_186->globalParams_0->Look_0->gValue_0.y;
+    float _S2307 = kernelContext_186->globalParams_0->Look_0->gValue_0.y;
 
-    float _S2307 = kernelContext_186->globalParams_0->Look_0->gValue_0.z;
+    float _S2308 = kernelContext_186->globalParams_0->Look_0->gValue_0.z;
 
     bool touched_1 = false;
 
@@ -23138,7 +23157,7 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
             break;
         }
 
-        Vector<float, 3>  _S2308 = loadOut_0(begin_42, kernelContext_186);
+        Vector<float, 3>  _S2309 = loadOut_0(begin_42, kernelContext_186);
 
         bool inWalked_0;
 
@@ -23156,21 +23175,21 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
 
         }
 
-        Vector<float, 3>  _S2309;
+        Vector<float, 3>  _S2310;
         if(inWalked_0)
         {
 
-            Vector<float, 3>  _S2310 = loadPoint_0(begin_42, kernelContext_186);
+            Vector<float, 3>  _S2311 = loadPoint_0(begin_42, kernelContext_186);
 
-            _S2309 = _S2310;
+            _S2310 = _S2311;
 
         }
         else
         {
 
-            Vector<float, 3>  _S2311 = loadOut_0(begin_42, kernelContext_186);
+            Vector<float, 3>  _S2312 = loadOut_0(begin_42, kernelContext_186);
 
-            _S2309 = _S2311;
+            _S2310 = _S2312;
 
         }
 
@@ -23187,13 +23206,13 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
                 break;
             }
 
-            bool _S2312 = collideRest_0(m_18, kernelContext_186);
-            if(_S2312)
+            bool _S2313 = collideRest_0(m_18, kernelContext_186);
+            if(_S2313)
             {
 
-                Vector<float, 3>  _S2313 = loadOut_0(begin_42, kernelContext_186);
+                Vector<float, 3>  _S2314 = loadOut_0(begin_42, kernelContext_186);
 
-                collideRestCursor_0(s_72, m_18, _S2313, rest_5, kernelContext_186);
+                collideRestCursor_0(s_72, m_18, _S2314, rest_5, kernelContext_186);
 
             }
 
@@ -23203,9 +23222,9 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
 
         bool shifted_0 = false;
 
-        Vector<float, 3>  last_1 = _S2309;
+        Vector<float, 3>  last_1 = _S2310;
 
-        Vector<float, 3>  previous_7 = _S2308;
+        Vector<float, 3>  previous_7 = _S2309;
 
         bool moved_13 = false;
 
@@ -23226,63 +23245,63 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
                 break;
             }
 
-            uint32_t _S2314 = begin_42 + i_82;
+            uint32_t _S2315 = begin_42 + i_82;
 
-            Vector<float, 3>  _S2315 = loadPoint_0(_S2314, kernelContext_186);
+            Vector<float, 3>  _S2316 = loadPoint_0(_S2315, kernelContext_186);
 
-            Vector<float, 3>  _S2316 = loadPoint_0(_S2314 - 1U, kernelContext_186);
+            Vector<float, 3>  _S2317 = loadPoint_0(_S2315 - 1U, kernelContext_186);
 
-            float wanted_3 = apartExact_0(_S2315, _S2316);
+            float wanted_3 = apartExact_0(_S2316, _S2317);
 
-            bool _S2317;
+            bool _S2318;
 
             if(carried_1)
             {
 
-                _S2317 = inWalked_0;
+                _S2318 = inWalked_0;
 
             }
             else
             {
 
-                _S2317 = false;
+                _S2318 = false;
 
             }
 
             Vector<float, 3>  here_0;
 
-            if(_S2317)
+            if(_S2318)
             {
 
-                here_0 = _S2315;
+                here_0 = _S2316;
 
             }
             else
             {
 
-                Vector<float, 3>  _S2318 = loadOut_0(_S2314, kernelContext_186);
+                Vector<float, 3>  _S2319 = loadOut_0(_S2315, kernelContext_186);
 
-                here_0 = _S2318;
+                here_0 = _S2319;
 
             }
 
-            bool _S2319;
+            bool _S2320;
             if(carried_1)
             {
 
-                _S2319 = shifted_0;
+                _S2320 = shifted_0;
 
             }
             else
             {
 
-                _S2319 = false;
+                _S2320 = false;
 
             }
 
             Vector<float, 3>  p_51;
 
-            if(_S2319)
+            if(_S2320)
             {
 
                 Vector<float, 3>  segment_1 = here_0 - last_1;
@@ -23323,27 +23342,27 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
 
                 uint32_t m_19 = step_4 >> int(1);
                 bool second_1 = (step_4 & 1U) != 0U;
-                bool _S2320 = m_19 == 0U;
+                bool _S2321 = m_19 == 0U;
 
-                uint32_t _S2321;
+                uint32_t _S2322;
 
-                if(_S2320)
+                if(_S2321)
                 {
 
-                    _S2321 = 0U;
+                    _S2322 = 0U;
 
                 }
                 else
                 {
 
-                    _S2321 = kernelContext_186->globalParams_0->Look_0->gAux_0.x;
+                    _S2322 = kernelContext_186->globalParams_0->Look_0->gAux_0.x;
 
                 }
 
-                kernelContext_186->sTableBase_0 = _S2321;
+                kernelContext_186->sTableBase_0 = _S2322;
 
                 FieldTables_0 tables_1;
-                if(_S2320)
+                if(_S2321)
                 {
 
                     tables_1 = *scalpTables_0;
@@ -23357,23 +23376,23 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
                 }
                 bool collider_0 = (((kernelContext_186->globalParams_0->Look_0->gFlag_0.z) >> m_19) & 1U) != 0U;
 
-                bool _S2322 = collideRest_0(m_19, kernelContext_186);
+                bool _S2323 = collideRest_0(m_19, kernelContext_186);
 
                 bool shifted_2;
 
                 uint32_t step_5;
 
                 Vector<float, 3>  p_53;
-                if(_S2322)
+                if(_S2323)
                 {
                     Vector<float, 3>  q_15 = p_52;
 
-                    bool _S2323 = collideRestPush_0(m_19, &q_15, _S2305, rest_5, kernelContext_186);
+                    bool _S2324 = collideRestPush_0(m_19, &q_15, _S2306, rest_5, kernelContext_186);
 
                     if(second_1)
                     {
 
-                        if(_S2323)
+                        if(_S2324)
                         {
 
                             p_53 = q_15;
@@ -23405,7 +23424,7 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
                         continue;
                     }
 
-                    if(!_S2323)
+                    if(!_S2324)
                     {
 
                         uint32_t step_7 = step_4 + 1U;
@@ -23469,7 +23488,7 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
 
                 float within_1;
 
-                if(_S2320)
+                if(_S2321)
                 {
 
                     within_1 = skipWithin_0.x;
@@ -23481,29 +23500,14 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
                     within_1 = skipWithin_0.y;
 
                 }
-                bool _S2324 = !second_1;
-
-                bool _S2325;
-
-                if(_S2324)
-                {
-
-                    _S2325 = within_1 >= 0.0f;
-
-                }
-                else
-                {
-
-                    _S2325 = false;
-
-                }
+                bool _S2325 = !second_1;
 
                 bool _S2326;
 
                 if(_S2325)
                 {
 
-                    _S2326 = (apartExact_0(p_52, root_15)) <= within_1;
+                    _S2326 = within_1 >= 0.0f;
 
                 }
                 else
@@ -23513,7 +23517,22 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
 
                 }
 
+                bool _S2327;
+
                 if(_S2326)
+                {
+
+                    _S2327 = (apartExact_0(p_52, root_15)) <= within_1;
+
+                }
+                else
+                {
+
+                    _S2327 = false;
+
+                }
+
+                if(_S2327)
                 {
 
                     uint32_t step_8 = step_4 + 1U;
@@ -23539,18 +23558,18 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
                     continue;
                 }
 
-                if(_S2324)
+                if(_S2325)
                 {
 
                     learnt_0(&probe_9, - infinity_0(), 0.0f);
 
                 }
 
-                FieldTables_0 _S2327 = tables_1;
+                FieldTables_0 _S2328 = tables_1;
                 Vector<float, 3>  delta_7;
 
-                uint32_t _S2328 = clearancePush_0(&_S2327, p_52, _S2305, _S2306, _S2307, &probe_9, &delta_7, kernelContext_186);
-                bool pushedOut_0 = _S2328 == 1U;
+                uint32_t _S2329 = clearancePush_0(&_S2328, p_52, _S2306, _S2307, _S2308, &probe_9, &delta_7, kernelContext_186);
+                bool pushedOut_0 = _S2329 == 1U;
                 if(second_1)
                 {
 
@@ -23635,10 +23654,10 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
 
 
 
-                Vector<float, 3>  _S2329 = keepLength_0(previous_7, pushed_2, wanted_3);
+                Vector<float, 3>  _S2330 = keepLength_0(previous_7, pushed_2, wanted_3);
                 learnt_0(&probe_9, - infinity_0(), 0.0f);
 
-                p_53 = _S2329;
+                p_53 = _S2330;
 
                 moved_14 = true;
 
@@ -23656,7 +23675,7 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
 
             }
 
-            storePoint_0(kernelContext_186->globalParams_0->gOut_0, _S2314, p_52);
+            storePoint_0(kernelContext_186->globalParams_0->gOut_0, _S2315, p_52);
 
             uint32_t i_83 = i_82 + 1U;
 
@@ -23695,10 +23714,10 @@ static bool collideWalk_0(uint32_t s_72, uint32_t begin_42, uint32_t n_59, uint3
 
 
 
-void _CollideCS(void* _S2330, void* entryPointParams_24, void* globalParams_25)
+void _CollideCS(void* _S2331, void* entryPointParams_24, void* globalParams_25)
 {
 
-    ComputeThreadVaryingInput * _S2331 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2330));
+    ComputeThreadVaryingInput * _S2332 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2331));
 
     KernelContext_0 kernelContext_187;
 
@@ -23708,108 +23727,108 @@ void _CollideCS(void* _S2330, void* entryPointParams_24, void* globalParams_25)
 
     (&kernelContext_187)->sTableBase_0 = 0U;
 
-    uint32_t _S2332 = threadIndex_0(_S2331->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2331->groupThreadID, 64U, &kernelContext_187);
+    uint32_t _S2333 = threadIndex_0(_S2332->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2332->groupThreadID, 64U, &kernelContext_187);
 
-    if(_S2332 >= ((&kernelContext_187)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S2333 >= ((&kernelContext_187)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S2333 = strandBegin_0(_S2332, &kernelContext_187);
+    uint32_t _S2334 = strandBegin_0(_S2333, &kernelContext_187);
 
-    uint32_t _S2334 = strandCountOf_0(_S2332, &kernelContext_187);
+    uint32_t _S2335 = strandCountOf_0(_S2333, &kernelContext_187);
 
 
 
     bool second_2 = ((&kernelContext_187)->globalParams_0->Look_0->gFlag_0.y) != 0U;
-    bool _S2335 = !second_2;
+    bool _S2336 = !second_2;
 
-    if(_S2335)
+    if(_S2336)
     {
 
-        copyStrand_0(_S2333, _S2334, &kernelContext_187);
+        copyStrand_0(_S2334, _S2335, &kernelContext_187);
 
     }
 
-    bool _S2336;
+    bool _S2337;
     if(second_2)
     {
 
-        uint32_t _S2337 = ((&kernelContext_187)->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(_S2332 * 4U)));
+        uint32_t _S2338 = ((&kernelContext_187)->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(_S2333 * 4U)));
 
-        _S2336 = _S2337 == 0U;
+        _S2337 = _S2338 == 0U;
 
     }
     else
     {
 
-        _S2336 = false;
+        _S2337 = false;
 
     }
 
-    if(_S2336)
+    if(_S2337)
     {
 
         return;
     }
 
-    uint32_t _S2338 = (U32_min(((&kernelContext_187)->globalParams_0->Look_0->gAux_0.y), (2U)));
-    if(_S2334 < 2U)
+    uint32_t _S2339 = (U32_min(((&kernelContext_187)->globalParams_0->Look_0->gAux_0.y), (2U)));
+    if(_S2335 < 2U)
     {
 
-        _S2336 = true;
+        _S2337 = true;
 
     }
     else
     {
 
-        _S2336 = _S2338 == 0U;
+        _S2337 = _S2339 == 0U;
 
     }
 
-    if(_S2336)
+    if(_S2337)
     {
 
-        if(_S2335)
+        if(_S2336)
         {
 
-            _S2336 = ((&kernelContext_187)->globalParams_0->Look_0->gValue2_0.y) > 0.0f;
+            _S2337 = ((&kernelContext_187)->globalParams_0->Look_0->gValue2_0.y) > 0.0f;
 
         }
         else
         {
 
-            _S2336 = false;
+            _S2337 = false;
 
         }
 
-        if(_S2336)
+        if(_S2337)
         {
 
-            (&kernelContext_187)->globalParams_0->gOut2_0.Store(_S2332 * 4U,0U);
+            (&kernelContext_187)->globalParams_0->gOut2_0.Store(_S2333 * 4U,0U);
 
         }
         return;
     }
     (&kernelContext_187)->sTableBase_0 = 0U;
 
-    FieldTables_0 _S2339 = fieldTables_0(&kernelContext_187);
+    FieldTables_0 _S2340 = fieldTables_0(&kernelContext_187);
 
     (&kernelContext_187)->sTableBase_0 = (&kernelContext_187)->globalParams_0->Look_0->gAux_0.x;
 
-    FieldTables_0 _S2340 = fieldTables_0(&kernelContext_187);
+    FieldTables_0 _S2341 = fieldTables_0(&kernelContext_187);
 
     float softness_1 = (&kernelContext_187)->globalParams_0->Look_0->gValue2_0.y;
     bool carried_2 = softness_1 > 0.0f;
     if(second_2)
     {
 
-        smoothStrand_0(_S2333, _S2334, softness_1, &kernelContext_187);
+        smoothStrand_0(_S2334, _S2335, softness_1, &kernelContext_187);
 
     }
 
-    Vector<float, 3>  _S2341 = loadOut_0(_S2333, &kernelContext_187);
+    Vector<float, 3>  _S2342 = loadOut_0(_S2334, &kernelContext_187);
 
     float farthest_1 = 0.0f;
 
@@ -23818,7 +23837,7 @@ void _CollideCS(void* _S2330, void* entryPointParams_24, void* globalParams_25)
     for(;;)
     {
 
-        if(i_84 < _S2334)
+        if(i_84 < _S2335)
         {
         }
         else
@@ -23827,13 +23846,13 @@ void _CollideCS(void* _S2330, void* entryPointParams_24, void* globalParams_25)
             break;
         }
 
-        Vector<float, 3>  _S2342 = loadOut_0(_S2333 + i_84, &kernelContext_187);
+        Vector<float, 3>  _S2343 = loadOut_0(_S2334 + i_84, &kernelContext_187);
 
-        float _S2343 = (groomlab_max((farthest_1), (apartExact_0(_S2342, _S2341))));
+        float _S2344 = (groomlab_max((farthest_1), (apartExact_0(_S2343, _S2342))));
 
         uint32_t i_85 = i_84 + 1U;
 
-        farthest_1 = _S2343;
+        farthest_1 = _S2344;
 
         i_84 = i_85;
 
@@ -23841,14 +23860,14 @@ void _CollideCS(void* _S2330, void* entryPointParams_24, void* globalParams_25)
     float reach_7 = (&kernelContext_187)->globalParams_0->Look_0->gValue_0.x;
     float spread_0 = farthest_1 * 1.0010000467300415f;
     float widened_0 = spread_0 + reach_7;
-    float _S2344 = widened_0 + 9.99999997475242708e-07f;
+    float _S2345 = widened_0 + 9.99999997475242708e-07f;
     Vector<float, 2>  skipWithin_1 = Vector<float, 2> (-1.0f, -1.0f);
 
     uint32_t m_20 = 0U;
     for(;;)
     {
 
-        if(m_20 < _S2338)
+        if(m_20 < _S2339)
         {
         }
         else
@@ -23857,25 +23876,25 @@ void _CollideCS(void* _S2330, void* entryPointParams_24, void* globalParams_25)
             break;
         }
 
-        bool _S2345 = collideRest_0(m_20, &kernelContext_187);
-        if(_S2345)
+        bool _S2346 = collideRest_0(m_20, &kernelContext_187);
+        if(_S2346)
         {
 
-            bool _S2346 = collideHostSettled_0(m_20, _S2341, _S2344, reach_7, &kernelContext_187);
+            bool _S2347 = collideHostSettled_0(m_20, _S2342, _S2345, reach_7, &kernelContext_187);
 
-            if(_S2346)
+            if(_S2347)
             {
 
                 if(m_20 == 0U)
                 {
 
-                    skipWithin_1.x = _S2344;
+                    skipWithin_1.x = _S2345;
 
                 }
                 else
                 {
 
-                    skipWithin_1.y = _S2344;
+                    skipWithin_1.y = _S2345;
 
                 }
 
@@ -23887,9 +23906,9 @@ void _CollideCS(void* _S2330, void* entryPointParams_24, void* globalParams_25)
             continue;
         }
 
-        bool _S2347 = m_20 == 0U;
+        bool _S2348 = m_20 == 0U;
 
-        if(_S2347)
+        if(_S2348)
         {
 
             i_84 = 0U;
@@ -23905,16 +23924,16 @@ void _CollideCS(void* _S2330, void* entryPointParams_24, void* globalParams_25)
         (&kernelContext_187)->sTableBase_0 = i_84;
 
         FieldTables_0 t_49;
-        if(_S2347)
+        if(_S2348)
         {
 
-            t_49 = _S2339;
+            t_49 = _S2340;
 
         }
         else
         {
 
-            t_49 = _S2340;
+            t_49 = _S2341;
 
         }
 
@@ -23922,29 +23941,29 @@ void _CollideCS(void* _S2330, void* entryPointParams_24, void* globalParams_25)
         float above_2 = reach_7 + margin_0;
         float beyond_0 = (&kernelContext_187)->globalParams_0->Look_0->gValue_0.z + margin_0;
 
-        FieldTables_0 _S2348 = t_49;
+        FieldTables_0 _S2349 = t_49;
 
         float heightLow_4;
 
         float distanceLow_4;
 
-        bool _S2349 = fieldBounds_0(&_S2348, _S2341, _S2344, &heightLow_4, &distanceLow_4, &kernelContext_187);
+        bool _S2350 = fieldBounds_0(&_S2349, _S2342, _S2345, &heightLow_4, &distanceLow_4, &kernelContext_187);
 
 
 
-        if(_S2349)
+        if(_S2350)
         {
 
             if(heightLow_4 >= above_2)
             {
 
-                _S2336 = true;
+                _S2337 = true;
 
             }
             else
             {
 
-                _S2336 = distanceLow_4 > beyond_0;
+                _S2337 = distanceLow_4 > beyond_0;
 
             }
 
@@ -23952,23 +23971,23 @@ void _CollideCS(void* _S2330, void* entryPointParams_24, void* globalParams_25)
         else
         {
 
-            _S2336 = false;
+            _S2337 = false;
 
         }
 
-        if(_S2336)
+        if(_S2337)
         {
 
-            if(_S2347)
+            if(_S2348)
             {
 
-                skipWithin_1.x = _S2344;
+                skipWithin_1.x = _S2345;
 
             }
             else
             {
 
-                skipWithin_1.y = _S2344;
+                skipWithin_1.y = _S2345;
 
             }
 
@@ -23980,35 +23999,35 @@ void _CollideCS(void* _S2330, void* entryPointParams_24, void* globalParams_25)
 
     CollideRestStates_0 rest_6 = collideRestStates_0();
 
-    FieldTables_0 _S2350 = _S2339;
-
     FieldTables_0 _S2351 = _S2340;
 
-    bool _S2352 = collideWalk_0(_S2332, _S2333, _S2334, _S2338, &_S2350, &_S2351, carried_2, _S2335, _S2341, skipWithin_1, &rest_6, &kernelContext_187);
+    FieldTables_0 _S2352 = _S2341;
+
+    bool _S2353 = collideWalk_0(_S2333, _S2334, _S2335, _S2339, &_S2351, &_S2352, carried_2, _S2336, _S2342, skipWithin_1, &rest_6, &kernelContext_187);
 
     if(carried_2)
     {
 
-        _S2336 = _S2352;
+        _S2337 = _S2353;
 
     }
     else
     {
 
-        _S2336 = false;
+        _S2337 = false;
 
     }
 
-    if(_S2336)
+    if(_S2337)
     {
 
-        smoothStrand_0(_S2333, _S2334, softness_1, &kernelContext_187);
-
-        FieldTables_0 _S2353 = _S2339;
+        smoothStrand_0(_S2334, _S2335, softness_1, &kernelContext_187);
 
         FieldTables_0 _S2354 = _S2340;
 
-        bool _S2355 = collideWalk_0(_S2332, _S2333, _S2334, _S2338, &_S2353, &_S2354, carried_2, false, _S2341, skipWithin_1, &rest_6, &kernelContext_187);
+        FieldTables_0 _S2355 = _S2341;
+
+        bool _S2356 = collideWalk_0(_S2333, _S2334, _S2335, _S2339, &_S2354, &_S2355, carried_2, false, _S2342, skipWithin_1, &rest_6, &kernelContext_187);
 
     }
 
@@ -24021,8 +24040,8 @@ void _CollideCS(void* _S2330, void* entryPointParams_24, void* globalParams_25)
 static Vector<float, 4>  windLoopPoint_0(Vector<float, 3>  spot_1, Vector<float, 3>  dir_2, KernelContext_0 * kernelContext_188)
 {
 
-    Vector<uint32_t, 4>  _S2356 = kernelContext_188->globalParams_0->Look_0->gFlag2_0;
-    Vector<float, 3>  across1_0 = asfloat_0(Vector<uint32_t, 3> {_S2356.x, _S2356.y, _S2356.z});
+    Vector<uint32_t, 4>  _S2357 = kernelContext_188->globalParams_0->Look_0->gFlag2_0;
+    Vector<float, 3>  across1_0 = asfloat_0(Vector<uint32_t, 3> {_S2357.x, _S2357.y, _S2357.z});
     float a_68 = dot_0(spot_1, dir_2) * (U32_asfloat((kernelContext_188->globalParams_0->Look_0->gFlag_0.y))) - (U32_asfloat((kernelContext_188->globalParams_0->Look_0->gFlag_0.x)));
     float r_38 = (U32_asfloat((kernelContext_188->globalParams_0->Look_0->gFlag2_0.w)));
     return Vector<float, 4> (dot_0(spot_1, across1_0), dot_0(spot_1, cross_0(dir_2, across1_0)), r_38 * (groomlab_pm_cos((a_68))), r_38 * (groomlab_pm_sin((a_68))));
@@ -24032,13 +24051,13 @@ static Vector<float, 4>  windLoopPoint_0(Vector<float, 3>  spot_1, Vector<float,
 static Vector<uint32_t, 2>  cornerHash4_0(int32_t ix_1, int32_t iy_1, int32_t iz_1, int32_t iw_0, Vector<uint32_t, 2>  seed_3)
 {
 
-    Vector<uint32_t, 2>  _S2357 = cornerHashXY_0(seed_3, ix_1, iy_1);
+    Vector<uint32_t, 2>  _S2358 = cornerHashXY_0(seed_3, ix_1, iy_1);
 
-    Vector<uint32_t, 2>  _S2358 = (groomlab_mul64((fromLattice_0(iw_0)), (Vector<uint32_t, 2> (1717173651U, 3605593784U))));
+    Vector<uint32_t, 2>  _S2359 = (groomlab_mul64((fromLattice_0(iw_0)), (Vector<uint32_t, 2> (1717173651U, 3605593784U))));
 
-    Vector<uint32_t, 2>  _S2359 = cornerHashZ_0(_S2357 ^ _S2358, iz_1);
+    Vector<uint32_t, 2>  _S2360 = cornerHashZ_0(_S2358 ^ _S2359, iz_1);
 
-    return _S2359;
+    return _S2360;
 }
 
 
@@ -24047,15 +24066,15 @@ static float gradient4_0(Vector<uint32_t, 2>  h_33, uint32_t k_47, float dx_1, f
 
     uint32_t i_86 = (gradientBits_0(h_33, k_47)) & 31U;
 
-    uint32_t _S2360 = i_86 >> int(3);
+    uint32_t _S2361 = i_86 >> int(3);
     FixedArray<float, 4>  g_35;
 
-    float _S2361;
+    float _S2362;
 
     uint32_t bit_0;
 
 
-    if(0U == _S2360)
+    if(0U == _S2361)
     {
 
         g_35[0U] = 0.0f;
@@ -24068,23 +24087,23 @@ static float gradient4_0(Vector<uint32_t, 2>  h_33, uint32_t k_47, float dx_1, f
         if(((i_86 >> 0U) & 1U) != 0U)
         {
 
-            _S2361 = -1.0f;
+            _S2362 = -1.0f;
 
         }
         else
         {
 
-            _S2361 = 1.0f;
+            _S2362 = 1.0f;
 
         }
 
-        g_35[0U] = _S2361;
+        g_35[0U] = _S2362;
 
         bit_0 = 1U;
 
     }
 
-    if(1U == _S2360)
+    if(1U == _S2361)
     {
 
         g_35[1U] = 0.0f;
@@ -24095,23 +24114,23 @@ static float gradient4_0(Vector<uint32_t, 2>  h_33, uint32_t k_47, float dx_1, f
         if(((i_86 >> bit_0) & 1U) != 0U)
         {
 
-            _S2361 = -1.0f;
+            _S2362 = -1.0f;
 
         }
         else
         {
 
-            _S2361 = 1.0f;
+            _S2362 = 1.0f;
 
         }
 
-        g_35[1U] = _S2361;
+        g_35[1U] = _S2362;
 
         bit_0 = bit_0 + 1U;
 
     }
 
-    if(2U == _S2360)
+    if(2U == _S2361)
     {
 
         g_35[2U] = 0.0f;
@@ -24122,23 +24141,23 @@ static float gradient4_0(Vector<uint32_t, 2>  h_33, uint32_t k_47, float dx_1, f
         if(((i_86 >> bit_0) & 1U) != 0U)
         {
 
-            _S2361 = -1.0f;
+            _S2362 = -1.0f;
 
         }
         else
         {
 
-            _S2361 = 1.0f;
+            _S2362 = 1.0f;
 
         }
 
-        g_35[2U] = _S2361;
+        g_35[2U] = _S2362;
 
         bit_0 = bit_0 + 1U;
 
     }
 
-    if(3U == _S2360)
+    if(3U == _S2361)
     {
 
         g_35[3U] = 0.0f;
@@ -24149,17 +24168,17 @@ static float gradient4_0(Vector<uint32_t, 2>  h_33, uint32_t k_47, float dx_1, f
         if(((i_86 >> bit_0) & 1U) != 0U)
         {
 
-            _S2361 = -1.0f;
+            _S2362 = -1.0f;
 
         }
         else
         {
 
-            _S2361 = 1.0f;
+            _S2362 = 1.0f;
 
         }
 
-        g_35[3U] = _S2361;
+        g_35[3U] = _S2362;
 
     }
 
@@ -24170,422 +24189,422 @@ static float gradient4_0(Vector<uint32_t, 2>  h_33, uint32_t k_47, float dx_1, f
 static Vector<float, 3>  latticeNoise4_0(Vector<float, 3>  q_16, float qw_0, Vector<uint32_t, 2>  seed_4, uint32_t channels_1)
 {
 
-    float _S2362 = q_16.x;
+    float _S2363 = q_16.x;
 
-    float fx_1 = (groomlab_floor((_S2362)));
+    float fx_1 = (groomlab_floor((_S2363)));
 
-    float _S2363 = q_16.y;
+    float _S2364 = q_16.y;
 
-    float fy_1 = (groomlab_floor((_S2363)));
+    float fy_1 = (groomlab_floor((_S2364)));
 
-    float _S2364 = q_16.z;
+    float _S2365 = q_16.z;
 
-    float fz_1 = (groomlab_floor((_S2364)));
+    float fz_1 = (groomlab_floor((_S2365)));
 
     float fw_0 = (groomlab_floor((qw_0)));
-    int32_t _S2365 = int32_t(fx_1);
+    int32_t _S2366 = int32_t(fx_1);
 
-    int32_t _S2366 = int32_t(fy_1);
+    int32_t _S2367 = int32_t(fy_1);
 
-    int32_t _S2367 = int32_t(fz_1);
+    int32_t _S2368 = int32_t(fz_1);
 
-    int32_t _S2368 = int32_t(fw_0);
-    float dx_2 = _S2362 - fx_1;
+    int32_t _S2369 = int32_t(fw_0);
+    float dx_2 = _S2363 - fx_1;
 
-    float dy_2 = _S2363 - fy_1;
+    float dy_2 = _S2364 - fy_1;
 
-    float dz_2 = _S2364 - fz_1;
+    float dz_2 = _S2365 - fz_1;
 
     float dw_1 = qw_0 - fw_0;
-    float _S2369 = fade_0(dx_2);
+    float _S2370 = fade_0(dx_2);
 
-    float _S2370 = fade_0(dy_2);
+    float _S2371 = fade_0(dy_2);
 
-    float _S2371 = fade_0(dz_2);
+    float _S2372 = fade_0(dz_2);
 
-    float _S2372 = fade_0(dw_1);
+    float _S2373 = fade_0(dw_1);
     FixedArray<FixedArray<float, 16> , 3>  corner_1;
 
 
-    Vector<uint32_t, 2>  _S2373 = cornerHash4_0(_S2365, _S2366, _S2367, _S2368, seed_4);
+    Vector<uint32_t, 2>  _S2374 = cornerHash4_0(_S2366, _S2367, _S2368, _S2369, seed_4);
 
-    bool _S2374 = 0U < channels_1;
-
-    if(_S2374)
-    {
-
-        corner_1[0U][0U] = gradient4_0(_S2373, 0U, dx_2, dy_2, dz_2, dw_1);
-
-    }
-
-    bool _S2375 = 1U < channels_1;
+    bool _S2375 = 0U < channels_1;
 
     if(_S2375)
     {
 
-        corner_1[1U][0U] = gradient4_0(_S2373, 1U, dx_2, dy_2, dz_2, dw_1);
+        corner_1[0U][0U] = gradient4_0(_S2374, 0U, dx_2, dy_2, dz_2, dw_1);
 
     }
 
-    bool _S2376 = 2U < channels_1;
+    bool _S2376 = 1U < channels_1;
 
     if(_S2376)
     {
 
-        corner_1[2U][0U] = gradient4_0(_S2373, 2U, dx_2, dy_2, dz_2, dw_1);
+        corner_1[1U][0U] = gradient4_0(_S2374, 1U, dx_2, dy_2, dz_2, dw_1);
 
     }
 
-    int32_t _S2377 = _S2365 + int(1);
+    bool _S2377 = 2U < channels_1;
 
-    Vector<uint32_t, 2>  _S2378 = cornerHash4_0(_S2377, _S2366, _S2367, _S2368, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][1U] = gradient4_0(_S2378, 0U, dx_2 - 1.0f, dy_2, dz_2, dw_1);
+        corner_1[2U][0U] = gradient4_0(_S2374, 2U, dx_2, dy_2, dz_2, dw_1);
 
     }
+
+    int32_t _S2378 = _S2366 + int(1);
+
+    Vector<uint32_t, 2>  _S2379 = cornerHash4_0(_S2378, _S2367, _S2368, _S2369, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][1U] = gradient4_0(_S2378, 1U, dx_2 - 1.0f, dy_2, dz_2, dw_1);
+        corner_1[0U][1U] = gradient4_0(_S2379, 0U, dx_2 - 1.0f, dy_2, dz_2, dw_1);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][1U] = gradient4_0(_S2378, 2U, dx_2 - 1.0f, dy_2, dz_2, dw_1);
+        corner_1[1U][1U] = gradient4_0(_S2379, 1U, dx_2 - 1.0f, dy_2, dz_2, dw_1);
 
     }
 
-    int32_t _S2379 = _S2366 + int(1);
-
-    Vector<uint32_t, 2>  _S2380 = cornerHash4_0(_S2365, _S2379, _S2367, _S2368, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][2U] = gradient4_0(_S2380, 0U, dx_2, dy_2 - 1.0f, dz_2, dw_1);
+        corner_1[2U][1U] = gradient4_0(_S2379, 2U, dx_2 - 1.0f, dy_2, dz_2, dw_1);
 
     }
+
+    int32_t _S2380 = _S2367 + int(1);
+
+    Vector<uint32_t, 2>  _S2381 = cornerHash4_0(_S2366, _S2380, _S2368, _S2369, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][2U] = gradient4_0(_S2380, 1U, dx_2, dy_2 - 1.0f, dz_2, dw_1);
+        corner_1[0U][2U] = gradient4_0(_S2381, 0U, dx_2, dy_2 - 1.0f, dz_2, dw_1);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][2U] = gradient4_0(_S2380, 2U, dx_2, dy_2 - 1.0f, dz_2, dw_1);
+        corner_1[1U][2U] = gradient4_0(_S2381, 1U, dx_2, dy_2 - 1.0f, dz_2, dw_1);
 
     }
 
-    Vector<uint32_t, 2>  _S2381 = cornerHash4_0(_S2377, _S2379, _S2367, _S2368, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][3U] = gradient4_0(_S2381, 0U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2, dw_1);
+        corner_1[2U][2U] = gradient4_0(_S2381, 2U, dx_2, dy_2 - 1.0f, dz_2, dw_1);
 
     }
+
+    Vector<uint32_t, 2>  _S2382 = cornerHash4_0(_S2378, _S2380, _S2368, _S2369, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][3U] = gradient4_0(_S2381, 1U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2, dw_1);
+        corner_1[0U][3U] = gradient4_0(_S2382, 0U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2, dw_1);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][3U] = gradient4_0(_S2381, 2U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2, dw_1);
+        corner_1[1U][3U] = gradient4_0(_S2382, 1U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2, dw_1);
 
     }
 
-    int32_t _S2382 = _S2367 + int(1);
-
-    Vector<uint32_t, 2>  _S2383 = cornerHash4_0(_S2365, _S2366, _S2382, _S2368, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][4U] = gradient4_0(_S2383, 0U, dx_2, dy_2, dz_2 - 1.0f, dw_1);
+        corner_1[2U][3U] = gradient4_0(_S2382, 2U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2, dw_1);
 
     }
+
+    int32_t _S2383 = _S2368 + int(1);
+
+    Vector<uint32_t, 2>  _S2384 = cornerHash4_0(_S2366, _S2367, _S2383, _S2369, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][4U] = gradient4_0(_S2383, 1U, dx_2, dy_2, dz_2 - 1.0f, dw_1);
+        corner_1[0U][4U] = gradient4_0(_S2384, 0U, dx_2, dy_2, dz_2 - 1.0f, dw_1);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][4U] = gradient4_0(_S2383, 2U, dx_2, dy_2, dz_2 - 1.0f, dw_1);
+        corner_1[1U][4U] = gradient4_0(_S2384, 1U, dx_2, dy_2, dz_2 - 1.0f, dw_1);
 
     }
 
-    Vector<uint32_t, 2>  _S2384 = cornerHash4_0(_S2377, _S2366, _S2382, _S2368, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][5U] = gradient4_0(_S2384, 0U, dx_2 - 1.0f, dy_2, dz_2 - 1.0f, dw_1);
+        corner_1[2U][4U] = gradient4_0(_S2384, 2U, dx_2, dy_2, dz_2 - 1.0f, dw_1);
 
     }
+
+    Vector<uint32_t, 2>  _S2385 = cornerHash4_0(_S2378, _S2367, _S2383, _S2369, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][5U] = gradient4_0(_S2384, 1U, dx_2 - 1.0f, dy_2, dz_2 - 1.0f, dw_1);
+        corner_1[0U][5U] = gradient4_0(_S2385, 0U, dx_2 - 1.0f, dy_2, dz_2 - 1.0f, dw_1);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][5U] = gradient4_0(_S2384, 2U, dx_2 - 1.0f, dy_2, dz_2 - 1.0f, dw_1);
+        corner_1[1U][5U] = gradient4_0(_S2385, 1U, dx_2 - 1.0f, dy_2, dz_2 - 1.0f, dw_1);
 
     }
 
-    Vector<uint32_t, 2>  _S2385 = cornerHash4_0(_S2365, _S2379, _S2382, _S2368, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][6U] = gradient4_0(_S2385, 0U, dx_2, dy_2 - 1.0f, dz_2 - 1.0f, dw_1);
+        corner_1[2U][5U] = gradient4_0(_S2385, 2U, dx_2 - 1.0f, dy_2, dz_2 - 1.0f, dw_1);
 
     }
+
+    Vector<uint32_t, 2>  _S2386 = cornerHash4_0(_S2366, _S2380, _S2383, _S2369, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][6U] = gradient4_0(_S2385, 1U, dx_2, dy_2 - 1.0f, dz_2 - 1.0f, dw_1);
+        corner_1[0U][6U] = gradient4_0(_S2386, 0U, dx_2, dy_2 - 1.0f, dz_2 - 1.0f, dw_1);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][6U] = gradient4_0(_S2385, 2U, dx_2, dy_2 - 1.0f, dz_2 - 1.0f, dw_1);
+        corner_1[1U][6U] = gradient4_0(_S2386, 1U, dx_2, dy_2 - 1.0f, dz_2 - 1.0f, dw_1);
 
     }
 
-    Vector<uint32_t, 2>  _S2386 = cornerHash4_0(_S2377, _S2379, _S2382, _S2368, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][7U] = gradient4_0(_S2386, 0U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2 - 1.0f, dw_1);
+        corner_1[2U][6U] = gradient4_0(_S2386, 2U, dx_2, dy_2 - 1.0f, dz_2 - 1.0f, dw_1);
 
     }
+
+    Vector<uint32_t, 2>  _S2387 = cornerHash4_0(_S2378, _S2380, _S2383, _S2369, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][7U] = gradient4_0(_S2386, 1U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2 - 1.0f, dw_1);
+        corner_1[0U][7U] = gradient4_0(_S2387, 0U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2 - 1.0f, dw_1);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][7U] = gradient4_0(_S2386, 2U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2 - 1.0f, dw_1);
+        corner_1[1U][7U] = gradient4_0(_S2387, 1U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2 - 1.0f, dw_1);
 
     }
 
-    int32_t _S2387 = _S2368 + int(1);
-
-    Vector<uint32_t, 2>  _S2388 = cornerHash4_0(_S2365, _S2366, _S2367, _S2387, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][8U] = gradient4_0(_S2388, 0U, dx_2, dy_2, dz_2, dw_1 - 1.0f);
+        corner_1[2U][7U] = gradient4_0(_S2387, 2U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2 - 1.0f, dw_1);
 
     }
+
+    int32_t _S2388 = _S2369 + int(1);
+
+    Vector<uint32_t, 2>  _S2389 = cornerHash4_0(_S2366, _S2367, _S2368, _S2388, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][8U] = gradient4_0(_S2388, 1U, dx_2, dy_2, dz_2, dw_1 - 1.0f);
+        corner_1[0U][8U] = gradient4_0(_S2389, 0U, dx_2, dy_2, dz_2, dw_1 - 1.0f);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][8U] = gradient4_0(_S2388, 2U, dx_2, dy_2, dz_2, dw_1 - 1.0f);
+        corner_1[1U][8U] = gradient4_0(_S2389, 1U, dx_2, dy_2, dz_2, dw_1 - 1.0f);
 
     }
 
-    Vector<uint32_t, 2>  _S2389 = cornerHash4_0(_S2377, _S2366, _S2367, _S2387, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][9U] = gradient4_0(_S2389, 0U, dx_2 - 1.0f, dy_2, dz_2, dw_1 - 1.0f);
+        corner_1[2U][8U] = gradient4_0(_S2389, 2U, dx_2, dy_2, dz_2, dw_1 - 1.0f);
 
     }
+
+    Vector<uint32_t, 2>  _S2390 = cornerHash4_0(_S2378, _S2367, _S2368, _S2388, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][9U] = gradient4_0(_S2389, 1U, dx_2 - 1.0f, dy_2, dz_2, dw_1 - 1.0f);
+        corner_1[0U][9U] = gradient4_0(_S2390, 0U, dx_2 - 1.0f, dy_2, dz_2, dw_1 - 1.0f);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][9U] = gradient4_0(_S2389, 2U, dx_2 - 1.0f, dy_2, dz_2, dw_1 - 1.0f);
+        corner_1[1U][9U] = gradient4_0(_S2390, 1U, dx_2 - 1.0f, dy_2, dz_2, dw_1 - 1.0f);
 
     }
 
-    Vector<uint32_t, 2>  _S2390 = cornerHash4_0(_S2365, _S2379, _S2367, _S2387, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][10U] = gradient4_0(_S2390, 0U, dx_2, dy_2 - 1.0f, dz_2, dw_1 - 1.0f);
+        corner_1[2U][9U] = gradient4_0(_S2390, 2U, dx_2 - 1.0f, dy_2, dz_2, dw_1 - 1.0f);
 
     }
+
+    Vector<uint32_t, 2>  _S2391 = cornerHash4_0(_S2366, _S2380, _S2368, _S2388, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][10U] = gradient4_0(_S2390, 1U, dx_2, dy_2 - 1.0f, dz_2, dw_1 - 1.0f);
+        corner_1[0U][10U] = gradient4_0(_S2391, 0U, dx_2, dy_2 - 1.0f, dz_2, dw_1 - 1.0f);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][10U] = gradient4_0(_S2390, 2U, dx_2, dy_2 - 1.0f, dz_2, dw_1 - 1.0f);
+        corner_1[1U][10U] = gradient4_0(_S2391, 1U, dx_2, dy_2 - 1.0f, dz_2, dw_1 - 1.0f);
 
     }
 
-    Vector<uint32_t, 2>  _S2391 = cornerHash4_0(_S2377, _S2379, _S2367, _S2387, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][11U] = gradient4_0(_S2391, 0U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2, dw_1 - 1.0f);
+        corner_1[2U][10U] = gradient4_0(_S2391, 2U, dx_2, dy_2 - 1.0f, dz_2, dw_1 - 1.0f);
 
     }
+
+    Vector<uint32_t, 2>  _S2392 = cornerHash4_0(_S2378, _S2380, _S2368, _S2388, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][11U] = gradient4_0(_S2391, 1U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2, dw_1 - 1.0f);
+        corner_1[0U][11U] = gradient4_0(_S2392, 0U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2, dw_1 - 1.0f);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][11U] = gradient4_0(_S2391, 2U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2, dw_1 - 1.0f);
+        corner_1[1U][11U] = gradient4_0(_S2392, 1U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2, dw_1 - 1.0f);
 
     }
 
-    Vector<uint32_t, 2>  _S2392 = cornerHash4_0(_S2365, _S2366, _S2382, _S2387, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][12U] = gradient4_0(_S2392, 0U, dx_2, dy_2, dz_2 - 1.0f, dw_1 - 1.0f);
+        corner_1[2U][11U] = gradient4_0(_S2392, 2U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2, dw_1 - 1.0f);
 
     }
+
+    Vector<uint32_t, 2>  _S2393 = cornerHash4_0(_S2366, _S2367, _S2383, _S2388, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][12U] = gradient4_0(_S2392, 1U, dx_2, dy_2, dz_2 - 1.0f, dw_1 - 1.0f);
+        corner_1[0U][12U] = gradient4_0(_S2393, 0U, dx_2, dy_2, dz_2 - 1.0f, dw_1 - 1.0f);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][12U] = gradient4_0(_S2392, 2U, dx_2, dy_2, dz_2 - 1.0f, dw_1 - 1.0f);
+        corner_1[1U][12U] = gradient4_0(_S2393, 1U, dx_2, dy_2, dz_2 - 1.0f, dw_1 - 1.0f);
 
     }
 
-    Vector<uint32_t, 2>  _S2393 = cornerHash4_0(_S2377, _S2366, _S2382, _S2387, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][13U] = gradient4_0(_S2393, 0U, dx_2 - 1.0f, dy_2, dz_2 - 1.0f, dw_1 - 1.0f);
+        corner_1[2U][12U] = gradient4_0(_S2393, 2U, dx_2, dy_2, dz_2 - 1.0f, dw_1 - 1.0f);
 
     }
+
+    Vector<uint32_t, 2>  _S2394 = cornerHash4_0(_S2378, _S2367, _S2383, _S2388, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][13U] = gradient4_0(_S2393, 1U, dx_2 - 1.0f, dy_2, dz_2 - 1.0f, dw_1 - 1.0f);
+        corner_1[0U][13U] = gradient4_0(_S2394, 0U, dx_2 - 1.0f, dy_2, dz_2 - 1.0f, dw_1 - 1.0f);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][13U] = gradient4_0(_S2393, 2U, dx_2 - 1.0f, dy_2, dz_2 - 1.0f, dw_1 - 1.0f);
+        corner_1[1U][13U] = gradient4_0(_S2394, 1U, dx_2 - 1.0f, dy_2, dz_2 - 1.0f, dw_1 - 1.0f);
 
     }
 
-    Vector<uint32_t, 2>  _S2394 = cornerHash4_0(_S2365, _S2379, _S2382, _S2387, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][14U] = gradient4_0(_S2394, 0U, dx_2, dy_2 - 1.0f, dz_2 - 1.0f, dw_1 - 1.0f);
+        corner_1[2U][13U] = gradient4_0(_S2394, 2U, dx_2 - 1.0f, dy_2, dz_2 - 1.0f, dw_1 - 1.0f);
 
     }
+
+    Vector<uint32_t, 2>  _S2395 = cornerHash4_0(_S2366, _S2380, _S2383, _S2388, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][14U] = gradient4_0(_S2394, 1U, dx_2, dy_2 - 1.0f, dz_2 - 1.0f, dw_1 - 1.0f);
+        corner_1[0U][14U] = gradient4_0(_S2395, 0U, dx_2, dy_2 - 1.0f, dz_2 - 1.0f, dw_1 - 1.0f);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][14U] = gradient4_0(_S2394, 2U, dx_2, dy_2 - 1.0f, dz_2 - 1.0f, dw_1 - 1.0f);
+        corner_1[1U][14U] = gradient4_0(_S2395, 1U, dx_2, dy_2 - 1.0f, dz_2 - 1.0f, dw_1 - 1.0f);
 
     }
 
-    Vector<uint32_t, 2>  _S2395 = cornerHash4_0(_S2377, _S2379, _S2382, _S2387, seed_4);
-
-    if(_S2374)
+    if(_S2377)
     {
 
-        corner_1[0U][15U] = gradient4_0(_S2395, 0U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2 - 1.0f, dw_1 - 1.0f);
+        corner_1[2U][14U] = gradient4_0(_S2395, 2U, dx_2, dy_2 - 1.0f, dz_2 - 1.0f, dw_1 - 1.0f);
 
     }
+
+    Vector<uint32_t, 2>  _S2396 = cornerHash4_0(_S2378, _S2380, _S2383, _S2388, seed_4);
 
     if(_S2375)
     {
 
-        corner_1[1U][15U] = gradient4_0(_S2395, 1U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2 - 1.0f, dw_1 - 1.0f);
+        corner_1[0U][15U] = gradient4_0(_S2396, 0U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2 - 1.0f, dw_1 - 1.0f);
 
     }
 
     if(_S2376)
     {
 
-        corner_1[2U][15U] = gradient4_0(_S2395, 2U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2 - 1.0f, dw_1 - 1.0f);
+        corner_1[1U][15U] = gradient4_0(_S2396, 1U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2 - 1.0f, dw_1 - 1.0f);
+
+    }
+
+    if(_S2377)
+    {
+
+        corner_1[2U][15U] = gradient4_0(_S2396, 2U, dx_2 - 1.0f, dy_2 - 1.0f, dz_2 - 1.0f, dw_1 - 1.0f);
 
     }
 
@@ -24598,42 +24617,42 @@ static Vector<float, 3>  latticeNoise4_0(Vector<float, 3>  q_16, float qw_0, Vec
 
     n_60[int(2)] = 0.0f;
 
-    if(_S2374)
+    if(_S2375)
     {
 
         FixedArray<float, 2>  atW_0;
 
-        atW_0[0U] = mix1_0(mix1_0(mix1_0(corner_1[0U][0U], corner_1[0U][1U], _S2369), mix1_0(corner_1[0U][2U], corner_1[0U][3U], _S2369), _S2370), mix1_0(mix1_0(corner_1[0U][4U], corner_1[0U][5U], _S2369), mix1_0(corner_1[0U][6U], corner_1[0U][7U], _S2369), _S2370), _S2371);
+        atW_0[0U] = mix1_0(mix1_0(mix1_0(corner_1[0U][0U], corner_1[0U][1U], _S2370), mix1_0(corner_1[0U][2U], corner_1[0U][3U], _S2370), _S2371), mix1_0(mix1_0(corner_1[0U][4U], corner_1[0U][5U], _S2370), mix1_0(corner_1[0U][6U], corner_1[0U][7U], _S2370), _S2371), _S2372);
 
-        atW_0[1U] = mix1_0(mix1_0(mix1_0(corner_1[0U][8U], corner_1[0U][9U], _S2369), mix1_0(corner_1[0U][10U], corner_1[0U][11U], _S2369), _S2370), mix1_0(mix1_0(corner_1[0U][12U], corner_1[0U][13U], _S2369), mix1_0(corner_1[0U][14U], corner_1[0U][15U], _S2369), _S2370), _S2371);
+        atW_0[1U] = mix1_0(mix1_0(mix1_0(corner_1[0U][8U], corner_1[0U][9U], _S2370), mix1_0(corner_1[0U][10U], corner_1[0U][11U], _S2370), _S2371), mix1_0(mix1_0(corner_1[0U][12U], corner_1[0U][13U], _S2370), mix1_0(corner_1[0U][14U], corner_1[0U][15U], _S2370), _S2371), _S2372);
 
-        n_60[0U] = mix1_0(atW_0[int(0)], atW_0[int(1)], _S2372);
-
-    }
-
-    if(_S2375)
-    {
-
-        FixedArray<float, 2>  atW_1;
-
-        atW_1[0U] = mix1_0(mix1_0(mix1_0(corner_1[1U][0U], corner_1[1U][1U], _S2369), mix1_0(corner_1[1U][2U], corner_1[1U][3U], _S2369), _S2370), mix1_0(mix1_0(corner_1[1U][4U], corner_1[1U][5U], _S2369), mix1_0(corner_1[1U][6U], corner_1[1U][7U], _S2369), _S2370), _S2371);
-
-        atW_1[1U] = mix1_0(mix1_0(mix1_0(corner_1[1U][8U], corner_1[1U][9U], _S2369), mix1_0(corner_1[1U][10U], corner_1[1U][11U], _S2369), _S2370), mix1_0(mix1_0(corner_1[1U][12U], corner_1[1U][13U], _S2369), mix1_0(corner_1[1U][14U], corner_1[1U][15U], _S2369), _S2370), _S2371);
-
-        n_60[1U] = mix1_0(atW_1[int(0)], atW_1[int(1)], _S2372);
+        n_60[0U] = mix1_0(atW_0[int(0)], atW_0[int(1)], _S2373);
 
     }
 
     if(_S2376)
     {
 
+        FixedArray<float, 2>  atW_1;
+
+        atW_1[0U] = mix1_0(mix1_0(mix1_0(corner_1[1U][0U], corner_1[1U][1U], _S2370), mix1_0(corner_1[1U][2U], corner_1[1U][3U], _S2370), _S2371), mix1_0(mix1_0(corner_1[1U][4U], corner_1[1U][5U], _S2370), mix1_0(corner_1[1U][6U], corner_1[1U][7U], _S2370), _S2371), _S2372);
+
+        atW_1[1U] = mix1_0(mix1_0(mix1_0(corner_1[1U][8U], corner_1[1U][9U], _S2370), mix1_0(corner_1[1U][10U], corner_1[1U][11U], _S2370), _S2371), mix1_0(mix1_0(corner_1[1U][12U], corner_1[1U][13U], _S2370), mix1_0(corner_1[1U][14U], corner_1[1U][15U], _S2370), _S2371), _S2372);
+
+        n_60[1U] = mix1_0(atW_1[int(0)], atW_1[int(1)], _S2373);
+
+    }
+
+    if(_S2377)
+    {
+
         FixedArray<float, 2>  atW_2;
 
-        atW_2[0U] = mix1_0(mix1_0(mix1_0(corner_1[2U][0U], corner_1[2U][1U], _S2369), mix1_0(corner_1[2U][2U], corner_1[2U][3U], _S2369), _S2370), mix1_0(mix1_0(corner_1[2U][4U], corner_1[2U][5U], _S2369), mix1_0(corner_1[2U][6U], corner_1[2U][7U], _S2369), _S2370), _S2371);
+        atW_2[0U] = mix1_0(mix1_0(mix1_0(corner_1[2U][0U], corner_1[2U][1U], _S2370), mix1_0(corner_1[2U][2U], corner_1[2U][3U], _S2370), _S2371), mix1_0(mix1_0(corner_1[2U][4U], corner_1[2U][5U], _S2370), mix1_0(corner_1[2U][6U], corner_1[2U][7U], _S2370), _S2371), _S2372);
 
-        atW_2[1U] = mix1_0(mix1_0(mix1_0(corner_1[2U][8U], corner_1[2U][9U], _S2369), mix1_0(corner_1[2U][10U], corner_1[2U][11U], _S2369), _S2370), mix1_0(mix1_0(corner_1[2U][12U], corner_1[2U][13U], _S2369), mix1_0(corner_1[2U][14U], corner_1[2U][15U], _S2369), _S2370), _S2371);
+        atW_2[1U] = mix1_0(mix1_0(mix1_0(corner_1[2U][8U], corner_1[2U][9U], _S2370), mix1_0(corner_1[2U][10U], corner_1[2U][11U], _S2370), _S2371), mix1_0(mix1_0(corner_1[2U][12U], corner_1[2U][13U], _S2370), mix1_0(corner_1[2U][14U], corner_1[2U][15U], _S2370), _S2371), _S2372);
 
-        n_60[2U] = mix1_0(atW_2[int(0)], atW_2[int(1)], _S2372);
+        n_60[2U] = mix1_0(atW_2[int(0)], atW_2[int(1)], _S2373);
 
     }
 
@@ -24644,48 +24663,48 @@ static Vector<float, 3>  latticeNoise4_0(Vector<float, 3>  q_16, float qw_0, Vec
 static Vector<float, 3>  latticeNoise4_1(Vector<float, 4>  q_17, Vector<uint32_t, 2>  seed_5, uint32_t channels_2)
 {
 
-    Vector<float, 3>  _S2396 = latticeNoise4_0(Vector<float, 3> {q_17.x, q_17.y, q_17.z}, q_17.w, seed_5, channels_2);
+    Vector<float, 3>  _S2397 = latticeNoise4_0(Vector<float, 3> {q_17.x, q_17.y, q_17.z}, q_17.w, seed_5, channels_2);
 
-    return _S2396;
+    return _S2397;
 }
 
 
 static float windGust4_0(Vector<float, 4>  q_18, KernelContext_0 * kernelContext_189)
 {
 
-    Vector<uint32_t, 2>  _S2397 = octaveSeed_0(0U, kernelContext_189);
-    Vector<float, 3>  _S2398 = latticeNoise4_1(q_18, _S2397, 1U);
+    Vector<uint32_t, 2>  _S2398 = octaveSeed_0(0U, kernelContext_189);
+    Vector<float, 3>  _S2399 = latticeNoise4_1(q_18, _S2398, 1U);
 
-    float first_5 = _S2398.x;
-    Vector<float, 4>  _S2399 = q_18 * (Vector<float, 4> )2.0f;
+    float first_5 = _S2399.x;
+    Vector<float, 4>  _S2400 = q_18 * (Vector<float, 4> )2.0f;
 
-    Vector<uint32_t, 2>  _S2400 = octaveSeed_0(1U, kernelContext_189);
+    Vector<uint32_t, 2>  _S2401 = octaveSeed_0(1U, kernelContext_189);
 
-    Vector<float, 3>  _S2401 = latticeNoise4_1(_S2399, _S2400, 1U);
-    return (first_5 + _S2401.x * 0.5f) / 1.5f;
+    Vector<float, 3>  _S2402 = latticeNoise4_1(_S2400, _S2401, 1U);
+    return (first_5 + _S2402.x * 0.5f) / 1.5f;
 }
 
 
 static float windGust_0(Vector<float, 3>  q_19, KernelContext_0 * kernelContext_190)
 {
 
-    Vector<uint32_t, 2>  _S2402 = octaveSeed_0(0U, kernelContext_190);
-    Vector<float, 3>  _S2403 = latticeNoise_0(q_19, _S2402, 1U);
+    Vector<uint32_t, 2>  _S2403 = octaveSeed_0(0U, kernelContext_190);
+    Vector<float, 3>  _S2404 = latticeNoise_0(q_19, _S2403, 1U);
 
-    float first_6 = _S2403.x;
-    Vector<float, 3>  _S2404 = q_19 * (Vector<float, 3> )2.0f;
+    float first_6 = _S2404.x;
+    Vector<float, 3>  _S2405 = q_19 * (Vector<float, 3> )2.0f;
 
-    Vector<uint32_t, 2>  _S2405 = octaveSeed_0(1U, kernelContext_190);
+    Vector<uint32_t, 2>  _S2406 = octaveSeed_0(1U, kernelContext_190);
 
-    Vector<float, 3>  _S2406 = latticeNoise_0(_S2404, _S2405, 1U);
-    return (first_6 + _S2406.x * 0.5f) / 1.5f;
+    Vector<float, 3>  _S2407 = latticeNoise_0(_S2405, _S2406, 1U);
+    return (first_6 + _S2407.x * 0.5f) / 1.5f;
 }
 
 
-void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
+void _WindCS(void* _S2408, void* entryPointParams_25, void* globalParams_26)
 {
 
-    ComputeThreadVaryingInput * _S2408 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2407));
+    ComputeThreadVaryingInput * _S2409 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2408));
 
     KernelContext_0 kernelContext_191;
 
@@ -24695,26 +24714,26 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
 
     (&kernelContext_191)->sTableBase_0 = 0U;
 
-    uint32_t _S2409 = threadIndex_0(_S2408->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2408->groupThreadID, 64U, &kernelContext_191);
+    uint32_t _S2410 = threadIndex_0(_S2409->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2409->groupThreadID, 64U, &kernelContext_191);
 
-    if(_S2409 >= ((&kernelContext_191)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S2410 >= ((&kernelContext_191)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S2410 = strandBegin_0(_S2409, &kernelContext_191);
+    uint32_t _S2411 = strandBegin_0(_S2410, &kernelContext_191);
 
-    uint32_t _S2411 = strandCountOf_0(_S2409, &kernelContext_191);
+    uint32_t _S2412 = strandCountOf_0(_S2410, &kernelContext_191);
 
     float base_11;
 
-    if(_S2411 >= 2U)
+    if(_S2412 >= 2U)
     {
 
-        float _S2412 = fieldAt_0(0U, (&kernelContext_191)->globalParams_0->Look_0->gValue_0.x, _S2409, 0U, &kernelContext_191);
+        float _S2413 = fieldAt_0(0U, (&kernelContext_191)->globalParams_0->Look_0->gValue_0.x, _S2410, 0U, &kernelContext_191);
 
-        base_11 = _S2412;
+        base_11 = _S2413;
 
     }
     else
@@ -24724,43 +24743,43 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
 
     }
 
-    Vector<float, 4>  _S2413 = (&kernelContext_191)->globalParams_0->Look_0->gValue2_0;
-    Vector<float, 3>  dir_3 = Vector<float, 3> {_S2413.x, _S2413.y, _S2413.z};
+    Vector<float, 4>  _S2414 = (&kernelContext_191)->globalParams_0->Look_0->gValue2_0;
+    Vector<float, 3>  dir_3 = Vector<float, 3> {_S2414.x, _S2414.y, _S2414.z};
 
-    bool _S2414;
+    bool _S2415;
     if(!(base_11 > 0.0f))
     {
 
-        _S2414 = true;
+        _S2415 = true;
 
     }
     else
     {
 
-        _S2414 = (dot_0(dir_3, dir_3)) == 0.0f;
+        _S2415 = (dot_0(dir_3, dir_3)) == 0.0f;
 
     }
 
-    if(_S2414)
+    if(_S2415)
     {
 
-        copyStrand_0(_S2410, _S2411, &kernelContext_191);
+        copyStrand_0(_S2411, _S2412, &kernelContext_191);
 
         return;
     }
 
-    float _S2415 = fieldAt_0(1U, (&kernelContext_191)->globalParams_0->Look_0->gValue_0.y, _S2409, 0U, &kernelContext_191);
+    float _S2416 = fieldAt_0(1U, (&kernelContext_191)->globalParams_0->Look_0->gValue_0.y, _S2410, 0U, &kernelContext_191);
 
 
-    float gust_0 = clamp_0(_S2415, 0.0f, 1.0f);
+    float gust_0 = clamp_0(_S2416, 0.0f, 1.0f);
 
     float frequency_13 = (&kernelContext_191)->globalParams_0->Look_0->gValue_0.z;
 
-    float _S2416 = fieldAt_0(2U, (&kernelContext_191)->globalParams_0->Look_0->gValue_0.w, _S2409, 0U, &kernelContext_191);
+    float _S2417 = fieldAt_0(2U, (&kernelContext_191)->globalParams_0->Look_0->gValue_0.w, _S2410, 0U, &kernelContext_191);
 
-    float _S2417 = (groomlab_max((_S2416), (0.0f)));
+    float _S2418 = (groomlab_max((_S2417), (0.0f)));
 
-    Vector<float, 3>  _S2418 = loadPoint_0(_S2410, &kernelContext_191);
+    Vector<float, 3>  _S2419 = loadPoint_0(_S2411, &kernelContext_191);
 
     Vector<float, 3>  spot_2;
 
@@ -24768,15 +24787,15 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
     if((((&kernelContext_191)->globalParams_0->Look_0->gFlag_0.w) & 4U) != 0U)
     {
 
-        Vector<float, 4>  _S2419 = strandData_0(_S2409, &kernelContext_191);
+        Vector<float, 4>  _S2420 = strandData_0(_S2410, &kernelContext_191);
 
-        spot_2 = Vector<float, 3> {_S2419.y, _S2419.z, _S2419.w};
+        spot_2 = Vector<float, 3> {_S2420.y, _S2420.z, _S2420.w};
 
     }
     else
     {
 
-        spot_2 = _S2418;
+        spot_2 = _S2419;
 
     }
     bool looped_0 = (((&kernelContext_191)->globalParams_0->Look_0->gFlag_0.w) & 1U) != 0U;
@@ -24794,9 +24813,9 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
     else
     {
 
-        Vector<uint32_t, 4>  _S2420 = (&kernelContext_191)->globalParams_0->Look_0->gFlag_0;
+        Vector<uint32_t, 4>  _S2421 = (&kernelContext_191)->globalParams_0->Look_0->gFlag_0;
 
-        q_20 = spot_2 * (Vector<float, 3> )frequency_13 - asfloat_0(Vector<uint32_t, 3> {_S2420.x, _S2420.y, _S2420.z});
+        q_20 = spot_2 * (Vector<float, 3> )frequency_13 - asfloat_0(Vector<uint32_t, 3> {_S2421.x, _S2421.y, _S2421.z});
 
     }
 
@@ -24804,9 +24823,9 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
     if(looped_0)
     {
 
-        Vector<float, 4>  _S2421 = windLoopPoint_0(spot_2 * (Vector<float, 3> )frequency_13, dir_3, &kernelContext_191);
+        Vector<float, 4>  _S2422 = windLoopPoint_0(spot_2 * (Vector<float, 3> )frequency_13, dir_3, &kernelContext_191);
 
-        q4_0 = _S2421;
+        q4_0 = _S2422;
 
     }
     else
@@ -24815,27 +24834,27 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
         q4_0 = Vector<float, 4> (0.0f, 0.0f, 0.0f, 0.0f);
 
     }
-    bool _S2422 = gust_0 > 0.0f;
+    bool _S2423 = gust_0 > 0.0f;
 
     float g_36;
 
-    if(_S2422)
+    if(_S2423)
     {
 
         if(looped_0)
         {
 
-            float _S2423 = windGust4_0(q4_0, &kernelContext_191);
+            float _S2424 = windGust4_0(q4_0, &kernelContext_191);
 
-            g_36 = _S2423;
+            g_36 = _S2424;
 
         }
         else
         {
 
-            float _S2424 = windGust_0(q_20, &kernelContext_191);
+            float _S2425 = windGust_0(q_20, &kernelContext_191);
 
-            g_36 = _S2424;
+            g_36 = _S2425;
 
         }
 
@@ -24850,7 +24869,7 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
     if(!(amount_4 > 0.0f))
     {
 
-        copyStrand_0(_S2410, _S2411, &kernelContext_191);
+        copyStrand_0(_S2411, _S2412, &kernelContext_191);
 
         return;
     }
@@ -24861,31 +24880,31 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
 
 
 
-    if(_S2422)
+    if(_S2423)
     {
 
         if(looped_0)
         {
 
-            Vector<float, 4>  _S2425 = q4_0 + Vector<float, 4> (17.29999923706054688f, -4.09999990463256836f, 9.69999980926513672f, 2.90000009536743164f);
+            Vector<float, 4>  _S2426 = q4_0 + Vector<float, 4> (17.29999923706054688f, -4.09999990463256836f, 9.69999980926513672f, 2.90000009536743164f);
 
-            Vector<uint32_t, 2>  _S2426 = octaveSeed_0(2U, &kernelContext_191);
+            Vector<uint32_t, 2>  _S2427 = octaveSeed_0(2U, &kernelContext_191);
 
-            Vector<float, 3>  _S2427 = latticeNoise4_1(_S2425, _S2426, 3U);
+            Vector<float, 3>  _S2428 = latticeNoise4_1(_S2426, _S2427, 3U);
 
-            flutter_0 = _S2427;
+            flutter_0 = _S2428;
 
         }
         else
         {
 
-            Vector<float, 3>  _S2428 = q_20 + Vector<float, 3> (17.29999923706054688f, -4.09999990463256836f, 9.69999980926513672f);
+            Vector<float, 3>  _S2429 = q_20 + Vector<float, 3> (17.29999923706054688f, -4.09999990463256836f, 9.69999980926513672f);
 
-            Vector<uint32_t, 2>  _S2429 = octaveSeed_0(2U, &kernelContext_191);
+            Vector<uint32_t, 2>  _S2430 = octaveSeed_0(2U, &kernelContext_191);
 
-            Vector<float, 3>  _S2430 = latticeNoise_0(_S2428, _S2429, 3U);
+            Vector<float, 3>  _S2431 = latticeNoise_0(_S2429, _S2430, 3U);
 
-            flutter_0 = _S2430;
+            flutter_0 = _S2431;
 
         }
 
@@ -24911,46 +24930,46 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
 
     }
 
-    Vector<float, 3>  _S2431 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
+    Vector<float, 3>  _S2432 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
-    bool _S2432 = _S2417 > 0.0f;
+    bool _S2433 = _S2418 > 0.0f;
 
     float phase_6;
 
-    if(_S2432)
+    if(_S2433)
     {
 
         if(looped_0)
         {
 
-            Vector<float, 4>  _S2433 = q4_0 * (Vector<float, 4> )4.0f + Vector<float, 4> (-3.70000004768371582f, 11.89999961853027344f, 5.30000019073486328f, -7.09999990463256836f);
+            Vector<float, 4>  _S2434 = q4_0 * (Vector<float, 4> )4.0f + Vector<float, 4> (-3.70000004768371582f, 11.89999961853027344f, 5.30000019073486328f, -7.09999990463256836f);
 
-            Vector<uint32_t, 2>  _S2434 = octaveSeed_0(3U, &kernelContext_191);
+            Vector<uint32_t, 2>  _S2435 = octaveSeed_0(3U, &kernelContext_191);
 
-            Vector<float, 3>  _S2435 = latticeNoise4_1(_S2433, _S2434, 3U);
+            Vector<float, 3>  _S2436 = latticeNoise4_1(_S2434, _S2435, 3U);
 
-            spot_2 = _S2435;
+            spot_2 = _S2436;
 
         }
         else
         {
 
-            Vector<float, 3>  _S2436 = q_20 * (Vector<float, 3> )4.0f + Vector<float, 3> (-3.70000004768371582f, 11.89999961853027344f, 5.30000019073486328f);
+            Vector<float, 3>  _S2437 = q_20 * (Vector<float, 3> )4.0f + Vector<float, 3> (-3.70000004768371582f, 11.89999961853027344f, 5.30000019073486328f);
 
-            Vector<uint32_t, 2>  _S2437 = octaveSeed_0(3U, &kernelContext_191);
+            Vector<uint32_t, 2>  _S2438 = octaveSeed_0(3U, &kernelContext_191);
 
-            Vector<float, 3>  _S2438 = latticeNoise_0(_S2436, _S2437, 3U);
+            Vector<float, 3>  _S2439 = latticeNoise_0(_S2437, _S2438, 3U);
 
-            spot_2 = _S2438;
+            spot_2 = _S2439;
 
         }
-        Vector<float, 3>  _S2439 = spot_2 * (Vector<float, 3> )_S2417;
+        Vector<float, 3>  _S2440 = spot_2 * (Vector<float, 3> )_S2418;
 
-        Vector<float, 4>  _S2440 = strandData_0(_S2409, &kernelContext_191);
+        Vector<float, 4>  _S2441 = strandData_0(_S2410, &kernelContext_191);
 
-        phase_6 = _S2440.x;
+        phase_6 = _S2441.x;
 
-        flutter_0 = _S2439;
+        flutter_0 = _S2440;
 
     }
     else
@@ -24958,24 +24977,24 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
 
         phase_6 = 0.0f;
 
-        flutter_0 = _S2431;
+        flutter_0 = _S2432;
 
     }
 
-    Vector<float, 3>  _S2441 = strandWay_0(_S2410, _S2411, &kernelContext_191);
+    Vector<float, 3>  _S2442 = strandWay_0(_S2411, _S2412, &kernelContext_191);
 
-    storePoint_0((&kernelContext_191)->globalParams_0->gOut_0, _S2410, _S2418);
+    storePoint_0((&kernelContext_191)->globalParams_0->gOut_0, _S2411, _S2419);
 
-    Along_0 _S2442 = alongStart_0(_S2410, _S2411, &kernelContext_191);
-    Along_0 along_18 = _S2442;
+    Along_0 _S2443 = alongStart_0(_S2411, _S2412, &kernelContext_191);
+    Along_0 along_18 = _S2443;
 
     bool real_0 = !eachOnItsOwn_0;
     if(real_0)
     {
 
-        float _S2443 = strandLength_0(_S2410, _S2411, &kernelContext_191);
+        float _S2444 = strandLength_0(_S2411, _S2412, &kernelContext_191);
 
-        base_11 = _S2443;
+        base_11 = _S2444;
 
     }
     else
@@ -24985,7 +25004,26 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
 
     }
 
-    Vector<float, 3>  previous_8 = _S2418;
+    uint32_t _S2445 = ((&kernelContext_191)->globalParams_0->gStrandData_0).Load<uint32_t >(uint32_t(int32_t(((&kernelContext_191)->globalParams_0->Look_0->gDataBlock_0 + (&kernelContext_191)->globalParams_0->Look_0->gStrandCount_0 + _S2410) * 16U)));
+
+    float bendScale_1 = (U32_asfloat((_S2445)));
+
+    float bendCubed_0;
+    if(bendScale_1 > 0.0f)
+    {
+
+        bendCubed_0 = bendScale_1 * bendScale_1 * bendScale_1;
+
+    }
+    else
+    {
+
+        bendCubed_0 = 1.0f;
+
+    }
+    float _S2446 = 97.33599853515625f * bendCubed_0;
+
+    Vector<float, 3>  previous_8 = _S2419;
 
     uint32_t i_87 = 1U;
 
@@ -24993,11 +25031,10 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
 
     float bent_0 = 0.0f;
 
-
     for(;;)
     {
 
-        if(i_87 < _S2411)
+        if(i_87 < _S2412)
         {
         }
         else
@@ -25006,14 +25043,14 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
             break;
         }
 
-        float _S2444 = alongShare_0(&along_18, i_87, &kernelContext_191);
+        float _S2447 = alongShare_0(&along_18, i_87, &kernelContext_191);
 
         Vector<float, 3>  target_9;
 
 
-        if(_S2432)
+        if(_S2433)
         {
-            Vector<float, 3>  fluttered_0 = windDir_0 + flutter_0 * (Vector<float, 3> )(_S2444 * (groomlab_pm_sin((9.42477798461914062f * _S2444 - (&kernelContext_191)->globalParams_0->Look_0->gValue2_0.w + phase_6))));
+            Vector<float, 3>  fluttered_0 = windDir_0 + flutter_0 * (Vector<float, 3> )(_S2447 * (groomlab_pm_sin((9.42477798461914062f * _S2447 - (&kernelContext_191)->globalParams_0->Look_0->gValue2_0.w + phase_6))));
             if((len3_0(fluttered_0)) > 9.99999997475242708e-07f)
             {
 
@@ -25035,26 +25072,26 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
 
         }
 
-        float _S2445 = profileAlong_0(&along_18, i_87, &kernelContext_191);
+        float _S2448 = profileAlong_0(&along_18, i_87, &kernelContext_191);
 
-        float profiled_1 = amount_4 * _S2445;
-        uint32_t _S2446 = _S2410 + i_87;
+        float profiled_1 = amount_4 * _S2448;
+        uint32_t _S2449 = _S2411 + i_87;
 
-        Vector<float, 3>  _S2447 = loadPoint_0(_S2446, &kernelContext_191);
+        Vector<float, 3>  _S2450 = loadPoint_0(_S2449, &kernelContext_191);
 
-        Vector<float, 3>  _S2448 = loadPoint_0(_S2446 - 1U, &kernelContext_191);
+        Vector<float, 3>  _S2451 = loadPoint_0(_S2449 - 1U, &kernelContext_191);
 
-        Vector<float, 3>  seg_8 = _S2447 - _S2448;
+        Vector<float, 3>  seg_8 = _S2450 - _S2451;
         float len_9 = len3_0(seg_8);
-        float _S2449 = clamp_0(profiled_1, 0.0f, 1.0f);
+        float _S2452 = clamp_0(profiled_1, 0.0f, 1.0f);
 
         float w_53;
         if(real_0)
         {
 
-            float _S2450 = (groomlab_max((0.0f), (base_11 - (arc_31 + 0.5f * len_9))));
+            float _S2453 = (groomlab_max((0.0f), (base_11 - (arc_31 + 0.5f * len_9))));
             float arc_32 = arc_31 + len_9;
-            float bent_1 = bent_0 + (groomlab_max((profiled_1), (0.0f))) * len_9 * _S2450 * _S2450 / 194.6719970703125f;
+            float bent_1 = bent_0 + (groomlab_max((profiled_1), (0.0f))) * len_9 * _S2453 * _S2453 / (2.0f * _S2446);
 
             w_53 = 1.0f - (groomlab_pm_exp((- bent_1 * 0.63661974668502808f)));
 
@@ -25066,7 +25103,7 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
         else
         {
 
-            w_53 = _S2449;
+            w_53 = _S2452;
 
         }
 
@@ -25082,7 +25119,7 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
             else
             {
 
-                spot_2 = previous_8 + turnApplied_0(turnTowardBy_0(_S2441, target_9, w_53), seg_8);
+                spot_2 = previous_8 + turnApplied_0(turnTowardBy_0(_S2442, target_9, w_53), seg_8);
 
             }
 
@@ -25092,7 +25129,7 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
 
 
 
-        storePoint_0((&kernelContext_191)->globalParams_0->gOut_0, _S2446, previous_8);
+        storePoint_0((&kernelContext_191)->globalParams_0->gOut_0, _S2449, previous_8);
 
         i_87 = i_87 + 1U;
 
@@ -25105,47 +25142,47 @@ void _WindCS(void* _S2407, void* entryPointParams_25, void* globalParams_26)
 static Vector<float, 3>  blendAt_1(uint32_t s_73, uint32_t i_88, uint32_t n_61, uint32_t p_54, float profile_1, KernelContext_0 * kernelContext_192)
 {
 
-    bool _S2451 = fieldPerPoint_0(0U, kernelContext_192);
+    bool _S2454 = fieldPerPoint_0(0U, kernelContext_192);
 
     float mix_0;
-    if(_S2451)
+    if(_S2454)
     {
 
-        float _S2452 = fieldAt_0(0U, kernelContext_192->globalParams_0->Look_0->gValue_0.x, s_73, p_54, kernelContext_192);
+        float _S2455 = fieldAt_0(0U, kernelContext_192->globalParams_0->Look_0->gValue_0.x, s_73, p_54, kernelContext_192);
 
-        mix_0 = _S2452;
+        mix_0 = _S2455;
 
     }
     else
     {
 
-        float _S2453 = fieldAt_0(0U, kernelContext_192->globalParams_0->Look_0->gValue_0.x, s_73, 0U, kernelContext_192);
+        float _S2456 = fieldAt_0(0U, kernelContext_192->globalParams_0->Look_0->gValue_0.x, s_73, 0U, kernelContext_192);
 
-        mix_0 = _S2453;
+        mix_0 = _S2456;
 
     }
     float f_22 = clamp_0(mix_0, 0.0f, 1.0f) * profile_1;
 
-    Vector<float, 3>  _S2454 = loadPoint_0(p_54, kernelContext_192);
+    Vector<float, 3>  _S2457 = loadPoint_0(p_54, kernelContext_192);
 
-    uint32_t _S2455 = p_54 * 12U;
+    uint32_t _S2458 = p_54 * 12U;
 
-    ByteAddressBuffer _S2456 = kernelContext_192->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S2459 = kernelContext_192->globalParams_0->gAux0_0;
 
-    uint32_t _S2457 = (kernelContext_192->globalParams_0->gAux0_0).Load<uint32_t >(_S2455);
+    uint32_t _S2460 = (kernelContext_192->globalParams_0->gAux0_0).Load<uint32_t >(_S2458);
 
-    uint32_t _S2458 = (_S2456).Load<uint32_t >(_S2455 + 4U);
+    uint32_t _S2461 = (_S2459).Load<uint32_t >(_S2458 + 4U);
 
-    uint32_t _S2459 = (_S2456).Load<uint32_t >(_S2455 + 8U);
-    return _S2454 + (asfloat_0(Vector<uint32_t, 3> (_S2457, _S2458, _S2459)) - _S2454) * (Vector<float, 3> )f_22;
+    uint32_t _S2462 = (_S2459).Load<uint32_t >(_S2458 + 8U);
+    return _S2457 + (asfloat_0(Vector<uint32_t, 3> (_S2460, _S2461, _S2462)) - _S2457) * (Vector<float, 3> )f_22;
 }
 
 
 
-void _BlendCS(void* _S2460, void* entryPointParams_26, void* globalParams_27)
+void _BlendCS(void* _S2463, void* entryPointParams_26, void* globalParams_27)
 {
 
-    ComputeThreadVaryingInput * _S2461 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2460));
+    ComputeThreadVaryingInput * _S2464 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2463));
 
     KernelContext_0 kernelContext_193;
 
@@ -25155,17 +25192,17 @@ void _BlendCS(void* _S2460, void* entryPointParams_26, void* globalParams_27)
 
     (&kernelContext_193)->sTableBase_0 = 0U;
 
-    uint32_t _S2462 = threadIndex_0(_S2461->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2461->groupThreadID, 64U, &kernelContext_193);
+    uint32_t _S2465 = threadIndex_0(_S2464->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2464->groupThreadID, 64U, &kernelContext_193);
 
-    if(_S2462 >= ((&kernelContext_193)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S2465 >= ((&kernelContext_193)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S2463 = strandBegin_0(_S2462, &kernelContext_193);
+    uint32_t _S2466 = strandBegin_0(_S2465, &kernelContext_193);
 
-    uint32_t _S2464 = strandCountOf_0(_S2462, &kernelContext_193);
+    uint32_t _S2467 = strandCountOf_0(_S2465, &kernelContext_193);
 
     bool allA_0;
 
@@ -25178,7 +25215,7 @@ void _BlendCS(void* _S2460, void* entryPointParams_26, void* globalParams_27)
     else
     {
 
-        allA_0 = _S2464 < 2U;
+        allA_0 = _S2467 < 2U;
 
     }
 
@@ -25187,14 +25224,14 @@ void _BlendCS(void* _S2460, void* entryPointParams_26, void* globalParams_27)
     if(allA_0)
     {
 
-        Along_0 _S2465 = alongStart_0(_S2463, _S2464, &kernelContext_193);
-        Along_0 along_19 = _S2465;
+        Along_0 _S2468 = alongStart_0(_S2466, _S2467, &kernelContext_193);
+        Along_0 along_19 = _S2468;
 
         i_89 = 0U;
         for(;;)
         {
 
-            if(i_89 < _S2464)
+            if(i_89 < _S2467)
             {
             }
             else
@@ -25203,13 +25240,13 @@ void _BlendCS(void* _S2460, void* entryPointParams_26, void* globalParams_27)
                 break;
             }
 
-            uint32_t _S2466 = _S2463 + i_89;
+            uint32_t _S2469 = _S2466 + i_89;
 
-            float _S2467 = profileAlong_0(&along_19, i_89, &kernelContext_193);
+            float _S2470 = profileAlong_0(&along_19, i_89, &kernelContext_193);
 
-            Vector<float, 3>  _S2468 = blendAt_1(_S2462, i_89, _S2464, _S2466, _S2467, &kernelContext_193);
+            Vector<float, 3>  _S2471 = blendAt_1(_S2465, i_89, _S2467, _S2469, _S2470, &kernelContext_193);
 
-            storePoint_0((&kernelContext_193)->globalParams_0->gOut_0, _S2466, _S2468);
+            storePoint_0((&kernelContext_193)->globalParams_0->gOut_0, _S2469, _S2471);
 
             i_89 = i_89 + 1U;
 
@@ -25217,56 +25254,56 @@ void _BlendCS(void* _S2460, void* entryPointParams_26, void* globalParams_27)
         return;
     }
 
-    Along_0 _S2469 = alongStart_0(_S2463, _S2464, &kernelContext_193);
+    Along_0 _S2472 = alongStart_0(_S2466, _S2467, &kernelContext_193);
 
-    Along_0 along_20 = _S2469;
+    Along_0 along_20 = _S2472;
 
-    float _S2470 = profileAlong_0(&along_20, 0U, &kernelContext_193);
+    float _S2473 = profileAlong_0(&along_20, 0U, &kernelContext_193);
 
-    Vector<float, 3>  _S2471 = blendAt_1(_S2462, 0U, _S2464, _S2463, _S2470, &kernelContext_193);
+    Vector<float, 3>  _S2474 = blendAt_1(_S2465, 0U, _S2467, _S2466, _S2473, &kernelContext_193);
 
-    storePoint_0((&kernelContext_193)->globalParams_0->gOut_0, _S2463, _S2471);
+    storePoint_0((&kernelContext_193)->globalParams_0->gOut_0, _S2466, _S2474);
 
-    bool _S2472 = fieldPerPoint_0(0U, &kernelContext_193);
+    bool _S2475 = fieldPerPoint_0(0U, &kernelContext_193);
 
     float rootMix_0;
 
-    if(_S2472)
+    if(_S2475)
     {
 
-        float _S2473 = fieldAt_0(0U, (&kernelContext_193)->globalParams_0->Look_0->gValue_0.x, _S2462, _S2463, &kernelContext_193);
+        float _S2476 = fieldAt_0(0U, (&kernelContext_193)->globalParams_0->Look_0->gValue_0.x, _S2465, _S2466, &kernelContext_193);
 
-        rootMix_0 = _S2473;
+        rootMix_0 = _S2476;
 
     }
     else
     {
 
-        float _S2474 = fieldAt_0(0U, (&kernelContext_193)->globalParams_0->Look_0->gValue_0.x, _S2462, 0U, &kernelContext_193);
+        float _S2477 = fieldAt_0(0U, (&kernelContext_193)->globalParams_0->Look_0->gValue_0.x, _S2465, 0U, &kernelContext_193);
 
-        rootMix_0 = _S2474;
+        rootMix_0 = _S2477;
 
     }
-    float _S2475 = clamp_0(rootMix_0, 0.0f, 1.0f);
+    float _S2478 = clamp_0(rootMix_0, 0.0f, 1.0f);
 
-    float _S2476 = profileAlong_0(&along_20, 0U, &kernelContext_193);
+    float _S2479 = profileAlong_0(&along_20, 0U, &kernelContext_193);
 
-    float rootF_0 = _S2475 * _S2476;
-    bool _S2477 = rootF_0 == 0.0f;
+    float rootF_0 = _S2478 * _S2479;
+    bool _S2480 = rootF_0 == 0.0f;
 
-    bool _S2478 = rootF_0 == 1.0f;
+    bool _S2481 = rootF_0 == 1.0f;
 
-    Vector<float, 3>  at_21 = _S2471;
+    Vector<float, 3>  at_21 = _S2474;
 
-    allA_0 = _S2477;
+    allA_0 = _S2480;
 
-    bool allB_0 = _S2478;
+    bool allB_0 = _S2481;
 
     i_89 = 1U;
     for(;;)
     {
 
-        if(i_89 < _S2464)
+        if(i_89 < _S2467)
         {
         }
         else
@@ -25275,64 +25312,64 @@ void _BlendCS(void* _S2460, void* entryPointParams_26, void* globalParams_27)
             break;
         }
 
-        uint32_t p_55 = _S2463 + i_89;
+        uint32_t p_55 = _S2466 + i_89;
 
         float mix_1;
-        if(_S2472)
+        if(_S2475)
         {
 
-            float _S2479 = fieldAt_0(0U, (&kernelContext_193)->globalParams_0->Look_0->gValue_0.x, _S2462, p_55, &kernelContext_193);
+            float _S2482 = fieldAt_0(0U, (&kernelContext_193)->globalParams_0->Look_0->gValue_0.x, _S2465, p_55, &kernelContext_193);
 
-            mix_1 = _S2479;
+            mix_1 = _S2482;
 
         }
         else
         {
 
-            float _S2480 = fieldAt_0(0U, (&kernelContext_193)->globalParams_0->Look_0->gValue_0.x, _S2462, 0U, &kernelContext_193);
+            float _S2483 = fieldAt_0(0U, (&kernelContext_193)->globalParams_0->Look_0->gValue_0.x, _S2465, 0U, &kernelContext_193);
 
-            mix_1 = _S2480;
+            mix_1 = _S2483;
 
         }
-        float _S2481 = clamp_0(mix_1, 0.0f, 1.0f);
+        float _S2484 = clamp_0(mix_1, 0.0f, 1.0f);
 
-        float _S2482 = profileAlong_0(&along_20, i_89, &kernelContext_193);
+        float _S2485 = profileAlong_0(&along_20, i_89, &kernelContext_193);
 
-        float f_23 = _S2481 * _S2482;
+        float f_23 = _S2484 * _S2485;
 
-        Vector<float, 3>  _S2483 = loadPoint_0(p_55, &kernelContext_193);
-        uint32_t _S2484 = p_55 - 1U;
+        Vector<float, 3>  _S2486 = loadPoint_0(p_55, &kernelContext_193);
+        uint32_t _S2487 = p_55 - 1U;
 
-        Vector<float, 3>  _S2485 = loadPoint_0(_S2484, &kernelContext_193);
+        Vector<float, 3>  _S2488 = loadPoint_0(_S2487, &kernelContext_193);
 
-        Vector<float, 3>  segA_0 = _S2483 - _S2485;
-        uint32_t _S2486 = p_55 * 12U;
+        Vector<float, 3>  segA_0 = _S2486 - _S2488;
+        uint32_t _S2489 = p_55 * 12U;
 
-        ByteAddressBuffer _S2487 = (&kernelContext_193)->globalParams_0->gAux0_0;
+        ByteAddressBuffer _S2490 = (&kernelContext_193)->globalParams_0->gAux0_0;
 
-        uint32_t _S2488 = ((&kernelContext_193)->globalParams_0->gAux0_0).Load<uint32_t >(_S2486);
+        uint32_t _S2491 = ((&kernelContext_193)->globalParams_0->gAux0_0).Load<uint32_t >(_S2489);
 
-        uint32_t _S2489 = _S2486 + 4U;
+        uint32_t _S2492 = _S2489 + 4U;
 
-        uint32_t _S2490 = (_S2487).Load<uint32_t >(_S2489);
+        uint32_t _S2493 = (_S2490).Load<uint32_t >(_S2492);
 
-        uint32_t _S2491 = _S2486 + 8U;
+        uint32_t _S2494 = _S2489 + 8U;
 
-        uint32_t _S2492 = (_S2487).Load<uint32_t >(_S2491);
+        uint32_t _S2495 = (_S2490).Load<uint32_t >(_S2494);
 
-        Vector<float, 3>  _S2493 = asfloat_0(Vector<uint32_t, 3> (_S2488, _S2490, _S2492));
+        Vector<float, 3>  _S2496 = asfloat_0(Vector<uint32_t, 3> (_S2491, _S2493, _S2495));
 
-        uint32_t _S2494 = _S2484 * 12U;
+        uint32_t _S2497 = _S2487 * 12U;
 
-        ByteAddressBuffer _S2495 = (&kernelContext_193)->globalParams_0->gAux0_0;
+        ByteAddressBuffer _S2498 = (&kernelContext_193)->globalParams_0->gAux0_0;
 
-        uint32_t _S2496 = ((&kernelContext_193)->globalParams_0->gAux0_0).Load<uint32_t >(_S2494);
+        uint32_t _S2499 = ((&kernelContext_193)->globalParams_0->gAux0_0).Load<uint32_t >(_S2497);
 
-        uint32_t _S2497 = (_S2495).Load<uint32_t >(_S2494 + 4U);
+        uint32_t _S2500 = (_S2498).Load<uint32_t >(_S2497 + 4U);
 
-        uint32_t _S2498 = (_S2495).Load<uint32_t >(_S2494 + 8U);
+        uint32_t _S2501 = (_S2498).Load<uint32_t >(_S2497 + 8U);
 
-        Vector<float, 3>  segB_0 = _S2493 - asfloat_0(Vector<uint32_t, 3> (_S2496, _S2497, _S2498));
+        Vector<float, 3>  segB_0 = _S2496 - asfloat_0(Vector<uint32_t, 3> (_S2499, _S2500, _S2501));
         Vector<float, 3>  way_8 = segA_0 + (segB_0 - segA_0) * (Vector<float, 3> )f_23;
         float la_0 = len3_0(segA_0);
         float length_4 = la_0 + (len3_0(segB_0) - la_0) * f_23;
@@ -25351,50 +25388,50 @@ void _BlendCS(void* _S2460, void* entryPointParams_26, void* globalParams_27)
             step_10 = way_8;
 
         }
-        Vector<float, 3>  _S2499 = at_21 + step_10;
+        Vector<float, 3>  _S2502 = at_21 + step_10;
 
-        bool _S2500;
+        bool _S2503;
         if(allA_0)
         {
 
-            _S2500 = f_23 == 0.0f;
+            _S2503 = f_23 == 0.0f;
 
         }
         else
         {
 
-            _S2500 = false;
+            _S2503 = false;
 
         }
 
-        bool _S2501;
+        bool _S2504;
         if(allB_0)
         {
 
-            _S2501 = f_23 == 1.0f;
+            _S2504 = f_23 == 1.0f;
 
         }
         else
         {
 
-            _S2501 = false;
+            _S2504 = false;
 
         }
         if(((&kernelContext_193)->globalParams_0->Look_0->gFlag_0.y) != 0U)
         {
-            bool _S2502 = f_23 == 1.0f;
+            bool _S2505 = f_23 == 1.0f;
 
             allA_0 = f_23 == 0.0f;
 
-            allB_0 = _S2502;
+            allB_0 = _S2505;
 
         }
         else
         {
 
-            allA_0 = _S2500;
+            allA_0 = _S2503;
 
-            allB_0 = _S2501;
+            allB_0 = _S2504;
 
         }
 
@@ -25403,7 +25440,7 @@ void _BlendCS(void* _S2460, void* entryPointParams_26, void* globalParams_27)
         if(allA_0)
         {
 
-            at_21 = _S2483;
+            at_21 = _S2486;
 
         }
         else
@@ -25413,21 +25450,21 @@ void _BlendCS(void* _S2460, void* entryPointParams_26, void* globalParams_27)
             if(allB_0)
             {
 
-                ByteAddressBuffer _S2503 = (&kernelContext_193)->globalParams_0->gAux0_0;
+                ByteAddressBuffer _S2506 = (&kernelContext_193)->globalParams_0->gAux0_0;
 
-                uint32_t _S2504 = ((&kernelContext_193)->globalParams_0->gAux0_0).Load<uint32_t >(_S2486);
+                uint32_t _S2507 = ((&kernelContext_193)->globalParams_0->gAux0_0).Load<uint32_t >(_S2489);
 
-                uint32_t _S2505 = (_S2503).Load<uint32_t >(_S2489);
+                uint32_t _S2508 = (_S2506).Load<uint32_t >(_S2492);
 
-                uint32_t _S2506 = (_S2503).Load<uint32_t >(_S2491);
+                uint32_t _S2509 = (_S2506).Load<uint32_t >(_S2494);
 
-                at_22 = asfloat_0(Vector<uint32_t, 3> (_S2504, _S2505, _S2506));
+                at_22 = asfloat_0(Vector<uint32_t, 3> (_S2507, _S2508, _S2509));
 
             }
             else
             {
 
-                at_22 = _S2499;
+                at_22 = _S2502;
 
             }
 
@@ -25445,10 +25482,10 @@ void _BlendCS(void* _S2460, void* entryPointParams_26, void* globalParams_27)
 }
 
 
-void _BlendPointsCS(void* _S2507, void* entryPointParams_27, void* globalParams_28)
+void _BlendPointsCS(void* _S2510, void* entryPointParams_27, void* globalParams_28)
 {
 
-    ComputeThreadVaryingInput * _S2508 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2507));
+    ComputeThreadVaryingInput * _S2511 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2510));
 
     KernelContext_0 kernelContext_194;
 
@@ -25458,21 +25495,21 @@ void _BlendPointsCS(void* _S2507, void* entryPointParams_27, void* globalParams_
 
     (&kernelContext_194)->sTableBase_0 = 0U;
 
-    uint32_t _S2509 = threadIndex_0(_S2508->groupID * Vector<uint32_t, 3> (256U, 1U, 1U) + _S2508->groupThreadID, 256U, &kernelContext_194);
+    uint32_t _S2512 = threadIndex_0(_S2511->groupID * Vector<uint32_t, 3> (256U, 1U, 1U) + _S2511->groupThreadID, 256U, &kernelContext_194);
 
-    if(_S2509 >= ((&kernelContext_194)->globalParams_0->Look_0->gPointCount_0))
+    if(_S2512 >= ((&kernelContext_194)->globalParams_0->Look_0->gPointCount_0))
     {
 
         return;
     }
 
-    PointAt_0 _S2510 = pointAt_0(_S2509, &kernelContext_194);
+    PointAt_0 _S2513 = pointAt_0(_S2512, &kernelContext_194);
 
-    float _S2511 = profileOfPoint_0(_S2510.begin_4, _S2510.i_0, _S2510.n_4, &kernelContext_194);
+    float _S2514 = profileOfPoint_0(_S2513.begin_4, _S2513.i_0, _S2513.n_4, &kernelContext_194);
 
-    Vector<float, 3>  _S2512 = blendAt_1(_S2510.s_0, _S2510.i_0, _S2510.n_4, _S2509, _S2511, &kernelContext_194);
+    Vector<float, 3>  _S2515 = blendAt_1(_S2513.s_0, _S2513.i_0, _S2513.n_4, _S2512, _S2514, &kernelContext_194);
 
-    storePoint_0((&kernelContext_194)->globalParams_0->gOut_0, _S2509, _S2512);
+    storePoint_0((&kernelContext_194)->globalParams_0->gOut_0, _S2512, _S2515);
     return;
 }
 
@@ -25484,10 +25521,10 @@ static uint32_t gridCells_0(KernelContext_0 * kernelContext_195)
 }
 
 
-void _GridClearCS(void* _S2513, void* entryPointParams_28, void* globalParams_29)
+void _GridClearCS(void* _S2516, void* entryPointParams_28, void* globalParams_29)
 {
 
-    ComputeThreadVaryingInput * _S2514 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2513));
+    ComputeThreadVaryingInput * _S2517 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2516));
 
     KernelContext_0 kernelContext_196;
 
@@ -25497,112 +25534,112 @@ void _GridClearCS(void* _S2513, void* entryPointParams_28, void* globalParams_29
 
     (&kernelContext_196)->sTableBase_0 = 0U;
 
-    uint32_t _S2515 = threadIndex_0(_S2514->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2514->groupThreadID, 64U, &kernelContext_196);
+    uint32_t _S2518 = threadIndex_0(_S2517->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2517->groupThreadID, 64U, &kernelContext_196);
 
-    bool _S2516;
+    bool _S2519;
 
-    if(_S2515 == 0U)
+    if(_S2518 == 0U)
     {
 
-        _S2516 = ((&kernelContext_196)->globalParams_0->Look_0->gFlag_0.w) == 0U;
+        _S2519 = ((&kernelContext_196)->globalParams_0->Look_0->gFlag_0.w) == 0U;
 
     }
     else
     {
 
-        _S2516 = false;
+        _S2519 = false;
 
     }
 
-    if(_S2516)
+    if(_S2519)
     {
 
-        _S2516 = (((&kernelContext_196)->globalParams_0->Look_0->gFlag_0.x) & 1U) == 0U;
+        _S2519 = (((&kernelContext_196)->globalParams_0->Look_0->gFlag_0.x) & 1U) == 0U;
 
     }
     else
     {
 
-        _S2516 = false;
+        _S2519 = false;
 
     }
 
-    if(_S2516)
+    if(_S2519)
     {
 
         (&kernelContext_196)->globalParams_0->gOut2_0.Store(0U,0U);
 
     }
 
-    uint32_t _S2517 = gridCells_0(&kernelContext_196);
-    if(_S2515 >= (32U + _S2517))
+    uint32_t _S2520 = gridCells_0(&kernelContext_196);
+    if(_S2518 >= (32U + _S2520))
     {
 
         return;
     }
 
-    uint32_t _S2518 = _S2515 * 4U;
+    uint32_t _S2521 = _S2518 * 4U;
 
-    uint32_t _S2519;
+    uint32_t _S2522;
 
-    if(_S2515 < 3U)
+    if(_S2518 < 3U)
     {
 
-        _S2519 = 4294967295U;
+        _S2522 = 4294967295U;
 
     }
     else
     {
 
-        _S2519 = 0U;
+        _S2522 = 0U;
 
     }
 
-    (&kernelContext_196)->globalParams_0->gOut_0.Store(_S2518,_S2519);
+    (&kernelContext_196)->globalParams_0->gOut_0.Store(_S2521,_S2522);
     return;
 }
 
 
 static GridSegment_0 gridSegment_0(uint32_t seg_9, KernelContext_0 * kernelContext_197)
 {
-    uint32_t _S2520 = seg_9 * 8U;
+    uint32_t _S2523 = seg_9 * 8U;
 
-    ByteAddressBuffer _S2521 = kernelContext_197->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S2524 = kernelContext_197->globalParams_0->gAux0_0;
 
-    uint32_t _S2522 = (kernelContext_197->globalParams_0->gAux0_0).Load<uint32_t >(_S2520);
+    uint32_t _S2525 = (kernelContext_197->globalParams_0->gAux0_0).Load<uint32_t >(_S2523);
 
-    uint32_t _S2523 = (_S2521).Load<uint32_t >(_S2520 + 4U);
+    uint32_t _S2526 = (_S2524).Load<uint32_t >(_S2523 + 4U);
 
     GridSegment_0 g_37;
 
-    (&g_37)->s_1 = _S2523;
+    (&g_37)->s_1 = _S2526;
 
-    uint32_t _S2524 = strandBegin_0(_S2523, kernelContext_197);
+    uint32_t _S2527 = strandBegin_0(_S2526, kernelContext_197);
 
-    uint32_t _S2525 = strandCountOf_0(_S2523, kernelContext_197);
+    uint32_t _S2528 = strandCountOf_0(_S2526, kernelContext_197);
 
-    (&g_37)->n_6 = _S2525;
-    uint32_t _S2526 = _S2522 - _S2524;
+    (&g_37)->n_6 = _S2528;
+    uint32_t _S2529 = _S2525 - _S2527;
 
-    (&g_37)->i_1 = _S2526;
+    (&g_37)->i_1 = _S2529;
 
-    Vector<float, 3>  _S2527 = loadPoint_0(_S2522, kernelContext_197);
+    Vector<float, 3>  _S2530 = loadPoint_0(_S2525, kernelContext_197);
 
-    Vector<float, 3>  _S2528 = loadPoint_0(_S2522 + 1U, kernelContext_197);
+    Vector<float, 3>  _S2531 = loadPoint_0(_S2525 + 1U, kernelContext_197);
 
-    Vector<float, 3>  before_3 = _S2527 * (Vector<float, 3> )2.0f - _S2528;
-    Vector<float, 3>  _S2529 = _S2528 * (Vector<float, 3> )2.0f;
+    Vector<float, 3>  before_3 = _S2530 * (Vector<float, 3> )2.0f - _S2531;
+    Vector<float, 3>  _S2532 = _S2531 * (Vector<float, 3> )2.0f;
 
-    Vector<float, 3>  after_0 = _S2529 - _S2527;
+    Vector<float, 3>  after_0 = _S2532 - _S2530;
 
     Vector<float, 3>  p0_8;
 
-    if(_S2526 > 0U)
+    if(_S2529 > 0U)
     {
 
-        Vector<float, 3>  _S2530 = loadPoint_0(_S2522 - 1U, kernelContext_197);
+        Vector<float, 3>  _S2533 = loadPoint_0(_S2525 - 1U, kernelContext_197);
 
-        p0_8 = _S2530;
+        p0_8 = _S2533;
 
     }
     else
@@ -25616,9 +25653,9 @@ static GridSegment_0 gridSegment_0(uint32_t seg_9, KernelContext_0 * kernelConte
     if(((&g_37)->i_1 + 2U) < ((&g_37)->n_6))
     {
 
-        Vector<float, 3>  _S2531 = loadPoint_0(_S2522 + 2U, kernelContext_197);
+        Vector<float, 3>  _S2534 = loadPoint_0(_S2525 + 2U, kernelContext_197);
 
-        p3_0 = _S2531;
+        p3_0 = _S2534;
 
     }
     else
@@ -25627,25 +25664,25 @@ static GridSegment_0 gridSegment_0(uint32_t seg_9, KernelContext_0 * kernelConte
         p3_0 = after_0;
 
     }
-    Vector<float, 3>  c1_8 = (_S2528 - p0_8) * (Vector<float, 3> )0.5f;
-    Vector<float, 3>  c2_6 = p0_8 - _S2527 * (Vector<float, 3> )2.5f;
-    Vector<float, 3>  c2_7 = c2_6 + _S2529;
+    Vector<float, 3>  c1_8 = (_S2531 - p0_8) * (Vector<float, 3> )0.5f;
+    Vector<float, 3>  c2_6 = p0_8 - _S2530 * (Vector<float, 3> )2.5f;
+    Vector<float, 3>  c2_7 = c2_6 + _S2532;
     Vector<float, 3>  c2_8 = c2_7 - p3_0 * (Vector<float, 3> )0.5f;
-    Vector<float, 3>  c3_1 = (p3_0 - p0_8) * (Vector<float, 3> )0.5f + (_S2527 - _S2528) * (Vector<float, 3> )1.5f;
-    (&g_37)->p_1 = _S2527;
+    Vector<float, 3>  c3_1 = (p3_0 - p0_8) * (Vector<float, 3> )0.5f + (_S2530 - _S2531) * (Vector<float, 3> )1.5f;
+    (&g_37)->p_1 = _S2530;
     (&g_37)->c1_0 = c1_8;
     (&g_37)->c2_0 = c2_8;
     (&g_37)->c3_0 = c3_1;
-    float _S2532 = apartExact_0(_S2528, _S2527);
+    float _S2535 = apartExact_0(_S2531, _S2530);
 
-    (&g_37)->len_0 = _S2532;
+    (&g_37)->len_0 = _S2535;
 
     float spacing_9 = kernelContext_197->globalParams_0->Look_0->gValue_0.z;
 
-    float k_48 = (F32_ceil((divExact_0(_S2532, spacing_9))));
+    float k_48 = (F32_ceil((divExact_0(_S2535, spacing_9))));
 
     float k_49;
-    if((remainderOf_0(_S2532, spacing_9, k_48)) > 0.0f)
+    if((remainderOf_0(_S2535, spacing_9, k_48)) > 0.0f)
     {
 
         k_49 = k_48 + 1.0f;
@@ -25658,48 +25695,48 @@ static GridSegment_0 gridSegment_0(uint32_t seg_9, KernelContext_0 * kernelConte
 
     }
 
-    bool _S2533;
+    bool _S2536;
     if(finiteFloat_0((&g_37)->len_0))
     {
 
-        _S2533 = k_49 < 6.5536e+04f;
+        _S2536 = k_49 < 6.5536e+04f;
 
     }
     else
     {
 
-        _S2533 = false;
+        _S2536 = false;
 
     }
 
-    uint32_t _S2534;
+    uint32_t _S2537;
 
-    if(_S2533)
+    if(_S2536)
     {
 
-        _S2534 = uint32_t((groomlab_max((k_49), (1.0f))));
+        _S2537 = uint32_t((groomlab_max((k_49), (1.0f))));
 
     }
     else
     {
 
-        _S2534 = 0U;
+        _S2537 = 0U;
 
     }
 
-    (&g_37)->m_0 = _S2534;
+    (&g_37)->m_0 = _S2537;
     return g_37;
 }
 
 static Vector<float, 3>  gridSample_0(GridSegment_0 * g_38, uint32_t j_33, float * t_50)
 {
 
-    float _S2535 = divExact_0(float(j_33) + 0.5f, float(g_38->m_0));
+    float _S2538 = divExact_0(float(j_33) + 0.5f, float(g_38->m_0));
 
-    *t_50 = _S2535;
-    Vector<float, 3>  inner_0 = g_38->c2_0 + g_38->c3_0 * (Vector<float, 3> )_S2535;
-    Vector<float, 3>  middle_0 = g_38->c1_0 + inner_0 * (Vector<float, 3> )_S2535;
-    Vector<float, 3>  q_21 = g_38->p_1 + middle_0 * (Vector<float, 3> )_S2535;
+    *t_50 = _S2538;
+    Vector<float, 3>  inner_0 = g_38->c2_0 + g_38->c3_0 * (Vector<float, 3> )_S2538;
+    Vector<float, 3>  middle_0 = g_38->c1_0 + inner_0 * (Vector<float, 3> )_S2538;
+    Vector<float, 3>  q_21 = g_38->p_1 + middle_0 * (Vector<float, 3> )_S2538;
     return q_21;
 }
 
@@ -25709,44 +25746,44 @@ static uint32_t orderedOf_0(float v_31)
 
     uint32_t b_56 = (F32_asuint((v_31)));
 
-    uint32_t _S2536;
+    uint32_t _S2539;
     if((b_56 & 2147483648U) != 0U)
     {
 
-        _S2536 = ~b_56;
+        _S2539 = ~b_56;
 
     }
     else
     {
 
-        _S2536 = b_56 | 2147483648U;
+        _S2539 = b_56 | 2147483648U;
 
     }
 
-    return _S2536;
+    return _S2539;
 }
 
 
 static uint32_t atomicMinOut_0(uint32_t at_23, uint32_t v_32, KernelContext_0 * kernelContext_198)
 {
-    uint32_t _S2537 = (glAtomicMin((kernelContext_198->globalParams_0->gOut_0), (at_23), (v_32)));
+    uint32_t _S2540 = (glAtomicMin((kernelContext_198->globalParams_0->gOut_0), (at_23), (v_32)));
 
-    return _S2537;
+    return _S2540;
 }
 
 
 static uint32_t atomicMaxOut_0(uint32_t at_24, uint32_t v_33, KernelContext_0 * kernelContext_199)
 {
-    uint32_t _S2538 = (glAtomicMax((kernelContext_199->globalParams_0->gOut_0), (at_24), (v_33)));
+    uint32_t _S2541 = (glAtomicMax((kernelContext_199->globalParams_0->gOut_0), (at_24), (v_33)));
 
-    return _S2538;
+    return _S2541;
 }
 
 
-void _GridBoundsCS(void* _S2539, void* entryPointParams_29, void* globalParams_30)
+void _GridBoundsCS(void* _S2542, void* entryPointParams_29, void* globalParams_30)
 {
 
-    ComputeThreadVaryingInput * _S2540 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2539));
+    ComputeThreadVaryingInput * _S2543 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2542));
 
     KernelContext_0 kernelContext_200;
 
@@ -25756,33 +25793,33 @@ void _GridBoundsCS(void* _S2539, void* entryPointParams_29, void* globalParams_3
 
     (&kernelContext_200)->sTableBase_0 = 0U;
 
-    uint32_t _S2541 = threadIndex_0(_S2540->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2540->groupThreadID, 64U, &kernelContext_200);
+    uint32_t _S2544 = threadIndex_0(_S2543->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2543->groupThreadID, 64U, &kernelContext_200);
 
-    if(_S2541 >= ((&kernelContext_200)->globalParams_0->Look_0->gFlag_0.y))
+    if(_S2544 >= ((&kernelContext_200)->globalParams_0->Look_0->gFlag_0.y))
     {
 
         return;
     }
 
-    GridSegment_0 _S2542 = gridSegment_0(_S2541, &kernelContext_200);
+    GridSegment_0 _S2545 = gridSegment_0(_S2544, &kernelContext_200);
 
-    if((_S2542.m_0) == 0U)
+    if((_S2545.m_0) == 0U)
     {
 
         return;
     }
 
-    Vector<uint32_t, 3>  _S2543 = Vector<uint32_t, 3> (0U, 0U, 0U);
+    Vector<uint32_t, 3>  _S2546 = Vector<uint32_t, 3> (0U, 0U, 0U);
 
     Vector<uint32_t, 3>  lo_9 = Vector<uint32_t, 3> (4294967295U, 4294967295U, 4294967295U);
 
-    Vector<uint32_t, 3>  hi_6 = _S2543;
+    Vector<uint32_t, 3>  hi_6 = _S2546;
 
     uint32_t j_34 = 0U;
     for(;;)
     {
 
-        if(j_34 < (_S2542.m_0))
+        if(j_34 < (_S2545.m_0))
         {
         }
         else
@@ -25791,44 +25828,44 @@ void _GridBoundsCS(void* _S2539, void* entryPointParams_29, void* globalParams_3
             break;
         }
 
-        GridSegment_0 _S2544 = _S2542;
+        GridSegment_0 _S2547 = _S2545;
         float t_51;
 
-        Vector<float, 3>  _S2545 = gridSample_0(&_S2544, j_34, &t_51);
+        Vector<float, 3>  _S2548 = gridSample_0(&_S2547, j_34, &t_51);
 
-        float _S2546 = _S2545.x;
+        float _S2549 = _S2548.x;
 
-        bool _S2547;
+        bool _S2550;
 
-        if(!finiteFloat_0(_S2546))
+        if(!finiteFloat_0(_S2549))
         {
 
-            _S2547 = true;
+            _S2550 = true;
 
         }
         else
         {
 
-            _S2547 = !finiteFloat_0(_S2545.y);
+            _S2550 = !finiteFloat_0(_S2548.y);
 
         }
 
-        bool _S2548;
+        bool _S2551;
 
-        if(_S2547)
+        if(_S2550)
         {
 
-            _S2548 = true;
+            _S2551 = true;
 
         }
         else
         {
 
-            _S2548 = !finiteFloat_0(_S2545.z);
+            _S2551 = !finiteFloat_0(_S2548.z);
 
         }
 
-        if(_S2548)
+        if(_S2551)
         {
 
             j_34 = j_34 + 1U;
@@ -25837,29 +25874,29 @@ void _GridBoundsCS(void* _S2539, void* entryPointParams_29, void* globalParams_3
         }
 
 
-        Vector<uint32_t, 3>  o_12 = Vector<uint32_t, 3> (orderedOf_0(_S2546), orderedOf_0(_S2545.y), orderedOf_0(_S2545.z));
+        Vector<uint32_t, 3>  o_12 = Vector<uint32_t, 3> (orderedOf_0(_S2549), orderedOf_0(_S2548.y), orderedOf_0(_S2548.z));
 
-        Vector<uint32_t, 3>  _S2549 = max_1(hi_6, o_12);
+        Vector<uint32_t, 3>  _S2552 = max_1(hi_6, o_12);
 
         lo_9 = min_2(lo_9, o_12);
 
-        hi_6 = _S2549;
+        hi_6 = _S2552;
 
         j_34 = j_34 + 1U;
 
     }
 
-    uint32_t _S2550 = atomicMinOut_0(0U, lo_9.x, &kernelContext_200);
+    uint32_t _S2553 = atomicMinOut_0(0U, lo_9.x, &kernelContext_200);
 
-    uint32_t _S2551 = atomicMinOut_0(4U, lo_9.y, &kernelContext_200);
+    uint32_t _S2554 = atomicMinOut_0(4U, lo_9.y, &kernelContext_200);
 
-    uint32_t _S2552 = atomicMinOut_0(8U, lo_9.z, &kernelContext_200);
+    uint32_t _S2555 = atomicMinOut_0(8U, lo_9.z, &kernelContext_200);
 
-    uint32_t _S2553 = atomicMaxOut_0(12U, hi_6.x, &kernelContext_200);
+    uint32_t _S2556 = atomicMaxOut_0(12U, hi_6.x, &kernelContext_200);
 
-    uint32_t _S2554 = atomicMaxOut_0(16U, hi_6.y, &kernelContext_200);
+    uint32_t _S2557 = atomicMaxOut_0(16U, hi_6.y, &kernelContext_200);
 
-    uint32_t _S2555 = atomicMaxOut_0(20U, hi_6.z, &kernelContext_200);
+    uint32_t _S2558 = atomicMaxOut_0(20U, hi_6.z, &kernelContext_200);
 
     return;
 }
@@ -25868,22 +25905,22 @@ void _GridBoundsCS(void* _S2539, void* entryPointParams_29, void* globalParams_3
 static float fromOrdered_0(uint32_t o_13)
 {
 
-    uint32_t _S2556;
+    uint32_t _S2559;
 
     if((o_13 & 2147483648U) != 0U)
     {
 
-        _S2556 = o_13 & 2147483647U;
+        _S2559 = o_13 & 2147483647U;
 
     }
     else
     {
 
-        _S2556 = ~o_13;
+        _S2559 = ~o_13;
 
     }
 
-    return (U32_asfloat((_S2556)));
+    return (U32_asfloat((_S2559)));
 }
 
 
@@ -25922,7 +25959,7 @@ static int32_t floorDiv_0(float p_56, float h_34, float * f_24)
 }
 
 
-void _GridLayCS(void* _S2557, void* entryPointParams_30, void* globalParams_31)
+void _GridLayCS(void* _S2560, void* entryPointParams_30, void* globalParams_31)
 {
 
     KernelContext_0 kernelContext_201;
@@ -25932,55 +25969,55 @@ void _GridLayCS(void* _S2557, void* entryPointParams_30, void* globalParams_31)
     (&kernelContext_201)->sRelaxedCrease_0 = false;
 
     (&kernelContext_201)->sTableBase_0 = 0U;
-    uint32_t _S2558 = ((slang_bit_cast<GlobalParams_0*>(globalParams_31))->gOut_0).Load<uint32_t >(0U);
+    uint32_t _S2561 = ((slang_bit_cast<GlobalParams_0*>(globalParams_31))->gOut_0).Load<uint32_t >(0U);
 
-    float _S2559 = fromOrdered_0(_S2558);
+    float _S2562 = fromOrdered_0(_S2561);
 
-    uint32_t _S2560 = ((slang_bit_cast<GlobalParams_0*>(globalParams_31))->gOut_0).Load<uint32_t >(4U);
+    uint32_t _S2563 = ((slang_bit_cast<GlobalParams_0*>(globalParams_31))->gOut_0).Load<uint32_t >(4U);
 
-    float _S2561 = fromOrdered_0(_S2560);
+    float _S2564 = fromOrdered_0(_S2563);
 
-    uint32_t _S2562 = ((slang_bit_cast<GlobalParams_0*>(globalParams_31))->gOut_0).Load<uint32_t >(8U);
+    uint32_t _S2565 = ((slang_bit_cast<GlobalParams_0*>(globalParams_31))->gOut_0).Load<uint32_t >(8U);
 
-    float _S2563 = fromOrdered_0(_S2562);
-    uint32_t _S2564 = ((slang_bit_cast<GlobalParams_0*>(globalParams_31))->gOut_0).Load<uint32_t >(12U);
+    float _S2566 = fromOrdered_0(_S2565);
+    uint32_t _S2567 = ((slang_bit_cast<GlobalParams_0*>(globalParams_31))->gOut_0).Load<uint32_t >(12U);
 
-    float _S2565 = fromOrdered_0(_S2564);
+    float _S2568 = fromOrdered_0(_S2567);
 
-    uint32_t _S2566 = ((slang_bit_cast<GlobalParams_0*>(globalParams_31))->gOut_0).Load<uint32_t >(16U);
+    uint32_t _S2569 = ((slang_bit_cast<GlobalParams_0*>(globalParams_31))->gOut_0).Load<uint32_t >(16U);
 
-    float _S2567 = fromOrdered_0(_S2566);
+    float _S2570 = fromOrdered_0(_S2569);
 
-    uint32_t _S2568 = ((slang_bit_cast<GlobalParams_0*>(globalParams_31))->gOut_0).Load<uint32_t >(20U);
+    uint32_t _S2571 = ((slang_bit_cast<GlobalParams_0*>(globalParams_31))->gOut_0).Load<uint32_t >(20U);
 
-    float _S2569 = fromOrdered_0(_S2568);
+    float _S2572 = fromOrdered_0(_S2571);
 
-    Vector<int32_t, 3>  _S2570 = Vector<int32_t, 3> (int(0), int(0), int(0));
+    Vector<int32_t, 3>  _S2573 = Vector<int32_t, 3> (int(0), int(0), int(0));
 
-    bool _S2571;
-    if(_S2559 <= _S2565)
+    bool _S2574;
+    if(_S2562 <= _S2568)
     {
 
-        _S2571 = _S2561 <= _S2567;
+        _S2574 = _S2564 <= _S2570;
 
     }
     else
     {
 
-        _S2571 = false;
+        _S2574 = false;
 
     }
 
-    if(_S2571)
+    if(_S2574)
     {
 
-        _S2571 = _S2563 <= _S2569;
+        _S2574 = _S2566 <= _S2572;
 
     }
     else
     {
 
-        _S2571 = false;
+        _S2574 = false;
 
     }
 
@@ -25992,26 +26029,26 @@ void _GridLayCS(void* _S2557, void* entryPointParams_30, void* globalParams_31)
 
     Vector<int32_t, 3>  blocks_0;
 
-    if(_S2571)
+    if(_S2574)
     {
 
         int32_t margin_1 = int32_t((&kernelContext_201)->globalParams_0->Look_0->gFlag_0.z);
         float h_35 = (&kernelContext_201)->globalParams_0->Look_0->gValue_0.y;
         float f_25;
-        int32_t _S2572 = floorDiv_0(_S2559, h_35, &f_25);
+        int32_t _S2575 = floorDiv_0(_S2562, h_35, &f_25);
 
-        int32_t _S2573 = floorDiv_0(_S2561, h_35, &f_25);
+        int32_t _S2576 = floorDiv_0(_S2564, h_35, &f_25);
 
-        int32_t _S2574 = floorDiv_0(_S2563, h_35, &f_25);
+        int32_t _S2577 = floorDiv_0(_S2566, h_35, &f_25);
 
-        Vector<int32_t, 3>  origin_2 = Vector<int32_t, 3> (_S2572, _S2573, _S2574) - (Vector<int32_t, 3> )margin_1;
-        int32_t _S2575 = floorDiv_0(_S2565, h_35, &f_25);
+        Vector<int32_t, 3>  origin_2 = Vector<int32_t, 3> (_S2575, _S2576, _S2577) - (Vector<int32_t, 3> )margin_1;
+        int32_t _S2578 = floorDiv_0(_S2568, h_35, &f_25);
 
-        int32_t _S2576 = floorDiv_0(_S2567, h_35, &f_25);
+        int32_t _S2579 = floorDiv_0(_S2570, h_35, &f_25);
 
-        int32_t _S2577 = floorDiv_0(_S2569, h_35, &f_25);
+        int32_t _S2580 = floorDiv_0(_S2572, h_35, &f_25);
 
-        Vector<int32_t, 3>  nodes_3 = Vector<int32_t, 3> (_S2575, _S2576, _S2577) + (Vector<int32_t, 3> )(int(2) + margin_1) - origin_2;
+        Vector<int32_t, 3>  nodes_3 = Vector<int32_t, 3> (_S2578, _S2579, _S2580) + (Vector<int32_t, 3> )(int(2) + margin_1) - origin_2;
         Vector<int32_t, 3>  blocks_1 = (nodes_3 + (Vector<int32_t, 3> )int(3)) >> ((Vector<int32_t, 3> )int(2));
 
         if((float(blocks_1.x) * float(blocks_1.y) * float(blocks_1.z)) > 8.388608e+06f)
@@ -26027,34 +26064,34 @@ void _GridLayCS(void* _S2557, void* entryPointParams_30, void* globalParams_31)
 
         }
 
-        Vector<uint32_t, 4>  _S2578 = (&kernelContext_201)->globalParams_0->Look_0->gFlag2_0;
-        Vector<uint32_t, 3>  _S2579 = Vector<uint32_t, 3> {_S2578.x, _S2578.y, _S2578.z};
+        Vector<uint32_t, 4>  _S2581 = (&kernelContext_201)->globalParams_0->Look_0->gFlag2_0;
+        Vector<uint32_t, 3>  _S2582 = Vector<uint32_t, 3> {_S2581.x, _S2581.y, _S2581.z};
 
-        Vector<int32_t, 3>  _S2580 = Vector<int32_t, 3> {(int32_t)_slang_vector_get_element(_S2579, 0), (int32_t)_slang_vector_get_element(_S2579, 1), (int32_t)_slang_vector_get_element(_S2579, 2)};
-        if(any_0(blocks_1 > _S2580))
+        Vector<int32_t, 3>  _S2583 = Vector<int32_t, 3> {(int32_t)_slang_vector_get_element(_S2582, 0), (int32_t)_slang_vector_get_element(_S2582, 1), (int32_t)_slang_vector_get_element(_S2582, 2)};
+        if(any_0(blocks_1 > _S2583))
         {
 
             overflow_0 = overflow_0 | 1U;
 
         }
-        Vector<int32_t, 3>  _S2581 = min_1(blocks_1, _S2580);
-        Vector<int32_t, 3>  _S2582 = min_1(nodes_3, _S2580 * (Vector<int32_t, 3> )int(4));
+        Vector<int32_t, 3>  _S2584 = min_1(blocks_1, _S2583);
+        Vector<int32_t, 3>  _S2585 = min_1(nodes_3, _S2583 * (Vector<int32_t, 3> )int(4));
 
         origin_1 = origin_2;
 
-        nodes_2 = _S2582;
+        nodes_2 = _S2585;
 
-        blocks_0 = _S2581;
+        blocks_0 = _S2584;
 
     }
     else
     {
 
-        origin_1 = _S2570;
+        origin_1 = _S2573;
 
-        nodes_2 = _S2570;
+        nodes_2 = _S2573;
 
-        blocks_0 = _S2570;
+        blocks_0 = _S2573;
 
         overflow_0 = 0U;
 
@@ -26098,26 +26135,26 @@ void _GridLayCS(void* _S2557, void* entryPointParams_30, void* globalParams_31)
 static uint32_t gridWord_0(bool rw_1, uint32_t w_54, KernelContext_0 * kernelContext_202)
 {
 
-    uint32_t _S2583;
+    uint32_t _S2586;
 
     if(rw_1)
     {
 
-        uint32_t _S2584 = (kernelContext_202->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t(w_54 * 4U)));
+        uint32_t _S2587 = (kernelContext_202->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t(w_54 * 4U)));
 
-        _S2583 = _S2584;
+        _S2586 = _S2587;
 
     }
     else
     {
 
-        uint32_t _S2585 = (kernelContext_202->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t(w_54 * 4U)));
+        uint32_t _S2588 = (kernelContext_202->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t(w_54 * 4U)));
 
-        _S2583 = _S2585;
+        _S2586 = _S2588;
 
     }
 
-    return _S2583;
+    return _S2586;
 }
 
 
@@ -26128,30 +26165,30 @@ static GridHead_0 gridHead_0(bool rw_2, KernelContext_0 * kernelContext_203)
 
     GridHead_0 g_39;
 
-    uint32_t _S2586 = gridWord_0(rw_2, 6U, kernelContext_203);
-    int32_t _S2587 = (U32_asint((_S2586)));
+    uint32_t _S2589 = gridWord_0(rw_2, 6U, kernelContext_203);
+    int32_t _S2590 = (U32_asint((_S2589)));
 
-    uint32_t _S2588 = gridWord_0(rw_2, 7U, kernelContext_203);
+    uint32_t _S2591 = gridWord_0(rw_2, 7U, kernelContext_203);
 
-    int32_t _S2589 = (U32_asint((_S2588)));
-
-    uint32_t _S2590 = gridWord_0(rw_2, 8U, kernelContext_203);
-
-    (&g_39)->origin_0 = Vector<int32_t, 3> (_S2587, _S2589, (U32_asint((_S2590))));
-
-    uint32_t _S2591 = gridWord_0(rw_2, 9U, kernelContext_203);
     int32_t _S2592 = (U32_asint((_S2591)));
 
-    uint32_t _S2593 = gridWord_0(rw_2, 10U, kernelContext_203);
+    uint32_t _S2593 = gridWord_0(rw_2, 8U, kernelContext_203);
 
-    int32_t _S2594 = (U32_asint((_S2593)));
+    (&g_39)->origin_0 = Vector<int32_t, 3> (_S2590, _S2592, (U32_asint((_S2593))));
 
-    uint32_t _S2595 = gridWord_0(rw_2, 11U, kernelContext_203);
+    uint32_t _S2594 = gridWord_0(rw_2, 9U, kernelContext_203);
+    int32_t _S2595 = (U32_asint((_S2594)));
 
-    (&g_39)->nodes_1 = Vector<int32_t, 3> (_S2592, _S2594, (U32_asint((_S2595))));
+    uint32_t _S2596 = gridWord_0(rw_2, 10U, kernelContext_203);
 
-    uint32_t _S2596 = gridWord_0(rw_2, 15U, kernelContext_203);
-    (&g_39)->count_0 = _S2596;
+    int32_t _S2597 = (U32_asint((_S2596)));
+
+    uint32_t _S2598 = gridWord_0(rw_2, 11U, kernelContext_203);
+
+    (&g_39)->nodes_1 = Vector<int32_t, 3> (_S2595, _S2597, (U32_asint((_S2598))));
+
+    uint32_t _S2599 = gridWord_0(rw_2, 15U, kernelContext_203);
+    (&g_39)->count_0 = _S2599;
     return g_39;
 }
 
@@ -26161,15 +26198,15 @@ static Vector<int32_t, 3>  cellOfGrid_0(Vector<float, 3>  p_57, Vector<int32_t, 
 
     float h_36 = kernelContext_204->globalParams_0->Look_0->gValue_0.y;
     float fx_2;
-    int32_t _S2597 = floorDiv_0(p_57.x, h_36, &fx_2);
+    int32_t _S2600 = floorDiv_0(p_57.x, h_36, &fx_2);
 
     float fy_2;
-    int32_t _S2598 = floorDiv_0(p_57.y, h_36, &fy_2);
+    int32_t _S2601 = floorDiv_0(p_57.y, h_36, &fy_2);
 
     float fz_2;
-    int32_t _S2599 = floorDiv_0(p_57.z, h_36, &fz_2);
+    int32_t _S2602 = floorDiv_0(p_57.z, h_36, &fz_2);
 
-    Vector<int32_t, 3>  c_46 = Vector<int32_t, 3> (_S2597, _S2598, _S2599) - origin_3;
+    Vector<int32_t, 3>  c_46 = Vector<int32_t, 3> (_S2600, _S2601, _S2602) - origin_3;
     *f_26 = Vector<float, 3> (fx_2, fy_2, fz_2);
     return c_46;
 }
@@ -26189,10 +26226,10 @@ static uint32_t gridCellOf_0(Vector<uint32_t, 3>  block_0, KernelContext_0 * ker
 }
 
 
-void _GridMarkCS(void* _S2600, void* entryPointParams_31, void* globalParams_32)
+void _GridMarkCS(void* _S2603, void* entryPointParams_31, void* globalParams_32)
 {
 
-    ComputeThreadVaryingInput * _S2601 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2600));
+    ComputeThreadVaryingInput * _S2604 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2603));
 
     KernelContext_0 kernelContext_206;
 
@@ -26202,30 +26239,30 @@ void _GridMarkCS(void* _S2600, void* entryPointParams_31, void* globalParams_32)
 
     (&kernelContext_206)->sTableBase_0 = 0U;
 
-    uint32_t _S2602 = threadIndex_0(_S2601->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2601->groupThreadID, 64U, &kernelContext_206);
+    uint32_t _S2605 = threadIndex_0(_S2604->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2604->groupThreadID, 64U, &kernelContext_206);
 
-    if(_S2602 >= ((&kernelContext_206)->globalParams_0->Look_0->gFlag_0.y))
+    if(_S2605 >= ((&kernelContext_206)->globalParams_0->Look_0->gFlag_0.y))
     {
 
         return;
     }
 
-    GridHead_0 _S2603 = gridHead_0(true, &kernelContext_206);
+    GridHead_0 _S2606 = gridHead_0(true, &kernelContext_206);
 
-    if((_S2603.nodes_1.x) <= int(0))
+    if((_S2606.nodes_1.x) <= int(0))
     {
 
         return;
     }
 
-    GridSegment_0 _S2604 = gridSegment_0(_S2602, &kernelContext_206);
+    GridSegment_0 _S2607 = gridSegment_0(_S2605, &kernelContext_206);
 
     uint32_t j_35 = 0U;
 
     for(;;)
     {
 
-        if(j_35 < (_S2604.m_0))
+        if(j_35 < (_S2607.m_0))
         {
         }
         else
@@ -26234,13 +26271,13 @@ void _GridMarkCS(void* _S2600, void* entryPointParams_31, void* globalParams_32)
             break;
         }
 
-        GridSegment_0 _S2605 = _S2604;
+        GridSegment_0 _S2608 = _S2607;
         float t_52;
 
-        Vector<float, 3>  _S2606 = gridSample_0(&_S2605, j_35, &t_52);
+        Vector<float, 3>  _S2609 = gridSample_0(&_S2608, j_35, &t_52);
         Vector<float, 3>  f_27;
 
-        Vector<int32_t, 3>  _S2607 = cellOfGrid_0(_S2606, _S2603.origin_0, &f_27, &kernelContext_206);
+        Vector<int32_t, 3>  _S2610 = cellOfGrid_0(_S2609, _S2606.origin_0, &f_27, &kernelContext_206);
 
         uint32_t d_37 = 0U;
 
@@ -26256,23 +26293,23 @@ void _GridMarkCS(void* _S2600, void* entryPointParams_31, void* globalParams_32)
                 break;
             }
 
-            Vector<int32_t, 3>  at_25 = _S2607 + cornerOf_0(d_37);
+            Vector<int32_t, 3>  at_25 = _S2610 + cornerOf_0(d_37);
 
-            bool _S2608;
+            bool _S2611;
             if(any_0(at_25 < Vector<int32_t, 3> (int(0), int(0), int(0))))
             {
 
-                _S2608 = true;
+                _S2611 = true;
 
             }
             else
             {
 
-                _S2608 = any_0(at_25 >= (_S2603.nodes_1));
+                _S2611 = any_0(at_25 >= (_S2606.nodes_1));
 
             }
 
-            if(_S2608)
+            if(_S2611)
             {
 
                 d_37 = d_37 + 1U;
@@ -26280,11 +26317,11 @@ void _GridMarkCS(void* _S2600, void* entryPointParams_31, void* globalParams_32)
                 continue;
             }
 
-            Vector<uint32_t, 3>  _S2609 = Vector<uint32_t, 3> {(uint32_t)_slang_vector_get_element(at_25, 0), (uint32_t)_slang_vector_get_element(at_25, 1), (uint32_t)_slang_vector_get_element(at_25, 2)};
+            Vector<uint32_t, 3>  _S2612 = Vector<uint32_t, 3> {(uint32_t)_slang_vector_get_element(at_25, 0), (uint32_t)_slang_vector_get_element(at_25, 1), (uint32_t)_slang_vector_get_element(at_25, 2)};
 
-            uint32_t _S2610 = gridCellOf_0(_S2609 >> ((Vector<uint32_t, 3> )int(2)), &kernelContext_206);
+            uint32_t _S2613 = gridCellOf_0(_S2612 >> ((Vector<uint32_t, 3> )int(2)), &kernelContext_206);
 
-            (&kernelContext_206)->globalParams_0->gOut_0.Store((32U + _S2610) * 4U,1U);
+            (&kernelContext_206)->globalParams_0->gOut_0.Store((32U + _S2613) * 4U,1U);
 
             d_37 = d_37 + 1U;
 
@@ -26300,16 +26337,16 @@ void _GridMarkCS(void* _S2600, void* entryPointParams_31, void* globalParams_32)
 
 static uint32_t atomicCompareExchangeOut_0(uint32_t at_26, uint32_t compare_0, uint32_t v_34, KernelContext_0 * kernelContext_207)
 {
-    uint32_t _S2611 = (glAtomicCompareExchange((kernelContext_207->globalParams_0->gOut_0), (at_26), (compare_0), (v_34)));
+    uint32_t _S2614 = (glAtomicCompareExchange((kernelContext_207->globalParams_0->gOut_0), (at_26), (compare_0), (v_34)));
 
-    return _S2611;
+    return _S2614;
 }
 
 
-void _GridDilateCS(void* _S2612, void* entryPointParams_32, void* globalParams_33)
+void _GridDilateCS(void* _S2615, void* entryPointParams_32, void* globalParams_33)
 {
 
-    ComputeThreadVaryingInput * _S2613 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2612));
+    ComputeThreadVaryingInput * _S2616 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2615));
 
     KernelContext_0 kernelContext_208;
 
@@ -26319,48 +26356,48 @@ void _GridDilateCS(void* _S2612, void* entryPointParams_32, void* globalParams_3
 
     (&kernelContext_208)->sTableBase_0 = 0U;
 
-    uint32_t _S2614 = threadIndex_0(_S2613->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2613->groupThreadID, 64U, &kernelContext_208);
+    uint32_t _S2617 = threadIndex_0(_S2616->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2616->groupThreadID, 64U, &kernelContext_208);
 
-    uint32_t _S2615 = gridCells_0(&kernelContext_208);
+    uint32_t _S2618 = gridCells_0(&kernelContext_208);
 
-    if(_S2614 >= _S2615)
+    if(_S2617 >= _S2618)
     {
 
         return;
     }
 
-    uint32_t _S2616 = ((&kernelContext_208)->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t((32U + _S2614) * 4U)));
+    uint32_t _S2619 = ((&kernelContext_208)->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t((32U + _S2617) * 4U)));
 
-    if(_S2616 != 1U)
+    if(_S2619 != 1U)
     {
 
         return;
     }
 
-    uint32_t _S2617 = ((&kernelContext_208)->globalParams_0->gOut_0).Load<uint32_t >(48U);
+    uint32_t _S2620 = ((&kernelContext_208)->globalParams_0->gOut_0).Load<uint32_t >(48U);
 
-    int32_t _S2618 = (U32_asint((_S2617)));
+    int32_t _S2621 = (U32_asint((_S2620)));
 
-    uint32_t _S2619 = ((&kernelContext_208)->globalParams_0->gOut_0).Load<uint32_t >(52U);
+    uint32_t _S2622 = ((&kernelContext_208)->globalParams_0->gOut_0).Load<uint32_t >(52U);
 
-    int32_t _S2620 = (U32_asint((_S2619)));
+    int32_t _S2623 = (U32_asint((_S2622)));
 
-    uint32_t _S2621 = ((&kernelContext_208)->globalParams_0->gOut_0).Load<uint32_t >(56U);
+    uint32_t _S2624 = ((&kernelContext_208)->globalParams_0->gOut_0).Load<uint32_t >(56U);
 
-    Vector<int32_t, 3>  _S2622 = Vector<int32_t, 3> (_S2618, _S2620, (U32_asint((_S2621))));
-    uint32_t _S2623 = _S2614 % (&kernelContext_208)->globalParams_0->Look_0->gFlag2_0.x;
-
-    int32_t _S2624 = int32_t(_S2623);
-
-    uint32_t _S2625 = _S2614 / (&kernelContext_208)->globalParams_0->Look_0->gFlag2_0.x;
-
-    uint32_t _S2626 = _S2625 % (&kernelContext_208)->globalParams_0->Look_0->gFlag2_0.y;
+    Vector<int32_t, 3>  _S2625 = Vector<int32_t, 3> (_S2621, _S2623, (U32_asint((_S2624))));
+    uint32_t _S2626 = _S2617 % (&kernelContext_208)->globalParams_0->Look_0->gFlag2_0.x;
 
     int32_t _S2627 = int32_t(_S2626);
 
-    uint32_t _S2628 = _S2614 / ((&kernelContext_208)->globalParams_0->Look_0->gFlag2_0.x * (&kernelContext_208)->globalParams_0->Look_0->gFlag2_0.y);
+    uint32_t _S2628 = _S2617 / (&kernelContext_208)->globalParams_0->Look_0->gFlag2_0.x;
 
-    Vector<int32_t, 3>  _S2629 = Vector<int32_t, 3> (_S2624, _S2627, int32_t(_S2628));
+    uint32_t _S2629 = _S2628 % (&kernelContext_208)->globalParams_0->Look_0->gFlag2_0.y;
+
+    int32_t _S2630 = int32_t(_S2629);
+
+    uint32_t _S2631 = _S2617 / ((&kernelContext_208)->globalParams_0->Look_0->gFlag2_0.x * (&kernelContext_208)->globalParams_0->Look_0->gFlag2_0.y);
+
+    Vector<int32_t, 3>  _S2632 = Vector<int32_t, 3> (_S2627, _S2630, int32_t(_S2631));
 
     uint32_t k_53 = 0U;
     for(;;)
@@ -26375,23 +26412,23 @@ void _GridDilateCS(void* _S2612, void* entryPointParams_32, void* globalParams_3
             break;
         }
 
-        Vector<int32_t, 3>  n_62 = _S2629 + Vector<int32_t, 3> (int32_t(k_53 % 3U) - int(1), int32_t(k_53 / 3U % 3U) - int(1), int32_t(k_53 / 9U) - int(1));
+        Vector<int32_t, 3>  n_62 = _S2632 + Vector<int32_t, 3> (int32_t(k_53 % 3U) - int(1), int32_t(k_53 / 3U % 3U) - int(1), int32_t(k_53 / 9U) - int(1));
 
-        bool _S2630;
+        bool _S2633;
         if(any_0(n_62 < Vector<int32_t, 3> (int(0), int(0), int(0))))
         {
 
-            _S2630 = true;
+            _S2633 = true;
 
         }
         else
         {
 
-            _S2630 = any_0(n_62 >= _S2622);
+            _S2633 = any_0(n_62 >= _S2625);
 
         }
 
-        if(_S2630)
+        if(_S2633)
         {
 
             k_53 = k_53 + 1U;
@@ -26399,11 +26436,11 @@ void _GridDilateCS(void* _S2612, void* entryPointParams_32, void* globalParams_3
             continue;
         }
 
-        Vector<uint32_t, 3>  _S2631 = Vector<uint32_t, 3> {(uint32_t)_slang_vector_get_element(n_62, 0), (uint32_t)_slang_vector_get_element(n_62, 1), (uint32_t)_slang_vector_get_element(n_62, 2)};
+        Vector<uint32_t, 3>  _S2634 = Vector<uint32_t, 3> {(uint32_t)_slang_vector_get_element(n_62, 0), (uint32_t)_slang_vector_get_element(n_62, 1), (uint32_t)_slang_vector_get_element(n_62, 2)};
 
-        uint32_t _S2632 = gridCellOf_0(_S2631, &kernelContext_208);
+        uint32_t _S2635 = gridCellOf_0(_S2634, &kernelContext_208);
 
-        uint32_t _S2633 = atomicCompareExchangeOut_0((32U + _S2632) * 4U, 0U, 2U, &kernelContext_208);
+        uint32_t _S2636 = atomicCompareExchangeOut_0((32U + _S2635) * 4U, 0U, 2U, &kernelContext_208);
 
         k_53 = k_53 + 1U;
 
@@ -26415,24 +26452,24 @@ void _GridDilateCS(void* _S2612, void* entryPointParams_32, void* globalParams_3
 
 static uint32_t atomicAddOut_0(uint32_t at_27, uint32_t v_35, KernelContext_0 * kernelContext_209)
 {
-    uint32_t _S2634 = (glAtomicAdd((kernelContext_209->globalParams_0->gOut_0), (at_27), (v_35)));
+    uint32_t _S2637 = (glAtomicAdd((kernelContext_209->globalParams_0->gOut_0), (at_27), (v_35)));
 
-    return _S2634;
+    return _S2637;
 }
 
 
 static uint32_t atomicOrOut_0(uint32_t at_28, uint32_t v_36, KernelContext_0 * kernelContext_210)
 {
-    uint32_t _S2635 = (glAtomicOr((kernelContext_210->globalParams_0->gOut_0), (at_28), (v_36)));
+    uint32_t _S2638 = (glAtomicOr((kernelContext_210->globalParams_0->gOut_0), (at_28), (v_36)));
 
-    return _S2635;
+    return _S2638;
 }
 
 
-void _GridCompactCS(void* _S2636, void* entryPointParams_33, void* globalParams_34)
+void _GridCompactCS(void* _S2639, void* entryPointParams_33, void* globalParams_34)
 {
 
-    ComputeThreadVaryingInput * _S2637 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2636));
+    ComputeThreadVaryingInput * _S2640 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2639));
 
     KernelContext_0 kernelContext_211;
 
@@ -26442,48 +26479,48 @@ void _GridCompactCS(void* _S2636, void* entryPointParams_33, void* globalParams_
 
     (&kernelContext_211)->sTableBase_0 = 0U;
 
-    uint32_t _S2638 = threadIndex_0(_S2637->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2637->groupThreadID, 64U, &kernelContext_211);
+    uint32_t _S2641 = threadIndex_0(_S2640->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2640->groupThreadID, 64U, &kernelContext_211);
 
-    uint32_t _S2639 = gridCells_0(&kernelContext_211);
+    uint32_t _S2642 = gridCells_0(&kernelContext_211);
 
-    if(_S2638 >= _S2639)
+    if(_S2641 >= _S2642)
     {
 
         return;
     }
 
-    uint32_t at_29 = (32U + _S2638) * 4U;
-    uint32_t _S2640 = ((&kernelContext_211)->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t(at_29)));
+    uint32_t at_29 = (32U + _S2641) * 4U;
+    uint32_t _S2643 = ((&kernelContext_211)->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t(at_29)));
 
-    if(_S2640 == 0U)
+    if(_S2643 == 0U)
     {
 
         return;
     }
 
-    uint32_t _S2641 = atomicAddOut_0(60U, 1U, &kernelContext_211);
+    uint32_t _S2644 = atomicAddOut_0(60U, 1U, &kernelContext_211);
 
-    if(_S2641 >= ((&kernelContext_211)->globalParams_0->Look_0->gFlag2_0.w))
+    if(_S2644 >= ((&kernelContext_211)->globalParams_0->Look_0->gFlag2_0.w))
     {
 
         (&kernelContext_211)->globalParams_0->gOut_0.Store(at_29,0U);
 
-        uint32_t _S2642 = atomicOrOut_0(64U, 1U, &kernelContext_211);
+        uint32_t _S2645 = atomicOrOut_0(64U, 1U, &kernelContext_211);
 
         return;
     }
-    (&kernelContext_211)->globalParams_0->gOut_0.Store(at_29,_S2641 + 1U);
-    (&kernelContext_211)->globalParams_0->gOut_0.Store((32U + _S2639 + _S2641) * 4U,_S2638);
+    (&kernelContext_211)->globalParams_0->gOut_0.Store(at_29,_S2644 + 1U);
+    (&kernelContext_211)->globalParams_0->gOut_0.Store((32U + _S2642 + _S2644) * 4U,_S2641);
     return;
 }
 
 
 
 
-void _GridZeroCS(void* _S2643, void* entryPointParams_34, void* globalParams_35)
+void _GridZeroCS(void* _S2646, void* entryPointParams_34, void* globalParams_35)
 {
 
-    ComputeThreadVaryingInput * _S2644 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2643));
+    ComputeThreadVaryingInput * _S2647 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2646));
 
     KernelContext_0 kernelContext_212;
 
@@ -26493,13 +26530,13 @@ void _GridZeroCS(void* _S2643, void* entryPointParams_34, void* globalParams_35)
 
     (&kernelContext_212)->sTableBase_0 = 0U;
 
-    uint32_t _S2645 = threadIndex_0(_S2644->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2644->groupThreadID, 64U, &kernelContext_212);
+    uint32_t _S2648 = threadIndex_0(_S2647->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2647->groupThreadID, 64U, &kernelContext_212);
 
-    uint32_t _S2646 = _S2645 >> int(6);
+    uint32_t _S2649 = _S2648 >> int(6);
 
-    uint32_t _S2647 = gridWord_0(false, 15U, &kernelContext_212);
+    uint32_t _S2650 = gridWord_0(false, 15U, &kernelContext_212);
 
-    if(_S2646 >= (U32_min((_S2647), ((&kernelContext_212)->globalParams_0->Look_0->gFlag2_0.w))))
+    if(_S2649 >= (U32_min((_S2650), ((&kernelContext_212)->globalParams_0->Look_0->gFlag2_0.w))))
     {
 
         return;
@@ -26518,7 +26555,7 @@ void _GridZeroCS(void* _S2643, void* entryPointParams_34, void* globalParams_35)
             break;
         }
 
-        (&kernelContext_212)->globalParams_0->gOut_0.Store((_S2645 * (&kernelContext_212)->globalParams_0->Look_0->gOctaveSeeds_0[int(3)].x + e_5) * 4U,0U);
+        (&kernelContext_212)->globalParams_0->gOut_0.Store((_S2648 * (&kernelContext_212)->globalParams_0->Look_0->gOctaveSeeds_0[int(3)].x + e_5) * 4U,0U);
 
         e_5 = e_5 + 1U;
 
@@ -26537,7 +26574,7 @@ void _GridZeroCS(void* _S2643, void* entryPointParams_34, void* globalParams_35)
             break;
         }
 
-        (&kernelContext_212)->globalParams_0->gOut2_0.Store((_S2645 * 12U + w_55) * 4U,0U);
+        (&kernelContext_212)->globalParams_0->gOut2_0.Store((_S2648 * 12U + w_55) * 4U,0U);
 
         w_55 = w_55 + 1U;
 
@@ -26549,9 +26586,9 @@ void _GridZeroCS(void* _S2643, void* entryPointParams_34, void* globalParams_35)
 static float staticRandomness_0(uint32_t s_74, KernelContext_0 * kernelContext_213)
 {
 
-    float _S2648 = fieldAt_0(1U, kernelContext_213->globalParams_0->Look_0->gValue2_0.w, s_74, 0U, kernelContext_213);
+    float _S2651 = fieldAt_0(1U, kernelContext_213->globalParams_0->Look_0->gValue2_0.w, s_74, 0U, kernelContext_213);
 
-    return clamp_0(_S2648, 0.0f, 1.0f);
+    return clamp_0(_S2651, 0.0f, 1.0f);
 }
 
 
@@ -26583,51 +26620,51 @@ static Vector<int32_t, 3>  cellOfGridD_0(Vector<float, 3>  p_58, Vector<int32_t,
 static double cornerWeightD_0(Vector<double, 3>  f_29, uint32_t d_38)
 {
 
-    double _S2649;
+    double _S2652;
     if((d_38 & 1U) != 0U)
     {
 
-        _S2649 = f_29.x;
+        _S2652 = f_29.x;
 
     }
     else
     {
 
-        _S2649 = 1.0 - f_29.x;
+        _S2652 = 1.0 - f_29.x;
 
     }
 
-    double _S2650;
+    double _S2653;
 
     if((d_38 & 2U) != 0U)
     {
 
-        _S2650 = f_29.y;
+        _S2653 = f_29.y;
 
     }
     else
     {
 
-        _S2650 = 1.0 - f_29.y;
+        _S2653 = 1.0 - f_29.y;
 
     }
 
-    double _S2651 = _S2649 * _S2650;
+    double _S2654 = _S2652 * _S2653;
 
     if((d_38 & 4U) != 0U)
     {
 
-        _S2649 = f_29.z;
+        _S2652 = f_29.z;
 
     }
     else
     {
 
-        _S2649 = 1.0 - f_29.z;
+        _S2652 = 1.0 - f_29.z;
 
     }
 
-    return _S2651 * _S2649;
+    return _S2654 * _S2652;
 }
 
 static Vector<uint32_t, 2>  fixedOfD_0(double m_21)
@@ -26647,92 +26684,92 @@ static Vector<uint32_t, 2>  fixedOfD_0(double m_21)
 static bool zero64_0(Vector<uint32_t, 2>  a_69)
 {
 
-    bool _S2652;
+    bool _S2655;
 
     if((a_69.x) == 0U)
     {
 
-        _S2652 = (a_69.y) == 0U;
+        _S2655 = (a_69.y) == 0U;
 
     }
     else
     {
 
-        _S2652 = false;
+        _S2655 = false;
 
     }
 
-    return _S2652;
+    return _S2655;
 }
 
 
 static uint32_t gridNode_0(bool rw_3, GridHead_0 * g_40, Vector<int32_t, 3>  c_47, KernelContext_0 * kernelContext_217)
 {
 
-    bool _S2653;
+    bool _S2656;
     if(any_0(c_47 < Vector<int32_t, 3> (int(0), int(0), int(0))))
     {
 
-        _S2653 = true;
+        _S2656 = true;
 
     }
     else
     {
 
-        _S2653 = any_0(c_47 >= (g_40->nodes_1));
+        _S2656 = any_0(c_47 >= (g_40->nodes_1));
 
     }
 
-    if(_S2653)
+    if(_S2656)
     {
 
         return 4294967295U;
     }
 
-    Vector<uint32_t, 3>  _S2654 = Vector<uint32_t, 3> {(uint32_t)_slang_vector_get_element(c_47, 0), (uint32_t)_slang_vector_get_element(c_47, 1), (uint32_t)_slang_vector_get_element(c_47, 2)};
+    Vector<uint32_t, 3>  _S2657 = Vector<uint32_t, 3> {(uint32_t)_slang_vector_get_element(c_47, 0), (uint32_t)_slang_vector_get_element(c_47, 1), (uint32_t)_slang_vector_get_element(c_47, 2)};
 
-    uint32_t _S2655 = gridCellOf_0(_S2654 >> ((Vector<uint32_t, 3> )int(2)), kernelContext_217);
+    uint32_t _S2658 = gridCellOf_0(_S2657 >> ((Vector<uint32_t, 3> )int(2)), kernelContext_217);
 
-    uint32_t _S2656 = gridWord_0(rw_3, 32U + _S2655, kernelContext_217);
+    uint32_t _S2659 = gridWord_0(rw_3, 32U + _S2658, kernelContext_217);
 
-    if(_S2656 == 0U)
+    if(_S2659 == 0U)
     {
 
         return 4294967295U;
     }
 
-    return (_S2656 - 1U) * 64U + (((((_S2654.z) & 3U) << int(4)) | (((_S2654.y) & 3U) << int(2))) | ((_S2654.x) & 3U));
+    return (_S2659 - 1U) * 64U + (((((_S2657.z) & 3U) << int(4)) | (((_S2657.y) & 3U) << int(2))) | ((_S2657.x) & 3U));
 }
 
 
 static void atomicAdd64_0(uint32_t at_30, Vector<uint32_t, 2>  v_37, KernelContext_0 * kernelContext_218)
 {
 
-    uint32_t _S2657 = v_37.x;
+    uint32_t _S2660 = v_37.x;
 
-    uint32_t _S2658 = atomicAddOut_0(at_30, _S2657, kernelContext_218);
-    uint32_t _S2659 = v_37.y;
+    uint32_t _S2661 = atomicAddOut_0(at_30, _S2660, kernelContext_218);
+    uint32_t _S2662 = v_37.y;
 
-    uint32_t _S2660;
+    uint32_t _S2663;
 
-    if((_S2658 + _S2657) < _S2658)
+    if((_S2661 + _S2660) < _S2661)
     {
 
-        _S2660 = 1U;
+        _S2663 = 1U;
 
     }
     else
     {
 
-        _S2660 = 0U;
+        _S2663 = 0U;
 
     }
 
-    uint32_t hi_7 = _S2659 + _S2660;
+    uint32_t hi_7 = _S2662 + _S2663;
     if(hi_7 != 0U)
     {
 
-        uint32_t _S2661 = atomicAddOut_0(at_30 + 4U, hi_7, kernelContext_218);
+        uint32_t _S2664 = atomicAddOut_0(at_30 + 4U, hi_7, kernelContext_218);
 
     }
     return;
@@ -26752,11 +26789,11 @@ static void splatSampleD_0(GridHead_0 * head_0, GridSegment_0 * g_41, Vector<flo
     if(isStatic_0)
     {
 
-        double _S2662 = gridNominalD_0(kernelContext_219);
+        double _S2665 = gridNominalD_0(kernelContext_219);
 
-        double _S2663 = gridWeightD_0(kernelContext_219);
+        double _S2666 = gridWeightD_0(kernelContext_219);
 
-        volume_0 = float(_S2662 * _S2663 * double(g_41->len_0) / double(g_41->m_0) * double(charge_0 * (q0_0 * (1.0f - t_53) + q1_0 * t_53)));
+        volume_0 = float(_S2665 * _S2666 * double(g_41->len_0) / double(g_41->m_0) * double(charge_0 * (q0_0 * (1.0f - t_53) + q1_0 * t_53)));
 
         width_1 = 0.0f;
 
@@ -26764,10 +26801,10 @@ static void splatSampleD_0(GridHead_0 * head_0, GridSegment_0 * g_41, Vector<flo
     else
     {
 
-        double _S2664 = gridNominalD_0(kernelContext_219);
+        double _S2667 = gridNominalD_0(kernelContext_219);
 
 
-        double _S2665 = (F64_sqrt((4.0 * _S2664 / 3.14159265358979312)));
+        double _S2668 = (F64_sqrt((4.0 * _S2667 / 3.14159265358979312)));
 
         double across_5;
         if(widths_0)
@@ -26783,28 +26820,28 @@ static void splatSampleD_0(GridHead_0 * head_0, GridSegment_0 * g_41, Vector<flo
         else
         {
 
-            a_70 = _S2664;
+            a_70 = _S2667;
 
-            across_5 = _S2665;
+            across_5 = _S2668;
 
         }
 
-        double _S2666 = gridWeightD_0(kernelContext_219);
+        double _S2669 = gridWeightD_0(kernelContext_219);
 
-        float _S2667 = float(across_5);
+        float _S2670 = float(across_5);
 
-        volume_0 = float(a_70 * _S2666 * double(g_41->len_0) / double(g_41->m_0));
+        volume_0 = float(a_70 * _S2669 * double(g_41->len_0) / double(g_41->m_0));
 
-        width_1 = _S2667;
+        width_1 = _S2670;
 
     }
 
-    double _S2668 = double(volume_0) * (4.294967296e+09 / (h_38 * h_38 * h_38));
+    double _S2671 = double(volume_0) * (4.294967296e+09 / (h_38 * h_38 * h_38));
 
-    double _S2669 = double(width_1) / h_38;
+    double _S2672 = double(width_1) / h_38;
     Vector<double, 3>  f_30;
 
-    Vector<int32_t, 3>  _S2670 = cellOfGridD_0(q_23, head_0->origin_0, &f_30, kernelContext_219);
+    Vector<int32_t, 3>  _S2673 = cellOfGridD_0(q_23, head_0->origin_0, &f_30, kernelContext_219);
 
     uint32_t d_39 = 0U;
 
@@ -26820,7 +26857,7 @@ static void splatSampleD_0(GridHead_0 * head_0, GridSegment_0 * g_41, Vector<flo
             break;
         }
 
-        Vector<uint32_t, 2>  add_0 = fixedOfD_0(cornerWeightD_0(f_30, d_39) * _S2668);
+        Vector<uint32_t, 2>  add_0 = fixedOfD_0(cornerWeightD_0(f_30, d_39) * _S2671);
         if(zero64_0(add_0))
         {
 
@@ -26829,11 +26866,11 @@ static void splatSampleD_0(GridHead_0 * head_0, GridSegment_0 * g_41, Vector<flo
             continue;
         }
 
-        uint32_t _S2671 = gridNode_0(false, head_0, _S2670 + cornerOf_0(d_39), kernelContext_219);
+        uint32_t _S2674 = gridNode_0(false, head_0, _S2673 + cornerOf_0(d_39), kernelContext_219);
 
 
 
-        if(_S2671 == 4294967295U)
+        if(_S2674 == 4294967295U)
         {
 
             d_39 = d_39 + 1U;
@@ -26841,15 +26878,15 @@ static void splatSampleD_0(GridHead_0 * head_0, GridSegment_0 * g_41, Vector<flo
             continue;
         }
 
-        atomicAdd64_0(_S2671 * kernelContext_219->globalParams_0->Look_0->gOctaveSeeds_0[int(3)].x * 4U, add_0, kernelContext_219);
+        atomicAdd64_0(_S2674 * kernelContext_219->globalParams_0->Look_0->gOctaveSeeds_0[int(3)].x * 4U, add_0, kernelContext_219);
 
         d_39 = d_39 + 1U;
 
     }
 
-    uint32_t _S2672 = gridNode_0(false, head_0, _S2670, kernelContext_219);
+    uint32_t _S2675 = gridNode_0(false, head_0, _S2673, kernelContext_219);
 
-    if(_S2672 == 4294967295U)
+    if(_S2675 == 4294967295U)
     {
 
         return;
@@ -26872,67 +26909,67 @@ static void splatSampleD_0(GridHead_0 * head_0, GridSegment_0 * g_41, Vector<flo
         case 0U:
             {
 
-                a_70 = _S2668;
+                a_70 = _S2671;
                 break;
             }
         case 1U:
             {
 
-                a_70 = _S2668 * f_30.x;
+                a_70 = _S2671 * f_30.x;
                 break;
             }
         case 2U:
             {
 
-                a_70 = _S2668 * f_30.y;
+                a_70 = _S2671 * f_30.y;
                 break;
             }
         case 3U:
             {
 
-                a_70 = _S2668 * f_30.z;
+                a_70 = _S2671 * f_30.z;
                 break;
             }
         case 4U:
             {
 
-                a_70 = _S2668 * f_30.x * f_30.x;
+                a_70 = _S2671 * f_30.x * f_30.x;
                 break;
             }
         case 5U:
             {
 
-                a_70 = _S2668 * f_30.y * f_30.y;
+                a_70 = _S2671 * f_30.y * f_30.y;
                 break;
             }
         case 6U:
             {
 
-                a_70 = _S2668 * f_30.z * f_30.z;
+                a_70 = _S2671 * f_30.z * f_30.z;
                 break;
             }
         case 7U:
             {
 
-                a_70 = _S2668 * f_30.x * f_30.y;
+                a_70 = _S2671 * f_30.x * f_30.y;
                 break;
             }
         case 8U:
             {
 
-                a_70 = _S2668 * f_30.x * f_30.z;
+                a_70 = _S2671 * f_30.x * f_30.z;
                 break;
             }
         case 9U:
             {
 
-                a_70 = _S2668 * f_30.y * f_30.z;
+                a_70 = _S2671 * f_30.y * f_30.z;
                 break;
             }
         default:
             {
 
-                a_70 = _S2668 * _S2669;
+                a_70 = _S2671 * _S2672;
                 break;
             }
         }
@@ -26941,7 +26978,7 @@ static void splatSampleD_0(GridHead_0 * head_0, GridSegment_0 * g_41, Vector<flo
         if(!zero64_0(add_1))
         {
 
-            atomicAdd64_0((_S2672 * kernelContext_219->globalParams_0->Look_0->gOctaveSeeds_0[int(3)].x + 2U + e_6 * 2U) * 4U, add_1, kernelContext_219);
+            atomicAdd64_0((_S2675 * kernelContext_219->globalParams_0->Look_0->gOctaveSeeds_0[int(3)].x + 2U + e_6 * 2U) * 4U, add_1, kernelContext_219);
 
         }
 
@@ -26953,10 +26990,10 @@ static void splatSampleD_0(GridHead_0 * head_0, GridSegment_0 * g_41, Vector<flo
 }
 
 
-void _GridSplatCS(void* _S2673, void* entryPointParams_35, void* globalParams_36)
+void _GridSplatCS(void* _S2676, void* entryPointParams_35, void* globalParams_36)
 {
 
-    ComputeThreadVaryingInput * _S2674 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2673));
+    ComputeThreadVaryingInput * _S2677 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2676));
 
     KernelContext_0 kernelContext_220;
 
@@ -26966,25 +27003,25 @@ void _GridSplatCS(void* _S2673, void* entryPointParams_35, void* globalParams_36
 
     (&kernelContext_220)->sTableBase_0 = 0U;
 
-    uint32_t _S2675 = threadIndex_0(_S2674->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2674->groupThreadID, 64U, &kernelContext_220);
+    uint32_t _S2678 = threadIndex_0(_S2677->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2677->groupThreadID, 64U, &kernelContext_220);
 
-    if(_S2675 >= ((&kernelContext_220)->globalParams_0->Look_0->gFlag_0.y))
+    if(_S2678 >= ((&kernelContext_220)->globalParams_0->Look_0->gFlag_0.y))
     {
 
         return;
     }
 
-    GridHead_0 _S2676 = gridHead_0(false, &kernelContext_220);
+    GridHead_0 _S2679 = gridHead_0(false, &kernelContext_220);
 
-    if((_S2676.count_0) == 0U)
+    if((_S2679.count_0) == 0U)
     {
 
         return;
     }
 
-    GridSegment_0 _S2677 = gridSegment_0(_S2675, &kernelContext_220);
+    GridSegment_0 _S2680 = gridSegment_0(_S2678, &kernelContext_220);
 
-    if((_S2677.m_0) == 0U)
+    if((_S2680.m_0) == 0U)
     {
 
         return;
@@ -26992,17 +27029,17 @@ void _GridSplatCS(void* _S2673, void* entryPointParams_35, void* globalParams_36
 
     bool isStatic_1 = (((&kernelContext_220)->globalParams_0->Look_0->gFlag_0.x) & 1U) != 0U;
 
-    uint32_t _S2678;
+    uint32_t _S2681;
     if(isStatic_1)
     {
 
-        _S2678 = 4U;
+        _S2681 = 4U;
 
     }
     else
     {
 
-        _S2678 = 11U;
+        _S2681 = 11U;
 
     }
 
@@ -27015,26 +27052,26 @@ void _GridSplatCS(void* _S2673, void* entryPointParams_35, void* globalParams_36
     if(isStatic_1)
     {
 
-        Vector<float, 4>  _S2679 = strandData_0(_S2677.s_1, &kernelContext_220);
-        float u_54 = _S2679.w;
+        Vector<float, 4>  _S2682 = strandData_0(_S2680.s_1, &kernelContext_220);
+        float u_54 = _S2682.w;
 
-        float _S2680 = staticRandomness_0(_S2677.s_1, &kernelContext_220);
-        float _S2681 = (groomlab_max((0.0f), (1.0f + _S2680 * (3.0f * u_54 * u_54 - 1.0f))));
+        float _S2683 = staticRandomness_0(_S2680.s_1, &kernelContext_220);
+        float _S2684 = (groomlab_max((0.0f), (1.0f + _S2683 * (3.0f * u_54 * u_54 - 1.0f))));
 
-        uint32_t _S2682 = strandBegin_0(_S2677.s_1, &kernelContext_220);
+        uint32_t _S2685 = strandBegin_0(_S2680.s_1, &kernelContext_220);
 
-        float _S2683 = profileOfPoint_0(_S2682, _S2677.i_1, _S2677.n_6, &kernelContext_220);
+        float _S2686 = profileOfPoint_0(_S2685, _S2680.i_1, _S2680.n_6, &kernelContext_220);
 
-        float _S2684 = (groomlab_max((_S2683), (0.0f)));
+        float _S2687 = (groomlab_max((_S2686), (0.0f)));
 
-        float _S2685 = profileOfPoint_0(_S2682, _S2677.i_1 + 1U, _S2677.n_6, &kernelContext_220);
-        float _S2686 = (groomlab_max((_S2685), (0.0f)));
+        float _S2688 = profileOfPoint_0(_S2685, _S2680.i_1 + 1U, _S2680.n_6, &kernelContext_220);
+        float _S2689 = (groomlab_max((_S2688), (0.0f)));
 
-        charge_1 = _S2681;
+        charge_1 = _S2684;
 
-        q0_1 = _S2684;
+        q0_1 = _S2687;
 
-        q1_1 = _S2686;
+        q1_1 = _S2689;
 
     }
     else
@@ -27069,20 +27106,20 @@ void _GridSplatCS(void* _S2673, void* entryPointParams_35, void* globalParams_36
     if(widths_1)
     {
 
-        uint32_t _S2687 = strandBegin_0(_S2677.s_1, &kernelContext_220);
+        uint32_t _S2690 = strandBegin_0(_S2680.s_1, &kernelContext_220);
 
-        uint32_t _S2688 = (_S2687 + _S2677.i_1) * 4U;
+        uint32_t _S2691 = (_S2690 + _S2680.i_1) * 4U;
 
-        uint32_t _S2689 = ((&kernelContext_220)->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(_S2688)));
+        uint32_t _S2692 = ((&kernelContext_220)->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(_S2691)));
 
-        float _S2690 = (U32_asfloat((_S2689)));
-        uint32_t _S2691 = ((&kernelContext_220)->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(_S2688 + 4U)));
+        float _S2693 = (U32_asfloat((_S2692)));
+        uint32_t _S2694 = ((&kernelContext_220)->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(_S2691 + 4U)));
 
-        float _S2692 = (U32_asfloat((_S2691)));
+        float _S2695 = (U32_asfloat((_S2694)));
 
-        w0_2 = _S2690;
+        w0_2 = _S2693;
 
-        w1_2 = _S2692;
+        w1_2 = _S2695;
 
     }
     else
@@ -27094,13 +27131,13 @@ void _GridSplatCS(void* _S2673, void* entryPointParams_35, void* globalParams_36
 
     }
 
-    float _S2693 = _S2677.len_0 / float(_S2677.m_0);
+    float _S2696 = _S2680.len_0 / float(_S2680.m_0);
 
     uint32_t j_36 = 0U;
     for(;;)
     {
 
-        if(j_36 < (_S2677.m_0))
+        if(j_36 < (_S2680.m_0))
         {
         }
         else
@@ -27109,16 +27146,16 @@ void _GridSplatCS(void* _S2673, void* entryPointParams_35, void* globalParams_36
             break;
         }
 
-        GridSegment_0 _S2694 = _S2677;
+        GridSegment_0 _S2697 = _S2680;
         float t_54;
 
-        Vector<float, 3>  _S2695 = gridSample_0(&_S2694, j_36, &t_54);
+        Vector<float, 3>  _S2698 = gridSample_0(&_S2697, j_36, &t_54);
 
-        GridHead_0 _S2696 = _S2676;
+        GridHead_0 _S2699 = _S2679;
 
-        GridSegment_0 _S2697 = _S2677;
+        GridSegment_0 _S2700 = _S2680;
 
-        splatSampleD_0(&_S2696, &_S2697, _S2695, t_54, isStatic_1, widths_1, w0_2, w1_2, charge_1, q0_1, q1_1, _S2693, _S2678, &kernelContext_220);
+        splatSampleD_0(&_S2699, &_S2700, _S2698, t_54, isStatic_1, widths_1, w0_2, w1_2, charge_1, q0_1, q1_1, _S2696, _S2681, &kernelContext_220);
 
         j_36 = j_36 + 1U;
 
@@ -27131,68 +27168,68 @@ void _GridSplatCS(void* _S2673, void* entryPointParams_35, void* globalParams_36
 static Vector<int32_t, 3>  gridCoordinates_0(bool rw_4, uint32_t at_31, KernelContext_0 * kernelContext_221)
 {
 
-    uint32_t _S2698 = gridCells_0(kernelContext_221);
+    uint32_t _S2701 = gridCells_0(kernelContext_221);
 
-    uint32_t _S2699 = gridWord_0(rw_4, 32U + _S2698 + (at_31 >> int(6)), kernelContext_221);
+    uint32_t _S2702 = gridWord_0(rw_4, 32U + _S2701 + (at_31 >> int(6)), kernelContext_221);
 
-    uint32_t _S2700 = _S2699 % kernelContext_221->globalParams_0->Look_0->gFlag2_0.x;
+    uint32_t _S2703 = _S2702 % kernelContext_221->globalParams_0->Look_0->gFlag2_0.x;
 
-    uint32_t _S2701 = _S2699 / kernelContext_221->globalParams_0->Look_0->gFlag2_0.x;
+    uint32_t _S2704 = _S2702 / kernelContext_221->globalParams_0->Look_0->gFlag2_0.x;
 
-    uint32_t _S2702 = _S2701 % kernelContext_221->globalParams_0->Look_0->gFlag2_0.y;
+    uint32_t _S2705 = _S2704 % kernelContext_221->globalParams_0->Look_0->gFlag2_0.y;
 
-    uint32_t _S2703 = _S2699 / (kernelContext_221->globalParams_0->Look_0->gFlag2_0.x * kernelContext_221->globalParams_0->Look_0->gFlag2_0.y);
+    uint32_t _S2706 = _S2702 / (kernelContext_221->globalParams_0->Look_0->gFlag2_0.x * kernelContext_221->globalParams_0->Look_0->gFlag2_0.y);
     uint32_t l_16 = at_31 & 63U;
-    Vector<uint32_t, 3>  _S2704 = Vector<uint32_t, 3> (_S2700, _S2702, _S2703) * (Vector<uint32_t, 3> )4U + Vector<uint32_t, 3> (l_16 & 3U, (l_16 >> int(2)) & 3U, l_16 >> int(4));
+    Vector<uint32_t, 3>  _S2707 = Vector<uint32_t, 3> (_S2703, _S2705, _S2706) * (Vector<uint32_t, 3> )4U + Vector<uint32_t, 3> (l_16 & 3U, (l_16 >> int(2)) & 3U, l_16 >> int(4));
 
-    Vector<int32_t, 3>  _S2705 = Vector<int32_t, 3> {(int32_t)_slang_vector_get_element(_S2704, 0), (int32_t)_slang_vector_get_element(_S2704, 1), (int32_t)_slang_vector_get_element(_S2704, 2)};
+    Vector<int32_t, 3>  _S2708 = Vector<int32_t, 3> {(int32_t)_slang_vector_get_element(_S2707, 0), (int32_t)_slang_vector_get_element(_S2707, 1), (int32_t)_slang_vector_get_element(_S2707, 2)};
 
-    return _S2705;
+    return _S2708;
 }
 
 
 static Vector<uint32_t, 2>  sumIn_0(uint32_t at_32, uint32_t e_7, KernelContext_0 * kernelContext_222)
 {
 
-    uint32_t _S2706 = (at_32 * kernelContext_222->globalParams_0->Look_0->gOctaveSeeds_0[int(3)].x + e_7 * 2U) * 4U;
+    uint32_t _S2709 = (at_32 * kernelContext_222->globalParams_0->Look_0->gOctaveSeeds_0[int(3)].x + e_7 * 2U) * 4U;
 
-    ByteAddressBuffer _S2707 = kernelContext_222->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S2710 = kernelContext_222->globalParams_0->gAux0_0;
 
-    uint32_t _S2708 = (kernelContext_222->globalParams_0->gAux0_0).Load<uint32_t >(_S2706);
+    uint32_t _S2711 = (kernelContext_222->globalParams_0->gAux0_0).Load<uint32_t >(_S2709);
 
-    uint32_t _S2709 = (_S2707).Load<uint32_t >(_S2706 + 4U);
+    uint32_t _S2712 = (_S2710).Load<uint32_t >(_S2709 + 4U);
 
-    return Vector<uint32_t, 2> (_S2708, _S2709);
+    return Vector<uint32_t, 2> (_S2711, _S2712);
 }
 
 
 static Vector<uint32_t, 2>  sub64_0(Vector<uint32_t, 2>  a_71, Vector<uint32_t, 2>  b_57)
 {
 
-    uint32_t _S2710 = a_71.x;
+    uint32_t _S2713 = a_71.x;
 
-    uint32_t _S2711 = b_57.x;
+    uint32_t _S2714 = b_57.x;
 
-    uint32_t _S2712 = _S2710 - _S2711;
+    uint32_t _S2715 = _S2713 - _S2714;
 
-    uint32_t _S2713 = a_71.y - b_57.y;
+    uint32_t _S2716 = a_71.y - b_57.y;
 
-    uint32_t _S2714;
+    uint32_t _S2717;
 
-    if(_S2710 < _S2711)
+    if(_S2713 < _S2714)
     {
 
-        _S2714 = 1U;
+        _S2717 = 1U;
 
     }
     else
     {
 
-        _S2714 = 0U;
+        _S2717 = 0U;
 
     }
 
-    return Vector<uint32_t, 2> (_S2712, _S2713 - _S2714);
+    return Vector<uint32_t, 2> (_S2715, _S2716 - _S2717);
 }
 
 
@@ -27216,21 +27253,21 @@ static float float64_0(Vector<uint32_t, 2>  a_72)
     }
     float v_38 = float(m_22.y) * 4.294967296e+09f + float(m_22.x);
 
-    float _S2715;
+    float _S2718;
     if(negative_0)
     {
 
-        _S2715 = - v_38;
+        _S2718 = - v_38;
 
     }
     else
     {
 
-        _S2715 = v_38;
+        _S2718 = v_38;
 
     }
 
-    return _S2715;
+    return _S2718;
 }
 
 
@@ -27251,11 +27288,11 @@ static double gridPackingD_0(KernelContext_0 * kernelContext_223)
 static FarChargeD_0 farChargeD_0(bool rw_5, GridHead_0 * head_1, KernelContext_0 * kernelContext_224)
 {
 
-    uint32_t _S2716 = gridWord_0(rw_5, 18U, kernelContext_224);
+    uint32_t _S2719 = gridWord_0(rw_5, 18U, kernelContext_224);
 
-    uint32_t _S2717 = gridWord_0(rw_5, 19U, kernelContext_224);
+    uint32_t _S2720 = gridWord_0(rw_5, 19U, kernelContext_224);
 
-    double q_24 = double64_0(Vector<uint32_t, 2> (_S2716, _S2717));
+    double q_24 = double64_0(Vector<uint32_t, 2> (_S2719, _S2720));
 
     double h_39 = double(kernelContext_224->globalParams_0->Look_0->gValue_0.y);
 
@@ -27264,24 +27301,24 @@ static FarChargeD_0 farChargeD_0(bool rw_5, GridHead_0 * head_1, KernelContext_0
     (&c_48)->total_1 = q_24 / 4.294967296e+09 * h_39 * h_39 * h_39;
     (&c_48)->centre_0 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
-    uint32_t _S2718 = gridWord_0(rw_5, 20U, kernelContext_224);
+    uint32_t _S2721 = gridWord_0(rw_5, 20U, kernelContext_224);
 
-    uint32_t _S2719 = gridWord_0(rw_5, 21U, kernelContext_224);
+    uint32_t _S2722 = gridWord_0(rw_5, 21U, kernelContext_224);
 
 
-    (&c_48)->centre_0.x = float((double64_0(Vector<uint32_t, 2> (_S2718, _S2719)) / q_24 + double(head_1->origin_0.x)) * h_39);
+    (&c_48)->centre_0.x = float((double64_0(Vector<uint32_t, 2> (_S2721, _S2722)) / q_24 + double(head_1->origin_0.x)) * h_39);
 
-    uint32_t _S2720 = gridWord_0(rw_5, 22U, kernelContext_224);
+    uint32_t _S2723 = gridWord_0(rw_5, 22U, kernelContext_224);
 
-    uint32_t _S2721 = gridWord_0(rw_5, 23U, kernelContext_224);
+    uint32_t _S2724 = gridWord_0(rw_5, 23U, kernelContext_224);
 
-    (&c_48)->centre_0.y = float((double64_0(Vector<uint32_t, 2> (_S2720, _S2721)) / q_24 + double(head_1->origin_0.y)) * h_39);
+    (&c_48)->centre_0.y = float((double64_0(Vector<uint32_t, 2> (_S2723, _S2724)) / q_24 + double(head_1->origin_0.y)) * h_39);
 
-    uint32_t _S2722 = gridWord_0(rw_5, 24U, kernelContext_224);
+    uint32_t _S2725 = gridWord_0(rw_5, 24U, kernelContext_224);
 
-    uint32_t _S2723 = gridWord_0(rw_5, 25U, kernelContext_224);
+    uint32_t _S2726 = gridWord_0(rw_5, 25U, kernelContext_224);
 
-    (&c_48)->centre_0.z = float((double64_0(Vector<uint32_t, 2> (_S2722, _S2723)) / q_24 + double(head_1->origin_0.z)) * h_39);
+    (&c_48)->centre_0.z = float((double64_0(Vector<uint32_t, 2> (_S2725, _S2726)) / q_24 + double(head_1->origin_0.z)) * h_39);
 
     return c_48;
 }
@@ -27290,9 +27327,9 @@ static FarChargeD_0 farChargeD_0(bool rw_5, GridHead_0 * head_1, KernelContext_0
 static Vector<float, 3>  gridPosition_0(Vector<int32_t, 3>  world_0, KernelContext_0 * kernelContext_225)
 {
 
-    Vector<float, 3>  _S2724 = Vector<float, 3> {(float)_slang_vector_get_element(world_0, 0), (float)_slang_vector_get_element(world_0, 1), (float)_slang_vector_get_element(world_0, 2)};
+    Vector<float, 3>  _S2727 = Vector<float, 3> {(float)_slang_vector_get_element(world_0, 0), (float)_slang_vector_get_element(world_0, 1), (float)_slang_vector_get_element(world_0, 2)};
 
-    Vector<float, 3>  p_59 = _S2724 * (Vector<float, 3> )kernelContext_225->globalParams_0->Look_0->gValue_0.y;
+    Vector<float, 3>  p_59 = _S2727 * (Vector<float, 3> )kernelContext_225->globalParams_0->Look_0->gValue_0.y;
     return p_59;
 }
 
@@ -27306,18 +27343,18 @@ static float farAtD_0(FarChargeD_0 * c_49, Vector<float, 3>  x_42, KernelContext
 }
 
 
-void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams_37)
+void _GridUnknownsCS(void* _S2728, void* entryPointParams_36, void* globalParams_37)
 {
 
     uint32_t entry_0;
 
-    int32_t _S2726;
+    int32_t _S2729;
 
-    int32_t _S2727;
+    int32_t _S2730;
 
-    int32_t _S2728;
+    int32_t _S2731;
 
-    ComputeThreadVaryingInput * _S2729 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2725));
+    ComputeThreadVaryingInput * _S2732 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2728));
 
     KernelContext_0 kernelContext_227;
 
@@ -27327,31 +27364,31 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
 
     (&kernelContext_227)->sTableBase_0 = 0U;
 
-    uint32_t _S2730 = threadIndex_0(_S2729->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2729->groupThreadID, 64U, &kernelContext_227);
+    uint32_t _S2733 = threadIndex_0(_S2732->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2732->groupThreadID, 64U, &kernelContext_227);
 
-    GridHead_0 _S2731 = gridHead_0(true, &kernelContext_227);
+    GridHead_0 _S2734 = gridHead_0(true, &kernelContext_227);
 
 
     uint32_t room_1 = (&kernelContext_227)->globalParams_0->Look_0->gFlag2_0.w * 64U;
-    if((_S2730 >> int(6)) >= (U32_min((_S2731.count_0), ((&kernelContext_227)->globalParams_0->Look_0->gFlag2_0.w))))
+    if((_S2733 >> int(6)) >= (U32_min((_S2734.count_0), ((&kernelContext_227)->globalParams_0->Look_0->gFlag2_0.w))))
     {
 
         return;
     }
 
-    uint32_t _S2732 = _S2730 * 12U;
+    uint32_t _S2735 = _S2733 * 12U;
 
-    uint32_t _S2733 = ((&kernelContext_227)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t((_S2732 + 1U) * 4U)));
+    uint32_t _S2736 = ((&kernelContext_227)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t((_S2735 + 1U) * 4U)));
 
-    if((_S2733 & 2U) == 0U)
+    if((_S2736 & 2U) == 0U)
     {
 
         return;
     }
 
-    Vector<int32_t, 3>  _S2734 = gridCoordinates_0(true, _S2730, &kernelContext_227);
+    Vector<int32_t, 3>  _S2737 = gridCoordinates_0(true, _S2733, &kernelContext_227);
 
-    Vector<int32_t, 3>  world_1 = _S2734 + _S2731.origin_0;
+    Vector<int32_t, 3>  world_1 = _S2737 + _S2734.origin_0;
     uint32_t colour_0 = uint32_t((world_1.x + world_1.y + world_1.z) & int(1));
     FixedArray<uint32_t, 6>  around_2;
 
@@ -27371,7 +27408,7 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
         if(e_8 == 0U)
         {
 
-            _S2726 = int(-1);
+            _S2729 = int(-1);
 
         }
         else
@@ -27380,13 +27417,13 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
             if(e_8 == 1U)
             {
 
-                _S2726 = int(1);
+                _S2729 = int(1);
 
             }
             else
             {
 
-                _S2726 = int(0);
+                _S2729 = int(0);
 
             }
 
@@ -27395,7 +27432,7 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
         if(e_8 == 2U)
         {
 
-            _S2727 = int(-1);
+            _S2730 = int(-1);
 
         }
         else
@@ -27404,13 +27441,13 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
             if(e_8 == 3U)
             {
 
-                _S2727 = int(1);
+                _S2730 = int(1);
 
             }
             else
             {
 
-                _S2727 = int(0);
+                _S2730 = int(0);
 
             }
 
@@ -27419,7 +27456,7 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
         if(e_8 == 4U)
         {
 
-            _S2728 = int(-1);
+            _S2731 = int(-1);
 
         }
         else
@@ -27428,40 +27465,40 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
             if(e_8 == 5U)
             {
 
-                _S2728 = int(1);
+                _S2731 = int(1);
 
             }
             else
             {
 
-                _S2728 = int(0);
+                _S2731 = int(0);
 
             }
 
         }
-        Vector<int32_t, 3>  _S2735 = _S2734 + Vector<int32_t, 3> (_S2726, _S2727, _S2728);
+        Vector<int32_t, 3>  _S2738 = _S2737 + Vector<int32_t, 3> (_S2729, _S2730, _S2731);
 
-        GridHead_0 _S2736 = _S2731;
+        GridHead_0 _S2739 = _S2734;
 
-        uint32_t _S2737 = gridNode_0(true, &_S2736, _S2735, &kernelContext_227);
+        uint32_t _S2740 = gridNode_0(true, &_S2739, _S2738, &kernelContext_227);
 
-        bool _S2738;
-        if(_S2737 != 4294967295U)
+        bool _S2741;
+        if(_S2740 != 4294967295U)
         {
 
-            uint32_t _S2739 = ((&kernelContext_227)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t((_S2737 * 12U + 1U) * 4U)));
+            uint32_t _S2742 = ((&kernelContext_227)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t((_S2740 * 12U + 1U) * 4U)));
 
-            _S2738 = (_S2739 & 1U) != 0U;
+            _S2741 = (_S2742 & 1U) != 0U;
 
         }
         else
         {
 
-            _S2738 = false;
+            _S2741 = false;
 
         }
 
-        if(_S2738)
+        if(_S2741)
         {
 
             entry_0 = 4294967294U;
@@ -27470,7 +27507,7 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
         else
         {
 
-            entry_0 = _S2737;
+            entry_0 = _S2740;
 
         }
 
@@ -27485,82 +27522,82 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
     if((((&kernelContext_227)->globalParams_0->Look_0->gFlag_0.x) & 1U) != 0U)
     {
 
-        uint32_t _S2740 = ((&kernelContext_227)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t((_S2732 + 2U) * 4U)));
+        uint32_t _S2743 = ((&kernelContext_227)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t((_S2735 + 2U) * 4U)));
 
-        source_0 = (U32_asfloat((_S2740)));
+        source_0 = (U32_asfloat((_S2743)));
 
     }
     else
     {
 
-        Vector<uint32_t, 2>  _S2741 = sumIn_0(_S2730, 0U, &kernelContext_227);
+        Vector<uint32_t, 2>  _S2744 = sumIn_0(_S2733, 0U, &kernelContext_227);
 
 
-        float rho_0 = float64_0(_S2741) / 4.294967296e+09f;
+        float rho_0 = float64_0(_S2744) / 4.294967296e+09f;
 
         source_0 = (U32_asfloat(((&kernelContext_227)->globalParams_0->Look_0->gOctaveSeeds_0[int(2)].y))) * (rho_0 - (&kernelContext_227)->globalParams_0->Look_0->gValue2_0.w) / rho_0;
 
     }
 
-    uint32_t _S2742 = atomicAddOut_0((26U + colour_0) * 4U, 1U, &kernelContext_227);
+    uint32_t _S2745 = atomicAddOut_0((26U + colour_0) * 4U, 1U, &kernelContext_227);
 
     if(colour_0 == 0U)
     {
 
-        entry_0 = _S2742;
+        entry_0 = _S2745;
 
     }
     else
     {
 
-        entry_0 = room_1 - 1U - _S2742;
+        entry_0 = room_1 - 1U - _S2745;
 
     }
     uint32_t w_56 = entry_0 * 10U;
-    uint32_t _S2743 = w_56 * 4U;
+    uint32_t _S2746 = w_56 * 4U;
 
-    uint32_t _S2744 = around_2[int(0)];
+    uint32_t _S2747 = around_2[int(0)];
 
-    uint32_t _S2745 = around_2[int(1)];
+    uint32_t _S2748 = around_2[int(1)];
 
-    uint32_t _S2746 = around_2[int(2)];
+    uint32_t _S2749 = around_2[int(2)];
 
-    RWByteAddressBuffer _S2747 = (&kernelContext_227)->globalParams_0->gOut2_0;
+    RWByteAddressBuffer _S2750 = (&kernelContext_227)->globalParams_0->gOut2_0;
 
-    (&kernelContext_227)->globalParams_0->gOut2_0.Store(_S2743,_S2730);
+    (&kernelContext_227)->globalParams_0->gOut2_0.Store(_S2746,_S2733);
 
-    uint32_t _S2748 = _S2743 + 4U;
+    uint32_t _S2751 = _S2746 + 4U;
 
-    _S2747.Store(_S2748,_S2744);
+    _S2750.Store(_S2751,_S2747);
 
-    uint32_t _S2749 = _S2743 + 8U;
+    uint32_t _S2752 = _S2746 + 8U;
 
-    _S2747.Store(_S2749,_S2745);
+    _S2750.Store(_S2752,_S2748);
 
-    uint32_t _S2750 = _S2743 + 12U;
+    uint32_t _S2753 = _S2746 + 12U;
 
-    _S2747.Store(_S2750,_S2746);
-    uint32_t _S2751 = (w_56 + 4U) * 4U;
+    _S2750.Store(_S2753,_S2749);
+    uint32_t _S2754 = (w_56 + 4U) * 4U;
 
-    uint32_t _S2752 = around_2[int(4)];
+    uint32_t _S2755 = around_2[int(4)];
 
-    uint32_t _S2753 = around_2[int(5)];
+    uint32_t _S2756 = around_2[int(5)];
 
-    uint32_t _S2754 = (F32_asuint((source_0)));
+    uint32_t _S2757 = (F32_asuint((source_0)));
 
-    RWByteAddressBuffer _S2755 = (&kernelContext_227)->globalParams_0->gOut2_0;
+    RWByteAddressBuffer _S2758 = (&kernelContext_227)->globalParams_0->gOut2_0;
 
-    (&kernelContext_227)->globalParams_0->gOut2_0.Store(_S2751,around_2[int(3)]);
+    (&kernelContext_227)->globalParams_0->gOut2_0.Store(_S2754,around_2[int(3)]);
 
-    uint32_t _S2756 = _S2751 + 4U;
+    uint32_t _S2759 = _S2754 + 4U;
 
-    _S2755.Store(_S2756,_S2752);
+    _S2758.Store(_S2759,_S2755);
 
-    uint32_t _S2757 = _S2751 + 8U;
+    uint32_t _S2760 = _S2754 + 8U;
 
-    _S2755.Store(_S2757,_S2753);
+    _S2758.Store(_S2760,_S2756);
 
-    _S2755.Store(_S2751 + 12U,_S2754);
+    _S2758.Store(_S2754 + 12U,_S2757);
 
     double h_41 = double((&kernelContext_227)->globalParams_0->Look_0->gValue_0.y);
 
@@ -27568,32 +27605,32 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
     if((((&kernelContext_227)->globalParams_0->Look_0->gFlag_0.x) & 1U) == 0U)
     {
 
-        Vector<uint32_t, 2>  _S2758 = sumIn_0(_S2730, 0U, &kernelContext_227);
-        double rho_1 = double64_0(_S2758) / 4.294967296e+09;
-        double _S2759 = h_41 * h_41;
+        Vector<uint32_t, 2>  _S2761 = sumIn_0(_S2733, 0U, &kernelContext_227);
+        double rho_1 = double64_0(_S2761) / 4.294967296e+09;
+        double _S2762 = h_41 * h_41;
 
-        double _S2760 = gridPackingD_0(&kernelContext_227);
+        double _S2763 = gridPackingD_0(&kernelContext_227);
 
-        exact_0 = _S2759 * (rho_1 - _S2760) / rho_1;
+        exact_0 = _S2762 * (rho_1 - _S2763) / rho_1;
 
     }
     else
     {
 
-        GridHead_0 _S2761 = _S2731;
+        GridHead_0 _S2764 = _S2734;
 
-        FarChargeD_0 _S2762 = farChargeD_0(true, &_S2761, &kernelContext_227);
+        FarChargeD_0 _S2765 = farChargeD_0(true, &_S2764, &kernelContext_227);
 
-        double _S2763 = h_41 * h_41;
+        double _S2766 = h_41 * h_41;
 
-        Vector<uint32_t, 2>  _S2764 = sumIn_0(_S2730, 0U, &kernelContext_227);
+        Vector<uint32_t, 2>  _S2767 = sumIn_0(_S2733, 0U, &kernelContext_227);
 
-        double _S2765 = _S2763 * double64_0(_S2764) / 4.294967296e+09;
+        double _S2768 = _S2766 * double64_0(_S2767) / 4.294967296e+09;
         FixedArray<uint32_t, 6>  own_5;
 
         e_8 = 0U;
 
-        exact_0 = _S2765;
+        exact_0 = _S2768;
         for(;;)
         {
 
@@ -27609,7 +27646,7 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
             if(e_8 == 0U)
             {
 
-                _S2726 = int(-1);
+                _S2729 = int(-1);
 
             }
             else
@@ -27618,13 +27655,13 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
                 if(e_8 == 1U)
                 {
 
-                    _S2726 = int(1);
+                    _S2729 = int(1);
 
                 }
                 else
                 {
 
-                    _S2726 = int(0);
+                    _S2729 = int(0);
 
                 }
 
@@ -27633,7 +27670,7 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
             if(e_8 == 2U)
             {
 
-                _S2727 = int(-1);
+                _S2730 = int(-1);
 
             }
             else
@@ -27642,13 +27679,13 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
                 if(e_8 == 3U)
                 {
 
-                    _S2727 = int(1);
+                    _S2730 = int(1);
 
                 }
                 else
                 {
 
-                    _S2727 = int(0);
+                    _S2730 = int(0);
 
                 }
 
@@ -27657,7 +27694,7 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
             if(e_8 == 4U)
             {
 
-                _S2728 = int(-1);
+                _S2731 = int(-1);
 
             }
             else
@@ -27666,32 +27703,32 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
                 if(e_8 == 5U)
                 {
 
-                    _S2728 = int(1);
+                    _S2731 = int(1);
 
                 }
                 else
                 {
 
-                    _S2728 = int(0);
+                    _S2731 = int(0);
 
                 }
 
             }
 
-            Vector<int32_t, 3>  step_11 = Vector<int32_t, 3> (_S2726, _S2727, _S2728);
-            Vector<int32_t, 3>  _S2766 = _S2734 + step_11;
+            Vector<int32_t, 3>  step_11 = Vector<int32_t, 3> (_S2729, _S2730, _S2731);
+            Vector<int32_t, 3>  _S2769 = _S2737 + step_11;
 
-            GridHead_0 _S2767 = _S2731;
+            GridHead_0 _S2770 = _S2734;
 
-            uint32_t _S2768 = gridNode_0(true, &_S2767, _S2766, &kernelContext_227);
+            uint32_t _S2771 = gridNode_0(true, &_S2770, _S2769, &kernelContext_227);
 
             uint32_t flags_0;
-            if(_S2768 != 4294967295U)
+            if(_S2771 != 4294967295U)
             {
 
-                uint32_t _S2769 = ((&kernelContext_227)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t((_S2768 * 12U + 1U) * 4U)));
+                uint32_t _S2772 = ((&kernelContext_227)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t((_S2771 * 12U + 1U) * 4U)));
 
-                flags_0 = _S2769;
+                flags_0 = _S2772;
 
             }
             else
@@ -27703,7 +27740,7 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
             if((flags_0 & 2U) != 0U)
             {
 
-                own_5[e_8] = _S2768;
+                own_5[e_8] = _S2771;
 
             }
             else
@@ -27723,13 +27760,13 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
                 {
                     own_5[e_8] = 4294967295U;
 
-                    Vector<float, 3>  _S2770 = gridPosition_0(world_1 + step_11, &kernelContext_227);
+                    Vector<float, 3>  _S2773 = gridPosition_0(world_1 + step_11, &kernelContext_227);
 
-                    FarChargeD_0 _S2771 = _S2762;
+                    FarChargeD_0 _S2774 = _S2765;
 
-                    float _S2772 = farAtD_0(&_S2771, _S2770, &kernelContext_227);
+                    float _S2775 = farAtD_0(&_S2774, _S2773, &kernelContext_227);
 
-                    exact_1 = exact_0 + double(_S2772);
+                    exact_1 = exact_0 + double(_S2775);
 
                 }
 
@@ -27741,32 +27778,32 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
 
         }
 
-        uint32_t _S2773 = own_5[int(0)];
+        uint32_t _S2776 = own_5[int(0)];
 
-        uint32_t _S2774 = own_5[int(1)];
+        uint32_t _S2777 = own_5[int(1)];
 
-        uint32_t _S2775 = own_5[int(2)];
-
-        RWByteAddressBuffer _S2776 = (&kernelContext_227)->globalParams_0->gOut2_0;
-
-        (&kernelContext_227)->globalParams_0->gOut2_0.Store(_S2743,_S2730);
-
-        _S2776.Store(_S2748,_S2773);
-
-        _S2776.Store(_S2749,_S2774);
-
-        _S2776.Store(_S2750,_S2775);
-        uint32_t _S2777 = own_5[int(4)];
-
-        uint32_t _S2778 = own_5[int(5)];
+        uint32_t _S2778 = own_5[int(2)];
 
         RWByteAddressBuffer _S2779 = (&kernelContext_227)->globalParams_0->gOut2_0;
 
-        (&kernelContext_227)->globalParams_0->gOut2_0.Store(_S2751,own_5[int(3)]);
+        (&kernelContext_227)->globalParams_0->gOut2_0.Store(_S2746,_S2733);
 
-        _S2779.Store(_S2756,_S2777);
+        _S2779.Store(_S2751,_S2776);
 
-        _S2779.Store(_S2757,_S2778);
+        _S2779.Store(_S2752,_S2777);
+
+        _S2779.Store(_S2753,_S2778);
+        uint32_t _S2780 = own_5[int(4)];
+
+        uint32_t _S2781 = own_5[int(5)];
+
+        RWByteAddressBuffer _S2782 = (&kernelContext_227)->globalParams_0->gOut2_0;
+
+        (&kernelContext_227)->globalParams_0->gOut2_0.Store(_S2754,own_5[int(3)]);
+
+        _S2782.Store(_S2759,_S2780);
+
+        _S2782.Store(_S2760,_S2781);
 
     }
 
@@ -27774,15 +27811,15 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
 
     uint32_t hi_8;
     F64_asuint((exact_0), (&lo_10), (&hi_8));
-    uint32_t _S2780 = (w_56 + 8U) * 4U;
+    uint32_t _S2783 = (w_56 + 8U) * 4U;
 
-    uint32_t _S2781 = hi_8;
+    uint32_t _S2784 = hi_8;
 
-    RWByteAddressBuffer _S2782 = (&kernelContext_227)->globalParams_0->gOut2_0;
+    RWByteAddressBuffer _S2785 = (&kernelContext_227)->globalParams_0->gOut2_0;
 
-    (&kernelContext_227)->globalParams_0->gOut2_0.Store(_S2780,lo_10);
+    (&kernelContext_227)->globalParams_0->gOut2_0.Store(_S2783,lo_10);
 
-    _S2782.Store(_S2780 + 4U,_S2781);
+    _S2785.Store(_S2783 + 4U,_S2784);
 
 
 
@@ -27793,9 +27830,9 @@ void _GridUnknownsCS(void* _S2725, void* entryPointParams_36, void* globalParams
 static float nodeFloat_0(uint32_t at_33, uint32_t w_57, KernelContext_0 * kernelContext_228)
 {
 
-    uint32_t _S2783 = (kernelContext_228->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t((at_33 * 12U + w_57) * 4U)));
+    uint32_t _S2786 = (kernelContext_228->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t((at_33 * 12U + w_57) * 4U)));
 
-    return (U32_asfloat((_S2783)));
+    return (U32_asfloat((_S2786)));
 }
 
 
@@ -27808,12 +27845,12 @@ static void storeNode_0(uint32_t at_34, uint32_t w_58, float v_39, KernelContext
 }
 
 
-void _GridSorCS(void* _S2784, void* entryPointParams_37, void* globalParams_38)
+void _GridSorCS(void* _S2787, void* entryPointParams_37, void* globalParams_38)
 {
 
     double omega_0;
 
-    ComputeThreadVaryingInput * _S2785 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2784));
+    ComputeThreadVaryingInput * _S2788 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2787));
 
     KernelContext_0 kernelContext_230;
 
@@ -27823,11 +27860,11 @@ void _GridSorCS(void* _S2784, void* entryPointParams_37, void* globalParams_38)
 
     (&kernelContext_230)->sTableBase_0 = 0U;
 
-    uint32_t _S2786 = threadIndex_0(_S2785->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2785->groupThreadID, 64U, &kernelContext_230);
+    uint32_t _S2789 = threadIndex_0(_S2788->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2788->groupThreadID, 64U, &kernelContext_230);
 
-    uint32_t _S2787 = ((&kernelContext_230)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t((26U + (&kernelContext_230)->globalParams_0->Look_0->gFlag_0.w) * 4U)));
+    uint32_t _S2790 = ((&kernelContext_230)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t((26U + (&kernelContext_230)->globalParams_0->Look_0->gFlag_0.w) * 4U)));
 
-    if(_S2786 >= _S2787)
+    if(_S2789 >= _S2790)
     {
 
         return;
@@ -27837,45 +27874,45 @@ void _GridSorCS(void* _S2784, void* entryPointParams_37, void* globalParams_38)
     if(((&kernelContext_230)->globalParams_0->Look_0->gFlag_0.w) == 0U)
     {
 
-        e_9 = _S2786;
+        e_9 = _S2789;
 
     }
     else
     {
 
-        e_9 = (&kernelContext_230)->globalParams_0->Look_0->gFlag2_0.w * 64U - 1U - _S2786;
+        e_9 = (&kernelContext_230)->globalParams_0->Look_0->gFlag2_0.w * 64U - 1U - _S2789;
 
     }
 
     uint32_t w_59 = e_9 * 10U;
-    uint32_t _S2788 = w_59 * 4U;
+    uint32_t _S2791 = w_59 * 4U;
 
-    ByteAddressBuffer _S2789 = (&kernelContext_230)->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S2792 = (&kernelContext_230)->globalParams_0->gAux0_0;
 
-    uint32_t _S2790 = ((&kernelContext_230)->globalParams_0->gAux0_0).Load<uint32_t >(_S2788);
+    uint32_t _S2793 = ((&kernelContext_230)->globalParams_0->gAux0_0).Load<uint32_t >(_S2791);
 
-    uint32_t _S2791 = (_S2789).Load<uint32_t >(_S2788 + 4U);
+    uint32_t _S2794 = (_S2792).Load<uint32_t >(_S2791 + 4U);
 
-    uint32_t _S2792 = (_S2789).Load<uint32_t >(_S2788 + 8U);
+    uint32_t _S2795 = (_S2792).Load<uint32_t >(_S2791 + 8U);
 
-    uint32_t _S2793 = (_S2789).Load<uint32_t >(_S2788 + 12U);
+    uint32_t _S2796 = (_S2792).Load<uint32_t >(_S2791 + 12U);
 
-    uint32_t _S2794 = (w_59 + 4U) * 4U;
+    uint32_t _S2797 = (w_59 + 4U) * 4U;
 
-    ByteAddressBuffer _S2795 = (&kernelContext_230)->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S2798 = (&kernelContext_230)->globalParams_0->gAux0_0;
 
-    uint32_t _S2796 = ((&kernelContext_230)->globalParams_0->gAux0_0).Load<uint32_t >(_S2794);
+    uint32_t _S2799 = ((&kernelContext_230)->globalParams_0->gAux0_0).Load<uint32_t >(_S2797);
 
-    uint32_t _S2797 = (_S2795).Load<uint32_t >(_S2794 + 4U);
+    uint32_t _S2800 = (_S2798).Load<uint32_t >(_S2797 + 4U);
 
-    uint32_t _S2798 = (_S2795).Load<uint32_t >(_S2794 + 8U);
+    uint32_t _S2801 = (_S2798).Load<uint32_t >(_S2797 + 8U);
 
-    uint32_t _S2799 = (_S2795).Load<uint32_t >(_S2794 + 12U);
+    uint32_t _S2802 = (_S2798).Load<uint32_t >(_S2797 + 12U);
 
-    float _S2800 = nodeFloat_0(_S2790, 0U, &kernelContext_230);
+    float _S2803 = nodeFloat_0(_S2793, 0U, &kernelContext_230);
 
 
-    FixedArray<uint32_t, 6>  _S2801 = { { _S2791, _S2792, _S2793, _S2796, _S2797, _S2798 } };
+    FixedArray<uint32_t, 6>  _S2804 = { { _S2794, _S2795, _S2796, _S2799, _S2800, _S2801 } };
 
     e_9 = 0U;
 
@@ -27893,9 +27930,9 @@ void _GridSorCS(void* _S2784, void* entryPointParams_37, void* globalParams_38)
             break;
         }
 
-        uint32_t _S2802 = e_9;
+        uint32_t _S2805 = e_9;
 
-        if((_S2801[e_9]) == 4294967295U)
+        if((_S2804[e_9]) == 4294967295U)
         {
 
             omega_0 = 0.0;
@@ -27904,18 +27941,18 @@ void _GridSorCS(void* _S2784, void* entryPointParams_37, void* globalParams_38)
         else
         {
 
-            if((_S2801[_S2802]) == 4294967294U)
+            if((_S2804[_S2805]) == 4294967294U)
             {
 
-                omega_0 = double(_S2800);
+                omega_0 = double(_S2803);
 
             }
             else
             {
 
-                float _S2803 = nodeFloat_0(_S2801[_S2802], 0U, &kernelContext_230);
+                float _S2806 = nodeFloat_0(_S2804[_S2805], 0U, &kernelContext_230);
 
-                omega_0 = double(_S2803);
+                omega_0 = double(_S2806);
 
             }
 
@@ -27931,13 +27968,13 @@ void _GridSorCS(void* _S2784, void* entryPointParams_37, void* globalParams_38)
 
 
 
-    uint32_t _S2804 = (w_59 + 8U) * 4U;
+    uint32_t _S2807 = (w_59 + 8U) * 4U;
 
-    ByteAddressBuffer _S2805 = (&kernelContext_230)->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S2808 = (&kernelContext_230)->globalParams_0->gAux0_0;
 
-    uint32_t _S2806 = ((&kernelContext_230)->globalParams_0->gAux0_0).Load<uint32_t >(_S2804);
+    uint32_t _S2809 = ((&kernelContext_230)->globalParams_0->gAux0_0).Load<uint32_t >(_S2807);
 
-    uint32_t _S2807 = (_S2805).Load<uint32_t >(_S2804 + 4U);
+    uint32_t _S2810 = (_S2808).Load<uint32_t >(_S2807 + 4U);
     if((((&kernelContext_230)->globalParams_0->Look_0->gFlag_0.x) & 1U) != 0U)
     {
 
@@ -27950,9 +27987,9 @@ void _GridSorCS(void* _S2784, void* entryPointParams_37, void* globalParams_38)
         omega_0 = 1.69999999999999996;
 
     }
-    double _S2808 = double(_S2800);
+    double _S2811 = double(_S2803);
 
-    storeNode_0(_S2790, 0U, float(_S2808 + omega_0 * ((sum_11 + (U32_asdouble((_S2806), (_S2807)))) / 6.0 - _S2808)), &kernelContext_230);
+    storeNode_0(_S2793, 0U, float(_S2811 + omega_0 * ((sum_11 + (U32_asdouble((_S2809), (_S2810)))) / 6.0 - _S2811)), &kernelContext_230);
 
     return;
 }
@@ -27975,7 +28012,7 @@ static Vector<int32_t, 3>  cellWeights_0(Vector<float, 3>  p_60, Vector<int32_t,
 
     Vector<double, 3>  f_31;
 
-    Vector<int32_t, 3>  _S2809 = cellOfGridD_0(p_60, origin_5, &f_31, kernelContext_231);
+    Vector<int32_t, 3>  _S2812 = cellOfGridD_0(p_60, origin_5, &f_31, kernelContext_231);
 
     (*w_60)[0U] = float(cornerWeightD_0(f_31, 0U));
 
@@ -27992,7 +28029,7 @@ static Vector<int32_t, 3>  cellWeights_0(Vector<float, 3>  p_60, Vector<int32_t,
     (*w_60)[6U] = float(cornerWeightD_0(f_31, 6U));
 
     (*w_60)[7U] = float(cornerWeightD_0(f_31, 7U));
-    return _S2809;
+    return _S2812;
 }
 
 
@@ -28008,76 +28045,76 @@ static bool gridWall_0(Vector<int32_t, 3>  world_2, float * height_12, Vector<fl
         return false;
     }
 
-    uint32_t _S2810 = base_12 * 4U;
+    uint32_t _S2813 = base_12 * 4U;
 
-    uint32_t _S2811 = (kernelContext_232->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(_S2810)));
+    uint32_t _S2814 = (kernelContext_232->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(_S2813)));
 
-    int32_t _S2812 = (U32_asint((_S2811)));
+    int32_t _S2815 = (U32_asint((_S2814)));
 
-    uint32_t _S2813 = (kernelContext_232->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(_S2810 + 4U)));
+    uint32_t _S2816 = (kernelContext_232->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(_S2813 + 4U)));
 
-    int32_t _S2814 = (U32_asint((_S2813)));
+    int32_t _S2817 = (U32_asint((_S2816)));
 
-    uint32_t _S2815 = (kernelContext_232->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(_S2810 + 8U)));
+    uint32_t _S2818 = (kernelContext_232->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(_S2813 + 8U)));
 
-    Vector<int32_t, 3>  origin_6 = Vector<int32_t, 3> (_S2812, _S2814, (U32_asint((_S2815))));
-    uint32_t _S2816 = _S2810 + 12U;
+    Vector<int32_t, 3>  origin_6 = Vector<int32_t, 3> (_S2815, _S2817, (U32_asint((_S2818))));
+    uint32_t _S2819 = _S2813 + 12U;
 
-    ByteAddressBuffer _S2817 = kernelContext_232->globalParams_0->gAux2_0;
+    ByteAddressBuffer _S2820 = kernelContext_232->globalParams_0->gAux2_0;
 
-    uint32_t _S2818 = (kernelContext_232->globalParams_0->gAux2_0).Load<uint32_t >(_S2816);
+    uint32_t _S2821 = (kernelContext_232->globalParams_0->gAux2_0).Load<uint32_t >(_S2819);
 
-    uint32_t _S2819 = (_S2817).Load<uint32_t >(_S2816 + 4U);
+    uint32_t _S2822 = (_S2820).Load<uint32_t >(_S2819 + 4U);
 
-    uint32_t _S2820 = (_S2817).Load<uint32_t >(_S2816 + 8U);
+    uint32_t _S2823 = (_S2820).Load<uint32_t >(_S2819 + 8U);
 
-    Vector<uint32_t, 3>  _S2821 = Vector<uint32_t, 3> (_S2818, _S2819, _S2820);
+    Vector<uint32_t, 3>  _S2824 = Vector<uint32_t, 3> (_S2821, _S2822, _S2823);
     Vector<int32_t, 3>  r_42 = world_2 - origin_6;
 
-    bool _S2822;
+    bool _S2825;
     if(any_0(r_42 < Vector<int32_t, 3> (int(0), int(0), int(0))))
     {
 
-        _S2822 = true;
+        _S2825 = true;
 
     }
     else
     {
 
-        Vector<uint32_t, 3>  _S2823 = Vector<uint32_t, 3> {(uint32_t)_slang_vector_get_element(r_42, 0), (uint32_t)_slang_vector_get_element(r_42, 1), (uint32_t)_slang_vector_get_element(r_42, 2)};
+        Vector<uint32_t, 3>  _S2826 = Vector<uint32_t, 3> {(uint32_t)_slang_vector_get_element(r_42, 0), (uint32_t)_slang_vector_get_element(r_42, 1), (uint32_t)_slang_vector_get_element(r_42, 2)};
 
-        _S2822 = any_0(_S2823 >= _S2821);
+        _S2825 = any_0(_S2826 >= _S2824);
 
     }
 
-    if(_S2822)
+    if(_S2825)
     {
 
         return false;
     }
 
-    uint32_t _S2824 = base_12 + 8U;
+    uint32_t _S2827 = base_12 + 8U;
 
-    uint32_t _S2825 = (kernelContext_232->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t((_S2824 + uint32_t(r_42.x) + _S2818 * (uint32_t(r_42.y) + _S2819 * uint32_t(r_42.z))) * 4U)));
-    if(_S2825 == 4294967295U)
+    uint32_t _S2828 = (kernelContext_232->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t((_S2827 + uint32_t(r_42.x) + _S2821 * (uint32_t(r_42.y) + _S2822 * uint32_t(r_42.z))) * 4U)));
+    if(_S2828 == 4294967295U)
     {
 
         return false;
     }
 
-    uint32_t _S2826 = (_S2824 + _S2818 * _S2819 * _S2820 + _S2825 * 4U) * 4U;
+    uint32_t _S2829 = (_S2827 + _S2821 * _S2822 * _S2823 + _S2828 * 4U) * 4U;
 
-    ByteAddressBuffer _S2827 = kernelContext_232->globalParams_0->gAux2_0;
+    ByteAddressBuffer _S2830 = kernelContext_232->globalParams_0->gAux2_0;
 
-    uint32_t _S2828 = (kernelContext_232->globalParams_0->gAux2_0).Load<uint32_t >(_S2826);
+    uint32_t _S2831 = (kernelContext_232->globalParams_0->gAux2_0).Load<uint32_t >(_S2829);
 
-    uint32_t _S2829 = (_S2827).Load<uint32_t >(_S2826 + 4U);
+    uint32_t _S2832 = (_S2830).Load<uint32_t >(_S2829 + 4U);
 
-    uint32_t _S2830 = (_S2827).Load<uint32_t >(_S2826 + 8U);
+    uint32_t _S2833 = (_S2830).Load<uint32_t >(_S2829 + 8U);
 
-    uint32_t _S2831 = (_S2827).Load<uint32_t >(_S2826 + 12U);
+    uint32_t _S2834 = (_S2830).Load<uint32_t >(_S2829 + 12U);
 
-    Vector<float, 4>  w_61 = asfloat_1(Vector<uint32_t, 4> (_S2828, _S2829, _S2830, _S2831));
+    Vector<float, 4>  w_61 = asfloat_1(Vector<uint32_t, 4> (_S2831, _S2832, _S2833, _S2834));
     *height_12 = w_61.x;
     *normal_5 = Vector<float, 3> {w_61.y, w_61.z, w_61.w};
     return true;
@@ -28087,10 +28124,10 @@ static bool gridWall_0(Vector<int32_t, 3>  world_2, float * height_12, Vector<fl
 static bool gridMayTouchScalp_0(GridHead_0 * head_2, Vector<float, 3>  p_61, float margin_2, KernelContext_0 * kernelContext_233)
 {
 
-    Vector<int32_t, 3>  _S2832 = head_2->origin_0;
+    Vector<int32_t, 3>  _S2835 = head_2->origin_0;
     FixedArray<float, 8>  weights_1;
 
-    Vector<int32_t, 3>  _S2833 = cellWeights_0(p_61, head_2->origin_0, &weights_1, kernelContext_233);
+    Vector<int32_t, 3>  _S2836 = cellWeights_0(p_61, head_2->origin_0, &weights_1, kernelContext_233);
 
     uint32_t d_41 = 0U;
 
@@ -28109,10 +28146,10 @@ static bool gridMayTouchScalp_0(GridHead_0 * head_2, Vector<float, 3>  p_61, flo
             break;
         }
 
-        Vector<int32_t, 3>  at_35 = _S2833 + cornerOf_0(d_41);
+        Vector<int32_t, 3>  at_35 = _S2836 + cornerOf_0(d_41);
 
-        uint32_t _S2834 = gridNode_0(false, head_2, at_35, kernelContext_233);
-        if(_S2834 == 4294967295U)
+        uint32_t _S2837 = gridNode_0(false, head_2, at_35, kernelContext_233);
+        if(_S2837 == 4294967295U)
         {
 
             return true;
@@ -28121,13 +28158,13 @@ static bool gridMayTouchScalp_0(GridHead_0 * head_2, Vector<float, 3>  p_61, flo
         float w_62 = weights_1[d_41];
 
 
-        Vector<int32_t, 3>  _S2835 = at_35 + _S2832;
+        Vector<int32_t, 3>  _S2838 = at_35 + _S2835;
 
         float wallHeight_0;
         Vector<float, 3>  wallNormal_0;
 
-        bool _S2836 = gridWall_0(_S2835, &wallHeight_0, &wallNormal_0, kernelContext_233);
-        if(!_S2836)
+        bool _S2839 = gridWall_0(_S2838, &wallHeight_0, &wallNormal_0, kernelContext_233);
+        if(!_S2839)
         {
 
             height_13 = height_13 + w_62 * (U32_asfloat((kernelContext_233->globalParams_0->Look_0->gOctaveSeeds_0[int(2)].w)));
@@ -28137,9 +28174,9 @@ static bool gridMayTouchScalp_0(GridHead_0 * head_2, Vector<float, 3>  p_61, flo
             continue;
         }
 
-        Vector<float, 3>  _S2837 = gridPosition_0(_S2835, kernelContext_233);
+        Vector<float, 3>  _S2840 = gridPosition_0(_S2838, kernelContext_233);
 
-        height_13 = height_13 + w_62 * (wallHeight_0 + dot_0(wallNormal_0, p_61 - _S2837));
+        height_13 = height_13 + w_62 * (wallHeight_0 + dot_0(wallNormal_0, p_61 - _S2840));
 
         d_41 = d_41 + 1U;
 
@@ -28155,25 +28192,25 @@ static void gridFloorHostPush_0(uint32_t s_75, Vector<float, 3>  root_16, Vector
     if(!fl_0->started_0)
     {
 
-        Vector<uint32_t, 4>  _S2838 = kernelContext_234->globalParams_0->Look_0->gOctaveSeeds_0[int(3)];
-        groomlab_grid_floor_cursor((Vector<uint32_t, 2> {_S2838.y, _S2838.z}), (s_75), (root_16), (&fl_0->a_2), (&fl_0->b_4), (&fl_0->c_2));
+        Vector<uint32_t, 4>  _S2841 = kernelContext_234->globalParams_0->Look_0->gOctaveSeeds_0[int(3)];
+        groomlab_grid_floor_cursor((Vector<uint32_t, 2> {_S2841.y, _S2841.z}), (s_75), (root_16), (&fl_0->a_2), (&fl_0->b_4), (&fl_0->c_2));
         fl_0->started_0 = true;
 
     }
 
-    Vector<uint32_t, 4>  _S2839 = kernelContext_234->globalParams_0->Look_0->gOctaveSeeds_0[int(3)];
+    Vector<uint32_t, 4>  _S2842 = kernelContext_234->globalParams_0->Look_0->gOctaveSeeds_0[int(3)];
 
 
 
-    bool _S2840 = (groomlab_grid_floor_push((Vector<uint32_t, 2> {_S2839.y, _S2839.z}), (p_62), (&fl_0->a_2), (&fl_0->b_4), (&fl_0->c_2)));
+    bool _S2843 = (groomlab_grid_floor_push((Vector<uint32_t, 2> {_S2842.y, _S2842.z}), (p_62), (&fl_0->a_2), (&fl_0->b_4), (&fl_0->c_2)));
 
-    if(_S2840)
+    if(_S2843)
     {
 
         *p_62 = keepLength_0(previous_9, *p_62, wanted_4);
 
-        Vector<uint32_t, 4>  _S2841 = kernelContext_234->globalParams_0->Look_0->gOctaveSeeds_0[int(3)];
-        bool _S2842 = (groomlab_grid_floor_push((Vector<uint32_t, 2> {_S2841.y, _S2841.z}), (p_62), (&fl_0->a_2), (&fl_0->b_4), (&fl_0->c_2)));
+        Vector<uint32_t, 4>  _S2844 = kernelContext_234->globalParams_0->Look_0->gOctaveSeeds_0[int(3)];
+        bool _S2845 = (groomlab_grid_floor_push((Vector<uint32_t, 2> {_S2844.y, _S2844.z}), (p_62), (&fl_0->a_2), (&fl_0->b_4), (&fl_0->c_2)));
 
     }
 
@@ -28186,34 +28223,34 @@ static void gridFloorHostPush_0(uint32_t s_75, Vector<float, 3>  root_16, Vector
 static Vector<float, 3>  gridWalkStep_0(GridHead_0 * head_3, FieldTables_0 * tables_2, Vector<float, 3>  previous_10, Vector<float, 3>  p_63, float wanted_5, uint32_t s_76, Vector<float, 3>  root_17, GridFloorState_0 * fl_1, KernelContext_0 * kernelContext_235)
 {
 
-    Vector<float, 3>  _S2843 = keepLength_0(previous_10, p_63, wanted_5);
+    Vector<float, 3>  _S2846 = keepLength_0(previous_10, p_63, wanted_5);
 
     if(((kernelContext_235->globalParams_0->Look_0->gFlag_0.x) & 12U) == 0U)
     {
 
-        return _S2843;
+        return _S2846;
     }
 
     float floorAt_0 = (U32_asfloat((kernelContext_235->globalParams_0->Look_0->gOctaveSeeds_0[int(1)].x)));
 
-    float _S2844 = (U32_asfloat((kernelContext_235->globalParams_0->Look_0->gOctaveSeeds_0[int(1)].y)));
+    float _S2847 = (U32_asfloat((kernelContext_235->globalParams_0->Look_0->gOctaveSeeds_0[int(1)].y)));
 
-    float _S2845 = (U32_asfloat((kernelContext_235->globalParams_0->Look_0->gOctaveSeeds_0[int(1)].z)));
+    float _S2848 = (U32_asfloat((kernelContext_235->globalParams_0->Look_0->gOctaveSeeds_0[int(1)].z)));
 
-    bool _S2846 = gridMayTouchScalp_0(head_3, _S2843, float(0.25 * double(kernelContext_235->globalParams_0->Look_0->gValue_0.y) + double(floorAt_0)), kernelContext_235);
+    bool _S2849 = gridMayTouchScalp_0(head_3, _S2846, float(0.25 * double(kernelContext_235->globalParams_0->Look_0->gValue_0.y) + double(floorAt_0)), kernelContext_235);
 
-    if(!_S2846)
+    if(!_S2849)
     {
 
-        return _S2843;
+        return _S2846;
     }
 
     if(((kernelContext_235->globalParams_0->Look_0->gFlag_0.x) & 8U) != 0U)
     {
 
-        gridFloorHostPush_0(s_76, root_17, previous_10, &_S2843, wanted_5, fl_1, kernelContext_235);
+        gridFloorHostPush_0(s_76, root_17, previous_10, &_S2846, wanted_5, fl_1, kernelContext_235);
 
-        return _S2843;
+        return _S2846;
     }
 
     uint32_t push_0 = 0U;
@@ -28234,19 +28271,19 @@ static Vector<float, 3>  gridWalkStep_0(GridHead_0 * head_3, FieldTables_0 * tab
         learnt_0(&probe_10, - infinity_0(), 0.0f);
         Vector<float, 3>  delta_8;
 
-        uint32_t _S2847 = clearancePush_0(tables_2, _S2843, floorAt_0, _S2844, _S2845, &probe_10, &delta_8, kernelContext_235);
-        if(_S2847 != 1U)
+        uint32_t _S2850 = clearancePush_0(tables_2, _S2846, floorAt_0, _S2847, _S2848, &probe_10, &delta_8, kernelContext_235);
+        if(_S2850 != 1U)
         {
 
             break;
         }
 
-        Vector<float, 3>  pushed_3 = _S2843 + delta_8;
-        _S2843 = pushed_3;
+        Vector<float, 3>  pushed_3 = _S2846 + delta_8;
+        _S2846 = pushed_3;
         if(push_0 == 0U)
         {
 
-            _S2843 = keepLength_0(previous_10, _S2843, wanted_5);
+            _S2846 = keepLength_0(previous_10, _S2846, wanted_5);
 
         }
 
@@ -28254,14 +28291,14 @@ static Vector<float, 3>  gridWalkStep_0(GridHead_0 * head_3, FieldTables_0 * tab
 
     }
 
-    return _S2843;
+    return _S2846;
 }
 
 
-void _GridWalkCS(void* _S2848, void* entryPointParams_38, void* globalParams_39)
+void _GridWalkCS(void* _S2851, void* entryPointParams_38, void* globalParams_39)
 {
 
-    ComputeThreadVaryingInput * _S2849 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2848));
+    ComputeThreadVaryingInput * _S2852 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2851));
 
     KernelContext_0 kernelContext_236;
 
@@ -28271,74 +28308,74 @@ void _GridWalkCS(void* _S2848, void* entryPointParams_38, void* globalParams_39)
 
     (&kernelContext_236)->sTableBase_0 = 0U;
 
-    uint32_t _S2850 = threadIndex_0(_S2849->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2849->groupThreadID, 64U, &kernelContext_236);
+    uint32_t _S2853 = threadIndex_0(_S2852->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2852->groupThreadID, 64U, &kernelContext_236);
 
-    if(_S2850 >= ((&kernelContext_236)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S2853 >= ((&kernelContext_236)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S2851 = strandBegin_0(_S2850, &kernelContext_236);
+    uint32_t _S2854 = strandBegin_0(_S2853, &kernelContext_236);
 
-    uint32_t _S2852 = strandCountOf_0(_S2850, &kernelContext_236);
+    uint32_t _S2855 = strandCountOf_0(_S2853, &kernelContext_236);
 
-    uint32_t _S2853 = ((&kernelContext_236)->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(_S2851 * 12U)));
+    uint32_t _S2856 = ((&kernelContext_236)->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(_S2854 * 12U)));
 
-    bool _S2854;
-    if(_S2852 < 2U)
+    bool _S2857;
+    if(_S2855 < 2U)
     {
 
-        _S2854 = true;
+        _S2857 = true;
 
     }
     else
     {
 
-        _S2854 = _S2853 == 0U;
+        _S2857 = _S2856 == 0U;
 
     }
 
-    if(_S2854)
+    if(_S2857)
     {
 
-        _S2854 = true;
+        _S2857 = true;
 
     }
     else
     {
 
-        _S2854 = _S2853 >= _S2852;
+        _S2857 = _S2856 >= _S2855;
 
     }
 
-    if(_S2854)
+    if(_S2857)
     {
 
         return;
     }
 
-    GridHead_0 _S2855 = gridHead_0(false, &kernelContext_236);
+    GridHead_0 _S2858 = gridHead_0(false, &kernelContext_236);
 
     (&kernelContext_236)->sTableBase_0 = 0U;
 
-    FieldTables_0 _S2856 = fieldTables_0(&kernelContext_236);
+    FieldTables_0 _S2859 = fieldTables_0(&kernelContext_236);
 
-    Vector<float, 3>  _S2857 = loadOut_0(_S2851 + _S2853 - 1U, &kernelContext_236);
+    Vector<float, 3>  _S2860 = loadOut_0(_S2854 + _S2856 - 1U, &kernelContext_236);
 
-    Vector<float, 3>  _S2858 = loadOut_0(_S2851, &kernelContext_236);
+    Vector<float, 3>  _S2861 = loadOut_0(_S2854, &kernelContext_236);
 
 
 
     GridFloorState_0 fl_2 = gridFloorState_0();
 
-    Vector<float, 3>  previous_11 = _S2857;
+    Vector<float, 3>  previous_11 = _S2860;
 
-    uint32_t i_90 = _S2853;
+    uint32_t i_90 = _S2856;
     for(;;)
     {
 
-        if(i_90 < _S2852)
+        if(i_90 < _S2855)
         {
         }
         else
@@ -28347,37 +28384,37 @@ void _GridWalkCS(void* _S2848, void* entryPointParams_38, void* globalParams_39)
             break;
         }
 
-        uint32_t _S2859 = _S2851 + i_90;
+        uint32_t _S2862 = _S2854 + i_90;
 
-        Vector<float, 3>  _S2860 = loadOut_0(_S2859, &kernelContext_236);
+        Vector<float, 3>  _S2863 = loadOut_0(_S2862, &kernelContext_236);
 
-        uint32_t _S2861 = _S2859 * 12U;
+        uint32_t _S2864 = _S2862 * 12U;
 
-        ByteAddressBuffer _S2862 = (&kernelContext_236)->globalParams_0->gAux0_0;
+        ByteAddressBuffer _S2865 = (&kernelContext_236)->globalParams_0->gAux0_0;
 
-        uint32_t _S2863 = ((&kernelContext_236)->globalParams_0->gAux0_0).Load<uint32_t >(_S2861);
+        uint32_t _S2866 = ((&kernelContext_236)->globalParams_0->gAux0_0).Load<uint32_t >(_S2864);
 
-        uint32_t _S2864 = (_S2862).Load<uint32_t >(_S2861 + 4U);
+        uint32_t _S2867 = (_S2865).Load<uint32_t >(_S2864 + 4U);
 
-        uint32_t _S2865 = (_S2862).Load<uint32_t >(_S2861 + 8U);
+        uint32_t _S2868 = (_S2865).Load<uint32_t >(_S2864 + 8U);
 
-        Vector<float, 3>  p_64 = _S2860 + asfloat_0(Vector<uint32_t, 3> (_S2863, _S2864, _S2865));
+        Vector<float, 3>  p_64 = _S2863 + asfloat_0(Vector<uint32_t, 3> (_S2866, _S2867, _S2868));
 
-        Vector<float, 3>  _S2866 = loadPoint_0(_S2859, &kernelContext_236);
+        Vector<float, 3>  _S2869 = loadPoint_0(_S2862, &kernelContext_236);
 
-        Vector<float, 3>  _S2867 = loadPoint_0(_S2859 - 1U, &kernelContext_236);
-        float _S2868 = apartExact_0(_S2866, _S2867);
+        Vector<float, 3>  _S2870 = loadPoint_0(_S2862 - 1U, &kernelContext_236);
+        float _S2871 = apartExact_0(_S2869, _S2870);
 
-        GridHead_0 _S2869 = _S2855;
+        GridHead_0 _S2872 = _S2858;
 
-        FieldTables_0 _S2870 = _S2856;
+        FieldTables_0 _S2873 = _S2859;
 
-        Vector<float, 3>  _S2871 = gridWalkStep_0(&_S2869, &_S2870, previous_11, p_64, _S2868, _S2850, _S2858, &fl_2, &kernelContext_236);
-        storePoint_0((&kernelContext_236)->globalParams_0->gOut_0, _S2859, _S2871);
+        Vector<float, 3>  _S2874 = gridWalkStep_0(&_S2872, &_S2873, previous_11, p_64, _S2871, _S2853, _S2861, &fl_2, &kernelContext_236);
+        storePoint_0((&kernelContext_236)->globalParams_0->gOut_0, _S2862, _S2874);
 
         uint32_t i_91 = i_90 + 1U;
 
-        previous_11 = _S2871;
+        previous_11 = _S2874;
 
         i_90 = i_91;
 
@@ -28390,95 +28427,95 @@ void _GridWalkCS(void* _S2848, void* entryPointParams_38, void* globalParams_39)
 static bool greater64_0(Vector<uint32_t, 2>  a_74, Vector<uint32_t, 2>  b_58)
 {
 
-    uint32_t _S2872 = a_74.y;
+    uint32_t _S2875 = a_74.y;
 
-    uint32_t _S2873 = b_58.y;
+    uint32_t _S2876 = b_58.y;
 
-    bool _S2874;
+    bool _S2877;
 
-    if(_S2872 > _S2873)
+    if(_S2875 > _S2876)
     {
 
-        _S2874 = true;
+        _S2877 = true;
 
     }
     else
     {
 
-        if(_S2872 == _S2873)
+        if(_S2875 == _S2876)
         {
 
-            _S2874 = (a_74.x) > (b_58.x);
+            _S2877 = (a_74.x) > (b_58.x);
 
         }
         else
         {
 
-            _S2874 = false;
+            _S2877 = false;
 
         }
 
     }
 
-    return _S2874;
+    return _S2877;
 }
 
 
 static Vector<uint32_t, 2>  add64_0(Vector<uint32_t, 2>  a_75, Vector<uint32_t, 2>  b_59)
 {
 
-    uint32_t _S2875 = a_75.x;
+    uint32_t _S2878 = a_75.x;
 
-    uint32_t lo_11 = _S2875 + b_59.x;
-    uint32_t _S2876 = a_75.y + b_59.y;
+    uint32_t lo_11 = _S2878 + b_59.x;
+    uint32_t _S2879 = a_75.y + b_59.y;
 
-    uint32_t _S2877;
+    uint32_t _S2880;
 
-    if(lo_11 < _S2875)
+    if(lo_11 < _S2878)
     {
 
-        _S2877 = 1U;
+        _S2880 = 1U;
 
     }
     else
     {
 
-        _S2877 = 0U;
+        _S2880 = 0U;
 
     }
 
-    return Vector<uint32_t, 2> (lo_11, _S2876 + _S2877);
+    return Vector<uint32_t, 2> (lo_11, _S2879 + _S2880);
 }
 
 
 static void leastAxisD_0(FixedArray<double, 6>  * c_50, double * least_0, double * middle_1, Vector<float, 3>  * axis_12)
 {
 
-    double _S2878 = (*c_50)[int(0)];
+    double _S2881 = (*c_50)[int(0)];
 
-    double _S2879 = (*c_50)[int(1)];
+    double _S2882 = (*c_50)[int(1)];
 
-    double _S2880 = (*c_50)[int(2)];
+    double _S2883 = (*c_50)[int(2)];
 
-    double _S2881 = (*c_50)[int(3)];
+    double _S2884 = (*c_50)[int(3)];
 
-    double _S2882 = (*c_50)[int(4)];
+    double _S2885 = (*c_50)[int(4)];
 
-    double _S2883 = (*c_50)[int(5)];
+    double _S2886 = (*c_50)[int(5)];
 
-    double _S2884 = (*c_50)[int(3)] * (*c_50)[int(3)];
+    double _S2887 = (*c_50)[int(3)] * (*c_50)[int(3)];
 
-    double _S2885 = (*c_50)[int(4)] * (*c_50)[int(4)];
+    double _S2888 = (*c_50)[int(4)] * (*c_50)[int(4)];
 
-    double _S2886 = (*c_50)[int(5)] * (*c_50)[int(5)];
+    double _S2889 = (*c_50)[int(5)] * (*c_50)[int(5)];
     double q_25 = ((*c_50)[int(0)] + (*c_50)[int(1)] + (*c_50)[int(2)]) / 3.0;
-    double _S2887 = (*c_50)[int(0)] - q_25;
+    double _S2890 = (*c_50)[int(0)] - q_25;
 
-    double _S2888 = (*c_50)[int(1)] - q_25;
+    double _S2891 = (*c_50)[int(1)] - q_25;
 
-    double _S2889 = (*c_50)[int(2)] - q_25;
+    double _S2892 = (*c_50)[int(2)] - q_25;
 
-    double p2_0 = _S2887 * _S2887 + _S2888 * _S2888 + _S2889 * _S2889 + 2.0 * (_S2884 + _S2885 + _S2886);
+    double p2_0 = _S2890 * _S2890 + _S2891 * _S2891 + _S2892 * _S2892 + 2.0 * (_S2887 + _S2888 + _S2889);
     *axis_12 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
     if(!(p2_0 > 1.00000000000000008e-30))
     {
@@ -28488,44 +28525,44 @@ static void leastAxisD_0(FixedArray<double, 6>  * c_50, double * least_0, double
         return;
     }
     double p_65 = (F64_sqrt((p2_0 / 6.0)));
-    double bb_0 = _S2888 / p_65;
+    double bb_0 = _S2891 / p_65;
 
-    double bd_0 = _S2889 / p_65;
+    double bd_0 = _S2892 / p_65;
 
-    double bxy_0 = _S2881 / p_65;
+    double bxy_0 = _S2884 / p_65;
 
-    double bxz_0 = _S2882 / p_65;
+    double bxz_0 = _S2885 / p_65;
 
-    double byz_0 = _S2883 / p_65;
+    double byz_0 = _S2886 / p_65;
 
-    double phi_0 = (F64_acos((clamp_1((_S2887 / p_65 * (bb_0 * bd_0 - byz_0 * byz_0) - bxy_0 * (bxy_0 * bd_0 - byz_0 * bxz_0) + bxz_0 * (bxy_0 * byz_0 - bb_0 * bxz_0)) / 2.0, -1.0, 1.0)))) / 3.0;
-    double _S2890 = 2.0 * p_65;
+    double phi_0 = (F64_acos((clamp_1((_S2890 / p_65 * (bb_0 * bd_0 - byz_0 * byz_0) - bxy_0 * (bxy_0 * bd_0 - byz_0 * bxz_0) + bxz_0 * (bxy_0 * byz_0 - bb_0 * bxz_0)) / 2.0, -1.0, 1.0)))) / 3.0;
+    double _S2893 = 2.0 * p_65;
 
-    double high_0 = q_25 + _S2890 * (F64_cos((phi_0)));
-    double low_1 = q_25 + _S2890 * (F64_cos((phi_0 + 2.09439510239319526)));
+    double high_0 = q_25 + _S2893 * (F64_cos((phi_0)));
+    double low_1 = q_25 + _S2893 * (F64_cos((phi_0 + 2.09439510239319526)));
     *least_0 = low_1;
     *middle_1 = 3.0 * q_25 - high_0 - low_1;
-    double _S2891 = _S2878 - low_1;
+    double _S2894 = _S2881 - low_1;
 
-    double _S2892 = _S2879 - low_1;
+    double _S2895 = _S2882 - low_1;
 
-    double _S2893 = _S2880 - low_1;
-    Vector<double, 3>  _S2894 = Vector<double, 3> (0.0, 0.0, 0.0);
+    double _S2896 = _S2883 - low_1;
+    Vector<double, 3>  _S2897 = Vector<double, 3> (0.0, 0.0, 0.0);
 
 
 
-    double _S2895 = _S2881 * _S2883;
+    double _S2898 = _S2884 * _S2886;
 
-    double _S2896 = _S2895 - _S2882 * _S2892;
+    double _S2899 = _S2898 - _S2885 * _S2895;
 
-    double _S2897 = _S2891 * _S2883;
+    double _S2900 = _S2894 * _S2886;
 
-    double _S2898 = _S2882 * _S2881 - _S2897;
+    double _S2901 = _S2885 * _S2884 - _S2900;
 
-    double _S2899 = _S2891 * _S2892 - _S2884;
+    double _S2902 = _S2894 * _S2895 - _S2887;
 
-    Vector<double, 3>  w_63 = Vector<double, 3> (_S2896, _S2898, _S2899);
-    double l_17 = _S2896 * _S2896 + _S2898 * _S2898 + _S2899 * _S2899;
+    Vector<double, 3>  w_63 = Vector<double, 3> (_S2899, _S2901, _S2902);
+    double l_17 = _S2899 * _S2899 + _S2901 * _S2901 + _S2902 * _S2902;
 
     double bestLength_0;
 
@@ -28543,20 +28580,20 @@ static void leastAxisD_0(FixedArray<double, 6>  * c_50, double * least_0, double
 
         bestLength_0 = 0.0;
 
-        best_5 = _S2894;
+        best_5 = _S2897;
 
     }
 
-    double _S2900 = _S2881 * _S2893;
+    double _S2903 = _S2884 * _S2896;
 
-    double _S2901 = _S2900 - _S2882 * _S2883;
+    double _S2904 = _S2903 - _S2885 * _S2886;
 
-    double _S2902 = _S2885 - _S2891 * _S2893;
+    double _S2905 = _S2888 - _S2894 * _S2896;
 
-    double _S2903 = _S2897 - _S2881 * _S2882;
+    double _S2906 = _S2900 - _S2884 * _S2885;
 
-    Vector<double, 3>  w_64 = Vector<double, 3> (_S2901, _S2902, _S2903);
-    double l_18 = _S2901 * _S2901 + _S2902 * _S2902 + _S2903 * _S2903;
+    Vector<double, 3>  w_64 = Vector<double, 3> (_S2904, _S2905, _S2906);
+    double l_18 = _S2904 * _S2904 + _S2905 * _S2905 + _S2906 * _S2906;
     if(l_18 > bestLength_0)
     {
 
@@ -28566,14 +28603,14 @@ static void leastAxisD_0(FixedArray<double, 6>  * c_50, double * least_0, double
 
     }
 
-    double _S2904 = _S2892 * _S2893 - _S2886;
+    double _S2907 = _S2895 * _S2896 - _S2889;
 
-    double _S2905 = _S2883 * _S2882 - _S2900;
+    double _S2908 = _S2886 * _S2885 - _S2903;
 
-    double _S2906 = _S2895 - _S2892 * _S2882;
+    double _S2909 = _S2898 - _S2895 * _S2885;
 
-    Vector<double, 3>  w_65 = Vector<double, 3> (_S2904, _S2905, _S2906);
-    double l_19 = _S2904 * _S2904 + _S2905 * _S2905 + _S2906 * _S2906;
+    Vector<double, 3>  w_65 = Vector<double, 3> (_S2907, _S2908, _S2909);
+    double l_19 = _S2907 * _S2907 + _S2908 * _S2908 + _S2909 * _S2909;
     if(l_19 > bestLength_0)
     {
 
@@ -28628,11 +28665,11 @@ static void collideSpreadD_0(uint32_t at_36, Vector<int32_t, 3>  world_3, bool n
         return;
     }
 
-    double _S2907 = gridPackingD_0(kernelContext_237);
+    double _S2910 = gridPackingD_0(kernelContext_237);
 
 
     double wide_0 = s_77[int(10)] / m_23;
-    if(!((rho_2 / (0.5 * _S2907)) > (wide_0 + 0.14999999999999999)))
+    if(!((rho_2 / (0.5 * _S2910)) > (wide_0 + 0.14999999999999999)))
     {
 
         return;
@@ -28641,82 +28678,82 @@ static void collideSpreadD_0(uint32_t at_36, Vector<int32_t, 3>  world_3, bool n
     FixedArray<double, 3>  mean_2;
 
     FixedArray<double, 6>  cov_0;
-    double _S2908 = s_77[1U] / m_23;
+    double _S2911 = s_77[1U] / m_23;
 
-    mean_2[0U] = _S2908;
+    mean_2[0U] = _S2911;
 
-    double _S2909 = s_77[2U] / m_23;
+    double _S2912 = s_77[2U] / m_23;
 
-    mean_2[1U] = _S2909;
+    mean_2[1U] = _S2912;
 
-    double _S2910 = s_77[3U] / m_23;
+    double _S2913 = s_77[3U] / m_23;
 
-    mean_2[2U] = _S2910;
+    mean_2[2U] = _S2913;
 
 
-    cov_0[0U] = s_77[4U] / m_23 - _S2908 * _S2908;
+    cov_0[0U] = s_77[4U] / m_23 - _S2911 * _S2911;
 
-    cov_0[1U] = s_77[5U] / m_23 - _S2909 * _S2909;
+    cov_0[1U] = s_77[5U] / m_23 - _S2912 * _S2912;
 
-    cov_0[2U] = s_77[6U] / m_23 - _S2910 * _S2910;
+    cov_0[2U] = s_77[6U] / m_23 - _S2913 * _S2913;
 
-    cov_0[3U] = s_77[7U] / m_23 - _S2908 * _S2909;
+    cov_0[3U] = s_77[7U] / m_23 - _S2911 * _S2912;
 
-    cov_0[4U] = s_77[8U] / m_23 - _S2908 * _S2910;
+    cov_0[4U] = s_77[8U] / m_23 - _S2911 * _S2913;
 
-    cov_0[5U] = s_77[9U] / m_23 - _S2909 * _S2910;
+    cov_0[5U] = s_77[9U] / m_23 - _S2912 * _S2913;
 
-    FixedArray<double, 6>  _S2911 = cov_0;
+    FixedArray<double, 6>  _S2914 = cov_0;
 
     double least_1;
 
     double middle_2;
     Vector<float, 3>  axis_13;
 
-    leastAxisD_0(&_S2911, &least_1, &middle_2, &axis_13);
+    leastAxisD_0(&_S2914, &least_1, &middle_2, &axis_13);
 
-    bool _S2912;
+    bool _S2915;
 
     if(!((len3_0(axis_13)) > 0.5f))
     {
 
-        _S2912 = true;
+        _S2915 = true;
 
     }
     else
     {
 
-        _S2912 = !(least_1 < (0.59999999999999998 * middle_2));
+        _S2915 = !(least_1 < (0.59999999999999998 * middle_2));
 
     }
 
-    if(_S2912)
+    if(_S2915)
     {
 
         return;
     }
 
-    double _S2913 = (F64_max((least_1), (0.0))) + 0.001875;
+    double _S2916 = (F64_max((least_1), (0.0))) + 0.001875;
 
-    least_1 = _S2913;
+    least_1 = _S2916;
 
 
-    double between_0 = (F64_sqrt((12.0 * _S2913)));
-    double needed_0 = rho_2 / (F64_max((1.0 - (F64_abs((mean_2[int(0)] * double(axis_13.x) + mean_2[int(1)] * double(axis_13.y) + mean_2[int(2)] * double(axis_13.z))))), (0.5))) / _S2907;
+    double between_0 = (F64_sqrt((12.0 * _S2916)));
+    double needed_0 = rho_2 / (F64_max((1.0 - (F64_abs((mean_2[int(0)] * double(axis_13.x) + mean_2[int(1)] * double(axis_13.y) + mean_2[int(2)] * double(axis_13.z))))), (0.5))) / _S2910;
     if(!(needed_0 > (between_0 + wide_0)))
     {
 
-        _S2912 = true;
+        _S2915 = true;
 
     }
     else
     {
 
-        _S2912 = !(between_0 > 0.0);
+        _S2915 = !(between_0 > 0.0);
 
     }
 
-    if(_S2912)
+    if(_S2915)
     {
 
         return;
@@ -28725,24 +28762,24 @@ static void collideSpreadD_0(uint32_t at_36, Vector<int32_t, 3>  world_3, bool n
     double k_54 = (F64_min((needed_0 - wide_0), (between_0 + 1.0))) / between_0;
     float h_42 = kernelContext_237->globalParams_0->Look_0->gValue_0.y;
 
-    Vector<float, 3>  _S2914 = gridPosition_0(world_3, kernelContext_237);
-    Vector<float, 3>  from_2 = _S2914 + Vector<float, 3> (float(mean_2[int(0)]), float(mean_2[int(1)]), float(mean_2[int(2)])) * (Vector<float, 3> )h_42;
+    Vector<float, 3>  _S2917 = gridPosition_0(world_3, kernelContext_237);
+    Vector<float, 3>  from_2 = _S2917 + Vector<float, 3> (float(mean_2[int(0)]), float(mean_2[int(1)]), float(mean_2[int(2)])) * (Vector<float, 3> )h_42;
     if(near_2)
     {
 
-        _S2912 = wallHeight_1 > (- h_42);
+        _S2915 = wallHeight_1 > (- h_42);
 
     }
     else
     {
 
-        _S2912 = false;
+        _S2915 = false;
 
     }
 
     Vector<float, 3>  from_3;
 
-    if(_S2912)
+    if(_S2915)
     {
 
         if((dot_0(axis_13, wallNormal_1)) < 0.0f)
@@ -28764,22 +28801,11 @@ static void collideSpreadD_0(uint32_t at_36, Vector<int32_t, 3>  world_3, bool n
 
 
 
-    uint32_t _S2915 = at_36 * 12U;
+    uint32_t _S2918 = at_36 * 12U;
 
-    uint32_t _S2916 = (_S2915 + 2U) * 4U;
+    uint32_t _S2919 = (_S2918 + 2U) * 4U;
 
-    Vector<uint32_t, 3>  _S2917 = asuint_0(axis_13);
-
-    RWByteAddressBuffer _S2918 = kernelContext_237->globalParams_0->gOut_0;
-
-    kernelContext_237->globalParams_0->gOut_0.Store(_S2916,_S2917.x);
-
-    _S2918.Store(_S2916 + 4U,_S2917.y);
-
-    _S2918.Store(_S2916 + 8U,_S2917.z);
-    uint32_t _S2919 = (_S2915 + 5U) * 4U;
-
-    Vector<uint32_t, 3>  _S2920 = asuint_0(from_3);
+    Vector<uint32_t, 3>  _S2920 = asuint_0(axis_13);
 
     RWByteAddressBuffer _S2921 = kernelContext_237->globalParams_0->gOut_0;
 
@@ -28788,6 +28814,17 @@ static void collideSpreadD_0(uint32_t at_36, Vector<int32_t, 3>  world_3, bool n
     _S2921.Store(_S2919 + 4U,_S2920.y);
 
     _S2921.Store(_S2919 + 8U,_S2920.z);
+    uint32_t _S2922 = (_S2918 + 5U) * 4U;
+
+    Vector<uint32_t, 3>  _S2923 = asuint_0(from_3);
+
+    RWByteAddressBuffer _S2924 = kernelContext_237->globalParams_0->gOut_0;
+
+    kernelContext_237->globalParams_0->gOut_0.Store(_S2922,_S2923.x);
+
+    _S2924.Store(_S2922 + 4U,_S2923.y);
+
+    _S2924.Store(_S2922 + 8U,_S2923.z);
 
     storeNode_0(at_36, 8U, float(k_54 - 1.0), kernelContext_237);
 
@@ -28797,10 +28834,10 @@ static void collideSpreadD_0(uint32_t at_36, Vector<int32_t, 3>  world_3, bool n
 
 
 
-void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalParams_40)
+void _SelfCollideNodeCS(void* _S2925, void* entryPointParams_39, void* globalParams_40)
 {
 
-    ComputeThreadVaryingInput * _S2923 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2922));
+    ComputeThreadVaryingInput * _S2926 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2925));
 
     KernelContext_0 kernelContext_238;
 
@@ -28810,28 +28847,28 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
 
     (&kernelContext_238)->sTableBase_0 = 0U;
 
-    uint32_t _S2924 = threadIndex_0(_S2923->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2923->groupThreadID, 64U, &kernelContext_238);
+    uint32_t _S2927 = threadIndex_0(_S2926->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2926->groupThreadID, 64U, &kernelContext_238);
 
-    GridHead_0 _S2925 = gridHead_0(false, &kernelContext_238);
+    GridHead_0 _S2928 = gridHead_0(false, &kernelContext_238);
 
 
-    if((_S2924 >> int(6)) >= (U32_min((_S2925.count_0), ((&kernelContext_238)->globalParams_0->Look_0->gFlag2_0.w))))
+    if((_S2927 >> int(6)) >= (U32_min((_S2928.count_0), ((&kernelContext_238)->globalParams_0->Look_0->gFlag2_0.w))))
     {
 
         return;
     }
 
-    Vector<int32_t, 3>  _S2926 = gridCoordinates_0(false, _S2924, &kernelContext_238);
+    Vector<int32_t, 3>  _S2929 = gridCoordinates_0(false, _S2927, &kernelContext_238);
 
-    Vector<int32_t, 3>  world_4 = _S2926 + _S2925.origin_0;
+    Vector<int32_t, 3>  world_4 = _S2929 + _S2928.origin_0;
     float wallHeight_2;
     Vector<float, 3>  wallNormal_2;
 
-    bool _S2927 = gridWall_0(world_4, &wallHeight_2, &wallNormal_2, &kernelContext_238);
+    bool _S2930 = gridWall_0(world_4, &wallHeight_2, &wallNormal_2, &kernelContext_238);
 
     bool solid_0;
 
-    if(_S2927)
+    if(_S2930)
     {
 
         solid_0 = wallHeight_2 < 0.0f;
@@ -28844,11 +28881,11 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
 
     }
 
-    Vector<uint32_t, 2>  _S2928 = sumIn_0(_S2924, 0U, &kernelContext_238);
+    Vector<uint32_t, 2>  _S2931 = sumIn_0(_S2927, 0U, &kernelContext_238);
 
     bool unknown_0;
 
-    if(greater64_0(_S2928, Vector<uint32_t, 2> ((&kernelContext_238)->globalParams_0->Look_0->gOctaveSeeds_0[int(0)].x, (&kernelContext_238)->globalParams_0->Look_0->gOctaveSeeds_0[int(0)].y)))
+    if(greater64_0(_S2931, Vector<uint32_t, 2> ((&kernelContext_238)->globalParams_0->Look_0->gOctaveSeeds_0[int(0)].x, (&kernelContext_238)->globalParams_0->Look_0->gOctaveSeeds_0[int(0)].y)))
     {
 
         unknown_0 = !solid_0;
@@ -28860,7 +28897,7 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         unknown_0 = false;
 
     }
-    uint32_t _S2929 = (_S2924 * 12U + 1U) * 4U;
+    uint32_t _S2932 = (_S2927 * 12U + 1U) * 4U;
 
     uint32_t d_42;
 
@@ -28877,52 +28914,52 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
 
     }
 
-    uint32_t _S2930;
+    uint32_t _S2933;
 
     if(unknown_0)
     {
 
-        _S2930 = 2U;
+        _S2933 = 2U;
 
     }
     else
     {
 
-        _S2930 = 0U;
+        _S2933 = 0U;
 
     }
 
-    (&kernelContext_238)->globalParams_0->gOut_0.Store(_S2929,d_42 | _S2930);
-    if(zero64_0(_S2928))
+    (&kernelContext_238)->globalParams_0->gOut_0.Store(_S2932,d_42 | _S2933);
+    if(zero64_0(_S2931))
     {
 
         return;
     }
 
     FixedArray<Vector<uint32_t, 2> , 11>  sum_14;
-    Vector<uint32_t, 2>  _S2931 = Vector<uint32_t, 2> (0U, 0U);
+    Vector<uint32_t, 2>  _S2934 = Vector<uint32_t, 2> (0U, 0U);
 
-    sum_14[0U] = _S2931;
+    sum_14[0U] = _S2934;
 
-    sum_14[1U] = _S2931;
+    sum_14[1U] = _S2934;
 
-    sum_14[2U] = _S2931;
+    sum_14[2U] = _S2934;
 
-    sum_14[3U] = _S2931;
+    sum_14[3U] = _S2934;
 
-    sum_14[4U] = _S2931;
+    sum_14[4U] = _S2934;
 
-    sum_14[5U] = _S2931;
+    sum_14[5U] = _S2934;
 
-    sum_14[6U] = _S2931;
+    sum_14[6U] = _S2934;
 
-    sum_14[7U] = _S2931;
+    sum_14[7U] = _S2934;
 
-    sum_14[8U] = _S2931;
+    sum_14[8U] = _S2934;
 
-    sum_14[9U] = _S2931;
+    sum_14[9U] = _S2934;
 
-    sum_14[10U] = _S2931;
+    sum_14[10U] = _S2934;
 
     d_42 = 0U;
     for(;;)
@@ -28938,12 +28975,12 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         }
 
         Vector<int32_t, 3>  off_1 = cornerOf_0(d_42);
-        Vector<int32_t, 3>  _S2932 = _S2926 - off_1;
+        Vector<int32_t, 3>  _S2935 = _S2929 - off_1;
 
-        GridHead_0 _S2933 = _S2925;
+        GridHead_0 _S2936 = _S2928;
 
-        uint32_t _S2934 = gridNode_0(false, &_S2933, _S2932, &kernelContext_238);
-        if(_S2934 == 4294967295U)
+        uint32_t _S2937 = gridNode_0(false, &_S2936, _S2935, &kernelContext_238);
+        if(_S2937 == 4294967295U)
         {
 
             d_42 = d_42 + 1U;
@@ -28954,48 +28991,48 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
 
         FixedArray<Vector<uint32_t, 2> , 11>  v_40;
 
-        Vector<uint32_t, 2>  _S2935 = sumIn_0(_S2934, 1U, &kernelContext_238);
-        v_40[0U] = _S2935;
+        Vector<uint32_t, 2>  _S2938 = sumIn_0(_S2937, 1U, &kernelContext_238);
+        v_40[0U] = _S2938;
 
-        Vector<uint32_t, 2>  _S2936 = sumIn_0(_S2934, 2U, &kernelContext_238);
+        Vector<uint32_t, 2>  _S2939 = sumIn_0(_S2937, 2U, &kernelContext_238);
 
-        v_40[1U] = _S2936;
+        v_40[1U] = _S2939;
 
-        Vector<uint32_t, 2>  _S2937 = sumIn_0(_S2934, 3U, &kernelContext_238);
+        Vector<uint32_t, 2>  _S2940 = sumIn_0(_S2937, 3U, &kernelContext_238);
 
-        v_40[2U] = _S2937;
+        v_40[2U] = _S2940;
 
-        Vector<uint32_t, 2>  _S2938 = sumIn_0(_S2934, 4U, &kernelContext_238);
+        Vector<uint32_t, 2>  _S2941 = sumIn_0(_S2937, 4U, &kernelContext_238);
 
-        v_40[3U] = _S2938;
+        v_40[3U] = _S2941;
 
-        Vector<uint32_t, 2>  _S2939 = sumIn_0(_S2934, 5U, &kernelContext_238);
+        Vector<uint32_t, 2>  _S2942 = sumIn_0(_S2937, 5U, &kernelContext_238);
 
-        v_40[4U] = _S2939;
+        v_40[4U] = _S2942;
 
-        Vector<uint32_t, 2>  _S2940 = sumIn_0(_S2934, 6U, &kernelContext_238);
+        Vector<uint32_t, 2>  _S2943 = sumIn_0(_S2937, 6U, &kernelContext_238);
 
-        v_40[5U] = _S2940;
+        v_40[5U] = _S2943;
 
-        Vector<uint32_t, 2>  _S2941 = sumIn_0(_S2934, 7U, &kernelContext_238);
+        Vector<uint32_t, 2>  _S2944 = sumIn_0(_S2937, 7U, &kernelContext_238);
 
-        v_40[6U] = _S2941;
+        v_40[6U] = _S2944;
 
-        Vector<uint32_t, 2>  _S2942 = sumIn_0(_S2934, 8U, &kernelContext_238);
+        Vector<uint32_t, 2>  _S2945 = sumIn_0(_S2937, 8U, &kernelContext_238);
 
-        v_40[7U] = _S2942;
+        v_40[7U] = _S2945;
 
-        Vector<uint32_t, 2>  _S2943 = sumIn_0(_S2934, 9U, &kernelContext_238);
+        Vector<uint32_t, 2>  _S2946 = sumIn_0(_S2937, 9U, &kernelContext_238);
 
-        v_40[8U] = _S2943;
+        v_40[8U] = _S2946;
 
-        Vector<uint32_t, 2>  _S2944 = sumIn_0(_S2934, 10U, &kernelContext_238);
+        Vector<uint32_t, 2>  _S2947 = sumIn_0(_S2937, 10U, &kernelContext_238);
 
-        v_40[9U] = _S2944;
+        v_40[9U] = _S2947;
 
-        Vector<uint32_t, 2>  _S2945 = sumIn_0(_S2934, 11U, &kernelContext_238);
+        Vector<uint32_t, 2>  _S2948 = sumIn_0(_S2937, 11U, &kernelContext_238);
 
-        v_40[10U] = _S2945;
+        v_40[10U] = _S2948;
         if(zero64_0(v_40[int(0)]))
         {
 
@@ -29006,74 +29043,74 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
 
         sum_14[int(0)] = add64_0(sum_14[int(0)], v_40[int(0)]);
         sum_14[int(10)] = add64_0(sum_14[int(10)], v_40[int(10)]);
-        Vector<uint32_t, 2>  _S2946 = sum_14[1U];
+        Vector<uint32_t, 2>  _S2949 = sum_14[1U];
 
-        bool _S2947 = off_1.x != int(0);
-
-        Vector<uint32_t, 2>  _S2948;
-
-        if(_S2947)
-        {
-
-            _S2948 = sub64_0(v_40[1U], v_40[int(0)]);
-
-        }
-        else
-        {
-
-            _S2948 = v_40[1U];
-
-        }
-
-        sum_14[1U] = add64_0(_S2946, _S2948);
-
-        Vector<uint32_t, 2>  _S2949 = sum_14[2U];
-
-        bool _S2950 = off_1.y != int(0);
+        bool _S2950 = off_1.x != int(0);
 
         Vector<uint32_t, 2>  _S2951;
 
         if(_S2950)
         {
 
-            _S2951 = sub64_0(v_40[2U], v_40[int(0)]);
+            _S2951 = sub64_0(v_40[1U], v_40[int(0)]);
 
         }
         else
         {
 
-            _S2951 = v_40[2U];
+            _S2951 = v_40[1U];
 
         }
 
-        sum_14[2U] = add64_0(_S2949, _S2951);
+        sum_14[1U] = add64_0(_S2949, _S2951);
 
-        Vector<uint32_t, 2>  _S2952 = sum_14[3U];
+        Vector<uint32_t, 2>  _S2952 = sum_14[2U];
 
-        bool _S2953 = off_1.z != int(0);
+        bool _S2953 = off_1.y != int(0);
 
         Vector<uint32_t, 2>  _S2954;
 
         if(_S2953)
         {
 
-            _S2954 = sub64_0(v_40[3U], v_40[int(0)]);
+            _S2954 = sub64_0(v_40[2U], v_40[int(0)]);
 
         }
         else
         {
 
-            _S2954 = v_40[3U];
+            _S2954 = v_40[2U];
 
         }
 
-        sum_14[3U] = add64_0(_S2952, _S2954);
+        sum_14[2U] = add64_0(_S2952, _S2954);
+
+        Vector<uint32_t, 2>  _S2955 = sum_14[3U];
+
+        bool _S2956 = off_1.z != int(0);
+
+        Vector<uint32_t, 2>  _S2957;
+
+        if(_S2956)
+        {
+
+            _S2957 = sub64_0(v_40[3U], v_40[int(0)]);
+
+        }
+        else
+        {
+
+            _S2957 = v_40[3U];
+
+        }
+
+        sum_14[3U] = add64_0(_S2955, _S2957);
 
 
         Vector<uint32_t, 2>  s_78 = v_40[4U];
 
         Vector<uint32_t, 2>  s_79;
-        if(_S2947)
+        if(_S2950)
         {
 
             s_79 = sub64_0(s_78, v_40[1U]);
@@ -29087,7 +29124,7 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         }
 
         Vector<uint32_t, 2>  s_80;
-        if(_S2947)
+        if(_S2950)
         {
 
             s_80 = sub64_0(s_79, v_40[1U]);
@@ -29099,10 +29136,10 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
             s_80 = s_79;
 
         }
-        if(_S2947)
+        if(_S2950)
         {
 
-            solid_0 = _S2947;
+            solid_0 = _S2950;
 
         }
         else
@@ -29131,7 +29168,7 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         Vector<uint32_t, 2>  s_82 = v_40[5U];
 
         Vector<uint32_t, 2>  s_83;
-        if(_S2950)
+        if(_S2953)
         {
 
             s_83 = sub64_0(s_82, v_40[2U]);
@@ -29145,7 +29182,7 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         }
 
         Vector<uint32_t, 2>  s_84;
-        if(_S2950)
+        if(_S2953)
         {
 
             s_84 = sub64_0(s_83, v_40[2U]);
@@ -29157,10 +29194,10 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
             s_84 = s_83;
 
         }
-        if(_S2950)
+        if(_S2953)
         {
 
-            unknown_0 = _S2950;
+            unknown_0 = _S2953;
 
         }
         else
@@ -29189,7 +29226,7 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         Vector<uint32_t, 2>  s_86 = v_40[6U];
 
         Vector<uint32_t, 2>  s_87;
-        if(_S2953)
+        if(_S2956)
         {
 
             s_87 = sub64_0(s_86, v_40[3U]);
@@ -29203,7 +29240,7 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         }
 
         Vector<uint32_t, 2>  s_88;
-        if(_S2953)
+        if(_S2956)
         {
 
             s_88 = sub64_0(s_87, v_40[3U]);
@@ -29216,23 +29253,23 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
 
         }
 
-        bool _S2955;
-        if(_S2953)
+        bool _S2958;
+        if(_S2956)
         {
 
-            _S2955 = _S2953;
+            _S2958 = _S2956;
 
         }
         else
         {
 
-            _S2955 = false;
+            _S2958 = false;
 
         }
 
         Vector<uint32_t, 2>  s_89;
 
-        if(_S2955)
+        if(_S2958)
         {
 
             s_89 = add64_0(s_88, v_40[int(0)]);
@@ -29249,7 +29286,7 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         Vector<uint32_t, 2>  s_90 = v_40[7U];
 
         Vector<uint32_t, 2>  s_91;
-        if(_S2950)
+        if(_S2953)
         {
 
             s_91 = sub64_0(s_90, v_40[1U]);
@@ -29263,7 +29300,7 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         }
 
         Vector<uint32_t, 2>  s_92;
-        if(_S2947)
+        if(_S2950)
         {
 
             s_92 = sub64_0(s_91, v_40[2U]);
@@ -29276,23 +29313,23 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
 
         }
 
-        bool _S2956;
-        if(_S2947)
+        bool _S2959;
+        if(_S2950)
         {
 
-            _S2956 = _S2950;
+            _S2959 = _S2953;
 
         }
         else
         {
 
-            _S2956 = false;
+            _S2959 = false;
 
         }
 
         Vector<uint32_t, 2>  s_93;
 
-        if(_S2956)
+        if(_S2959)
         {
 
             s_93 = add64_0(s_92, v_40[int(0)]);
@@ -29309,7 +29346,7 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         Vector<uint32_t, 2>  s_94 = v_40[8U];
 
         Vector<uint32_t, 2>  s_95;
-        if(_S2953)
+        if(_S2956)
         {
 
             s_95 = sub64_0(s_94, v_40[1U]);
@@ -29323,7 +29360,7 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         }
 
         Vector<uint32_t, 2>  s_96;
-        if(_S2947)
+        if(_S2950)
         {
 
             s_96 = sub64_0(s_95, v_40[3U]);
@@ -29336,23 +29373,23 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
 
         }
 
-        bool _S2957;
-        if(_S2947)
+        bool _S2960;
+        if(_S2950)
         {
 
-            _S2957 = _S2953;
+            _S2960 = _S2956;
 
         }
         else
         {
 
-            _S2957 = false;
+            _S2960 = false;
 
         }
 
         Vector<uint32_t, 2>  s_97;
 
-        if(_S2957)
+        if(_S2960)
         {
 
             s_97 = add64_0(s_96, v_40[int(0)]);
@@ -29369,7 +29406,7 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         Vector<uint32_t, 2>  s_98 = v_40[9U];
 
         Vector<uint32_t, 2>  s_99;
-        if(_S2953)
+        if(_S2956)
         {
 
             s_99 = sub64_0(s_98, v_40[2U]);
@@ -29383,7 +29420,7 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
         }
 
         Vector<uint32_t, 2>  s_100;
-        if(_S2950)
+        if(_S2953)
         {
 
             s_100 = sub64_0(s_99, v_40[3U]);
@@ -29396,23 +29433,23 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
 
         }
 
-        bool _S2958;
-        if(_S2950)
+        bool _S2961;
+        if(_S2953)
         {
 
-            _S2958 = _S2953;
+            _S2961 = _S2956;
 
         }
         else
         {
 
-            _S2958 = false;
+            _S2961 = false;
 
         }
 
         Vector<uint32_t, 2>  s_101;
 
-        if(_S2958)
+        if(_S2961)
         {
 
             s_101 = add64_0(s_100, v_40[int(0)]);
@@ -29430,9 +29467,9 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
 
     }
 
-    FixedArray<Vector<uint32_t, 2> , 11>  _S2959 = sum_14;
+    FixedArray<Vector<uint32_t, 2> , 11>  _S2962 = sum_14;
 
-    collideSpreadD_0(_S2924, world_4, _S2927, wallHeight_2, wallNormal_2, _S2928, &_S2959, &kernelContext_238);
+    collideSpreadD_0(_S2927, world_4, _S2930, wallHeight_2, wallNormal_2, _S2931, &_S2962, &kernelContext_238);
 
     return;
 }
@@ -29441,16 +29478,16 @@ void _SelfCollideNodeCS(void* _S2922, void* entryPointParams_39, void* globalPar
 static uint32_t nodeFlags_0(uint32_t at_37, KernelContext_0 * kernelContext_239)
 {
 
-    uint32_t _S2960 = (kernelContext_239->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t((at_37 * 12U + 1U) * 4U)));
+    uint32_t _S2963 = (kernelContext_239->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t((at_37 * 12U + 1U) * 4U)));
 
-    return _S2960;
+    return _S2963;
 }
 
 
-void _SelfCollideGradientCS(void* _S2961, void* entryPointParams_40, void* globalParams_41)
+void _SelfCollideGradientCS(void* _S2964, void* entryPointParams_40, void* globalParams_41)
 {
 
-    ComputeThreadVaryingInput * _S2962 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2961));
+    ComputeThreadVaryingInput * _S2965 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2964));
 
     KernelContext_0 kernelContext_240;
 
@@ -29460,27 +29497,27 @@ void _SelfCollideGradientCS(void* _S2961, void* entryPointParams_40, void* globa
 
     (&kernelContext_240)->sTableBase_0 = 0U;
 
-    uint32_t _S2963 = threadIndex_0(_S2962->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2962->groupThreadID, 64U, &kernelContext_240);
+    uint32_t _S2966 = threadIndex_0(_S2965->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2965->groupThreadID, 64U, &kernelContext_240);
 
-    GridHead_0 _S2964 = gridHead_0(false, &kernelContext_240);
+    GridHead_0 _S2967 = gridHead_0(false, &kernelContext_240);
 
 
-    if((_S2963 >> int(6)) >= (U32_min((_S2964.count_0), ((&kernelContext_240)->globalParams_0->Look_0->gFlag2_0.w))))
+    if((_S2966 >> int(6)) >= (U32_min((_S2967.count_0), ((&kernelContext_240)->globalParams_0->Look_0->gFlag2_0.w))))
     {
 
         return;
     }
 
-    uint32_t _S2965 = nodeFlags_0(_S2963, &kernelContext_240);
-    if((_S2965 & 1U) != 0U)
+    uint32_t _S2968 = nodeFlags_0(_S2966, &kernelContext_240);
+    if((_S2968 & 1U) != 0U)
     {
 
         return;
     }
 
-    Vector<int32_t, 3>  _S2966 = gridCoordinates_0(false, _S2963, &kernelContext_240);
+    Vector<int32_t, 3>  _S2969 = gridCoordinates_0(false, _S2966, &kernelContext_240);
 
-    float _S2967 = nodeFloat_0(_S2963, 0U, &kernelContext_240);
+    float _S2970 = nodeFloat_0(_S2966, 0U, &kernelContext_240);
 
 
     FixedArray<float, 6>  g_42;
@@ -29498,11 +29535,11 @@ void _SelfCollideGradientCS(void* _S2961, void* entryPointParams_40, void* globa
             break;
         }
 
-        int32_t _S2968;
+        int32_t _S2971;
         if(e_10 == 0U)
         {
 
-            _S2968 = int(-1);
+            _S2971 = int(-1);
 
         }
         else
@@ -29511,24 +29548,24 @@ void _SelfCollideGradientCS(void* _S2961, void* entryPointParams_40, void* globa
             if(e_10 == 1U)
             {
 
-                _S2968 = int(1);
+                _S2971 = int(1);
 
             }
             else
             {
 
-                _S2968 = int(0);
+                _S2971 = int(0);
 
             }
 
         }
 
-        int32_t _S2969;
+        int32_t _S2972;
 
         if(e_10 == 2U)
         {
 
-            _S2969 = int(-1);
+            _S2972 = int(-1);
 
         }
         else
@@ -29537,24 +29574,24 @@ void _SelfCollideGradientCS(void* _S2961, void* entryPointParams_40, void* globa
             if(e_10 == 3U)
             {
 
-                _S2969 = int(1);
+                _S2972 = int(1);
 
             }
             else
             {
 
-                _S2969 = int(0);
+                _S2972 = int(0);
 
             }
 
         }
 
-        int32_t _S2970;
+        int32_t _S2973;
 
         if(e_10 == 4U)
         {
 
-            _S2970 = int(-1);
+            _S2973 = int(-1);
 
         }
         else
@@ -29563,69 +29600,69 @@ void _SelfCollideGradientCS(void* _S2961, void* entryPointParams_40, void* globa
             if(e_10 == 5U)
             {
 
-                _S2970 = int(1);
+                _S2973 = int(1);
 
             }
             else
             {
 
-                _S2970 = int(0);
+                _S2973 = int(0);
 
             }
 
         }
-        Vector<int32_t, 3>  _S2971 = _S2966 + Vector<int32_t, 3> (_S2968, _S2969, _S2970);
+        Vector<int32_t, 3>  _S2974 = _S2969 + Vector<int32_t, 3> (_S2971, _S2972, _S2973);
 
-        GridHead_0 _S2972 = _S2964;
+        GridHead_0 _S2975 = _S2967;
 
-        uint32_t _S2973 = gridNode_0(false, &_S2972, _S2971, &kernelContext_240);
+        uint32_t _S2976 = gridNode_0(false, &_S2975, _S2974, &kernelContext_240);
 
-        float _S2974;
-        if(_S2973 == 4294967295U)
+        float _S2977;
+        if(_S2976 == 4294967295U)
         {
 
-            _S2974 = 0.0f;
+            _S2977 = 0.0f;
 
         }
         else
         {
 
-            uint32_t _S2975 = nodeFlags_0(_S2973, &kernelContext_240);
+            uint32_t _S2978 = nodeFlags_0(_S2976, &kernelContext_240);
 
-            if((_S2975 & 1U) != 0U)
+            if((_S2978 & 1U) != 0U)
             {
 
-                _S2974 = _S2967;
+                _S2977 = _S2970;
 
             }
             else
             {
 
-                float _S2976 = nodeFloat_0(_S2973, 0U, &kernelContext_240);
+                float _S2979 = nodeFloat_0(_S2976, 0U, &kernelContext_240);
 
-                _S2974 = _S2976;
+                _S2977 = _S2979;
 
             }
 
         }
 
-        g_42[e_10] = _S2974;
+        g_42[e_10] = _S2977;
 
         e_10 = e_10 + 1U;
 
     }
 
-    uint32_t _S2977 = (_S2963 * 12U + 9U) * 4U;
+    uint32_t _S2980 = (_S2966 * 12U + 9U) * 4U;
 
-    Vector<uint32_t, 3>  _S2978 = asuint_0(Vector<float, 3> (g_42[int(1)] - g_42[int(0)], g_42[int(3)] - g_42[int(2)], g_42[int(5)] - g_42[int(4)]) * (Vector<float, 3> )(U32_asfloat(((&kernelContext_240)->globalParams_0->Look_0->gOctaveSeeds_0[int(2)].x))));
+    Vector<uint32_t, 3>  _S2981 = asuint_0(Vector<float, 3> (g_42[int(1)] - g_42[int(0)], g_42[int(3)] - g_42[int(2)], g_42[int(5)] - g_42[int(4)]) * (Vector<float, 3> )(U32_asfloat(((&kernelContext_240)->globalParams_0->Look_0->gOctaveSeeds_0[int(2)].x))));
 
-    RWByteAddressBuffer _S2979 = (&kernelContext_240)->globalParams_0->gOut_0;
+    RWByteAddressBuffer _S2982 = (&kernelContext_240)->globalParams_0->gOut_0;
 
-    (&kernelContext_240)->globalParams_0->gOut_0.Store(_S2977,_S2978.x);
+    (&kernelContext_240)->globalParams_0->gOut_0.Store(_S2980,_S2981.x);
 
-    _S2979.Store(_S2977 + 4U,_S2978.y);
+    _S2982.Store(_S2980 + 4U,_S2981.y);
 
-    _S2979.Store(_S2977 + 8U,_S2978.z);
+    _S2982.Store(_S2980 + 8U,_S2981.z);
     return;
 }
 
@@ -29633,26 +29670,26 @@ void _SelfCollideGradientCS(void* _S2961, void* entryPointParams_40, void* globa
 static Vector<float, 3>  nodeIn3_0(uint32_t at_38, uint32_t w_66, KernelContext_0 * kernelContext_241)
 {
 
-    uint32_t _S2980 = (at_38 * 12U + w_66) * 4U;
+    uint32_t _S2983 = (at_38 * 12U + w_66) * 4U;
 
-    ByteAddressBuffer _S2981 = kernelContext_241->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S2984 = kernelContext_241->globalParams_0->gAux0_0;
 
-    uint32_t _S2982 = (kernelContext_241->globalParams_0->gAux0_0).Load<uint32_t >(_S2980);
+    uint32_t _S2985 = (kernelContext_241->globalParams_0->gAux0_0).Load<uint32_t >(_S2983);
 
-    uint32_t _S2983 = (_S2981).Load<uint32_t >(_S2980 + 4U);
+    uint32_t _S2986 = (_S2984).Load<uint32_t >(_S2983 + 4U);
 
-    uint32_t _S2984 = (_S2981).Load<uint32_t >(_S2980 + 8U);
+    uint32_t _S2987 = (_S2984).Load<uint32_t >(_S2983 + 8U);
 
-    return asfloat_0(Vector<uint32_t, 3> (_S2982, _S2983, _S2984));
+    return asfloat_0(Vector<uint32_t, 3> (_S2985, _S2986, _S2987));
 }
 
 
 static float nodeIn_0(uint32_t at_39, uint32_t w_67, KernelContext_0 * kernelContext_242)
 {
 
-    uint32_t _S2985 = (kernelContext_242->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t((at_39 * 12U + w_67) * 4U)));
+    uint32_t _S2988 = (kernelContext_242->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t((at_39 * 12U + w_67) * 4U)));
 
-    return (U32_asfloat((_S2985)));
+    return (U32_asfloat((_S2988)));
 }
 
 
@@ -29668,11 +29705,11 @@ static Vector<float, 3>  collideMove_0(GridHead_0 * head_4, uint32_t i_92, uint3
 
     FixedArray<float, 8>  weights_2;
 
-    Vector<int32_t, 3>  _S2986 = cellWeights_0(p_66, head_4->origin_0, &weights_2, kernelContext_243);
+    Vector<int32_t, 3>  _S2989 = cellWeights_0(p_66, head_4->origin_0, &weights_2, kernelContext_243);
 
-    Vector<float, 3>  _S2987 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
+    Vector<float, 3>  _S2990 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
-    Vector<float, 3>  move_0 = _S2987;
+    Vector<float, 3>  move_0 = _S2990;
 
     bool any_1 = false;
 
@@ -29690,9 +29727,9 @@ static Vector<float, 3>  collideMove_0(GridHead_0 * head_4, uint32_t i_92, uint3
             break;
         }
 
-        uint32_t _S2988 = gridNode_0(false, head_4, _S2986 + cornerOf_0(d_43), kernelContext_243);
+        uint32_t _S2991 = gridNode_0(false, head_4, _S2989 + cornerOf_0(d_43), kernelContext_243);
 
-        if(_S2988 == 4294967295U)
+        if(_S2991 == 4294967295U)
         {
 
             d_43 = d_43 + 1U;
@@ -29700,28 +29737,28 @@ static Vector<float, 3>  collideMove_0(GridHead_0 * head_4, uint32_t i_92, uint3
             continue;
         }
 
-        Vector<float, 3>  _S2989 = nodeIn3_0(_S2988, 9U, kernelContext_243);
+        Vector<float, 3>  _S2992 = nodeIn3_0(_S2991, 9U, kernelContext_243);
 
-        float _S2990 = nodeIn_0(_S2988, 8U, kernelContext_243);
+        float _S2993 = nodeIn_0(_S2991, 8U, kernelContext_243);
 
-        bool _S2991;
+        bool _S2994;
 
-        if((_S2989.x) != 0.0f)
+        if((_S2992.x) != 0.0f)
         {
 
-            _S2991 = true;
+            _S2994 = true;
 
         }
         else
         {
 
-            _S2991 = (_S2989.y) != 0.0f;
+            _S2994 = (_S2992.y) != 0.0f;
 
         }
 
         bool pushed_4;
 
-        if(_S2991)
+        if(_S2994)
         {
 
             pushed_4 = true;
@@ -29730,25 +29767,25 @@ static Vector<float, 3>  collideMove_0(GridHead_0 * head_4, uint32_t i_92, uint3
         else
         {
 
-            pushed_4 = (_S2989.z) != 0.0f;
+            pushed_4 = (_S2992.z) != 0.0f;
 
         }
 
-        bool _S2992;
+        bool _S2995;
         if(!pushed_4)
         {
 
-            _S2992 = !(_S2990 > 0.0f);
+            _S2995 = !(_S2993 > 0.0f);
 
         }
         else
         {
 
-            _S2992 = false;
+            _S2995 = false;
 
         }
 
-        if(_S2992)
+        if(_S2995)
         {
 
             d_43 = d_43 + 1U;
@@ -29762,7 +29799,7 @@ static Vector<float, 3>  collideMove_0(GridHead_0 * head_4, uint32_t i_92, uint3
         if(pushed_4)
         {
 
-            move_1 = move_0 - _S2989 * (Vector<float, 3> )w_68;
+            move_1 = move_0 - _S2992 * (Vector<float, 3> )w_68;
 
         }
         else
@@ -29773,14 +29810,14 @@ static Vector<float, 3>  collideMove_0(GridHead_0 * head_4, uint32_t i_92, uint3
         }
 
         Vector<float, 3>  move_2;
-        if(_S2990 > 0.0f)
+        if(_S2993 > 0.0f)
         {
 
-            Vector<float, 3>  _S2993 = nodeIn3_0(_S2988, 2U, kernelContext_243);
+            Vector<float, 3>  _S2996 = nodeIn3_0(_S2991, 2U, kernelContext_243);
 
-            Vector<float, 3>  _S2994 = nodeIn3_0(_S2988, 5U, kernelContext_243);
+            Vector<float, 3>  _S2997 = nodeIn3_0(_S2991, 5U, kernelContext_243);
 
-            move_2 = move_1 + _S2993 * (Vector<float, 3> )(_S2990 * (dot_0(_S2993, p_66 - _S2994) + own_6) * w_68);
+            move_2 = move_1 + _S2996 * (Vector<float, 3> )(_S2993 * (dot_0(_S2996, p_66 - _S2997) + own_6) * w_68);
 
         }
         else
@@ -29801,7 +29838,7 @@ static Vector<float, 3>  collideMove_0(GridHead_0 * head_4, uint32_t i_92, uint3
     if(!any_1)
     {
 
-        return _S2987;
+        return _S2990;
     }
 
     Vector<float, 3>  move_3 = move_0 * (Vector<float, 3> )along_21;
@@ -29809,14 +29846,14 @@ static Vector<float, 3>  collideMove_0(GridHead_0 * head_4, uint32_t i_92, uint3
     if(!(len_10 > 0.0f))
     {
 
-        return _S2987;
+        return _S2990;
     }
 
-    float _S2995 = kernelContext_243->globalParams_0->Look_0->gValue_0.y;
-    if(len_10 > _S2995)
+    float _S2998 = kernelContext_243->globalParams_0->Look_0->gValue_0.y;
+    if(len_10 > _S2998)
     {
 
-        move_0 = move_3 * (Vector<float, 3> )(_S2995 / len_10);
+        move_0 = move_3 * (Vector<float, 3> )(_S2998 / len_10);
 
     }
     else
@@ -29830,14 +29867,14 @@ static Vector<float, 3>  collideMove_0(GridHead_0 * head_4, uint32_t i_92, uint3
 }
 
 
-void _SelfCollidePushCS(void* _S2996, void* entryPointParams_41, void* globalParams_42)
+void _SelfCollidePushCS(void* _S2999, void* entryPointParams_41, void* globalParams_42)
 {
 
-    bool _S2997;
+    bool _S3000;
 
-    bool _S2998;
+    bool _S3001;
 
-    ComputeThreadVaryingInput * _S2999 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2996));
+    ComputeThreadVaryingInput * _S3002 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S2999));
 
     KernelContext_0 kernelContext_244;
 
@@ -29847,50 +29884,50 @@ void _SelfCollidePushCS(void* _S2996, void* entryPointParams_41, void* globalPar
 
     (&kernelContext_244)->sTableBase_0 = 0U;
 
-    uint32_t _S3000 = threadIndex_0(_S2999->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S2999->groupThreadID, 64U, &kernelContext_244);
+    uint32_t _S3003 = threadIndex_0(_S3002->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3002->groupThreadID, 64U, &kernelContext_244);
 
-    if(_S3000 >= ((&kernelContext_244)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3003 >= ((&kernelContext_244)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3001 = strandBegin_0(_S3000, &kernelContext_244);
+    uint32_t _S3004 = strandBegin_0(_S3003, &kernelContext_244);
 
-    uint32_t _S3002 = strandCountOf_0(_S3000, &kernelContext_244);
+    uint32_t _S3005 = strandCountOf_0(_S3003, &kernelContext_244);
 
     if(((&kernelContext_244)->globalParams_0->Look_0->gFlag_0.w) == 0U)
     {
 
-        copyStrand_0(_S3001, _S3002, &kernelContext_244);
+        copyStrand_0(_S3004, _S3005, &kernelContext_244);
 
     }
-    if(_S3002 == 0U)
+    if(_S3005 == 0U)
     {
 
         return;
     }
 
-    uint32_t _S3003 = _S3001 * 12U;
+    uint32_t _S3006 = _S3004 * 12U;
 
-    (&kernelContext_244)->globalParams_0->gOut2_0.Store(_S3003,_S3002);
-    if(_S3002 < 2U)
+    (&kernelContext_244)->globalParams_0->gOut2_0.Store(_S3006,_S3005);
+    if(_S3005 < 2U)
     {
 
         return;
     }
 
-    float _S3004 = fieldAt_0(0U, (&kernelContext_244)->globalParams_0->Look_0->gValue_0.x, _S3000, 0U, &kernelContext_244);
-    float amount_6 = clamp_0(_S3004, 0.0f, 1.0f);
+    float _S3007 = fieldAt_0(0U, (&kernelContext_244)->globalParams_0->Look_0->gValue_0.x, _S3003, 0U, &kernelContext_244);
+    float amount_6 = clamp_0(_S3007, 0.0f, 1.0f);
     if(!(amount_6 > 0.0f))
     {
 
         return;
     }
 
-    GridHead_0 _S3005 = gridHead_0(false, &kernelContext_244);
+    GridHead_0 _S3008 = gridHead_0(false, &kernelContext_244);
 
-    if((_S3005.count_0) == 0U)
+    if((_S3008.count_0) == 0U)
     {
 
         return;
@@ -29900,7 +29937,7 @@ void _SelfCollidePushCS(void* _S2996, void* entryPointParams_41, void* globalPar
     for(;;)
     {
 
-        if(i_93 < _S3002)
+        if(i_93 < _S3005)
         {
         }
         else
@@ -29909,35 +29946,35 @@ void _SelfCollidePushCS(void* _S2996, void* entryPointParams_41, void* globalPar
             break;
         }
 
-        Vector<float, 3>  _S3006 = loadOut_0(_S3001 + i_93, &kernelContext_244);
+        Vector<float, 3>  _S3009 = loadOut_0(_S3004 + i_93, &kernelContext_244);
 
-        if(!finiteFloat_0(_S3006.x))
+        if(!finiteFloat_0(_S3009.x))
         {
 
-            _S2997 = true;
+            _S3000 = true;
 
         }
         else
         {
 
-            _S2997 = !finiteFloat_0(_S3006.y);
+            _S3000 = !finiteFloat_0(_S3009.y);
 
         }
 
-        if(_S2997)
+        if(_S3000)
         {
 
-            _S2998 = true;
+            _S3001 = true;
 
         }
         else
         {
 
-            _S2998 = !finiteFloat_0(_S3006.z);
+            _S3001 = !finiteFloat_0(_S3009.z);
 
         }
 
-        if(_S2998)
+        if(_S3001)
         {
 
             return;
@@ -29947,23 +29984,23 @@ void _SelfCollidePushCS(void* _S2996, void* entryPointParams_41, void* globalPar
 
     }
 
-    Vector<float, 4>  _S3007 = strandData_0(_S3000, &kernelContext_244);
+    Vector<float, 4>  _S3010 = strandData_0(_S3003, &kernelContext_244);
 
 
 
-    float _S3008 = _S3007.x * (&kernelContext_244)->globalParams_0->Look_0->gValue_0.y;
+    float _S3011 = _S3010.x * (&kernelContext_244)->globalParams_0->Look_0->gValue_0.y;
 
-    Along_0 _S3009 = alongStart_0(_S3001, _S3002, &kernelContext_244);
+    Along_0 _S3012 = alongStart_0(_S3004, _S3005, &kernelContext_244);
 
-    Along_0 along_22 = _S3009;
+    Along_0 along_22 = _S3012;
 
-    uint32_t from_4 = _S3002;
+    uint32_t from_4 = _S3005;
 
     i_93 = 1U;
     for(;;)
     {
 
-        if(i_93 < _S3002)
+        if(i_93 < _S3005)
         {
         }
         else
@@ -29972,64 +30009,64 @@ void _SelfCollidePushCS(void* _S2996, void* entryPointParams_41, void* globalPar
             break;
         }
 
-        uint32_t _S3010 = _S3001 + i_93;
+        uint32_t _S3013 = _S3004 + i_93;
 
-        Vector<float, 3>  _S3011 = loadOut_0(_S3010, &kernelContext_244);
+        Vector<float, 3>  _S3014 = loadOut_0(_S3013, &kernelContext_244);
 
-        float _S3012 = profileAlong_0(&along_22, i_93, &kernelContext_244);
+        float _S3015 = profileAlong_0(&along_22, i_93, &kernelContext_244);
 
-        GridHead_0 _S3013 = _S3005;
+        GridHead_0 _S3016 = _S3008;
 
-        Vector<float, 3>  _S3014 = collideMove_0(&_S3013, i_93, _S3002, _S3011, amount_6, _S3008, _S3012, &kernelContext_244);
-        if(from_4 == _S3002)
+        Vector<float, 3>  _S3017 = collideMove_0(&_S3016, i_93, _S3005, _S3014, amount_6, _S3011, _S3015, &kernelContext_244);
+        if(from_4 == _S3005)
         {
 
-            if((_S3014.x) != 0.0f)
+            if((_S3017.x) != 0.0f)
             {
 
-                _S2997 = true;
+                _S3000 = true;
 
             }
             else
             {
 
-                _S2997 = (_S3014.y) != 0.0f;
+                _S3000 = (_S3017.y) != 0.0f;
 
             }
 
-            if(_S2997)
+            if(_S3000)
             {
 
-                _S2998 = true;
+                _S3001 = true;
 
             }
             else
             {
 
-                _S2998 = (_S3014.z) != 0.0f;
+                _S3001 = (_S3017.z) != 0.0f;
 
             }
 
-            _S2997 = _S2998;
+            _S3000 = _S3001;
 
         }
         else
         {
 
-            _S2997 = false;
+            _S3000 = false;
 
         }
 
-        if(_S2997)
+        if(_S3000)
         {
 
             from_4 = i_93;
 
         }
-        if(from_4 != _S3002)
+        if(from_4 != _S3005)
         {
 
-            storePoint_0((&kernelContext_244)->globalParams_0->gOut2_0, _S3010, _S3014);
+            storePoint_0((&kernelContext_244)->globalParams_0->gOut2_0, _S3013, _S3017);
 
         }
 
@@ -30037,8 +30074,8 @@ void _SelfCollidePushCS(void* _S2996, void* entryPointParams_41, void* globalPar
 
     }
 
-    (&kernelContext_244)->globalParams_0->gOut2_0.Store(_S3003,from_4);
-    if(from_4 != _S3002)
+    (&kernelContext_244)->globalParams_0->gOut2_0.Store(_S3006,from_4);
+    if(from_4 != _S3005)
     {
 
         (&kernelContext_244)->globalParams_0->gOut3_0.Store(0U,(&kernelContext_244)->globalParams_0->Look_0->gFlag_0.w + 1U);
@@ -30051,53 +30088,53 @@ void _SelfCollidePushCS(void* _S2996, void* entryPointParams_41, void* globalPar
 static uint32_t staticReachOf_0(uint32_t at_40, KernelContext_0 * kernelContext_245)
 {
 
-    uint32_t _S3015;
+    uint32_t _S3018;
     if((kernelContext_245->globalParams_0->Look_0->gFlag_0.w) == 0U)
     {
 
-        Vector<uint32_t, 2>  _S3016 = sumIn_0(at_40, 0U, kernelContext_245);
+        Vector<uint32_t, 2>  _S3019 = sumIn_0(at_40, 0U, kernelContext_245);
 
-        if(zero64_0(_S3016))
+        if(zero64_0(_S3019))
         {
 
-            _S3015 = 5U;
+            _S3018 = 5U;
 
         }
         else
         {
 
-            _S3015 = 0U;
+            _S3018 = 0U;
 
         }
 
-        return _S3015;
+        return _S3018;
     }
 
-    uint32_t _S3017 = at_40 * 12U;
+    uint32_t _S3020 = at_40 * 12U;
 
     if((kernelContext_245->globalParams_0->Look_0->gFlag_0.w) == 1U)
     {
 
-        _S3015 = 4U;
+        _S3018 = 4U;
 
     }
     else
     {
 
-        _S3015 = 3U;
+        _S3018 = 3U;
 
     }
 
-    uint32_t _S3018 = (kernelContext_245->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t((_S3017 + _S3015) * 4U)));
+    uint32_t _S3021 = (kernelContext_245->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t((_S3020 + _S3018) * 4U)));
 
-    return _S3018;
+    return _S3021;
 }
 
 
-void _StaticReachCS(void* _S3019, void* entryPointParams_42, void* globalParams_43)
+void _StaticReachCS(void* _S3022, void* entryPointParams_42, void* globalParams_43)
 {
 
-    ComputeThreadVaryingInput * _S3020 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3019));
+    ComputeThreadVaryingInput * _S3023 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3022));
 
     KernelContext_0 kernelContext_246;
 
@@ -30107,20 +30144,20 @@ void _StaticReachCS(void* _S3019, void* entryPointParams_42, void* globalParams_
 
     (&kernelContext_246)->sTableBase_0 = 0U;
 
-    uint32_t _S3021 = threadIndex_0(_S3020->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3020->groupThreadID, 64U, &kernelContext_246);
+    uint32_t _S3024 = threadIndex_0(_S3023->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3023->groupThreadID, 64U, &kernelContext_246);
 
-    GridHead_0 _S3022 = gridHead_0(false, &kernelContext_246);
+    GridHead_0 _S3025 = gridHead_0(false, &kernelContext_246);
 
 
-    if((_S3021 >> int(6)) >= (U32_min((_S3022.count_0), ((&kernelContext_246)->globalParams_0->Look_0->gFlag2_0.w))))
+    if((_S3024 >> int(6)) >= (U32_min((_S3025.count_0), ((&kernelContext_246)->globalParams_0->Look_0->gFlag2_0.w))))
     {
 
         return;
     }
 
-    Vector<int32_t, 3>  _S3023 = gridCoordinates_0(false, _S3021, &kernelContext_246);
+    Vector<int32_t, 3>  _S3026 = gridCoordinates_0(false, _S3024, &kernelContext_246);
 
-    uint32_t _S3024 = staticReachOf_0(_S3021, &kernelContext_246);
+    uint32_t _S3027 = staticReachOf_0(_S3024, &kernelContext_246);
 
     int32_t sign_0;
 
@@ -30138,60 +30175,60 @@ void _StaticReachCS(void* _S3019, void* entryPointParams_42, void* globalParams_
 
     }
 
-    int32_t _S3025;
+    int32_t _S3028;
 
     if(((&kernelContext_246)->globalParams_0->Look_0->gFlag_0.w) == 1U)
     {
 
-        _S3025 = int(1);
+        _S3028 = int(1);
 
     }
     else
     {
 
-        _S3025 = int(0);
+        _S3028 = int(0);
 
     }
 
-    int32_t _S3026;
+    int32_t _S3029;
 
     if(((&kernelContext_246)->globalParams_0->Look_0->gFlag_0.w) == 2U)
     {
 
-        _S3026 = int(1);
+        _S3029 = int(1);
 
     }
     else
     {
 
-        _S3026 = int(0);
+        _S3029 = int(0);
 
     }
 
-    Vector<int32_t, 3>  _S3027 = Vector<int32_t, 3> (sign_0, _S3025, _S3026);
+    Vector<int32_t, 3>  _S3030 = Vector<int32_t, 3> (sign_0, _S3028, _S3029);
 
-    uint32_t best_6 = _S3024;
+    uint32_t best_6 = _S3027;
 
     uint32_t d_44 = 1U;
     for(;;)
     {
 
-        bool _S3028;
+        bool _S3031;
 
         if(d_44 <= 4U)
         {
 
-            _S3028 = best_6 > d_44;
+            _S3031 = best_6 > d_44;
 
         }
         else
         {
 
-            _S3028 = false;
+            _S3031 = false;
 
         }
 
-        if(_S3028)
+        if(_S3031)
         {
         }
         else
@@ -30215,17 +30252,17 @@ void _StaticReachCS(void* _S3019, void* entryPointParams_42, void* globalParams_
                 break;
             }
 
-            Vector<int32_t, 3>  _S3029 = _S3023 + _S3027 * (Vector<int32_t, 3> )(sign_0 * int32_t(d_44));
+            Vector<int32_t, 3>  _S3032 = _S3026 + _S3030 * (Vector<int32_t, 3> )(sign_0 * int32_t(d_44));
 
-            GridHead_0 _S3030 = _S3022;
+            GridHead_0 _S3033 = _S3025;
 
-            uint32_t _S3031 = gridNode_0(false, &_S3030, _S3029, &kernelContext_246);
-            if(_S3031 != 4294967295U)
+            uint32_t _S3034 = gridNode_0(false, &_S3033, _S3032, &kernelContext_246);
+            if(_S3034 != 4294967295U)
             {
 
-                uint32_t _S3032 = staticReachOf_0(_S3031, &kernelContext_246);
+                uint32_t _S3035 = staticReachOf_0(_S3034, &kernelContext_246);
 
-                best_7 = (U32_min((best_7), ((U32_max((d_44), (_S3032))))));
+                best_7 = (U32_min((best_7), ((U32_max((d_44), (_S3035))))));
 
             }
 
@@ -30241,7 +30278,7 @@ void _StaticReachCS(void* _S3019, void* entryPointParams_42, void* globalParams_
 
     }
 
-    uint32_t _S3033 = _S3021 * 12U;
+    uint32_t _S3036 = _S3024 * 12U;
 
     if(((&kernelContext_246)->globalParams_0->Look_0->gFlag_0.w) == 1U)
     {
@@ -30256,7 +30293,7 @@ void _StaticReachCS(void* _S3019, void* entryPointParams_42, void* globalParams_
 
     }
 
-    (&kernelContext_246)->globalParams_0->gOut_0.Store((_S3033 + d_44) * 4U,best_6);
+    (&kernelContext_246)->globalParams_0->gOut_0.Store((_S3036 + d_44) * 4U,best_6);
     return;
 }
 
@@ -30264,59 +30301,59 @@ void _StaticReachCS(void* _S3019, void* entryPointParams_42, void* globalParams_
 static void staticMomentsAlone_0(Vector<uint32_t, 3>  id_2, KernelContext_0 * kernelContext_247)
 {
 
-    uint32_t _S3034 = threadIndex_0(id_2, 64U, kernelContext_247);
+    uint32_t _S3037 = threadIndex_0(id_2, 64U, kernelContext_247);
 
-    uint32_t _S3035 = gridWord_0(true, 15U, kernelContext_247);
+    uint32_t _S3038 = gridWord_0(true, 15U, kernelContext_247);
 
 
-    if((_S3034 >> int(6)) >= (U32_min((_S3035), (kernelContext_247->globalParams_0->Look_0->gFlag2_0.w))))
+    if((_S3037 >> int(6)) >= (U32_min((_S3038), (kernelContext_247->globalParams_0->Look_0->gFlag2_0.w))))
     {
 
         return;
     }
 
-    Vector<uint32_t, 2>  _S3036 = sumIn_0(_S3034, 0U, kernelContext_247);
+    Vector<uint32_t, 2>  _S3039 = sumIn_0(_S3037, 0U, kernelContext_247);
 
-    bool _S3037 = zero64_0(_S3036);
+    bool _S3040 = zero64_0(_S3039);
 
-    if(_S3037)
+    if(_S3040)
     {
 
         return;
     }
 
-    Vector<int32_t, 3>  _S3038 = gridCoordinates_0(true, _S3034, kernelContext_247);
+    Vector<int32_t, 3>  _S3041 = gridCoordinates_0(true, _S3037, kernelContext_247);
 
 
 
-    if(!_S3037)
+    if(!_S3040)
     {
 
-        atomicAdd64_0(72U, _S3036, kernelContext_247);
+        atomicAdd64_0(72U, _S3039, kernelContext_247);
 
     }
 
-    Vector<uint32_t, 2>  _S3039 = (groomlab_mul64((_S3036), (Vector<uint32_t, 2> (uint32_t(_S3038.x), 0U))));
-    if(!zero64_0(_S3039))
+    Vector<uint32_t, 2>  _S3042 = (groomlab_mul64((_S3039), (Vector<uint32_t, 2> (uint32_t(_S3041.x), 0U))));
+    if(!zero64_0(_S3042))
     {
 
-        atomicAdd64_0(80U, _S3039, kernelContext_247);
+        atomicAdd64_0(80U, _S3042, kernelContext_247);
 
     }
 
-    Vector<uint32_t, 2>  _S3040 = (groomlab_mul64((_S3036), (Vector<uint32_t, 2> (uint32_t(_S3038.y), 0U))));
-    if(!zero64_0(_S3040))
+    Vector<uint32_t, 2>  _S3043 = (groomlab_mul64((_S3039), (Vector<uint32_t, 2> (uint32_t(_S3041.y), 0U))));
+    if(!zero64_0(_S3043))
     {
 
-        atomicAdd64_0(88U, _S3040, kernelContext_247);
+        atomicAdd64_0(88U, _S3043, kernelContext_247);
 
     }
 
-    Vector<uint32_t, 2>  _S3041 = (groomlab_mul64((_S3036), (Vector<uint32_t, 2> (uint32_t(_S3038.z), 0U))));
-    if(!zero64_0(_S3041))
+    Vector<uint32_t, 2>  _S3044 = (groomlab_mul64((_S3039), (Vector<uint32_t, 2> (uint32_t(_S3041.z), 0U))));
+    if(!zero64_0(_S3044))
     {
 
-        atomicAdd64_0(96U, _S3041, kernelContext_247);
+        atomicAdd64_0(96U, _S3044, kernelContext_247);
 
     }
 
@@ -30324,10 +30361,10 @@ static void staticMomentsAlone_0(Vector<uint32_t, 3>  id_2, KernelContext_0 * ke
 }
 
 
-void _StaticMomentsCS(void* _S3042, void* entryPointParams_43, void* globalParams_44)
+void _StaticMomentsCS(void* _S3045, void* entryPointParams_43, void* globalParams_44)
 {
 
-    ComputeThreadVaryingInput * _S3043 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3042));
+    ComputeThreadVaryingInput * _S3046 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3045));
 
     KernelContext_0 kernelContext_248;
 
@@ -30337,7 +30374,7 @@ void _StaticMomentsCS(void* _S3042, void* entryPointParams_43, void* globalParam
 
     (&kernelContext_248)->sTableBase_0 = 0U;
 
-    staticMomentsAlone_0(_S3043->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3043->groupThreadID, &kernelContext_248);
+    staticMomentsAlone_0(_S3046->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3046->groupThreadID, &kernelContext_248);
 
     return;
 }
@@ -30349,77 +30386,77 @@ static bool gridSolid_0(Vector<int32_t, 3>  world_5, KernelContext_0 * kernelCon
     float height_14;
     Vector<float, 3>  normal_6;
 
-    bool _S3044 = gridWall_0(world_5, &height_14, &normal_6, kernelContext_249);
+    bool _S3047 = gridWall_0(world_5, &height_14, &normal_6, kernelContext_249);
 
-    bool _S3045;
-    if(_S3044)
+    bool _S3048;
+    if(_S3047)
     {
 
-        _S3045 = height_14 < 0.0f;
+        _S3048 = height_14 < 0.0f;
 
     }
     else
     {
 
-        _S3045 = false;
+        _S3048 = false;
 
     }
 
-    return _S3045;
+    return _S3048;
 }
 
 
 static FarCharge_0 farCharge_0(GridHead_0 * head_5, KernelContext_0 * kernelContext_250)
 {
-    uint32_t _S3046 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(72U);
+    uint32_t _S3049 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(72U);
 
-    uint32_t _S3047 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(76U);
+    uint32_t _S3050 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(76U);
 
-    float q_26 = float64_0(Vector<uint32_t, 2> (_S3046, _S3047));
+    float q_26 = float64_0(Vector<uint32_t, 2> (_S3049, _S3050));
     float h_43 = kernelContext_250->globalParams_0->Look_0->gValue_0.y;
 
     FarCharge_0 c_51;
 
 
-    bool _S3048 = q_26 > 0.0f;
+    bool _S3051 = q_26 > 0.0f;
 
-    float _S3049;
+    float _S3052;
 
-    if(_S3048)
+    if(_S3051)
     {
 
-        _S3049 = q_26 / 4.294967296e+09f * h_43 * h_43 * h_43;
+        _S3052 = q_26 / 4.294967296e+09f * h_43 * h_43 * h_43;
 
     }
     else
     {
 
-        _S3049 = 0.0f;
+        _S3052 = 0.0f;
 
     }
 
-    (&c_51)->total_2 = _S3049;
+    (&c_51)->total_2 = _S3052;
     (&c_51)->centre_1 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
-    if(_S3048)
+    if(_S3051)
     {
 
-        uint32_t _S3050 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(80U);
+        uint32_t _S3053 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(80U);
 
-        uint32_t _S3051 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(84U);
+        uint32_t _S3054 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(84U);
 
-        (&c_51)->centre_1.x = (float64_0(Vector<uint32_t, 2> (_S3050, _S3051)) / q_26 + float(head_5->origin_0.x)) * h_43;
+        (&c_51)->centre_1.x = (float64_0(Vector<uint32_t, 2> (_S3053, _S3054)) / q_26 + float(head_5->origin_0.x)) * h_43;
 
-        uint32_t _S3052 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(88U);
+        uint32_t _S3055 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(88U);
 
-        uint32_t _S3053 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(92U);
+        uint32_t _S3056 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(92U);
 
-        (&c_51)->centre_1.y = (float64_0(Vector<uint32_t, 2> (_S3052, _S3053)) / q_26 + float(head_5->origin_0.y)) * h_43;
+        (&c_51)->centre_1.y = (float64_0(Vector<uint32_t, 2> (_S3055, _S3056)) / q_26 + float(head_5->origin_0.y)) * h_43;
 
-        uint32_t _S3054 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(96U);
+        uint32_t _S3057 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(96U);
 
-        uint32_t _S3055 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(100U);
+        uint32_t _S3058 = (kernelContext_250->globalParams_0->gAux1_0).Load<uint32_t >(100U);
 
-        (&c_51)->centre_1.z = (float64_0(Vector<uint32_t, 2> (_S3054, _S3055)) / q_26 + float(head_5->origin_0.z)) * h_43;
+        (&c_51)->centre_1.z = (float64_0(Vector<uint32_t, 2> (_S3057, _S3058)) / q_26 + float(head_5->origin_0.z)) * h_43;
 
     }
 
@@ -30435,10 +30472,10 @@ static float farAt_0(FarCharge_0 * c_52, Vector<float, 3>  x_43, KernelContext_0
 }
 
 
-void _StaticNodeCS(void* _S3056, void* entryPointParams_44, void* globalParams_45)
+void _StaticNodeCS(void* _S3059, void* entryPointParams_44, void* globalParams_45)
 {
 
-    ComputeThreadVaryingInput * _S3057 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3056));
+    ComputeThreadVaryingInput * _S3060 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3059));
 
     KernelContext_0 kernelContext_252;
 
@@ -30448,33 +30485,33 @@ void _StaticNodeCS(void* _S3056, void* entryPointParams_44, void* globalParams_4
 
     (&kernelContext_252)->sTableBase_0 = 0U;
 
-    uint32_t _S3058 = threadIndex_0(_S3057->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3057->groupThreadID, 64U, &kernelContext_252);
+    uint32_t _S3061 = threadIndex_0(_S3060->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3060->groupThreadID, 64U, &kernelContext_252);
 
-    GridHead_0 _S3059 = gridHead_0(false, &kernelContext_252);
+    GridHead_0 _S3062 = gridHead_0(false, &kernelContext_252);
 
 
-    if((_S3058 >> int(6)) >= (U32_min((_S3059.count_0), ((&kernelContext_252)->globalParams_0->Look_0->gFlag2_0.w))))
+    if((_S3061 >> int(6)) >= (U32_min((_S3062.count_0), ((&kernelContext_252)->globalParams_0->Look_0->gFlag2_0.w))))
     {
 
         return;
     }
 
-    Vector<int32_t, 3>  _S3060 = gridCoordinates_0(false, _S3058, &kernelContext_252);
+    Vector<int32_t, 3>  _S3063 = gridCoordinates_0(false, _S3061, &kernelContext_252);
 
-    Vector<int32_t, 3>  world_6 = _S3060 + _S3059.origin_0;
+    Vector<int32_t, 3>  world_6 = _S3063 + _S3062.origin_0;
 
-    bool _S3061 = gridSolid_0(world_6, &kernelContext_252);
+    bool _S3064 = gridSolid_0(world_6, &kernelContext_252);
 
-    uint32_t _S3062 = _S3058 * 12U;
+    uint32_t _S3065 = _S3061 * 12U;
 
-    uint32_t _S3063 = ((&kernelContext_252)->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t((_S3062 + 4U) * 4U)));
+    uint32_t _S3066 = ((&kernelContext_252)->globalParams_0->gOut_0).Load<uint32_t >(uint32_t(int32_t((_S3065 + 4U) * 4U)));
 
     bool unknown_1;
 
-    if(_S3063 <= 4U)
+    if(_S3066 <= 4U)
     {
 
-        unknown_1 = !_S3061;
+        unknown_1 = !_S3064;
 
     }
     else
@@ -30483,11 +30520,11 @@ void _StaticNodeCS(void* _S3056, void* entryPointParams_44, void* globalParams_4
         unknown_1 = false;
 
     }
-    uint32_t _S3064 = (_S3062 + 1U) * 4U;
+    uint32_t _S3067 = (_S3065 + 1U) * 4U;
 
     uint32_t e_11;
 
-    if(_S3061)
+    if(_S3064)
     {
 
         e_11 = 1U;
@@ -30500,31 +30537,31 @@ void _StaticNodeCS(void* _S3056, void* entryPointParams_44, void* globalParams_4
 
     }
 
-    uint32_t _S3065;
+    uint32_t _S3068;
 
     if(unknown_1)
     {
 
-        _S3065 = 2U;
+        _S3068 = 2U;
 
     }
     else
     {
 
-        _S3065 = 0U;
+        _S3068 = 0U;
 
     }
 
-    (&kernelContext_252)->globalParams_0->gOut_0.Store(_S3064,e_11 | _S3065);
+    (&kernelContext_252)->globalParams_0->gOut_0.Store(_S3067,e_11 | _S3068);
 
-    GridHead_0 _S3066 = _S3059;
+    GridHead_0 _S3069 = _S3062;
 
-    FarCharge_0 _S3067 = farCharge_0(&_S3066, &kernelContext_252);
+    FarCharge_0 _S3070 = farCharge_0(&_S3069, &kernelContext_252);
 
     float source_1;
 
 
-    if(_S3061)
+    if(_S3064)
     {
 
         source_1 = 0.0f;
@@ -30533,21 +30570,21 @@ void _StaticNodeCS(void* _S3056, void* entryPointParams_44, void* globalParams_4
     else
     {
 
-        GridHead_0 _S3068 = _S3059;
+        GridHead_0 _S3071 = _S3062;
 
-        FarChargeD_0 _S3069 = farChargeD_0(false, &_S3068, &kernelContext_252);
+        FarChargeD_0 _S3072 = farChargeD_0(false, &_S3071, &kernelContext_252);
 
-        Vector<float, 3>  _S3070 = gridPosition_0(world_6, &kernelContext_252);
+        Vector<float, 3>  _S3073 = gridPosition_0(world_6, &kernelContext_252);
 
-        FarChargeD_0 _S3071 = _S3069;
+        FarChargeD_0 _S3074 = _S3072;
 
-        float _S3072 = farAtD_0(&_S3071, _S3070, &kernelContext_252);
+        float _S3075 = farAtD_0(&_S3074, _S3073, &kernelContext_252);
 
-        source_1 = _S3072;
+        source_1 = _S3075;
 
     }
 
-    storeNode_0(_S3058, 0U, source_1, &kernelContext_252);
+    storeNode_0(_S3061, 0U, source_1, &kernelContext_252);
 
 
     if(!unknown_1)
@@ -30556,15 +30593,15 @@ void _StaticNodeCS(void* _S3056, void* entryPointParams_44, void* globalParams_4
         return;
     }
 
-    float _S3073 = (U32_asfloat(((&kernelContext_252)->globalParams_0->Look_0->gOctaveSeeds_0[int(2)].y)));
+    float _S3076 = (U32_asfloat(((&kernelContext_252)->globalParams_0->Look_0->gOctaveSeeds_0[int(2)].y)));
 
-    Vector<uint32_t, 2>  _S3074 = sumIn_0(_S3058, 0U, &kernelContext_252);
+    Vector<uint32_t, 2>  _S3077 = sumIn_0(_S3061, 0U, &kernelContext_252);
 
-    float _S3075 = _S3073 * (float64_0(_S3074) / 4.294967296e+09f);
+    float _S3078 = _S3076 * (float64_0(_S3077) / 4.294967296e+09f);
 
     e_11 = 0U;
 
-    source_1 = _S3075;
+    source_1 = _S3078;
     for(;;)
     {
 
@@ -30577,11 +30614,11 @@ void _StaticNodeCS(void* _S3056, void* entryPointParams_44, void* globalParams_4
             break;
         }
 
-        int32_t _S3076;
+        int32_t _S3079;
         if(e_11 == 0U)
         {
 
-            _S3076 = int(-1);
+            _S3079 = int(-1);
 
         }
         else
@@ -30590,24 +30627,24 @@ void _StaticNodeCS(void* _S3056, void* entryPointParams_44, void* globalParams_4
             if(e_11 == 1U)
             {
 
-                _S3076 = int(1);
+                _S3079 = int(1);
 
             }
             else
             {
 
-                _S3076 = int(0);
+                _S3079 = int(0);
 
             }
 
         }
 
-        int32_t _S3077;
+        int32_t _S3080;
 
         if(e_11 == 2U)
         {
 
-            _S3077 = int(-1);
+            _S3080 = int(-1);
 
         }
         else
@@ -30616,24 +30653,24 @@ void _StaticNodeCS(void* _S3056, void* entryPointParams_44, void* globalParams_4
             if(e_11 == 3U)
             {
 
-                _S3077 = int(1);
+                _S3080 = int(1);
 
             }
             else
             {
 
-                _S3077 = int(0);
+                _S3080 = int(0);
 
             }
 
         }
 
-        int32_t _S3078;
+        int32_t _S3081;
 
         if(e_11 == 4U)
         {
 
-            _S3078 = int(-1);
+            _S3081 = int(-1);
 
         }
         else
@@ -30642,35 +30679,35 @@ void _StaticNodeCS(void* _S3056, void* entryPointParams_44, void* globalParams_4
             if(e_11 == 5U)
             {
 
-                _S3078 = int(1);
+                _S3081 = int(1);
 
             }
             else
             {
 
-                _S3078 = int(0);
+                _S3081 = int(0);
 
             }
 
         }
 
-        Vector<int32_t, 3>  step_12 = Vector<int32_t, 3> (_S3076, _S3077, _S3078);
-        Vector<int32_t, 3>  _S3079 = _S3060 + step_12;
+        Vector<int32_t, 3>  step_12 = Vector<int32_t, 3> (_S3079, _S3080, _S3081);
+        Vector<int32_t, 3>  _S3082 = _S3063 + step_12;
 
-        GridHead_0 _S3080 = _S3059;
+        GridHead_0 _S3083 = _S3062;
 
-        uint32_t _S3081 = gridNode_0(false, &_S3080, _S3079, &kernelContext_252);
+        uint32_t _S3084 = gridNode_0(false, &_S3083, _S3082, &kernelContext_252);
 
-        if(_S3081 == 4294967295U)
+        if(_S3084 == 4294967295U)
         {
 
-            Vector<float, 3>  _S3082 = gridPosition_0(world_6 + step_12, &kernelContext_252);
+            Vector<float, 3>  _S3085 = gridPosition_0(world_6 + step_12, &kernelContext_252);
 
-            FarCharge_0 _S3083 = _S3067;
+            FarCharge_0 _S3086 = _S3070;
 
-            float _S3084 = farAt_0(&_S3083, _S3082, &kernelContext_252);
+            float _S3087 = farAt_0(&_S3086, _S3085, &kernelContext_252);
 
-            source_1 = source_1 + _S3084;
+            source_1 = source_1 + _S3087;
 
         }
 
@@ -30678,7 +30715,7 @@ void _StaticNodeCS(void* _S3056, void* entryPointParams_44, void* globalParams_4
 
     }
 
-    storeNode_0(_S3058, 2U, source_1, &kernelContext_252);
+    storeNode_0(_S3061, 2U, source_1, &kernelContext_252);
 
     return;
 }
@@ -30687,9 +30724,9 @@ void _StaticNodeCS(void* _S3056, void* entryPointParams_44, void* globalParams_4
 static void staticFieldD_0(uint32_t at_41, GridHead_0 * head_6, Vector<int32_t, 3>  c_53, Vector<int32_t, 3>  world_7, KernelContext_0 * kernelContext_253)
 {
 
-    FarChargeD_0 _S3085 = farChargeD_0(false, head_6, kernelContext_253);
+    FarChargeD_0 _S3088 = farChargeD_0(false, head_6, kernelContext_253);
 
-    float _S3086 = nodeFloat_0(at_41, 0U, kernelContext_253);
+    float _S3089 = nodeFloat_0(at_41, 0U, kernelContext_253);
 
 
     FixedArray<float, 6>  phi_1;
@@ -30707,11 +30744,11 @@ static void staticFieldD_0(uint32_t at_41, GridHead_0 * head_6, Vector<int32_t, 
             break;
         }
 
-        int32_t _S3087;
+        int32_t _S3090;
         if(e_12 == 0U)
         {
 
-            _S3087 = int(-1);
+            _S3090 = int(-1);
 
         }
         else
@@ -30720,24 +30757,24 @@ static void staticFieldD_0(uint32_t at_41, GridHead_0 * head_6, Vector<int32_t, 
             if(e_12 == 1U)
             {
 
-                _S3087 = int(1);
+                _S3090 = int(1);
 
             }
             else
             {
 
-                _S3087 = int(0);
+                _S3090 = int(0);
 
             }
 
         }
 
-        int32_t _S3088;
+        int32_t _S3091;
 
         if(e_12 == 2U)
         {
 
-            _S3088 = int(-1);
+            _S3091 = int(-1);
 
         }
         else
@@ -30746,24 +30783,24 @@ static void staticFieldD_0(uint32_t at_41, GridHead_0 * head_6, Vector<int32_t, 
             if(e_12 == 3U)
             {
 
-                _S3088 = int(1);
+                _S3091 = int(1);
 
             }
             else
             {
 
-                _S3088 = int(0);
+                _S3091 = int(0);
 
             }
 
         }
 
-        int32_t _S3089;
+        int32_t _S3092;
 
         if(e_12 == 4U)
         {
 
-            _S3089 = int(-1);
+            _S3092 = int(-1);
 
         }
         else
@@ -30772,81 +30809,81 @@ static void staticFieldD_0(uint32_t at_41, GridHead_0 * head_6, Vector<int32_t, 
             if(e_12 == 5U)
             {
 
-                _S3089 = int(1);
+                _S3092 = int(1);
 
             }
             else
             {
 
-                _S3089 = int(0);
+                _S3092 = int(0);
 
             }
 
         }
 
-        Vector<int32_t, 3>  step_13 = Vector<int32_t, 3> (_S3087, _S3088, _S3089);
+        Vector<int32_t, 3>  step_13 = Vector<int32_t, 3> (_S3090, _S3091, _S3092);
 
-        uint32_t _S3090 = gridNode_0(false, head_6, c_53 + step_13, kernelContext_253);
+        uint32_t _S3093 = gridNode_0(false, head_6, c_53 + step_13, kernelContext_253);
 
-        float _S3091;
+        float _S3094;
 
-        if(_S3090 == 4294967295U)
+        if(_S3093 == 4294967295U)
         {
 
-            Vector<float, 3>  _S3092 = gridPosition_0(world_7 + step_13, kernelContext_253);
+            Vector<float, 3>  _S3095 = gridPosition_0(world_7 + step_13, kernelContext_253);
 
-            FarChargeD_0 _S3093 = _S3085;
+            FarChargeD_0 _S3096 = _S3088;
 
-            float _S3094 = farAtD_0(&_S3093, _S3092, kernelContext_253);
+            float _S3097 = farAtD_0(&_S3096, _S3095, kernelContext_253);
 
-            _S3091 = _S3094;
+            _S3094 = _S3097;
 
         }
         else
         {
 
-            uint32_t _S3095 = nodeFlags_0(_S3090, kernelContext_253);
+            uint32_t _S3098 = nodeFlags_0(_S3093, kernelContext_253);
 
-            if((_S3095 & 1U) != 0U)
+            if((_S3098 & 1U) != 0U)
             {
 
-                _S3091 = _S3086;
+                _S3094 = _S3089;
 
             }
             else
             {
 
-                float _S3096 = nodeFloat_0(_S3090, 0U, kernelContext_253);
+                float _S3099 = nodeFloat_0(_S3093, 0U, kernelContext_253);
 
-                _S3091 = _S3096;
+                _S3094 = _S3099;
 
             }
 
         }
 
-        phi_1[e_12] = _S3091;
+        phi_1[e_12] = _S3094;
 
         e_12 = e_12 + 1U;
 
     }
 
-    uint32_t _S3097 = at_41 * 12U;
+    uint32_t _S3100 = at_41 * 12U;
 
-    uint32_t _S3098 = (_S3097 + 5U) * 4U;
+    uint32_t _S3101 = (_S3100 + 5U) * 4U;
 
-    Vector<uint32_t, 3>  _S3099 = asuint_0(Vector<float, 3> (phi_1[int(0)] - phi_1[int(1)], phi_1[int(2)] - phi_1[int(3)], phi_1[int(4)] - phi_1[int(5)]) * (Vector<float, 3> )(U32_asfloat((kernelContext_253->globalParams_0->Look_0->gOctaveSeeds_0[int(2)].x))));
+    Vector<uint32_t, 3>  _S3102 = asuint_0(Vector<float, 3> (phi_1[int(0)] - phi_1[int(1)], phi_1[int(2)] - phi_1[int(3)], phi_1[int(4)] - phi_1[int(5)]) * (Vector<float, 3> )(U32_asfloat((kernelContext_253->globalParams_0->Look_0->gOctaveSeeds_0[int(2)].x))));
 
-    RWByteAddressBuffer _S3100 = kernelContext_253->globalParams_0->gOut_0;
+    RWByteAddressBuffer _S3103 = kernelContext_253->globalParams_0->gOut_0;
 
-    kernelContext_253->globalParams_0->gOut_0.Store(_S3098,_S3099.x);
+    kernelContext_253->globalParams_0->gOut_0.Store(_S3101,_S3102.x);
 
-    _S3100.Store(_S3098 + 4U,_S3099.y);
+    _S3103.Store(_S3101 + 4U,_S3102.y);
 
-    _S3100.Store(_S3098 + 8U,_S3099.z);
+    _S3103.Store(_S3101 + 8U,_S3102.z);
 
-    Vector<uint32_t, 2>  _S3101 = sumIn_0(at_41, 0U, kernelContext_253);
+    Vector<uint32_t, 2>  _S3104 = sumIn_0(at_41, 0U, kernelContext_253);
 
-    if(zero64_0(_S3101))
+    if(zero64_0(_S3104))
     {
 
         return;
@@ -30877,9 +30914,9 @@ static void staticFieldD_0(uint32_t at_41, GridHead_0 * head_6, Vector<int32_t, 
 
         Vector<int32_t, 3>  off_2 = cornerOf_0(d_47);
 
-        uint32_t _S3102 = gridNode_0(false, head_6, c_53 - off_2, kernelContext_253);
+        uint32_t _S3105 = gridNode_0(false, head_6, c_53 - off_2, kernelContext_253);
 
-        if(_S3102 == 4294967295U)
+        if(_S3105 == 4294967295U)
         {
 
             d_47 = d_47 + 1U;
@@ -30887,11 +30924,11 @@ static void staticFieldD_0(uint32_t at_41, GridHead_0 * head_6, Vector<int32_t, 
             continue;
         }
 
-        Vector<uint32_t, 2>  _S3103 = sumIn_0(_S3102, 1U, kernelContext_253);
+        Vector<uint32_t, 2>  _S3106 = sumIn_0(_S3105, 1U, kernelContext_253);
 
 
 
-        double m_24 = double64_0(_S3103);
+        double m_24 = double64_0(_S3106);
         if(!(m_24 > 0.0))
         {
 
@@ -30902,16 +30939,16 @@ static void staticFieldD_0(uint32_t at_41, GridHead_0 * head_6, Vector<int32_t, 
 
         sum_15[int(0)] = sum_15[int(0)] + m_24;
 
-        Vector<uint32_t, 2>  _S3104 = sumIn_0(_S3102, 2U, kernelContext_253);
-        sum_15[1U] = sum_15[1U] + (double64_0(_S3104) - m_24 * double(off_2.x));
+        Vector<uint32_t, 2>  _S3107 = sumIn_0(_S3105, 2U, kernelContext_253);
+        sum_15[1U] = sum_15[1U] + (double64_0(_S3107) - m_24 * double(off_2.x));
 
-        Vector<uint32_t, 2>  _S3105 = sumIn_0(_S3102, 3U, kernelContext_253);
+        Vector<uint32_t, 2>  _S3108 = sumIn_0(_S3105, 3U, kernelContext_253);
 
-        sum_15[2U] = sum_15[2U] + (double64_0(_S3105) - m_24 * double(off_2.y));
+        sum_15[2U] = sum_15[2U] + (double64_0(_S3108) - m_24 * double(off_2.y));
 
-        Vector<uint32_t, 2>  _S3106 = sumIn_0(_S3102, 4U, kernelContext_253);
+        Vector<uint32_t, 2>  _S3109 = sumIn_0(_S3105, 4U, kernelContext_253);
 
-        sum_15[3U] = sum_15[3U] + (double64_0(_S3106) - m_24 * double(off_2.z));
+        sum_15[3U] = sum_15[3U] + (double64_0(_S3109) - m_24 * double(off_2.z));
 
         d_47 = d_47 + 1U;
 
@@ -30923,30 +30960,30 @@ static void staticFieldD_0(uint32_t at_41, GridHead_0 * head_6, Vector<int32_t, 
         return;
     }
 
-    Vector<float, 3>  _S3107 = gridPosition_0(world_7, kernelContext_253);
+    Vector<float, 3>  _S3110 = gridPosition_0(world_7, kernelContext_253);
 
-    uint32_t _S3108 = (_S3097 + 8U) * 4U;
+    uint32_t _S3111 = (_S3100 + 8U) * 4U;
 
-    Vector<uint32_t, 3>  _S3109 = asuint_0(_S3107 + Vector<float, 3> (float(sum_15[int(1)] / sum_15[int(0)]), float(sum_15[int(2)] / sum_15[int(0)]), float(sum_15[int(3)] / sum_15[int(0)])) * (Vector<float, 3> )kernelContext_253->globalParams_0->Look_0->gValue_0.y);
+    Vector<uint32_t, 3>  _S3112 = asuint_0(_S3110 + Vector<float, 3> (float(sum_15[int(1)] / sum_15[int(0)]), float(sum_15[int(2)] / sum_15[int(0)]), float(sum_15[int(3)] / sum_15[int(0)])) * (Vector<float, 3> )kernelContext_253->globalParams_0->Look_0->gValue_0.y);
 
-    RWByteAddressBuffer _S3110 = kernelContext_253->globalParams_0->gOut_0;
+    RWByteAddressBuffer _S3113 = kernelContext_253->globalParams_0->gOut_0;
 
-    kernelContext_253->globalParams_0->gOut_0.Store(_S3108,_S3109.x);
+    kernelContext_253->globalParams_0->gOut_0.Store(_S3111,_S3112.x);
 
-    _S3110.Store(_S3108 + 4U,_S3109.y);
+    _S3113.Store(_S3111 + 4U,_S3112.y);
 
-    _S3110.Store(_S3108 + 8U,_S3109.z);
+    _S3113.Store(_S3111 + 8U,_S3112.z);
 
-    storeNode_0(at_41, 11U, float(double64_0(_S3101) / 4.294967296e+09), kernelContext_253);
+    storeNode_0(at_41, 11U, float(double64_0(_S3104) / 4.294967296e+09), kernelContext_253);
 
     return;
 }
 
 
-void _StaticFieldCS(void* _S3111, void* entryPointParams_45, void* globalParams_46)
+void _StaticFieldCS(void* _S3114, void* entryPointParams_45, void* globalParams_46)
 {
 
-    ComputeThreadVaryingInput * _S3112 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3111));
+    ComputeThreadVaryingInput * _S3115 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3114));
 
     KernelContext_0 kernelContext_254;
 
@@ -30956,31 +30993,31 @@ void _StaticFieldCS(void* _S3111, void* entryPointParams_45, void* globalParams_
 
     (&kernelContext_254)->sTableBase_0 = 0U;
 
-    uint32_t _S3113 = threadIndex_0(_S3112->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3112->groupThreadID, 64U, &kernelContext_254);
+    uint32_t _S3116 = threadIndex_0(_S3115->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3115->groupThreadID, 64U, &kernelContext_254);
 
-    GridHead_0 _S3114 = gridHead_0(false, &kernelContext_254);
+    GridHead_0 _S3117 = gridHead_0(false, &kernelContext_254);
 
 
-    if((_S3113 >> int(6)) >= (U32_min((_S3114.count_0), ((&kernelContext_254)->globalParams_0->Look_0->gFlag2_0.w))))
+    if((_S3116 >> int(6)) >= (U32_min((_S3117.count_0), ((&kernelContext_254)->globalParams_0->Look_0->gFlag2_0.w))))
     {
 
         return;
     }
 
-    uint32_t _S3115 = nodeFlags_0(_S3113, &kernelContext_254);
-    if((_S3115 & 1U) != 0U)
+    uint32_t _S3118 = nodeFlags_0(_S3116, &kernelContext_254);
+    if((_S3118 & 1U) != 0U)
     {
 
         return;
     }
 
-    Vector<int32_t, 3>  _S3116 = gridCoordinates_0(false, _S3113, &kernelContext_254);
+    Vector<int32_t, 3>  _S3119 = gridCoordinates_0(false, _S3116, &kernelContext_254);
 
-    Vector<int32_t, 3>  world_8 = _S3116 + _S3114.origin_0;
+    Vector<int32_t, 3>  world_8 = _S3119 + _S3117.origin_0;
 
-    GridHead_0 _S3117 = _S3114;
+    GridHead_0 _S3120 = _S3117;
 
-    staticFieldD_0(_S3113, &_S3117, _S3116, world_8, &kernelContext_254);
+    staticFieldD_0(_S3116, &_S3120, _S3119, world_8, &kernelContext_254);
 
 
 
@@ -31007,12 +31044,12 @@ static Vector<float, 3>  staticMove_0(GridHead_0 * head_7, Vector<float, 3>  p_6
         heading_1 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
     }
-    Vector<float, 3>  _S3118 = (own_7 - heading_1 * (Vector<float, 3> )dot_0(own_7, heading_1)) * (Vector<float, 3> )(0.25f * kernelContext_255->globalParams_0->Look_0->gValue_0.y);
+    Vector<float, 3>  _S3121 = (own_7 - heading_1 * (Vector<float, 3> )dot_0(own_7, heading_1)) * (Vector<float, 3> )(0.25f * kernelContext_255->globalParams_0->Look_0->gValue_0.y);
 
-    Vector<int32_t, 3>  _S3119 = head_7->origin_0;
+    Vector<int32_t, 3>  _S3122 = head_7->origin_0;
     FixedArray<float, 8>  weights_3;
 
-    Vector<int32_t, 3>  _S3120 = cellWeights_0(p_67, head_7->origin_0, &weights_3, kernelContext_255);
+    Vector<int32_t, 3>  _S3123 = cellWeights_0(p_67, head_7->origin_0, &weights_3, kernelContext_255);
 
     Vector<float, 3>  push_1 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
@@ -31035,11 +31072,11 @@ static Vector<float, 3>  staticMove_0(GridHead_0 * head_7, Vector<float, 3>  p_6
             break;
         }
 
-        Vector<int32_t, 3>  corner_2 = _S3120 + cornerOf_0(d_48);
+        Vector<int32_t, 3>  corner_2 = _S3123 + cornerOf_0(d_48);
 
-        uint32_t _S3121 = gridNode_0(false, head_7, corner_2, kernelContext_255);
+        uint32_t _S3124 = gridNode_0(false, head_7, corner_2, kernelContext_255);
 
-        if(_S3121 == 4294967295U)
+        if(_S3124 == 4294967295U)
         {
 
             d_48 = d_48 + 1U;
@@ -31050,19 +31087,19 @@ static Vector<float, 3>  staticMove_0(GridHead_0 * head_7, Vector<float, 3>  p_6
 
         float w_69 = weights_3[d_48];
 
-        Vector<float, 3>  _S3122 = nodeIn3_0(_S3121, 5U, kernelContext_255);
-        Vector<float, 3>  _S3123 = push_2 + _S3122 * (Vector<float, 3> )weights_3[d_48];
+        Vector<float, 3>  _S3125 = nodeIn3_0(_S3124, 5U, kernelContext_255);
+        Vector<float, 3>  _S3126 = push_2 + _S3125 * (Vector<float, 3> )weights_3[d_48];
 
-        float _S3124 = nodeIn_0(_S3121, 11U, kernelContext_255);
+        float _S3127 = nodeIn_0(_S3124, 11U, kernelContext_255);
 
         Vector<float, 3>  local_2;
 
-        if(_S3124 > 0.0f)
+        if(_S3127 > 0.0f)
         {
 
-            Vector<float, 3>  _S3125 = nodeIn3_0(_S3121, 8U, kernelContext_255);
+            Vector<float, 3>  _S3128 = nodeIn3_0(_S3124, 8U, kernelContext_255);
 
-            local_2 = local_1 + (p_67 - _S3125 + _S3118) * (Vector<float, 3> )(w_69 * _S3124);
+            local_2 = local_1 + (p_67 - _S3128 + _S3121) * (Vector<float, 3> )(w_69 * _S3127);
 
         }
         else
@@ -31074,10 +31111,10 @@ static Vector<float, 3>  staticMove_0(GridHead_0 * head_7, Vector<float, 3>  p_6
         float wallHeight_3;
         Vector<float, 3>  wallNormal_3;
 
-        bool _S3126 = gridWall_0(corner_2 + _S3119, &wallHeight_3, &wallNormal_3, kernelContext_255);
+        bool _S3129 = gridWall_0(corner_2 + _S3122, &wallHeight_3, &wallNormal_3, kernelContext_255);
 
         Vector<float, 3>  normal_8;
-        if(_S3126)
+        if(_S3129)
         {
 
             normal_8 = normal_7 + wallNormal_3 * (Vector<float, 3> )w_69;
@@ -31090,7 +31127,7 @@ static Vector<float, 3>  staticMove_0(GridHead_0 * head_7, Vector<float, 3>  p_6
 
         }
 
-        push_2 = _S3123;
+        push_2 = _S3126;
 
         local_1 = local_2;
 
@@ -31150,21 +31187,21 @@ static Vector<float, 3>  staticMove_0(GridHead_0 * head_7, Vector<float, 3>  p_6
     Vector<float, 3>  move_4 = push_2 * (Vector<float, 3> )q_27;
     float len_11 = len3_0(move_4);
 
-    bool _S3127;
+    bool _S3130;
     if(!(len_11 > 0.0f))
     {
 
-        _S3127 = true;
+        _S3130 = true;
 
     }
     else
     {
 
-        _S3127 = !finiteFloat_0(len_11);
+        _S3130 = !finiteFloat_0(len_11);
 
     }
 
-    if(_S3127)
+    if(_S3130)
     {
 
         return push_1;
@@ -31177,18 +31214,18 @@ static Vector<float, 3>  staticMove_0(GridHead_0 * head_7, Vector<float, 3>  p_6
 static void staticBeyondAdd_0(uint32_t begin_43, uint32_t n_64, uint32_t j_37, float length_5, FixedArray<double, 6>  * sum_16, KernelContext_0 * kernelContext_256)
 {
 
-    uint32_t _S3128 = begin_43 + j_37;
+    uint32_t _S3131 = begin_43 + j_37;
 
-    Vector<float, 3>  _S3129 = loadPoint_0(_S3128, kernelContext_256);
+    Vector<float, 3>  _S3132 = loadPoint_0(_S3131, kernelContext_256);
 
     float next_3;
 
     if((j_37 + 1U) < n_64)
     {
 
-        Vector<float, 3>  _S3130 = loadPoint_0(_S3128 + 1U, kernelContext_256);
+        Vector<float, 3>  _S3133 = loadPoint_0(_S3131 + 1U, kernelContext_256);
 
-        next_3 = lengthExact_0(_S3130 - _S3129);
+        next_3 = lengthExact_0(_S3133 - _S3132);
 
     }
     else
@@ -31198,23 +31235,23 @@ static void staticBeyondAdd_0(uint32_t begin_43, uint32_t n_64, uint32_t j_37, f
 
     }
 
-    Vector<float, 3>  _S3131 = loadPoint_0(_S3128 - 1U, kernelContext_256);
-    float share_5 = 0.5f * (lengthExact_0(_S3129 - _S3131) + next_3) / length_5;
-    uint32_t _S3132 = _S3128 * 12U;
+    Vector<float, 3>  _S3134 = loadPoint_0(_S3131 - 1U, kernelContext_256);
+    float share_5 = 0.5f * (lengthExact_0(_S3132 - _S3134) + next_3) / length_5;
+    uint32_t _S3135 = _S3131 * 12U;
 
-    RWByteAddressBuffer _S3133 = kernelContext_256->globalParams_0->gOut2_0;
+    RWByteAddressBuffer _S3136 = kernelContext_256->globalParams_0->gOut2_0;
 
-    uint32_t _S3134 = (kernelContext_256->globalParams_0->gOut2_0).Load<uint32_t >(_S3132);
+    uint32_t _S3137 = (kernelContext_256->globalParams_0->gOut2_0).Load<uint32_t >(_S3135);
 
-    uint32_t _S3135 = (_S3133).Load<uint32_t >(_S3132 + 4U);
+    uint32_t _S3138 = (_S3136).Load<uint32_t >(_S3135 + 4U);
 
-    uint32_t _S3136 = (_S3133).Load<uint32_t >(_S3132 + 8U);
+    uint32_t _S3139 = (_S3136).Load<uint32_t >(_S3135 + 8U);
 
-    Vector<float, 3>  fw_1 = asfloat_0(Vector<uint32_t, 3> (_S3134, _S3135, _S3136)) * (Vector<float, 3> )share_5;
+    Vector<float, 3>  fw_1 = asfloat_0(Vector<uint32_t, 3> (_S3137, _S3138, _S3139)) * (Vector<float, 3> )share_5;
 
-    Vector<float, 3>  _S3137 = loadPoint_0(begin_43, kernelContext_256);
+    Vector<float, 3>  _S3140 = loadPoint_0(begin_43, kernelContext_256);
 
-    Vector<float, 3>  t_55 = cross_0(_S3129 - _S3137, fw_1);
+    Vector<float, 3>  t_55 = cross_0(_S3132 - _S3140, fw_1);
     (*sum_16)[int(0)] = (*sum_16)[int(0)] + double(fw_1.x);
     (*sum_16)[int(1)] = (*sum_16)[int(1)] + double(fw_1.y);
     (*sum_16)[int(2)] = (*sum_16)[int(2)] + double(fw_1.z);
@@ -31230,7 +31267,7 @@ static void staticBeyondAdd_0(uint32_t begin_43, uint32_t n_64, uint32_t j_37, f
 static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, KernelContext_0 * kernelContext_257)
 {
 
-    bool _S3138;
+    bool _S3141;
     FixedArray<FixedArray<double, 6> , 128>  kept_4;
     FixedArray<double, 6>  sum_17;
 
@@ -31245,7 +31282,7 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
     sum_17[int(4)] = 0.0;
 
     sum_17[int(5)] = 0.0;
-    uint32_t _S3139 = (n_65 + 32U - 1U) / 32U;
+    uint32_t _S3142 = (n_65 + 32U - 1U) / 32U;
 
     uint32_t j_38 = n_65;
     for(;;)
@@ -31262,35 +31299,35 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
             break;
         }
 
-        uint32_t _S3140 = j_39 + 1U;
+        uint32_t _S3143 = j_39 + 1U;
 
-        if((_S3140 % 32U) == 0U)
+        if((_S3143 % 32U) == 0U)
         {
 
-            _S3138 = (_S3140 / 32U) < 128U;
+            _S3141 = (_S3143 / 32U) < 128U;
 
         }
         else
         {
 
-            _S3138 = false;
+            _S3141 = false;
 
         }
 
-        if(_S3138)
+        if(_S3141)
         {
 
-            kept_4[_S3140 / 32U][0U] = sum_17[0U];
+            kept_4[_S3143 / 32U][0U] = sum_17[0U];
 
-            kept_4[_S3140 / 32U][1U] = sum_17[1U];
+            kept_4[_S3143 / 32U][1U] = sum_17[1U];
 
-            kept_4[_S3140 / 32U][2U] = sum_17[2U];
+            kept_4[_S3143 / 32U][2U] = sum_17[2U];
 
-            kept_4[_S3140 / 32U][3U] = sum_17[3U];
+            kept_4[_S3143 / 32U][3U] = sum_17[3U];
 
-            kept_4[_S3140 / 32U][4U] = sum_17[4U];
+            kept_4[_S3143 / 32U][4U] = sum_17[4U];
 
-            kept_4[_S3140 / 32U][5U] = sum_17[5U];
+            kept_4[_S3143 / 32U][5U] = sum_17[5U];
 
         }
 
@@ -31300,12 +31337,12 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
 
     }
 
-    Vector<float, 3>  _S3141 = loadPoint_0(begin_44, kernelContext_257);
+    Vector<float, 3>  _S3144 = loadPoint_0(begin_44, kernelContext_257);
 
-    double _S3142 = double(length_6);
+    double _S3145 = double(length_6);
 
-    double _S3143 = _S3142 * _S3142 * _S3142;
-    Vector<float, 4>  _S3144 = Vector<float, 4> (0.0f, 0.0f, 0.0f, 1.0f);
+    double _S3146 = _S3145 * _S3145 * _S3145;
+    Vector<float, 4>  _S3147 = Vector<float, 4> (0.0f, 0.0f, 0.0f, 1.0f);
 
 
     FixedArray<FixedArray<double, 6> , 32>  beyond_1;
@@ -31314,13 +31351,13 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
 
     uint32_t first_7 = n_65;
 
-    Vector<float, 4>  carried_3 = _S3144;
+    Vector<float, 4>  carried_3 = _S3147;
 
-    Vector<float, 3>  bent_2 = _S3141;
+    Vector<float, 3>  bent_2 = _S3144;
     for(;;)
     {
 
-        if(k_55 < _S3139)
+        if(k_55 < _S3142)
         {
         }
         else
@@ -31328,86 +31365,35 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
 
             break;
         }
-        uint32_t _S3145 = k_55 * 32U;
+        uint32_t _S3148 = k_55 * 32U;
 
-        uint32_t _S3146 = (U32_max((_S3145), (1U)));
+        uint32_t _S3149 = (U32_max((_S3148), (1U)));
 
-        uint32_t _S3147 = k_55 + 1U;
+        uint32_t _S3150 = k_55 + 1U;
 
-        uint32_t _S3148 = (U32_min((_S3147 * 32U), (n_65)));
+        uint32_t _S3151 = (U32_min((_S3150 * 32U), (n_65)));
         FixedArray<double, 6>  run_0;
-        if(_S3147 < 128U)
+        if(_S3150 < 128U)
         {
 
-            _S3138 = true;
+            _S3141 = true;
 
         }
         else
         {
 
-            _S3138 = _S3148 == n_65;
+            _S3141 = _S3151 == n_65;
 
         }
 
-        if(_S3138)
+        if(_S3141)
         {
 
-            bool _S3149 = _S3148 == n_65;
-
-            double _S3150;
-
-            if(_S3149)
-            {
-
-                _S3150 = 0.0;
-
-            }
-            else
-            {
-
-                _S3150 = kept_4[_S3147][0U];
-
-            }
-
-            run_0[0U] = _S3150;
-
-            double _S3151;
-
-            if(_S3149)
-            {
-
-                _S3151 = 0.0;
-
-            }
-            else
-            {
-
-                _S3151 = kept_4[_S3147][1U];
-
-            }
-
-            run_0[1U] = _S3151;
-
-            double _S3152;
-
-            if(_S3149)
-            {
-
-                _S3152 = 0.0;
-
-            }
-            else
-            {
-
-                _S3152 = kept_4[_S3147][2U];
-
-            }
-
-            run_0[2U] = _S3152;
+            bool _S3152 = _S3151 == n_65;
 
             double _S3153;
 
-            if(_S3149)
+            if(_S3152)
             {
 
                 _S3153 = 0.0;
@@ -31416,15 +31402,15 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
             else
             {
 
-                _S3153 = kept_4[_S3147][3U];
+                _S3153 = kept_4[_S3150][0U];
 
             }
 
-            run_0[3U] = _S3153;
+            run_0[0U] = _S3153;
 
             double _S3154;
 
-            if(_S3149)
+            if(_S3152)
             {
 
                 _S3154 = 0.0;
@@ -31433,15 +31419,15 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
             else
             {
 
-                _S3154 = kept_4[_S3147][4U];
+                _S3154 = kept_4[_S3150][1U];
 
             }
 
-            run_0[4U] = _S3154;
+            run_0[1U] = _S3154;
 
             double _S3155;
 
-            if(_S3149)
+            if(_S3152)
             {
 
                 _S3155 = 0.0;
@@ -31450,11 +31436,62 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
             else
             {
 
-                _S3155 = kept_4[_S3147][5U];
+                _S3155 = kept_4[_S3150][2U];
 
             }
 
-            run_0[5U] = _S3155;
+            run_0[2U] = _S3155;
+
+            double _S3156;
+
+            if(_S3152)
+            {
+
+                _S3156 = 0.0;
+
+            }
+            else
+            {
+
+                _S3156 = kept_4[_S3150][3U];
+
+            }
+
+            run_0[3U] = _S3156;
+
+            double _S3157;
+
+            if(_S3152)
+            {
+
+                _S3157 = 0.0;
+
+            }
+            else
+            {
+
+                _S3157 = kept_4[_S3150][4U];
+
+            }
+
+            run_0[4U] = _S3157;
+
+            double _S3158;
+
+            if(_S3152)
+            {
+
+                _S3158 = 0.0;
+
+            }
+            else
+            {
+
+                _S3158 = kept_4[_S3150][5U];
+
+            }
+
+            run_0[5U] = _S3158;
 
         }
         else
@@ -31477,7 +31514,7 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
 
                 uint32_t j_40 = j_38 - 1U;
 
-                if(j_38 > _S3148)
+                if(j_38 > _S3151)
                 {
                 }
                 else
@@ -31494,14 +31531,14 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
 
         }
 
-        j_38 = _S3148;
+        j_38 = _S3151;
 
         for(;;)
         {
 
             uint32_t j_41 = j_38 - 1U;
 
-            if(j_38 > _S3146)
+            if(j_38 > _S3149)
             {
             }
             else
@@ -31512,23 +31549,23 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
 
             staticBeyondAdd_0(begin_44, n_65, j_41, length_6, &run_0, kernelContext_257);
 
-            beyond_1[j_41 - _S3145][0U] = run_0[0U];
+            beyond_1[j_41 - _S3148][0U] = run_0[0U];
 
-            beyond_1[j_41 - _S3145][1U] = run_0[1U];
+            beyond_1[j_41 - _S3148][1U] = run_0[1U];
 
-            beyond_1[j_41 - _S3145][2U] = run_0[2U];
+            beyond_1[j_41 - _S3148][2U] = run_0[2U];
 
-            beyond_1[j_41 - _S3145][3U] = run_0[3U];
+            beyond_1[j_41 - _S3148][3U] = run_0[3U];
 
-            beyond_1[j_41 - _S3145][4U] = run_0[4U];
+            beyond_1[j_41 - _S3148][4U] = run_0[4U];
 
-            beyond_1[j_41 - _S3145][5U] = run_0[5U];
+            beyond_1[j_41 - _S3148][5U] = run_0[5U];
 
             j_38 = j_41;
 
         }
 
-        uint32_t i_94 = _S3146;
+        uint32_t i_94 = _S3149;
 
         Vector<float, 4>  carried_4 = carried_3;
 
@@ -31541,7 +31578,7 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
         for(;;)
         {
 
-            if(i_94 < _S3148)
+            if(i_94 < _S3151)
             {
             }
             else
@@ -31550,35 +31587,35 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
                 break;
             }
 
-            uint32_t _S3156 = begin_44 + i_94;
+            uint32_t _S3159 = begin_44 + i_94;
 
-            Vector<float, 3>  _S3157 = loadPoint_0(_S3156, kernelContext_257);
+            Vector<float, 3>  _S3160 = loadPoint_0(_S3159, kernelContext_257);
 
-            Vector<float, 3>  _S3158 = loadPoint_0(_S3156 - 1U, kernelContext_257);
-            Vector<float, 3>  segment_2 = _S3157 - _S3158;
+            Vector<float, 3>  _S3161 = loadPoint_0(_S3159 - 1U, kernelContext_257);
+            Vector<float, 3>  segment_2 = _S3160 - _S3161;
             float len_12 = lengthExact_0(segment_2);
             if(len_12 > 0.0f)
             {
 
-                Vector<float, 3>  moment_0 = Vector<float, 3> (float(beyond_1[i_94 - _S3145][int(3)]), float(beyond_1[i_94 - _S3145][int(4)]), float(beyond_1[i_94 - _S3145][int(5)])) - cross_0(_S3158 - _S3141, Vector<float, 3> (float(beyond_1[i_94 - _S3145][int(0)]), float(beyond_1[i_94 - _S3145][int(1)]), float(beyond_1[i_94 - _S3145][int(2)])));
+                Vector<float, 3>  moment_0 = Vector<float, 3> (float(beyond_1[i_94 - _S3148][int(3)]), float(beyond_1[i_94 - _S3148][int(4)]), float(beyond_1[i_94 - _S3148][int(5)])) - cross_0(_S3161 - _S3144, Vector<float, 3> (float(beyond_1[i_94 - _S3148][int(0)]), float(beyond_1[i_94 - _S3148][int(1)]), float(beyond_1[i_94 - _S3148][int(2)])));
 
                 float m_25 = len3_0(moment_0);
-                double _S3159 = double(len_12);
+                double _S3162 = double(len_12);
 
-                float cap_0 = float(3.14159265000000021 * _S3159 / _S3142);
-                float raw_3 = float(8.0 * double(m_25) * _S3159 / _S3143);
+                float cap_0 = float(3.14159265000000021 * _S3162 / _S3145);
+                float raw_3 = float(8.0 * double(m_25) * _S3162 / _S3146);
 
-                bool _S3160;
+                bool _S3163;
                 if(raw_3 > 0.0f)
                 {
 
-                    _S3160 = finiteFloat_0(raw_3);
+                    _S3163 = finiteFloat_0(raw_3);
 
                 }
                 else
                 {
 
-                    _S3160 = false;
+                    _S3163 = false;
 
                 }
 
@@ -31586,13 +31623,13 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
 
                 Vector<float, 4>  carried_5;
 
-                if(_S3160)
+                if(_S3163)
                 {
-                    uint32_t _S3161 = (U32_min((first_8), (i_94)));
+                    uint32_t _S3164 = (U32_min((first_8), (i_94)));
 
                     carried_5 = turnThen_0(carried_4, turnAboutAxis_0(moment_0 / (Vector<float, 3> )m_25, cap_0 * (groomlab_pm_tanh((raw_3 / cap_0)))));
 
-                    first_9 = _S3161;
+                    first_9 = _S3164;
 
                 }
                 else
@@ -31606,38 +31643,38 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
 
 
 
-                Vector<float, 3>  _S3162 = bent_3 + turnApplied_0(carried_5, segment_2 / (Vector<float, 3> )len_12) * (Vector<float, 3> )len_12;
+                Vector<float, 3>  _S3165 = bent_3 + turnApplied_0(carried_5, segment_2 / (Vector<float, 3> )len_12) * (Vector<float, 3> )len_12;
 
                 first_8 = first_9;
 
-                bent_3 = _S3162;
+                bent_3 = _S3165;
 
                 carried_4 = carried_5;
 
             }
 
-            Vector<float, 3>  _S3163;
+            Vector<float, 3>  _S3166;
 
             if(i_94 >= first_8)
             {
 
-                _S3163 = bent_3 - _S3157;
+                _S3166 = bent_3 - _S3160;
 
             }
             else
             {
 
-                _S3163 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
+                _S3166 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
             }
 
-            storePoint_0(kernelContext_257->globalParams_0->gOut2_0, _S3156, _S3163);
+            storePoint_0(kernelContext_257->globalParams_0->gOut2_0, _S3159, _S3166);
 
             i_94 = i_94 + 1U;
 
         }
 
-        k_55 = _S3147;
+        k_55 = _S3150;
 
         first_7 = first_8;
 
@@ -31652,12 +31689,12 @@ static void staticBendD_0(uint32_t begin_44, uint32_t n_65, float length_6, Kern
 }
 
 
-void _StaticPushCS(void* _S3164, void* entryPointParams_46, void* globalParams_47)
+void _StaticPushCS(void* _S3167, void* entryPointParams_46, void* globalParams_47)
 {
 
-    bool _S3165;
+    bool _S3168;
 
-    ComputeThreadVaryingInput * _S3166 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3164));
+    ComputeThreadVaryingInput * _S3169 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3167));
 
     KernelContext_0 kernelContext_258;
 
@@ -31667,44 +31704,44 @@ void _StaticPushCS(void* _S3164, void* entryPointParams_46, void* globalParams_4
 
     (&kernelContext_258)->sTableBase_0 = 0U;
 
-    uint32_t _S3167 = threadIndex_0(_S3166->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3166->groupThreadID, 64U, &kernelContext_258);
+    uint32_t _S3170 = threadIndex_0(_S3169->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3169->groupThreadID, 64U, &kernelContext_258);
 
-    if(_S3167 >= ((&kernelContext_258)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3170 >= ((&kernelContext_258)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3168 = strandBegin_0(_S3167, &kernelContext_258);
+    uint32_t _S3171 = strandBegin_0(_S3170, &kernelContext_258);
 
-    uint32_t _S3169 = strandCountOf_0(_S3167, &kernelContext_258);
+    uint32_t _S3172 = strandCountOf_0(_S3170, &kernelContext_258);
 
-    copyStrand_0(_S3168, _S3169, &kernelContext_258);
+    copyStrand_0(_S3171, _S3172, &kernelContext_258);
 
 
-    if(_S3169 == 0U)
+    if(_S3172 == 0U)
     {
 
         return;
     }
 
-    (&kernelContext_258)->globalParams_0->gOut2_0.Store(_S3168 * 12U,_S3169);
+    (&kernelContext_258)->globalParams_0->gOut2_0.Store(_S3171 * 12U,_S3172);
 
-    Vector<float, 4>  _S3170 = strandData_0(_S3167, &kernelContext_258);
+    Vector<float, 4>  _S3173 = strandData_0(_S3170, &kernelContext_258);
 
-    float _S3171 = staticRandomness_0(_S3167, &kernelContext_258);
+    float _S3174 = staticRandomness_0(_S3170, &kernelContext_258);
 
-    float _S3172 = _S3170.w;
+    float _S3175 = _S3173.w;
 
-    float _S3173 = (groomlab_max((0.0f), (1.0f + _S3171 * (3.0f * _S3172 * _S3172 - 1.0f))));
+    float _S3176 = (groomlab_max((0.0f), (1.0f + _S3174 * (3.0f * _S3175 * _S3175 - 1.0f))));
 
     float amount_7;
-    if(_S3169 >= 2U)
+    if(_S3172 >= 2U)
     {
 
-        float _S3174 = fieldAt_0(0U, (&kernelContext_258)->globalParams_0->Look_0->gValue_0.x, _S3167, 0U, &kernelContext_258);
+        float _S3177 = fieldAt_0(0U, (&kernelContext_258)->globalParams_0->Look_0->gValue_0.x, _S3170, 0U, &kernelContext_258);
 
-        amount_7 = 48.0f * (groomlab_max((_S3174), (0.0f))) * _S3173;
+        amount_7 = 48.0f * (groomlab_max((_S3177), (0.0f))) * _S3176;
 
     }
     else
@@ -31714,7 +31751,7 @@ void _StaticPushCS(void* _S3164, void* entryPointParams_46, void* globalParams_4
 
     }
 
-    GridHead_0 _S3175 = gridHead_0(false, &kernelContext_258);
+    GridHead_0 _S3178 = gridHead_0(false, &kernelContext_258);
 
     bool finite_0 = true;
 
@@ -31724,7 +31761,7 @@ void _StaticPushCS(void* _S3164, void* entryPointParams_46, void* globalParams_4
     for(;;)
     {
 
-        if(i_95 < _S3169)
+        if(i_95 < _S3172)
         {
         }
         else
@@ -31733,40 +31770,40 @@ void _StaticPushCS(void* _S3164, void* entryPointParams_46, void* globalParams_4
             break;
         }
 
-        Vector<float, 3>  _S3176 = loadPoint_0(_S3168 + i_95, &kernelContext_258);
+        Vector<float, 3>  _S3179 = loadPoint_0(_S3171 + i_95, &kernelContext_258);
 
         if(finite_0)
         {
 
-            _S3165 = finiteFloat_0(_S3176.x);
+            _S3168 = finiteFloat_0(_S3179.x);
 
         }
         else
         {
 
-            _S3165 = false;
+            _S3168 = false;
 
         }
 
-        bool _S3177;
+        bool _S3180;
 
-        if(_S3165)
+        if(_S3168)
         {
 
-            _S3177 = finiteFloat_0(_S3176.y);
+            _S3180 = finiteFloat_0(_S3179.y);
 
         }
         else
         {
 
-            _S3177 = false;
+            _S3180 = false;
 
         }
 
-        if(_S3177)
+        if(_S3180)
         {
 
-            finite_0 = finiteFloat_0(_S3176.z);
+            finite_0 = finiteFloat_0(_S3179.z);
 
         }
         else
@@ -31787,7 +31824,7 @@ void _StaticPushCS(void* _S3164, void* entryPointParams_46, void* globalParams_4
     for(;;)
     {
 
-        if(i_95 < _S3169)
+        if(i_95 < _S3172)
         {
         }
         else
@@ -31796,13 +31833,13 @@ void _StaticPushCS(void* _S3164, void* entryPointParams_46, void* globalParams_4
             break;
         }
 
-        uint32_t _S3178 = _S3168 + i_95;
+        uint32_t _S3181 = _S3171 + i_95;
 
-        Vector<float, 3>  _S3179 = loadPoint_0(_S3178, &kernelContext_258);
+        Vector<float, 3>  _S3182 = loadPoint_0(_S3181, &kernelContext_258);
 
-        Vector<float, 3>  _S3180 = loadPoint_0(_S3178 - 1U, &kernelContext_258);
+        Vector<float, 3>  _S3183 = loadPoint_0(_S3181 - 1U, &kernelContext_258);
 
-        float length_8 = length_7 + lengthExact_0(_S3179 - _S3180);
+        float length_8 = length_7 + lengthExact_0(_S3182 - _S3183);
 
         i_95 = i_95 + 1U;
 
@@ -31845,7 +31882,7 @@ void _StaticPushCS(void* _S3164, void* entryPointParams_46, void* globalParams_4
     else
     {
 
-        finite_0 = (_S3175.count_0) == 0U;
+        finite_0 = (_S3178.count_0) == 0U;
 
     }
 
@@ -31855,17 +31892,17 @@ void _StaticPushCS(void* _S3164, void* entryPointParams_46, void* globalParams_4
         return;
     }
 
-    Along_0 _S3181 = alongStart_0(_S3168, _S3169, &kernelContext_258);
+    Along_0 _S3184 = alongStart_0(_S3171, _S3172, &kernelContext_258);
 
-    Along_0 along_24 = _S3181;
+    Along_0 along_24 = _S3184;
 
-    uint32_t moved_15 = _S3169;
+    uint32_t moved_15 = _S3172;
 
     i_95 = 1U;
     for(;;)
     {
 
-        if(i_95 < _S3169)
+        if(i_95 < _S3172)
         {
         }
         else
@@ -31874,33 +31911,33 @@ void _StaticPushCS(void* _S3164, void* entryPointParams_46, void* globalParams_4
             break;
         }
 
-        float _S3182 = profileAlong_0(&along_24, i_95, &kernelContext_258);
-        float q_28 = amount_7 * (groomlab_max((_S3182), (0.0f)));
-        Vector<float, 3>  _S3183 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
+        float _S3185 = profileAlong_0(&along_24, i_95, &kernelContext_258);
+        float q_28 = amount_7 * (groomlab_max((_S3185), (0.0f)));
+        Vector<float, 3>  _S3186 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
         Vector<float, 3>  move_5;
         if(q_28 > 0.0f)
         {
 
-            uint32_t _S3184 = _S3168 + i_95;
+            uint32_t _S3187 = _S3171 + i_95;
 
-            Vector<float, 3>  _S3185 = loadPoint_0(_S3184, &kernelContext_258);
+            Vector<float, 3>  _S3188 = loadPoint_0(_S3187, &kernelContext_258);
 
-            Vector<float, 3>  _S3186 = loadPoint_0(_S3184 - 1U, &kernelContext_258);
+            Vector<float, 3>  _S3189 = loadPoint_0(_S3187 - 1U, &kernelContext_258);
 
-            Vector<float, 3>  _S3187 = Vector<float, 3> {_S3170.x, _S3170.y, _S3170.z};
+            Vector<float, 3>  _S3190 = Vector<float, 3> {_S3173.x, _S3173.y, _S3173.z};
 
-            GridHead_0 _S3188 = _S3175;
+            GridHead_0 _S3191 = _S3178;
 
-            Vector<float, 3>  _S3189 = staticMove_0(&_S3188, _S3185, _S3186, q_28, _S3187, most_4, &kernelContext_258);
+            Vector<float, 3>  _S3192 = staticMove_0(&_S3191, _S3188, _S3189, q_28, _S3190, most_4, &kernelContext_258);
 
-            move_5 = _S3189;
+            move_5 = _S3192;
 
         }
         else
         {
 
-            move_5 = _S3183;
+            move_5 = _S3186;
 
         }
         if((move_5.x) != 0.0f)
@@ -31919,32 +31956,32 @@ void _StaticPushCS(void* _S3164, void* entryPointParams_46, void* globalParams_4
         if(finite_0)
         {
 
-            _S3165 = true;
+            _S3168 = true;
 
         }
         else
         {
 
-            _S3165 = (move_5.z) != 0.0f;
+            _S3168 = (move_5.z) != 0.0f;
 
         }
 
-        if(_S3165)
+        if(_S3168)
         {
 
             moved_15 = (U32_min((moved_15), (i_95)));
 
         }
-        storePoint_0((&kernelContext_258)->globalParams_0->gOut2_0, _S3168 + i_95, move_5);
+        storePoint_0((&kernelContext_258)->globalParams_0->gOut2_0, _S3171 + i_95, move_5);
 
         i_95 = i_95 + 1U;
 
     }
 
-    if(moved_15 != _S3169)
+    if(moved_15 != _S3172)
     {
 
-        staticBendD_0(_S3168, _S3169, length_7, &kernelContext_258);
+        staticBendD_0(_S3171, _S3172, length_7, &kernelContext_258);
 
     }
     return;
@@ -31954,26 +31991,26 @@ void _StaticPushCS(void* _S3164, void* entryPointParams_46, void* globalParams_4
 static Vector<float, 4>  rootFrameOf_0(uint32_t s_102, uint32_t part_6, KernelContext_0 * kernelContext_259)
 {
 
-    uint32_t _S3190 = s_102 * 32U + part_6 * 16U;
+    uint32_t _S3193 = s_102 * 32U + part_6 * 16U;
 
-    ByteAddressBuffer _S3191 = kernelContext_259->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3194 = kernelContext_259->globalParams_0->gAux0_0;
 
-    uint32_t _S3192 = (kernelContext_259->globalParams_0->gAux0_0).Load<uint32_t >(_S3190);
+    uint32_t _S3195 = (kernelContext_259->globalParams_0->gAux0_0).Load<uint32_t >(_S3193);
 
-    uint32_t _S3193 = (_S3191).Load<uint32_t >(_S3190 + 4U);
+    uint32_t _S3196 = (_S3194).Load<uint32_t >(_S3193 + 4U);
 
-    uint32_t _S3194 = (_S3191).Load<uint32_t >(_S3190 + 8U);
+    uint32_t _S3197 = (_S3194).Load<uint32_t >(_S3193 + 8U);
 
-    uint32_t _S3195 = (_S3191).Load<uint32_t >(_S3190 + 12U);
+    uint32_t _S3198 = (_S3194).Load<uint32_t >(_S3193 + 12U);
 
-    return asfloat_1(Vector<uint32_t, 4> (_S3192, _S3193, _S3194, _S3195));
+    return asfloat_1(Vector<uint32_t, 4> (_S3195, _S3196, _S3197, _S3198));
 }
 
 
 static Vector<float, 3>  firstDirectionIn_0(uint32_t begin_45, uint32_t n_66, KernelContext_0 * kernelContext_260)
 {
 
-    Vector<float, 3>  _S3196 = loadPoint_0(begin_45, kernelContext_260);
+    Vector<float, 3>  _S3199 = loadPoint_0(begin_45, kernelContext_260);
 
     uint32_t i_96 = 1U;
 
@@ -31989,8 +32026,8 @@ static Vector<float, 3>  firstDirectionIn_0(uint32_t begin_45, uint32_t n_66, Ke
             break;
         }
 
-        Vector<float, 3>  _S3197 = loadPoint_0(begin_45 + i_96, kernelContext_260);
-        Vector<float, 3>  d_49 = _S3197 - _S3196;
+        Vector<float, 3>  _S3200 = loadPoint_0(begin_45 + i_96, kernelContext_260);
+        Vector<float, 3>  d_49 = _S3200 - _S3199;
         if((len3_0(d_49)) > 9.999999960041972e-13f)
         {
 
@@ -32010,28 +32047,28 @@ static Vector<float, 3>  firstDirectionIn_0(uint32_t begin_45, uint32_t n_66, Ke
 static RootAxes_0 rootAxesOf_0(uint32_t s_103, uint32_t begin_46, uint32_t n_67, Vector<float, 3>  reference_0, bool byUV_0, KernelContext_0 * kernelContext_261)
 {
 
-    Vector<float, 4>  _S3198 = rootFrameOf_0(s_103, 0U, kernelContext_261);
+    Vector<float, 4>  _S3201 = rootFrameOf_0(s_103, 0U, kernelContext_261);
 
-    Vector<float, 4>  _S3199 = rootFrameOf_0(s_103, 1U, kernelContext_261);
+    Vector<float, 4>  _S3202 = rootFrameOf_0(s_103, 1U, kernelContext_261);
 
     RootAxes_0 a_76;
-    bool _S3200 = (_S3198.w) != 0.0f;
+    bool _S3203 = (_S3201.w) != 0.0f;
 
-    (&a_76)->onScalp_0 = _S3200;
+    (&a_76)->onScalp_0 = _S3203;
 
     Vector<float, 3>  t_56;
-    if(_S3200)
+    if(_S3203)
     {
 
-        t_56 = normalized_0(Vector<float, 3> {_S3198.x, _S3198.y, _S3198.z});
+        t_56 = normalized_0(Vector<float, 3> {_S3201.x, _S3201.y, _S3201.z});
 
     }
     else
     {
 
-        Vector<float, 3>  _S3201 = firstDirectionIn_0(begin_46, n_67, kernelContext_261);
+        Vector<float, 3>  _S3204 = firstDirectionIn_0(begin_46, n_67, kernelContext_261);
 
-        t_56 = _S3201;
+        t_56 = _S3204;
 
     }
 
@@ -32042,34 +32079,34 @@ static RootAxes_0 rootAxesOf_0(uint32_t s_103, uint32_t begin_46, uint32_t n_67,
         (&a_76)->n_7 = Vector<float, 3> (0.0f, 1.0f, 0.0f);
 
     }
-    Vector<float, 3>  _S3202 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
+    Vector<float, 3>  _S3205 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
-    bool _S3203;
+    bool _S3206;
     if(byUV_0)
     {
 
-        _S3203 = (&a_76)->onScalp_0;
+        _S3206 = (&a_76)->onScalp_0;
 
     }
     else
     {
 
-        _S3203 = false;
+        _S3206 = false;
 
     }
 
-    if(_S3203)
+    if(_S3206)
     {
 
-        Vector<float, 3>  _S3204 = Vector<float, 3> {_S3199.x, _S3199.y, _S3199.z};
+        Vector<float, 3>  _S3207 = Vector<float, 3> {_S3202.x, _S3202.y, _S3202.z};
 
-        t_56 = _S3204 - (&a_76)->n_7 * (Vector<float, 3> )dot_0(_S3204, (&a_76)->n_7);
+        t_56 = _S3207 - (&a_76)->n_7 * (Vector<float, 3> )dot_0(_S3207, (&a_76)->n_7);
 
     }
     else
     {
 
-        t_56 = _S3202;
+        t_56 = _S3205;
 
     }
     if(!((len3_0(t_56)) > 9.99999997475242708e-07f))
@@ -32084,10 +32121,10 @@ static RootAxes_0 rootAxesOf_0(uint32_t s_103, uint32_t begin_46, uint32_t n_67,
         t_56 = anyPerpendicular_0((&a_76)->n_7);
 
     }
-    Vector<float, 3>  _S3205 = normalized_0(t_56);
+    Vector<float, 3>  _S3208 = normalized_0(t_56);
 
-    (&a_76)->t_2 = _S3205;
-    (&a_76)->b_5 = cross_0(_S3205, (&a_76)->n_7);
+    (&a_76)->t_2 = _S3208;
+    (&a_76)->b_5 = cross_0(_S3208, (&a_76)->n_7);
     return a_76;
 }
 
@@ -32108,29 +32145,29 @@ static float bendShare_0(float t_57, float start_3, float end_0)
         return clamp_0((t_57 - start_3) / (end_0 - start_3), 0.0f, 1.0f);
     }
 
-    float _S3206;
+    float _S3209;
     if(t_57 >= start_3)
     {
 
-        _S3206 = 1.0f;
+        _S3209 = 1.0f;
 
     }
     else
     {
 
-        _S3206 = 0.0f;
+        _S3209 = 0.0f;
 
     }
 
-    return _S3206;
+    return _S3209;
 }
 
 
 
-void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
+void _BendCS(void* _S3210, void* entryPointParams_47, void* globalParams_48)
 {
 
-    ComputeThreadVaryingInput * _S3208 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3207));
+    ComputeThreadVaryingInput * _S3211 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3210));
 
     KernelContext_0 kernelContext_262;
 
@@ -32140,28 +32177,28 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
 
     (&kernelContext_262)->sTableBase_0 = 0U;
 
-    uint32_t _S3209 = threadIndex_0(_S3208->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3208->groupThreadID, 64U, &kernelContext_262);
+    uint32_t _S3212 = threadIndex_0(_S3211->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3211->groupThreadID, 64U, &kernelContext_262);
 
-    if(_S3209 >= ((&kernelContext_262)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3212 >= ((&kernelContext_262)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3210 = strandBegin_0(_S3209, &kernelContext_262);
+    uint32_t _S3213 = strandBegin_0(_S3212, &kernelContext_262);
 
-    uint32_t _S3211 = strandCountOf_0(_S3209, &kernelContext_262);
+    uint32_t _S3214 = strandCountOf_0(_S3212, &kernelContext_262);
 
-    bool _S3212 = _S3211 >= 2U;
+    bool _S3215 = _S3214 >= 2U;
 
     float degrees_0;
 
-    if(_S3212)
+    if(_S3215)
     {
 
-        float _S3213 = fieldAt_0(0U, (&kernelContext_262)->globalParams_0->Look_0->gValue_0.x, _S3209, 0U, &kernelContext_262);
+        float _S3216 = fieldAt_0(0U, (&kernelContext_262)->globalParams_0->Look_0->gValue_0.x, _S3212, 0U, &kernelContext_262);
 
-        degrees_0 = _S3213;
+        degrees_0 = _S3216;
 
     }
     else
@@ -32171,32 +32208,32 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
 
     }
 
-    float _S3214 = fieldAt_0(3U, (&kernelContext_262)->globalParams_0->Look_0->gValue_0.w, _S3209, 0U, &kernelContext_262);
+    float _S3217 = fieldAt_0(3U, (&kernelContext_262)->globalParams_0->Look_0->gValue_0.w, _S3212, 0U, &kernelContext_262);
 
-    float randomness_3 = clamp_0(_S3214, 0.0f, 1.0f);
+    float randomness_3 = clamp_0(_S3217, 0.0f, 1.0f);
 
-    float _S3215 = fieldAt_0(1U, (&kernelContext_262)->globalParams_0->Look_0->gValue_0.y, _S3209, 0U, &kernelContext_262);
-    float _S3216 = clamp_0(_S3215, 0.0f, 1.0f);
+    float _S3218 = fieldAt_0(1U, (&kernelContext_262)->globalParams_0->Look_0->gValue_0.y, _S3212, 0U, &kernelContext_262);
+    float _S3219 = clamp_0(_S3218, 0.0f, 1.0f);
 
-    float _S3217 = fieldAt_0(2U, (&kernelContext_262)->globalParams_0->Look_0->gValue_0.z, _S3209, 0U, &kernelContext_262);
+    float _S3220 = fieldAt_0(2U, (&kernelContext_262)->globalParams_0->Look_0->gValue_0.z, _S3212, 0U, &kernelContext_262);
 
-    float _S3218 = clamp_0(_S3217, 0.0f, 1.0f);
+    float _S3221 = clamp_0(_S3220, 0.0f, 1.0f);
     if(randomness_3 > 0.0f)
     {
 
-        Vector<float, 4>  _S3219 = strandData_0(_S3209, &kernelContext_262);
+        Vector<float, 4>  _S3222 = strandData_0(_S3212, &kernelContext_262);
 
-        degrees_0 = degrees_0 * (1.0f - randomness_3 * _S3219.x);
+        degrees_0 = degrees_0 * (1.0f - randomness_3 * _S3222.x);
 
     }
 
     Vector<float, 3>  p0_9;
-    if(_S3212)
+    if(_S3215)
     {
 
-        Vector<float, 3>  _S3220 = loadPoint_0(_S3210, &kernelContext_262);
+        Vector<float, 3>  _S3223 = loadPoint_0(_S3213, &kernelContext_262);
 
-        p0_9 = _S3220;
+        p0_9 = _S3223;
 
     }
     else
@@ -32207,12 +32244,12 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
     }
 
     Vector<float, 3>  chord_0;
-    if(_S3212)
+    if(_S3215)
     {
 
-        Vector<float, 3>  _S3221 = loadPoint_0(_S3210 + _S3211 - 1U, &kernelContext_262);
+        Vector<float, 3>  _S3224 = loadPoint_0(_S3213 + _S3214 - 1U, &kernelContext_262);
 
-        chord_0 = normalized_0(_S3221 - p0_9);
+        chord_0 = normalized_0(_S3224 - p0_9);
 
     }
     else
@@ -32239,19 +32276,19 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
     if(none_0)
     {
 
-        copyStrand_0(_S3210, _S3211, &kernelContext_262);
+        copyStrand_0(_S3213, _S3214, &kernelContext_262);
 
         return;
     }
 
-    Vector<float, 4>  _S3222 = (&kernelContext_262)->globalParams_0->Look_0->gValue2_0;
+    Vector<float, 4>  _S3225 = (&kernelContext_262)->globalParams_0->Look_0->gValue2_0;
 
-    Vector<float, 3>  _S3223 = stageDirection_0(_S3209, Vector<float, 3> {_S3222.x, _S3222.y, _S3222.z}, &kernelContext_262);
+    Vector<float, 3>  _S3226 = stageDirection_0(_S3212, Vector<float, 3> {_S3225.x, _S3225.y, _S3225.z}, &kernelContext_262);
 
 
     bool alongNormal_0 = ((&kernelContext_262)->globalParams_0->Look_0->gFlag_0.x) == 0U;
 
-    RootAxes_0 _S3224 = rootAxesOf_0(_S3209, _S3210, _S3211, _S3223, true, &kernelContext_262);
+    RootAxes_0 _S3227 = rootAxesOf_0(_S3212, _S3213, _S3214, _S3226, true, &kernelContext_262);
 
     Vector<float, 3>  target_10;
 
@@ -32259,24 +32296,24 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
 
     if(((&kernelContext_262)->globalParams_0->Look_0->gFlag_0.x) == 2U)
     {
-        if(_S3224.onScalp_0)
+        if(_S3227.onScalp_0)
         {
 
-            target_10 = _S3223 - _S3224.n_7 * (Vector<float, 3> )dot_0(_S3223, _S3224.n_7);
+            target_10 = _S3226 - _S3227.n_7 * (Vector<float, 3> )dot_0(_S3226, _S3227.n_7);
 
         }
         else
         {
 
-            target_10 = _S3223;
+            target_10 = _S3226;
 
         }
 
-        Vector<float, 3>  _S3225 = normalized_0(target_10);
+        Vector<float, 3>  _S3228 = normalized_0(target_10);
 
-        none_0 = !((len3_0(target_10)) > (9.99999997475242708e-07f * len3_0(_S3223)));
+        none_0 = !((len3_0(target_10)) > (9.99999997475242708e-07f * len3_0(_S3226)));
 
-        target_10 = _S3225;
+        target_10 = _S3228;
 
     }
     else
@@ -32286,13 +32323,13 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
         if(((&kernelContext_262)->globalParams_0->Look_0->gFlag_0.x) == 1U)
         {
 
-            target_10 = _S3224.t_2;
+            target_10 = _S3227.t_2;
 
         }
         else
         {
 
-            target_10 = _S3224.n_7;
+            target_10 = _S3227.n_7;
 
         }
 
@@ -32314,23 +32351,23 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
     }
     Vector<float, 3>  axis_14 = cross_0(chord_0, target_10);
 
-    bool _S3226;
+    bool _S3229;
     if(!none_0)
     {
 
-        _S3226 = (len3_0(axis_14)) < 0.00000999999974738f;
+        _S3229 = (len3_0(axis_14)) < 0.00000999999974738f;
 
     }
     else
     {
 
-        _S3226 = false;
+        _S3229 = false;
 
     }
 
     Vector<float, 3>  axis_15;
 
-    if(_S3226)
+    if(_S3229)
     {
 
 
@@ -32360,7 +32397,7 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
 
         }
 
-        axis_15 = _S3224.b_5;
+        axis_15 = _S3227.b_5;
 
     }
     else
@@ -32373,28 +32410,28 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
     if(!none_0)
     {
 
-        Vector<float, 3>  _S3227 = normalized_0(axis_15);
+        Vector<float, 3>  _S3230 = normalized_0(axis_15);
         float current_0 = acosAccurate_0(dot_0(chord_0, target_10)) / 0.01745329238474369f;
 
-        float _S3228;
+        float _S3231;
         if(alongNormal_0)
         {
 
-            _S3228 = (groomlab_min((0.0f), (current_0 - 90.0f)));
+            _S3231 = (groomlab_min((0.0f), (current_0 - 90.0f)));
 
         }
         else
         {
 
-            _S3228 = current_0 - 180.0f;
+            _S3231 = current_0 - 180.0f;
 
         }
 
-        float _S3229 = clamp_0(degrees_0, _S3228, current_0);
+        float _S3232 = clamp_0(degrees_0, _S3231, current_0);
 
-        axis_15 = _S3227;
+        axis_15 = _S3230;
 
-        degrees_0 = _S3229;
+        degrees_0 = _S3232;
 
     }
 
@@ -32414,15 +32451,15 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
     if(none_0)
     {
 
-        copyStrand_0(_S3210, _S3211, &kernelContext_262);
+        copyStrand_0(_S3213, _S3214, &kernelContext_262);
 
         return;
     }
 
-    storePoint_0((&kernelContext_262)->globalParams_0->gOut_0, _S3210, p0_9);
+    storePoint_0((&kernelContext_262)->globalParams_0->gOut_0, _S3213, p0_9);
 
-    Along_0 _S3230 = alongStart_0(_S3210, _S3211, &kernelContext_262);
-    Along_0 along_25 = _S3230;
+    Along_0 _S3233 = alongStart_0(_S3213, _S3214, &kernelContext_262);
+    Along_0 along_25 = _S3233;
 
     Vector<float, 3>  previous_12 = p0_9;
 
@@ -32432,7 +32469,7 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
     for(;;)
     {
 
-        if(i_97 < _S3211)
+        if(i_97 < _S3214)
         {
         }
         else
@@ -32441,16 +32478,16 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
             break;
         }
 
-        uint32_t _S3231 = _S3210 + i_97;
+        uint32_t _S3234 = _S3213 + i_97;
 
-        Vector<float, 3>  _S3232 = loadPoint_0(_S3231, &kernelContext_262);
-        Vector<float, 3>  segment_3 = _S3232 - previous_12;
+        Vector<float, 3>  _S3235 = loadPoint_0(_S3234, &kernelContext_262);
+        Vector<float, 3>  segment_3 = _S3235 - previous_12;
 
-        float _S3233 = degrees_0 * 0.01745329238474369f;
+        float _S3236 = degrees_0 * 0.01745329238474369f;
 
-        float _S3234 = alongShare_0(&along_25, i_97, &kernelContext_262);
+        float _S3237 = alongShare_0(&along_25, i_97, &kernelContext_262);
 
-        float turn_4 = _S3233 * bendShare_0(_S3234, _S3216, _S3218);
+        float turn_4 = _S3236 * bendShare_0(_S3237, _S3219, _S3221);
         if(turn_4 == 0.0f)
         {
 
@@ -32465,11 +32502,11 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
         }
 
         Vector<float, 3>  bent_5 = bent_4 + p0_9;
-        storePoint_0((&kernelContext_262)->globalParams_0->gOut_0, _S3231, bent_5);
+        storePoint_0((&kernelContext_262)->globalParams_0->gOut_0, _S3234, bent_5);
 
         uint32_t i_98 = i_97 + 1U;
 
-        previous_12 = _S3232;
+        previous_12 = _S3235;
 
         bent_4 = bent_5;
 
@@ -32484,31 +32521,31 @@ void _BendCS(void* _S3207, void* entryPointParams_47, void* globalParams_48)
 static float directionParam_0(uint32_t slot_1, float number_1, uint32_t s_104, KernelContext_0 * kernelContext_263)
 {
 
-    float _S3235;
+    float _S3238;
 
     if(slot_1 < 12U)
     {
 
-        float _S3236 = fieldAt_0(slot_1, number_1, s_104, 0U, kernelContext_263);
+        float _S3239 = fieldAt_0(slot_1, number_1, s_104, 0U, kernelContext_263);
 
-        _S3235 = _S3236;
+        _S3238 = _S3239;
 
     }
     else
     {
 
-        _S3235 = number_1;
+        _S3238 = number_1;
 
     }
 
-    return _S3235;
+    return _S3238;
 }
 
 
-void _DirectionCS(void* _S3237, void* entryPointParams_48, void* globalParams_49)
+void _DirectionCS(void* _S3240, void* entryPointParams_48, void* globalParams_49)
 {
 
-    ComputeThreadVaryingInput * _S3238 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3237));
+    ComputeThreadVaryingInput * _S3241 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3240));
 
     KernelContext_0 kernelContext_264;
 
@@ -32518,26 +32555,26 @@ void _DirectionCS(void* _S3237, void* entryPointParams_48, void* globalParams_49
 
     (&kernelContext_264)->sTableBase_0 = 0U;
 
-    uint32_t _S3239 = threadIndex_0(_S3238->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3238->groupThreadID, 64U, &kernelContext_264);
+    uint32_t _S3242 = threadIndex_0(_S3241->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3241->groupThreadID, 64U, &kernelContext_264);
 
-    if(_S3239 >= ((&kernelContext_264)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3242 >= ((&kernelContext_264)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3240 = strandBegin_0(_S3239, &kernelContext_264);
+    uint32_t _S3243 = strandBegin_0(_S3242, &kernelContext_264);
 
-    uint32_t _S3241 = strandCountOf_0(_S3239, &kernelContext_264);
+    uint32_t _S3244 = strandCountOf_0(_S3242, &kernelContext_264);
 
     bool rooted_0;
 
-    if(_S3241 >= 2U)
+    if(_S3244 >= 2U)
     {
 
-        Vector<float, 4>  _S3242 = rootFrameOf_0(_S3239, 0U, &kernelContext_264);
+        Vector<float, 4>  _S3245 = rootFrameOf_0(_S3242, 0U, &kernelContext_264);
 
-        rooted_0 = (_S3242.w) != 0.0f;
+        rooted_0 = (_S3245.w) != 0.0f;
 
     }
     else
@@ -32551,9 +32588,9 @@ void _DirectionCS(void* _S3237, void* entryPointParams_48, void* globalParams_49
     if(rooted_0)
     {
 
-        float _S3243 = directionParam_0((&kernelContext_264)->globalParams_0->Look_0->gFlag_0.w, (&kernelContext_264)->globalParams_0->Look_0->gValue_0.z, _S3239, &kernelContext_264);
+        float _S3246 = directionParam_0((&kernelContext_264)->globalParams_0->Look_0->gFlag_0.w, (&kernelContext_264)->globalParams_0->Look_0->gValue_0.z, _S3242, &kernelContext_264);
 
-        w_70 = (groomlab_min((_S3243), (1.0f)));
+        w_70 = (groomlab_min((_S3246), (1.0f)));
 
     }
     else
@@ -32562,16 +32599,16 @@ void _DirectionCS(void* _S3237, void* entryPointParams_48, void* globalParams_49
         w_70 = 0.0f;
 
     }
-    bool _S3244 = w_70 > 0.0f;
+    bool _S3247 = w_70 > 0.0f;
 
     Vector<float, 3>  current_1;
 
-    if(_S3244)
+    if(_S3247)
     {
 
-        Vector<float, 3>  _S3245 = firstDirectionIn_0(_S3240, _S3241, &kernelContext_264);
+        Vector<float, 3>  _S3248 = firstDirectionIn_0(_S3243, _S3244, &kernelContext_264);
 
-        current_1 = _S3245;
+        current_1 = _S3248;
 
     }
     else
@@ -32580,7 +32617,7 @@ void _DirectionCS(void* _S3237, void* entryPointParams_48, void* globalParams_49
         current_1 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
     }
-    if(!_S3244)
+    if(!_S3247)
     {
 
         rooted_0 = true;
@@ -32596,30 +32633,30 @@ void _DirectionCS(void* _S3237, void* entryPointParams_48, void* globalParams_49
     if(rooted_0)
     {
 
-        copyStrand_0(_S3240, _S3241, &kernelContext_264);
+        copyStrand_0(_S3243, _S3244, &kernelContext_264);
 
         return;
     }
 
-    Vector<float, 4>  _S3246 = strandData_0(_S3239, &kernelContext_264);
+    Vector<float, 4>  _S3249 = strandData_0(_S3242, &kernelContext_264);
 
-    float _S3247 = directionParam_0((&kernelContext_264)->globalParams_0->Look_0->gFlag_0.y, (&kernelContext_264)->globalParams_0->Look_0->gValue_0.x, _S3239, &kernelContext_264);
+    float _S3250 = directionParam_0((&kernelContext_264)->globalParams_0->Look_0->gFlag_0.y, (&kernelContext_264)->globalParams_0->Look_0->gValue_0.x, _S3242, &kernelContext_264);
 
 
-    float incline_0 = 90.0f - _S3247;
+    float incline_0 = 90.0f - _S3250;
 
-    float _S3248 = directionParam_0((&kernelContext_264)->globalParams_0->Look_0->gFlag_0.z, (&kernelContext_264)->globalParams_0->Look_0->gValue_0.y, _S3239, &kernelContext_264);
+    float _S3251 = directionParam_0((&kernelContext_264)->globalParams_0->Look_0->gFlag_0.z, (&kernelContext_264)->globalParams_0->Look_0->gValue_0.y, _S3242, &kernelContext_264);
 
-    float _S3249 = directionParam_0((&kernelContext_264)->globalParams_0->Look_0->gFlag2_0.x, (&kernelContext_264)->globalParams_0->Look_0->gValue_0.w, _S3239, &kernelContext_264);
+    float _S3252 = directionParam_0((&kernelContext_264)->globalParams_0->Look_0->gFlag2_0.x, (&kernelContext_264)->globalParams_0->Look_0->gValue_0.w, _S3242, &kernelContext_264);
 
-    float _S3250 = directionParam_0((&kernelContext_264)->globalParams_0->Look_0->gFlag2_0.y, (&kernelContext_264)->globalParams_0->Look_0->gValue2_0.w, _S3239, &kernelContext_264);
+    float _S3253 = directionParam_0((&kernelContext_264)->globalParams_0->Look_0->gFlag2_0.y, (&kernelContext_264)->globalParams_0->Look_0->gValue2_0.w, _S3242, &kernelContext_264);
 
     float incline_1;
 
-    if(_S3249 > 0.0f)
+    if(_S3252 > 0.0f)
     {
 
-        incline_1 = incline_0 + _S3249 * _S3246.x;
+        incline_1 = incline_0 + _S3252 * _S3249.x;
 
     }
     else
@@ -32630,16 +32667,16 @@ void _DirectionCS(void* _S3237, void* entryPointParams_48, void* globalParams_49
     }
 
     float roll_0;
-    if(_S3250 > 0.0f)
+    if(_S3253 > 0.0f)
     {
 
-        roll_0 = _S3248 + _S3250 * _S3246.y;
+        roll_0 = _S3251 + _S3253 * _S3249.y;
 
     }
     else
     {
 
-        roll_0 = _S3248;
+        roll_0 = _S3251;
 
     }
     if(((&kernelContext_264)->globalParams_0->Look_0->gFlag2_0.z) != 0U)
@@ -32649,14 +32686,14 @@ void _DirectionCS(void* _S3237, void* entryPointParams_48, void* globalParams_49
 
     }
 
-    Vector<float, 4>  _S3251 = (&kernelContext_264)->globalParams_0->Look_0->gValue2_0;
+    Vector<float, 4>  _S3254 = (&kernelContext_264)->globalParams_0->Look_0->gValue2_0;
 
-    RootAxes_0 _S3252 = rootAxesOf_0(_S3239, _S3240, _S3241, Vector<float, 3> {_S3251.x, _S3251.y, _S3251.z}, ((&kernelContext_264)->globalParams_0->Look_0->gFlag_0.x) != 0U, &kernelContext_264);
+    RootAxes_0 _S3255 = rootAxesOf_0(_S3242, _S3243, _S3244, Vector<float, 3> {_S3254.x, _S3254.y, _S3254.z}, ((&kernelContext_264)->globalParams_0->Look_0->gFlag_0.x) != 0U, &kernelContext_264);
 
     float i_99 = incline_1 * 0.01745329238474369f;
 
     float r_43 = roll_0 * 0.01745329238474369f;
-    Vector<float, 3>  target_11 = _S3252.n_7 * (Vector<float, 3> )(groomlab_pm_cos((i_99))) + (_S3252.t_2 * (Vector<float, 3> )(groomlab_pm_cos((r_43))) + _S3252.b_5 * (Vector<float, 3> )(groomlab_pm_sin((r_43)))) * (Vector<float, 3> )(groomlab_pm_sin((i_99)));
+    Vector<float, 3>  target_11 = _S3255.n_7 * (Vector<float, 3> )(groomlab_pm_cos((i_99))) + (_S3255.t_2 * (Vector<float, 3> )(groomlab_pm_cos((r_43))) + _S3255.b_5 * (Vector<float, 3> )(groomlab_pm_sin((r_43)))) * (Vector<float, 3> )(groomlab_pm_sin((i_99)));
     float c_55 = clamp_0(dot_0(current_1, target_11), -1.0f, 1.0f);
     Vector<float, 3>  axis_16 = cross_0(current_1, target_11);
 
@@ -32667,7 +32704,7 @@ void _DirectionCS(void* _S3237, void* entryPointParams_48, void* globalParams_49
         if(c_55 > 0.0f)
         {
 
-            copyStrand_0(_S3240, _S3241, &kernelContext_264);
+            copyStrand_0(_S3243, _S3244, &kernelContext_264);
 
             return;
         }
@@ -32682,18 +32719,18 @@ void _DirectionCS(void* _S3237, void* entryPointParams_48, void* globalParams_49
 
     }
 
-    Vector<float, 3>  _S3253 = normalized_0(axis_17);
-    float _S3254 = acosAccurate_0(c_55) * w_70;
+    Vector<float, 3>  _S3256 = normalized_0(axis_17);
+    float _S3257 = acosAccurate_0(c_55) * w_70;
 
-    Vector<float, 3>  _S3255 = loadPoint_0(_S3240, &kernelContext_264);
+    Vector<float, 3>  _S3258 = loadPoint_0(_S3243, &kernelContext_264);
 
-    storePoint_0((&kernelContext_264)->globalParams_0->gOut_0, _S3240, _S3255);
+    storePoint_0((&kernelContext_264)->globalParams_0->gOut_0, _S3243, _S3258);
 
     uint32_t k_56 = 1U;
     for(;;)
     {
 
-        if(k_56 < _S3241)
+        if(k_56 < _S3244)
         {
         }
         else
@@ -32702,11 +32739,11 @@ void _DirectionCS(void* _S3237, void* entryPointParams_48, void* globalParams_49
             break;
         }
 
-        uint32_t _S3256 = _S3240 + k_56;
+        uint32_t _S3259 = _S3243 + k_56;
 
-        Vector<float, 3>  _S3257 = loadPoint_0(_S3256, &kernelContext_264);
+        Vector<float, 3>  _S3260 = loadPoint_0(_S3259, &kernelContext_264);
 
-        storePoint_0((&kernelContext_264)->globalParams_0->gOut_0, _S3256, _S3255 + twistAbout_0(_S3253, _S3257 - _S3255, _S3254));
+        storePoint_0((&kernelContext_264)->globalParams_0->gOut_0, _S3259, _S3258 + twistAbout_0(_S3256, _S3260 - _S3258, _S3257));
 
         k_56 = k_56 + 1U;
 
@@ -32720,55 +32757,55 @@ void _DirectionCS(void* _S3237, void* entryPointParams_48, void* globalParams_49
 static Vector<float, 3>  moreRow_0(uint32_t r_44, KernelContext_0 * kernelContext_265)
 {
 
-    Vector<uint32_t, 4>  _S3258 = kernelContext_265->globalParams_0->Look_0->gOctaveSeeds_0[r_44];
+    Vector<uint32_t, 4>  _S3261 = kernelContext_265->globalParams_0->Look_0->gOctaveSeeds_0[r_44];
 
-    return asfloat_0(Vector<uint32_t, 3> {_S3258.x, _S3258.y, _S3258.z});
+    return asfloat_0(Vector<uint32_t, 3> {_S3261.x, _S3261.y, _S3261.z});
 }
 
 static Vector<float, 3>  turnedBy_0(Vector<float, 3>  v_41, Vector<float, 3>  degrees_1, Vector<float, 3>  a_77, Vector<float, 3>  b_60, Vector<float, 3>  c_56)
 {
 
-    float _S3259 = degrees_1.x;
+    float _S3262 = degrees_1.x;
 
-    Vector<float, 3>  _S3260;
+    Vector<float, 3>  _S3263;
 
-    if(_S3259 != 0.0f)
+    if(_S3262 != 0.0f)
     {
 
-        _S3260 = twistAbout_0(a_77, v_41, _S3259 * 0.01745329238474369f);
+        _S3263 = twistAbout_0(a_77, v_41, _S3262 * 0.01745329238474369f);
 
     }
     else
     {
 
-        _S3260 = v_41;
+        _S3263 = v_41;
 
     }
-    float _S3261 = degrees_1.y;
+    float _S3264 = degrees_1.y;
 
-    if(_S3261 != 0.0f)
+    if(_S3264 != 0.0f)
     {
 
-        _S3260 = twistAbout_0(b_60, _S3260, _S3261 * 0.01745329238474369f);
+        _S3263 = twistAbout_0(b_60, _S3263, _S3264 * 0.01745329238474369f);
 
     }
-    float _S3262 = degrees_1.z;
+    float _S3265 = degrees_1.z;
 
-    if(_S3262 != 0.0f)
+    if(_S3265 != 0.0f)
     {
 
-        _S3260 = twistAbout_0(c_56, _S3260, _S3262 * 0.01745329238474369f);
+        _S3263 = twistAbout_0(c_56, _S3263, _S3265 * 0.01745329238474369f);
 
     }
-    return _S3260;
+    return _S3263;
 }
 
 
 
-void _TransformCS(void* _S3263, void* entryPointParams_49, void* globalParams_50)
+void _TransformCS(void* _S3266, void* entryPointParams_49, void* globalParams_50)
 {
 
-    ComputeThreadVaryingInput * _S3264 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3263));
+    ComputeThreadVaryingInput * _S3267 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3266));
 
     KernelContext_0 kernelContext_266;
 
@@ -32778,19 +32815,19 @@ void _TransformCS(void* _S3263, void* entryPointParams_49, void* globalParams_50
 
     (&kernelContext_266)->sTableBase_0 = 0U;
 
-    uint32_t _S3265 = threadIndex_0(_S3264->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3264->groupThreadID, 64U, &kernelContext_266);
+    uint32_t _S3268 = threadIndex_0(_S3267->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3267->groupThreadID, 64U, &kernelContext_266);
 
-    if(_S3265 >= ((&kernelContext_266)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3268 >= ((&kernelContext_266)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3266 = strandBegin_0(_S3265, &kernelContext_266);
+    uint32_t _S3269 = strandBegin_0(_S3268, &kernelContext_266);
 
-    uint32_t _S3267 = strandCountOf_0(_S3265, &kernelContext_266);
+    uint32_t _S3270 = strandCountOf_0(_S3268, &kernelContext_266);
 
-    if(_S3267 == 0U)
+    if(_S3270 == 0U)
     {
 
         return;
@@ -32799,42 +32836,42 @@ void _TransformCS(void* _S3263, void* entryPointParams_49, void* globalParams_50
     if(((&kernelContext_266)->globalParams_0->Look_0->gFlag_0.y) != 0U)
     {
 
-        copyStrand_0(_S3266, _S3267, &kernelContext_266);
+        copyStrand_0(_S3269, _S3270, &kernelContext_266);
 
         return;
     }
 
-    float _S3268 = fieldAt_0(0U, (&kernelContext_266)->globalParams_0->Look_0->gValue_0.x, _S3265, 0U, &kernelContext_266);
+    float _S3271 = fieldAt_0(0U, (&kernelContext_266)->globalParams_0->Look_0->gValue_0.x, _S3268, 0U, &kernelContext_266);
 
-    Vector<float, 4>  _S3269 = strandData_0(_S3265, &kernelContext_266);
+    Vector<float, 4>  _S3272 = strandData_0(_S3268, &kernelContext_266);
 
 
-    uint32_t _S3270 = ((&kernelContext_266)->globalParams_0->Look_0->gDataBlock_0 + (&kernelContext_266)->globalParams_0->Look_0->gStrandCount_0 + _S3265) * 16U;
+    uint32_t _S3273 = ((&kernelContext_266)->globalParams_0->Look_0->gDataBlock_0 + (&kernelContext_266)->globalParams_0->Look_0->gStrandCount_0 + _S3268) * 16U;
 
-    ByteAddressBuffer _S3271 = (&kernelContext_266)->globalParams_0->gStrandData_0;
+    ByteAddressBuffer _S3274 = (&kernelContext_266)->globalParams_0->gStrandData_0;
 
-    uint32_t _S3272 = ((&kernelContext_266)->globalParams_0->gStrandData_0).Load<uint32_t >(_S3270);
+    uint32_t _S3275 = ((&kernelContext_266)->globalParams_0->gStrandData_0).Load<uint32_t >(_S3273);
 
-    uint32_t _S3273 = (_S3271).Load<uint32_t >(_S3270 + 4U);
+    uint32_t _S3276 = (_S3274).Load<uint32_t >(_S3273 + 4U);
 
-    uint32_t _S3274 = (_S3271).Load<uint32_t >(_S3270 + 8U);
+    uint32_t _S3277 = (_S3274).Load<uint32_t >(_S3273 + 8U);
 
-    uint32_t _S3275 = (_S3271).Load<uint32_t >(_S3270 + 12U);
+    uint32_t _S3278 = (_S3274).Load<uint32_t >(_S3273 + 12U);
 
-    Vector<float, 4>  d1_12 = asfloat_1(Vector<uint32_t, 4> (_S3272, _S3273, _S3274, _S3275));
+    Vector<float, 4>  d1_12 = asfloat_1(Vector<uint32_t, 4> (_S3275, _S3276, _S3277, _S3278));
 
-    Vector<float, 4>  _S3276 = (&kernelContext_266)->globalParams_0->Look_0->gValue2_0;
-    Vector<float, 3>  move_6 = Vector<float, 3> {_S3276.x, _S3276.y, _S3276.z};
+    Vector<float, 4>  _S3279 = (&kernelContext_266)->globalParams_0->Look_0->gValue2_0;
+    Vector<float, 3>  move_6 = Vector<float, 3> {_S3279.x, _S3279.y, _S3279.z};
 
-    Vector<float, 3>  _S3277 = moreRow_0(0U, &kernelContext_266);
+    Vector<float, 3>  _S3280 = moreRow_0(0U, &kernelContext_266);
 
     Vector<float, 3>  move_7;
     if(((&kernelContext_266)->globalParams_0->Look_0->gFlag_0.z) != 0U)
     {
 
-        Vector<float, 3>  _S3278 = moreRow_0(2U, &kernelContext_266);
+        Vector<float, 3>  _S3281 = moreRow_0(2U, &kernelContext_266);
 
-        move_7 = move_6 + _S3278 * Vector<float, 3> (_S3269.x, _S3269.y, _S3269.z);
+        move_7 = move_6 + _S3281 * Vector<float, 3> (_S3272.x, _S3272.y, _S3272.z);
 
     }
     else
@@ -32848,42 +32885,42 @@ void _TransformCS(void* _S3263, void* entryPointParams_49, void* globalParams_50
     if(((&kernelContext_266)->globalParams_0->Look_0->gFlag_0.w) != 0U)
     {
 
-        Vector<float, 3>  _S3279 = moreRow_0(3U, &kernelContext_266);
+        Vector<float, 3>  _S3282 = moreRow_0(3U, &kernelContext_266);
 
-        turn_5 = _S3277 + _S3279 * Vector<float, 3> (_S3269.w, d1_12.x, d1_12.y);
+        turn_5 = _S3280 + _S3282 * Vector<float, 3> (_S3272.w, d1_12.x, d1_12.y);
 
     }
     else
     {
 
-        turn_5 = _S3277;
+        turn_5 = _S3280;
 
     }
 
-    float _S3280 = fieldAt_0(1U, (&kernelContext_266)->globalParams_0->Look_0->gValue_0.y, _S3265, 0U, &kernelContext_266);
-    float scaleRandom_0 = clamp_0(_S3280, 0.0f, 1.0f);
+    float _S3283 = fieldAt_0(1U, (&kernelContext_266)->globalParams_0->Look_0->gValue_0.y, _S3268, 0U, &kernelContext_266);
+    float scaleRandom_0 = clamp_0(_S3283, 0.0f, 1.0f);
 
     float k_57;
     if(scaleRandom_0 > 0.0f)
     {
 
-        k_57 = _S3268 * (groomlab_max((0.0f), (1.0f + scaleRandom_0 * d1_12.z)));
+        k_57 = _S3271 * (groomlab_max((0.0f), (1.0f + scaleRandom_0 * d1_12.z)));
 
     }
     else
     {
 
-        k_57 = _S3268;
+        k_57 = _S3271;
 
     }
 
-    Vector<float, 3>  _S3281 = moreRow_0(1U, &kernelContext_266);
+    Vector<float, 3>  _S3284 = moreRow_0(1U, &kernelContext_266);
 
-    Vector<float, 3>  _S3282 = Vector<float, 3> (1.0f, 0.0f, 0.0f);
+    Vector<float, 3>  _S3285 = Vector<float, 3> (1.0f, 0.0f, 0.0f);
 
-    Vector<float, 3>  _S3283 = Vector<float, 3> (0.0f, 1.0f, 0.0f);
+    Vector<float, 3>  _S3286 = Vector<float, 3> (0.0f, 1.0f, 0.0f);
 
-    Vector<float, 3>  _S3284 = Vector<float, 3> (0.0f, 0.0f, 1.0f);
+    Vector<float, 3>  _S3287 = Vector<float, 3> (0.0f, 0.0f, 1.0f);
 
     Vector<float, 3>  ax_1;
 
@@ -32897,48 +32934,48 @@ void _TransformCS(void* _S3263, void* entryPointParams_49, void* globalParams_50
     if(((&kernelContext_266)->globalParams_0->Look_0->gFlag_0.x) == 0U)
     {
 
-        RootAxes_0 _S3285 = rootAxesOf_0(_S3265, _S3266, _S3267, Vector<float, 3> (0.0f, -1.0f, 0.0f), true, &kernelContext_266);
+        RootAxes_0 _S3288 = rootAxesOf_0(_S3268, _S3269, _S3270, Vector<float, 3> (0.0f, -1.0f, 0.0f), true, &kernelContext_266);
 
-        Vector<float, 3>  _S3286 = loadPoint_0(_S3266, &kernelContext_266);
+        Vector<float, 3>  _S3289 = loadPoint_0(_S3269, &kernelContext_266);
 
 
-        Vector<float, 3>  _S3287 = _S3285.t_2 * (Vector<float, 3> )move_7.x + _S3285.n_7 * (Vector<float, 3> )move_7.y + _S3285.b_5 * (Vector<float, 3> )move_7.z;
+        Vector<float, 3>  _S3290 = _S3288.t_2 * (Vector<float, 3> )move_7.x + _S3288.n_7 * (Vector<float, 3> )move_7.y + _S3288.b_5 * (Vector<float, 3> )move_7.z;
 
-        ax_1 = _S3285.t_2;
+        ax_1 = _S3288.t_2;
 
-        ay_1 = _S3285.n_7;
+        ay_1 = _S3288.n_7;
 
-        az_1 = _S3285.b_5;
+        az_1 = _S3288.b_5;
 
-        origin_7 = _S3286;
+        origin_7 = _S3289;
 
-        offset_11 = _S3287;
+        offset_11 = _S3290;
 
     }
     else
     {
 
-        ax_1 = _S3282;
+        ax_1 = _S3285;
 
-        ay_1 = _S3283;
+        ay_1 = _S3286;
 
-        az_1 = _S3284;
+        az_1 = _S3287;
 
-        origin_7 = _S3281;
+        origin_7 = _S3284;
 
         offset_11 = move_7;
 
     }
 
-    Vector<float, 3>  _S3288 = turnedBy_0(_S3282, turn_5, ax_1, ay_1, az_1);
-    Vector<float, 3>  _S3289 = turnedBy_0(_S3283, turn_5, ax_1, ay_1, az_1);
-    Vector<float, 3>  _S3290 = turnedBy_0(_S3284, turn_5, ax_1, ay_1, az_1);
+    Vector<float, 3>  _S3291 = turnedBy_0(_S3285, turn_5, ax_1, ay_1, az_1);
+    Vector<float, 3>  _S3292 = turnedBy_0(_S3286, turn_5, ax_1, ay_1, az_1);
+    Vector<float, 3>  _S3293 = turnedBy_0(_S3287, turn_5, ax_1, ay_1, az_1);
 
     uint32_t i_100 = 0U;
     for(;;)
     {
 
-        if(i_100 < _S3267)
+        if(i_100 < _S3270)
         {
         }
         else
@@ -32947,12 +32984,12 @@ void _TransformCS(void* _S3263, void* entryPointParams_49, void* globalParams_50
             break;
         }
 
-        uint32_t _S3291 = _S3266 + i_100;
+        uint32_t _S3294 = _S3269 + i_100;
 
-        Vector<float, 3>  _S3292 = loadPoint_0(_S3291, &kernelContext_266);
+        Vector<float, 3>  _S3295 = loadPoint_0(_S3294, &kernelContext_266);
 
-        Vector<float, 3>  v_42 = (_S3292 - origin_7) * (Vector<float, 3> )k_57;
-        storePoint_0((&kernelContext_266)->globalParams_0->gOut_0, _S3291, origin_7 + (_S3288 * (Vector<float, 3> )v_42.x + _S3289 * (Vector<float, 3> )v_42.y + _S3290 * (Vector<float, 3> )v_42.z) + offset_11);
+        Vector<float, 3>  v_42 = (_S3295 - origin_7) * (Vector<float, 3> )k_57;
+        storePoint_0((&kernelContext_266)->globalParams_0->gOut_0, _S3294, origin_7 + (_S3291 * (Vector<float, 3> )v_42.x + _S3292 * (Vector<float, 3> )v_42.y + _S3293 * (Vector<float, 3> )v_42.z) + offset_11);
 
         i_100 = i_100 + 1U;
 
@@ -32964,10 +33001,10 @@ void _TransformCS(void* _S3263, void* entryPointParams_49, void* globalParams_50
 }
 
 
-void _DisplaceCS(void* _S3293, void* entryPointParams_50, void* globalParams_51)
+void _DisplaceCS(void* _S3296, void* entryPointParams_50, void* globalParams_51)
 {
 
-    ComputeThreadVaryingInput * _S3294 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3293));
+    ComputeThreadVaryingInput * _S3297 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3296));
 
     KernelContext_0 kernelContext_267;
 
@@ -32977,83 +33014,83 @@ void _DisplaceCS(void* _S3293, void* entryPointParams_50, void* globalParams_51)
 
     (&kernelContext_267)->sTableBase_0 = 0U;
 
-    uint32_t _S3295 = threadIndex_0(_S3294->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3294->groupThreadID, 64U, &kernelContext_267);
+    uint32_t _S3298 = threadIndex_0(_S3297->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3297->groupThreadID, 64U, &kernelContext_267);
 
-    if(_S3295 >= ((&kernelContext_267)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3298 >= ((&kernelContext_267)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3296 = strandBegin_0(_S3295, &kernelContext_267);
+    uint32_t _S3299 = strandBegin_0(_S3298, &kernelContext_267);
 
-    uint32_t _S3297 = strandCountOf_0(_S3295, &kernelContext_267);
+    uint32_t _S3300 = strandCountOf_0(_S3298, &kernelContext_267);
 
-    if(_S3297 == 0U)
+    if(_S3300 == 0U)
     {
 
         return;
     }
 
-    Vector<float, 4>  _S3298 = rootFrameOf_0(_S3295, 0U, &kernelContext_267);
+    Vector<float, 4>  _S3301 = rootFrameOf_0(_S3298, 0U, &kernelContext_267);
 
-    bool _S3299;
+    bool _S3302;
 
     if(((&kernelContext_267)->globalParams_0->Look_0->gFlag_0.x) != 0U)
     {
 
-        _S3299 = (_S3298.w) != 0.0f;
+        _S3302 = (_S3301.w) != 0.0f;
 
     }
     else
     {
 
-        _S3299 = false;
+        _S3302 = false;
 
     }
 
-    Vector<float, 3>  _S3300;
+    Vector<float, 3>  _S3303;
 
-    if(_S3299)
+    if(_S3302)
     {
 
-        _S3300 = Vector<float, 3> {_S3298.x, _S3298.y, _S3298.z};
+        _S3303 = Vector<float, 3> {_S3301.x, _S3301.y, _S3301.z};
 
     }
     else
     {
 
-        Vector<float, 4>  _S3301 = (&kernelContext_267)->globalParams_0->Look_0->gValue2_0;
+        Vector<float, 4>  _S3304 = (&kernelContext_267)->globalParams_0->Look_0->gValue2_0;
 
-        Vector<float, 3>  _S3302 = stageDirection_0(_S3295, Vector<float, 3> {_S3301.x, _S3301.y, _S3301.z}, &kernelContext_267);
+        Vector<float, 3>  _S3305 = stageDirection_0(_S3298, Vector<float, 3> {_S3304.x, _S3304.y, _S3304.z}, &kernelContext_267);
 
-        _S3300 = _S3302;
+        _S3303 = _S3305;
 
     }
 
-    bool _S3303 = fieldPerPoint_0(0U, &kernelContext_267);
+    bool _S3306 = fieldPerPoint_0(0U, &kernelContext_267);
 
-    float _S3304;
+    float _S3307;
 
-    if(_S3303)
+    if(_S3306)
     {
 
-        _S3304 = 0.0f;
+        _S3307 = 0.0f;
 
     }
     else
     {
 
-        float _S3305 = fieldAt_0(0U, (&kernelContext_267)->globalParams_0->Look_0->gValue_0.x, _S3295, 0U, &kernelContext_267);
+        float _S3308 = fieldAt_0(0U, (&kernelContext_267)->globalParams_0->Look_0->gValue_0.x, _S3298, 0U, &kernelContext_267);
 
-        _S3304 = _S3305;
+        _S3307 = _S3308;
 
     }
 
-    Vector<float, 3>  _S3306 = loadPoint_0(_S3296, &kernelContext_267);
-    storePoint_0((&kernelContext_267)->globalParams_0->gOut_0, _S3296, _S3306);
+    Vector<float, 3>  _S3309 = loadPoint_0(_S3299, &kernelContext_267);
+    storePoint_0((&kernelContext_267)->globalParams_0->gOut_0, _S3299, _S3309);
 
-    float _S3307 = strandLength_0(_S3296, _S3297, &kernelContext_267);
+    float _S3310 = strandLength_0(_S3299, _S3300, &kernelContext_267);
 
     uint32_t i_101 = 1U;
 
@@ -33064,7 +33101,7 @@ void _DisplaceCS(void* _S3293, void* entryPointParams_50, void* globalParams_51)
     for(;;)
     {
 
-        if(i_101 < _S3297)
+        if(i_101 < _S3300)
         {
         }
         else
@@ -33074,44 +33111,44 @@ void _DisplaceCS(void* _S3293, void* entryPointParams_50, void* globalParams_51)
         }
 
         float amount_8;
-        if(_S3303)
+        if(_S3306)
         {
 
-            float _S3308 = fieldAt_0(0U, (&kernelContext_267)->globalParams_0->Look_0->gValue_0.x, _S3295, _S3296 + i_101, &kernelContext_267);
+            float _S3311 = fieldAt_0(0U, (&kernelContext_267)->globalParams_0->Look_0->gValue_0.x, _S3298, _S3299 + i_101, &kernelContext_267);
 
-            amount_8 = _S3308;
+            amount_8 = _S3311;
 
         }
         else
         {
 
-            amount_8 = _S3304;
+            amount_8 = _S3307;
 
         }
-        uint32_t _S3309 = _S3296 + i_101;
+        uint32_t _S3312 = _S3299 + i_101;
 
-        Vector<float, 3>  _S3310 = loadPoint_0(_S3309, &kernelContext_267);
+        Vector<float, 3>  _S3313 = loadPoint_0(_S3312, &kernelContext_267);
 
-        Vector<float, 3>  _S3311 = loadPoint_0(_S3309 - 1U, &kernelContext_267);
+        Vector<float, 3>  _S3314 = loadPoint_0(_S3312 - 1U, &kernelContext_267);
 
-        float along_27 = along_26 + len3_0(_S3310 - _S3311);
+        float along_27 = along_26 + len3_0(_S3313 - _S3314);
 
         float t_58;
-        if(_S3307 > 9.999999960041972e-13f)
+        if(_S3310 > 9.999999960041972e-13f)
         {
 
-            t_58 = along_27 / _S3307;
+            t_58 = along_27 / _S3310;
 
         }
         else
         {
 
-            t_58 = paramAt_0(i_101, _S3297);
+            t_58 = paramAt_0(i_101, _S3300);
 
         }
 
-        float _S3312 = rampAt_0(t_58, &kernelContext_267);
-        storePoint_0((&kernelContext_267)->globalParams_0->gOut_0, _S3309, _S3310 + _S3300 * (Vector<float, 3> )(amount_8 * _S3312));
+        float _S3315 = rampAt_0(t_58, &kernelContext_267);
+        storePoint_0((&kernelContext_267)->globalParams_0->gOut_0, _S3312, _S3313 + _S3303 * (Vector<float, 3> )(amount_8 * _S3315));
 
         i_101 = i_101 + 1U;
 
@@ -33122,7 +33159,7 @@ void _DisplaceCS(void* _S3293, void* entryPointParams_50, void* globalParams_51)
     if(((&kernelContext_267)->globalParams_0->Look_0->gFlag_0.y) != 0U)
     {
 
-        keepLengthOf_0(_S3296, _S3297, &kernelContext_267);
+        keepLengthOf_0(_S3299, _S3300, &kernelContext_267);
 
     }
     return;
@@ -33132,17 +33169,17 @@ void _DisplaceCS(void* _S3293, void* entryPointParams_50, void* globalParams_51)
 static Vector<float, 3>  twistSample_0(uint32_t a_78, uint32_t k_58, KernelContext_0 * kernelContext_268)
 {
 
-    uint32_t _S3313 = (a_78 * 96U + k_58 * 3U) * 4U;
+    uint32_t _S3316 = (a_78 * 96U + k_58 * 3U) * 4U;
 
-    ByteAddressBuffer _S3314 = kernelContext_268->globalParams_0->gAux1_0;
+    ByteAddressBuffer _S3317 = kernelContext_268->globalParams_0->gAux1_0;
 
-    uint32_t _S3315 = (kernelContext_268->globalParams_0->gAux1_0).Load<uint32_t >(_S3313);
+    uint32_t _S3318 = (kernelContext_268->globalParams_0->gAux1_0).Load<uint32_t >(_S3316);
 
-    uint32_t _S3316 = (_S3314).Load<uint32_t >(_S3313 + 4U);
+    uint32_t _S3319 = (_S3317).Load<uint32_t >(_S3316 + 4U);
 
-    uint32_t _S3317 = (_S3314).Load<uint32_t >(_S3313 + 8U);
+    uint32_t _S3320 = (_S3317).Load<uint32_t >(_S3316 + 8U);
 
-    return asfloat_0(Vector<uint32_t, 3> (_S3315, _S3316, _S3317));
+    return asfloat_0(Vector<uint32_t, 3> (_S3318, _S3319, _S3320));
 }
 
 
@@ -33168,8 +33205,8 @@ static uint32_t nearestTwistAxis_0(Vector<float, 3>  p_68, KernelContext_0 * ker
             break;
         }
 
-        Vector<float, 3>  _S3318 = twistSample_0(a_79, 0U, kernelContext_269);
-        Vector<float, 3>  d_50 = _S3318 - p_68;
+        Vector<float, 3>  _S3321 = twistSample_0(a_79, 0U, kernelContext_269);
+        Vector<float, 3>  d_50 = _S3321 - p_68;
         float d2_1 = exactDot_0(d_50, d_50);
         if(d2_1 < bestD2_0)
         {
@@ -33207,19 +33244,19 @@ static Vector<float, 3>  twistAxisAt_0(uint32_t a_80, float t_59, KernelContext_
     }
     float f_32 = x_44 - float(i_102);
 
-    Vector<float, 3>  _S3319 = twistSample_0(a_80, i_102, kernelContext_270);
-    Vector<float, 3>  _S3320 = _S3319 * (Vector<float, 3> )(1.0f - f_32);
+    Vector<float, 3>  _S3322 = twistSample_0(a_80, i_102, kernelContext_270);
+    Vector<float, 3>  _S3323 = _S3322 * (Vector<float, 3> )(1.0f - f_32);
 
-    Vector<float, 3>  _S3321 = twistSample_0(a_80, i_102 + 1U, kernelContext_270);
+    Vector<float, 3>  _S3324 = twistSample_0(a_80, i_102 + 1U, kernelContext_270);
 
-    return _S3320 + _S3321 * (Vector<float, 3> )f_32;
+    return _S3323 + _S3324 * (Vector<float, 3> )f_32;
 }
 
 
-void _TwistCS(void* _S3322, void* entryPointParams_51, void* globalParams_52)
+void _TwistCS(void* _S3325, void* entryPointParams_51, void* globalParams_52)
 {
 
-    ComputeThreadVaryingInput * _S3323 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3322));
+    ComputeThreadVaryingInput * _S3326 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3325));
 
     KernelContext_0 kernelContext_271;
 
@@ -33229,105 +33266,105 @@ void _TwistCS(void* _S3322, void* entryPointParams_51, void* globalParams_52)
 
     (&kernelContext_271)->sTableBase_0 = 0U;
 
-    uint32_t _S3324 = threadIndex_0(_S3323->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3323->groupThreadID, 64U, &kernelContext_271);
+    uint32_t _S3327 = threadIndex_0(_S3326->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3326->groupThreadID, 64U, &kernelContext_271);
 
-    if(_S3324 >= ((&kernelContext_271)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3327 >= ((&kernelContext_271)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3325 = strandBegin_0(_S3324, &kernelContext_271);
+    uint32_t _S3328 = strandBegin_0(_S3327, &kernelContext_271);
 
-    uint32_t _S3326 = strandCountOf_0(_S3324, &kernelContext_271);
+    uint32_t _S3329 = strandCountOf_0(_S3327, &kernelContext_271);
 
-    uint32_t _S3327 = _S3324 * 16U;
+    uint32_t _S3330 = _S3327 * 16U;
 
-    ByteAddressBuffer _S3328 = (&kernelContext_271)->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3331 = (&kernelContext_271)->globalParams_0->gAux0_0;
 
-    uint32_t _S3329 = ((&kernelContext_271)->globalParams_0->gAux0_0).Load<uint32_t >(_S3327);
+    uint32_t _S3332 = ((&kernelContext_271)->globalParams_0->gAux0_0).Load<uint32_t >(_S3330);
 
-    uint32_t _S3330 = (_S3328).Load<uint32_t >(_S3327 + 4U);
+    uint32_t _S3333 = (_S3331).Load<uint32_t >(_S3330 + 4U);
 
-    uint32_t _S3331 = (_S3328).Load<uint32_t >(_S3327 + 8U);
+    uint32_t _S3334 = (_S3331).Load<uint32_t >(_S3330 + 8U);
 
-    uint32_t _S3332 = (_S3328).Load<uint32_t >(_S3327 + 12U);
+    uint32_t _S3335 = (_S3331).Load<uint32_t >(_S3330 + 12U);
 
-    bool _S3333 = _S3326 >= 2U;
+    bool _S3336 = _S3329 >= 2U;
 
-    bool _S3334;
+    bool _S3337;
 
-    if(_S3333)
+    if(_S3336)
     {
 
-        _S3334 = ((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.x) != 0U;
+        _S3337 = ((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.x) != 0U;
 
     }
     else
     {
 
-        _S3334 = false;
+        _S3337 = false;
 
     }
 
-    if(_S3334)
+    if(_S3337)
     {
 
-        _S3334 = ((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.y) > 0U;
+        _S3337 = ((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.y) > 0U;
 
     }
     else
     {
 
-        _S3334 = false;
+        _S3337 = false;
 
     }
 
     uint32_t a_81;
 
-    if(_S3334)
+    if(_S3337)
     {
 
-        Vector<float, 3>  _S3335 = loadPoint_0(_S3325, &kernelContext_271);
-        Vector<uint32_t, 3>  root_18 = asuint_0(_S3335);
-        if((root_18.x) != _S3330)
+        Vector<float, 3>  _S3338 = loadPoint_0(_S3328, &kernelContext_271);
+        Vector<uint32_t, 3>  root_18 = asuint_0(_S3338);
+        if((root_18.x) != _S3333)
         {
 
-            _S3334 = true;
+            _S3337 = true;
 
         }
         else
         {
 
-            _S3334 = (root_18.y) != _S3331;
+            _S3337 = (root_18.y) != _S3334;
 
         }
 
-        if(_S3334)
+        if(_S3337)
         {
 
-            _S3334 = true;
-
-        }
-        else
-        {
-
-            _S3334 = (root_18.z) != _S3332;
-
-        }
-
-        if(_S3334)
-        {
-
-            uint32_t _S3336 = nearestTwistAxis_0(_S3335, &kernelContext_271);
-
-            a_81 = _S3336;
+            _S3337 = true;
 
         }
         else
         {
 
-            a_81 = _S3329;
+            _S3337 = (root_18.z) != _S3335;
+
+        }
+
+        if(_S3337)
+        {
+
+            uint32_t _S3339 = nearestTwistAxis_0(_S3338, &kernelContext_271);
+
+            a_81 = _S3339;
+
+        }
+        else
+        {
+
+            a_81 = _S3332;
 
         }
 
@@ -33335,7 +33372,7 @@ void _TwistCS(void* _S3322, void* entryPointParams_51, void* globalParams_52)
     else
     {
 
-        a_81 = _S3329;
+        a_81 = _S3332;
 
     }
 
@@ -33344,54 +33381,54 @@ void _TwistCS(void* _S3322, void* entryPointParams_51, void* globalParams_52)
     if(((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.x) == 0U)
     {
 
-        _S3334 = ((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.w) == 0U;
+        _S3337 = ((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.w) == 0U;
 
     }
     else
     {
 
-        _S3334 = false;
+        _S3337 = false;
 
     }
 
     uint32_t reads_0;
 
-    if(_S3334)
+    if(_S3337)
     {
 
-        reads_0 = _S3330;
+        reads_0 = _S3333;
 
     }
     else
     {
 
-        reads_0 = _S3324;
+        reads_0 = _S3327;
 
     }
-    if(_S3333)
+    if(_S3336)
     {
 
-        _S3334 = a_81 < ((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.y);
+        _S3337 = a_81 < ((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.y);
 
     }
     else
     {
 
-        _S3334 = false;
+        _S3337 = false;
 
     }
 
     float rate_2;
-    if(_S3334)
+    if(_S3337)
     {
 
-        float _S3337 = fieldAt_0(0U, (&kernelContext_271)->globalParams_0->Look_0->gValue_0.x, reads_0, 0U, &kernelContext_271);
+        float _S3340 = fieldAt_0(0U, (&kernelContext_271)->globalParams_0->Look_0->gValue_0.x, reads_0, 0U, &kernelContext_271);
 
-        float _S3338 = 6.28318548202514648f * _S3337;
+        float _S3341 = 6.28318548202514648f * _S3340;
 
-        uint32_t _S3339 = ((&kernelContext_271)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t(((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.y * 96U + a_81) * 4U)));
+        uint32_t _S3342 = ((&kernelContext_271)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t(((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.y * 96U + a_81) * 4U)));
 
-        rate_2 = _S3338 * (U32_asfloat((_S3339)));
+        rate_2 = _S3341 * (U32_asfloat((_S3342)));
 
     }
     else
@@ -33404,24 +33441,24 @@ void _TwistCS(void* _S3322, void* entryPointParams_51, void* globalParams_52)
     if(rate_2 == 0.0f)
     {
 
-        copyStrand_0(_S3325, _S3326, &kernelContext_271);
+        copyStrand_0(_S3328, _S3329, &kernelContext_271);
 
         return;
     }
-    float _S3340 = (&kernelContext_271)->globalParams_0->Look_0->gValue2_0.x;
+    float _S3343 = (&kernelContext_271)->globalParams_0->Look_0->gValue2_0.x;
 
-    Vector<float, 3>  _S3341 = loadPoint_0(_S3325, &kernelContext_271);
-    storePoint_0((&kernelContext_271)->globalParams_0->gOut_0, _S3325, _S3341);
+    Vector<float, 3>  _S3344 = loadPoint_0(_S3328, &kernelContext_271);
+    storePoint_0((&kernelContext_271)->globalParams_0->gOut_0, _S3328, _S3344);
 
-    Along_0 _S3342 = alongStart_0(_S3325, _S3326, &kernelContext_271);
+    Along_0 _S3345 = alongStart_0(_S3328, _S3329, &kernelContext_271);
 
-    Along_0 along_28 = _S3342;
+    Along_0 along_28 = _S3345;
 
-    float _S3343 = profileAlong_0(&along_28, 0U, &kernelContext_271);
+    float _S3346 = profileAlong_0(&along_28, 0U, &kernelContext_271);
 
     float tBefore_0 = 0.0f;
 
-    float profileBefore_0 = _S3343;
+    float profileBefore_0 = _S3346;
 
     uint32_t i_103 = 1U;
 
@@ -33430,7 +33467,7 @@ void _TwistCS(void* _S3322, void* entryPointParams_51, void* globalParams_52)
     for(;;)
     {
 
-        if(i_103 < _S3326)
+        if(i_103 < _S3329)
         {
         }
         else
@@ -33439,16 +33476,16 @@ void _TwistCS(void* _S3322, void* entryPointParams_51, void* globalParams_52)
             break;
         }
 
-        uint32_t _S3344 = _S3325 + i_103;
+        uint32_t _S3347 = _S3328 + i_103;
 
-        Vector<float, 3>  _S3345 = loadPoint_0(_S3344, &kernelContext_271);
+        Vector<float, 3>  _S3348 = loadPoint_0(_S3347, &kernelContext_271);
 
-        float _S3346 = alongShare_0(&along_28, i_103, &kernelContext_271);
+        float _S3349 = alongShare_0(&along_28, i_103, &kernelContext_271);
 
-        float _S3347 = profileAlong_0(&along_28, i_103, &kernelContext_271);
+        float _S3350 = profileAlong_0(&along_28, i_103, &kernelContext_271);
 
 
-        float more_2 = more_1 + (_S3346 - tBefore_0) * (0.5f * (profileBefore_0 + _S3347) - 1.0f);
+        float more_2 = more_1 + (_S3349 - tBefore_0) * (0.5f * (profileBefore_0 + _S3350) - 1.0f);
 
         float turned_3;
 
@@ -33456,34 +33493,34 @@ void _TwistCS(void* _S3322, void* entryPointParams_51, void* globalParams_52)
         if(((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.w) != 0U)
         {
 
-            turned_3 = rate_2 * _S3346 * _S3347;
+            turned_3 = rate_2 * _S3349 * _S3350;
 
         }
         else
         {
 
-            turned_3 = rate_2 * (_S3346 + more_2);
+            turned_3 = rate_2 * (_S3349 + more_2);
 
         }
 
-        Vector<float, 3>  _S3348 = twistAxisAt_0(a_81, _S3346, &kernelContext_271);
+        Vector<float, 3>  _S3351 = twistAxisAt_0(a_81, _S3349, &kernelContext_271);
 
-        Vector<float, 3>  _S3349 = twistAxisAt_0(a_81, (groomlab_min((_S3346 + _S3340), (1.0f))), &kernelContext_271);
+        Vector<float, 3>  _S3352 = twistAxisAt_0(a_81, (groomlab_min((_S3349 + _S3343), (1.0f))), &kernelContext_271);
 
-        Vector<float, 3>  _S3350 = twistAxisAt_0(a_81, (groomlab_max((_S3346 - _S3340), (0.0f))), &kernelContext_271);
+        Vector<float, 3>  _S3353 = twistAxisAt_0(a_81, (groomlab_max((_S3349 - _S3343), (0.0f))), &kernelContext_271);
 
-        Vector<float, 3>  tangent_2 = _S3349 - _S3350;
+        Vector<float, 3>  tangent_2 = _S3352 - _S3353;
         float l_21 = len3_0(tangent_2);
         if(l_21 < 9.99999993922529029e-09f)
         {
 
-            storePoint_0((&kernelContext_271)->globalParams_0->gOut_0, _S3344, _S3345);
+            storePoint_0((&kernelContext_271)->globalParams_0->gOut_0, _S3347, _S3348);
 
             uint32_t i_104 = i_103 + 1U;
 
-            tBefore_0 = _S3346;
+            tBefore_0 = _S3349;
 
-            profileBefore_0 = _S3347;
+            profileBefore_0 = _S3350;
 
             i_103 = i_104;
 
@@ -33492,13 +33529,13 @@ void _TwistCS(void* _S3322, void* entryPointParams_51, void* globalParams_52)
             continue;
         }
 
-        storePoint_0((&kernelContext_271)->globalParams_0->gOut_0, _S3344, _S3348 + twistAbout_0(tangent_2 / (Vector<float, 3> )l_21, _S3345 - _S3348, turned_3));
+        storePoint_0((&kernelContext_271)->globalParams_0->gOut_0, _S3347, _S3351 + twistAbout_0(tangent_2 / (Vector<float, 3> )l_21, _S3348 - _S3351, turned_3));
 
         uint32_t i_104 = i_103 + 1U;
 
-        tBefore_0 = _S3346;
+        tBefore_0 = _S3349;
 
-        profileBefore_0 = _S3347;
+        profileBefore_0 = _S3350;
 
         i_103 = i_104;
 
@@ -33509,7 +33546,7 @@ void _TwistCS(void* _S3322, void* entryPointParams_51, void* globalParams_52)
     if(((&kernelContext_271)->globalParams_0->Look_0->gFlag_0.z) != 0U)
     {
 
-        keepLengthOf_0(_S3325, _S3326, &kernelContext_271);
+        keepLengthOf_0(_S3328, _S3329, &kernelContext_271);
 
     }
     return;
@@ -33519,21 +33556,21 @@ void _TwistCS(void* _S3322, void* entryPointParams_51, void* globalParams_52)
 static Vector<float, 3>  twistAxisSample_0(uint32_t c_57, uint32_t k_59, KernelContext_0 * kernelContext_272)
 {
 
-    Vector<float, 3>  _S3351 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
-    uint32_t _S3352 = c_57 * 4U;
+    Vector<float, 3>  _S3354 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
+    uint32_t _S3355 = c_57 * 4U;
 
-    uint32_t _S3353 = (kernelContext_272->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(_S3352)));
+    uint32_t _S3356 = (kernelContext_272->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(_S3355)));
 
-    uint32_t _S3354 = (kernelContext_272->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(_S3352 + 4U)));
-    float _S3355 = divExact_0(float(k_59), 31.0f);
+    uint32_t _S3357 = (kernelContext_272->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(_S3355 + 4U)));
+    float _S3358 = divExact_0(float(k_59), 31.0f);
 
-    Vector<float, 3>  sum_18 = _S3351;
+    Vector<float, 3>  sum_18 = _S3354;
 
-    uint32_t m_26 = _S3353;
+    uint32_t m_26 = _S3356;
     for(;;)
     {
 
-        if(m_26 < _S3354)
+        if(m_26 < _S3357)
         {
         }
         else
@@ -33542,20 +33579,20 @@ static Vector<float, 3>  twistAxisSample_0(uint32_t c_57, uint32_t k_59, KernelC
             break;
         }
 
-        uint32_t _S3356 = (kernelContext_272->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t((kernelContext_272->globalParams_0->Look_0->gFlag_0.y + 1U + m_26) * 4U)));
+        uint32_t _S3359 = (kernelContext_272->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t((kernelContext_272->globalParams_0->Look_0->gFlag_0.y + 1U + m_26) * 4U)));
 
-        uint32_t _S3357 = strandBegin_0(_S3356, kernelContext_272);
+        uint32_t _S3360 = strandBegin_0(_S3359, kernelContext_272);
 
-        uint32_t _S3358 = strandCountOf_0(_S3356, kernelContext_272);
+        uint32_t _S3361 = strandCountOf_0(_S3359, kernelContext_272);
 
         Vector<float, 3>  sum_19;
 
-        if(_S3358 == 1U)
+        if(_S3361 == 1U)
         {
 
-            Vector<float, 3>  _S3359 = loadPoint_0(_S3357, kernelContext_272);
+            Vector<float, 3>  _S3362 = loadPoint_0(_S3360, kernelContext_272);
 
-            sum_19 = sum_18 + _S3359;
+            sum_19 = sum_18 + _S3362;
 
         }
         else
@@ -33564,12 +33601,12 @@ static Vector<float, 3>  twistAxisSample_0(uint32_t c_57, uint32_t k_59, KernelC
             sum_19 = sum_18;
 
         }
-        if(_S3358 >= 2U)
+        if(_S3361 >= 2U)
         {
 
-            Vector<float, 3>  _S3360 = pointAlongIn_0(_S3357, _S3358, _S3355, kernelContext_272);
+            Vector<float, 3>  _S3363 = pointAlongIn_0(_S3360, _S3361, _S3358, kernelContext_272);
 
-            sum_18 = sum_19 + _S3360;
+            sum_18 = sum_19 + _S3363;
 
         }
         else
@@ -33583,10 +33620,10 @@ static Vector<float, 3>  twistAxisSample_0(uint32_t c_57, uint32_t k_59, KernelC
 
     }
 
-    if(_S3354 > _S3353)
+    if(_S3357 > _S3356)
     {
 
-        sum_18 = div3Exact_0(sum_18, float(_S3354 - _S3353));
+        sum_18 = div3Exact_0(sum_18, float(_S3357 - _S3356));
 
     }
     return sum_18;
@@ -33596,30 +33633,30 @@ static Vector<float, 3>  twistAxisSample_0(uint32_t c_57, uint32_t k_59, KernelC
 static void twistAxesAlone_0(Vector<uint32_t, 3>  id_3, Vector<uint32_t, 3>  local_4, KernelContext_0 * kernelContext_273)
 {
 
-    uint32_t _S3361 = local_4.x;
+    uint32_t _S3364 = local_4.x;
 
-    uint32_t k_60 = _S3361 % 32U;
+    uint32_t k_60 = _S3364 % 32U;
 
-    uint32_t slot_2 = _S3361 / 32U;
+    uint32_t slot_2 = _S3364 / 32U;
 
-    uint32_t _S3362 = threadIndex_0(id_3, 64U, kernelContext_273);
-    uint32_t c_58 = _S3362 / 64U * 2U + slot_2;
+    uint32_t _S3365 = threadIndex_0(id_3, 64U, kernelContext_273);
+    uint32_t c_58 = _S3365 / 64U * 2U + slot_2;
 
-    bool _S3363;
+    bool _S3366;
     if(k_60 != 0U)
     {
 
-        _S3363 = true;
+        _S3366 = true;
 
     }
     else
     {
 
-        _S3363 = c_58 >= (kernelContext_273->globalParams_0->Look_0->gFlag_0.y);
+        _S3366 = c_58 >= (kernelContext_273->globalParams_0->Look_0->gFlag_0.y);
 
     }
 
-    if(_S3363)
+    if(_S3366)
     {
 
         return;
@@ -33640,19 +33677,19 @@ static void twistAxesAlone_0(Vector<uint32_t, 3>  id_3, Vector<uint32_t, 3>  loc
             break;
         }
 
-        Vector<float, 3>  _S3364 = twistAxisSample_0(c_58, j_42, kernelContext_273);
-        axis_18[j_42] = _S3364;
-        uint32_t _S3365 = (c_58 * 96U + j_42 * 3U) * 4U;
+        Vector<float, 3>  _S3367 = twistAxisSample_0(c_58, j_42, kernelContext_273);
+        axis_18[j_42] = _S3367;
+        uint32_t _S3368 = (c_58 * 96U + j_42 * 3U) * 4U;
 
-        Vector<uint32_t, 3>  _S3366 = asuint_0(_S3364);
+        Vector<uint32_t, 3>  _S3369 = asuint_0(_S3367);
 
-        RWByteAddressBuffer _S3367 = kernelContext_273->globalParams_0->gOut_0;
+        RWByteAddressBuffer _S3370 = kernelContext_273->globalParams_0->gOut_0;
 
-        kernelContext_273->globalParams_0->gOut_0.Store(_S3365,_S3366.x);
+        kernelContext_273->globalParams_0->gOut_0.Store(_S3368,_S3369.x);
 
-        _S3367.Store(_S3365 + 4U,_S3366.y);
+        _S3370.Store(_S3368 + 4U,_S3369.y);
 
-        _S3367.Store(_S3365 + 8U,_S3366.z);
+        _S3370.Store(_S3368 + 8U,_S3369.z);
 
         j_42 = j_42 + 1U;
 
@@ -33686,10 +33723,10 @@ static void twistAxesAlone_0(Vector<uint32_t, 3>  id_3, Vector<uint32_t, 3>  loc
 }
 
 
-void _TwistAxesCS(void* _S3368, void* entryPointParams_52, void* globalParams_53)
+void _TwistAxesCS(void* _S3371, void* entryPointParams_52, void* globalParams_53)
 {
 
-    ComputeThreadVaryingInput * _S3369 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3368));
+    ComputeThreadVaryingInput * _S3372 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3371));
 
     KernelContext_0 kernelContext_274;
 
@@ -33699,7 +33736,7 @@ void _TwistAxesCS(void* _S3368, void* entryPointParams_52, void* globalParams_53
 
     (&kernelContext_274)->sTableBase_0 = 0U;
 
-    twistAxesAlone_0(_S3369->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3369->groupThreadID, _S3369->groupThreadID, &kernelContext_274);
+    twistAxesAlone_0(_S3372->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3372->groupThreadID, _S3372->groupThreadID, &kernelContext_274);
 
     return;
 }
@@ -33708,22 +33745,22 @@ void _TwistAxesCS(void* _S3368, void* entryPointParams_52, void* globalParams_53
 static float rollAngle_0(float a_82, float rolled_0, float radius_3, float tighten_0)
 {
 
-    float _S3370 = clamp_0(a_82, 0.0f, rolled_0);
+    float _S3373 = clamp_0(a_82, 0.0f, rolled_0);
     if(!(tighten_0 > 0.0f))
     {
 
-        return _S3370 / radius_3;
+        return _S3373 / radius_3;
     }
 
-    return - (rolled_0 / (radius_3 * tighten_0)) * (groomlab_pm_log((1.0f - tighten_0 * _S3370 / rolled_0)));
+    return - (rolled_0 / (radius_3 * tighten_0)) * (groomlab_pm_log((1.0f - tighten_0 * _S3373 / rolled_0)));
 }
 
 
 
-void _RollCS(void* _S3371, void* entryPointParams_53, void* globalParams_54)
+void _RollCS(void* _S3374, void* entryPointParams_53, void* globalParams_54)
 {
 
-    ComputeThreadVaryingInput * _S3372 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3371));
+    ComputeThreadVaryingInput * _S3375 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3374));
 
     KernelContext_0 kernelContext_275;
 
@@ -33733,46 +33770,46 @@ void _RollCS(void* _S3371, void* entryPointParams_53, void* globalParams_54)
 
     (&kernelContext_275)->sTableBase_0 = 0U;
 
-    uint32_t _S3373 = threadIndex_0(_S3372->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3372->groupThreadID, 64U, &kernelContext_275);
+    uint32_t _S3376 = threadIndex_0(_S3375->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3375->groupThreadID, 64U, &kernelContext_275);
 
-    if(_S3373 >= ((&kernelContext_275)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3376 >= ((&kernelContext_275)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3374 = strandBegin_0(_S3373, &kernelContext_275);
+    uint32_t _S3377 = strandBegin_0(_S3376, &kernelContext_275);
 
-    uint32_t _S3375 = strandCountOf_0(_S3373, &kernelContext_275);
+    uint32_t _S3378 = strandCountOf_0(_S3376, &kernelContext_275);
 
-    if(_S3375 == 0U)
+    if(_S3378 == 0U)
     {
 
         return;
     }
 
-    if(_S3375 < 2U)
+    if(_S3378 < 2U)
     {
 
-        copyStrand_0(_S3374, _S3375, &kernelContext_275);
+        copyStrand_0(_S3377, _S3378, &kernelContext_275);
 
         return;
     }
 
-    float _S3376 = strandLength_0(_S3374, _S3375, &kernelContext_275);
+    float _S3379 = strandLength_0(_S3377, _S3378, &kernelContext_275);
 
-    float _S3377 = fieldAt_0(2U, (&kernelContext_275)->globalParams_0->Look_0->gValue_0.z, _S3373, 0U, &kernelContext_275);
+    float _S3380 = fieldAt_0(2U, (&kernelContext_275)->globalParams_0->Look_0->gValue_0.z, _S3376, 0U, &kernelContext_275);
 
 
-    float random_0 = clamp_0(_S3377, 0.0f, 1.0f);
+    float random_0 = clamp_0(_S3380, 0.0f, 1.0f);
 
     float less_1;
     if(random_0 > 0.0f)
     {
 
-        Vector<float, 4>  _S3378 = strandData_0(_S3373, &kernelContext_275);
+        Vector<float, 4>  _S3381 = strandData_0(_S3376, &kernelContext_275);
 
-        less_1 = 1.0f - random_0 * _S3378.x;
+        less_1 = 1.0f - random_0 * _S3381.x;
 
     }
     else
@@ -33782,66 +33819,66 @@ void _RollCS(void* _S3371, void* entryPointParams_53, void* globalParams_54)
 
     }
 
-    float _S3379 = fieldAt_0(0U, (&kernelContext_275)->globalParams_0->Look_0->gValue_0.x, _S3373, 0U, &kernelContext_275);
-    float _S3380 = (groomlab_min(((groomlab_max((_S3379), (0.0f))) * less_1), (_S3376)));
+    float _S3382 = fieldAt_0(0U, (&kernelContext_275)->globalParams_0->Look_0->gValue_0.x, _S3376, 0U, &kernelContext_275);
+    float _S3383 = (groomlab_min(((groomlab_max((_S3382), (0.0f))) * less_1), (_S3379)));
 
-    float _S3381 = fieldAt_0(1U, (&kernelContext_275)->globalParams_0->Look_0->gValue_0.y, _S3373, 0U, &kernelContext_275);
-    float _S3382 = (groomlab_max((_S3381), (9.99999997475242708e-07f))) * less_1;
+    float _S3384 = fieldAt_0(1U, (&kernelContext_275)->globalParams_0->Look_0->gValue_0.y, _S3376, 0U, &kernelContext_275);
+    float _S3385 = (groomlab_max((_S3384), (9.99999997475242708e-07f))) * less_1;
 
-    bool _S3383;
-    if(!(_S3380 > 0.0f))
+    bool _S3386;
+    if(!(_S3383 > 0.0f))
     {
 
-        _S3383 = true;
+        _S3386 = true;
 
     }
     else
     {
 
-        _S3383 = !(_S3376 > 0.0f);
+        _S3386 = !(_S3379 > 0.0f);
 
     }
 
-    if(_S3383)
+    if(_S3386)
     {
 
-        copyStrand_0(_S3374, _S3375, &kernelContext_275);
+        copyStrand_0(_S3377, _S3378, &kernelContext_275);
 
         return;
     }
-    float _S3384 = _S3376 - _S3380;
+    float _S3387 = _S3379 - _S3383;
 
-    float _S3385 = clamp_0((&kernelContext_275)->globalParams_0->Look_0->gValue_0.w, 0.0f, 0.94999998807907104f);
+    float _S3388 = clamp_0((&kernelContext_275)->globalParams_0->Look_0->gValue_0.w, 0.0f, 0.94999998807907104f);
 
-    Vector<float, 3>  _S3386 = loadPoint_0(_S3374 + 1U, &kernelContext_275);
+    Vector<float, 3>  _S3389 = loadPoint_0(_S3377 + 1U, &kernelContext_275);
 
-    Vector<float, 3>  _S3387 = loadPoint_0(_S3374, &kernelContext_275);
+    Vector<float, 3>  _S3390 = loadPoint_0(_S3377, &kernelContext_275);
 
 
-    float _S3388 = len3_0(_S3386 - _S3387);
+    float _S3391 = len3_0(_S3389 - _S3390);
 
     uint32_t j_43 = 1U;
 
-    float arcJ_0 = _S3388;
+    float arcJ_0 = _S3391;
     for(;;)
     {
 
-        uint32_t _S3389 = j_43 + 1U;
+        uint32_t _S3392 = j_43 + 1U;
 
-        if(_S3389 < _S3375)
+        if(_S3392 < _S3378)
         {
 
-            _S3383 = arcJ_0 <= _S3384;
+            _S3386 = arcJ_0 <= _S3387;
 
         }
         else
         {
 
-            _S3383 = false;
+            _S3386 = false;
 
         }
 
-        if(_S3383)
+        if(_S3386)
         {
         }
         else
@@ -33849,15 +33886,15 @@ void _RollCS(void* _S3371, void* entryPointParams_53, void* globalParams_54)
 
             break;
         }
-        uint32_t _S3390 = _S3374 + _S3389;
+        uint32_t _S3393 = _S3377 + _S3392;
 
-        Vector<float, 3>  _S3391 = loadPoint_0(_S3390, &kernelContext_275);
+        Vector<float, 3>  _S3394 = loadPoint_0(_S3393, &kernelContext_275);
 
-        Vector<float, 3>  _S3392 = loadPoint_0(_S3390 - 1U, &kernelContext_275);
+        Vector<float, 3>  _S3395 = loadPoint_0(_S3393 - 1U, &kernelContext_275);
 
-        float arcJ_1 = arcJ_0 + len3_0(_S3391 - _S3392);
+        float arcJ_1 = arcJ_0 + len3_0(_S3394 - _S3395);
 
-        j_43 = _S3389;
+        j_43 = _S3392;
 
         arcJ_0 = arcJ_1;
 
@@ -33865,31 +33902,31 @@ void _RollCS(void* _S3371, void* entryPointParams_53, void* globalParams_54)
 
 
 
-    uint32_t _S3393 = _S3374 + j_43;
+    uint32_t _S3396 = _S3377 + j_43;
 
-    Vector<float, 3>  _S3394 = loadPoint_0(_S3393, &kernelContext_275);
+    Vector<float, 3>  _S3397 = loadPoint_0(_S3396, &kernelContext_275);
 
-    Vector<float, 3>  _S3395 = loadPoint_0(_S3393 - 1U, &kernelContext_275);
+    Vector<float, 3>  _S3398 = loadPoint_0(_S3396 - 1U, &kernelContext_275);
 
-    Vector<float, 3>  seg_10 = _S3394 - _S3395;
+    Vector<float, 3>  seg_10 = _S3397 - _S3398;
     float segLength_0 = len3_0(seg_10);
     if(!(segLength_0 > 0.0f))
     {
 
-        copyStrand_0(_S3374, _S3375, &kernelContext_275);
+        copyStrand_0(_S3377, _S3378, &kernelContext_275);
 
         return;
     }
     Vector<float, 3>  t_60 = seg_10 / (Vector<float, 3> )segLength_0;
 
-    Vector<float, 4>  _S3396 = rootFrameOf_0(_S3373, 0U, &kernelContext_275);
+    Vector<float, 4>  _S3399 = rootFrameOf_0(_S3376, 0U, &kernelContext_275);
 
     Vector<float, 3>  normal_10;
 
-    if((_S3396.w) != 0.0f)
+    if((_S3399.w) != 0.0f)
     {
 
-        normal_10 = Vector<float, 3> {_S3396.x, _S3396.y, _S3396.z};
+        normal_10 = Vector<float, 3> {_S3399.x, _S3399.y, _S3399.z};
 
     }
     else
@@ -33915,9 +33952,9 @@ void _RollCS(void* _S3371, void* entryPointParams_53, void* globalParams_54)
         else
         {
 
-            Vector<float, 4>  _S3397 = (&kernelContext_275)->globalParams_0->Look_0->gValue2_0;
+            Vector<float, 4>  _S3400 = (&kernelContext_275)->globalParams_0->Look_0->gValue2_0;
 
-            normal_10 = Vector<float, 3> {_S3397.x, _S3397.y, _S3397.z};
+            normal_10 = Vector<float, 3> {_S3400.x, _S3400.y, _S3400.z};
 
         }
 
@@ -33953,11 +33990,11 @@ void _RollCS(void* _S3371, void* entryPointParams_53, void* globalParams_54)
 
 
 
-    Vector<float, 3>  _S3398 = normalized_0(cross_0(t_60, normalized_0(toward_3)));
+    Vector<float, 3>  _S3401 = normalized_0(cross_0(t_60, normalized_0(toward_3)));
 
-    storePoint_0((&kernelContext_275)->globalParams_0->gOut_0, _S3374, _S3387);
+    storePoint_0((&kernelContext_275)->globalParams_0->gOut_0, _S3377, _S3390);
 
-    Vector<float, 3>  previous_13 = _S3387;
+    Vector<float, 3>  previous_13 = _S3390;
 
     uint32_t i_105 = 1U;
 
@@ -33966,7 +34003,7 @@ void _RollCS(void* _S3371, void* entryPointParams_53, void* globalParams_54)
     for(;;)
     {
 
-        if(i_105 < _S3375)
+        if(i_105 < _S3378)
         {
         }
         else
@@ -33975,29 +34012,29 @@ void _RollCS(void* _S3371, void* entryPointParams_53, void* globalParams_54)
             break;
         }
 
-        uint32_t _S3399 = _S3374 + i_105;
+        uint32_t _S3402 = _S3377 + i_105;
 
-        Vector<float, 3>  _S3400 = loadPoint_0(_S3399, &kernelContext_275);
+        Vector<float, 3>  _S3403 = loadPoint_0(_S3402, &kernelContext_275);
 
-        Vector<float, 3>  _S3401 = loadPoint_0(_S3399 - 1U, &kernelContext_275);
+        Vector<float, 3>  _S3404 = loadPoint_0(_S3402 - 1U, &kernelContext_275);
 
-        Vector<float, 3>  d_51 = _S3400 - _S3401;
+        Vector<float, 3>  d_51 = _S3403 - _S3404;
 
         float arc_34 = arc_33 + len3_0(d_51);
         if(i_105 < j_43)
         {
 
-            previous_13 = _S3400;
+            previous_13 = _S3403;
 
         }
         else
         {
 
-            previous_13 = previous_13 + twistAbout_0(_S3398, d_51, rollAngle_0(0.5f * ((groomlab_max((arc_33), (_S3384))) + arc_34) - _S3384, _S3380, _S3382, _S3385));
+            previous_13 = previous_13 + twistAbout_0(_S3401, d_51, rollAngle_0(0.5f * ((groomlab_max((arc_33), (_S3387))) + arc_34) - _S3387, _S3383, _S3385, _S3388));
 
         }
 
-        storePoint_0((&kernelContext_275)->globalParams_0->gOut_0, _S3399, previous_13);
+        storePoint_0((&kernelContext_275)->globalParams_0->gOut_0, _S3402, previous_13);
 
         i_105 = i_105 + 1U;
 
@@ -34015,22 +34052,22 @@ static Vector<double, 3>  smoothPointAt_0(SmoothWalk_0 * w_71, uint32_t begin_47
     for(;;)
     {
 
-        bool _S3402;
+        bool _S3405;
 
         if((w_71->seg_2 + 1U) < n_68)
         {
 
-            _S3402 = (w_71->arcHi_0) < a_83;
+            _S3405 = (w_71->arcHi_0) < a_83;
 
         }
         else
         {
 
-            _S3402 = false;
+            _S3405 = false;
 
         }
 
-        if(_S3402)
+        if(_S3405)
         {
         }
         else
@@ -34039,19 +34076,19 @@ static Vector<double, 3>  smoothPointAt_0(SmoothWalk_0 * w_71, uint32_t begin_47
             break;
         }
 
-        uint32_t _S3403 = w_71->seg_2 + 1U;
+        uint32_t _S3406 = w_71->seg_2 + 1U;
 
-        w_71->seg_2 = _S3403;
-        double _S3404 = w_71->arcHi_0;
+        w_71->seg_2 = _S3406;
+        double _S3407 = w_71->arcHi_0;
 
         w_71->arcLo_0 = w_71->arcHi_0;
-        uint32_t _S3405 = begin_47 + _S3403;
+        uint32_t _S3408 = begin_47 + _S3406;
 
-        Vector<float, 3>  _S3406 = loadPoint_0(_S3405, kernelContext_276);
+        Vector<float, 3>  _S3409 = loadPoint_0(_S3408, kernelContext_276);
 
-        Vector<float, 3>  _S3407 = loadPoint_0(_S3405 - 1U, kernelContext_276);
+        Vector<float, 3>  _S3410 = loadPoint_0(_S3408 - 1U, kernelContext_276);
 
-        w_71->arcHi_0 = _S3404 + double(len3_0(_S3406 - _S3407));
+        w_71->arcHi_0 = _S3407 + double(len3_0(_S3409 - _S3410));
 
     }
 
@@ -34071,12 +34108,12 @@ static Vector<double, 3>  smoothPointAt_0(SmoothWalk_0 * w_71, uint32_t begin_47
 
     }
 
-    Vector<float, 3>  _S3408 = loadPoint_0(begin_47 + w_71->seg_2 - 1U, kernelContext_276);
+    Vector<float, 3>  _S3411 = loadPoint_0(begin_47 + w_71->seg_2 - 1U, kernelContext_276);
 
-    Vector<float, 3>  _S3409 = loadPoint_0(begin_47 + w_71->seg_2, kernelContext_276);
+    Vector<float, 3>  _S3412 = loadPoint_0(begin_47 + w_71->seg_2, kernelContext_276);
 
-    Vector<float, 3>  pq_0 = _S3409 - _S3408;
-    return Vector<double, 3> (double(_S3408.x) + double(pq_0.x) * t_61, double(_S3408.y) + double(pq_0.y) * t_61, double(_S3408.z) + double(pq_0.z) * t_61);
+    Vector<float, 3>  pq_0 = _S3412 - _S3411;
+    return Vector<double, 3> (double(_S3411.x) + double(pq_0.x) * t_61, double(_S3411.y) + double(pq_0.y) * t_61, double(_S3411.z) + double(pq_0.z) * t_61);
 }
 
 
@@ -34086,19 +34123,19 @@ static SmoothEnd_0 smoothEndOf_0(uint32_t i_106, KernelContext_0 * kernelContext
 
     SmoothEnd_0 e_13;
 
-    uint32_t _S3410 = (kernelContext_277->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(at_42)));
+    uint32_t _S3413 = (kernelContext_277->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(at_42)));
 
-    uint32_t _S3411 = (kernelContext_277->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(at_42 + 4U)));
+    uint32_t _S3414 = (kernelContext_277->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(at_42 + 4U)));
 
-    (&e_13)->turns_0 = (U32_asdouble((_S3410), (_S3411)));
-    uint32_t _S3412 = (kernelContext_277->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(at_42 + 8U)));
+    (&e_13)->turns_0 = (U32_asdouble((_S3413), (_S3414)));
+    uint32_t _S3415 = (kernelContext_277->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(at_42 + 8U)));
 
-    uint32_t _S3413 = (kernelContext_277->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(at_42 + 12U)));
+    uint32_t _S3416 = (kernelContext_277->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(at_42 + 12U)));
 
-    (&e_13)->into_0 = (U32_asdouble((_S3412), (_S3413)));
-    uint32_t _S3414 = (kernelContext_277->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(at_42 + 16U)));
+    (&e_13)->into_0 = (U32_asdouble((_S3415), (_S3416)));
+    uint32_t _S3417 = (kernelContext_277->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(at_42 + 16U)));
 
-    (&e_13)->cell_1 = _S3414;
+    (&e_13)->cell_1 = _S3417;
     return e_13;
 }
 
@@ -34108,37 +34145,37 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
 
     Vector<double, 3>  next_4;
 
-    uint32_t _S3415 = strandBegin_0(s_105, kernelContext_278);
+    uint32_t _S3418 = strandBegin_0(s_105, kernelContext_278);
 
-    uint32_t _S3416 = strandCountOf_0(s_105, kernelContext_278);
+    uint32_t _S3419 = strandCountOf_0(s_105, kernelContext_278);
 
-    copyStrand_0(_S3415, _S3416, kernelContext_278);
+    copyStrand_0(_S3418, _S3419, kernelContext_278);
 
 
     float scale_3 = kernelContext_278->globalParams_0->Look_0->gValue_0.y;
 
-    bool _S3417;
+    bool _S3420;
     if(!(scale_3 > 0.0f))
     {
 
-        _S3417 = true;
+        _S3420 = true;
 
     }
     else
     {
 
-        _S3417 = _S3416 < 3U;
+        _S3420 = _S3419 < 3U;
 
     }
 
-    if(_S3417)
+    if(_S3420)
     {
 
         return;
     }
 
-    float _S3418 = fieldAt_0(0U, kernelContext_278->globalParams_0->Look_0->gValue_0.x, s_105, 0U, kernelContext_278);
-    float k_61 = clamp_0(_S3418, 0.0f, 1.0f);
+    float _S3421 = fieldAt_0(0U, kernelContext_278->globalParams_0->Look_0->gValue_0.x, s_105, 0U, kernelContext_278);
+    float k_61 = clamp_0(_S3421, 0.0f, 1.0f);
     if(k_61 <= 0.0f)
     {
 
@@ -34151,17 +34188,17 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
     if(m_27 == 0U)
     {
 
-        _S3417 = true;
+        _S3420 = true;
 
     }
     else
     {
 
-        _S3417 = m_27 > 128U;
+        _S3420 = m_27 > 128U;
 
     }
 
-    if(_S3417)
+    if(_S3420)
     {
 
         return;
@@ -34175,7 +34212,7 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
     for(;;)
     {
 
-        if(i_107 < _S3416)
+        if(i_107 < _S3419)
         {
         }
         else
@@ -34184,17 +34221,17 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
             break;
         }
 
-        uint32_t _S3419 = _S3415 + i_107;
+        uint32_t _S3422 = _S3418 + i_107;
 
-        Vector<float, 3>  _S3420 = loadPoint_0(_S3419, kernelContext_278);
+        Vector<float, 3>  _S3423 = loadPoint_0(_S3422, kernelContext_278);
 
-        Vector<float, 3>  _S3421 = loadPoint_0(_S3419 - 1U, kernelContext_278);
+        Vector<float, 3>  _S3424 = loadPoint_0(_S3422 - 1U, kernelContext_278);
 
-        double _S3422 = length_11 + double(len3_0(_S3420 - _S3421));
+        double _S3425 = length_11 + double(len3_0(_S3423 - _S3424));
 
         uint32_t i_108 = i_107 + 1U;
 
-        length_11 = _S3422;
+        length_11 = _S3425;
 
         i_107 = i_108;
 
@@ -34217,19 +34254,19 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
             break;
         }
 
-        Vector<double, 3>  _S3423 = Vector<double, 3> (0.0, 0.0, 0.0);
+        Vector<double, 3>  _S3426 = Vector<double, 3> (0.0, 0.0, 0.0);
 
-        period_0[c_59] = _S3423;
-        boxed_0[c_59] = _S3423;
-        sums_1[c_59] = _S3423;
+        period_0[c_59] = _S3426;
+        boxed_0[c_59] = _S3426;
+        sums_1[c_59] = _S3426;
 
         c_59 = c_59 + 1U;
 
     }
 
-    Vector<double, 3>  _S3424 = Vector<double, 3> (0.0, 0.0, 0.0);
+    Vector<double, 3>  _S3427 = Vector<double, 3> (0.0, 0.0, 0.0);
 
-    sums_1[wrap_0] = _S3424;
+    sums_1[wrap_0] = _S3427;
     bool shaped_1 = length_11 > 0.0;
     if(shaped_1)
     {
@@ -34252,14 +34289,14 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
         (&w_72)->seg_2 = 1U;
         (&w_72)->arcLo_0 = 0.0;
 
-        Vector<float, 3>  _S3425 = loadPoint_0(_S3415 + 1U, kernelContext_278);
+        Vector<float, 3>  _S3428 = loadPoint_0(_S3418 + 1U, kernelContext_278);
 
-        Vector<float, 3>  _S3426 = loadPoint_0(_S3415, kernelContext_278);
-        (&w_72)->arcHi_0 = double(len3_0(_S3425 - _S3426));
+        Vector<float, 3>  _S3429 = loadPoint_0(_S3418, kernelContext_278);
+        (&w_72)->arcHi_0 = double(len3_0(_S3428 - _S3429));
 
-        Vector<double, 3>  _S3427 = smoothPointAt_0(&w_72, _S3415, _S3416, 0.0, kernelContext_278);
+        Vector<double, 3>  _S3430 = smoothPointAt_0(&w_72, _S3418, _S3419, 0.0, kernelContext_278);
 
-        behind_0 = _S3427;
+        behind_0 = _S3430;
 
         c_59 = 0U;
 
@@ -34275,22 +34312,22 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
                 break;
             }
 
-            Vector<float, 3>  _S3428 = loadPoint_0(_S3415 + _S3416 - 1U, kernelContext_278);
+            Vector<float, 3>  _S3431 = loadPoint_0(_S3418 + _S3419 - 1U, kernelContext_278);
 
-            uint32_t _S3429 = c_59 + 1U;
+            uint32_t _S3432 = c_59 + 1U;
 
-            if(_S3429 == m_27)
+            if(_S3432 == m_27)
             {
 
-                next_4 = Vector<double, 3> (double(_S3428.x), double(_S3428.y), double(_S3428.z));
+                next_4 = Vector<double, 3> (double(_S3431.x), double(_S3431.y), double(_S3431.z));
 
             }
             else
             {
 
-                Vector<double, 3>  _S3430 = smoothPointAt_0(&w_72, _S3415, _S3416, length_11 * double(_S3429), kernelContext_278);
+                Vector<double, 3>  _S3433 = smoothPointAt_0(&w_72, _S3418, _S3419, length_11 * double(_S3432), kernelContext_278);
 
-                next_4 = _S3430;
+                next_4 = _S3433;
 
             }
             Vector<double, 3>  step_14 = next_4 - behind_0;
@@ -34299,12 +34336,12 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
 
             behind_0 = next_4;
 
-            c_59 = _S3429;
+            c_59 = _S3432;
 
         }
 
-        double _S3431 = (F64_min((2.0 * double(scale_3) * double(m_27)), (double(wrap_0))));
-        if(_S3431 > 0.0)
+        double _S3434 = (F64_min((2.0 * double(scale_3) * double(m_27)), (double(wrap_0))));
+        if(_S3434 > 0.0)
         {
 
             uint32_t pass_3 = 0U;
@@ -34320,9 +34357,9 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
                     break;
                 }
 
-                sums_1[int(0)] = _S3424;
+                sums_1[int(0)] = _S3427;
 
-                next_4 = _S3424;
+                next_4 = _S3427;
 
                 c_59 = 0U;
 
@@ -34339,13 +34376,13 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
                     }
 
                     Vector<double, 3>  running_0 = next_4 + period_0[c_59];
-                    uint32_t _S3432 = c_59 + 1U;
+                    uint32_t _S3435 = c_59 + 1U;
 
-                    sums_1[_S3432] = running_0;
+                    sums_1[_S3435] = running_0;
 
                     next_4 = running_0;
 
-                    c_59 = _S3432;
+                    c_59 = _S3435;
 
                 }
 
@@ -34363,13 +34400,13 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
                         break;
                     }
 
-                    SmoothEnd_0 _S3433 = smoothEndOf_0(c_60, kernelContext_278);
+                    SmoothEnd_0 _S3436 = smoothEndOf_0(c_60, kernelContext_278);
 
-                    SmoothEnd_0 _S3434 = smoothEndOf_0(wrap_0 + c_60, kernelContext_278);
+                    SmoothEnd_0 _S3437 = smoothEndOf_0(wrap_0 + c_60, kernelContext_278);
 
 
 
-                    boxed_0[c_60] = (next_4 * (Vector<double, 3> )_S3433.turns_0 + sums_1[_S3433.cell_1] + period_0[_S3433.cell_1] * (Vector<double, 3> )_S3433.into_0 - (next_4 * (Vector<double, 3> )_S3434.turns_0 + sums_1[_S3434.cell_1] + period_0[_S3434.cell_1] * (Vector<double, 3> )_S3434.into_0)) * (Vector<double, 3> )(1.0 / _S3431);
+                    boxed_0[c_60] = (next_4 * (Vector<double, 3> )_S3436.turns_0 + sums_1[_S3436.cell_1] + period_0[_S3436.cell_1] * (Vector<double, 3> )_S3436.into_0 - (next_4 * (Vector<double, 3> )_S3437.turns_0 + sums_1[_S3437.cell_1] + period_0[_S3437.cell_1] * (Vector<double, 3> )_S3437.into_0)) * (Vector<double, 3> )(1.0 / _S3434);
 
                     c_60 = c_60 + 1U;
 
@@ -34401,9 +34438,9 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
 
         }
 
-        sums_1[int(0)] = _S3424;
+        sums_1[int(0)] = _S3427;
 
-        next_4 = _S3424;
+        next_4 = _S3427;
 
         c_59 = 0U;
 
@@ -34420,19 +34457,19 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
             }
 
             Vector<double, 3>  running_1 = next_4 + period_0[c_59];
-            uint32_t _S3435 = c_59 + 1U;
+            uint32_t _S3438 = c_59 + 1U;
 
-            sums_1[_S3435] = running_1;
+            sums_1[_S3438] = running_1;
 
             next_4 = running_1;
 
-            c_59 = _S3435;
+            c_59 = _S3438;
 
         }
 
     }
 
-    Vector<float, 3>  _S3436 = loadPoint_0(_S3415, kernelContext_278);
+    Vector<float, 3>  _S3439 = loadPoint_0(_S3418, kernelContext_278);
 
     if(shaped_1)
     {
@@ -34443,24 +34480,24 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
     else
     {
 
-        behind_0 = _S3424;
+        behind_0 = _S3427;
 
     }
 
-    Along_0 _S3437 = alongStart_0(_S3415, _S3416, kernelContext_278);
-    Along_0 along_29 = _S3437;
+    Along_0 _S3440 = alongStart_0(_S3418, _S3419, kernelContext_278);
+    Along_0 along_29 = _S3440;
 
     double behindArc_0 = 0.0;
 
-    Vector<float, 3>  target_12 = _S3436;
+    Vector<float, 3>  target_12 = _S3439;
 
-    Vector<float, 3>  moved_16 = _S3436;
+    Vector<float, 3>  moved_16 = _S3439;
 
     i_107 = 1U;
     for(;;)
     {
 
-        if(i_107 < _S3416)
+        if(i_107 < _S3419)
         {
         }
         else
@@ -34469,13 +34506,13 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
             break;
         }
 
-        uint32_t _S3438 = _S3415 + i_107;
+        uint32_t _S3441 = _S3418 + i_107;
 
-        Vector<float, 3>  _S3439 = loadPoint_0(_S3438, kernelContext_278);
+        Vector<float, 3>  _S3442 = loadPoint_0(_S3441, kernelContext_278);
 
-        Vector<float, 3>  _S3440 = loadPoint_0(_S3438 - 1U, kernelContext_278);
+        Vector<float, 3>  _S3443 = loadPoint_0(_S3441 - 1U, kernelContext_278);
 
-        Vector<float, 3>  old_0 = _S3439 - _S3440;
+        Vector<float, 3>  old_0 = _S3442 - _S3443;
         float own_8 = len3_0(old_0);
         double arc_35 = behindArc_0 + double(own_8);
 
@@ -34485,8 +34522,8 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
         {
 
             double x_45 = clamp_1(arc_35 / length_11, 0.0, double(m_27));
-            uint32_t _S3441 = (U32_min((uint32_t(x_45)), (m_27 - 1U)));
-            Vector<double, 3>  ahead_1 = sums_1[_S3441] + period_0[_S3441] * (Vector<double, 3> )(x_45 - double(_S3441));
+            uint32_t _S3444 = (U32_min((uint32_t(x_45)), (m_27 - 1U)));
+            Vector<double, 3>  ahead_1 = sums_1[_S3444] + period_0[_S3444] * (Vector<double, 3> )(x_45 - double(_S3444));
             Vector<double, 3>  d_52 = ahead_1 - behind_0;
 
             float segment_4 = float(arc_35 - behindArc_0);
@@ -34523,13 +34560,13 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
         else
         {
 
-            next_5 = _S3439;
+            next_5 = _S3442;
 
         }
 
-        float _S3442 = profileAlong_0(&along_29, i_107, kernelContext_278);
+        float _S3445 = profileAlong_0(&along_29, i_107, kernelContext_278);
 
-        Vector<float, 3>  d_53 = _S3439 + (next_5 - _S3439) * (Vector<float, 3> )(k_61 * clamp_0(_S3442, 0.0f, 1.0f)) - moved_16;
+        Vector<float, 3>  d_53 = _S3442 + (next_5 - _S3442) * (Vector<float, 3> )(k_61 * clamp_0(_S3445, 0.0f, 1.0f)) - moved_16;
         float l_22 = len3_0(d_53);
         if(l_22 > (9.99999997475242708e-07f * own_8))
         {
@@ -34543,7 +34580,7 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
             moved_16 = moved_16 + (next_5 - target_12);
 
         }
-        storePoint_0(kernelContext_278->globalParams_0->gOut_0, _S3438, moved_16);
+        storePoint_0(kernelContext_278->globalParams_0->gOut_0, _S3441, moved_16);
 
         uint32_t i_109 = i_107 + 1U;
 
@@ -34559,10 +34596,10 @@ static void smoothAlone_0(uint32_t s_105, KernelContext_0 * kernelContext_278)
 }
 
 
-void _SmoothCS(void* _S3443, void* entryPointParams_54, void* globalParams_55)
+void _SmoothCS(void* _S3446, void* entryPointParams_54, void* globalParams_55)
 {
 
-    ComputeThreadVaryingInput * _S3444 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3443));
+    ComputeThreadVaryingInput * _S3447 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3446));
 
     KernelContext_0 kernelContext_279;
 
@@ -34572,12 +34609,12 @@ void _SmoothCS(void* _S3443, void* entryPointParams_54, void* globalParams_55)
 
     (&kernelContext_279)->sTableBase_0 = 0U;
 
-    uint32_t _S3445 = (_S3444->groupID.y * (slang_bit_cast<GlobalParams_0*>(globalParams_55))->Look_0->gDispatch_0.x + _S3444->groupID.x) * 64U + _S3444->groupThreadID.x;
+    uint32_t _S3448 = (_S3447->groupID.y * (slang_bit_cast<GlobalParams_0*>(globalParams_55))->Look_0->gDispatch_0.x + _S3447->groupID.x) * 64U + _S3447->groupThreadID.x;
 
-    if(_S3445 < ((slang_bit_cast<GlobalParams_0*>(globalParams_55))->Look_0->gStrandCount_0))
+    if(_S3448 < ((slang_bit_cast<GlobalParams_0*>(globalParams_55))->Look_0->gStrandCount_0))
     {
 
-        smoothAlone_0(_S3445, &kernelContext_279);
+        smoothAlone_0(_S3448, &kernelContext_279);
 
     }
 
@@ -34590,24 +34627,24 @@ void _SmoothCS(void* _S3443, void* entryPointParams_54, void* globalParams_55)
 static Vector<float, 3>  restoreReference_0(uint32_t p_69, KernelContext_0 * kernelContext_280)
 {
 
-    uint32_t _S3446 = p_69 * 12U;
+    uint32_t _S3449 = p_69 * 12U;
 
-    ByteAddressBuffer _S3447 = kernelContext_280->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3450 = kernelContext_280->globalParams_0->gAux0_0;
 
-    uint32_t _S3448 = (kernelContext_280->globalParams_0->gAux0_0).Load<uint32_t >(_S3446);
+    uint32_t _S3451 = (kernelContext_280->globalParams_0->gAux0_0).Load<uint32_t >(_S3449);
 
-    uint32_t _S3449 = (_S3447).Load<uint32_t >(_S3446 + 4U);
+    uint32_t _S3452 = (_S3450).Load<uint32_t >(_S3449 + 4U);
 
-    uint32_t _S3450 = (_S3447).Load<uint32_t >(_S3446 + 8U);
+    uint32_t _S3453 = (_S3450).Load<uint32_t >(_S3449 + 8U);
 
-    return asfloat_0(Vector<uint32_t, 3> (_S3448, _S3449, _S3450));
+    return asfloat_0(Vector<uint32_t, 3> (_S3451, _S3452, _S3453));
 }
 
 
-void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParams_56)
+void _RestoreLengthCS(void* _S3454, void* entryPointParams_55, void* globalParams_56)
 {
 
-    ComputeThreadVaryingInput * _S3452 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3451));
+    ComputeThreadVaryingInput * _S3455 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3454));
 
     KernelContext_0 kernelContext_281;
 
@@ -34617,22 +34654,22 @@ void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParam
 
     (&kernelContext_281)->sTableBase_0 = 0U;
 
-    uint32_t _S3453 = threadIndex_0(_S3452->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3452->groupThreadID, 64U, &kernelContext_281);
+    uint32_t _S3456 = threadIndex_0(_S3455->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3455->groupThreadID, 64U, &kernelContext_281);
 
-    if(_S3453 >= ((&kernelContext_281)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3456 >= ((&kernelContext_281)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3454 = strandBegin_0(_S3453, &kernelContext_281);
+    uint32_t _S3457 = strandBegin_0(_S3456, &kernelContext_281);
 
-    uint32_t _S3455 = strandCountOf_0(_S3453, &kernelContext_281);
+    uint32_t _S3458 = strandCountOf_0(_S3456, &kernelContext_281);
 
-    copyStrand_0(_S3454, _S3455, &kernelContext_281);
+    copyStrand_0(_S3457, _S3458, &kernelContext_281);
 
 
-    if(_S3455 < 2U)
+    if(_S3458 < 2U)
     {
 
         return;
@@ -34641,25 +34678,25 @@ void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParam
     uint32_t mode_1 = (&kernelContext_281)->globalParams_0->Look_0->gFlag_0.x;
     bool fromStage_0 = ((&kernelContext_281)->globalParams_0->Look_0->gFlag_0.y) != 0U;
 
-    Vector<float, 3>  _S3456 = loadPoint_0(_S3454, &kernelContext_281);
+    Vector<float, 3>  _S3459 = loadPoint_0(_S3457, &kernelContext_281);
 
     uint32_t i_110;
 
     if(mode_1 == 2U)
     {
 
-        float _S3457 = strandLength_0(_S3454, _S3455, &kernelContext_281);
+        float _S3460 = strandLength_0(_S3457, _S3458, &kernelContext_281);
 
-        float _S3458 = _S3457 / float(_S3455 - 1U);
+        float _S3461 = _S3460 / float(_S3458 - 1U);
 
-        ArcWalk_0 _S3459 = arcWalkStart_0(_S3454, &kernelContext_281);
-        ArcWalk_0 w_73 = _S3459;
+        ArcWalk_0 _S3462 = arcWalkStart_0(_S3457, &kernelContext_281);
+        ArcWalk_0 w_73 = _S3462;
 
         i_110 = 1U;
         for(;;)
         {
 
-            if(i_110 < _S3455)
+            if(i_110 < _S3458)
             {
             }
             else
@@ -34668,11 +34705,11 @@ void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParam
                 break;
             }
 
-            uint32_t _S3460 = _S3454 + i_110;
+            uint32_t _S3463 = _S3457 + i_110;
 
-            Vector<float, 3>  _S3461 = arcWalkAt_0(&w_73, _S3454, _S3455, _S3458 * float(i_110), &kernelContext_281);
+            Vector<float, 3>  _S3464 = arcWalkAt_0(&w_73, _S3457, _S3458, _S3461 * float(i_110), &kernelContext_281);
 
-            storePoint_0((&kernelContext_281)->globalParams_0->gOut_0, _S3460, _S3461);
+            storePoint_0((&kernelContext_281)->globalParams_0->gOut_0, _S3463, _S3464);
 
             i_110 = i_110 + 1U;
 
@@ -34695,7 +34732,7 @@ void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParam
             for(;;)
             {
 
-                if(i_110 < _S3455)
+                if(i_110 < _S3458)
                 {
                 }
                 else
@@ -34704,13 +34741,13 @@ void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParam
                     break;
                 }
 
-                uint32_t _S3462 = _S3454 + i_110;
+                uint32_t _S3465 = _S3457 + i_110;
 
-                Vector<float, 3>  _S3463 = restoreReference_0(_S3462, &kernelContext_281);
+                Vector<float, 3>  _S3466 = restoreReference_0(_S3465, &kernelContext_281);
 
-                Vector<float, 3>  _S3464 = restoreReference_0(_S3462 - 1U, &kernelContext_281);
+                Vector<float, 3>  _S3467 = restoreReference_0(_S3465 - 1U, &kernelContext_281);
 
-                float whole_2 = whole_1 + len3_0(_S3463 - _S3464);
+                float whole_2 = whole_1 + len3_0(_S3466 - _S3467);
 
                 i_110 = i_110 + 1U;
 
@@ -34718,70 +34755,70 @@ void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParam
 
             }
 
-            Vector<float, 3>  _S3465 = restoreReference_0(_S3454 + 1U, &kernelContext_281);
+            Vector<float, 3>  _S3468 = restoreReference_0(_S3457 + 1U, &kernelContext_281);
 
-            Vector<float, 3>  _S3466 = restoreReference_0(_S3454, &kernelContext_281);
+            Vector<float, 3>  _S3469 = restoreReference_0(_S3457, &kernelContext_281);
 
-            first_10 = _S3465 - _S3466;
-
-        }
-        else
-        {
-
-            uint32_t _S3467 = ((&kernelContext_281)->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(_S3454 * 4U)));
-
-            float _S3468 = (U32_asfloat((_S3467)));
-            uint32_t _S3469 = _S3453 * 16U;
-
-            ByteAddressBuffer _S3470 = (&kernelContext_281)->globalParams_0->gAux1_0;
-
-            uint32_t _S3471 = ((&kernelContext_281)->globalParams_0->gAux1_0).Load<uint32_t >(_S3469);
-
-            uint32_t _S3472 = (_S3470).Load<uint32_t >(_S3469 + 4U);
-
-            uint32_t _S3473 = (_S3470).Load<uint32_t >(_S3469 + 8U);
-
-            uint32_t _S3474 = (_S3470).Load<uint32_t >(_S3469 + 12U);
-
-            first_10 = asfloat_0(Vector<uint32_t, 3> (_S3471, _S3472, _S3473));
-
-            whole_1 = _S3468;
-
-        }
-
-        bool _S3475 = whole_1 >= 0.0f;
-
-        bool _S3476;
-
-        if(_S3475)
-        {
-
-            _S3476 = mode_1 == 1U;
+            first_10 = _S3468 - _S3469;
 
         }
         else
         {
 
-            _S3476 = false;
+            uint32_t _S3470 = ((&kernelContext_281)->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(_S3457 * 4U)));
+
+            float _S3471 = (U32_asfloat((_S3470)));
+            uint32_t _S3472 = _S3456 * 16U;
+
+            ByteAddressBuffer _S3473 = (&kernelContext_281)->globalParams_0->gAux1_0;
+
+            uint32_t _S3474 = ((&kernelContext_281)->globalParams_0->gAux1_0).Load<uint32_t >(_S3472);
+
+            uint32_t _S3475 = (_S3473).Load<uint32_t >(_S3472 + 4U);
+
+            uint32_t _S3476 = (_S3473).Load<uint32_t >(_S3472 + 8U);
+
+            uint32_t _S3477 = (_S3473).Load<uint32_t >(_S3472 + 12U);
+
+            first_10 = asfloat_0(Vector<uint32_t, 3> (_S3474, _S3475, _S3476));
+
+            whole_1 = _S3471;
 
         }
 
-        if(_S3476)
+        bool _S3478 = whole_1 >= 0.0f;
+
+        bool _S3479;
+
+        if(_S3478)
         {
 
-            float _S3477 = strandLength_0(_S3454, _S3455, &kernelContext_281);
+            _S3479 = mode_1 == 1U;
+
+        }
+        else
+        {
+
+            _S3479 = false;
+
+        }
+
+        if(_S3479)
+        {
+
+            float _S3480 = strandLength_0(_S3457, _S3458, &kernelContext_281);
 
 
-            if(_S3477 > 9.99999993922529029e-09f)
+            if(_S3480 > 9.99999993922529029e-09f)
             {
 
-                float _S3478 = whole_1 / _S3477;
+                float _S3481 = whole_1 / _S3480;
 
                 i_110 = 1U;
                 for(;;)
                 {
 
-                    if(i_110 < _S3455)
+                    if(i_110 < _S3458)
                     {
                     }
                     else
@@ -34790,11 +34827,11 @@ void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParam
                         break;
                     }
 
-                    uint32_t _S3479 = _S3454 + i_110;
+                    uint32_t _S3482 = _S3457 + i_110;
 
-                    Vector<float, 3>  _S3480 = loadPoint_0(_S3479, &kernelContext_281);
+                    Vector<float, 3>  _S3483 = loadPoint_0(_S3482, &kernelContext_281);
 
-                    storePoint_0((&kernelContext_281)->globalParams_0->gOut_0, _S3479, _S3456 + (_S3480 - _S3456) * (Vector<float, 3> )_S3478);
+                    storePoint_0((&kernelContext_281)->globalParams_0->gOut_0, _S3482, _S3459 + (_S3483 - _S3459) * (Vector<float, 3> )_S3481);
 
                     i_110 = i_110 + 1U;
 
@@ -34806,12 +34843,12 @@ void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParam
         else
         {
 
-            if(_S3475)
+            if(_S3478)
             {
 
-                Vector<float, 3>  previous_14 = _S3456;
+                Vector<float, 3>  previous_14 = _S3459;
 
-                Vector<float, 3>  before_5 = _S3456;
+                Vector<float, 3>  before_5 = _S3459;
 
                 i_110 = 1U;
 
@@ -34820,7 +34857,7 @@ void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParam
                 for(;;)
                 {
 
-                    if(i_110 < _S3455)
+                    if(i_110 < _S3458)
                     {
                     }
                     else
@@ -34833,29 +34870,29 @@ void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParam
                     if(fromStage_0)
                     {
 
-                        uint32_t _S3481 = _S3454 + i_110;
+                        uint32_t _S3484 = _S3457 + i_110;
 
-                        Vector<float, 3>  _S3482 = restoreReference_0(_S3481, &kernelContext_281);
+                        Vector<float, 3>  _S3485 = restoreReference_0(_S3484, &kernelContext_281);
 
-                        Vector<float, 3>  _S3483 = restoreReference_0(_S3481 - 1U, &kernelContext_281);
+                        Vector<float, 3>  _S3486 = restoreReference_0(_S3484 - 1U, &kernelContext_281);
 
-                        length_12 = len3_0(_S3482 - _S3483);
+                        length_12 = len3_0(_S3485 - _S3486);
 
                     }
                     else
                     {
 
-                        uint32_t _S3484 = ((&kernelContext_281)->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t((_S3454 + i_110) * 4U)));
+                        uint32_t _S3487 = ((&kernelContext_281)->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t((_S3457 + i_110) * 4U)));
 
-                        length_12 = (U32_asfloat((_S3484)));
+                        length_12 = (U32_asfloat((_S3487)));
 
                     }
 
-                    uint32_t _S3485 = _S3454 + i_110;
+                    uint32_t _S3488 = _S3457 + i_110;
 
-                    Vector<float, 3>  _S3486 = loadPoint_0(_S3485, &kernelContext_281);
+                    Vector<float, 3>  _S3489 = loadPoint_0(_S3488, &kernelContext_281);
 
-                    Vector<float, 3>  d_54 = _S3486 - previous_14;
+                    Vector<float, 3>  d_54 = _S3489 - previous_14;
                     float l_23 = len3_0(d_54);
 
                     float l_24;
@@ -34905,7 +34942,7 @@ void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParam
                         moved_17 = previous_14;
 
                     }
-                    storePoint_0((&kernelContext_281)->globalParams_0->gOut_0, _S3485, moved_17);
+                    storePoint_0((&kernelContext_281)->globalParams_0->gOut_0, _S3488, moved_17);
 
                     uint32_t i_111 = i_110 + 1U;
 
@@ -34927,10 +34964,10 @@ void _RestoreLengthCS(void* _S3451, void* entryPointParams_55, void* globalParam
 }
 
 
-void _BlendNeighborsCS(void* _S3487, void* entryPointParams_56, void* globalParams_57)
+void _BlendNeighborsCS(void* _S3490, void* entryPointParams_56, void* globalParams_57)
 {
 
-    ComputeThreadVaryingInput * _S3488 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3487));
+    ComputeThreadVaryingInput * _S3491 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3490));
 
     KernelContext_0 kernelContext_282;
 
@@ -34940,32 +34977,32 @@ void _BlendNeighborsCS(void* _S3487, void* entryPointParams_56, void* globalPara
 
     (&kernelContext_282)->sTableBase_0 = 0U;
 
-    uint32_t _S3489 = threadIndex_0(_S3488->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3488->groupThreadID, 64U, &kernelContext_282);
+    uint32_t _S3492 = threadIndex_0(_S3491->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3491->groupThreadID, 64U, &kernelContext_282);
 
-    if(_S3489 >= ((&kernelContext_282)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3492 >= ((&kernelContext_282)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3490 = strandBegin_0(_S3489, &kernelContext_282);
+    uint32_t _S3493 = strandBegin_0(_S3492, &kernelContext_282);
 
-    uint32_t _S3491 = strandCountOf_0(_S3489, &kernelContext_282);
+    uint32_t _S3494 = strandCountOf_0(_S3492, &kernelContext_282);
 
-    uint32_t _S3492 = ((&kernelContext_282)->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(_S3489 * 4U)));
-    uint32_t _S3493 = ((&kernelContext_282)->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t((_S3489 + 1U) * 4U)));
+    uint32_t _S3495 = ((&kernelContext_282)->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(_S3492 * 4U)));
+    uint32_t _S3496 = ((&kernelContext_282)->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t((_S3492 + 1U) * 4U)));
 
-    uint32_t _S3494 = _S3493 - _S3492;
+    uint32_t _S3497 = _S3496 - _S3495;
 
-    Vector<uint32_t, 2>  header_4 = Vector<uint32_t, 2> (_S3492, _S3494);
+    Vector<uint32_t, 2>  header_4 = Vector<uint32_t, 2> (_S3495, _S3497);
 
     float a_84;
-    if(_S3491 >= 2U)
+    if(_S3494 >= 2U)
     {
 
-        float _S3495 = fieldAt_0(0U, (&kernelContext_282)->globalParams_0->Look_0->gValue_0.x, _S3489, 0U, &kernelContext_282);
+        float _S3498 = fieldAt_0(0U, (&kernelContext_282)->globalParams_0->Look_0->gValue_0.x, _S3492, 0U, &kernelContext_282);
 
-        a_84 = clamp_0(_S3495, 0.0f, 1.0f);
+        a_84 = clamp_0(_S3498, 0.0f, 1.0f);
 
     }
     else
@@ -34975,56 +35012,56 @@ void _BlendNeighborsCS(void* _S3487, void* entryPointParams_56, void* globalPara
 
     }
 
-    bool _S3496;
-    if(_S3491 < 2U)
+    bool _S3499;
+    if(_S3494 < 2U)
     {
 
-        _S3496 = true;
+        _S3499 = true;
 
     }
     else
     {
 
-        _S3496 = !(a_84 > 0.0f);
+        _S3499 = !(a_84 > 0.0f);
 
     }
 
-    if(_S3496)
+    if(_S3499)
     {
 
-        _S3496 = true;
+        _S3499 = true;
 
     }
     else
     {
 
-        _S3496 = _S3494 == 0U;
+        _S3499 = _S3497 == 0U;
 
     }
 
-    if(_S3496)
+    if(_S3499)
     {
 
-        copyStrand_0(_S3490, _S3491, &kernelContext_282);
+        copyStrand_0(_S3493, _S3494, &kernelContext_282);
 
         return;
     }
     OutMean_0 out_3;
-    (&out_3)->begin_0 = _S3490;
+    (&out_3)->begin_0 = _S3493;
 
 
-    if(_S3491 <= 128U)
+    if(_S3494 <= 128U)
     {
 
         OwnMean_0 own_9;
 
-        blendTowardNeighbours_1(&own_9, _S3489, _S3490, _S3491, a_84, header_4, &kernelContext_282);
+        blendTowardNeighbours_1(&own_9, _S3492, _S3493, _S3494, a_84, header_4, &kernelContext_282);
 
     }
     else
     {
 
-        blendTowardNeighbours_0(&out_3, _S3489, _S3490, _S3491, a_84, header_4, &kernelContext_282);
+        blendTowardNeighbours_0(&out_3, _S3492, _S3493, _S3494, a_84, header_4, &kernelContext_282);
 
     }
 
@@ -35032,10 +35069,10 @@ void _BlendNeighborsCS(void* _S3487, void* entryPointParams_56, void* globalPara
 }
 
 
-void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
+void _TangleCS(void* _S3500, void* entryPointParams_57, void* globalParams_58)
 {
 
-    ComputeThreadVaryingInput * _S3498 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3497));
+    ComputeThreadVaryingInput * _S3501 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3500));
 
     KernelContext_0 kernelContext_283;
 
@@ -35045,35 +35082,35 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
 
     (&kernelContext_283)->sTableBase_0 = 0U;
 
-    uint32_t _S3499 = threadIndex_0(_S3498->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3498->groupThreadID, 64U, &kernelContext_283);
+    uint32_t _S3502 = threadIndex_0(_S3501->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3501->groupThreadID, 64U, &kernelContext_283);
 
-    if(_S3499 >= ((&kernelContext_283)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3502 >= ((&kernelContext_283)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3500 = strandBegin_0(_S3499, &kernelContext_283);
+    uint32_t _S3503 = strandBegin_0(_S3502, &kernelContext_283);
 
-    uint32_t _S3501 = strandCountOf_0(_S3499, &kernelContext_283);
+    uint32_t _S3504 = strandCountOf_0(_S3502, &kernelContext_283);
 
-    copyStrand_0(_S3500, _S3501, &kernelContext_283);
+    copyStrand_0(_S3503, _S3504, &kernelContext_283);
 
 
-    uint32_t _S3502 = _S3499 * 16U;
+    uint32_t _S3505 = _S3502 * 16U;
 
-    ByteAddressBuffer _S3503 = (&kernelContext_283)->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3506 = (&kernelContext_283)->globalParams_0->gAux0_0;
 
-    uint32_t _S3504 = ((&kernelContext_283)->globalParams_0->gAux0_0).Load<uint32_t >(_S3502);
+    uint32_t _S3507 = ((&kernelContext_283)->globalParams_0->gAux0_0).Load<uint32_t >(_S3505);
 
-    uint32_t _S3505 = (_S3503).Load<uint32_t >(_S3502 + 4U);
+    uint32_t _S3508 = (_S3506).Load<uint32_t >(_S3505 + 4U);
 
-    uint32_t _S3506 = (_S3503).Load<uint32_t >(_S3502 + 8U);
+    uint32_t _S3509 = (_S3506).Load<uint32_t >(_S3505 + 8U);
 
-    uint32_t _S3507 = (_S3503).Load<uint32_t >(_S3502 + 12U);
+    uint32_t _S3510 = (_S3506).Load<uint32_t >(_S3505 + 12U);
 
     bool moved_18;
-    if(_S3504 == 4294967295U)
+    if(_S3507 == 4294967295U)
     {
 
         moved_18 = true;
@@ -35082,7 +35119,7 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
     else
     {
 
-        moved_18 = _S3501 < 2U;
+        moved_18 = _S3504 < 2U;
 
     }
 
@@ -35092,31 +35129,31 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
         return;
     }
 
-    uint32_t _S3508 = strandBegin_0(_S3504, &kernelContext_283);
+    uint32_t _S3511 = strandBegin_0(_S3507, &kernelContext_283);
 
-    uint32_t _S3509 = strandCountOf_0(_S3504, &kernelContext_283);
+    uint32_t _S3512 = strandCountOf_0(_S3507, &kernelContext_283);
 
-    float _S3510 = fieldAt_0(1U, (&kernelContext_283)->globalParams_0->Look_0->gValue_0.y, _S3507, 0U, &kernelContext_283);
+    float _S3513 = fieldAt_0(1U, (&kernelContext_283)->globalParams_0->Look_0->gValue_0.y, _S3510, 0U, &kernelContext_283);
 
 
 
-    float start_4 = clamp_0(_S3510, 0.0f, 1.0f);
+    float start_4 = clamp_0(_S3513, 0.0f, 1.0f);
 
-    float _S3511 = fieldAt_0(2U, (&kernelContext_283)->globalParams_0->Look_0->gValue_0.z, _S3507, 0U, &kernelContext_283);
-    float half_0 = 0.5f * clamp_0(_S3511, 0.00999999977648258f, 1.0f);
-    float _S3512 = (groomlab_min((start_4 + half_0), (1.0f)));
-    float _S3513 = _S3512 + ((groomlab_max((1.0f - half_0 * 0.5f), (_S3512))) - _S3512) * (U32_asfloat((_S3505)));
-    float _S3514 = (U32_asfloat((_S3506)));
+    float _S3514 = fieldAt_0(2U, (&kernelContext_283)->globalParams_0->Look_0->gValue_0.z, _S3510, 0U, &kernelContext_283);
+    float half_0 = 0.5f * clamp_0(_S3514, 0.00999999977648258f, 1.0f);
+    float _S3515 = (groomlab_min((start_4 + half_0), (1.0f)));
+    float _S3516 = _S3515 + ((groomlab_max((1.0f - half_0 * 0.5f), (_S3515))) - _S3515) * (U32_asfloat((_S3508)));
+    float _S3517 = (U32_asfloat((_S3509)));
 
-    float _S3515 = fieldAt_0(0U, (&kernelContext_283)->globalParams_0->Look_0->gValue_0.x, _S3499, 0U, &kernelContext_283);
-    float _S3516 = clamp_0(_S3515, 0.0f, 1.0f);
+    float _S3518 = fieldAt_0(0U, (&kernelContext_283)->globalParams_0->Look_0->gValue_0.x, _S3502, 0U, &kernelContext_283);
+    float _S3519 = clamp_0(_S3518, 0.0f, 1.0f);
 
-    float _S3517 = fieldAt_0(3U, (&kernelContext_283)->globalParams_0->Look_0->gValue_0.w, _S3499, 0U, &kernelContext_283);
-    float _S3518 = (groomlab_max((_S3517), (0.0f)));
+    float _S3520 = fieldAt_0(3U, (&kernelContext_283)->globalParams_0->Look_0->gValue_0.w, _S3502, 0U, &kernelContext_283);
+    float _S3521 = (groomlab_max((_S3520), (0.0f)));
 
-    Along_0 _S3519 = alongStart_0(_S3500, _S3501, &kernelContext_283);
+    Along_0 _S3522 = alongStart_0(_S3503, _S3504, &kernelContext_283);
 
-    Along_0 along_30 = _S3519;
+    Along_0 along_30 = _S3522;
 
     moved_18 = false;
 
@@ -35124,7 +35161,7 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
     for(;;)
     {
 
-        if(i_112 < _S3501)
+        if(i_112 < _S3504)
         {
         }
         else
@@ -35133,10 +35170,10 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
             break;
         }
 
-        float t_62 = paramAt_0(i_112, _S3501);
+        float t_62 = paramAt_0(i_112, _S3504);
 
-        float _S3520 = alongShare_0(&along_30, i_112, &kernelContext_283);
-        float x_46 = (_S3520 - _S3513) / half_0;
+        float _S3523 = alongShare_0(&along_30, i_112, &kernelContext_283);
+        float x_46 = (_S3523 - _S3516) / half_0;
         if((F32_abs((x_46))) >= 1.0f)
         {
 
@@ -35146,25 +35183,25 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
         }
 
 
-        float _S3521 = 1.0f - x_46 * x_46;
+        float _S3524 = 1.0f - x_46 * x_46;
 
-        float bump_0 = _S3521 * _S3521;
+        float bump_0 = _S3524 * _S3524;
 
-        Vector<float, 3>  _S3522 = pointAlongIn_0(_S3508, _S3509, t_62, &kernelContext_283);
+        Vector<float, 3>  _S3525 = pointAlongIn_0(_S3511, _S3512, t_62, &kernelContext_283);
 
-        uint32_t _S3523 = _S3500 + i_112;
+        uint32_t _S3526 = _S3503 + i_112;
 
-        Vector<float, 3>  _S3524 = loadPoint_0(_S3523, &kernelContext_283);
+        Vector<float, 3>  _S3527 = loadPoint_0(_S3526, &kernelContext_283);
 
-        Vector<float, 3>  _S3525 = _S3522 - _S3524;
+        Vector<float, 3>  _S3528 = _S3525 - _S3527;
 
-        float gap_0 = len3_0(_S3525);
+        float gap_0 = len3_0(_S3528);
 
         float held_1;
-        if(_S3518 > 0.0f)
+        if(_S3521 > 0.0f)
         {
 
-            held_1 = 1.0f - smoothstepStd_0(0.5f * _S3518, _S3518, gap_0);
+            held_1 = 1.0f - smoothstepStd_0(0.5f * _S3521, _S3521, gap_0);
 
         }
         else
@@ -35173,7 +35210,7 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
             held_1 = 1.0f;
 
         }
-        float w_74 = _S3514 * _S3516 * bump_0 * held_1;
+        float w_74 = _S3517 * _S3519 * bump_0 * held_1;
         if(!(w_74 > 0.0f))
         {
 
@@ -35182,7 +35219,7 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
             continue;
         }
 
-        storePoint_0((&kernelContext_283)->globalParams_0->gOut_0, _S3523, _S3524 + _S3525 * (Vector<float, 3> )w_74);
+        storePoint_0((&kernelContext_283)->globalParams_0->gOut_0, _S3526, _S3527 + _S3528 * (Vector<float, 3> )w_74);
 
         moved_18 = true;
 
@@ -35193,9 +35230,9 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
     if(moved_18)
     {
 
-        Vector<float, 3>  _S3526 = loadPoint_0(_S3500, &kernelContext_283);
+        Vector<float, 3>  _S3529 = loadPoint_0(_S3503, &kernelContext_283);
 
-        Vector<float, 3>  previous_15 = _S3526;
+        Vector<float, 3>  previous_15 = _S3529;
 
         i_112 = 1U;
 
@@ -35204,7 +35241,7 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
         for(;;)
         {
 
-            if(i_112 < _S3501)
+            if(i_112 < _S3504)
             {
             }
             else
@@ -35213,16 +35250,16 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
                 break;
             }
 
-            uint32_t _S3527 = _S3500 + i_112;
+            uint32_t _S3530 = _S3503 + i_112;
 
-            Vector<float, 3>  _S3528 = loadPoint_0(_S3527, &kernelContext_283);
+            Vector<float, 3>  _S3531 = loadPoint_0(_S3530, &kernelContext_283);
 
-            Vector<float, 3>  _S3529 = loadPoint_0(_S3527 - 1U, &kernelContext_283);
+            Vector<float, 3>  _S3532 = loadPoint_0(_S3530 - 1U, &kernelContext_283);
 
-            Vector<float, 3>  seg_11 = _S3528 - _S3529;
+            Vector<float, 3>  seg_11 = _S3531 - _S3532;
 
-            Vector<float, 3>  _S3530 = loadOut_0(_S3527, &kernelContext_283);
-            Vector<float, 3>  d_56 = _S3530 - previous_15;
+            Vector<float, 3>  _S3533 = loadOut_0(_S3530, &kernelContext_283);
+            Vector<float, 3>  d_56 = _S3533 - previous_15;
             float len_13 = len3_0(d_56);
             float l_25 = len3_0(seg_11);
             if(len_13 > 9.999999960041972e-13f)
@@ -35237,7 +35274,7 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
                 previous_15 = previous_15 + seg_11;
 
             }
-            storePoint_0((&kernelContext_283)->globalParams_0->gOut_0, _S3527, previous_15);
+            storePoint_0((&kernelContext_283)->globalParams_0->gOut_0, _S3530, previous_15);
 
             i_112 = i_112 + 1U;
 
@@ -35252,38 +35289,38 @@ void _TangleCS(void* _S3497, void* entryPointParams_57, void* globalParams_58)
 static Vector<float, 4>  sculptSampleAt_0(uint32_t first_11, uint32_t count_6, float t_63, KernelContext_0 * kernelContext_284)
 {
 
-    uint32_t _S3531 = first_11 * 16U;
+    uint32_t _S3534 = first_11 * 16U;
 
-    ByteAddressBuffer _S3532 = kernelContext_284->globalParams_0->gAux1_0;
+    ByteAddressBuffer _S3535 = kernelContext_284->globalParams_0->gAux1_0;
 
-    uint32_t _S3533 = (kernelContext_284->globalParams_0->gAux1_0).Load<uint32_t >(_S3531);
+    uint32_t _S3536 = (kernelContext_284->globalParams_0->gAux1_0).Load<uint32_t >(_S3534);
 
-    uint32_t _S3534 = (_S3532).Load<uint32_t >(_S3531 + 4U);
+    uint32_t _S3537 = (_S3535).Load<uint32_t >(_S3534 + 4U);
 
-    uint32_t _S3535 = (_S3532).Load<uint32_t >(_S3531 + 8U);
+    uint32_t _S3538 = (_S3535).Load<uint32_t >(_S3534 + 8U);
 
-    uint32_t _S3536 = (_S3532).Load<uint32_t >(_S3531 + 12U);
+    uint32_t _S3539 = (_S3535).Load<uint32_t >(_S3534 + 12U);
 
-    Vector<float, 4>  lo_12 = asfloat_1(Vector<uint32_t, 4> (_S3533, _S3534, _S3535, _S3536));
+    Vector<float, 4>  lo_12 = asfloat_1(Vector<uint32_t, 4> (_S3536, _S3537, _S3538, _S3539));
     if(t_63 <= (lo_12.x))
     {
 
         return lo_12;
     }
 
-    uint32_t _S3537 = (first_11 + count_6 - 1U) * 16U;
+    uint32_t _S3540 = (first_11 + count_6 - 1U) * 16U;
 
-    ByteAddressBuffer _S3538 = kernelContext_284->globalParams_0->gAux1_0;
+    ByteAddressBuffer _S3541 = kernelContext_284->globalParams_0->gAux1_0;
 
-    uint32_t _S3539 = (kernelContext_284->globalParams_0->gAux1_0).Load<uint32_t >(_S3537);
+    uint32_t _S3542 = (kernelContext_284->globalParams_0->gAux1_0).Load<uint32_t >(_S3540);
 
-    uint32_t _S3540 = (_S3538).Load<uint32_t >(_S3537 + 4U);
+    uint32_t _S3543 = (_S3541).Load<uint32_t >(_S3540 + 4U);
 
-    uint32_t _S3541 = (_S3538).Load<uint32_t >(_S3537 + 8U);
+    uint32_t _S3544 = (_S3541).Load<uint32_t >(_S3540 + 8U);
 
-    uint32_t _S3542 = (_S3538).Load<uint32_t >(_S3537 + 12U);
+    uint32_t _S3545 = (_S3541).Load<uint32_t >(_S3540 + 12U);
 
-    Vector<float, 4>  hi_9 = asfloat_1(Vector<uint32_t, 4> (_S3539, _S3540, _S3541, _S3542));
+    Vector<float, 4>  hi_9 = asfloat_1(Vector<uint32_t, 4> (_S3542, _S3543, _S3544, _S3545));
     if(t_63 >= (hi_9.x))
     {
 
@@ -35307,9 +35344,9 @@ static Vector<float, 4>  sculptSampleAt_0(uint32_t first_11, uint32_t count_6, f
         }
 
         uint32_t m_28 = (a_85 + b_61) / 2U;
-        uint32_t _S3543 = (kernelContext_284->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t((first_11 + m_28) * 16U)));
+        uint32_t _S3546 = (kernelContext_284->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t((first_11 + m_28) * 16U)));
 
-        if((U32_asfloat((_S3543))) <= t_63)
+        if((U32_asfloat((_S3546))) <= t_63)
         {
 
             a_85 = m_28;
@@ -35324,42 +35361,42 @@ static Vector<float, 4>  sculptSampleAt_0(uint32_t first_11, uint32_t count_6, f
 
     }
 
-    uint32_t _S3544 = (first_11 + a_85) * 16U;
+    uint32_t _S3547 = (first_11 + a_85) * 16U;
 
-    ByteAddressBuffer _S3545 = kernelContext_284->globalParams_0->gAux1_0;
+    ByteAddressBuffer _S3548 = kernelContext_284->globalParams_0->gAux1_0;
 
-    uint32_t _S3546 = (kernelContext_284->globalParams_0->gAux1_0).Load<uint32_t >(_S3544);
+    uint32_t _S3549 = (kernelContext_284->globalParams_0->gAux1_0).Load<uint32_t >(_S3547);
 
-    uint32_t _S3547 = (_S3545).Load<uint32_t >(_S3544 + 4U);
+    uint32_t _S3550 = (_S3548).Load<uint32_t >(_S3547 + 4U);
 
-    uint32_t _S3548 = (_S3545).Load<uint32_t >(_S3544 + 8U);
+    uint32_t _S3551 = (_S3548).Load<uint32_t >(_S3547 + 8U);
 
-    uint32_t _S3549 = (_S3545).Load<uint32_t >(_S3544 + 12U);
+    uint32_t _S3552 = (_S3548).Load<uint32_t >(_S3547 + 12U);
 
-    Vector<float, 4>  sa_0 = asfloat_1(Vector<uint32_t, 4> (_S3546, _S3547, _S3548, _S3549));
+    Vector<float, 4>  sa_0 = asfloat_1(Vector<uint32_t, 4> (_S3549, _S3550, _S3551, _S3552));
 
-    uint32_t _S3550 = (first_11 + b_61) * 16U;
+    uint32_t _S3553 = (first_11 + b_61) * 16U;
 
-    ByteAddressBuffer _S3551 = kernelContext_284->globalParams_0->gAux1_0;
+    ByteAddressBuffer _S3554 = kernelContext_284->globalParams_0->gAux1_0;
 
-    uint32_t _S3552 = (kernelContext_284->globalParams_0->gAux1_0).Load<uint32_t >(_S3550);
+    uint32_t _S3555 = (kernelContext_284->globalParams_0->gAux1_0).Load<uint32_t >(_S3553);
 
-    uint32_t _S3553 = (_S3551).Load<uint32_t >(_S3550 + 4U);
+    uint32_t _S3556 = (_S3554).Load<uint32_t >(_S3553 + 4U);
 
-    uint32_t _S3554 = (_S3551).Load<uint32_t >(_S3550 + 8U);
+    uint32_t _S3557 = (_S3554).Load<uint32_t >(_S3553 + 8U);
 
-    uint32_t _S3555 = (_S3551).Load<uint32_t >(_S3550 + 12U);
+    uint32_t _S3558 = (_S3554).Load<uint32_t >(_S3553 + 12U);
 
-    Vector<float, 4>  sb_0 = asfloat_1(Vector<uint32_t, 4> (_S3552, _S3553, _S3554, _S3555));
-    float _S3556 = sa_0.x;
+    Vector<float, 4>  sb_0 = asfloat_1(Vector<uint32_t, 4> (_S3555, _S3556, _S3557, _S3558));
+    float _S3559 = sa_0.x;
 
-    float span_8 = sb_0.x - _S3556;
+    float span_8 = sb_0.x - _S3559;
 
     float w_75;
     if(span_8 > 0.0f)
     {
 
-        w_75 = (t_63 - _S3556) / span_8;
+        w_75 = (t_63 - _S3559) / span_8;
 
     }
     else
@@ -35374,13 +35411,13 @@ static Vector<float, 4>  sculptSampleAt_0(uint32_t first_11, uint32_t count_6, f
         return sa_0;
     }
 
-    float _S3557 = sa_0.y;
+    float _S3560 = sa_0.y;
 
-    float _S3558 = sa_0.z;
+    float _S3561 = sa_0.z;
 
-    float _S3559 = sa_0.w;
+    float _S3562 = sa_0.w;
 
-    return Vector<float, 4> (t_63, _S3557 + (sb_0.y - _S3557) * w_75, _S3558 + (sb_0.z - _S3558) * w_75, _S3559 + (sb_0.w - _S3559) * w_75);
+    return Vector<float, 4> (t_63, _S3560 + (sb_0.y - _S3560) * w_75, _S3561 + (sb_0.z - _S3561) * w_75, _S3562 + (sb_0.w - _S3562) * w_75);
 }
 
 
@@ -35400,10 +35437,10 @@ static Vector<float, 3>  sculptTurnedZ_0(float ax_2, float ay_2)
 
 
 
-void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParams_59)
+void _SculptStrandsCS(void* _S3563, void* entryPointParams_58, void* globalParams_59)
 {
 
-    ComputeThreadVaryingInput * _S3561 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3560));
+    ComputeThreadVaryingInput * _S3564 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3563));
 
     KernelContext_0 kernelContext_285;
 
@@ -35413,58 +35450,58 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
 
     (&kernelContext_285)->sTableBase_0 = 0U;
 
-    uint32_t _S3562 = threadIndex_0(_S3561->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3561->groupThreadID, 64U, &kernelContext_285);
+    uint32_t _S3565 = threadIndex_0(_S3564->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3564->groupThreadID, 64U, &kernelContext_285);
 
-    if(_S3562 >= ((&kernelContext_285)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3565 >= ((&kernelContext_285)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3563 = strandBegin_0(_S3562, &kernelContext_285);
+    uint32_t _S3566 = strandBegin_0(_S3565, &kernelContext_285);
 
-    uint32_t _S3564 = strandCountOf_0(_S3562, &kernelContext_285);
+    uint32_t _S3567 = strandCountOf_0(_S3565, &kernelContext_285);
 
-    uint32_t _S3565 = _S3562 * 8U;
+    uint32_t _S3568 = _S3565 * 8U;
 
-    ByteAddressBuffer _S3566 = (&kernelContext_285)->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3569 = (&kernelContext_285)->globalParams_0->gAux0_0;
 
-    uint32_t _S3567 = ((&kernelContext_285)->globalParams_0->gAux0_0).Load<uint32_t >(_S3565);
+    uint32_t _S3570 = ((&kernelContext_285)->globalParams_0->gAux0_0).Load<uint32_t >(_S3568);
 
-    uint32_t _S3568 = (_S3566).Load<uint32_t >(_S3565 + 4U);
+    uint32_t _S3571 = (_S3569).Load<uint32_t >(_S3568 + 4U);
     float strength_0 = (&kernelContext_285)->globalParams_0->Look_0->gValue_0.x;
 
-    bool _S3569;
-    if(_S3564 < 2U)
+    bool _S3572;
+    if(_S3567 < 2U)
     {
 
-        _S3569 = true;
+        _S3572 = true;
 
     }
     else
     {
 
-        _S3569 = _S3568 == 0U;
+        _S3572 = _S3571 == 0U;
 
     }
 
-    if(_S3569)
+    if(_S3572)
     {
 
-        _S3569 = true;
+        _S3572 = true;
 
     }
     else
     {
 
-        _S3569 = strength_0 == 0.0f;
+        _S3572 = strength_0 == 0.0f;
 
     }
 
-    if(_S3569)
+    if(_S3572)
     {
 
-        copyStrand_0(_S3563, _S3564, &kernelContext_285);
+        copyStrand_0(_S3566, _S3567, &kernelContext_285);
 
         return;
     }
@@ -35477,9 +35514,9 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
     for(;;)
     {
 
-        uint32_t _S3570 = j_44 + 1U;
+        uint32_t _S3573 = j_44 + 1U;
 
-        if(_S3570 < _S3564)
+        if(_S3573 < _S3567)
         {
         }
         else
@@ -35488,15 +35525,15 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
             break;
         }
 
-        uint32_t _S3571 = _S3563 + j_44;
+        uint32_t _S3574 = _S3566 + j_44;
 
-        Vector<float, 3>  _S3572 = loadPoint_0(_S3571 + 1U, &kernelContext_285);
+        Vector<float, 3>  _S3575 = loadPoint_0(_S3574 + 1U, &kernelContext_285);
 
-        Vector<float, 3>  _S3573 = loadPoint_0(_S3571, &kernelContext_285);
+        Vector<float, 3>  _S3576 = loadPoint_0(_S3574, &kernelContext_285);
 
-        float total_11 = total_10 + len3_0(_S3572 - _S3573);
+        float total_11 = total_10 + len3_0(_S3575 - _S3576);
 
-        j_44 = _S3570;
+        j_44 = _S3573;
 
         total_10 = total_11;
 
@@ -35504,32 +35541,32 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
     if(!(total_10 > 0.0f))
     {
 
-        copyStrand_0(_S3563, _S3564, &kernelContext_285);
+        copyStrand_0(_S3566, _S3567, &kernelContext_285);
 
         return;
     }
-    uint32_t _S3574 = _S3562 * 32U;
+    uint32_t _S3577 = _S3565 * 32U;
 
-    ByteAddressBuffer _S3575 = (&kernelContext_285)->globalParams_0->gAux2_0;
+    ByteAddressBuffer _S3578 = (&kernelContext_285)->globalParams_0->gAux2_0;
 
-    uint32_t _S3576 = ((&kernelContext_285)->globalParams_0->gAux2_0).Load<uint32_t >(_S3574);
+    uint32_t _S3579 = ((&kernelContext_285)->globalParams_0->gAux2_0).Load<uint32_t >(_S3577);
 
-    uint32_t _S3577 = (_S3575).Load<uint32_t >(_S3574 + 4U);
+    uint32_t _S3580 = (_S3578).Load<uint32_t >(_S3577 + 4U);
 
-    uint32_t _S3578 = (_S3575).Load<uint32_t >(_S3574 + 8U);
+    uint32_t _S3581 = (_S3578).Load<uint32_t >(_S3577 + 8U);
 
-    Vector<float, 3>  normal_11 = asfloat_0(Vector<uint32_t, 3> (_S3576, _S3577, _S3578));
-    uint32_t _S3579 = _S3574 + 16U;
+    Vector<float, 3>  normal_11 = asfloat_0(Vector<uint32_t, 3> (_S3579, _S3580, _S3581));
+    uint32_t _S3582 = _S3577 + 16U;
 
-    ByteAddressBuffer _S3580 = (&kernelContext_285)->globalParams_0->gAux2_0;
+    ByteAddressBuffer _S3583 = (&kernelContext_285)->globalParams_0->gAux2_0;
 
-    uint32_t _S3581 = ((&kernelContext_285)->globalParams_0->gAux2_0).Load<uint32_t >(_S3579);
+    uint32_t _S3584 = ((&kernelContext_285)->globalParams_0->gAux2_0).Load<uint32_t >(_S3582);
 
-    uint32_t _S3582 = (_S3580).Load<uint32_t >(_S3579 + 4U);
+    uint32_t _S3585 = (_S3583).Load<uint32_t >(_S3582 + 4U);
 
-    uint32_t _S3583 = (_S3580).Load<uint32_t >(_S3579 + 8U);
+    uint32_t _S3586 = (_S3583).Load<uint32_t >(_S3582 + 8U);
 
-    Vector<float, 3>  across_7 = asfloat_0(Vector<uint32_t, 3> (_S3581, _S3582, _S3583));
+    Vector<float, 3>  across_7 = asfloat_0(Vector<uint32_t, 3> (_S3584, _S3585, _S3586));
     Vector<float, 3>  nrm_6 = across_7 - normal_11 * (Vector<float, 3> )dot_0(across_7, normal_11);
     float el_1 = len3_0(nrm_6);
 
@@ -35547,21 +35584,21 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
 
     }
 
-    Vector<float, 3>  _S3584 = loadPoint_0(_S3563, &kernelContext_285);
+    Vector<float, 3>  _S3587 = loadPoint_0(_S3566, &kernelContext_285);
 
 
 
-    storePoint_0((&kernelContext_285)->globalParams_0->gOut_0, _S3563, _S3584);
+    storePoint_0((&kernelContext_285)->globalParams_0->gOut_0, _S3566, _S3587);
 
-    Vector<float, 3>  _S3585 = previous_16;
+    Vector<float, 3>  _S3588 = previous_16;
 
-    previous_16 = _S3584;
+    previous_16 = _S3587;
 
     Vector<float, 3>  tangent_3 = normal_11;
 
-    Vector<float, 3>  nrm_7 = _S3585;
+    Vector<float, 3>  nrm_7 = _S3588;
 
-    Vector<float, 3>  out_4 = _S3584;
+    Vector<float, 3>  out_4 = _S3587;
 
     j_44 = 0U;
 
@@ -35570,9 +35607,9 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
     for(;;)
     {
 
-        uint32_t _S3586 = j_44 + 1U;
+        uint32_t _S3589 = j_44 + 1U;
 
-        if(_S3586 < _S3564)
+        if(_S3589 < _S3567)
         {
         }
         else
@@ -35581,16 +35618,16 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
             break;
         }
 
-        uint32_t _S3587 = _S3563 + j_44 + 1U;
+        uint32_t _S3590 = _S3566 + j_44 + 1U;
 
-        Vector<float, 3>  _S3588 = loadPoint_0(_S3587, &kernelContext_285);
-        Vector<float, 3>  d_57 = _S3588 - previous_16;
+        Vector<float, 3>  _S3591 = loadPoint_0(_S3590, &kernelContext_285);
+        Vector<float, 3>  d_57 = _S3591 - previous_16;
         float len_14 = len3_0(d_57);
-        bool _S3589 = len_14 > 0.0f;
+        bool _S3592 = len_14 > 0.0f;
 
         Vector<float, 3>  t_64;
 
-        if(_S3589)
+        if(_S3592)
         {
 
             t_64 = d_57 / (Vector<float, 3> )len_14;
@@ -35605,7 +35642,7 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
 
         float c_62 = exactDot_0(tangent_3, t_64);
 
-        Vector<float, 3>  _S3590 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
+        Vector<float, 3>  _S3593 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
         uint32_t kind_9;
 
@@ -35618,7 +35655,7 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
 
             kind_9 = 0U;
 
-            axis_19 = _S3590;
+            axis_19 = _S3593;
 
             invTurn_6 = 0.0f;
 
@@ -35628,11 +35665,11 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
 
             if(c_62 < -0.99999898672103882f)
             {
-                Vector<float, 3>  _S3591 = anyPerpendicular_0(tangent_3);
+                Vector<float, 3>  _S3594 = anyPerpendicular_0(tangent_3);
 
                 kind_9 = 1U;
 
-                axis_19 = _S3591;
+                axis_19 = _S3594;
 
                 invTurn_6 = 0.0f;
 
@@ -35641,15 +35678,15 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
             {
 
 
-                Vector<float, 3>  _S3592 = exactCross3_0(tangent_3, t_64);
+                Vector<float, 3>  _S3595 = exactCross3_0(tangent_3, t_64);
                 float onePlus_5 = 1.0f + c_62;
-                float _S3593 = divExact_0(1.0f, onePlus_5);
+                float _S3596 = divExact_0(1.0f, onePlus_5);
 
                 kind_9 = 2U;
 
-                axis_19 = _S3592;
+                axis_19 = _S3595;
 
-                invTurn_6 = _S3593;
+                invTurn_6 = _S3596;
 
             }
 
@@ -35672,27 +35709,27 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
         }
         Vector<float, 3>  bin_0 = cross_0(t_64, nrm_7);
 
-        if(_S3589)
+        if(_S3592)
         {
             float along_32 = along_31 + len_14;
 
-            Vector<float, 4>  _S3594 = sculptSampleAt_0(_S3567, _S3568, (along_31 + 0.5f * len_14) / total_10, &kernelContext_285);
+            Vector<float, 4>  _S3597 = sculptSampleAt_0(_S3570, _S3571, (along_31 + 0.5f * len_14) / total_10, &kernelContext_285);
 
-            Vector<float, 3>  local_5 = sculptTurnedZ_0(_S3594.y * strength_0, _S3594.z * strength_0);
+            Vector<float, 3>  local_5 = sculptTurnedZ_0(_S3597.y * strength_0, _S3597.z * strength_0);
 
-            out_4 = out_4 + (nrm_7 * (Vector<float, 3> )local_5.x + bin_0 * (Vector<float, 3> )local_5.y + t_64 * (Vector<float, 3> )local_5.z) * (Vector<float, 3> )(len_14 * (groomlab_max((0.0f), (1.0f + (_S3594.w - 1.0f) * strength_0))));
+            out_4 = out_4 + (nrm_7 * (Vector<float, 3> )local_5.x + bin_0 * (Vector<float, 3> )local_5.y + t_64 * (Vector<float, 3> )local_5.z) * (Vector<float, 3> )(len_14 * (groomlab_max((0.0f), (1.0f + (_S3597.w - 1.0f) * strength_0))));
 
             along_31 = along_32;
 
         }
 
-        storePoint_0((&kernelContext_285)->globalParams_0->gOut_0, _S3587, out_4);
+        storePoint_0((&kernelContext_285)->globalParams_0->gOut_0, _S3590, out_4);
 
-        previous_16 = _S3588;
+        previous_16 = _S3591;
 
         tangent_3 = t_64;
 
-        j_44 = _S3586;
+        j_44 = _S3589;
 
     }
 
@@ -35703,11 +35740,11 @@ void _SculptStrandsCS(void* _S3560, void* entryPointParams_58, void* globalParam
 static Vector<float, 3>  flowFieldAt_0(Vector<float, 3>  p_70, Vector<float, 3>  normal_12, KernelContext_0 * kernelContext_286)
 {
 
-    Vector<uint32_t, 4>  _S3595 = kernelContext_286->globalParams_0->Look_0->gFlag2_0;
+    Vector<uint32_t, 4>  _S3598 = kernelContext_286->globalParams_0->Look_0->gFlag2_0;
 
-    Vector<float, 3>  _S3596 = (groomlab_flow_at((Vector<uint32_t, 2> {_S3595.z, _S3595.w}), (p_70), (normal_12)));
+    Vector<float, 3>  _S3599 = (groomlab_flow_at((Vector<uint32_t, 2> {_S3598.z, _S3598.w}), (p_70), (normal_12)));
 
-    return _S3596;
+    return _S3599;
 }
 
 
@@ -35718,16 +35755,16 @@ static Vector<float, 3>  flowHeading_0(Vector<float, 3>  field_0, Vector<float, 
 
     if((len3_0(field_0)) < 9.99999997475242708e-07f)
     {
-        float _S3597 = 0.00100000004749745f * len3_0(own_10);
+        float _S3600 = 0.00100000004749745f * len3_0(own_10);
 
-        if(!((len3_0(own_10 - rootNormal_1 * (Vector<float, 3> )dot_0(own_10, rootNormal_1))) > _S3597))
+        if(!((len3_0(own_10 - rootNormal_1 * (Vector<float, 3> )dot_0(own_10, rootNormal_1))) > _S3600))
         {
 
             return Vector<float, 3> (0.0f, 0.0f, 0.0f);
         }
 
         Vector<float, 3>  d_59 = own_10 - nrm_10 * (Vector<float, 3> )dot_0(own_10, nrm_10);
-        if(!((len3_0(d_59)) > _S3597))
+        if(!((len3_0(d_59)) > _S3600))
         {
 
             return Vector<float, 3> (0.0f, 0.0f, 0.0f);
@@ -35763,11 +35800,11 @@ static Vector<float, 3>  flowHeading_0(Vector<float, 3>  field_0, Vector<float, 
 static Vector<float, 3>  flowFieldAtRoot_0(uint32_t face_1, Vector<float, 2>  uv_2, Vector<float, 3>  normal_13, KernelContext_0 * kernelContext_287)
 {
 
-    Vector<uint32_t, 4>  _S3598 = kernelContext_287->globalParams_0->Look_0->gFlag2_0;
+    Vector<uint32_t, 4>  _S3601 = kernelContext_287->globalParams_0->Look_0->gFlag2_0;
 
-    Vector<float, 3>  _S3599 = (groomlab_flow_at_root((Vector<uint32_t, 2> {_S3598.z, _S3598.w}), (face_1), (uv_2), (normal_13)));
+    Vector<float, 3>  _S3602 = (groomlab_flow_at_root((Vector<uint32_t, 2> {_S3601.z, _S3601.w}), (face_1), (uv_2), (normal_13)));
 
-    return _S3599;
+    return _S3602;
 }
 
 
@@ -35776,18 +35813,18 @@ static Vector<float, 3>  flowFieldAtRoot_0(uint32_t face_1, Vector<float, 2>  uv
 static bool flowSnap_0(Vector<float, 3>  p_71, float reach_8, uint32_t * face_2, Vector<float, 2>  * uv_3, Vector<float, 3>  * at_43, Vector<float, 3>  * normal_14, KernelContext_0 * kernelContext_288)
 {
 
-    Vector<uint32_t, 4>  _S3600 = kernelContext_288->globalParams_0->Look_0->gFlag2_0;
+    Vector<uint32_t, 4>  _S3603 = kernelContext_288->globalParams_0->Look_0->gFlag2_0;
 
-    bool _S3601 = (groomlab_flow_closest((Vector<uint32_t, 2> {_S3600.z, _S3600.w}), (p_71), (reach_8), (face_2), (uv_3), (at_43), (normal_14)));
+    bool _S3604 = (groomlab_flow_closest((Vector<uint32_t, 2> {_S3603.z, _S3603.w}), (p_71), (reach_8), (face_2), (uv_3), (at_43), (normal_14)));
 
-    return _S3601;
+    return _S3604;
 }
 
 
-void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
+void _FlowCS(void* _S3605, void* entryPointParams_59, void* globalParams_60)
 {
 
-    ComputeThreadVaryingInput * _S3603 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3602));
+    ComputeThreadVaryingInput * _S3606 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3605));
 
     KernelContext_0 kernelContext_289;
 
@@ -35797,69 +35834,69 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
 
     (&kernelContext_289)->sTableBase_0 = 0U;
 
-    uint32_t _S3604 = threadIndex_0(_S3603->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3603->groupThreadID, 64U, &kernelContext_289);
+    uint32_t _S3607 = threadIndex_0(_S3606->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3606->groupThreadID, 64U, &kernelContext_289);
 
-    if(_S3604 >= ((&kernelContext_289)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3607 >= ((&kernelContext_289)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3605 = strandBegin_0(_S3604, &kernelContext_289);
+    uint32_t _S3608 = strandBegin_0(_S3607, &kernelContext_289);
 
-    uint32_t _S3606 = strandCountOf_0(_S3604, &kernelContext_289);
+    uint32_t _S3609 = strandCountOf_0(_S3607, &kernelContext_289);
 
-    copyStrand_0(_S3605, _S3606, &kernelContext_289);
+    copyStrand_0(_S3608, _S3609, &kernelContext_289);
 
 
-    if(_S3606 < 2U)
+    if(_S3609 < 2U)
     {
 
         return;
     }
-    uint32_t _S3607 = _S3604 * 48U;
+    uint32_t _S3610 = _S3607 * 48U;
 
-    ByteAddressBuffer _S3608 = (&kernelContext_289)->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3611 = (&kernelContext_289)->globalParams_0->gAux0_0;
 
-    uint32_t _S3609 = ((&kernelContext_289)->globalParams_0->gAux0_0).Load<uint32_t >(_S3607);
+    uint32_t _S3612 = ((&kernelContext_289)->globalParams_0->gAux0_0).Load<uint32_t >(_S3610);
 
-    uint32_t _S3610 = (_S3608).Load<uint32_t >(_S3607 + 4U);
+    uint32_t _S3613 = (_S3611).Load<uint32_t >(_S3610 + 4U);
 
-    uint32_t _S3611 = (_S3608).Load<uint32_t >(_S3607 + 8U);
+    uint32_t _S3614 = (_S3611).Load<uint32_t >(_S3610 + 8U);
 
-    uint32_t _S3612 = (_S3608).Load<uint32_t >(_S3607 + 12U);
+    uint32_t _S3615 = (_S3611).Load<uint32_t >(_S3610 + 12U);
 
-    Vector<float, 4>  w0_3 = asfloat_1(Vector<uint32_t, 4> (_S3609, _S3610, _S3611, _S3612));
+    Vector<float, 4>  w0_3 = asfloat_1(Vector<uint32_t, 4> (_S3612, _S3613, _S3614, _S3615));
 
-    uint32_t _S3613 = _S3607 + 16U;
+    uint32_t _S3616 = _S3610 + 16U;
 
-    ByteAddressBuffer _S3614 = (&kernelContext_289)->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3617 = (&kernelContext_289)->globalParams_0->gAux0_0;
 
-    uint32_t _S3615 = ((&kernelContext_289)->globalParams_0->gAux0_0).Load<uint32_t >(_S3613);
+    uint32_t _S3618 = ((&kernelContext_289)->globalParams_0->gAux0_0).Load<uint32_t >(_S3616);
 
-    uint32_t _S3616 = (_S3614).Load<uint32_t >(_S3613 + 4U);
+    uint32_t _S3619 = (_S3617).Load<uint32_t >(_S3616 + 4U);
 
-    uint32_t _S3617 = (_S3614).Load<uint32_t >(_S3613 + 8U);
+    uint32_t _S3620 = (_S3617).Load<uint32_t >(_S3616 + 8U);
 
-    uint32_t _S3618 = (_S3614).Load<uint32_t >(_S3613 + 12U);
+    uint32_t _S3621 = (_S3617).Load<uint32_t >(_S3616 + 12U);
 
-    Vector<float, 4>  w1_3 = asfloat_1(Vector<uint32_t, 4> (_S3615, _S3616, _S3617, _S3618));
+    Vector<float, 4>  w1_3 = asfloat_1(Vector<uint32_t, 4> (_S3618, _S3619, _S3620, _S3621));
 
-    uint32_t _S3619 = _S3607 + 32U;
+    uint32_t _S3622 = _S3610 + 32U;
 
-    ByteAddressBuffer _S3620 = (&kernelContext_289)->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3623 = (&kernelContext_289)->globalParams_0->gAux0_0;
 
-    uint32_t _S3621 = ((&kernelContext_289)->globalParams_0->gAux0_0).Load<uint32_t >(_S3619);
+    uint32_t _S3624 = ((&kernelContext_289)->globalParams_0->gAux0_0).Load<uint32_t >(_S3622);
 
-    uint32_t _S3622 = (_S3620).Load<uint32_t >(_S3619 + 4U);
+    uint32_t _S3625 = (_S3623).Load<uint32_t >(_S3622 + 4U);
 
-    uint32_t _S3623 = (_S3620).Load<uint32_t >(_S3619 + 8U);
+    uint32_t _S3626 = (_S3623).Load<uint32_t >(_S3622 + 8U);
 
-    uint32_t _S3624 = (_S3620).Load<uint32_t >(_S3619 + 12U);
+    uint32_t _S3627 = (_S3623).Load<uint32_t >(_S3622 + 12U);
 
-    Vector<float, 4>  w2_0 = asfloat_1(Vector<uint32_t, 4> (_S3621, _S3622, _S3623, _S3624));
+    Vector<float, 4>  w2_0 = asfloat_1(Vector<uint32_t, 4> (_S3624, _S3625, _S3626, _S3627));
     uint32_t over_1 = (F32_asuint((w0_3.x)));
-    Vector<float, 2>  _S3625 = Vector<float, 2> {w0_3.y, w0_3.z};
+    Vector<float, 2>  _S3628 = Vector<float, 2> {w0_3.y, w0_3.z};
 
     bool onScalp_1;
     if(over_1 != 4294967295U)
@@ -35876,7 +35913,7 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
     }
     bool arrows_0 = ((&kernelContext_289)->globalParams_0->Look_0->gFlag_0.x) != 0U;
 
-    Vector<float, 3>  _S3626 = loadPoint_0(_S3605, &kernelContext_289);
+    Vector<float, 3>  _S3629 = loadPoint_0(_S3608, &kernelContext_289);
 
     Vector<float, 3>  normal_15;
 
@@ -35889,22 +35926,22 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
     else
     {
 
-        Vector<float, 3>  _S3627 = loadPoint_0(_S3605 + 1U, &kernelContext_289);
+        Vector<float, 3>  _S3630 = loadPoint_0(_S3608 + 1U, &kernelContext_289);
 
-        normal_15 = normalized_0(_S3627 - _S3626);
+        normal_15 = normalized_0(_S3630 - _S3629);
 
     }
 
-    float _S3628 = fieldAt_0(2U, (&kernelContext_289)->globalParams_0->Look_0->gValue_0.z, _S3604, 0U, &kernelContext_289);
+    float _S3631 = fieldAt_0(2U, (&kernelContext_289)->globalParams_0->Look_0->gValue_0.z, _S3607, 0U, &kernelContext_289);
 
     float spin_1;
 
-    if(_S3628 > 0.0f)
+    if(_S3631 > 0.0f)
     {
 
-        Vector<float, 4>  _S3629 = strandData_0(_S3604, &kernelContext_289);
+        Vector<float, 4>  _S3632 = strandData_0(_S3607, &kernelContext_289);
 
-        spin_1 = _S3628 * _S3629.x;
+        spin_1 = _S3631 * _S3632.x;
 
     }
     else
@@ -35914,13 +35951,13 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
 
     }
 
-    float _S3630 = fieldAt_0(0U, (&kernelContext_289)->globalParams_0->Look_0->gValue_0.x, _S3604, 0U, &kernelContext_289);
-    float _S3631 = _S3630 * 0.01745329238474369f;
+    float _S3633 = fieldAt_0(0U, (&kernelContext_289)->globalParams_0->Look_0->gValue_0.x, _S3607, 0U, &kernelContext_289);
+    float _S3634 = _S3633 * 0.01745329238474369f;
 
-    float _S3632 = fieldAt_0(1U, (&kernelContext_289)->globalParams_0->Look_0->gValue_0.y, _S3604, 0U, &kernelContext_289);
-    float _S3633 = clamp_0(_S3632, 0.0f, 1.0f);
+    float _S3635 = fieldAt_0(1U, (&kernelContext_289)->globalParams_0->Look_0->gValue_0.y, _S3607, 0U, &kernelContext_289);
+    float _S3636 = clamp_0(_S3635, 0.0f, 1.0f);
 
-    float _S3634 = strandLength_0(_S3605, _S3606, &kernelContext_289);
+    float _S3637 = strandLength_0(_S3608, _S3609, &kernelContext_289);
 
     Vector<float, 3>  first_12;
 
@@ -35936,9 +35973,9 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
         if(arrows_0)
         {
 
-            Vector<float, 3>  _S3635 = flowFieldAt_0(_S3626, normal_15, &kernelContext_289);
+            Vector<float, 3>  _S3638 = flowFieldAt_0(_S3629, normal_15, &kernelContext_289);
 
-            first_12 = _S3635;
+            first_12 = _S3638;
 
         }
         else
@@ -35950,8 +35987,8 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
 
     }
 
-    Vector<float, 3>  _S3636 = loadPoint_0(_S3605 + _S3606 - 1U, &kernelContext_289);
-    Vector<float, 3>  dir_4 = flowHeading_0(first_12, normal_15, normal_15, _S3636 - _S3626, spin_1);
+    Vector<float, 3>  _S3639 = loadPoint_0(_S3608 + _S3609 - 1U, &kernelContext_289);
+    Vector<float, 3>  dir_4 = flowHeading_0(first_12, normal_15, normal_15, _S3639 - _S3629, spin_1);
 
     Vector<float, 3>  dir_5;
     if((len3_0(dir_4)) < 0.5f)
@@ -35968,32 +36005,32 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
     }
 
 
-    uint32_t _S3637 = _S3606 - 1U;
+    uint32_t _S3640 = _S3609 - 1U;
 
-    uint32_t _S3638;
+    uint32_t _S3641;
 
-    if(_S3637 > 1U)
+    if(_S3640 > 1U)
     {
 
-        _S3638 = _S3637;
+        _S3641 = _S3640;
 
     }
     else
     {
 
-        _S3638 = 2U;
+        _S3641 = 2U;
 
     }
 
-    Vector<float, 3>  previous_17 = _S3626;
+    Vector<float, 3>  previous_17 = _S3629;
 
     uint32_t over_2 = over_1;
 
-    Vector<float, 2>  overUv_0 = _S3625;
+    Vector<float, 2>  overUv_0 = _S3628;
 
     Vector<float, 3>  normal_16 = normal_15;
 
-    Vector<float, 3>  skin_2 = _S3626;
+    Vector<float, 3>  skin_2 = _S3629;
 
     uint32_t i_113 = 1U;
 
@@ -36001,7 +36038,7 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
     for(;;)
     {
 
-        if(i_113 < _S3606)
+        if(i_113 < _S3609)
         {
         }
         else
@@ -36009,11 +36046,11 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
 
             break;
         }
-        float a_86 = _S3631 * (1.0f - _S3633 * paramAt_0(i_113 - 1U, _S3638));
-        uint32_t _S3639 = _S3605 + i_113;
+        float a_86 = _S3634 * (1.0f - _S3636 * paramAt_0(i_113 - 1U, _S3641));
+        uint32_t _S3642 = _S3608 + i_113;
 
-        Vector<float, 3>  _S3640 = loadPoint_0(_S3639, &kernelContext_289);
-        Vector<float, 3>  own_11 = _S3640 - previous_17;
+        Vector<float, 3>  _S3643 = loadPoint_0(_S3642, &kernelContext_289);
+        Vector<float, 3>  own_11 = _S3643 - previous_17;
         float len_15 = len3_0(own_11);
 
         Vector<float, 3>  field_1;
@@ -36024,17 +36061,17 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
             if(onScalp_1)
             {
 
-                Vector<float, 3>  _S3641 = flowFieldAtRoot_0(over_2, overUv_0, normal_16, &kernelContext_289);
+                Vector<float, 3>  _S3644 = flowFieldAtRoot_0(over_2, overUv_0, normal_16, &kernelContext_289);
 
-                first_12 = _S3641;
+                first_12 = _S3644;
 
             }
             else
             {
 
-                Vector<float, 3>  _S3642 = flowFieldAt_0(skin_2, normal_16, &kernelContext_289);
+                Vector<float, 3>  _S3645 = flowFieldAt_0(skin_2, normal_16, &kernelContext_289);
 
-                first_12 = _S3642;
+                first_12 = _S3645;
 
             }
 
@@ -36063,7 +36100,7 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
 
         }
 
-        Vector<float, 3>  turned_4 = dir_5 + (want_1 - dir_5) * (Vector<float, 3> )(1.0f - (groomlab_pm_exp((- len_15 / (groomlab_max((0.10000000149011612f * _S3634), (9.99999997475242708e-07f)))))));
+        Vector<float, 3>  turned_4 = dir_5 + (want_1 - dir_5) * (Vector<float, 3> )(1.0f - (groomlab_pm_exp((- len_15 / (groomlab_max((0.10000000149011612f * _S3637), (9.99999997475242708e-07f)))))));
         Vector<float, 3>  turned_5 = turned_4 - normal_16 * (Vector<float, 3> )dot_0(turned_4, normal_16);
 
         Vector<float, 3>  dir_6;
@@ -36098,10 +36135,10 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
 
             Vector<float, 3>  hitNormal_0;
 
-            bool _S3643 = flowSnap_0(next_6, 2.0f * len_15 + 9.99999997475242708e-07f, &face_3, &hitUv_0, &hitAt_0, &hitNormal_0, &kernelContext_289);
+            bool _S3646 = flowSnap_0(next_6, 2.0f * len_15 + 9.99999997475242708e-07f, &face_3, &hitUv_0, &hitAt_0, &hitNormal_0, &kernelContext_289);
 
             Vector<float, 3>  dir_7;
-            if(_S3643)
+            if(_S3646)
             {
 
                 Vector<float, 3>  back_0 = next_6 - hitAt_0;
@@ -36123,10 +36160,10 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
                 if(!pastEdge_0)
                 {
 
-                    Vector<float, 3>  _S3644 = hitAt_0;
+                    Vector<float, 3>  _S3647 = hitAt_0;
                     Vector<float, 3>  normal_18 = hitNormal_0;
-                    uint32_t _S3645 = face_3;
-                    Vector<float, 2>  _S3646 = hitUv_0;
+                    uint32_t _S3648 = face_3;
+                    Vector<float, 2>  _S3649 = hitUv_0;
                     Vector<float, 3>  dir_8 = dir_6 - hitNormal_0 * (Vector<float, 3> )dot_0(dir_6, hitNormal_0);
                     if((len3_0(dir_8)) > 9.99999997475242708e-07f)
                     {
@@ -36141,13 +36178,13 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
 
                     }
 
-                    next_7 = _S3644;
+                    next_7 = _S3647;
 
                     normal_17 = normal_18;
 
-                    over_3 = _S3645;
+                    over_3 = _S3648;
 
-                    overUv_1 = _S3646;
+                    overUv_1 = _S3649;
 
                     dir_7 = first_12;
 
@@ -36201,11 +36238,11 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
 
         }
 
-        storePoint_0((&kernelContext_289)->globalParams_0->gOut_0, _S3639, next_7 + normal_17 * (Vector<float, 3> )height_16);
+        storePoint_0((&kernelContext_289)->globalParams_0->gOut_0, _S3642, next_7 + normal_17 * (Vector<float, 3> )height_16);
 
         uint32_t i_114 = i_113 + 1U;
 
-        previous_17 = _S3640;
+        previous_17 = _S3643;
 
         over_2 = over_3;
 
@@ -36228,16 +36265,16 @@ void _FlowCS(void* _S3602, void* entryPointParams_59, void* globalParams_60)
 static float affectAt_0(uint32_t s_106, uint32_t p_72, KernelContext_0 * kernelContext_290)
 {
 
-    float _S3647 = fieldAt_0(0U, kernelContext_290->globalParams_0->Look_0->gValue_0.x, s_106, p_72, kernelContext_290);
+    float _S3650 = fieldAt_0(0U, kernelContext_290->globalParams_0->Look_0->gValue_0.x, s_106, p_72, kernelContext_290);
 
-    return _S3647;
+    return _S3650;
 }
 
 
 static float clamp01_0(float v_43)
 {
 
-    float _S3648;
+    float _S3651;
 
     if(v_43 >= 0.0f)
     {
@@ -36245,13 +36282,13 @@ static float clamp01_0(float v_43)
         if(v_43 <= 1.0f)
         {
 
-            _S3648 = v_43;
+            _S3651 = v_43;
 
         }
         else
         {
 
-            _S3648 = 1.0f;
+            _S3651 = 1.0f;
 
         }
 
@@ -36259,18 +36296,18 @@ static float clamp01_0(float v_43)
     else
     {
 
-        _S3648 = 0.0f;
+        _S3651 = 0.0f;
 
     }
 
-    return _S3648;
+    return _S3651;
 }
 
 
-void _AffectCS(void* _S3649, void* entryPointParams_60, void* globalParams_61)
+void _AffectCS(void* _S3652, void* entryPointParams_60, void* globalParams_61)
 {
 
-    ComputeThreadVaryingInput * _S3650 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3649));
+    ComputeThreadVaryingInput * _S3653 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3652));
 
     KernelContext_0 kernelContext_291;
 
@@ -36280,40 +36317,40 @@ void _AffectCS(void* _S3649, void* entryPointParams_60, void* globalParams_61)
 
     (&kernelContext_291)->sTableBase_0 = 0U;
 
-    uint32_t _S3651 = threadIndex_0(_S3650->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3650->groupThreadID, 64U, &kernelContext_291);
+    uint32_t _S3654 = threadIndex_0(_S3653->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3653->groupThreadID, 64U, &kernelContext_291);
 
-    if(_S3651 >= ((&kernelContext_291)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3654 >= ((&kernelContext_291)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3652 = strandBegin_0(_S3651, &kernelContext_291);
+    uint32_t _S3655 = strandBegin_0(_S3654, &kernelContext_291);
 
-    uint32_t _S3653 = strandCountOf_0(_S3651, &kernelContext_291);
+    uint32_t _S3656 = strandCountOf_0(_S3654, &kernelContext_291);
 
-    bool _S3654 = fieldPerPoint_0(0U, &kernelContext_291);
+    bool _S3657 = fieldPerPoint_0(0U, &kernelContext_291);
 
-    float _S3655 = affectAt_0(_S3651, _S3652, &kernelContext_291);
+    float _S3658 = affectAt_0(_S3654, _S3655, &kernelContext_291);
 
 
-    float strandWeight_0 = clamp01_0(_S3655);
+    float strandWeight_0 = clamp01_0(_S3658);
 
-    bool _S3656;
-    if(!_S3654)
+    bool _S3659;
+    if(!_S3657)
     {
 
-        _S3656 = strandWeight_0 >= 1.0f;
+        _S3659 = strandWeight_0 >= 1.0f;
 
     }
     else
     {
 
-        _S3656 = false;
+        _S3659 = false;
 
     }
 
-    if(_S3656)
+    if(_S3659)
     {
 
         return;
@@ -36323,7 +36360,7 @@ void _AffectCS(void* _S3649, void* entryPointParams_60, void* globalParams_61)
     for(;;)
     {
 
-        if(i_115 < _S3653)
+        if(i_115 < _S3656)
         {
         }
         else
@@ -36332,15 +36369,15 @@ void _AffectCS(void* _S3649, void* entryPointParams_60, void* globalParams_61)
             break;
         }
 
-        uint32_t p_73 = _S3652 + i_115;
+        uint32_t p_73 = _S3655 + i_115;
 
         float m_29;
-        if(_S3654)
+        if(_S3657)
         {
 
-            float _S3657 = affectAt_0(_S3651, p_73, &kernelContext_291);
+            float _S3660 = affectAt_0(_S3654, p_73, &kernelContext_291);
 
-            m_29 = clamp01_0(_S3657);
+            m_29 = clamp01_0(_S3660);
 
         }
         else
@@ -36361,67 +36398,67 @@ void _AffectCS(void* _S3649, void* entryPointParams_60, void* globalParams_61)
         if(((&kernelContext_291)->globalParams_0->Look_0->gFlag_0.z) != 0U)
         {
 
-            Vector<float, 3>  _S3658 = loadPoint_0(p_73, &kernelContext_291);
+            Vector<float, 3>  _S3661 = loadPoint_0(p_73, &kernelContext_291);
 
-            uint32_t _S3659 = p_73 * 12U;
+            uint32_t _S3662 = p_73 * 12U;
 
-            RWByteAddressBuffer _S3660 = (&kernelContext_291)->globalParams_0->gOut_0;
+            RWByteAddressBuffer _S3663 = (&kernelContext_291)->globalParams_0->gOut_0;
 
-            uint32_t _S3661 = ((&kernelContext_291)->globalParams_0->gOut_0).Load<uint32_t >(_S3659);
+            uint32_t _S3664 = ((&kernelContext_291)->globalParams_0->gOut_0).Load<uint32_t >(_S3662);
 
-            uint32_t _S3662 = (_S3660).Load<uint32_t >(_S3659 + 4U);
+            uint32_t _S3665 = (_S3663).Load<uint32_t >(_S3662 + 4U);
 
-            uint32_t _S3663 = (_S3660).Load<uint32_t >(_S3659 + 8U);
+            uint32_t _S3666 = (_S3663).Load<uint32_t >(_S3662 + 8U);
 
-            Vector<float, 3>  made_0 = asfloat_0(Vector<uint32_t, 3> (_S3661, _S3662, _S3663));
+            Vector<float, 3>  made_0 = asfloat_0(Vector<uint32_t, 3> (_S3664, _S3665, _S3666));
 
-            Vector<float, 3>  _S3664;
+            Vector<float, 3>  _S3667;
             if(m_29 <= 0.0f)
             {
 
-                _S3664 = _S3658;
+                _S3667 = _S3661;
 
             }
             else
             {
 
-                _S3664 = _S3658 + (made_0 - _S3658) * (Vector<float, 3> )m_29;
+                _S3667 = _S3661 + (made_0 - _S3661) * (Vector<float, 3> )m_29;
 
             }
 
-            storePoint_0((&kernelContext_291)->globalParams_0->gOut_0, p_73, _S3664);
+            storePoint_0((&kernelContext_291)->globalParams_0->gOut_0, p_73, _S3667);
 
         }
 
         if(((&kernelContext_291)->globalParams_0->Look_0->gFlag_0.y) != 0U)
         {
 
-            uint32_t _S3665 = p_73 * 4U;
+            uint32_t _S3668 = p_73 * 4U;
 
-            uint32_t _S3666 = uint32_t(int32_t(_S3665));
+            uint32_t _S3669 = uint32_t(int32_t(_S3668));
 
-            uint32_t _S3667 = ((&kernelContext_291)->globalParams_0->gAux1_0).Load<uint32_t >(_S3666);
+            uint32_t _S3670 = ((&kernelContext_291)->globalParams_0->gAux1_0).Load<uint32_t >(_S3669);
 
-            float was_0 = (U32_asfloat((_S3667)));
-            uint32_t _S3668 = ((&kernelContext_291)->globalParams_0->gOut2_0).Load<uint32_t >(_S3666);
+            float was_0 = (U32_asfloat((_S3670)));
+            uint32_t _S3671 = ((&kernelContext_291)->globalParams_0->gOut2_0).Load<uint32_t >(_S3669);
 
-            float made_1 = (U32_asfloat((_S3668)));
+            float made_1 = (U32_asfloat((_S3671)));
 
-            float _S3669;
+            float _S3672;
             if(m_29 <= 0.0f)
             {
 
-                _S3669 = was_0;
+                _S3672 = was_0;
 
             }
             else
             {
 
-                _S3669 = was_0 + (made_1 - was_0) * m_29;
+                _S3672 = was_0 + (made_1 - was_0) * m_29;
 
             }
 
-            (&kernelContext_291)->globalParams_0->gOut2_0.Store(_S3665,(F32_asuint((_S3669))));
+            (&kernelContext_291)->globalParams_0->gOut2_0.Store(_S3668,(F32_asuint((_S3672))));
 
         }
 
@@ -36437,30 +36474,30 @@ static double jiggleTurnAt_0(uint32_t face_4, uint32_t i_116, KernelContext_0 * 
 {
 
     uint32_t w_76 = (face_4 * 9U + i_116) * 8U;
-    uint32_t _S3670 = (kernelContext_292->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(w_76)));
+    uint32_t _S3673 = (kernelContext_292->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(w_76)));
 
-    uint32_t _S3671 = (kernelContext_292->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(w_76 + 4U)));
+    uint32_t _S3674 = (kernelContext_292->globalParams_0->gAux2_0).Load<uint32_t >(uint32_t(int32_t(w_76 + 4U)));
 
-    return (U32_asdouble((_S3670), (_S3671)));
+    return (U32_asdouble((_S3673), (_S3674)));
 }
 
 
 static float jiggleTurnRow_0(uint32_t face_5, uint32_t row_0, Vector<float, 3>  chord_1, KernelContext_0 * kernelContext_293)
 {
 
-    uint32_t _S3672 = row_0 * 3U;
+    uint32_t _S3675 = row_0 * 3U;
 
-    double _S3673 = jiggleTurnAt_0(face_5, _S3672, kernelContext_293);
+    double _S3676 = jiggleTurnAt_0(face_5, _S3675, kernelContext_293);
 
-    double _S3674 = _S3673 * double(chord_1.x);
+    double _S3677 = _S3676 * double(chord_1.x);
 
-    double _S3675 = jiggleTurnAt_0(face_5, _S3672 + 1U, kernelContext_293);
+    double _S3678 = jiggleTurnAt_0(face_5, _S3675 + 1U, kernelContext_293);
 
-    double _S3676 = _S3674 + _S3675 * double(chord_1.y);
+    double _S3679 = _S3677 + _S3678 * double(chord_1.y);
 
-    double _S3677 = jiggleTurnAt_0(face_5, _S3672 + 2U, kernelContext_293);
+    double _S3680 = jiggleTurnAt_0(face_5, _S3675 + 2U, kernelContext_293);
 
-    return float(_S3676 + _S3677 * double(chord_1.z));
+    return float(_S3679 + _S3680 * double(chord_1.z));
 }
 
 
@@ -36471,10 +36508,10 @@ static float atan2Precise_0(float y_7, float x_47)
 }
 
 
-void _JiggleCS(void* _S3678, void* entryPointParams_61, void* globalParams_62)
+void _JiggleCS(void* _S3681, void* entryPointParams_61, void* globalParams_62)
 {
 
-    ComputeThreadVaryingInput * _S3679 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3678));
+    ComputeThreadVaryingInput * _S3682 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3681));
 
     KernelContext_0 kernelContext_294;
 
@@ -36484,38 +36521,38 @@ void _JiggleCS(void* _S3678, void* entryPointParams_61, void* globalParams_62)
 
     (&kernelContext_294)->sTableBase_0 = 0U;
 
-    uint32_t _S3680 = threadIndex_0(_S3679->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3679->groupThreadID, 64U, &kernelContext_294);
+    uint32_t _S3683 = threadIndex_0(_S3682->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3682->groupThreadID, 64U, &kernelContext_294);
 
-    if(_S3680 >= ((&kernelContext_294)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3683 >= ((&kernelContext_294)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3681 = strandBegin_0(_S3680, &kernelContext_294);
+    uint32_t _S3684 = strandBegin_0(_S3683, &kernelContext_294);
 
-    uint32_t _S3682 = strandCountOf_0(_S3680, &kernelContext_294);
+    uint32_t _S3685 = strandCountOf_0(_S3683, &kernelContext_294);
 
-    uint32_t _S3683 = _S3680 * 16U;
+    uint32_t _S3686 = _S3683 * 16U;
 
-    ByteAddressBuffer _S3684 = (&kernelContext_294)->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3687 = (&kernelContext_294)->globalParams_0->gAux0_0;
 
-    uint32_t _S3685 = ((&kernelContext_294)->globalParams_0->gAux0_0).Load<uint32_t >(_S3683);
+    uint32_t _S3688 = ((&kernelContext_294)->globalParams_0->gAux0_0).Load<uint32_t >(_S3686);
 
-    uint32_t _S3686 = (_S3684).Load<uint32_t >(_S3683 + 4U);
+    uint32_t _S3689 = (_S3687).Load<uint32_t >(_S3686 + 4U);
 
-    uint32_t _S3687 = (_S3684).Load<uint32_t >(_S3683 + 8U);
+    uint32_t _S3690 = (_S3687).Load<uint32_t >(_S3686 + 8U);
 
-    uint32_t _S3688 = (_S3684).Load<uint32_t >(_S3683 + 12U);
+    uint32_t _S3691 = (_S3687).Load<uint32_t >(_S3686 + 12U);
 
-    Vector<float, 4>  root_19 = asfloat_1(Vector<uint32_t, 4> (_S3685, _S3686, _S3687, _S3688));
+    Vector<float, 4>  root_19 = asfloat_1(Vector<uint32_t, 4> (_S3688, _S3689, _S3690, _S3691));
     uint32_t face_6 = (F32_asuint((root_19.w)));
 
     bool turns_9;
     if(face_6 != 4294967295U)
     {
 
-        turns_9 = _S3682 >= 2U;
+        turns_9 = _S3685 >= 2U;
 
     }
     else
@@ -36525,12 +36562,12 @@ void _JiggleCS(void* _S3678, void* entryPointParams_61, void* globalParams_62)
 
     }
 
-    Vector<float, 3>  _S3689 = loadPoint_0(_S3681, &kernelContext_294);
+    Vector<float, 3>  _S3692 = loadPoint_0(_S3684, &kernelContext_294);
 
-    Vector<float, 3>  _S3690 = loadPoint_0(_S3681 + (U32_max((_S3682), (1U))) - 1U, &kernelContext_294);
+    Vector<float, 3>  _S3693 = loadPoint_0(_S3684 + (U32_max((_S3685), (1U))) - 1U, &kernelContext_294);
 
-    Vector<float, 3>  chord_2 = _S3690 - _S3689;
-    Vector<float, 3>  _S3691 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
+    Vector<float, 3>  chord_2 = _S3693 - _S3692;
+    Vector<float, 3>  _S3694 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
     Vector<float, 3>  axis_20;
 
@@ -36540,27 +36577,27 @@ void _JiggleCS(void* _S3678, void* entryPointParams_61, void* globalParams_62)
     {
 
         Vector<float, 3>  lag_0 = Vector<float, 3> {root_19.x, root_19.y, root_19.z};
-        uint32_t _S3692 = face_6 * 48U;
+        uint32_t _S3695 = face_6 * 48U;
 
-        ByteAddressBuffer _S3693 = (&kernelContext_294)->globalParams_0->gAux1_0;
+        ByteAddressBuffer _S3696 = (&kernelContext_294)->globalParams_0->gAux1_0;
 
-        uint32_t _S3694 = ((&kernelContext_294)->globalParams_0->gAux1_0).Load<uint32_t >(_S3692);
+        uint32_t _S3697 = ((&kernelContext_294)->globalParams_0->gAux1_0).Load<uint32_t >(_S3695);
 
-        uint32_t _S3695 = (_S3693).Load<uint32_t >(_S3692 + 4U);
+        uint32_t _S3698 = (_S3696).Load<uint32_t >(_S3695 + 4U);
 
-        uint32_t _S3696 = (_S3693).Load<uint32_t >(_S3692 + 8U);
+        uint32_t _S3699 = (_S3696).Load<uint32_t >(_S3695 + 8U);
 
-        uint32_t _S3697 = (_S3693).Load<uint32_t >(_S3692 + 12U);
-        if((asfloat_1(Vector<uint32_t, 4> (_S3694, _S3695, _S3696, _S3697)).w) != 0.0f)
+        uint32_t _S3700 = (_S3696).Load<uint32_t >(_S3695 + 12U);
+        if((asfloat_1(Vector<uint32_t, 4> (_S3697, _S3698, _S3699, _S3700)).w) != 0.0f)
         {
 
-            float _S3698 = jiggleTurnRow_0(face_6, 0U, chord_2, &kernelContext_294);
+            float _S3701 = jiggleTurnRow_0(face_6, 0U, chord_2, &kernelContext_294);
 
-            float _S3699 = jiggleTurnRow_0(face_6, 1U, chord_2, &kernelContext_294);
+            float _S3702 = jiggleTurnRow_0(face_6, 1U, chord_2, &kernelContext_294);
 
-            float _S3700 = jiggleTurnRow_0(face_6, 2U, chord_2, &kernelContext_294);
+            float _S3703 = jiggleTurnRow_0(face_6, 2U, chord_2, &kernelContext_294);
 
-            axis_20 = lag_0 + Vector<float, 3> (_S3698, _S3699, _S3700);
+            axis_20 = lag_0 + Vector<float, 3> (_S3701, _S3702, _S3703);
 
         }
         else
@@ -36598,8 +36635,8 @@ void _JiggleCS(void* _S3678, void* entryPointParams_61, void* globalParams_62)
 
         bool turns_10 = !turns_9;
 
-        float _S3701 = fieldAt_0(0U, (&kernelContext_294)->globalParams_0->Look_0->gValue_0.x, _S3680, _S3681, &kernelContext_294);
-        Vector<float, 3>  lag_1 = axis_20 * (Vector<float, 3> )_S3701;
+        float _S3704 = fieldAt_0(0U, (&kernelContext_294)->globalParams_0->Look_0->gValue_0.x, _S3683, _S3684, &kernelContext_294);
+        Vector<float, 3>  lag_1 = axis_20 * (Vector<float, 3> )_S3704;
         float reach_9 = len3_0(chord_2);
         if(turns_10)
         {
@@ -36640,17 +36677,17 @@ void _JiggleCS(void* _S3678, void* entryPointParams_61, void* globalParams_62)
             turns_9 = false;
 
         }
-        float _S3702 = atan2Precise_0(side_5, reach_9);
+        float _S3705 = atan2Precise_0(side_5, reach_9);
 
         axis_20 = axis_21;
 
-        angle_13 = _S3702;
+        angle_13 = _S3705;
 
     }
     else
     {
 
-        axis_20 = _S3691;
+        axis_20 = _S3694;
 
         angle_13 = 0.0f;
 
@@ -36659,25 +36696,25 @@ void _JiggleCS(void* _S3678, void* entryPointParams_61, void* globalParams_62)
     if(!turns_9)
     {
 
-        copyStrand_0(_S3681, _S3682, &kernelContext_294);
+        copyStrand_0(_S3684, _S3685, &kernelContext_294);
 
         return;
     }
-    storePoint_0((&kernelContext_294)->globalParams_0->gOut_0, _S3681, _S3689);
+    storePoint_0((&kernelContext_294)->globalParams_0->gOut_0, _S3684, _S3692);
 
-    Along_0 _S3703 = alongStart_0(_S3681, _S3682, &kernelContext_294);
+    Along_0 _S3706 = alongStart_0(_S3684, _S3685, &kernelContext_294);
 
-    Along_0 along_33 = _S3703;
+    Along_0 along_33 = _S3706;
 
-    Vector<float, 3>  prevOriginal_1 = _S3689;
+    Vector<float, 3>  prevOriginal_1 = _S3692;
 
-    Vector<float, 3>  prev_1 = _S3689;
+    Vector<float, 3>  prev_1 = _S3692;
 
     uint32_t i_117 = 1U;
     for(;;)
     {
 
-        if(i_117 < _S3682)
+        if(i_117 < _S3685)
         {
         }
         else
@@ -36686,19 +36723,19 @@ void _JiggleCS(void* _S3678, void* entryPointParams_61, void* globalParams_62)
             break;
         }
 
-        uint32_t _S3704 = _S3681 + i_117;
+        uint32_t _S3707 = _S3684 + i_117;
 
-        Vector<float, 3>  _S3705 = loadPoint_0(_S3704, &kernelContext_294);
-        Vector<float, 3>  seg_12 = _S3705 - prevOriginal_1;
+        Vector<float, 3>  _S3708 = loadPoint_0(_S3707, &kernelContext_294);
+        Vector<float, 3>  seg_12 = _S3708 - prevOriginal_1;
 
-        float _S3706 = profileAlong_0(&along_33, i_117, &kernelContext_294);
+        float _S3709 = profileAlong_0(&along_33, i_117, &kernelContext_294);
 
-        Vector<float, 3>  prev_2 = prev_1 + twistAbout_0(axis_20, seg_12, angle_13 * _S3706);
-        storePoint_0((&kernelContext_294)->globalParams_0->gOut_0, _S3704, prev_2);
+        Vector<float, 3>  prev_2 = prev_1 + twistAbout_0(axis_20, seg_12, angle_13 * _S3709);
+        storePoint_0((&kernelContext_294)->globalParams_0->gOut_0, _S3707, prev_2);
 
         uint32_t i_118 = i_117 + 1U;
 
-        prevOriginal_1 = _S3705;
+        prevOriginal_1 = _S3708;
 
         prev_1 = prev_2;
 
@@ -36713,26 +36750,26 @@ void _JiggleCS(void* _S3678, void* entryPointParams_61, void* globalParams_62)
 static uint32_t cutWord_0(uint32_t w_77, KernelContext_0 * kernelContext_295)
 {
 
-    uint32_t _S3707 = (kernelContext_295->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(w_77 * 4U)));
+    uint32_t _S3710 = (kernelContext_295->globalParams_0->gAux0_0).Load<uint32_t >(uint32_t(int32_t(w_77 * 4U)));
 
-    return _S3707;
+    return _S3710;
 }
 
 
 static Vector<float, 3>  cutVec_0(uint32_t w_78, KernelContext_0 * kernelContext_296)
 {
 
-    uint32_t _S3708 = w_78 * 4U;
+    uint32_t _S3711 = w_78 * 4U;
 
-    ByteAddressBuffer _S3709 = kernelContext_296->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3712 = kernelContext_296->globalParams_0->gAux0_0;
 
-    uint32_t _S3710 = (kernelContext_296->globalParams_0->gAux0_0).Load<uint32_t >(_S3708);
+    uint32_t _S3713 = (kernelContext_296->globalParams_0->gAux0_0).Load<uint32_t >(_S3711);
 
-    uint32_t _S3711 = (_S3709).Load<uint32_t >(_S3708 + 4U);
+    uint32_t _S3714 = (_S3712).Load<uint32_t >(_S3711 + 4U);
 
-    uint32_t _S3712 = (_S3709).Load<uint32_t >(_S3708 + 8U);
+    uint32_t _S3715 = (_S3712).Load<uint32_t >(_S3711 + 8U);
 
-    return asfloat_0(Vector<uint32_t, 3> (_S3710, _S3711, _S3712));
+    return asfloat_0(Vector<uint32_t, 3> (_S3713, _S3714, _S3715));
 }
 
 
@@ -36740,14 +36777,14 @@ static Vector<float, 3>  cutVec_0(uint32_t w_78, KernelContext_0 * kernelContext
 static void cutBox_0(uint32_t node_0, Vector<float, 3>  * lo_13, Vector<float, 3>  * hi_10, KernelContext_0 * kernelContext_297)
 {
 
-    uint32_t _S3713 = cutWord_0(2U, kernelContext_297);
-    uint32_t at_44 = _S3713 + node_0 * 6U;
+    uint32_t _S3716 = cutWord_0(2U, kernelContext_297);
+    uint32_t at_44 = _S3716 + node_0 * 6U;
 
-    Vector<float, 3>  _S3714 = cutVec_0(at_44, kernelContext_297);
-    *lo_13 = _S3714;
+    Vector<float, 3>  _S3717 = cutVec_0(at_44, kernelContext_297);
+    *lo_13 = _S3717;
 
-    Vector<float, 3>  _S3715 = cutVec_0(at_44 + 3U, kernelContext_297);
-    *hi_10 = _S3715;
+    Vector<float, 3>  _S3718 = cutVec_0(at_44 + 3U, kernelContext_297);
+    *hi_10 = _S3718;
     return;
 }
 
@@ -36770,64 +36807,64 @@ static float cutBoxDistance2_0(uint32_t node_1, Vector<float, 3>  p_74, KernelCo
 static Vector<uint32_t, 2>  cutNode_0(uint32_t node_2, KernelContext_0 * kernelContext_299)
 {
 
-    uint32_t _S3716 = cutWord_0(1U, kernelContext_299);
+    uint32_t _S3719 = cutWord_0(1U, kernelContext_299);
 
-    uint32_t _S3717 = (_S3716 + node_2 * 2U) * 4U;
+    uint32_t _S3720 = (_S3719 + node_2 * 2U) * 4U;
 
-    ByteAddressBuffer _S3718 = kernelContext_299->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3721 = kernelContext_299->globalParams_0->gAux0_0;
 
-    uint32_t _S3719 = (kernelContext_299->globalParams_0->gAux0_0).Load<uint32_t >(_S3717);
+    uint32_t _S3722 = (kernelContext_299->globalParams_0->gAux0_0).Load<uint32_t >(_S3720);
 
-    uint32_t _S3720 = (_S3718).Load<uint32_t >(_S3717 + 4U);
+    uint32_t _S3723 = (_S3721).Load<uint32_t >(_S3720 + 4U);
 
-    return Vector<uint32_t, 2> (_S3719, _S3720);
+    return Vector<uint32_t, 2> (_S3722, _S3723);
 }
 
 static uint32_t cutOrder_0(uint32_t i_119, KernelContext_0 * kernelContext_300)
 {
 
-    uint32_t _S3721 = cutWord_0(3U, kernelContext_300);
+    uint32_t _S3724 = cutWord_0(3U, kernelContext_300);
 
-    uint32_t _S3722 = cutWord_0(_S3721 + i_119, kernelContext_300);
+    uint32_t _S3725 = cutWord_0(_S3724 + i_119, kernelContext_300);
 
-    return _S3722;
+    return _S3725;
 }
 
 
 static Vector<uint32_t, 3>  cutTriangle_0(uint32_t t_65, KernelContext_0 * kernelContext_301)
 {
 
-    uint32_t _S3723 = cutWord_0(6U, kernelContext_301);
+    uint32_t _S3726 = cutWord_0(6U, kernelContext_301);
 
-    uint32_t _S3724 = (_S3723 + t_65 * 3U) * 4U;
+    uint32_t _S3727 = (_S3726 + t_65 * 3U) * 4U;
 
-    ByteAddressBuffer _S3725 = kernelContext_301->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3728 = kernelContext_301->globalParams_0->gAux0_0;
 
-    uint32_t _S3726 = (kernelContext_301->globalParams_0->gAux0_0).Load<uint32_t >(_S3724);
+    uint32_t _S3729 = (kernelContext_301->globalParams_0->gAux0_0).Load<uint32_t >(_S3727);
 
-    uint32_t _S3727 = (_S3725).Load<uint32_t >(_S3724 + 4U);
+    uint32_t _S3730 = (_S3728).Load<uint32_t >(_S3727 + 4U);
 
-    uint32_t _S3728 = (_S3725).Load<uint32_t >(_S3724 + 8U);
+    uint32_t _S3731 = (_S3728).Load<uint32_t >(_S3727 + 8U);
 
-    return Vector<uint32_t, 3> (_S3726, _S3727, _S3728);
+    return Vector<uint32_t, 3> (_S3729, _S3730, _S3731);
 }
 
 
 static Vector<float, 3>  cutPoint_0(uint32_t v_44, KernelContext_0 * kernelContext_302)
 {
 
-    uint32_t _S3729 = cutWord_0(4U, kernelContext_302);
+    uint32_t _S3732 = cutWord_0(4U, kernelContext_302);
 
-    Vector<float, 3>  _S3730 = cutVec_0(_S3729 + v_44 * 3U, kernelContext_302);
+    Vector<float, 3>  _S3733 = cutVec_0(_S3732 + v_44 * 3U, kernelContext_302);
 
-    return _S3730;
+    return _S3733;
 }
 
 
 static bool cutInside_0(Vector<float, 3>  p_75, float hair_1, KernelContext_0 * kernelContext_303)
 {
 
-    Vector<float, 2>  _S3731 = Vector<float, 2> (0.0f, 0.0f);
+    Vector<float, 2>  _S3734 = Vector<float, 2> (0.0f, 0.0f);
 
     FixedArray<uint32_t, 48>  stack_1;
 
@@ -36836,16 +36873,16 @@ static bool cutInside_0(Vector<float, 3>  p_75, float hair_1, KernelContext_0 * 
 
     FixedArray<float, 48>  boxes_0;
 
-    float _S3732 = cutBoxDistance2_0(0U, p_75, kernelContext_303);
+    float _S3735 = cutBoxDistance2_0(0U, p_75, kernelContext_303);
 
 
-    boxes_0[int(0)] = _S3732;
+    boxes_0[int(0)] = _S3735;
 
     float best_9 = 3.4028234663852886e+38f;
 
     uint32_t face_7 = 4294967295U;
 
-    Vector<float, 2>  uv_4 = _S3731;
+    Vector<float, 2>  uv_4 = _S3734;
 
     Vector<float, 3>  at_45 = p_75;
 
@@ -36872,9 +36909,9 @@ static bool cutInside_0(Vector<float, 3>  p_75, float hair_1, KernelContext_0 * 
             continue;
         }
 
-        Vector<uint32_t, 2>  _S3733 = cutNode_0(node_3, kernelContext_303);
+        Vector<uint32_t, 2>  _S3736 = cutNode_0(node_3, kernelContext_303);
 
-        uint32_t _S3734 = _S3733.y;
+        uint32_t _S3737 = _S3736.y;
 
         float best_10;
 
@@ -36882,10 +36919,10 @@ static bool cutInside_0(Vector<float, 3>  p_75, float hair_1, KernelContext_0 * 
 
         uint32_t i_120;
 
-        if(_S3734 > 0U)
+        if(_S3737 > 0U)
         {
 
-            uint32_t _S3735 = _S3733.x;
+            uint32_t _S3738 = _S3736.x;
 
             best_10 = best_9;
 
@@ -36895,12 +36932,12 @@ static bool cutInside_0(Vector<float, 3>  p_75, float hair_1, KernelContext_0 * 
 
             Vector<float, 3>  at_46 = at_45;
 
-            i_120 = _S3735;
+            i_120 = _S3738;
 
             for(;;)
             {
 
-                if(i_120 < (_S3735 + _S3734))
+                if(i_120 < (_S3738 + _S3737))
                 {
                 }
                 else
@@ -36909,25 +36946,25 @@ static bool cutInside_0(Vector<float, 3>  p_75, float hair_1, KernelContext_0 * 
                     break;
                 }
 
-                uint32_t _S3736 = cutOrder_0(i_120, kernelContext_303);
+                uint32_t _S3739 = cutOrder_0(i_120, kernelContext_303);
 
-                Vector<uint32_t, 3>  _S3737 = cutTriangle_0(_S3736, kernelContext_303);
+                Vector<uint32_t, 3>  _S3740 = cutTriangle_0(_S3739, kernelContext_303);
 
-                Vector<float, 3>  _S3738 = cutPoint_0(_S3737.x, kernelContext_303);
+                Vector<float, 3>  _S3741 = cutPoint_0(_S3740.x, kernelContext_303);
 
-                Vector<float, 3>  _S3739 = cutPoint_0(_S3737.y, kernelContext_303);
+                Vector<float, 3>  _S3742 = cutPoint_0(_S3740.y, kernelContext_303);
 
-                Vector<float, 3>  _S3740 = cutPoint_0(_S3737.z, kernelContext_303);
+                Vector<float, 3>  _S3743 = cutPoint_0(_S3740.z, kernelContext_303);
 
 
 
-                Vector<float, 2>  w_79 = closestBarycentric_0(p_75, _S3738, _S3739, _S3740);
-                float _S3741 = w_79.x;
+                Vector<float, 2>  w_79 = closestBarycentric_0(p_75, _S3741, _S3742, _S3743);
+                float _S3744 = w_79.x;
 
-                float _S3742 = w_79.y;
+                float _S3745 = w_79.y;
 
-                float wa_2 = 1.0f - _S3741 - _S3742;
-                Vector<float, 3>  q_29 = _S3738 * (Vector<float, 3> )wa_2 + _S3739 * (Vector<float, 3> )_S3741 + _S3740 * (Vector<float, 3> )_S3742;
+                float wa_2 = 1.0f - _S3744 - _S3745;
+                Vector<float, 3>  q_29 = _S3741 * (Vector<float, 3> )wa_2 + _S3742 * (Vector<float, 3> )_S3744 + _S3743 * (Vector<float, 3> )_S3745;
                 Vector<float, 3>  qp_1 = q_29 - p_75;
                 float d_61 = exactDot_0(qp_1, qp_1);
                 if(d_61 < best_10)
@@ -36935,7 +36972,7 @@ static bool cutInside_0(Vector<float, 3>  p_75, float hair_1, KernelContext_0 * 
 
                     best_10 = d_61;
 
-                    face_8 = _S3736;
+                    face_8 = _S3739;
 
                     uv_5 = w_79;
 
@@ -36965,15 +37002,15 @@ static bool cutInside_0(Vector<float, 3>  p_75, float hair_1, KernelContext_0 * 
             break;
         }
 
-        uint32_t l_26 = _S3733.x;
+        uint32_t l_26 = _S3736.x;
 
         uint32_t r_45 = l_26 + 1U;
 
-        float _S3743 = cutBoxDistance2_0(l_26, p_75, kernelContext_303);
+        float _S3746 = cutBoxDistance2_0(l_26, p_75, kernelContext_303);
 
-        float _S3744 = cutBoxDistance2_0(r_45, p_75, kernelContext_303);
+        float _S3747 = cutBoxDistance2_0(r_45, p_75, kernelContext_303);
 
-        bool leftNearer_0 = _S3743 <= _S3744;
+        bool leftNearer_0 = _S3746 <= _S3747;
         if(leftNearer_0)
         {
 
@@ -36993,13 +37030,13 @@ static bool cutInside_0(Vector<float, 3>  p_75, float hair_1, KernelContext_0 * 
         if(leftNearer_0)
         {
 
-            best_10 = _S3744;
+            best_10 = _S3747;
 
         }
         else
         {
 
-            best_10 = _S3743;
+            best_10 = _S3746;
 
         }
 
@@ -37018,26 +37055,26 @@ static bool cutInside_0(Vector<float, 3>  p_75, float hair_1, KernelContext_0 * 
         }
 
         stack_1[top_7] = i_120;
-        int32_t _S3745 = top_7 + int(1);
+        int32_t _S3748 = top_7 + int(1);
 
-        float _S3746;
+        float _S3749;
 
         if(leftNearer_0)
         {
 
-            _S3746 = _S3743;
+            _S3749 = _S3746;
 
         }
         else
         {
 
-            _S3746 = _S3744;
+            _S3749 = _S3747;
 
         }
 
-        boxes_0[top_7] = _S3746;
+        boxes_0[top_7] = _S3749;
 
-        top_5 = _S3745;
+        top_5 = _S3748;
 
     }
 
@@ -37047,26 +37084,26 @@ static bool cutInside_0(Vector<float, 3>  p_75, float hair_1, KernelContext_0 * 
         return false;
     }
 
-    Vector<uint32_t, 3>  _S3747 = cutTriangle_0(face_7, kernelContext_303);
+    Vector<uint32_t, 3>  _S3750 = cutTriangle_0(face_7, kernelContext_303);
 
-    uint32_t _S3748 = cutWord_0(5U, kernelContext_303);
+    uint32_t _S3751 = cutWord_0(5U, kernelContext_303);
 
 
-    float _S3749 = uv_4.x;
+    float _S3752 = uv_4.x;
 
-    float _S3750 = uv_4.y;
+    float _S3753 = uv_4.y;
 
-    float wa_3 = 1.0f - _S3749 - _S3750;
+    float wa_3 = 1.0f - _S3752 - _S3753;
 
-    Vector<float, 3>  _S3751 = cutVec_0(_S3748 + _S3747.x * 3U, kernelContext_303);
-    Vector<float, 3>  _S3752 = _S3751 * (Vector<float, 3> )wa_3;
+    Vector<float, 3>  _S3754 = cutVec_0(_S3751 + _S3750.x * 3U, kernelContext_303);
+    Vector<float, 3>  _S3755 = _S3754 * (Vector<float, 3> )wa_3;
 
-    Vector<float, 3>  _S3753 = cutVec_0(_S3748 + _S3747.y * 3U, kernelContext_303);
+    Vector<float, 3>  _S3756 = cutVec_0(_S3751 + _S3750.y * 3U, kernelContext_303);
 
-    Vector<float, 3>  _S3754 = _S3752 + _S3753 * (Vector<float, 3> )_S3749;
+    Vector<float, 3>  _S3757 = _S3755 + _S3756 * (Vector<float, 3> )_S3752;
 
-    Vector<float, 3>  _S3755 = cutVec_0(_S3748 + _S3747.z * 3U, kernelContext_303);
-    return (dot_0(p_75 - at_45, normalized_0(_S3754 + _S3755 * (Vector<float, 3> )_S3750))) < (- hair_1);
+    Vector<float, 3>  _S3758 = cutVec_0(_S3751 + _S3750.z * 3U, kernelContext_303);
+    return (dot_0(p_75 - at_45, normalized_0(_S3757 + _S3758 * (Vector<float, 3> )_S3753))) < (- hair_1);
 }
 
 
@@ -37224,21 +37261,21 @@ static float cutRayTriangle_0(Vector<float, 3>  o_15, Vector<float, 3>  d_62, Ve
     Vector<float, 3>  s_107 = o_15 - a_87;
     float u_55 = exactDot_0(s_107, p_76) * inv_1;
 
-    bool _S3756;
+    bool _S3759;
     if(u_55 < 0.0f)
     {
 
-        _S3756 = true;
+        _S3759 = true;
 
     }
     else
     {
 
-        _S3756 = u_55 > 1.0f;
+        _S3759 = u_55 > 1.0f;
 
     }
 
-    if(_S3756)
+    if(_S3759)
     {
 
         return -1.0f;
@@ -37249,17 +37286,17 @@ static float cutRayTriangle_0(Vector<float, 3>  o_15, Vector<float, 3>  d_62, Ve
     if(v_45 < 0.0f)
     {
 
-        _S3756 = true;
+        _S3759 = true;
 
     }
     else
     {
 
-        _S3756 = (u_55 + v_45) > 1.0f;
+        _S3759 = (u_55 + v_45) > 1.0f;
 
     }
 
-    if(_S3756)
+    if(_S3759)
     {
 
         return -1.0f;
@@ -37267,40 +37304,40 @@ static float cutRayTriangle_0(Vector<float, 3>  o_15, Vector<float, 3>  d_62, Ve
 
     float t_66 = exactDot_0(e2_0, q_30) * inv_1;
 
-    float _S3757;
+    float _S3760;
     if(t_66 >= 0.0f)
     {
 
-        _S3757 = t_66;
+        _S3760 = t_66;
 
     }
     else
     {
 
-        _S3757 = -1.0f;
+        _S3760 = -1.0f;
 
     }
 
-    return _S3757;
+    return _S3760;
 }
 
 static bool cutRay_0(Vector<float, 3>  o_16, Vector<float, 3>  d_63, float * hitT_0, KernelContext_0 * kernelContext_304)
 {
 
-    float _S3758 = d_63.x;
+    float _S3761 = d_63.x;
 
     float best_11;
 
-    if((F32_abs((_S3758))) > 1.00000000317107685e-30f)
+    if((F32_abs((_S3761))) > 1.00000000317107685e-30f)
     {
 
-        best_11 = 1.0f / _S3758;
+        best_11 = 1.0f / _S3761;
 
     }
     else
     {
 
-        if(_S3758 < 0.0f)
+        if(_S3761 < 0.0f)
         {
 
             best_11 = -1.00000001504746622e+30f;
@@ -37314,20 +37351,20 @@ static bool cutRay_0(Vector<float, 3>  o_16, Vector<float, 3>  d_63, float * hit
         }
 
     }
-    float _S3759 = d_63.y;
+    float _S3762 = d_63.y;
 
     float best_12;
 
-    if((F32_abs((_S3759))) > 1.00000000317107685e-30f)
+    if((F32_abs((_S3762))) > 1.00000000317107685e-30f)
     {
 
-        best_12 = 1.0f / _S3759;
+        best_12 = 1.0f / _S3762;
 
     }
     else
     {
 
-        if(_S3759 < 0.0f)
+        if(_S3762 < 0.0f)
         {
 
             best_12 = -1.00000001504746622e+30f;
@@ -37341,35 +37378,35 @@ static bool cutRay_0(Vector<float, 3>  o_16, Vector<float, 3>  d_63, float * hit
         }
 
     }
-    float _S3760 = d_63.z;
+    float _S3763 = d_63.z;
 
-    float _S3761;
+    float _S3764;
 
-    if((F32_abs((_S3760))) > 1.00000000317107685e-30f)
+    if((F32_abs((_S3763))) > 1.00000000317107685e-30f)
     {
 
-        _S3761 = 1.0f / _S3760;
+        _S3764 = 1.0f / _S3763;
 
     }
     else
     {
 
-        if(_S3760 < 0.0f)
+        if(_S3763 < 0.0f)
         {
 
-            _S3761 = -1.00000001504746622e+30f;
+            _S3764 = -1.00000001504746622e+30f;
 
         }
         else
         {
 
-            _S3761 = 1.00000001504746622e+30f;
+            _S3764 = 1.00000001504746622e+30f;
 
         }
 
     }
 
-    Vector<float, 3>  _S3762 = Vector<float, 3> (best_11, best_12, _S3761);
+    Vector<float, 3>  _S3765 = Vector<float, 3> (best_11, best_12, _S3764);
 
     FixedArray<uint32_t, 48>  stack_2;
 
@@ -37401,7 +37438,7 @@ static bool cutRay_0(Vector<float, 3>  o_16, Vector<float, 3>  d_63, float * hit
 
         cutBox_0(stack_2[top_9], &lo_16, &hi_13, kernelContext_304);
 
-        if((cutBoxEntry_0(lo_16, hi_13, o_16, _S3762, best_11)) == (infinity_0()))
+        if((cutBoxEntry_0(lo_16, hi_13, o_16, _S3765, best_11)) == (infinity_0()))
         {
 
             top_8 = top_9;
@@ -37409,25 +37446,25 @@ static bool cutRay_0(Vector<float, 3>  o_16, Vector<float, 3>  d_63, float * hit
             continue;
         }
 
-        Vector<uint32_t, 2>  _S3763 = cutNode_0(at_47, kernelContext_304);
+        Vector<uint32_t, 2>  _S3766 = cutNode_0(at_47, kernelContext_304);
 
-        uint32_t _S3764 = _S3763.y;
+        uint32_t _S3767 = _S3766.y;
 
-        if(_S3764 > 0U)
+        if(_S3767 > 0U)
         {
 
-            uint32_t _S3765 = _S3763.x;
+            uint32_t _S3768 = _S3766.x;
 
             best_12 = best_11;
 
             bool hit_1 = hit_0;
 
-            uint32_t i_121 = _S3765;
+            uint32_t i_121 = _S3768;
 
             for(;;)
             {
 
-                if(i_121 < (_S3765 + _S3764))
+                if(i_121 < (_S3768 + _S3767))
                 {
                 }
                 else
@@ -37436,33 +37473,33 @@ static bool cutRay_0(Vector<float, 3>  o_16, Vector<float, 3>  d_63, float * hit
                     break;
                 }
 
-                uint32_t _S3766 = cutOrder_0(i_121, kernelContext_304);
+                uint32_t _S3769 = cutOrder_0(i_121, kernelContext_304);
 
-                Vector<uint32_t, 3>  _S3767 = cutTriangle_0(_S3766, kernelContext_304);
+                Vector<uint32_t, 3>  _S3770 = cutTriangle_0(_S3769, kernelContext_304);
 
-                Vector<float, 3>  _S3768 = cutPoint_0(_S3767.x, kernelContext_304);
+                Vector<float, 3>  _S3771 = cutPoint_0(_S3770.x, kernelContext_304);
 
-                Vector<float, 3>  _S3769 = cutPoint_0(_S3767.y, kernelContext_304);
+                Vector<float, 3>  _S3772 = cutPoint_0(_S3770.y, kernelContext_304);
 
-                Vector<float, 3>  _S3770 = cutPoint_0(_S3767.z, kernelContext_304);
+                Vector<float, 3>  _S3773 = cutPoint_0(_S3770.z, kernelContext_304);
 
-                float t_67 = cutRayTriangle_0(o_16, d_63, _S3768, _S3769, _S3770);
+                float t_67 = cutRayTriangle_0(o_16, d_63, _S3771, _S3772, _S3773);
 
-                bool _S3771;
+                bool _S3774;
                 if(t_67 >= 0.0f)
                 {
 
-                    _S3771 = t_67 < best_12;
+                    _S3774 = t_67 < best_12;
 
                 }
                 else
                 {
 
-                    _S3771 = false;
+                    _S3774 = false;
 
                 }
 
-                if(_S3771)
+                if(_S3774)
                 {
 
                     best_12 = t_67;
@@ -37491,14 +37528,14 @@ static bool cutRay_0(Vector<float, 3>  o_16, Vector<float, 3>  d_63, float * hit
 
         int32_t top_10 = top_9 + int(1);
 
-        uint32_t _S3772 = _S3763.x;
+        uint32_t _S3775 = _S3766.x;
 
-        stack_2[top_9] = _S3772;
-        int32_t _S3773 = top_10 + int(1);
+        stack_2[top_9] = _S3775;
+        int32_t _S3776 = top_10 + int(1);
 
-        stack_2[top_10] = _S3772 + 1U;
+        stack_2[top_10] = _S3775 + 1U;
 
-        top_8 = _S3773;
+        top_8 = _S3776;
 
     }
 
@@ -37507,10 +37544,10 @@ static bool cutRay_0(Vector<float, 3>  o_16, Vector<float, 3>  d_63, float * hit
 }
 
 
-void _MeshCutCS(void* _S3774, void* entryPointParams_62, void* globalParams_63)
+void _MeshCutCS(void* _S3777, void* entryPointParams_62, void* globalParams_63)
 {
 
-    ComputeThreadVaryingInput * _S3775 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3774));
+    ComputeThreadVaryingInput * _S3778 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3777));
 
     KernelContext_0 kernelContext_305;
 
@@ -37520,57 +37557,57 @@ void _MeshCutCS(void* _S3774, void* entryPointParams_62, void* globalParams_63)
 
     (&kernelContext_305)->sTableBase_0 = 0U;
 
-    uint32_t _S3776 = threadIndex_0(_S3775->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3775->groupThreadID, 64U, &kernelContext_305);
+    uint32_t _S3779 = threadIndex_0(_S3778->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3778->groupThreadID, 64U, &kernelContext_305);
 
-    if(_S3776 >= ((&kernelContext_305)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3779 >= ((&kernelContext_305)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3777 = strandBegin_0(_S3776, &kernelContext_305);
+    uint32_t _S3780 = strandBegin_0(_S3779, &kernelContext_305);
 
-    uint32_t _S3778 = strandCountOf_0(_S3776, &kernelContext_305);
+    uint32_t _S3781 = strandCountOf_0(_S3779, &kernelContext_305);
 
-    bool _S3779;
+    bool _S3782;
 
     if(((&kernelContext_305)->globalParams_0->Look_0->gFlag_0.y) == 0U)
     {
 
-        _S3779 = true;
+        _S3782 = true;
 
     }
     else
     {
 
-        _S3779 = _S3778 < 2U;
+        _S3782 = _S3781 < 2U;
 
     }
 
-    if(_S3779)
+    if(_S3782)
     {
 
-        copyStrand_0(_S3777, _S3778, &kernelContext_305);
+        copyStrand_0(_S3780, _S3781, &kernelContext_305);
 
         return;
     }
 
-    Vector<float, 3>  _S3780 = loadPoint_0(_S3777, &kernelContext_305);
+    Vector<float, 3>  _S3783 = loadPoint_0(_S3780, &kernelContext_305);
 
-    Vector<float, 3>  _S3781 = loadPoint_0(_S3777 + 1U, &kernelContext_305);
+    Vector<float, 3>  _S3784 = loadPoint_0(_S3780 + 1U, &kernelContext_305);
 
-    bool _S3782 = cutInside_0(_S3780, (groomlab_max((0.00009999999747379f * len3_0(_S3781 - _S3780)), (3.99999998990097083e-06f * (groomlab_max(((groomlab_max(((F32_abs((_S3780.x)))), ((F32_abs((_S3780.y))))))), ((F32_abs((_S3780.z))))))))), &kernelContext_305);
+    bool _S3785 = cutInside_0(_S3783, (groomlab_max((0.00009999999747379f * len3_0(_S3784 - _S3783)), (3.99999998990097083e-06f * (groomlab_max(((groomlab_max(((F32_abs((_S3783.x)))), ((F32_abs((_S3783.y))))))), ((F32_abs((_S3783.z))))))))), &kernelContext_305);
 
     uint32_t i_122;
 
-    if(_S3782 != (((&kernelContext_305)->globalParams_0->Look_0->gFlag_0.x) != 0U))
+    if(_S3785 != (((&kernelContext_305)->globalParams_0->Look_0->gFlag_0.x) != 0U))
     {
 
         i_122 = 0U;
         for(;;)
         {
 
-            if(i_122 < _S3778)
+            if(i_122 < _S3781)
             {
             }
             else
@@ -37579,7 +37616,7 @@ void _MeshCutCS(void* _S3774, void* entryPointParams_62, void* globalParams_63)
                 break;
             }
 
-            storePoint_0((&kernelContext_305)->globalParams_0->gOut_0, _S3777 + i_122, _S3780);
+            storePoint_0((&kernelContext_305)->globalParams_0->gOut_0, _S3780 + i_122, _S3783);
 
             i_122 = i_122 + 1U;
 
@@ -37596,20 +37633,20 @@ void _MeshCutCS(void* _S3774, void* entryPointParams_62, void* globalParams_63)
     for(;;)
     {
 
-        if(i_122 < _S3778)
+        if(i_122 < _S3781)
         {
 
-            _S3779 = crossing_0 < 0.0f;
+            _S3782 = crossing_0 < 0.0f;
 
         }
         else
         {
 
-            _S3779 = false;
+            _S3782 = false;
 
         }
 
-        if(_S3779)
+        if(_S3782)
         {
         }
         else
@@ -37618,12 +37655,12 @@ void _MeshCutCS(void* _S3774, void* entryPointParams_62, void* globalParams_63)
             break;
         }
 
-        uint32_t _S3783 = _S3777 + i_122;
+        uint32_t _S3786 = _S3780 + i_122;
 
-        Vector<float, 3>  _S3784 = loadPoint_0(_S3783 - 1U, &kernelContext_305);
+        Vector<float, 3>  _S3787 = loadPoint_0(_S3786 - 1U, &kernelContext_305);
 
-        Vector<float, 3>  _S3785 = loadPoint_0(_S3783, &kernelContext_305);
-        Vector<float, 3>  segment_5 = _S3785 - _S3784;
+        Vector<float, 3>  _S3788 = loadPoint_0(_S3786, &kernelContext_305);
+        Vector<float, 3>  segment_5 = _S3788 - _S3787;
         float length_13 = len3_0(segment_5);
         if(!(length_13 > 0.0f))
         {
@@ -37648,31 +37685,31 @@ void _MeshCutCS(void* _S3774, void* entryPointParams_62, void* globalParams_63)
 
         }
         float t_68 = 0.0f;
-        float _S3786 = 1.0f - skip_0;
+        float _S3789 = 1.0f - skip_0;
 
-        bool _S3787 = cutRay_0(_S3784 + segment_5 * (Vector<float, 3> )skip_0, segment_5 * (Vector<float, 3> )_S3786, &t_68, &kernelContext_305);
+        bool _S3790 = cutRay_0(_S3787 + segment_5 * (Vector<float, 3> )skip_0, segment_5 * (Vector<float, 3> )_S3789, &t_68, &kernelContext_305);
 
-        bool _S3788;
+        bool _S3791;
 
-        if(_S3787)
+        if(_S3790)
         {
 
-            _S3788 = t_68 <= 1.0f;
+            _S3791 = t_68 <= 1.0f;
 
         }
         else
         {
 
-            _S3788 = false;
+            _S3791 = false;
 
         }
 
         float crossing_1;
 
-        if(_S3788)
+        if(_S3791)
         {
 
-            crossing_1 = along_34 + length_13 * (skip_0 + t_68 * _S3786);
+            crossing_1 = along_34 + length_13 * (skip_0 + t_68 * _S3789);
 
         }
         else
@@ -37691,43 +37728,43 @@ void _MeshCutCS(void* _S3774, void* entryPointParams_62, void* globalParams_63)
 
     }
 
-    float _S3789 = strandLength_0(_S3777, _S3778, &kernelContext_305);
+    float _S3792 = strandLength_0(_S3780, _S3781, &kernelContext_305);
 
     if(crossing_0 < 0.0f)
     {
 
-        _S3779 = true;
+        _S3782 = true;
 
     }
     else
     {
 
-        _S3779 = !(_S3789 > 0.0f);
+        _S3782 = !(_S3792 > 0.0f);
 
     }
 
-    if(_S3779)
+    if(_S3782)
     {
 
-        copyStrand_0(_S3777, _S3778, &kernelContext_305);
+        copyStrand_0(_S3780, _S3781, &kernelContext_305);
 
         return;
     }
 
-    float _S3790 = fieldAt_0(0U, (&kernelContext_305)->globalParams_0->Look_0->gValue_0.x, _S3776, 0U, &kernelContext_305);
+    float _S3793 = fieldAt_0(0U, (&kernelContext_305)->globalParams_0->Look_0->gValue_0.x, _S3779, 0U, &kernelContext_305);
 
 
 
-    float _S3791 = _S3789 * clamp_0((groomlab_min(((groomlab_max((crossing_0 - (groomlab_max((_S3790), (0.0f)))), (0.0f))) / _S3789), (1.0f))), 0.0f, 1.0f) / float(_S3778 - 1U);
+    float _S3794 = _S3792 * clamp_0((groomlab_min(((groomlab_max((crossing_0 - (groomlab_max((_S3793), (0.0f)))), (0.0f))) / _S3792), (1.0f))), 0.0f, 1.0f) / float(_S3781 - 1U);
 
-    ArcWalk_0 _S3792 = arcWalkStart_0(_S3777, &kernelContext_305);
-    ArcWalk_0 w_80 = _S3792;
+    ArcWalk_0 _S3795 = arcWalkStart_0(_S3780, &kernelContext_305);
+    ArcWalk_0 w_80 = _S3795;
 
     i_122 = 0U;
     for(;;)
     {
 
-        if(i_122 < _S3778)
+        if(i_122 < _S3781)
         {
         }
         else
@@ -37736,11 +37773,11 @@ void _MeshCutCS(void* _S3774, void* entryPointParams_62, void* globalParams_63)
             break;
         }
 
-        uint32_t _S3793 = _S3777 + i_122;
+        uint32_t _S3796 = _S3780 + i_122;
 
-        Vector<float, 3>  _S3794 = arcWalkAt_0(&w_80, _S3777, _S3778, _S3791 * float(i_122), &kernelContext_305);
+        Vector<float, 3>  _S3797 = arcWalkAt_0(&w_80, _S3780, _S3781, _S3794 * float(i_122), &kernelContext_305);
 
-        storePoint_0((&kernelContext_305)->globalParams_0->gOut_0, _S3793, _S3794);
+        storePoint_0((&kernelContext_305)->globalParams_0->gOut_0, _S3796, _S3797);
 
         i_122 = i_122 + 1U;
 
@@ -37776,10 +37813,10 @@ static Vector<float, 3>  mirrorPoint_0(Vector<float, 3>  p_77, uint32_t axis_22,
 
 
 
-void _LayoutCS(void* _S3795, void* entryPointParams_63, void* globalParams_64)
+void _LayoutCS(void* _S3798, void* entryPointParams_63, void* globalParams_64)
 {
 
-    ComputeThreadVaryingInput * _S3796 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3795));
+    ComputeThreadVaryingInput * _S3799 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3798));
 
     KernelContext_0 kernelContext_306;
 
@@ -37789,46 +37826,46 @@ void _LayoutCS(void* _S3795, void* entryPointParams_63, void* globalParams_64)
 
     (&kernelContext_306)->sTableBase_0 = 0U;
 
-    uint32_t _S3797 = threadIndex_0(_S3796->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3796->groupThreadID, 64U, &kernelContext_306);
+    uint32_t _S3800 = threadIndex_0(_S3799->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3799->groupThreadID, 64U, &kernelContext_306);
 
-    if(_S3797 >= ((&kernelContext_306)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3800 >= ((&kernelContext_306)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    uint32_t _S3798 = strandBegin_0(_S3797, &kernelContext_306);
+    uint32_t _S3801 = strandBegin_0(_S3800, &kernelContext_306);
 
-    uint32_t _S3799 = strandCountOf_0(_S3797, &kernelContext_306);
+    uint32_t _S3802 = strandCountOf_0(_S3800, &kernelContext_306);
 
-    uint32_t _S3800 = _S3797 * 32U;
+    uint32_t _S3803 = _S3800 * 32U;
 
-    ByteAddressBuffer _S3801 = (&kernelContext_306)->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3804 = (&kernelContext_306)->globalParams_0->gAux0_0;
 
-    uint32_t _S3802 = ((&kernelContext_306)->globalParams_0->gAux0_0).Load<uint32_t >(_S3800);
+    uint32_t _S3805 = ((&kernelContext_306)->globalParams_0->gAux0_0).Load<uint32_t >(_S3803);
 
-    uint32_t _S3803 = (_S3801).Load<uint32_t >(_S3800 + 4U);
+    uint32_t _S3806 = (_S3804).Load<uint32_t >(_S3803 + 4U);
 
-    uint32_t _S3804 = (_S3801).Load<uint32_t >(_S3800 + 8U);
+    uint32_t _S3807 = (_S3804).Load<uint32_t >(_S3803 + 8U);
 
-    uint32_t _S3805 = (_S3801).Load<uint32_t >(_S3800 + 12U);
-    uint32_t _S3806 = _S3800 + 16U;
+    uint32_t _S3808 = (_S3804).Load<uint32_t >(_S3803 + 12U);
+    uint32_t _S3809 = _S3803 + 16U;
 
-    ByteAddressBuffer _S3807 = (&kernelContext_306)->globalParams_0->gAux0_0;
+    ByteAddressBuffer _S3810 = (&kernelContext_306)->globalParams_0->gAux0_0;
 
-    uint32_t _S3808 = ((&kernelContext_306)->globalParams_0->gAux0_0).Load<uint32_t >(_S3806);
+    uint32_t _S3811 = ((&kernelContext_306)->globalParams_0->gAux0_0).Load<uint32_t >(_S3809);
 
-    uint32_t _S3809 = (_S3807).Load<uint32_t >(_S3806 + 4U);
+    uint32_t _S3812 = (_S3810).Load<uint32_t >(_S3809 + 4U);
 
-    uint32_t _S3810 = (_S3807).Load<uint32_t >(_S3806 + 8U);
+    uint32_t _S3813 = (_S3810).Load<uint32_t >(_S3809 + 8U);
 
-    Vector<float, 3>  _S3811 = asfloat_0(Vector<uint32_t, 3> (_S3808, _S3809, _S3810));
+    Vector<float, 3>  _S3814 = asfloat_0(Vector<uint32_t, 3> (_S3811, _S3812, _S3813));
 
     uint32_t i_123 = 0U;
     for(;;)
     {
 
-        if(i_123 < _S3799)
+        if(i_123 < _S3802)
         {
         }
         else
@@ -37837,29 +37874,29 @@ void _LayoutCS(void* _S3795, void* entryPointParams_63, void* globalParams_64)
             break;
         }
 
-        uint32_t _S3812 = _S3802 + i_123;
+        uint32_t _S3815 = _S3805 + i_123;
 
-        Vector<float, 3>  _S3813 = loadPoint_0(_S3812, &kernelContext_306);
+        Vector<float, 3>  _S3816 = loadPoint_0(_S3815, &kernelContext_306);
 
         Vector<float, 3>  v_46;
-        if((_S3803 & 1U) != 0U)
+        if((_S3806 & 1U) != 0U)
         {
 
-            v_46 = mirrorPoint_0(_S3813, (&kernelContext_306)->globalParams_0->Look_0->gFlag_0.x, (&kernelContext_306)->globalParams_0->Look_0->gValue_0.x);
+            v_46 = mirrorPoint_0(_S3816, (&kernelContext_306)->globalParams_0->Look_0->gFlag_0.x, (&kernelContext_306)->globalParams_0->Look_0->gValue_0.x);
 
         }
         else
         {
 
-            v_46 = _S3813;
+            v_46 = _S3816;
 
         }
 
         Vector<float, 3>  v_47;
-        if((_S3803 & 2U) != 0U)
+        if((_S3806 & 2U) != 0U)
         {
 
-            v_47 = v_46 + _S3811;
+            v_47 = v_46 + _S3814;
 
         }
         else
@@ -37868,17 +37905,17 @@ void _LayoutCS(void* _S3795, void* entryPointParams_63, void* globalParams_64)
             v_47 = v_46;
 
         }
-        uint32_t _S3814 = _S3798 + i_123;
+        uint32_t _S3817 = _S3801 + i_123;
 
-        storePoint_0((&kernelContext_306)->globalParams_0->gOut_0, _S3814, v_47);
+        storePoint_0((&kernelContext_306)->globalParams_0->gOut_0, _S3817, v_47);
         if(((&kernelContext_306)->globalParams_0->Look_0->gFlag_0.y) != 0U)
         {
 
-            uint32_t _S3815 = _S3814 * 4U;
+            uint32_t _S3818 = _S3817 * 4U;
 
-            uint32_t _S3816 = ((&kernelContext_306)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t(_S3812 * 4U)));
+            uint32_t _S3819 = ((&kernelContext_306)->globalParams_0->gAux1_0).Load<uint32_t >(uint32_t(int32_t(_S3815 * 4U)));
 
-            (&kernelContext_306)->globalParams_0->gOut2_0.Store(_S3815,_S3816);
+            (&kernelContext_306)->globalParams_0->gOut2_0.Store(_S3818,_S3819);
 
         }
 
@@ -37893,17 +37930,17 @@ void _LayoutCS(void* _S3795, void* entryPointParams_63, void* globalParams_64)
 static Vector<float, 3>  bendFirst_0(uint32_t g_44, KernelContext_0 * kernelContext_307)
 {
 
-    uint32_t _S3817 = (kernelContext_307->globalParams_0->Look_0->gFlag_0.y + g_44 * 3U) * 4U;
+    uint32_t _S3820 = (kernelContext_307->globalParams_0->Look_0->gFlag_0.y + g_44 * 3U) * 4U;
 
-    ByteAddressBuffer _S3818 = kernelContext_307->globalParams_0->gAux1_0;
+    ByteAddressBuffer _S3821 = kernelContext_307->globalParams_0->gAux1_0;
 
-    uint32_t _S3819 = (kernelContext_307->globalParams_0->gAux1_0).Load<uint32_t >(_S3817);
+    uint32_t _S3822 = (kernelContext_307->globalParams_0->gAux1_0).Load<uint32_t >(_S3820);
 
-    uint32_t _S3820 = (_S3818).Load<uint32_t >(_S3817 + 4U);
+    uint32_t _S3823 = (_S3821).Load<uint32_t >(_S3820 + 4U);
 
-    uint32_t _S3821 = (_S3818).Load<uint32_t >(_S3817 + 8U);
+    uint32_t _S3824 = (_S3821).Load<uint32_t >(_S3820 + 8U);
 
-    return asfloat_0(Vector<uint32_t, 3> (_S3819, _S3820, _S3821));
+    return asfloat_0(Vector<uint32_t, 3> (_S3822, _S3823, _S3824));
 }
 
 
@@ -37912,39 +37949,39 @@ static Frame_0 bendFrame_0(uint32_t g_45, uint32_t k_62, KernelContext_0 * kerne
 
     uint32_t at_48 = kernelContext_308->globalParams_0->Look_0->gFlag_0.z + (g_45 * kernelContext_308->globalParams_0->Look_0->gFlag_0.x + k_62) * 9U;
     Frame_0 f_33;
-    uint32_t _S3822 = at_48 * 4U;
+    uint32_t _S3825 = at_48 * 4U;
 
-    ByteAddressBuffer _S3823 = kernelContext_308->globalParams_0->gAux1_0;
+    ByteAddressBuffer _S3826 = kernelContext_308->globalParams_0->gAux1_0;
 
-    uint32_t _S3824 = (kernelContext_308->globalParams_0->gAux1_0).Load<uint32_t >(_S3822);
+    uint32_t _S3827 = (kernelContext_308->globalParams_0->gAux1_0).Load<uint32_t >(_S3825);
 
-    uint32_t _S3825 = (_S3823).Load<uint32_t >(_S3822 + 4U);
+    uint32_t _S3828 = (_S3826).Load<uint32_t >(_S3825 + 4U);
 
-    uint32_t _S3826 = (_S3823).Load<uint32_t >(_S3822 + 8U);
+    uint32_t _S3829 = (_S3826).Load<uint32_t >(_S3825 + 8U);
 
-    (&f_33)->t_0 = asfloat_0(Vector<uint32_t, 3> (_S3824, _S3825, _S3826));
-    uint32_t _S3827 = (at_48 + 3U) * 4U;
+    (&f_33)->t_0 = asfloat_0(Vector<uint32_t, 3> (_S3827, _S3828, _S3829));
+    uint32_t _S3830 = (at_48 + 3U) * 4U;
 
-    ByteAddressBuffer _S3828 = kernelContext_308->globalParams_0->gAux1_0;
+    ByteAddressBuffer _S3831 = kernelContext_308->globalParams_0->gAux1_0;
 
-    uint32_t _S3829 = (kernelContext_308->globalParams_0->gAux1_0).Load<uint32_t >(_S3827);
+    uint32_t _S3832 = (kernelContext_308->globalParams_0->gAux1_0).Load<uint32_t >(_S3830);
 
-    uint32_t _S3830 = (_S3828).Load<uint32_t >(_S3827 + 4U);
+    uint32_t _S3833 = (_S3831).Load<uint32_t >(_S3830 + 4U);
 
-    uint32_t _S3831 = (_S3828).Load<uint32_t >(_S3827 + 8U);
+    uint32_t _S3834 = (_S3831).Load<uint32_t >(_S3830 + 8U);
 
-    (&f_33)->n_1 = asfloat_0(Vector<uint32_t, 3> (_S3829, _S3830, _S3831));
-    uint32_t _S3832 = (at_48 + 6U) * 4U;
+    (&f_33)->n_1 = asfloat_0(Vector<uint32_t, 3> (_S3832, _S3833, _S3834));
+    uint32_t _S3835 = (at_48 + 6U) * 4U;
 
-    ByteAddressBuffer _S3833 = kernelContext_308->globalParams_0->gAux1_0;
+    ByteAddressBuffer _S3836 = kernelContext_308->globalParams_0->gAux1_0;
 
-    uint32_t _S3834 = (kernelContext_308->globalParams_0->gAux1_0).Load<uint32_t >(_S3832);
+    uint32_t _S3837 = (kernelContext_308->globalParams_0->gAux1_0).Load<uint32_t >(_S3835);
 
-    uint32_t _S3835 = (_S3833).Load<uint32_t >(_S3832 + 4U);
+    uint32_t _S3838 = (_S3836).Load<uint32_t >(_S3835 + 4U);
 
-    uint32_t _S3836 = (_S3833).Load<uint32_t >(_S3832 + 8U);
+    uint32_t _S3839 = (_S3836).Load<uint32_t >(_S3835 + 8U);
 
-    (&f_33)->b_0 = asfloat_0(Vector<uint32_t, 3> (_S3834, _S3835, _S3836));
+    (&f_33)->b_0 = asfloat_0(Vector<uint32_t, 3> (_S3837, _S3838, _S3839));
     return f_33;
 }
 
@@ -37970,10 +38007,10 @@ static Vector<float, 3>  bendToWorld_0(Frame_0 * f_35, Vector<float, 3>  l_27)
 
 
 
-void _BendsCS(void* _S3837, void* entryPointParams_64, void* globalParams_65)
+void _BendsCS(void* _S3840, void* entryPointParams_64, void* globalParams_65)
 {
 
-    ComputeThreadVaryingInput * _S3838 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3837));
+    ComputeThreadVaryingInput * _S3841 = (slang_bit_cast<ComputeThreadVaryingInput *>(_S3840));
 
     KernelContext_0 kernelContext_309;
 
@@ -37983,32 +38020,32 @@ void _BendsCS(void* _S3837, void* entryPointParams_64, void* globalParams_65)
 
     (&kernelContext_309)->sTableBase_0 = 0U;
 
-    uint32_t _S3839 = threadIndex_0(_S3838->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3838->groupThreadID, 64U, &kernelContext_309);
+    uint32_t _S3842 = threadIndex_0(_S3841->groupID * Vector<uint32_t, 3> (64U, 1U, 1U) + _S3841->groupThreadID, 64U, &kernelContext_309);
 
-    if(_S3839 >= ((&kernelContext_309)->globalParams_0->Look_0->gStrandCount_0))
+    if(_S3842 >= ((&kernelContext_309)->globalParams_0->Look_0->gStrandCount_0))
     {
 
         return;
     }
 
-    InterpStrand_0 _S3840 = interpStrand_0(_S3839, &kernelContext_309);
+    InterpStrand_0 _S3843 = interpStrand_0(_S3842, &kernelContext_309);
 
-    bool _S3841;
+    bool _S3844;
 
-    if(!_S3840.bound_0)
+    if(!_S3843.bound_0)
     {
 
-        _S3841 = true;
+        _S3844 = true;
 
     }
     else
     {
 
-        _S3841 = (_S3840.n_2) < 2U;
+        _S3844 = (_S3843.n_2) < 2U;
 
     }
 
-    if(_S3841)
+    if(_S3844)
     {
 
         return;
@@ -38017,26 +38054,26 @@ void _BendsCS(void* _S3837, void* entryPointParams_64, void* globalParams_65)
     if(((&kernelContext_309)->globalParams_0->Look_0->gAux_0.z) != 0U)
     {
 
-        TubeOf_0 _S3842 = tubeOf_0(_S3839, &kernelContext_309);
+        TubeOf_0 _S3845 = tubeOf_0(_S3842, &kernelContext_309);
 
-        _S3841 = (_S3842.tube_0) >= int(0);
+        _S3844 = (_S3845.tube_0) >= int(0);
 
     }
     else
     {
 
-        _S3841 = false;
+        _S3844 = false;
 
     }
 
-    if(_S3841)
+    if(_S3844)
     {
 
         return;
     }
 
-    float _S3843 = fieldAt_0(0U, (&kernelContext_309)->globalParams_0->Look_0->gValue_0.y, _S3839, _S3840.begin_2, &kernelContext_309);
-    float amount_9 = clamp_0(_S3843, 0.0f, 1.0f) * _S3840.influence_0;
+    float _S3846 = fieldAt_0(0U, (&kernelContext_309)->globalParams_0->Look_0->gValue_0.y, _S3842, _S3843.begin_2, &kernelContext_309);
+    float amount_9 = clamp_0(_S3846, 0.0f, 1.0f) * _S3843.influence_0;
     if(!(amount_9 > 0.0f))
     {
 
@@ -38045,7 +38082,7 @@ void _BendsCS(void* _S3837, void* entryPointParams_64, void* globalParams_65)
 
     uint32_t samples_12 = (&kernelContext_309)->globalParams_0->Look_0->gFlag_0.x;
 
-    uint32_t _S3844 = (U32_min((_S3840.found_0), (16U)));
+    uint32_t _S3847 = (U32_min((_S3843.found_0), (16U)));
     if(samples_12 < 2U)
     {
 
@@ -38057,14 +38094,14 @@ void _BendsCS(void* _S3837, void* entryPointParams_64, void* globalParams_65)
     FixedArray<float, 16>  weight_5;
     FixedArray<uint32_t, 16>  guide_7;
 
-    Vector<float, 3>  _S3845 = loadOut_0(_S3840.begin_2, &kernelContext_309);
+    Vector<float, 3>  _S3848 = loadOut_0(_S3843.begin_2, &kernelContext_309);
 
     uint32_t i_124 = 0U;
 
     for(;;)
     {
 
-        if(i_124 < _S3844)
+        if(i_124 < _S3847)
         {
         }
         else
@@ -38073,41 +38110,41 @@ void _BendsCS(void* _S3837, void* entryPointParams_64, void* globalParams_65)
             break;
         }
 
-        InterpStrand_0 _S3846 = _S3840;
+        InterpStrand_0 _S3849 = _S3843;
 
-        uint32_t _S3847 = interpGuideIndex_0(_S3839, &_S3846, i_124, &kernelContext_309);
+        uint32_t _S3850 = interpGuideIndex_0(_S3842, &_S3849, i_124, &kernelContext_309);
 
-        guide_7[i_124] = _S3847;
+        guide_7[i_124] = _S3850;
 
-        InterpStrand_0 _S3848 = _S3840;
+        InterpStrand_0 _S3851 = _S3843;
 
-        float _S3849 = interpGuideWeight_0(_S3839, &_S3848, i_124, &kernelContext_309);
-        weight_5[i_124] = _S3849;
+        float _S3852 = interpGuideWeight_0(_S3842, &_S3851, i_124, &kernelContext_309);
+        weight_5[i_124] = _S3852;
 
-        Vector<float, 3>  _S3850 = bendFirst_0(_S3847, &kernelContext_309);
-        Vector<float, 3>  o_17 = _S3845 - _S3850;
+        Vector<float, 3>  _S3853 = bendFirst_0(_S3850, &kernelContext_309);
+        Vector<float, 3>  o_17 = _S3848 - _S3853;
         offset_12[i_124] = o_17;
 
-        Frame_0 _S3851 = bendFrame_0(_S3847, 0U, &kernelContext_309);
+        Frame_0 _S3854 = bendFrame_0(_S3850, 0U, &kernelContext_309);
 
-        Frame_0 _S3852 = _S3851;
+        Frame_0 _S3855 = _S3854;
 
-        Vector<float, 3>  _S3853 = bendToLocal_0(&_S3852, o_17);
-        local_6[i_124] = _S3853;
+        Vector<float, 3>  _S3856 = bendToLocal_0(&_S3855, o_17);
+        local_6[i_124] = _S3856;
 
         i_124 = i_124 + 1U;
 
     }
 
-    float _S3854 = float(samples_12 - 1U);
+    float _S3857 = float(samples_12 - 1U);
 
-    float _S3855 = float(_S3840.n_2 - 1U);
+    float _S3858 = float(_S3843.n_2 - 1U);
 
     uint32_t j_45 = 1U;
     for(;;)
     {
 
-        if(j_45 < (_S3840.n_2))
+        if(j_45 < (_S3843.n_2))
         {
         }
         else
@@ -38116,9 +38153,9 @@ void _BendsCS(void* _S3837, void* entryPointParams_64, void* globalParams_65)
             break;
         }
 
-        float x_48 = divExact_0(float(j_45), _S3855) * _S3854;
-        uint32_t _S3856 = (U32_min((uint32_t(x_48)), (samples_12 - 2U)));
-        float _S3857 = x_48 - float(_S3856);
+        float x_48 = divExact_0(float(j_45), _S3858) * _S3857;
+        uint32_t _S3859 = (U32_min((uint32_t(x_48)), (samples_12 - 2U)));
+        float _S3860 = x_48 - float(_S3859);
 
         Vector<float, 3>  move_8 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
@@ -38127,7 +38164,7 @@ void _BendsCS(void* _S3837, void* entryPointParams_64, void* globalParams_65)
         for(;;)
         {
 
-            if(i_124 < _S3844)
+            if(i_124 < _S3847)
             {
             }
             else
@@ -38136,19 +38173,19 @@ void _BendsCS(void* _S3837, void* entryPointParams_64, void* globalParams_65)
                 break;
             }
 
-            Frame_0 _S3858 = bendFrame_0(guide_7[i_124], _S3856, &kernelContext_309);
-
-            Frame_0 _S3859 = _S3858;
-
-            Vector<float, 3>  _S3860 = bendToWorld_0(&_S3859, local_6[i_124]);
-            Vector<float, 3>  a_89 = _S3860 * (Vector<float, 3> )(1.0f - _S3857);
-
-            Frame_0 _S3861 = bendFrame_0(guide_7[i_124], _S3856 + 1U, &kernelContext_309);
+            Frame_0 _S3861 = bendFrame_0(guide_7[i_124], _S3859, &kernelContext_309);
 
             Frame_0 _S3862 = _S3861;
 
             Vector<float, 3>  _S3863 = bendToWorld_0(&_S3862, local_6[i_124]);
-            Vector<float, 3>  b_64 = _S3863 * (Vector<float, 3> )_S3857;
+            Vector<float, 3>  a_89 = _S3863 * (Vector<float, 3> )(1.0f - _S3860);
+
+            Frame_0 _S3864 = bendFrame_0(guide_7[i_124], _S3859 + 1U, &kernelContext_309);
+
+            Frame_0 _S3865 = _S3864;
+
+            Vector<float, 3>  _S3866 = bendToWorld_0(&_S3865, local_6[i_124]);
+            Vector<float, 3>  b_64 = _S3866 * (Vector<float, 3> )_S3860;
             Vector<float, 3>  carried_6 = a_89 + b_64;
             Vector<float, 3>  d_64 = carried_6 - offset_12[i_124];
             Vector<float, 3>  weighed_1 = d_64 * (Vector<float, 3> )weight_5[i_124];
@@ -38163,12 +38200,12 @@ void _BendsCS(void* _S3837, void* entryPointParams_64, void* globalParams_65)
         }
 
         Vector<float, 3>  moved_19 = move_8 * (Vector<float, 3> )amount_9;
-        uint32_t _S3864 = _S3840.begin_2 + j_45;
+        uint32_t _S3867 = _S3843.begin_2 + j_45;
 
-        Vector<float, 3>  _S3865 = loadOut_0(_S3864, &kernelContext_309);
+        Vector<float, 3>  _S3868 = loadOut_0(_S3867, &kernelContext_309);
 
-        Vector<float, 3>  p_78 = _S3865 + moved_19;
-        storePoint_0((&kernelContext_309)->globalParams_0->gOut_0, _S3864, p_78);
+        Vector<float, 3>  p_78 = _S3868 + moved_19;
+        storePoint_0((&kernelContext_309)->globalParams_0->gOut_0, _S3867, p_78);
 
         j_45 = j_45 + 1U;
 

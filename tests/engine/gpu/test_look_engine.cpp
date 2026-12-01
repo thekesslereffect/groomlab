@@ -3236,6 +3236,28 @@ TEST_P(LookEngineTest, WetHairHangsAsTheCpuDoes) {
     expectClose(runAndCompare(session, {}, session, "n1"));
 }
 
+TEST_P(LookEngineTest, ByWidthHangsAndBlowsAsTheCpuDoes) {
+    // byWidth on Gravity and Wind, each strand's width varying (a Width before them in the run,
+    // its randomness): each bends by its own width on the GPU as on the CPU, from each node and from
+    // the Width (the widths it makes in the run handed on as the strands take them).
+    const std::pair<std::string, std::string> nodes[] = {
+        {"Gravity", R"("params": {"hairScale": 10.0, "byWidth": true})"},
+        {"Wind", R"("params": {"hairScale": 10.0, "byWidth": true, "strength": 0.3, "gust": 0.0, "turbulence": 0.0})"}};
+    for (const auto& [type, params] : nodes) {
+        SCOPED_TRACE(type);
+        const std::string graph = withoutClearance(chainGraph(
+            {{"Width", R"("params": {"width": 0.004, "randomness": 0.5, "tipTaper": 0.0})"}, {type, params}}));
+        GroomSession session(groom(graph));
+        ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+        {
+            const Prepared p = prepare(session, {}, "n1");
+            ASSERT_TRUE(p.run.inputs.front().bendScales) << "the strands' bending lengths handed to the run";
+        }
+        expectClose(runAndCompare(session, {}, session, "n1"));
+        expectClose(runAndCompare(session, {}, session, "n0"));
+    }
+}
+
 TEST_P(LookEngineTest, FlyawaysStrayAsTheCpuDoes) {
     // Strays (a fraction by ID, then by a map per strand) wandering, standing out and lengthened,
     // from Flyaway and from Interpolate; a dab; drags of each of its numbers and its seed.

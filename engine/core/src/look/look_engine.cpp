@@ -166,7 +166,9 @@ float paramAt(std::size_t i, std::size_t n) { return n > 1 ? static_cast<float>(
 
 // The blocks of numbers per strand a stage has in kStrandData (every one has one; Flyaway two:
 // its strays' noise offset and draw, then its lengthening's draw; Transform two: its seven draws).
-std::size_t strandDataBlocks(StageKind kind) { return kind == StageKind::Flyaway || kind == StageKind::Transform ? 2 : 1; }
+std::size_t strandDataBlocks(StageKind kind) {
+    return kind == StageKind::Flyaway || kind == StageKind::Transform || kind == StageKind::Wind ? 2 : 1;
+}
 
 // A Clump's center: its curve, 3 floats a sample (ClumpInputs::samples), its frames, 9 a sample,
 // and its root normal (xyz, a pad).
@@ -434,6 +436,7 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
         key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].wetness.get() : nullptr));
         key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].drawKeys.get() : nullptr));
         key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].drawSpots.get() : nullptr));
+        key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].bendScales.get() : nullptr));
     }
     if (key == dataKey_) return;
     const StrandSet& s = *base_;
@@ -453,6 +456,9 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
         }
         if (k < run.inputs.size() && run.inputs[k].drawKeys && run.inputs[k].drawKeys->size() != n) {
             throw std::runtime_error("GPU preview: a stage's draw keys are for other strands");
+        }
+        if (k < run.inputs.size() && run.inputs[k].bendScales && run.inputs[k].bendScales->size() != n) {
+            throw std::runtime_error("GPU preview: a stage's bending lengths are for other strands");
         }
         if (k < run.inputs.size() && run.inputs[k].drawSpots && run.inputs[k].drawSpots->size() != n) {
             throw std::runtime_error("GPU preview: a stage's draw spots are for other strands");
@@ -493,6 +499,9 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                     // Its wetness (StageInputs::wetness; dry without one): GravityCS's shorter l.
                     const std::vector<float>* wet = k < run.inputs.size() && run.inputs[k].wetness ? run.inputs[k].wetness.get() : nullptr;
                     d[0] = wet ? (*wet)[i] : 0.0f;
+                    // Its bending length's scale (StageInputs::bendScales, byWidth; 0: 1).
+                    const std::vector<float>* bend = k < run.inputs.size() ? run.inputs[k].bendScales.get() : nullptr;
+                    d[1] = bend ? (*bend)[i] : 0.0f;
                     break;
                 }
                 case StageKind::Interpolate: {
@@ -583,6 +592,10 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                         d[2] = (*spots)[i].y;
                         d[3] = (*spots)[i].z;
                     }
+                    // Its bending length's scale (StageInputs::bendScales, byWidth; 0: 1), the next block.
+                    const std::vector<float>* bend = k < run.inputs.size() ? run.inputs[k].bendScales.get() : nullptr;
+                    float* more = data + ((dataBlocks_[k] + 1) * n + i) * 4;
+                    more[0] = bend ? (*bend)[i] : 0.0f;
                     break;
                 }
                 case StageKind::SelfCollide: {

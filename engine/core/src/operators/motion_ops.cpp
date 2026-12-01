@@ -89,6 +89,9 @@ public:
             ParamSpec{"speed", 20.0, "How fast the gusts travel with the wind, scene units per second", "length"}
                 .soft(0, 100),
             ParamSpec{"turbulence", 0.2, "A fast small flutter growing toward the tips, 0-1 (mappable)"}.atLeast(0).soft(0, 1),
+            ParamSpec{"byWidth", false, "Thicker hair stiffer: each strand's bending length by its width at the root (a Width "
+                                        "before it), as a real fibre's (the width to the two thirds: a hair twice as thick bends "
+                                        "as one 1.6 times as stiff). Off, or strands without widths: every strand a 70 micron hair"},
             {"coherence", std::string("strand"),
              "strand: each strand meets the gusts and flutters at its own root; clump: the strands of a clump at the "
              "clump's, so each lock blows as one (after a Clump)", "", {"strand", "clump"}},
@@ -187,6 +190,7 @@ private:
             last = changes ? previousStrandsFor(*incremental, *in) : nullptr;
             if (!last || !strength.strandLocal() || !paramsStrandLocal(params(), {"gust", "turbulence"}, scalp, *in)) return false;
             if (params().getString("coherence") == "clump") return false;  // (a clump's spot: all its strands')
+            if (params().getBool("byWidth")) return false;  // (its bending lengths: in full)
             if (changes->none()) {  // the same strands in: the same result
                 *result = last;
                 *changed = *changes;
@@ -211,6 +215,8 @@ private:
             clumped.drawSpots = gpu::clumpSpots(*in, *keys);
             clumped.drawKeys = std::move(keys);
         }
+        // byWidth (version 2: real hair): each strand's bending length by its width.
+        if (nodeVersion() != 1 && params().getBool("byWidth")) clumped.bendScales = gpu::widthBendScales(*in, params().getDouble("hairScale"));
         if (!last) {
             *result = strength.isConstant() && strength.maximum() <= 0.0f
                           ? in
@@ -409,6 +415,9 @@ public:
                 .range(1e-4, 1e4)
                 .soft(0.1, 10)
                 .adv(),
+            ParamSpec{"byWidth", false, "Thicker hair stiffer: each strand's bending length by its width at the root (a Width "
+                                        "before it), as a real fibre's (the width to the two thirds: a hair twice as thick bends "
+                                        "as one 1.6 times as stiff). Off, or strands without widths: every strand a 70 micron hair"},
             ParamSpec{"frequency", 2.0, "Jiggles saved at version 1: every strand's swing frequency in cycles per second (Hz)"}
                 .atLeast(1e-3)
                 .soft(0.1, 10)
@@ -511,7 +520,9 @@ private:
         const bool byLength = nodeVersion() >= 2;  // (each strand at its own frequency)
         jiggleLags(params(), JiggleState{scalpPtr, history, nowFrame, fps}, usedFace, &lags, byLength);
         gpu::StageInputs lagged;
-        lagged.jiggle = gpu::jiggleInputs(*in, scalp, lags, which, params().getDouble("stiffness"), params().getDouble("hairScale"));
+        // byWidth: each strand's stiffness by its width (widthBendScales).
+        const auto bend = byLength && params().getBool("byWidth") ? gpu::widthBendScales(*in, params().getDouble("hairScale")) : nullptr;
+        lagged.jiggle = gpu::jiggleInputs(*in, scalp, lags, which, params().getDouble("stiffness"), params().getDouble("hairScale"), bend.get());
         gpu::StageParamReader reader(params(), "");
         reader.nodeVersion = nodeVersion();  // (version 2: its profile by arc length)
         if (!last) {

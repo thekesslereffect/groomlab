@@ -488,6 +488,9 @@ struct StageInputs {
     // Gravity (version 2): each strand's wetness, one a strand of the run's (strandWetness: a Wet
     // before it); null: none, dry.
     std::shared_ptr<const std::vector<float>> wetness;
+    // Gravity and Wind (byWidth): each strand's bending length over a 70 micron hair's, one a strand
+    // of the run's (widthBendScales); null: every strand's 1.
+    std::shared_ptr<const std::vector<float>> bendScales;
     // Noise (coherence clump): the key each strand draws its noise by, one a strand of the run's
     // (clumpDrawKeys: its clump's, so a clump's strands wave as one); null: each its own ID.
     std::shared_ptr<const std::vector<std::uint64_t>> drawKeys;

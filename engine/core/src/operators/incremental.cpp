@@ -113,6 +113,15 @@ StrandsPtr EngineStage::run(const StrandsPtr& in, const std::vector<std::uint32_
             inputs.wetness = std::move(listed);
         }
     }
+    if (bendScales) {
+        if (!which) {
+            inputs.bendScales = bendScales;
+        } else {
+            auto listed = std::make_shared<std::vector<float>>(which->size());
+            for (std::size_t k = 0; k < which->size(); ++k) (*listed)[k] = (*bendScales)[(*which)[k]];
+            inputs.bendScales = std::move(listed);
+        }
+    }
     if (!which) return gpu::runStage(kind, reader, in, scalp, std::move(inputs));
     gpu::runStageOnStrands(kind, reader, in, *which, scalp, *out, std::move(inputs));
     return nullptr;

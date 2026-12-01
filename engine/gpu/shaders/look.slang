@@ -4914,7 +4914,9 @@ void GravityCS(uint3 id : SV_DispatchThreadID) {
     // so wet hair hangs flatter.
     const bool real = gFlag.x != 0u;
     const float wet = clamp(strandData(s).x, 0.0f, 1.0f);
-    const float ell = GRAVITY_LENGTH_CM / max(gValue.z, 1e-4f) * (1.0f - GRAVITY_WET_SHORTER * wet);
+    // (byWidth: the strand's bending length's scale by its width, strand data .y; 0: none.)
+    const float bendScale = strandData(s).y;
+    const float ell = GRAVITY_LENGTH_CM / max(gValue.z, 1e-4f) * (1.0f - GRAVITY_WET_SHORTER * wet) * (bendScale > 0.0f ? bendScale : 1.0f);
     const float ell3 = ell * ell * ell;
     for (uint i = 1; i < n; ++i) {
         const float3 seg = loadPoint(begin + i) - loadPoint(begin + i - 1);
@@ -5404,7 +5406,10 @@ void WindCS(uint3 id : SV_DispatchThreadID) {
     // fur barely stirs, long hair streams. Version 1: the share strength x profile.
     const bool real = !eachOnItsOwn;
     const float total = real ? strandLength(begin, n) : 0.0f;
-    const float ell3 = GRAVITY_LENGTH_CM * GRAVITY_LENGTH_CM * GRAVITY_LENGTH_CM;
+    // (byWidth: the strand's bending length's scale by its width, the next block's .x; 0: none.)
+    const float bendScale = asfloat(gStrandData.Load((gDataBlock + gStrandCount + s) * 16));
+    const float bendCubed = bendScale > 0.0f ? bendScale * bendScale * bendScale : 1.0f;
+    const float ell3 = GRAVITY_LENGTH_CM * GRAVITY_LENGTH_CM * GRAVITY_LENGTH_CM * bendCubed;
     float arc = 0.0f, bent = 0.0f;
     for (uint i = 1; i < n; ++i) {
         const float t = alongShare(along, i);

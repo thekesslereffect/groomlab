@@ -174,6 +174,8 @@ struct EngineStage {
     // Each strand's wetness (Gravity's: StageInputs::wetness), one a strand of the set it runs on;
     // null: none.
     std::shared_ptr<const std::vector<float>> wetness;
+    // Each strand's bending length scale (Gravity's byWidth: StageInputs::bendScales); null: none.
+    std::shared_ptr<const std::vector<float>> bendScales;
     // Its stage for the strands `which` of `in`, into `out` (all of them: null, the result made).
     StrandsPtr run(const StrandsPtr& in, const std::vector<std::uint32_t>* which, StrandSet* out) const;
 };

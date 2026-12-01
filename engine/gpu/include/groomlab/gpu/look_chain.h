@@ -336,6 +336,7 @@ private:
         ScalpHistoryPtr history;
         double nowFrame = 0.0, frequency = 0.0, damping = 0.0, stiffness = 1.0, hairScale = 1.0;
         bool byLength = false;  // (a Jiggle's version 2)
+        bool byWidth = false;   // (its param)
         int frames = 0;  // the history param
         std::shared_ptr<const JiggleInputs> inputs;
     };

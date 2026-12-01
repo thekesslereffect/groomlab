@@ -1124,8 +1124,22 @@ std::shared_ptr<CurlInputs> curlInputs(const StrandSet& in, const ScalpMesh* sca
     return made;
 }
 
+std::shared_ptr<const std::vector<float>> widthBendScales(const StrandSet& in, double hairScale) {
+    const std::vector<float>& w = in.widths();
+    if (!in.widthsSet() || w.size() != in.pointCount()) return nullptr;
+    auto scales = std::make_shared<std::vector<float>>(in.strandCount(), 1.0f);
+    const double scale = std::max(hairScale, 1e-4) / 0.007;  // (a width in scene units over 70 microns)
+    for (std::size_t s = 0; s < in.strandCount(); ++s) {
+        if (in.strandPointCount(s) == 0) continue;
+        const double d = static_cast<double>(w[in.strandBegin(s)]) * scale;
+        (*scales)[s] = d > 0.0 && std::isfinite(d) ? static_cast<float>(std::clamp(std::cbrt(d * d), 0.1, 10.0)) : 1.0f;
+    }
+    return scales;
+}
+
 std::shared_ptr<JiggleInputs> jiggleInputs(const StrandSet& in, const ScalpMesh& scalp, const JiggleLags& lags,
-                                           const std::vector<std::uint32_t>* which, double stiffness, double hairScale) {
+                                           const std::vector<std::uint32_t>* which, double stiffness, double hairScale,
+                                           const std::vector<float>* bendScales) {
     const auto& tris = scalp.triangles();
     const std::size_t count = which ? which->size() : in.strandCount();
     const std::size_t faceCount = std::max<std::size_t>(tris.size(), 1);
@@ -1162,7 +1176,9 @@ std::shared_ptr<JiggleInputs> jiggleInputs(const StrandSet& in, const ScalpMesh&
                 // Its frequency by its length in real centimetres, between the two bands an octave
                 // apart it falls between (log2: bands are octaves).
                 const double length = static_cast<double>(arcLength(in.strandPoints(s), in.strandPointCount(s))) * hairScale;
-                const double hz = hairFrequencyHz(length, stiffness);
+                // (byWidth: its stiffness times its bending length's scale cubed, EI / rho A.)
+                const double thick = bendScales && s < bendScales->size() ? static_cast<double>((*bendScales)[s]) : 1.0;
+                const double hz = hairFrequencyHz(length, stiffness * thick * thick * thick);
                 const double last = static_cast<double>(lags.bands.size() - 1);
                 const double x = std::clamp(std::log2(hz / lags.bands.front().hz), 0.0, last);
                 const auto b0 = static_cast<std::size_t>(std::floor(x));

@@ -134,6 +134,11 @@ std::shared_ptr<const std::vector<std::uint64_t>> clumpDrawKeys(const StrandSet&
 // strands of its key (`keys`, clumpDrawKeys'), of its core strands where it has any (the same at
 // every preview density).
 std::shared_ptr<const std::vector<Vec3f>> clumpSpots(const StrandSet& in, const std::vector<std::uint64_t>& keys);
+// Each strand's bending length over a 70 micron hair's, by its width at its root (Gravity's, Wind's
+// and Jiggle's byWidth; StageInputs::bendScales): a round fibre's (EI / rho A g)^(1/3) goes as its
+// width to the two thirds; its width in real centimetres (times hairScale) over 0.007, the scale
+// held to 0.1-10. Null when the strands carry no widths of their own (every one a 70 micron hair).
+std::shared_ptr<const std::vector<float>> widthBendScales(const StrandSet& in, double hairScale);
 
 // A param holding a map of its own, or that or a field plugged in (as its node's evaluation reads it).
 bool ownMap(const ParamSet& params, const std::string& name);
@@ -218,9 +223,11 @@ std::shared_ptr<FlowInputs> flowInputs(const StrandSet& in, const ScalpMesh* sca
 // With `lags`' bands (a Jiggle's version 2): each strand's lag and turn at its own frequency
 // (hairFrequencyHz of its length times `hairScale` in centimetres, at `stiffness`), between the two
 // bands it falls between; its turn a record of its own, after the faces'.
+// `bendScales` (null: none): each strand's of `in` (widthBendScales), its stiffness times its cube.
 std::shared_ptr<JiggleInputs> jiggleInputs(const StrandSet& in, const ScalpMesh& scalp, const JiggleLags& lags,
                                            const std::vector<std::uint32_t>* which = nullptr,  // which: those strands alone, in that order
-                                           double stiffness = 1.0, double hairScale = 1.0);
+                                           double stiffness = 1.0, double hairScale = 1.0,
+                                           const std::vector<float>* bendScales = nullptr);
 // Curl's clumps as the kernel takes them (CurlInputs, coherence clump), found on the strands `in` by
 // the channel `channel` as CurlOp finds them, their frames from `scalp`'s normals (null: none), their
 // draws by `seed`; null without the channel.
