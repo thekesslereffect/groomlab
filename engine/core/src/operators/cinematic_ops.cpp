@@ -196,7 +196,8 @@ public:
             ParamSpec{"reach", 0.25, "How far a strand is pulled to its partner at most, scene units (mappable): farther "
                                      "apart there, they do not stick (0: no limit)", "length"}
                 .atLeast(0)
-                .soft(0, 1),
+                .soft(0, 1)
+                .adv(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv(),
         };
     }

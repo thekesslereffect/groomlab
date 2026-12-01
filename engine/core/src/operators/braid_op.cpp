@@ -2786,7 +2786,8 @@ public:
                                                "more, the sections begin as one round bundle and their crossings grow "
                                                "over up to four weave steps (mappable, per braid)", "fraction"}
                 .range(0, 1)
-                .in("Strands"),
+                .in("Strands")
+                .adv(),
             ParamSpec{"end", std::string("fan"),
                       "How the braid ends: fan (over the tail the sections let go and the ends spread), tuft (they "
                       "let go into a gathered tuft, as below a hair tie), bound (woven to the tip, narrowing: sealed "
@@ -2804,6 +2805,7 @@ public:
                                              "which then lets go as the end says (mappable, per braid)", "fraction"}
                 .range(0, 1)
                 .in("Ends")
+                .adv()
                 .when("end", {"fan", "tuft", "free"}),
             ParamSpec{"keepLength", true, "Keep each hair's length (without feed): a strand runs along its braid as far as "
                                           "its length is of the longest hair braided along it, so short hairs end inside the "
