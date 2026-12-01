@@ -318,7 +318,7 @@ evaluates it: no library is read to open or render a groom.
 
 1. **Compound nodes (built):** the `.glnode` format, the library folders, Save as Node..., Add Node
    listing, grooms embedding their nodes, update marks. Maya and the app; Blender lists and
-   evaluates them. Three shipped examples: Soft Frizz, Grey Streaks, Wind-swept Ends.
+   evaluates them. Shipped: Soft Frizz, Grey Streaks, Wind-swept Ends, Clump Levels (three nested Clumps, big to small) and Clumps with Strays (a Clump, then a Flyaway).
 2. **Script nodes (built):** the language extensions (writable outputs, blocks, the new inputs,
    bounded loops, the step budget), the Script operator with incremental updates, the editor (Maya
    in full, the app's script editor), Blender's listing and evaluation, docs, and four shipped

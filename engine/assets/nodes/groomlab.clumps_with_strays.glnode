@@ -1,0 +1,40 @@
+{
+  "glnode": 1,
+  "id": "groomlab.clumps_with_strays",
+  "version": 1,
+  "label": "Clumps with Strays",
+  "category": "look",
+  "description": "Clumps with a few strands escaping them: a Clump, then a Flyaway making a share of the strands strays that wander off the clumps and stand out.",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [{"name": "strands", "type": "Strands"}],
+  "output": {"name": "out", "type": "Strands"},
+  "params": [
+    {"name": "size", "target": "clump.size", "label": "Clump size", "default": 1.0, "min": 0, "softMax": 5,
+     "unit": "length", "description": "The clumps' size, scene units across"},
+    {"name": "strength", "target": "clump.strength", "label": "Clump strength", "default": 0.6, "min": 0, "max": 1,
+     "unit": "fraction", "mappable": true, "description": "How tightly the strands gather"},
+    {"name": "strays", "target": "strays.fraction", "label": "Strays", "default": 0.03, "min": 0, "max": 1,
+     "unit": "fraction", "mappable": true, "description": "The share of the strands that escape their clumps"},
+    {"name": "distance", "target": "strays.distance", "label": "Stray distance", "default": 0.8, "min": 0, "softMax": 3,
+     "unit": "length", "mappable": true, "description": "How far a stray wanders from its clump, scene units"},
+    {"name": "standOut", "target": "strays.standOut", "label": "Stand out", "default": 0.2, "min": 0, "max": 1,
+     "unit": "fraction", "mappable": true, "description": "How far the strays lift off the hair, 0-1"}
+  ],
+  "graph": {
+    "version": 1,
+    "nodes": [
+      {"name": "in", "type": "Input", "params": {"name": "strands", "type": "Strands"}, "ui": {"x": 0, "y": 0}},
+      {"name": "clump", "type": "Clump", "ui": {"x": 240, "y": 0},
+       "params": {"clumpBy": "size", "size": 1.0, "strength": 0.6, "profile": [[0, 0], [0.5, 0.6], [1, 1]], "seed": 31}},
+      {"name": "strays", "type": "Flyaway", "ui": {"x": 480, "y": 0},
+       "params": {"fraction": 0.03, "distance": 0.8, "standOut": 0.2, "start": 0.3, "seed": 32}}
+    ],
+    "connections": [
+      {"from": "in", "to": "clump", "input": "strands"},
+      {"from": "clump", "to": "strays", "input": "strands"}
+    ],
+    "output": "strays"
+  }
+}
