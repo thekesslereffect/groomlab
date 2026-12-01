@@ -2564,8 +2564,14 @@ public:
             ParamSpec{"octaves", std::int64_t{1}, "Fractal octaves"}.range(1, 8).adv().formerDefault(2, std::int64_t{2}),
             {"profile", Ramp::linear(0.0f, 1.0f), "Amplitude along the length, root to tip"},
             ParamSpec{"coherence", std::string("strand"), "strand: each strand its own noise; world: one noise through "
-                                                       "space, coherent across strands", "",
-             {"strand", "world"}}.renamed("space"),
+                                                       "space, coherent across strands; clump: the strands of a clump "
+                                                       "one noise, so each clump waves as one (after a Clump)", "",
+             {"strand", "world", "clump"}}.renamed("space"),
+            ParamSpec{"clumpChannel", std::string("clumpId"),
+                      "Coherence clump: the channel naming each strand's clump (Clump writes clumpId)"}
+                .adv()
+                .when("coherence", {"clump"})
+                .readsChannel(),
             ParamSpec{"fraction", 1.0, "Share of the strands that get it, 0-1 (mappable): a few, at a high frequency, "
                                        "for frizz", "fraction"}
                 .soft(0, 1),
@@ -2652,12 +2658,30 @@ private:
         StrandsPtr out;
         gpu::StageParamReader reader(params(), "");
         reader.nodeVersion = nodeVersion();  // (its profiles by arc length from its version on)
+        // Coherence clump: each strand draws by its clump's key (strand space, the clumps' own noise).
+        std::shared_ptr<const std::vector<std::uint64_t>> keys;
+        if (params().getString("coherence") == "clump") {
+            const std::string channel = params().getString("clumpChannel");
+            keys = gpu::clumpDrawKeys(*in, channel);
+            if (!keys) ctx.note("no '" + channel + "' channel to find the clumps (a Clump before it writes one): each strand its own noise");
+        }
+        auto inputsFor = [&](const std::vector<std::uint32_t>* which) {
+            gpu::StageInputs inputs;
+            if (keys && !which) inputs.drawKeys = keys;
+            if (keys && which) {
+                auto listed = std::make_shared<std::vector<std::uint64_t>>(which->size());
+                for (std::size_t k = 0; k < which->size(); ++k) (*listed)[k] = (*keys)[(*which)[k]];
+                inputs.drawKeys = std::move(listed);
+            }
+            return inputs;
+        };
         if (!last) {
-            out = gpu::runStage(gpu::StageKind::Noise, reader, in, scalpOf(ctx));
+            out = gpu::runStage(gpu::StageKind::Noise, reader, in, scalpOf(ctx), inputsFor(nullptr));
         } else {
             auto made = std::make_shared<StrandSet>(*in);
             if (!pointsOfLast(*made, last, *incremental, *changes)) return false;  // the strands left alone, as they were made
-            gpu::runStageOnStrands(gpu::StageKind::Noise, reader, in, changes->strands, scalpOf(ctx), *made);
+            gpu::runStageOnStrands(gpu::StageKind::Noise, reader, in, changes->strands, scalpOf(ctx), *made,
+                                   inputsFor(&changes->strands));
             *changed = *changes;
             out = made;
         }

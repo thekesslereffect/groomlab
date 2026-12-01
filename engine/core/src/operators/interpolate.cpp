@@ -44,7 +44,7 @@
 // Guides are resampled to a common count that is never below the strands'
 // own resolution, so detailed guides (curls) keep their shape. Blending
 // offsets of guides that point different ways shortens the result;
-// `preserveLength` scales it back to the guides' blended length.
+// `keepLength` scales it back to the guides' blended length.
 //
 // A shape carried rigidly from a guide's root to a strand's does not know the skin under the
 // strand: where that bulges more than the skin under the guide (an ear, a cheek, the neck, the
@@ -266,9 +266,43 @@ bool curlOf(const Vec3f* p, std::size_t n, float sigma, std::vector<Vec3f>& way,
     return true;
 }
 
+// How many turns a polyline's swing makes about its smoothing (curlOf's `way` and `low`): the
+// angles between successive swings across the smoothed way, each counted while both swing by more
+// than kSwingFloor (a straight strand's small wobble counts none), over a whole turn. A helix
+// counts a turn a wave, a planar wave one a wave (its swing flips twice a wave), a bend at most
+// half of one (its swing one way, then perhaps flipped once).
+constexpr float kSwingFloor = 0.05f;
+float swingTurns(const std::vector<Vec3f>& way, const std::vector<Vec3f>& low) {
+    float angle = 0.0f;
+    Vec3f before;
+    bool had = false;
+    for (std::size_t j = 0; j < way.size(); ++j) {
+        const float l = low[j].length();
+        const Vec3f axis = l > 1e-6f ? low[j] * (1.0f / l) : Vec3f{};
+        const Vec3f r = way[j] - low[j];
+        const Vec3f across = r - axis * r.dot(axis);
+        const float a = across.length();
+        if (!(a > kSwingFloor * std::max(l, 1e-3f))) {
+            had = false;
+            continue;
+        }
+        const Vec3f unit = across * (1.0f / a);
+        if (had) angle += std::acos(std::clamp(unit.dot(before), -1.0f, 1.0f));
+        before = unit;
+        had = true;
+    }
+    return angle / 6.2831853f;
+}
+// What share of a guide's swing is curl by its turns (Interpolate version 3): none under three
+// quarters of a turn (a bend, an S), all from a turn and a quarter.
+float curlShareOfTurns(float turns) { return std::clamp((turns - 0.75f) / 0.5f, 0.0f, 1.0f); }
+
 // A guide's curl envelope at `samples` samples (its rows: offsets from its root, `stride` floats a
-// row) into `to` (samples - 1 values; 0 where it has none), smoothed over curlLength.
-void guideCurlEnvelope(const float* rows, std::size_t stride, std::size_t samples, float length, float curlLength, float* to) {
+// row) into `to` (samples - 1 values; 0 where it has none), smoothed over curlLength. `byTurns`
+// (version 3): scaled by its share of curl by the turns its swing makes (curlShareOfTurns), so a
+// guide that only bends has none, however short it is against curlLength.
+void guideCurlEnvelope(const float* rows, std::size_t stride, std::size_t samples, float length, float curlLength, float* to,
+                       bool byTurns) {
     std::fill(to, to + (samples > 0 ? samples - 1 : 0), 0.0f);
     if (samples < 3 || !(length > 0.0f) || !(curlLength > 0.0f)) return;
     thread_local std::vector<Vec3f> points, way, low;
@@ -277,13 +311,16 @@ void guideCurlEnvelope(const float* rows, std::size_t stride, std::size_t sample
     for (std::size_t j = 0; j < samples; ++j) points[j] = Vec3f(rows[j], rows[stride + j], rows[2 * stride + j]);
     const float step = length / static_cast<float>(samples - 1);
     if (!curlOf(points.data(), samples, kCurlWaveToSigma * curlLength / step, way, low, envelope)) return;
-    std::copy(envelope.begin(), envelope.end(), to);
+    const float share = byTurns ? curlShareOfTurns(swingTurns(way, low)) : 1.0f;
+    for (std::size_t j = 0; j < envelope.size(); ++j) to[j] = envelope[j] * share;
 }
 
 // keepCurls on one strand: its points (n of them) made to curl as much as `due` says (the blended
-// guide envelope at arc fraction f: due(f)), `keep` of the way.
+// guide envelope at arc fraction f: due(f)), `keep` of the way. `onlyRaise` (version 3): a swing
+// only ever grown back toward its guides' (the blend loses curl, never adds it), so a strand's
+// own bends are never flattened where its guides curl less.
 template <typename Due>
-void keepStrandCurls(Vec3f* p, std::size_t n, float curlLength, float keep, const Due& due) {
+void keepStrandCurls(Vec3f* p, std::size_t n, float curlLength, float keep, bool onlyRaise, const Due& due) {
     if (n < 3 || !(keep > 0.0f)) return;
     thread_local std::vector<Vec3f> way, low;
     thread_local std::vector<float> envelope, lengths;
@@ -297,7 +334,8 @@ void keepStrandCurls(Vec3f* p, std::size_t n, float curlLength, float keep, cons
     for (std::size_t j = 0; j + 1 < n; ++j) {
         const float want = due((static_cast<float>(j) + 0.5f) / last);
         const float have = envelope[j];
-        const float gain = have > 1e-6f ? std::min(want / have, kCurlGain) : 1.0f;
+        float gain = have > 1e-6f ? std::min(want / have, kCurlGain) : 1.0f;
+        if (onlyRaise) gain = std::max(gain, 1.0f);
         const float g = 1.0f + keep * (gain - 1.0f);
         const Vec3f t = low[j] + (way[j] - low[j]) * g;
         const float len = t.length();
@@ -1199,7 +1237,9 @@ public:
     bool carriesChannels(std::size_t slot) const override { return slot <= 1; }
     std::string category() const override { return "grow"; }
     // 2: blend directions by default (nodes saved before keep offsets: ParamSpec::formerDefault).
-    int version() const override { return 2; }
+    // 3: keepCurls takes a guide's swing as curl by its turns (a bend none) and only grows a
+    // strand's swing back (version 2 nodes as they were).
+    int version() const override { return 3; }
     std::vector<PortSpec> inputs() const override {
         return {{"strands", PortType::Strands}, {"guides", PortType::Guides, true}, {"scalp", PortType::Mesh, true}};
     }
@@ -1226,7 +1266,7 @@ public:
                 .soft(0, 1)
                 .when("neighbors", {"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"}).adv(),
             ParamSpec{"blend", std::string("directions"), "How the guides' shapes combine: offsets: their points averaged (guides "
-                                                       "pointing different ways pull the strand in, preserveLength scales it "
+                                                       "pointing different ways pull the strand in, keepLength scales it "
                                                        "back); directions: each segment along their segments' average way, "
                                                        "at their average length (no pulling in; a strand between two parted "
                                                        "guides keeps their length)", "", {"offsets", "directions"}}
@@ -1241,10 +1281,11 @@ public:
                       "fraction"}
                 .range(0, 1)
                 .when("take", {"shape"}),
-            ParamSpec{"preserveLength", true, "Scale each blended strand to its guides' blended length (blending guides that "
-                                              "point different ways would shorten it; take shape; blend directions "
-                                              "keeps it already)"}
+            ParamSpec{"keepLength", true, "Scale each blended strand to its guides' blended length (blending guides that "
+                                          "point different ways would shorten it; take shape; blend directions keeps it "
+                                          "already; saved before as preserveLength)"}
                 .adv()
+                .renamed("preserveLength")
                 .when("blend", {"offsets"}),
             ParamSpec{"keepClearance", true, "Keep strands out of the skin: where the skin under a strand bulges more "
                                              "than under its guides (an ear, a cheek, the neck), the part that would "
@@ -2240,11 +2281,12 @@ private:
         const bool curls = !lengthOnly && !(keepCurlsField.isConstant() && !(keepCurlsField.maximum() > 0.0f));
         const float curlLength = static_cast<float>(params().getDouble("curlLength"));
         std::vector<float> guideCurls;
+        const bool byTurns = nodeVersion() >= 3;
         if (curls && samples >= 3) {
             guideCurls.resize(kept.size() * (samples - 1));
             parallelFor(0, kept.size(), [&](std::size_t g) {
                 guideCurlEnvelope(offsets.data() + g * 3 * stride, stride, samples, guideLengths[g], curlLength,
-                                  guideCurls.data() + g * (samples - 1));
+                                  guideCurls.data() + g * (samples - 1), byTurns);
             }, 8);
         }
         Vec3f* curlPoints = nullptr;  // the output's points, once the stage wrote them
@@ -2255,7 +2297,7 @@ private:
             const float keep = std::clamp(keepCurlsField.at(*strands, s), 0.0f, 1.0f) * influenceAt(record.nearest2);
             if (!(keep > 0.0f)) return;
             const std::size_t segments = samples - 1;
-            keepStrandCurls(curlPoints + out->strandBegin(s), out->strandPointCount(s), curlLength, keep, [&](float f) {
+            keepStrandCurls(curlPoints + out->strandBegin(s), out->strandPointCount(s), curlLength, keep, byTurns, [&](float f) {
                 const float x = std::clamp(f * static_cast<float>(segments) - 0.5f, 0.0f, static_cast<float>(segments - 1));
                 const std::size_t k = std::min(static_cast<std::size_t>(x), segments > 1 ? segments - 2 : 0);
                 const float t = segments > 1 ? x - static_cast<float>(k) : 0.0f;

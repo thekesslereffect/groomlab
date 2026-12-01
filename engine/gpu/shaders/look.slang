@@ -290,7 +290,7 @@ float strandLength(uint begin, uint n) {
 // bends round a fold), a twist a record. A weight is (code + 1) / 65536, exactly the CPU's.
 // gAux1: per guide 8 words (normal xyz, turns, length) then its offsets (gFlag.x samples, xyz
 // each) at gAux.w + guide * samples * 3. gValue.x: the radius (0: none); gFlag.y:
-// preserveLength; the profile: the falloff. The strand's root normal (zero: none) is its
+// keepLength; the profile: the falloff. The strand's root normal (zero: none) is its
 // per-strand number. Keeping clearance (gFlag.w), ClearanceCS walks the strands after it with the
 // scalp's field in gAux2.
 
@@ -1069,7 +1069,7 @@ groupshared float4 sGuideA[INTERP_STRANDS * BIND_SLOTS];  // c0 (k), c1.x (c)
 groupshared float4 sGuideB[INTERP_STRANDS * BIND_SLOTS];  // c1.yz (1 / (1 + c)), c2.xy
 groupshared uint4 sGuideC[INTERP_STRANDS * BIND_SLOTS];   // c2.z, weight, guide, kind
 groupshared float sLength[INTERP_STRANDS * BIND_SLOTS];   // the guide's length times its weight
-groupshared float sScale[INTERP_STRANDS];  // preserveLength's scale (0: none)
+groupshared float sScale[INTERP_STRANDS];  // keepLength's scale (0: none)
 
 // The group's barrier (groupshared writes seen after it). GLSL: barrier() itself (Slang's own
 // asks for KHR_memory_scope_semantics, which OpenGL drivers lack).
@@ -2393,8 +2393,10 @@ void clearanceGroup(uint3 id, uint3 local, uint3 group) {
 // ---- Length --------------------------------------------------------------------------------------
 //
 // gValue: keep (mapped: field 0, per strand), fraction (field 1, per strand), the least and the
-// most a trimmed strand loses (0, randomness: field 2, per strand, clamped to 0-1). The strand's numbers: .x its trim's draw, .w its pick's (under the fraction:
-// trimmed).
+// most a trimmed strand loses (0, randomness: field 2, per strand, clamped to 0-1); gValue2: set's
+// length (field 3, per strand), the minimum, newGrowth, newGrowthLength; gFlag.x: set, .y: keep
+// above 1 extends (version 2). The strand's numbers: .x its trim's draw, .y its new growth's pick,
+// .z that one's length draw, .w its trim pick's (under the fraction: trimmed).
 
 [shader("compute")]
 [numthreads(GROUP_SIZE, 1, 1)]
@@ -2402,7 +2404,9 @@ void LengthCS(uint3 id : SV_DispatchThreadID) {
     const uint s = threadIndex(id, GROUP_SIZE);
     if (s >= gStrandCount) return;
     const uint begin = strandBegin(s), n = strandCountOf(s);
-    float keep = fieldAt(0, gValue.x, s, 0);
+    const bool set = gFlag.x != 0u;
+    // The random trim (under the fraction: trimmed), a share of the length kept.
+    float keep = set ? 1.0f : fieldAt(0, gValue.x, s, 0);
     if (gValue.w > 0.0f) {
         const float fraction = fieldAt(1, gValue.y, s, 0);
         const float most = clamp(fieldAt(2, gValue.w, s, 0), 0.0f, 1.0f);
@@ -2414,11 +2418,38 @@ void LengthCS(uint3 id : SV_DispatchThreadID) {
         copyStrand(begin, n);
         return;
     }
-    // Trimmed: the strand resampled over the kept fraction of its length.
-    const float total = strandLength(begin, n) * clamp(min(keep, 1.0f), 0.0f, 1.0f);
+    // Trimmed by a share of it (at most all of it: version 1, or a share up to 1), as ever: the
+    // strand resampled over the kept part of its length.
+    const bool more = gFlag.x != 0u || gFlag.y != 0u && keep > 1.0f || gValue2.y > 0.0f || gValue2.z > 0.0f;
+    if (!more) {
+        const float kept = strandLength(begin, n) * clamp(min(keep, 1.0f), 0.0f, 1.0f);
+        const float step = kept / float(n - 1);
+        ArcWalk w = arcWalkStart(begin);
+        for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, arcWalkAt(w, begin, n, step * float(i)));
+        return;
+    }
+    // Its new length: the kept share of it (above 1: extended), or set's, trimmed alike; never
+    // trimmed under the minimum (a strand shorter already as it is); new growth at most its own.
+    const float4 d = strandData(s);
+    const float length = strandLength(begin, n);
+    float total = set ? max(fieldAt(3, gValue2.x, s, 0), 0.0f) * keep : length * keep;
+    if (gValue2.y > 0.0f) total = max(total, min(gValue2.y, length));
+    if (gValue2.z > 0.0f && d.y < gValue2.z) total = min(total, gValue2.w * (0.1f + 0.9f * d.z));
     const float step = total / float(n - 1);
     ArcWalk w = arcWalkStart(begin);
-    for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, arcWalkAt(w, begin, n, step * float(i)));
+    if (!(total > length)) {
+        for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, arcWalkAt(w, begin, n, step * float(i)));
+        return;
+    }
+    // Extended: resampled over its length, then on along its last segment's way.
+    const float3 tip = loadPoint(begin + n - 1);
+    float3 way = tip - loadPoint(begin + n - 2);
+    if (!(len3(way) > 1e-12f)) way = tip - loadPoint(begin);
+    way = len3(way) > 1e-12f ? way / len3(way) : float3(0.0f, 1.0f, 0.0f);
+    for (uint i = 0; i < n; ++i) {
+        const float at = step * float(i);
+        storePoint(gOut, begin + i, at <= length ? arcWalkAt(w, begin, n, at) : tip + way * (at - length));
+    }
 }
 
 // ---- Clump's centers made from the strands (its own choice, its resampling) ----------------------
@@ -7393,8 +7424,9 @@ void TransformCS(uint3 id : SV_DispatchThreadID) {
 }
 
 // Displace. gValue.x: distance (field 0, per strand or per point);
-// gFlag.x: along the scalp's normal at the root (where rooted); gValue2.xyz: the direction (unit);
-// the profile by point index. Each point but the root moved along the way by its distance there.
+// gFlag.x: along the scalp's normal at the root (where rooted), .y: keepLength (keepLengthOf after:
+// version 2); gValue2.xyz: the direction (unit); the profile by arc length. Each point but the root
+// moved along the way by its distance there.
 [shader("compute")]
 [numthreads(GROUP_SIZE, 1, 1)]
 void DisplaceCS(uint3 id : SV_DispatchThreadID) {
@@ -7416,6 +7448,7 @@ void DisplaceCS(uint3 id : SV_DispatchThreadID) {
         const float t = total > 1e-12f ? along / total : paramAt(i, n);
         storePoint(gOut, begin + i, loadPoint(begin + i) + way * (amount * rampAt(t)));
     }
+    if (gFlag.y != 0u) keepLengthOf(begin, n);  // keepLength
 }
 
 // Twist. gValue.x: turns (field 0, per strand); the profile by point index;
@@ -7960,14 +7993,14 @@ void RestoreLengthCS(uint3 id : SV_DispatchThreadID) {
 
 // ---- BlendNeighbors: a thread a strand ---------------------------------------------------------
 //
-// gValue.x: strength (field 0, per strand); gFlag.x: preserveLength; the profile by point index.
+// gValue.x: strength (field 0, per strand); gFlag.x: keepLength; the profile by point index.
 // Its operator's neighbours as it keeps them (operator_state.h BlendNeighborsState): gAux0 per
 // strand its first neighbour (count + 1 offsets), gAux1 the neighbours, gAux2 their shares; each
 // strand's root normal the root normals' (zero off the scalp, as the CPU's). The mean of
 // the neighbours' shapes (each resampled to the strand's count where it differs, turned from its
 // root's normal to the strand's) summed neighbour by neighbour as the CPU sums them (into gOut; on
 // the CPU into the thread's own array, strands of up to NEIGHBOUR_POINTS points); the strand blended
-// toward it and (preserveLength) scaled back to its own length about its root.
+// toward it and (keepLength) scaled back to its own length about its root.
 
 float3 neighbourNormal(uint s) {
     const float4 root = asfloat(gStrandData.Load4((gTable.y + s) * 16));

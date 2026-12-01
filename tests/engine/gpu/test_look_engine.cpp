@@ -1893,7 +1893,7 @@ TEST_P(LookEngineTest, InterpolateGivesWhatTheCpuBlends) {
     reach.interpolate = R"("params": {"limitDistance": 0.9})";
     EXPECT_GPU_MATCHES(g.json(), (gpu::Overrides{{"interpolate", {{"limitDistance", 0.9}}}}), reach.json());
     LookGraph flat = g;
-    flat.interpolate = R"("params": {"preserveLength": false, "smoothGuides": false})";
+    flat.interpolate = R"("params": {"keepLength": false, "smoothGuides": false})";
     EXPECT_GPU_MATCHES(flat.json(), gpu::Overrides{}, flat.json());
     LookGraph directions = g;
     directions.interpolate = R"("params": {"blend": "directions"})";
@@ -5598,11 +5598,11 @@ TEST_P(LookEngineTest, RestoreLengthRestoresAsTheCpuDoes) {
 
 TEST_P(LookEngineTest, BlendNeighborsBlendsAsTheCpuDoes) {
     // BlendNeighbors after kinks: its neighbours the CPU's (by root), their shapes the run's; its
-    // strength by a map, a profile, preserveLength off, masked; from itself, from the Noise, from
+    // strength by a map, a profile, keepLength off, masked; from itself, from the Noise, from
     // Interpolate, a dab; drags of its strength and profile.
     const std::string params[] = {R"("params": {"strength": 0.8, "neighbors": 6})",
                                   R"("params": {"strength": {"expression": "0.2 + 0.8 * rand", "min": 0.0, "max": 1.0}, "neighbors": 3,
-                                                "profile": [[0, 0], [1, 1]], "preserveLength": false})",
+                                                "profile": [[0, 0], [1, 1]], "keepLength": false})",
                                   R"("params": {"strength": 1.0, "affect": {"expression": "z < 0 ? 1 : 0"}})"};
     for (const std::string& p : params) {
         SCOPED_TRACE(p);
@@ -6640,7 +6640,7 @@ TEST(CpuEngine, TheOperatorsGiveTheirStagesBits) {
         {"Tangle", R"("params": {"strength": 0.6, "fraction": 0.5})"},
         {"Tangle", R"("params": {"strength": {"expression": "rand", "min": 0.0, "max": 1.0}, "fraction": 0.7, "clumpChannel": "", "reach": 0.0})"},
         {"BlendNeighbors", R"("params": {"strength": 0.6})"},
-        {"BlendNeighbors", R"("params": {"strength": {"expression": "rand", "min": 0.0, "max": 1.0}, "preserveLength": true, "neighbors": 5})"},
+        {"BlendNeighbors", R"("params": {"strength": {"expression": "rand", "min": 0.0, "max": 1.0}, "keepLength": true, "neighbors": 5})"},
         {"Length", R"("params": {"keep": 0.8, "fraction": 0.5, "randomness": 0.4, "seed": 2})"},
         {"Length", R"("params": {"keep": {"expression": "0.5 + 0.5 * rand", "min": 0.0, "max": 1.0}})"},
         {"Wind", R"("params": {"strength": 0.5, "gust": 0.6, "turbulence": 0.3, "direction": [1.0, 0.0, 0.3]})"},
@@ -6660,7 +6660,7 @@ TEST(CpuEngine, TheOperatorsGiveTheirStagesBits) {
                                 "volumizeRandom": 0.3, "strengthRandom": 0.4, "copyAmount": 0.3, "pastTip": "extend", "seed": 6})"},
         {"Clump", R"("params": {"count": 40, "strength": -0.3, "repelRadius": 0.2, "flatAlong": "random", "flatness": 0.7})"},
         {"Interpolate", R"("params": {"keepClearance": true})", false, true},
-        {"Interpolate", R"("params": {"keepClearance": false, "limitDistance": 0.6, "preserveLength": true})", false, true},
+        {"Interpolate", R"("params": {"keepClearance": false, "limitDistance": 0.6, "keepLength": true})", false, true},
         {"Interpolate", R"("params": {"keepClearance": true, "limitDistance": 1.5, "smoothGuides": true})", true, true},
         {"Smooth", R"("params": {"strength": 0.8, "scale": 0.3})"},
         {"Smooth", R"("params": {"strength": {"expression": "0.3 + 0.7 * rand", "min": 0.0, "max": 1.0}, "scale": 0.1, "profile": [[0, 0], [1, 1]]})"},

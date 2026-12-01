@@ -2289,6 +2289,23 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
                     out[k].wetness = std::move(wet);
                 }
             }
+        } else if (stage.kind == StageKind::Noise && graph.node(id).params().getString("coherence") == "clump") {
+            // Coherent by clump: each strand's draw key, its clump's on the strands it takes
+            // (clumpDrawKeys), the run's strands while nothing before it gathers or splits them.
+            const StrandsPtr in = inputStrands(graph, id);
+            if (!in) {
+                *why = "not evaluated";
+                return false;
+            }
+            auto keys = clumpDrawKeys(*in, graph.node(id).params().getString("clumpChannel"));
+            if (keys) {
+                const StrandsPtr base = baseStrands(graph, chain);
+                if (!base || base->strandCount() != in->strandCount()) {
+                    *why = name + " waves by the clumps of strands the run gathers or splits before it (the CPU's)";
+                    return false;
+                }
+                out[k].drawKeys = std::move(keys);
+            }
         } else if (stage.kind == StageKind::Curl && k < params.stages.size() && params.stages[k].flag[2] != 0) {
             // Coherent by clump: the clumps found on the strands it takes, as the CPU finds them.
             const StrandsPtr in = inputStrands(graph, id);

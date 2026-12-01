@@ -394,7 +394,7 @@ private:
 // A box around every point the chain can make from `base` with these params, values and inputs
 // (a viewport culls by its items' bounds: a drag that pushes hair past the CPU's last bounds must
 // not lose it), grown stage by stage: Interpolate's strands lie within twice its guides' longest
-// offset of their roots (blended offsets are no longer than the longest, preserveLength at most
+// offset of their roots (blended offsets are no longer than the longest, keepLength at most
 // doubles them; keeping clearance, twice the longest guide: lifted points keep their segments'
 // lengths); Clump's between where they were and their centers' (grown by its volume, the lock's
 // radius, and with pastTip extend by the longest strand it took);

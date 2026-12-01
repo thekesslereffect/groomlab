@@ -125,6 +125,12 @@ std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<Stran
 // the root per point); null without the channel: the hair dry.
 std::shared_ptr<const std::vector<float>> strandWetness(const StrandSet& in);
 
+// Each strand's draw key by its clump (Noise's coherence clump, StageInputs::drawKeys): the clump
+// number in the strand channel `channel` (a Clump's clumpId) made a key apart from every strand ID's
+// draws, so the strands of a clump draw alike; a strand in no clump (below 0) its own ID. Null
+// without the channel.
+std::shared_ptr<const std::vector<std::uint64_t>> clumpDrawKeys(const StrandSet& in, const std::string& channel);
+
 // A param holding a map of its own, or that or a field plugged in (as its node's evaluation reads it).
 bool ownMap(const ParamSet& params, const std::string& name);
 bool mappedParam(const ParamSet& params, const std::string& name);

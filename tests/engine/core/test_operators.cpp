@@ -462,6 +462,49 @@ TEST(Length, KeepsAShareOfTheLength) {
     EXPECT_EQ(out->strandPointCount(0), n);
 }
 
+TEST(Length, ExtendsSetsAMinimumAndNewGrowth) {
+    // The scattered strands stand 1 unit straight up. keep above 1 extends them straight on from the
+    // tip (version 1 nodes: at most their length); set makes each `length` long; minLength stops a
+    // trim; newGrowth makes that share of the strands short new hair, each up to newGrowthLength.
+    OneOp g(2000.0);
+    const NodeId len = g.graph.addNode(op::kLength);
+    g.graph.connect(g.scatter, len, 0);
+    const std::size_t n = g.eval(g.scatter)->strandPointCount(0);
+    ParamSet& p = g.graph.node(len).params();
+    auto tipY = [&](std::size_t s = 0) { return g.eval(len)->strandPoints(s)[n - 1].y; };
+    p.set("keep", 1.5);
+    EXPECT_NEAR(tipY(), 1.5f, 1e-4f);
+    EXPECT_NEAR(g.eval(len)->strandPoints(0)[n / 2].y, 0.75f, 1e-4f) << "the points evenly over the longer strand";
+    g.graph.node(len).setNodeVersion(1);
+    EXPECT_NEAR(tipY(), 1.0f, 1e-4f) << "version 1: at most its length";
+    g.graph.node(len).setNodeVersion(2);
+    p.set("mode", std::string("set"));
+    p.set("length", 0.6);
+    EXPECT_NEAR(tipY(), 0.6f, 1e-4f);
+    p.set("length", 2.0);
+    EXPECT_NEAR(tipY(), 2.0f, 1e-4f);
+    p.set("mode", std::string("keep"));
+    p.set("keep", 0.25);
+    p.set("minLength", 0.5);
+    EXPECT_NEAR(tipY(), 0.5f, 1e-4f) << "never trimmed under the minimum";
+    p.set("minLength", 0.0);
+    p.set("keep", 1.0);
+    p.set("newGrowth", 0.4);
+    p.set("newGrowthLength", 0.3);
+    const StrandsPtr out = g.eval(len);
+    std::size_t young = 0;
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        const float y = out->strandPoints(s)[n - 1].y;
+        if (y < 0.999f) {
+            ++young;
+            EXPECT_LE(y, 0.3f + 1e-4f);
+            EXPECT_GE(y, 0.03f - 1e-4f);
+        }
+    }
+    const float share = static_cast<float>(young) / static_cast<float>(out->strandCount());
+    EXPECT_NEAR(share, 0.4f, 0.06f) << young << " of " << out->strandCount();
+}
+
 TEST(Length, TrimsAShareOfTheStrandsByARandomRange) {
     // Each strand's length share, keep 0.8: a fraction of the strands trimmed, each by a share of
     // its kept length up to randomness.
@@ -849,7 +892,7 @@ TEST(Interpolate, PreserveLengthKeepsTheGuidesLength) {
     g.graph.connect(g.scatter, interp, 0);
     g.graph.connect(guideNode, interp, 1);
     auto middleLength = [&](bool preserve) {
-        g.graph.node(interp).params().set("preserveLength", preserve);
+        g.graph.node(interp).params().set("keepLength", preserve);
         const auto out = g.eval(interp);
         float sum = 0.0f;
         std::size_t count = 0;
@@ -870,7 +913,7 @@ TEST(Interpolate, PreserveLengthKeepsTheGuidesLength) {
 
 TEST(Interpolate, BlendDirectionsKeepsTheGuidesLengthBetweenPartedGuides) {
     // Two guides of the same length pointing apart (a parting): blend offsets pulls the strands
-    // between them in (preserveLength off), blend directions keeps the guides' length and points
+    // between them in (keepLength off), blend directions keeps the guides' length and points
     // them the way between, straight up halfway. With 17 points a strand and with 600 (more samples
     // than the CPU engine holds: the streamed blend).
     const auto plane = test::makePlane(8, 1.0f);
@@ -890,7 +933,7 @@ TEST(Interpolate, BlendDirectionsKeepsTheGuidesLengthBetweenPartedGuides) {
         auto run = [&](const std::string& blend) {
             auto op = OperatorRegistry::instance().create(op::kInterpolate);
             op->params().set("neighbors", std::int64_t{2});
-            op->params().set("preserveLength", false);
+            op->params().set("keepLength", false);
             op->params().set("blend", blend);
             ExternalInputs ext;
             EvalContext ctx;
@@ -1275,7 +1318,7 @@ StrandsPtr strandsAt(const ScalpMesh* scalp, const std::vector<Vec3f>& roots, co
 
 // Interpolate's outputs over the cases its code branches on, in order, each named: a curved scalp
 // with a rest pose, a sphere with guides opposite strands (normals turned half way round), no
-// scalp; parts; a radius and its falloff; take length; preserveLength off; blend directions; one neighbor and
+// scalp; parts; a radius and its falloff; take length; keepLength off; blend directions; one neighbor and
 // sixteen (every guide, plain inverse distance); powers 0, 1 and 3; straight guide spans; guide
 // attributes and per-point layers (one longer than its guide, one missing on a guide); a guide of
 // one point (skipped) and one of two; strands of 0, 1, 2, 5, 16, 33 and 40 points (fewer and more
@@ -1382,7 +1425,7 @@ std::vector<std::pair<std::string, StrandsPtr>> interpolateCases() {
              p.set("take", std::string("length"));
          }},
         {"take length", [](ParamSet& p) { p.set("take", std::string("length")); }},
-        {"no preserveLength", [](ParamSet& p) { p.set("preserveLength", false); }},
+        {"no keepLength", [](ParamSet& p) { p.set("keepLength", false); }},
         {"directions", [](ParamSet& p) { p.set("blend", std::string("directions")); }},
         {"directions radius", [](ParamSet& p) {
              p.set("blend", std::string("directions"));
@@ -1406,7 +1449,7 @@ std::vector<std::pair<std::string, StrandsPtr>> interpolateCases() {
         {"sphere sixteen", [](ParamSet& p) { p.set("neighbors", std::int64_t{16}); }, 1},
         {"no scalp", [](ParamSet&) {}, 2},
         {"no scalp radius", [](ParamSet& p) { p.set("limitDistance", 0.5); }, 2},
-        {"no scalp no preserveLength", [](ParamSet& p) { p.set("preserveLength", false); }, 2},
+        {"no scalp no keepLength", [](ParamSet& p) { p.set("keepLength", false); }, 2},
         {"no scalp directions", [](ParamSet& p) { p.set("blend", std::string("directions")); }, 2},
         {"sphere directions", [](ParamSet& p) { p.set("blend", std::string("directions")); }, 1},
         {"ties", [](ParamSet&) {}, 3},

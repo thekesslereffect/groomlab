@@ -76,6 +76,14 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             s->value[2] = 0.0f;  // (the least a trimmed strand loses)
             // (randomness, field 2: clamped to 0-1 by the kernel.)
             if (!mappable("randomness", &s->value[3])) return false;
+            // set (flag 0): `length` (field 3); the minimum, the new growth's share and longest; and
+            // flag 1: extending past the strand's length (version 2).
+            if (!mappable("length", &s->value2[0])) return false;
+            s->value2[1] = static_cast<float>(std::max(params.has("minLength") ? number("minLength") : 0.0, 0.0));
+            s->value2[2] = static_cast<float>(std::clamp(params.has("newGrowth") ? number("newGrowth") : 0.0, 0.0, 1.0));
+            s->value2[3] = static_cast<float>(std::max(params.has("newGrowthLength") ? number("newGrowthLength") : 0.0, 0.0));
+            s->flag[0] = params.has("mode") && params.getString("mode") == "set" ? 1 : 0;
+            s->flag[1] = r.nodeVersion == 1 ? 0 : 1;
             return true;
         }
         case StageKind::Interpolate:
@@ -100,7 +108,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             if (params.has("followBends") && params.getString("take") == "shape" && !mappable("followBends", &s->value[1])) return false;
             s->value[0] = static_cast<float>(number("limitDistance"));
             s->flag[0] = static_cast<int>(r.samples);
-            s->flag[1] = params.getBool("preserveLength") ? 1 : 0;
+            s->flag[1] = params.getBool("keepLength") ? 1 : 0;
             s->flag2[1] = params.getString("take") == "length" ? 1 : 0;
             s->value2[2] = params.getString("blend") == "directions" ? 1.0f : 0.0f;  // (look.slang blendsDirections)
             s->value2[3] = 1.0f;  // (the clearance walk asks every point)
@@ -314,6 +322,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             } else {
                 if (!mappable("distance", &s->value[0])) return false;
                 s->flag[0] = params.getString("along") != "direction" ? 1 : 0;
+                s->flag[1] = params.getBool("keepLength") ? 1 : 0;
                 const Vec3f unit = direction.length() > 1e-6f ? direction.normalized() : Vec3f{};  // (DisplaceOp's `unit`)
                 s->value2[0] = unit.x;
                 s->value2[1] = unit.y;
@@ -370,7 +379,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
         }
         case StageKind::BlendNeighbors:
             if (!mappable("strength", &s->value[0])) return false;
-            s->flag[0] = params.getBool("preserveLength") ? 1 : 0;
+            s->flag[0] = params.getBool("keepLength") ? 1 : 0;
             s->ramp = r.ramp("profile");
             s->tabled = true;
             return true;
@@ -533,6 +542,18 @@ std::shared_ptr<const std::vector<float>> strandWetness(const StrandSet& in) {
         (*wet)[s] = std::clamp(std::isfinite(w) ? w : 0.0f, 0.0f, 1.0f);
     }
     return wet;
+}
+
+std::shared_ptr<const std::vector<std::uint64_t>> clumpDrawKeys(const StrandSet& in, const std::string& channel) {
+    const std::vector<float>* clumps = in.strandChannel(channel);
+    if (!clumps || clumps->size() != in.strandCount()) return nullptr;
+    auto keys = std::make_shared<std::vector<std::uint64_t>>(in.strandCount());
+    for (std::size_t s = 0; s < in.strandCount(); ++s) {
+        const float c = (*clumps)[s];
+        (*keys)[s] = std::isfinite(c) && c >= 0.0f ? hashCombine(static_cast<std::uint64_t>(std::llround(c)), 0xC1A3D5EEull)
+                                                   : static_cast<std::uint64_t>(in.ids()[s]);
+    }
+    return keys;
 }
 
 bool ownMap(const ParamSet& params, const std::string& name) {

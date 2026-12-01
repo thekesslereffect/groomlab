@@ -393,6 +393,12 @@ std::vector<Case> cases() {
         {"ClumpRepel", "op",  // a negative strength: the strands within twice repelRadius pushed out
          R"({"name": "op", "type": "Clump", "params": {"count": 30, "strength": -0.8, "repelRadius": 0.15}})",
          link("interp", "op", "strands")},
+        // Length set: every strand made a length (some extended past their tips), none trimmed
+        // under the minimum, a share new growth.
+        {"LengthSet", "op",
+         R"({"name": "op", "type": "Length", "params": {"mode": "set", "length": 1.2, "fraction": 0.5, "randomness": 0.6,
+            "minLength": 0.6, "newGrowth": 0.2, "newGrowthLength": 0.3, "seed": 4}})",
+         link("interp", "op", "strands")},
         // Repel: the ClumpRepel's parting as a node of its own (centers of its own).
         {"Repel", "op",
          R"({"name": "op", "type": "Repel", "params": {"centersFrom": "pick", "count": 30, "strength": 0.8, "radius": 0.15}})",
@@ -1028,6 +1034,9 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         "Resample.braidSegments", "Resample.braidMinSegments", "Resample.braidMaxAngle",
         // Points added (a zigzag's corners, a coil's turns, subdivisions): no mix of what came in.
         "CurlZigzag.affect", "CurlCoil.affect",
+        // Length's set length with mode keep; its keep with mode set.
+        "Length.length", "LengthCutColorSet.length", "FieldDrivenLength.length", "LayersDrivenLength.length",
+        "MapLength.length", "LengthSet.keep",
         // Subdividing: the other modes' params; resampling, the subdivide mode's.
         "Subdivide.segments", "Subdivide.minSegments", "Subdivide.maxAngle", "Subdivide.braidSegments",
         "Subdivide.braidMinSegments", "Subdivide.braidMaxAngle", "Resample.levels", "Resample.viewportLevels",

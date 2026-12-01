@@ -74,7 +74,7 @@ struct LookChain {
 // values (StageFields): a plugged field's own number (the CPU multiplies the field by it), 1 for a
 // map that is the param's own value.
 //   Interpolate: value[0] limitDistance, [1] followBends (mapped, per strand: BendsCS); flag[0]
-//                samples, [1] preserveLength; ramp: the falloff.
+//                samples, [1] keepLength; ramp: the falloff.
 //   Length: value[0] keep (mapped, per strand), [1] fraction (mapped, per strand), [2] the least
 //           a trimmed strand loses (0), [3] the most (randomness); seed.
 //   Clump: value[0] strength (mapped; negative repels), [1] volumize (mapped, per strand: the lock's
@@ -136,7 +136,7 @@ struct LookChain {
 //           ramp: the profile.
 //   RestoreLength: flag[0] mode (0 segments, 1 scale, 2 even), [1] 1 when a stage of the run makes
 //                  its reference (LookStage::from2).
-//   BlendNeighbors: value[0] strength (mapped, per strand); flag[0] preserveLength; ramp: the
+//   BlendNeighbors: value[0] strength (mapped, per strand); flag[0] keepLength; ramp: the
 //                   profile.
 //   Tangle: value[0] strength (mapped, per strand), [1] start, [2] span, [3] reach.
 //   Flow: value[0] lift (degrees; mapped, per strand), [1] bend, [2] rollRandom (radians); seed.
@@ -488,6 +488,9 @@ struct StageInputs {
     // Gravity (version 2): each strand's wetness, one a strand of the run's (strandWetness: a Wet
     // before it); null: none, dry.
     std::shared_ptr<const std::vector<float>> wetness;
+    // Noise (coherence clump): the key each strand draws its noise by, one a strand of the run's
+    // (clumpDrawKeys: its clump's, so a clump's strands wave as one); null: each its own ID.
+    std::shared_ptr<const std::vector<std::uint64_t>> drawKeys;
     // Blend on the CPU engine: look b's strands (laid out as the run's, look a's), its points what
     // the stage mixes toward (a run's own Blend: its look b's stage).
     StrandsPtr blendWith;

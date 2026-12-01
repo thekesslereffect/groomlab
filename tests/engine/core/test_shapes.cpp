@@ -1379,13 +1379,16 @@ TEST(Gravity, TheShapeDoesNotDependOnThePointCount) {
 }
 
 TEST(Displace, MovesStrandsAlongTheNormalOrADirection) {
+    // keepLength off (version 1's way): each point moved alone.
     ShapeGraph sg;
     const StrandsPtr before = sg.eval(sg.scatter);
-    const NodeId lift = sg.add(op::kDisplace, sg.scatter, {{"distance", 0.1}, {"profile", Ramp::constant(1.0f)}});
+    const NodeId lift =
+        sg.add(op::kDisplace, sg.scatter, {{"distance", 0.1}, {"profile", Ramp::constant(1.0f)}, {"keepLength", false}});
     const NodeId side = sg.add(op::kDisplace, sg.scatter, {{"distance", 0.1}, {"profile", Ramp::constant(1.0f)},
-                                                           {"along", std::string("direction")}, {"direction", Vec3f{2, 0, 0}}});
+                                                           {"along", std::string("direction")}, {"direction", Vec3f{2, 0, 0}},
+                                                           {"keepLength", false}});
     const NodeId ramped = sg.add(op::kDisplace, sg.scatter,
-                                 {{"distance", expressionMap("0.2 * t")}, {"profile", Ramp::constant(1.0f)}});
+                                 {{"distance", expressionMap("0.2 * t")}, {"profile", Ramp::constant(1.0f)}, {"keepLength", false}});
     const StrandsPtr up = sg.eval(lift), across = sg.eval(side), byT = sg.eval(ramped);
     for (std::size_t s = 0; s < before->strandCount(); ++s) {
         const std::size_t n = before->strandPointCount(s);
@@ -1397,6 +1400,32 @@ TEST(Displace, MovesStrandsAlongTheNormalOrADirection) {
             EXPECT_NEAR(moved(*byT, *before, s, i).y, 0.2f * t, 1e-3f);  // per point: t by arc length
         }
     }
+}
+
+TEST(Displace, KeepsEachHairsLengthByDefault) {
+    // keepLength (version 2, on for new nodes): the displaced strand rebuilt from its root at the
+    // lengths it came with, so a sideways push turns the hair over instead of stretching it; a
+    // version 1 node keeps the points moved alone.
+    ShapeGraph sg;
+    const StrandsPtr before = sg.eval(sg.scatter);
+    const std::map<std::string, ParamValue> push = {{"distance", 0.3}, {"along", std::string("direction")}, {"direction", Vec3f{1, 0, 0}}};
+    const NodeId kept = sg.add(op::kDisplace, sg.scatter, push);
+    const StrandsPtr out = sg.eval(kept);
+    float most = 0.0f;
+    for (std::size_t s = 0; s < before->strandCount(); ++s) {
+        const std::size_t n = before->strandPointCount(s);
+        EXPECT_EQ(out->strandPoints(s)[0], before->strandPoints(s)[0]);
+        for (std::size_t i = 1; i < n; ++i) {
+            const float was = (before->strandPoints(s)[i] - before->strandPoints(s)[i - 1]).length();
+            const float now = (out->strandPoints(s)[i] - out->strandPoints(s)[i - 1]).length();
+            EXPECT_NEAR(now, was, 1e-4f * (1.0f + was)) << s << " " << i;
+        }
+        most = std::max(most, out->strandPoints(s)[n - 1].x - before->strandPoints(s)[n - 1].x);
+    }
+    EXPECT_GT(most, 0.1f) << "the tips still move the push's way";
+    // Saved at version 1: the former default, off (points moved alone, the hair longer).
+    const GraphDocument old = loadGraphJson(R"({"version": 1, "output": "d", "nodes": [{"name": "d", "type": "Displace", "version": 1}]})");
+    EXPECT_FALSE(old.graph.node(old.node("d")).params().getBool("keepLength"));
 }
 
 

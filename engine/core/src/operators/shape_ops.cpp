@@ -172,23 +172,49 @@ StrandsPtr resampleStrands(const StrandSet& source, const std::vector<std::size_
 
 namespace {
 
-// Trims strands: each keeps `keep` of its length from the root (mappable). A `fraction` of the
-// strands (mappable; picked by ID, so raising it only adds strands) are trimmed at random, each
-// losing a share of its kept length drawn up to `randomness` (its own draw: raising it scales the
-// trim smoothly): keep x (1 - trim). Lengthening is Transform's scale.
+// Sets strands' lengths: each keeps `keep` of its length from the root (mappable; above 1, version
+// 2: extended straight on from its tip), or (`mode` set) is made `length` long (mappable, scene
+// units). A `fraction` of the strands (mappable; picked by ID, so raising it only adds strands) are
+// trimmed at random, each losing a share of its length drawn up to `randomness` (its own draw:
+// raising it scales the trim smoothly). None is trimmed below `minLength` (one already shorter
+// stays as it is); then a `newGrowth` share of the strands, new hair growing in, are at most a
+// length drawn up to `newGrowthLength` (a tenth of it at the least): the halo of short hair on a head.
 class LengthOp : public Operator {
 public:
     std::string typeName() const override { return op::kLength; }
     std::string category() const override { return "shape"; }
-    // 2: the widths and point channels cut with the strand (withChannelsCut), not squeezed onto it.
+    // 2: the widths and point channels cut with the strand (withChannelsCut), not squeezed onto it;
+    // `keep` above 1 extends the strand (version 1: at most its length).
     int version() const override { return 2; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"keep", 1.0, "Share of each strand's length kept from the root, 0-1 (mappable; to lengthen, "
-                                   "Transform's scale)", "fraction"}
+            {"mode", std::string("keep"), "keep: each strand keeps `keep` of its length; set: each strand made `length` long", "",
+             {"keep", "set"}},
+            ParamSpec{"keep", 1.0, "Share of each strand's length kept from the root (mappable); above 1 the strand is "
+                                   "extended straight on from its tip", "fraction"}
+                .atLeast(0)
+                .soft(0, 1)
+                .when("mode", {"keep"}),
+            ParamSpec{"length", 10.0, "With set: each strand's length, scene units (mappable: paint where hair is long); "
+                                      "longer than a strand is, it is extended straight on from its tip", "length"}
+                .atLeast(0)
+                .soft(0, 50)
+                .when("mode", {"set"}),
+            ParamSpec{"minLength", 0.0, "No strand is trimmed shorter than this, scene units (one already shorter stays as "
+                                        "it is); 0: no minimum", "length"}
+                .atLeast(0)
+                .soft(0, 20)
+                .adv(),
+            ParamSpec{"newGrowth", 0.0, "Share of the strands that are new hair growing in, 0-1: each at most a length drawn "
+                                        "up to newGrowthLength (on a head about a tenth of the hair, under about 6 cm: the "
+                                        "short halo above the hair and its thinning ends)", "fraction"}
                 .range(0, 1),
+            ParamSpec{"newGrowthLength", 6.0, "The longest new hair, scene units (newGrowth's)", "length"}
+                .atLeast(0)
+                .soft(0, 20)
+                .adv(),
             ParamSpec{"fraction", 1.0, "Share of the strands trimmed at random, 0-1 (mappable)", "fraction"}.soft(0, 1),
             ParamSpec{"randomness", 0.0, "The most share of its kept length a strand trimmed at random loses, 0-1 (mappable): "
                                          "each loses up to this (0: no random trim)", "fraction"}
@@ -217,13 +243,15 @@ private:
         lengthField.validate(*in);
         const ScalarField fractionField(params(), "fraction", scalpOf(ctx));
         fractionField.validate(*in);
+        const ScalarField setField(params(), "length", scalpOf(ctx));
+        setField.validate(*in);
         // look.slang's LengthCS, the GPU preview's own (look_cpu.h): in full, or the strands the input
         // changed in, into the last result's copy.
-        const bool local = lengthField.strandLocal() && fractionField.strandLocal() &&
+        const bool local = lengthField.strandLocal() && fractionField.strandLocal() && setField.strandLocal() &&
                            paramsStrandLocal(params(), {"randomness"}, scalpOf(ctx), *in);
-        if (!rerunChanged(in, local, incremental, result, changed, EngineStage{gpu::StageKind::Length, params(), scalpOf(ctx)})) {
-            return false;
-        }
+        EngineStage engine{gpu::StageKind::Length, params(), scalpOf(ctx)};
+        engine.nodeVersion = nodeVersion();  // (version 1: at most its length)
+        if (!rerunChanged(in, local, incremental, result, changed, engine)) return false;
         if (nodeVersion() >= 2) *result = withChannelsCut(in, valueAs<StrandsPtr>(*result));
         return true;
     }

@@ -431,6 +431,7 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
         key.push_back(reinterpret_cast<std::uintptr_t>(in ? in->cursors.get() : nullptr));
         key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].directions.get() : nullptr));
         key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].wetness.get() : nullptr));
+        key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].drawKeys.get() : nullptr));
     }
     if (key == dataKey_) return;
     const StrandSet& s = *base_;
@@ -447,6 +448,9 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
         }
         if (k < run.inputs.size() && run.inputs[k].wetness && run.inputs[k].wetness->size() != n) {
             throw std::runtime_error("GPU preview: a stage's wetness is for other strands");
+        }
+        if (k < run.inputs.size() && run.inputs[k].drawKeys && run.inputs[k].drawKeys->size() != n) {
+            throw std::runtime_error("GPU preview: a stage's draw keys are for other strands");
         }
     }
     // Written in place where the engine holds it in memory (the CPU's), else up from here; each
@@ -498,8 +502,11 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                     break;
                 }
                 case StageKind::Length: {
-                    // LengthOp's draws: the trim's, and the pick's (under the fraction: trimmed).
+                    // LengthOp's draws: the trim's, and the pick's (under the fraction: trimmed); new
+                    // growth's pick (under newGrowth: new hair) and its length's.
                     d[0] = unitFloat(hashCombine(id, seed ^ 0x7A11));
+                    d[1] = unitFloat(hashCombine(id, seed ^ 0x6E6Eull));
+                    d[2] = unitFloat(hashCombine(id, seed ^ 0x6E4Cull));
                     d[3] = unitFloat(hashCombine(id, seed ^ 0x1E46));
                     break;
                 }
@@ -514,13 +521,15 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                 }
                 case StageKind::Noise: {
                     // NoiseOp's strand offset (Rng(hash(id, seed)), three uniform(0, 1000)) and its
-                    // fraction gate.
-                    Rng rng(hashCombine(id, seed));
+                    // fraction gate; by its clump's key with coherence clump (StageInputs::drawKeys).
+                    const std::vector<std::uint64_t>* keys = k < run.inputs.size() ? run.inputs[k].drawKeys.get() : nullptr;
+                    const std::uint64_t key = keys ? (*keys)[i] : static_cast<std::uint64_t>(id);
+                    Rng rng(hashCombine(key, seed));
                     const Vec3f offset = randomOffsetZYX(rng);
                     d[0] = offset.x;
                     d[1] = offset.y;
                     d[2] = offset.z;
-                    d[3] = unitFloat(hashCombine(id, seed ^ 0xF822));
+                    d[3] = unitFloat(hashCombine(key, seed ^ 0xF822));
                     break;
                 }
                 case StageKind::Curl: {

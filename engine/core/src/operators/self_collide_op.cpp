@@ -22,7 +22,7 @@
 
 namespace groomlab {
 
-StrandsPtr pressLocksBy(const StrandsPtr& in, const std::vector<float>& lockOf, const ParamSet& params, const ScalarField& strength);
+StrandsPtr pressLocksBy(const StrandsPtr& in, const std::vector<float>* lockOf, const ParamSet& params, const ScalarField& strength);
 
 namespace {
 
@@ -84,9 +84,7 @@ public:
         strength.validate(*in);
         if (in->empty() || (strength.isConstant() && !(strength.maximum() > 0.0f))) return in;
         if (params().getString("mode") == "locks") {  // (a saved SelfCollide's: PressLocks' now)
-            const std::vector<float>* lockOf = in->strandChannel(params().getString("lockChannel"));
-            if (!lockOf || lockOf->size() != in->strandCount()) return in;
-            return pressLocksBy(in, *lockOf, params(), strength);
+            return pressLocksBy(in, in->strandChannel(params().getString("lockChannel")), params(), strength);
         }
         // look.slang's hair grid, the GPU preview's own (hair_grid.h onEngine).
         return onEngine(gpu::StageKind::SelfCollide, op::kSelfCollide, params(), ctx, in, scalp, walls_, nodeVersion());
@@ -137,25 +135,26 @@ public:
         if (!lockOf || lockOf->size() != in->strandCount()) {
             ctx.note("the strands have no '" + channel + "' channel to group them into locks (a Tubes fill, a Clump or a "
                      "Braid before it writes one): they pass through");
-            return in;
         }
-        return pressLocksBy(in, *lockOf, params(), strength);
+        return pressLocksBy(in, lockOf, params(), strength);
     }
 };
 
 }  // namespace
 
 // Locks pressed against each other (tube_press.h), the hair moved by its strand's strength times
-// the profile at its place along it: SelfCollide's locks mode and PressLocks alike.
-StrandsPtr pressLocksBy(const StrandsPtr& in, const std::vector<float>& lockOf, const ParamSet& params, const ScalarField& strength) {
+// the profile at its place along it: SelfCollide's locks mode and PressLocks alike. No lock channel
+// (`lockOf` null, or not one value a strand): `in` as it came (its settings read all the same).
+StrandsPtr pressLocksBy(const StrandsPtr& in, const std::vector<float>* lockOf, const ParamSet& params, const ScalarField& strength) {
     PressSettings settings;
     settings.distance = static_cast<float>(params.getDouble("distance"));
     settings.smoothness = static_cast<float>(params.getDouble("smoothness"));
     settings.volume = static_cast<float>(params.getDouble("volume"));
     const Ramp profile = params.getRamp("profile");
+    if (!lockOf || lockOf->size() != in->strandCount()) return in;
     std::vector<float> strandStrength(in->strandCount());
     for (std::size_t s = 0; s < in->strandCount(); ++s) strandStrength[s] = std::clamp(strength.at(*in, s), 0.0f, 1.0f);
-    return pressLocks(in, lockOf, settings, [&](std::size_t s, float t) { return strandStrength[s] * profile(t); });
+    return pressLocks(in, *lockOf, settings, [&](std::size_t s, float t) { return strandStrength[s] * profile(t); });
 }
 
 void registerPressLocksOperator(OperatorRegistry& registry) {

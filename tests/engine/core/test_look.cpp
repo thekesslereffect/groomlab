@@ -1007,6 +1007,42 @@ TEST(Clump, OwnCentersAreKeptAcrossAStrengthTweakAndTheSameOnOneThread) {
     }
 }
 
+TEST(Noise, ClumpCoherenceWavesEachClumpAsOne) {
+    // coherence clump: the strands of a clump (their clumpId) draw one noise, so straight strands
+    // alike in length move alike point by point; another clump waves its own way; a strand in no
+    // clump (-1) its own. Without the channel: each strand its own noise, and a note.
+    auto s = std::make_shared<StrandSet>();
+    std::vector<float>* clumps = nullptr;
+    for (int k = 0; k < 6; ++k) {
+        s->addStrand(static_cast<StrandId>(100 + k), test::straightCurve({0.1f * static_cast<float>(k), 0, 0}, {0, 1, 0}, 17));
+    }
+    clumps = &s->addStrandChannel("clumpId", -1.0f);
+    *clumps = {3, 3, 3, 8, 8, -1};
+    auto noise = OperatorRegistry::instance().create(op::kNoise);
+    noise->params().set("amplitude", 0.1);
+    noise->params().set("frequency", 3.0);
+    noise->params().set("keepLength", false);
+    noise->params().set("coherence", std::string("clump"));
+    EvalContext ctx;
+    const StrandsPtr out = valueAs<StrandsPtr>(noise->evaluate(ctx, {Value(StrandsPtr(s))}));
+    auto moved = [&](std::size_t strand, std::size_t i) { return out->strandPoints(strand)[i] - s->strandPoints(strand)[i]; };
+    float within = 0.0f, across = 0.0f, alone = 0.0f;
+    for (std::size_t i = 1; i < 17; ++i) {
+        within = std::max({within, (moved(0, i) - moved(1, i)).length(), (moved(0, i) - moved(2, i)).length(),
+                           (moved(3, i) - moved(4, i)).length()});
+        across = std::max(across, (moved(0, i) - moved(3, i)).length());
+        alone = std::max(alone, (moved(5, i) - moved(0, i)).length());
+    }
+    EXPECT_LT(within, 1e-6f) << "a clump's strands wave as one";
+    EXPECT_GT(across, 0.01f) << "another clump waves its own way";
+    EXPECT_GT(alone, 0.01f) << "a strand in no clump has its own noise";
+    // No such channel: each strand its own.
+    noise->params().set("clumpChannel", std::string("none"));
+    const StrandsPtr own = valueAs<StrandsPtr>(noise->evaluate(ctx, {Value(StrandsPtr(s))}));
+    noise->params().set("coherence", std::string("strand"));
+    EXPECT_EQ(own->positions(), valueAs<StrandsPtr>(noise->evaluate(ctx, {Value(StrandsPtr(s))}))->positions());
+}
+
 TEST(Repel, PartsTheHairAsANegativeClumpDid) {
     // The Repel node: the strands near its centers (whiskers) pushed out, as a Clump of that
     // strength negated pushes them, to the bit; a mapped strength too (its range negated). The

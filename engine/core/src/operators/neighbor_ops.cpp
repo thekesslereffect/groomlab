@@ -47,7 +47,7 @@ constexpr std::size_t kMaxCandidates = kMaxNeighbors * 2 + 1;
 // are found by root (on the rest scalp when it has one, so a deforming scalp
 // keeps the same neighbours), their offsets turned from their root normal to
 // this strand's, and resampled to this strand's point count when theirs
-// differs. Roots never move; with preserveLength each strand keeps its own
+// differs. Roots never move; with keepLength each strand keeps its own
 // arc length. Every neighbour is read from the input set, so the result does
 // not depend on the order strands are processed in. Neighbours are never across a part
 // (respectParts) nor, with regions (the `regionChannel` an Interpolate's regionMap writes), in
@@ -73,7 +73,9 @@ public:
                       "fraction"}
                 .range(0, 1),
             {"profile", Ramp::constant(1.0f), "Amount along the length, root to tip"},
-            ParamSpec{"preserveLength", true, "Scale the blended strand back to its own length"}.adv(),
+            ParamSpec{"keepLength", true, "Scale the blended strand back to its own length (saved before as preserveLength)"}
+                .adv()
+                .renamed("preserveLength"),
             ParamSpec{"respectParts", true, "Never blend with a strand across a part"}.adv(),
             ParamSpec{"regionChannel", std::string("region"),
                       "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands blend "

@@ -168,3 +168,67 @@ TEST(KeepCurls, TheGpuPreviewLeavesItToTheCpu) {
 
 }  // namespace
 }  // namespace groomlab
+
+namespace groomlab {
+namespace {
+
+// Two guides that only bend (a quarter circle over their length, shorter than curlLength, out of
+// step: one bends toward +x, the other toward +z): no curl to keep. With keepCurls the strands
+// between them blend as without it (version 3: a guide's swing is curl by its turns); version 2
+// took the bend for curl and bent the strands between them over.
+std::vector<Vec3f> bend(float x, float z, Vec3f toward) {
+    std::vector<Vec3f> p;
+    const int n = 61;
+    const float r = 2.0f;
+    for (int i = 0; i < n; ++i) {
+        const float a = 1.5707963f * static_cast<float>(i) / static_cast<float>(n - 1);
+        p.push_back(Vec3f{x, 0.0f, z} + Vec3f{0, r * std::sin(a), 0} + toward * (r * (1.0f - std::cos(a))));
+    }
+    return p;
+}
+
+StrandsPtr growBent(int version, double keep) {
+    const MeshPtr plane = test::makePlane(8, 4.0f);
+    auto guides = std::make_shared<GuideSet>();
+    guides->add(1, bend(1.0f, 2.0f, {1, 0, 0}));
+    guides->add(2, bend(3.0f, 2.0f, {0, 0, 1}));
+    guides->rootOnMesh(*plane);
+    ExternalInputs ext;
+    ext.set("scalp", plane, 1);
+    ext.set("guides", GuidesPtr(guides), 2);
+    EvalContext ctx;
+    ctx.externals = &ext;
+    ctx.strandSegments = 60;
+    Graph g;
+    const NodeId scalpNode = g.addNode(op::kScalp);
+    const NodeId guideNode = g.addNode(op::kGuides);
+    const NodeId scatter = g.addNode(op::kScatter);
+    const NodeId interp = g.addNode(op::kInterpolate);
+    g.node(scatter).params().set("density", 40.0);
+    g.node(interp).params().set("neighbors", std::int64_t{2});
+    g.node(interp).params().set("smoothness", 1.0);
+    g.node(interp).params().set("keepCurls", keep);
+    g.node(interp).params().set("curlLength", 8.0);
+    g.node(interp).setNodeVersion(version);
+    g.connect(scalpNode, scatter, 0);
+    g.connect(scatter, interp, 0);
+    g.connect(guideNode, interp, 1);
+    g.connect(scalpNode, interp, 2);
+    return g.evaluateStrands(interp, ctx);
+}
+
+TEST(KeepCurls, AGuideThatOnlyBendsHasNoCurlToKeep) {
+    const StrandsPtr plain = growBent(3, 0.0), kept = growBent(3, 1.0), old = growBent(2, 1.0);
+    ASSERT_EQ(plain->pointCount(), kept->pointCount());
+    float worst = 0.0f, oldWorst = 0.0f;
+    for (std::size_t i = 0; i < plain->pointCount(); ++i) {
+        worst = std::max(worst, (kept->positions()[i] - plain->positions()[i]).length());
+        oldWorst = std::max(oldWorst, (old->positions()[i] - plain->positions()[i]).length());
+    }
+    std::printf("[ keepCurls ] bent guides: version 3 moves points %.4f at most, version 2 %.4f\n", worst, oldWorst);
+    EXPECT_LT(worst, 1e-4f) << "a bend is no curl";
+    EXPECT_GT(oldWorst, 0.02f) << "version 2 took the bend for curl";
+}
+
+}  // namespace
+}  // namespace groomlab

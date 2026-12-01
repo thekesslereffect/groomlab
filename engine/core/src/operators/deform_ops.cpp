@@ -449,10 +449,13 @@ private:
 
 // Offsets strands along the scalp's normal at their root (or a world direction) by `distance`
 // (mappable, per point) times `profile` along the length; the root stays. Lifts hair off the
-// scalp for volume, or pushes a region in.
+// scalp for volume, or pushes a region in. Version 2: keepLength on for new nodes (each segment
+// rebuilt at its length along the way the displacement turned it); version 1 nodes keep the points
+// moved alone, lengthening the hair.
 class DisplaceOp : public Operator {
 public:
     std::string typeName() const override { return op::kDisplace; }
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
@@ -468,6 +471,10 @@ public:
                                                             "expression giving a vector per strand)"}
                 .world()
                 .vectorExpr(),
+            ParamSpec{"keepLength", true, "Keep each hair's length: the strand rebuilt from its root, each segment the length it "
+                                          "came with along the way the displacement turned it, so lifting hair pulls its "
+                                          "tips in. Off: the points moved alone, lengthening the hair"}
+                .formerDefault(2, false),
         };
     }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
