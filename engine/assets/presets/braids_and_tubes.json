@@ -21,7 +21,7 @@
     {"name": "hairClump", "type": "Clump", "params": {"clumpBy": "size", "size": 0.6, "strength": 0.5, "followTubes": true, "affect": {"expression": "1 - $braidWoven"}, "profile": [[0, 0], [0.3, 0.25], [0.8, 0.6], [1, 0.7]]}, "ui": {"x": 960, "y": 0}},
     {"name": "braidClump", "type": "Clump", "params": {"clumpBy": "count", "count": 5000, "centersFrom": "upstreamClump", "upstreamChannel": "braidSection", "size": 1.0, "repelRadius": 0.5, "strength": 0.43, "randomness": 0.38, "affect": {"expression": "$braidWoven"}, "profile": [[0, 0], [0.2257, 0.8784], [1, 1]]}, "ui": {"x": 1200, "y": 0}},
     {"name": "hairTie", "type": "Instance", "params": {"prototype": "groomlab:hairTie", "sizeMode": "fitStrand", "fitWidth": true, "fitScale": 0.85, "orient": "strand", "count": 1, "probability": 1.0, "spinRandom": 1.0, "aspect": 0.92, "scale": 0.02}, "ui": {"x": 1440, "y": 0}},
-    {"name": "noise", "type": "Noise", "params": {"amplitude": 0.02, "frequency": 2.0}, "ui": {"x": 1680, "y": 0}},
+    {"name": "noise", "type": "Noise", "params": {"amplitude": 0.02, "frequency": 0.178}, "ui": {"x": 1680, "y": 0}},
     {"name": "color", "type": "HairColor", "params": {"melanin": 0.55, "redness": 0.1, "melaninRandom": 0.04}, "ui": {"x": 1920, "y": 0}},
     {"name": "width", "type": "Width", "params": {"width": 0.007, "profile": [[0, 1], [0.6, 0.85], [1, 0.1]], "randomness": 0.0, "tipTaper": 0.0}, "ui": {"x": 2160, "y": 0}},
     {"name": "output", "type": "Output", "ui": {"x": 2400, "y": 0}}

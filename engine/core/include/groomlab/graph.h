@@ -388,12 +388,17 @@ struct ParamSpec {
     // field.h): a Map's rgb output colors it per strand, times the param's own color.
     bool colorField = false;
     // When `unit` holds: while another param of the node holds one of `in` (ParamCondition's
-    // `param` and `in`; empty: always). Noise's frequency is per scene unit in world space and
-    // per strand length in strand space. Fitting and UIs showing units both read it.
+    // `param` and `in`; empty: always). Fitting and UIs showing units both read it.
     // A field node plugged into a param needs no unit: the param's own number times the field's
     // value is what it takes (field.h), so field nodes' ranges are factors (masks, 0-1) and fitting
     // the param fits it.
     ParamCondition unitWhen = {};
+    // A unit's condition for nodes saved before a version alone (`unitWhenBefore`, 0: none): from that
+    // version on the unit always holds (Noise's frequency per scene unit in strand space too from
+    // version 3; before, per strand length there). Fitting and scaling with the scalp read it, by the
+    // node's saved version; UIs show the unit as the newest nodes take it.
+    int unitWhenBefore = 0;
+    ParamCondition unitWhenOld = {};
     // A text param naming a strand channel: whether the node writes or reads it (ChannelUse).
     ChannelUse channel = ChannelUse::None;
     // A reading param whose default channel may well be missing, the node then doing without it by
@@ -489,6 +494,15 @@ struct ParamSpec {
     ParamSpec units(std::string u) const {
         ParamSpec s = *this;
         s.unit = std::move(u);
+        return s;
+    }
+    // `unit` only while `param` holds one of `values`, for nodes saved before `version` (from it on,
+    // always: unitWhenBefore).
+    ParamSpec unitsWhenBefore(int version, std::string param, std::vector<std::string> values) const {
+        ParamSpec s = *this;
+        s.unitWhenBefore = version;
+        s.unitWhenOld.param = std::move(param);
+        s.unitWhenOld.in = std::move(values);
         return s;
     }
     // `unit` only while `param` holds one of `values` (unitWhen).

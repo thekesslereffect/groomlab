@@ -2527,7 +2527,9 @@ public:
     std::string typeName() const override { return op::kNoise; }
     // 2: one octave by default (nodes saved before keep 2: ParamSpec::formerDefault). 3: keepLength
     // on by default (nodes saved before keep the hair the noise lengthened), and its profile by arc
-    // length, each point's share of its strand's length (before: by point index).
+    // length, each point's share of its strand's length (before: by point index); in strand space its
+    // frequency per scene unit along the hair, by arc length (before: per strand length, by point
+    // index: every strand the same number of waves whatever its length).
     int version() const override { return 3; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
@@ -2535,9 +2537,12 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"amplitude", 0.2, "Displacement size, scene units (mappable, per point)", "length"}.soft(0, 1),
-            ParamSpec{"frequency", 3.0, "Features per scene unit (world) or per strand length (strand) (mappable)", "perLength"}
-                .unitsWhen("space", {"world"})
-                .soft(0, 20),
+            ParamSpec{"frequency", 0.5, "Features per scene unit, along the hair (strand) or through space (world) "
+                                        "(mappable). Nodes saved before version 3: per strand length in strand space",
+                      "perLength"}
+                .unitsWhenBefore(3, "space", {"world"})
+                .soft(0, 20)
+                .formerDefault(3, 3.0),
             ParamSpec{"octaves", std::int64_t{1}, "Fractal octaves"}.range(1, 8).adv().formerDefault(2, std::int64_t{2}),
             {"profile", Ramp::linear(0.0f, 1.0f), "Amplitude along the length, root to tip"},
             {"space", std::string("strand"), "strand: independent per strand; world: coherent across strands", "",

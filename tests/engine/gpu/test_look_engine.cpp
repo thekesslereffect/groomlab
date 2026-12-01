@@ -1745,6 +1745,9 @@ TEST_P(LookEngineTest, ANegativeClumpRepelsAsTheCpuDoes) {
     // way its rounding decides, the GPU's and the CPU's apart by up to 1e-3 there.)
     LookGraph g;
     g.clump = R"("version": 1, "params": {"strength": -0.7, "repelRadius": 0.6})";
+    // (A wave of Noise over the 3-unit strands, as it was per strand length: its frequency per unit
+    // along the hair.)
+    g.noise = R"("params": {"amplitude": 0.3, "frequency": 0.33, "octaves": 2})";
     EXPECT_GPU_MATCHES(g.json(), gpu::Overrides{}, g.json());
     LookGraph pull = g;
     pull.clump = R"("version": 1, "params": {"strength": 0.8, "repelRadius": 0.6})";
@@ -4315,6 +4318,7 @@ TEST_P(LookEngineTest, SelfCollideDragsAsTheCpuDoes) {
     // (No tip taper: the cross-sections it splats one width to the tip, none tapering by a length the
     // GPU rounds otherwise, which the grid's threshold would flip.)
     g.width = R"("params": {"width": 0.08, "tipTaper": 0.0})";
+    g.noise = R"("params": {"amplitude": 0.3, "frequency": 0.33, "octaves": 2})";  // (a wave over the 3-unit strands)
     g.after = "SelfCollide";
     const std::string graph = g.json();
     EXPECT_GPU_POINTS_MATCH(graph, (gpu::Overrides{{"after", {{"strength", 0.5}}}}), withParam(graph, "after", "strength", 0.5));
@@ -4323,7 +4327,7 @@ TEST_P(LookEngineTest, SelfCollideDragsAsTheCpuDoes) {
                             withParam(graph, "after", "profile", nlohmann::json::parse("[[0, 0], [0.4, 0.5], [1, 1]]")));
     const std::string clumped = R"("params": {"strength": 0.9})";
     GroomData data = groom(withoutClearance(chainGraph({{"Clump", LookGraph::ownCenters(clumped)}, {"SelfCollide", ""},
-                                                        {"Noise", R"("params": {"amplitude": 0.1})"}})));
+                                                        {"Noise", R"("params": {"amplitude": 0.1, "frequency": 1.0})"}})));
     GroomSession session(data);
     ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
     {
@@ -5485,7 +5489,8 @@ TEST(GpuPreview, ShapersAreTheGpusAndMirrorStartsARun) {
 
 // Noise's params kinking the strands before a shaper (the GPU's Noise ahead of it in a run),
 // stretching them as it goes (keepLength off), so a RestoreLength after it has lengths to restore.
-const std::string kKinks = R"("params": {"amplitude": 0.25, "frequency": 2.5, "keepLength": false})";
+// (Per unit along the hair: 2.5 kinks over the fixture's 3-unit strands.)
+const std::string kKinks = R"("params": {"amplitude": 0.25, "frequency": 0.83, "keepLength": false})";
 
 // The shaper `type` (its JSON past the type) after a Noise, then Gravity: its run from itself, from
 // the Noise before it and from Interpolate (a dab's), and a dab on the guides, against the CPU's.
@@ -5768,10 +5773,14 @@ TEST_P(LookEngineTest, TheShapersAtAHundredThousandStrands) {
         g.scatter = R"("params": {"density": 500.0, "length": 3.0})";
         g.after = type;
         g.afterParams = params;
-        // (Flow: its clumps gathered onto their axes. Where a strand lies a rounding from one of
-        // Flow's decisions its lay is the GPU's own (expectFlowClose); packed locks put one of these
-        // 100k strands at such a place, 5e-2 apart.)
-        if (std::string(type) == "Flow") g.clump = R"("params": {"strength": 0.8, "packing": 0.0})";
+        // (Flow: its clumps gathered onto their axes, a wave of Noise over its 3-unit strands. Where
+        // a strand lies a rounding from one of Flow's decisions its lay is the GPU's own
+        // (expectFlowClose); packed locks, or more waves, put one of these 100k strands at such a
+        // place, 5e-2 apart.)
+        if (std::string(type) == "Flow") {
+            g.clump = R"("params": {"strength": 0.8, "packing": 0.0})";
+            g.noise = R"("params": {"amplitude": 0.3, "frequency": 0.33, "octaves": 2})";
+        }
         GroomSession session(std::string(type) == "Flow" ? flowGroom(g.json(), true, true, 800.0) : groom(g.json()));
         ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
         EXPECT_GT(session.last().strands->strandCount(), 90000u);

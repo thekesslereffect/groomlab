@@ -133,6 +133,8 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             s->flag[1] = params.getString("space") == "world" ? 1 : 0;
             s->flag[2] = params.getString("mode") == "kinky" ? 1 : 0;
             s->flag[3] = params.getBool("keepLength") ? 1 : 0;  // (look.slang keepLengthOf; saved version 2 nodes: off)
+            // Strand space by arc length, per scene unit (version 3: look.slang noisePerLength).
+            s->value[3] = r.nodeVersion == 1 || r.nodeVersion == 2 ? 0.0f : 1.0f;
             s->ramp = r.ramp("profile");  // a plugged curve too
             s->tabled = true;
             return true;

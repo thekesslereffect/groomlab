@@ -320,6 +320,13 @@ std::string unitOf(const json& node, const std::string& param, int depth = 0) {
     }
     const json* spec = paramSpec(type, param);
     if (!spec || !nodeConditionHolds(node, spec->value("unitWhen", json()))) return {};
+    // A node saved before unitWhenBefore's version: the unit only while its old condition holds (a
+    // node without a version is the newest).
+    const json before = spec->value("unitWhenBefore", json());
+    if (before.is_object() && node.contains("version") && node["version"].is_number_integer() &&
+        node["version"].get<int>() < before.value("before", 0) && !nodeConditionHolds(node, before)) {
+        return {};
+    }
     return spec->value("unit", std::string());
 }
 

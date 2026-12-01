@@ -2914,9 +2914,19 @@ void keepLengthOf(uint begin, uint n) {
 
 // ---- Noise -------------------------------------------------------------------------------------
 //
-// gValue: amplitude (field 0, per point allowed), frequency (field 2, per strand), fraction (field 1, at the root);
-// gFlag: octaves, world space, kinky, keepLength (then keepLengthOf). The strand's numbers: its noise offset, its
-// fraction draw.
+// gValue: amplitude (field 0, per point allowed), frequency (field 2, per strand), fraction (field 1, at the root),
+// per length (version 3: in strand space each point at its arc length times the frequency, the octaves
+// faded by the segments' length; before, at its share of the points times it, every strand the same
+// number of waves); gFlag: octaves, world space, kinky, keepLength (then keepLengthOf). The strand's
+// numbers: its noise offset, its fraction draw.
+bool noisePerLength() { return gValue.w != 0.0f; }
+// The arc length of a strand's points as they came, exactly (correctly rounded steps, summed from the
+// root: the same bits in every kernel and on the CPU): to point i, and all of it.
+float noiseArcTo(uint begin, uint i) {
+    PRECISE float arc = 0.0f;
+    for (uint k = 1; k <= i; ++k) arc = arc + lengthExact(loadPoint(begin + k) - loadPoint(begin + k - 1));
+    return arc;
+}
 
 // Kinky: knot k's offset, and the offset at u knots along, straight between
 // the knots around it.
@@ -2972,12 +2982,14 @@ float noiseFrequency(uint s) { return fieldAt(2, gValue.y, s, 0); }
 float3 noiseAt(uint s, uint i, uint n, uint p, float3 v) {
     const float a = noiseAmplitude(s, i, n, p, profileOfPoint(p - i, i, n));
     if (a == 0.0f) return v;
-    const float t = paramAt(i, n);
     const float f = noiseFrequency(s);
-    if (gFlag.z != 0u) return v + kinkAt(strandData(s).xyz, t * f) * a;
-    const float3 q = gFlag.y != 0 ? v * f : strandData(s).xyz + float3(0, 0, t * f);
+    const bool perLength = gFlag.y == 0u && noisePerLength();
+    const float u = perLength ? noiseArcTo(p - i, i) * f : paramAt(i, n) * f;  // (strand space: along it)
+    if (gFlag.z != 0u) return v + kinkAt(strandData(s).xyz, u) * a;
+    const float3 q = gFlag.y != 0 ? v * f : strandData(s).xyz + float3(0, 0, u);
     const float segments = float(n - 1);
-    const float spacing = gFlag.y != 0 ? strandLength(strandBegin(s), n) * f / segments : f / segments;
+    const float spacing = gFlag.y != 0 ? strandLength(strandBegin(s), n) * f / segments
+                        : perLength ? noiseArcTo(p - i, n - 1) * f / segments : f / segments;
     return v + vectorNoise(q, spacing) * a;
 }
 
@@ -2988,6 +3000,11 @@ void noiseStrand(uint s, uint begin, uint n) {
     const float length = gFlag.z == 0u && gFlag.y != 0u ? strandLength(begin, n) : 0.0f;
     const float3 base = strandData(s).xyz;
     const float f = noiseFrequency(s);
+    // Strand space per length (version 3): each point by its arc length (noiseArcTo's sums, step by
+    // step), the octaves faded by the strand's segments' mean length.
+    const bool perLength = gFlag.y == 0u && noisePerLength();
+    const float total = perLength && gFlag.z == 0u ? noiseArcTo(begin, n - 1) : 0.0f;
+    PRECISE float arc = 0.0f;
     KinkKnots knots;
     knots.k = 0.0f;
     knots.below = float3(0.0f, 0.0f, 0.0f);
@@ -2996,16 +3013,17 @@ void noiseStrand(uint s, uint begin, uint n) {
     Along along = alongStart(begin, n);
     for (uint i = 1; i < n; ++i) {
         const float3 v = loadPoint(begin + i);
+        if (perLength) arc = arc + lengthExact(v - loadPoint(begin + i - 1));
         const float a = noiseAmplitude(s, i, n, begin + i, profileAlong(along, i));
         float3 moved = v;
         if (a != 0.0f) {
-            const float t = paramAt(i, n);
+            const float u = perLength ? arc * f : paramAt(i, n) * f;
             if (gFlag.z != 0u) {
-                moved = v + kinkAlong(knots, base, t * f) * a;
+                moved = v + kinkAlong(knots, base, u) * a;
             } else {
-                const float3 q = gFlag.y != 0 ? v * f : base + float3(0, 0, t * f);
+                const float3 q = gFlag.y != 0 ? v * f : base + float3(0, 0, u);
                 const float segments = float(n - 1);
-                const float spacing = gFlag.y != 0 ? length * f / segments : f / segments;
+                const float spacing = gFlag.y != 0 ? length * f / segments : perLength ? total * f / segments : f / segments;
                 moved = v + vectorNoise(q, spacing) * a;
             }
         }
@@ -3057,9 +3075,12 @@ void noiseStrandAlone(uint s, uint begin, uint n) {
         noiseStrand(s, begin, n);
         return;
     }
-    // Each octave's seed and its weight at the strand's spacing (vectorNoise's: octaveWeights).
+    // Each octave's seed and its weight at the strand's spacing (vectorNoise's: octaveWeights); per
+    // length (version 3), each point by its arc length, as noiseStrand's.
     const float f = noiseFrequency(s);
-    const float spacing = f / float(n - 1);
+    const bool perLength = noisePerLength();
+    const float spacing = (perLength ? noiseArcTo(begin, n - 1) * f : f) / float(n - 1);
+    PRECISE float arc = 0.0f;
     uint2 seeds[8];
     float weights[8];
     float cells = spacing;
@@ -3074,12 +3095,13 @@ void noiseStrandAlone(uint s, uint begin, uint n) {
     Along along = alongStart(begin, n);
     for (uint i = 1; i < n; ++i) {
         const float3 v = loadPoint(begin + i);
+        if (perLength) arc = arc + lengthExact(v - loadPoint(begin + i - 1));
         const float a = noiseAmplitude(s, i, n, begin + i, profileAlong(along, i));
         if (a == 0.0f) {
             storePoint(gOut, begin + i, v);
             continue;
         }
-        const float3 q = offset + float3(0, 0, paramAt(i, n) * f);
+        const float3 q = offset + float3(0, 0, perLength ? arc * f : paramAt(i, n) * f);
         storePoint(gOut, begin + i, v + cachedNoise(cache, q) * a);
     }
 }

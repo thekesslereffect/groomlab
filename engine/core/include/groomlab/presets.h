@@ -91,8 +91,9 @@ constexpr double kDefaultsScalpSize = 20.0;
 // length or width units (numbers, every component of a vector, and the min and max of maps,
 // inside compounds too, and a compound's exposed params by the inner params they set) by
 // size / recorded, densities by its inverse square, per-length rates (unit "perLength") by its
-// inverse. A param's unit is its spec's (ParamSpec::unit) while its unitWhen holds (Noise's
-// frequency in world space only); an Expression's variable that says its unit
+// inverse. A param's unit is its spec's (ParamSpec::unit) while its unitWhen holds, and for a node
+// saved before its unitWhenBefore's version while that condition holds (Noise's frequency of
+// version 2 in world space only); an Expression's variable that says its unit
 // ({"value": 2, "unit": "length"}) fits by it. Field nodes plugged into a param stay: the param's
 // own number times the field is what it takes (field.h), so their ranges are factors. A param of
 // those units a node leaves at its spec default is set to the default fitted the same way (the

@@ -182,12 +182,12 @@ class GraphApiTest(unittest.TestCase):
                          ["pick", "inputPoints", "inputCurves", "upstreamClump", "upstreamClumpCurves"])  # (issue #115)
         self.assertIsNone(self.catalog.param_spec("Clump", "shapeFrom"))
         self.assertTrue(ge.shown_when(self.catalog.param_spec("Merge", "blend"), {}.get))
-        # A unit by another param (unitWhen): Noise's frequency per scene unit in world space only.
+        # Noise's frequency per scene unit in either space (version 3: along the hair in strand space).
         frequency = self.catalog.param_spec("Noise", "frequency")
         self.assertEqual(ge.unit_of(frequency, {"space": "world"}.get), "perLength")
-        self.assertEqual(ge.unit_of(frequency, {"space": "strand"}.get), "")
+        self.assertEqual(ge.unit_of(frequency, {"space": "strand"}.get), "perLength")
         self.assertEqual(ge.unit_of(self.catalog.param_spec("Transform", "translate"), {}.get), "length")
-        self.assertEqual(self.catalog.param_spec("Width", "randomness")["default"], 0.0)
+        self.assertEqual(self.catalog.param_spec("Width", "randomness")["default"], 0.2)
         self.assertTrue(self.catalog.param_spec("Gravity", "strength")["mappable"])
         self.assertTrue(self.catalog.param_spec("Displace", "distance")["mappable"])
         graph = groomlab.get_graph(self.groom, expand_default=True)
