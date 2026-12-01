@@ -253,10 +253,18 @@ def check_radial(doc, used):
     menu = doc["radialMenu"]
     actions = doc["actions"]
 
-    def visit(items, where):
+    compass = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    root_slots = menu.get("slots", 8)
+
+    def visit(items, where, slots=8):
         positions = [item["position"] for item in items]
         if len(set(positions)) != len(positions):
             fail("marking_menu.json: %s has a position twice" % where)
+        for position in positions:  # a compass point (a ring of 8), else a slot number
+            if (position not in compass) if slots == 8 else not (isinstance(position, int) and 0 <= position < slots):
+                fail("marking_menu.json: %s: %r is not a slot of a ring of %d" % (where, position, slots))
+        if len(items) > slots:
+            fail("marking_menu.json: %s has %d items in %d slots" % (where, len(items), slots))
         for i, item in enumerate(items):
             here = "%s[%d]" % (where, i)
             kinds = [k for k in ("tool", "action", "items", "generator") if k in item]
@@ -269,7 +277,7 @@ def check_radial(doc, used):
                 if item["action"] not in actions:
                     fail("marking_menu.json: %s: %r is not in actions.json" % (here, item["action"]))
             visit(item.get("items", []), here)
-    visit(menu["items"], "radialMenu/items")
+    visit(menu["items"], "radialMenu/items", root_slots)
     options = menu["brushOptions"]
     for tool, rows in options["tools"].items():
         here = "radialMenu/brushOptions/tools/" + tool

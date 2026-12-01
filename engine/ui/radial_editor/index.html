@@ -1,0 +1,92 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radial Editor</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">GroomLab <b>Radial Editor</b></div>
+  <div class="profile">
+    <select id="profileSel" title="The profile you are editing: each is a radial menu of your own. ● is the one GroomLab shows"></select>
+    <button id="profileBtn" title="New, duplicate, rename, delete, import and export profiles">Profile ▾</button>
+    <button id="useBtn" title="Show this profile's menu in GroomLab (Alt+S)">Use in GroomLab</button>
+    <span class="inuse" id="inUse" title="GroomLab shows this profile's menu">● In use</span>
+  </div>
+  <div class="seg" id="modeSeg" role="tablist">
+    <button data-mode="edit" class="on" title="Arrange the rings: drag pills between slots, click one to edit it (E)">Edit</button>
+    <button data-mode="test" title="Use the menu as in GroomLab: hold the mouse button or S, flick, let go (T)">Test</button>
+  </div>
+  <nav class="crumbs" id="crumbs"></nav>
+  <div class="spacer"></div>
+  <span class="status" id="status"></span>
+  <button id="lookBtn" title="The menu's look: pills, or pie wedges">Look</button>
+  <button id="undoBtn" title="Undo (Ctrl+Z)">Undo</button>
+  <button id="redoBtn" title="Redo (Ctrl+Y)">Redo</button>
+  <label class="check" id="mayaWrap" hidden title="Also write the menu into Maya's GroomLab install"><input type="checkbox" id="mayaChk"> + Maya</label>
+  <button id="saveBtn" class="primary" title="Save this profile (Ctrl+S)">Save</button>
+  <div class="menu-pop" id="morePop" hidden>
+    <button id="newBtn">New profile…</button>
+    <button id="dupBtn">Duplicate…</button>
+    <button id="renameBtn">Rename…</button>
+    <button id="deleteBtn" class="danger">Delete…</button>
+    <hr>
+    <button id="importBtn">Import profile…</button>
+    <button id="exportBtn">Export profile…</button>
+    <hr>
+    <button id="reloadBtn">Revert unsaved changes</button>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+  </div>
+</header>
+
+<div class="banner" id="draftBanner" hidden>
+  <span id="draftText">An unsaved draft is here from before.</span>
+  <button id="draftRestore" class="primary">Restore draft</button>
+  <button id="draftDiscard">Discard it</button>
+</div>
+
+<main class="cols">
+  <aside class="side left">
+    <div class="side-head">Menu</div>
+    <div class="tree" id="tree"></div>
+    <div class="side-head">Checks <span class="count" id="warnCount"></span></div>
+    <div class="warns" id="warns"></div>
+  </aside>
+
+  <section class="stage-wrap">
+    <div class="stage-tools" id="stageTools"></div>
+    <div class="stage" id="stage" tabindex="0">
+      <div class="stage-layer" id="layer"></div>
+      <div class="stage-hint" id="hint"></div>
+    </div>
+    <div class="zoom">
+      <span>Size</span><input type="range" id="zoom" min="0.75" max="2.5" step="0.05" value="1.5"><span id="zoomVal"></span>
+    </div>
+  </section>
+
+  <aside class="side right">
+    <div class="side-head" id="inspHead">Inspector</div>
+    <div class="insp" id="insp"></div>
+  </aside>
+</main>
+
+<div class="modal" id="picker" hidden>
+  <div class="modal-card">
+    <div class="modal-head">
+      <div class="seg" id="pickTabs"></div>
+      <input id="pickSearch" placeholder="Search…" autocomplete="off">
+      <button class="x" id="pickClose" title="Close (Esc)">✕</button>
+    </div>
+    <div class="pick-list" id="pickList"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script src="flexgap.js"></script>
+<script src="pie.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

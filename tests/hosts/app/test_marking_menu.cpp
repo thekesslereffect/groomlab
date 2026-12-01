@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // The radial menu over the viewport (marking_menu.h, AppActions::radialMenuItems): its rings from
-// engine/ui/marking_menu.json's radialMenu (Masking, Visibility, Brushes A and B, the picked
+// engine/ui/marking_menu.json's radialMenu (Visibility, the brushes, the picked
 // brush's options), its layout (no pill over another, inside the viewport), submenus opening on a
 // drag and on a click, back to the ring before, release-to-pick and click-to-pick, and Y + click in
-// the window's viewport picking a brush, an option and an action. The offscreen platform; no dialog.
+// the window's viewport picking a brush, an option and an action; the profiles (radial_profiles.h:
+// the person's own menus, in a folder of the test's) and the Radial Editor's server. The offscreen
+// platform; no dialog.
 
+#include <functional>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -16,8 +20,12 @@
 #include <QMouseEvent>
 #include <QShortcut>
 #include <QDialog>
+#include <QDir>
+#include <QFile>
 #include <QKeySequenceEdit>
 #include <QSpinBox>
+#include <QTemporaryDir>
+#include <QUrlQuery>
 #include <QWheelEvent>
 
 #include <gtest/gtest.h>
@@ -29,9 +37,12 @@
 #include "definitions.h"
 #include "groomlab/brush.h"
 #include "groomlab/brush_catalog.h"
+#include "groom_tools.h"
 #include "main_window.h"
+#include "tube_panel.h"
 #include "marking_menu.h"
 #include "overlay.h"
+#include "radial_profiles.h"
 #include "viewport.h"
 
 namespace groomlab::app {
@@ -42,6 +53,29 @@ using Item = MarkingMenu::Item;
 using Kind = MarkingMenu::Item::Kind;
 
 const std::string kSampleGroom = std::string(GROOMLAB_TEST_DATA) + "/strokes/strokes.groom";
+
+// Every test of this binary reads its own empty profiles folder, never the person's
+// (%APPDATA%/GroomLab/radial_menus): the menu is the shipped one unless a test picks a profile.
+class ProfilesFolder : public ::testing::Environment {
+public:
+    void SetUp() override {
+        dir_ = std::make_unique<QTemporaryDir>();
+        qputenv("GROOMLAB_RADIAL_MENUS", dir_->path().toUtf8());
+    }
+    void TearDown() override { dir_.reset(); }
+
+private:
+    std::unique_ptr<QTemporaryDir> dir_;
+};
+const ::testing::Environment* const kProfilesFolder = ::testing::AddGlobalTestEnvironment(new ProfilesFolder);
+
+// A test's own profiles folder, emptied after it.
+struct ScopedProfiles {
+    QTemporaryDir dir;
+    QByteArray before = qgetenv("GROOMLAB_RADIAL_MENUS");
+    ScopedProfiles() { qputenv("GROOMLAB_RADIAL_MENUS", dir.path().toUtf8()); }
+    ~ScopedProfiles() { qputenv("GROOMLAB_RADIAL_MENUS", before); }
+};
 
 void mouse(QWidget* w, QEvent::Type type, const QPointF& at, Qt::MouseButton button = Qt::LeftButton) {
     const Qt::MouseButtons held = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::MouseButtons(button);
@@ -73,15 +107,15 @@ Item submenu(const char* label, const char* position, std::vector<Item> items) {
     return item;
 }
 
-// Two rings by hand (no window): Brushes A (NW, three brushes) and Masking (S), and Cut at E.
+// Two rings by hand (no window): Brushes A (NW, three brushes) and Visibility (S), and Cut at E.
 std::vector<Item> handItems() {
     Item full;
     full.kind = Kind::Action;
-    full.id = "mask.full";
-    full.label = QStringLiteral("Full");
+    full.id = "visibility.invert";
+    full.label = QStringLiteral("Invert");
     full.position = MarkingMenu::positionIndex("W");
     return {submenu("Brushes A", "NW", {tool("draw", "W"), tool("comb", "NW"), tool("slide", "N")}),
-            submenu("Masking", "S", {full, tool("select", "SW"), tool("freeze", "SE")}), tool("cut", "E")};
+            submenu("Visibility", "S", {full, tool("select", "SW"), tool("freeze", "SE")}), tool("cut", "E")};
 }
 
 void expectLaidOut(const MarkingMenu& menu, const QRect& host) {
@@ -114,22 +148,15 @@ TEST(AppMarkingMenu, ItemsFollowTheDefinitions) {
     for (std::size_t i = 0; i < root.size(); ++i) {
         EXPECT_EQ(items[i].kind, Kind::Submenu);
         EXPECT_EQ(items[i].label.toStdString(), root[i].at("label").get<std::string>());
-        EXPECT_EQ(items[i].position, MarkingMenu::positionIndex(root[i].at("position").get<std::string>()));
+        const json& position = root[i].at("position");  // a compass point, or a slot number (radialMenu.slots)
+        EXPECT_EQ(items[i].position, position.is_number_integer() ? position.get<int>() : MarkingMenu::positionIndex(position.get<std::string>()));
         positions.insert(items[i].position);
     }
     EXPECT_EQ(positions.size(), root.size()) << "a compass point each";
-    // Masking down, Visibility left, Brush Options right (as asked), the brushes up.
-    const Item* masking = find(items, "Masking");
+    // Visibility and Brush Options (wherever the designer puts them), the brushes in their rings.
     const Item* visibility = find(items, "Visibility");
     const Item* options = find(items, "Brush Options");
-    ASSERT_TRUE(masking && visibility && options);
-    EXPECT_EQ(masking->position, MarkingMenu::positionIndex("S"));
-    EXPECT_EQ(visibility->position, MarkingMenu::positionIndex("W"));
-    EXPECT_EQ(options->position, MarkingMenu::positionIndex("E"));
-    // Masking: Full, Empty, Select (the tool), Quick Select, Mask Brush (the freeze tool).
-    ASSERT_TRUE(find(masking->items, "mask.full") && find(masking->items, "mask.empty") && find(masking->items, "mask.quickSelect"));
-    ASSERT_TRUE(find(masking->items, "select") && find(masking->items, "freeze"));
-    EXPECT_EQ(find(masking->items, "freeze")->label, QStringLiteral("Mask Brush"));
+    ASSERT_TRUE(visibility && options);
     // Visibility: Select, Show All, Invert, the hair and the guides (labelled by what they will do:
     // both show now).
     for (const char* id : {"visibility.select", "visibility.showAll", "visibility.invert"}) EXPECT_TRUE(find(visibility->items, id)) << id;
@@ -139,35 +166,35 @@ TEST(AppMarkingMenu, ItemsFollowTheDefinitions) {
     EXPECT_FALSE(hair->checkable);
     EXPECT_EQ(hair->label, QStringLiteral("Hide Hair"));
     EXPECT_EQ(guides->label, QStringLiteral("Hide Guides"));
-    // The brushes, each with its icon and category color.
-    std::vector<std::string> a, b;
-    for (const Item& item : find(items, "Brushes A")->items) a.push_back(item.id);
-    for (const Item& item : find(items, "Brushes B")->items) b.push_back(item.id);
-    EXPECT_EQ(std::set<std::string>(a.begin(), a.end()), (std::set<std::string>{"draw", "comb", "slide", "smooth", "shape", "roots", "flow", "place"}));
-    EXPECT_EQ(std::set<std::string>(b.begin(), b.end()), (std::set<std::string>{"lift", "twist", "attract", "part", "cut", "erase"}));
-    for (const Item& item : find(items, "Brushes A")->items) {
-        EXPECT_FALSE(item.icon.isEmpty()) << item.id;
-        EXPECT_TRUE(item.color.isValid()) << item.id;
-    }
-    // Every action is one the app binds.
+    // The brushes, each with its icon and category color; every action one the app binds.
     const ui::Bindings bound = AppActions::bindings(window);
-    for (const Item* ring : {masking, visibility}) {
-        for (const Item& item : ring->items) {
+    std::size_t brushes = 0;
+    std::function<void(const std::vector<Item>&)> visit = [&](const std::vector<Item>& ring) {
+        for (const Item& item : ring) {
+            if (item.kind == Kind::Tool) {
+                ++brushes;
+                EXPECT_FALSE(item.icon.isEmpty()) << item.id;
+                EXPECT_TRUE(item.color.isValid()) << item.id;
+            }
             if (item.kind == Kind::Action) EXPECT_TRUE(bound.count(item.id)) << item.id;
+            visit(item.items);
         }
-    }
+    };
+    visit(items);
+    EXPECT_GE(brushes, 8u);
 }
 
 TEST(AppMarkingMenu, BrushOptionsFollowThePickedBrush) {
     MainWindow window;
     ASSERT_TRUE(window.openGroom(QString::fromStdString(kSampleGroom)));
     auto options = [&] { return *find(AppActions::radialMenuItems(window), "Brush Options"); };
-    // Comb: Stretch, a switch with its state.
+    // Comb: Stretch and Add points, switches with their state, by the brush panel's names.
     window.brush().setTool("comb");
     window.brush().settings().brush.stretch = false;
+    window.brush().settings().brush.stretchAddsPoints = true;
     Item comb = options();
     EXPECT_TRUE(comb.enabled);
-    ASSERT_EQ(comb.items.size(), 1u);
+    ASSERT_EQ(comb.items.size(), 2u);
     EXPECT_EQ(comb.items[0].kind, Kind::Option);
     EXPECT_EQ(comb.items[0].id, "stretch");
     EXPECT_TRUE(comb.items[0].checkable);
@@ -175,6 +202,11 @@ TEST(AppMarkingMenu, BrushOptionsFollowThePickedBrush) {
     AppActions::runMarkingMenuItem(window, comb.items[0]);
     EXPECT_TRUE(window.brush().settings().brush.stretch) << "picked: flipped";
     EXPECT_TRUE(options().items[0].checked);
+    EXPECT_EQ(comb.items[1].id, "stretchAddsPoints");
+    EXPECT_EQ(comb.items[1].label, QStringLiteral("Add points"));
+    EXPECT_TRUE(comb.items[1].checked);
+    AppActions::runMarkingMenuItem(window, comb.items[1]);
+    EXPECT_FALSE(window.brush().settings().brush.stretchAddsPoints) << "picked: flipped";
     // Smooth: All, Length, Shape, Curve, the one on checked.
     window.brush().setTool("smooth");
     Item smooth = options();
@@ -184,19 +216,38 @@ TEST(AppMarkingMenu, BrushOptionsFollowThePickedBrush) {
     EXPECT_TRUE(smooth.items[3].checked) << "Curve, as Smooth always was";
     AppActions::runMarkingMenuItem(window, smooth.items[1]);
     EXPECT_EQ(window.brush().settings().brush.smoothMode, SmoothMode::Length);
-    // Tube: Width, Flatness, Twist, Make braid, Unbraid, Always Visible; Roots: Draw Root, Edit Root, Always Visible.
+    // Tube and Roots: their rows of radialMenu.brushOptions as the file lists them (Tube's Width,
+    // Flatness, Twist first), each an option or an action.
+    auto expected = [](const char* tool) {
+        std::vector<std::string> out;
+        for (const json& row : ui::Definitions::shipped().get("radialMenu/brushOptions/tools").at(tool))
+            out.push_back(row.contains("action") ? row.at("action").get<std::string>()
+                                                 : row.at("setting").get<std::string>() + (row.contains("value") ? "=" + row.at("value").get<std::string>() : ""));
+        return out;
+    };
     window.brush().setTool("shape");
     Item tube = options();
     std::vector<std::string> ids;
     for (const Item& item : tube.items) ids.push_back(item.value.empty() ? item.id : item.id + "=" + item.value);
-    EXPECT_EQ(ids, (std::vector<std::string>{"tubeChannel=width", "tubeChannel=flatness", "tubeChannel=twist", "tube.makeBraid", "tube.unbraid",
-                                                "display.tubesAlways"}));
+    EXPECT_EQ(ids, expected("shape"));
+    ASSERT_GE(ids.size(), 3u);
+    EXPECT_EQ(std::vector<std::string>(ids.begin(), ids.begin() + 3),
+              (std::vector<std::string>{"tubeChannel=width", "tubeChannel=flatness", "tubeChannel=twist"}));
     AppActions::runMarkingMenuItem(window, tube.items[1]);
     EXPECT_EQ(window.brush().settings().brush.tubeChannel, TubeChannel::Flatness);
     window.brush().setTool("roots");
     ids.clear();
     for (const Item& item : options().items) ids.push_back(item.value.empty() ? item.id : item.id + "=" + item.value);
-    EXPECT_EQ(ids, (std::vector<std::string>{"tube.drawRoot", "tube.editRoot", "display.tubesAlways"}));
+    EXPECT_EQ(ids, expected("roots"));
+    // Select Root: the card's Select root, checked while in it; picked again, back to Draw root.
+    auto selectRoot = [&] { return *find(options().items, "Select Root"); };
+    EXPECT_FALSE(selectRoot().checked);
+    AppActions::runMarkingMenuItem(window, selectRoot());
+    EXPECT_TRUE(window.brush().rootMode());
+    EXPECT_EQ(window.brush().roots().mode(), RootTubeTool::Mode::Select);
+    EXPECT_TRUE(selectRoot().checked);
+    AppActions::runMarkingMenuItem(window, selectRoot());
+    EXPECT_EQ(window.brush().roots().mode(), RootTubeTool::Mode::Place);
     // A brush without options: the submenu there, disabled, saying so.
     window.brush().setTool("lift");
     Item lift = options();
@@ -220,7 +271,7 @@ TEST(AppMarkingMenu, LayoutKeepsItemsApartAndInside) {
     // Each item on its side of the middle.
     EXPECT_LT(menu.itemRect(menu.indexOf("Brushes A")).bottom(), middle.y());
     EXPECT_LT(menu.itemRect(menu.indexOf("Brushes A")).right(), middle.x());
-    EXPECT_GT(menu.itemRect(menu.indexOf("Masking")).top(), middle.y());
+    EXPECT_GT(menu.itemRect(menu.indexOf("Visibility")).top(), middle.y());
     EXPECT_GT(menu.itemRect(menu.indexOf("cut")).left(), middle.x() + MarkingMenu::kDeadZone);
     // A submenu's ring, around its pill, laid out the same way.
     menu.open(menu.indexOf("Brushes A"));
@@ -232,6 +283,45 @@ TEST(AppMarkingMenu, LayoutKeepsItemsApartAndInside) {
     expectLaidOut(menu, host.rect());
     EXPECT_LT(menu.center().x(), 1270.0);
     EXPECT_LT(menu.center().y(), 890.0);
+}
+
+TEST(AppMarkingMenu, RootRingOfAnotherSlotCount) {
+    // radialMenu.slots: 12 slots, 30 degrees apart from the top; a submenu keeps 8.
+    QWidget host;
+    host.resize(1280, 900);
+    MarkingMenu menu(&host);
+    menu.setRootSlots(12);
+    EXPECT_EQ(menu.rootSlots(), 12);
+    std::vector<Item> items;
+    for (int k = 0; k < 12; ++k) {
+        Item item = tool(k % 2 ? "comb" : "draw", "N");
+        item.id = "slot" + std::to_string(k);
+        item.position = k;
+        items.push_back(item);
+    }
+    items[3] = submenu("Sub", "N", {tool("cut", "E")});
+    items[3].position = 3;  // 90 degrees: right of the middle
+    menu.setItems(items);
+    host.show();
+    const QPointF middle(640.0, 450.0);
+    menu.popup(middle, false);
+    ASSERT_EQ(menu.ring().size(), 12u);
+    const QRectF top = menu.itemRect(0), right = menu.itemRect(3), bottom = menu.itemRect(6);
+    EXPECT_LT(top.bottom(), middle.y());
+    EXPECT_GT(right.left(), middle.x());
+    EXPECT_NEAR(right.center().y(), middle.y(), 1.0);
+    EXPECT_GT(bottom.top(), middle.y());
+    // A flick at 30 degrees picks slot 1, not slot 0 or 2.
+    const qreal a = 30.0 * 3.14159265358979323846 / 180.0;
+    EXPECT_EQ(menu.itemAt(middle + QPointF(std::sin(a), -std::cos(a)) * 60.0), 1);
+    // Its submenu's ring is of 8: Cut at E, right of the submenu's middle.
+    menu.open(3);
+    ASSERT_EQ(menu.depth(), 1);
+    EXPECT_GT(menu.itemRect(0).left(), menu.center().x());
+    EXPECT_NEAR(menu.itemRect(0).center().y(), menu.center().y(), 1.0);
+    // Out of range: clamped.
+    menu.setRootSlots(40);
+    EXPECT_EQ(menu.rootSlots(), MarkingMenu::kMaxSlots);
 }
 
 TEST(AppMarkingMenu, DragIntoASubmenuAndReleaseToPick) {
@@ -265,7 +355,7 @@ TEST(AppMarkingMenu, DragIntoASubmenuAndReleaseToPick) {
     EXPECT_FALSE(menu.shown());
     // Into a submenu and let go there over nothing: it stays open for a click.
     menu.popup(c, true);
-    menu.track(menu.itemRect(menu.indexOf("Masking")).center());
+    menu.track(menu.itemRect(menu.indexOf("Visibility")).center());
     ASSERT_EQ(menu.depth(), 1);
     menu.release(menu.center());
     EXPECT_TRUE(menu.shown());
@@ -293,30 +383,30 @@ TEST(AppMarkingMenu, ClicksOpenGoBackAndClose) {
     std::vector<std::string> picked;
     QObject::connect(&menu, &MarkingMenu::picked, [&picked](const Item& item) { picked.push_back(item.id); });
     const QPointF c(640.0, 320.0);
-    // A click (no drag): open for clicks; a click on Masking opens it, on Full picks the action.
+    // A click (no drag): open for clicks; a click on Visibility opens it, on Invert picks the action.
     menu.popup(c, true);
     menu.release(c + QPointF(2.0, 1.0));
     ASSERT_TRUE(menu.shown());
-    mouse(&menu, QEvent::MouseButtonPress, menu.itemRect(menu.indexOf("Masking")).center());
+    mouse(&menu, QEvent::MouseButtonPress, menu.itemRect(menu.indexOf("Visibility")).center());
     ASSERT_EQ(menu.depth(), 1);
     // Back to the root: Esc, a right click, a click in the middle; at the root they close it.
     key(&menu, QEvent::KeyPress, Qt::Key_Escape);
     EXPECT_EQ(menu.depth(), 0);
     EXPECT_TRUE(menu.shown());
-    menu.open(menu.indexOf("Masking"));
+    menu.open(menu.indexOf("Visibility"));
     mouse(&menu, QEvent::MouseButtonPress, menu.center(), Qt::RightButton);
     EXPECT_EQ(menu.depth(), 0);
-    menu.open(menu.indexOf("Masking"));
+    menu.open(menu.indexOf("Visibility"));
     mouse(&menu, QEvent::MouseButtonPress, menu.center());
     EXPECT_EQ(menu.depth(), 0);
     EXPECT_TRUE(menu.shown());
     // Moving back into the root's middle goes back too.
-    menu.open(menu.indexOf("Masking"));
+    menu.open(menu.indexOf("Visibility"));
     mouse(&menu, QEvent::MouseMove, c);
     EXPECT_EQ(menu.depth(), 0);
-    menu.open(menu.indexOf("Masking"));
-    mouse(&menu, QEvent::MouseButtonPress, menu.itemRect(menu.indexOf("mask.full")).center());
-    EXPECT_EQ(picked, std::vector<std::string>{"mask.full"});
+    menu.open(menu.indexOf("Visibility"));
+    mouse(&menu, QEvent::MouseButtonPress, menu.itemRect(menu.indexOf("visibility.invert")).center());
+    EXPECT_EQ(picked, std::vector<std::string>{"visibility.invert"});
     EXPECT_FALSE(menu.shown());
     // Esc at the root, and a click away from everything, close it.
     menu.popup(c, false);
@@ -349,46 +439,26 @@ TEST(AppMarkingMenu, AltSInTheViewport) {
     EXPECT_FALSE(window.markingMenu()->shown());
     ASSERT_TRUE(window.openGroom(QString::fromStdString(kSampleGroom)));
     ASSERT_EQ(view->toolMode(), Viewport::ToolMode::Camera);
-    // Alt+S: the menu at once, no click; move onto Brushes A (its ring opens), up-left onto Comb and
-    // let S go: the brush on.
+    // Alt+S: the menu at once, no click; move onto Create (its ring opens), down onto Draw and let S
+    // go: the brush on.
     emit altS->activated();
     MarkingMenu* menu = window.markingMenu();
     ASSERT_TRUE(menu->shown());
     EXPECT_FALSE(menu->held());
-    const QPointF pill = menu->itemRect(menu->indexOf("Brushes A")).center();
+    const QPointF pill = menu->itemRect(menu->indexOf("Create")).center();
     mouse(menu, QEvent::MouseMove, pill);
     ASSERT_EQ(menu->depth(), 1);
-    mouse(menu, QEvent::MouseMove, pill + QPointF(-40.0, -40.0));
+    mouse(menu, QEvent::MouseMove, pill + QPointF(0.0, 40.0));
     key(menu, QEvent::KeyRelease, Qt::Key_S);
     EXPECT_FALSE(menu->shown());
     EXPECT_EQ(view->toolMode(), Viewport::ToolMode::Brush);
-    EXPECT_EQ(window.brush().toolId(), "comb");
+    EXPECT_EQ(window.brush().toolId(), "draw");
     // S let go without moving: the menu stays for clicks; Alt+S again closes it.
     emit altS->activated();
     key(menu, QEvent::KeyRelease, Qt::Key_S);
     EXPECT_TRUE(menu->shown());
     emit altS->activated();
     EXPECT_FALSE(menu->shown());
-    // Masking > Select: the Select tool, freezing (never toggled back to the camera).
-    for (int round = 0; round < 2; ++round) {
-        ASSERT_TRUE(window.showMarkingMenu(window.overlay()->rect().center(), false));
-        menu->open(menu->indexOf("Masking"));
-        mouse(menu, QEvent::MouseButtonPress, menu->itemRect(menu->indexOf("select")).center());
-        EXPECT_EQ(view->toolMode(), Viewport::ToolMode::Select) << round;
-        EXPECT_FALSE(window.brush().selectHides);
-    }
-    // Masking > Quick Select from the Comb brush: one pick, then the Comb brush again.
-    view->setToolMode(Viewport::ToolMode::Brush);
-    ASSERT_EQ(window.brush().toolId(), "comb");
-    ASSERT_TRUE(window.showMarkingMenu(window.overlay()->rect().center(), false));
-    menu->open(menu->indexOf("Masking"));
-    mouse(menu, QEvent::MouseButtonPress, menu->itemRect(menu->indexOf("mask.quickSelect")).center());
-    EXPECT_EQ(view->toolMode(), Viewport::ToolMode::Select);
-    emit view->selectionChanged();
-    EXPECT_EQ(view->toolMode(), Viewport::ToolMode::Brush);
-    EXPECT_EQ(window.brush().toolId(), "comb");
-    emit view->selectionChanged();  // (a later pick: nothing to go back to)
-    EXPECT_EQ(view->toolMode(), Viewport::ToolMode::Brush);
     // Visibility > Select: the Select tool, hiding; another tool ends it.
     ASSERT_TRUE(window.showMarkingMenu(window.overlay()->rect().center(), false));
     menu->open(menu->indexOf("Visibility"));
@@ -409,7 +479,7 @@ TEST(AppMarkingMenu, AltSInTheViewport) {
     menu->dismiss();
 }
 
-TEST(AppMarkingMenu, MaskingAndVisibilityActions) {
+TEST(AppMarkingMenu, VisibilityActions) {
     MainWindow window;
     ASSERT_TRUE(window.openGroom(QString::fromStdString(kSampleGroom)));
     const ui::Bindings bound = AppActions::bindings(window);
@@ -427,11 +497,7 @@ TEST(AppMarkingMenu, MaskingAndVisibilityActions) {
     auto hidden = [&](const HierarchyGuide& g) { return guideHidden(*hierarchy(), g); };
     const std::size_t guides = hierarchy()->guides().size();
     ASSERT_GE(guides, 2u);
-    // Empty: every guide frozen; Full: none.
-    run("mask.empty");
-    EXPECT_EQ(count(frozen), guides);
-    run("mask.full");
-    EXPECT_EQ(count(frozen), 0u);
+    const std::size_t frozenBefore = count(frozen);
     // One guide hidden (as Visibility > Select's lasso leaves it out), Invert, Show All.
     const GuideId first = hierarchy()->guides().front().id;
     window.document()->editGuides("hide", [first](GuideHierarchy& h) { h.setAttribute(first, kHiddenLayer, 1.0f); });
@@ -444,7 +510,33 @@ TEST(AppMarkingMenu, MaskingAndVisibilityActions) {
     EXPECT_FALSE(hidden(*hierarchy()->guide(first)));
     run("visibility.showAll");
     EXPECT_EQ(count(hidden), 0u);
-    EXPECT_EQ(count(frozen), 0u) << "the freeze mask left as it was";
+    EXPECT_EQ(count(frozen), frozenBefore) << "the freeze mask left as it was";
+}
+
+TEST(AppMarkingMenu, TubeLookActions) {
+    MainWindow window;
+    ASSERT_TRUE(window.openGroom(QString::fromStdString(kSampleGroom)));
+    auto* tools = window.findChild<GroomTools*>();
+    ASSERT_TRUE(tools && tools->tubePanel());
+    TubePanel* tubes = tools->tubePanel();
+    const ui::Bindings bound = AppActions::bindings(window);
+    // Each action flips its look and says so (checked), as the Tubes panel's pill does.
+    const std::vector<std::pair<const char*, std::function<bool()>>> looks = {
+        {"display.tubeShaded", [tubes] { return tubes->shaded(); }},
+        {"display.tubeWireframe", [tubes] { return tubes->wireframe(); }},
+        {"display.tubeColors", [tubes] { return tubes->colors(); }},
+        {"display.tubeLevelColors", [tubes] { return tubes->levelColors(); }},
+    };
+    for (const auto& [id, now] : looks) {
+        const ui::Binding& b = bound.at(id);
+        const bool before = now();
+        EXPECT_EQ(b.checked(json()), before) << id;
+        b.trigger(nullptr, false);
+        EXPECT_EQ(now(), !before) << id;
+        EXPECT_EQ(b.checked(json()), !before) << id;
+        b.trigger(nullptr, false);
+        EXPECT_EQ(now(), before) << id;
+    }
 }
 
 TEST(AppMarkingMenu, VisibilityGroupsListTheGuideGroups) {
@@ -591,6 +683,101 @@ TEST(AppMarkingMenu, SettingsSetTheShortcutAndTheSize) {
     window.setRadialMenuShortcut(before);
     window.setRadialMenuScale(beforeScale);
     dialog->close();
+}
+
+}  // namespace
+}  // namespace groomlab::app
+
+namespace groomlab::app {
+namespace {
+
+TEST(AppRadialProfiles, SaveUseRenameDeleteAndImport) {
+    ScopedProfiles scoped;
+    const json shipped = ui::Definitions::shipped().get("radialMenu");
+    EXPECT_EQ(radial::active(), "Default");
+    EXPECT_EQ(radial::radialMenu(shipped), shipped);
+    ASSERT_EQ(radial::profiles().size(), 1u);
+
+    json mine = shipped;
+    mine["slots"] = 10;
+    EXPECT_EQ(radial::save("Mine", mine, true), "Mine");
+    EXPECT_THROW(radial::save("MINE", mine, true), radial::Problem);  // (names match ignoring case)
+    for (const char* bad : {"", "Default", "a/b", ".x", "active"}) EXPECT_FALSE(radial::nameProblem(bad).isEmpty()) << bad;
+    EXPECT_THROW(radial::save("x", json{{"no", "items"}}, true), radial::Problem);
+
+    radial::setActive("mine");
+    EXPECT_EQ(radial::active(), "Mine");
+    EXPECT_EQ(radial::radialMenu(shipped).value("slots", 0), 10);
+    EXPECT_EQ(AppActions::radialMenuSlots(), 10);  // the app's menu reads the profile in use
+
+    EXPECT_EQ(radial::rename("Mine", "Sculpt"), "Sculpt");
+    EXPECT_EQ(radial::active(), "Sculpt");  // the one in use, renamed, still in use
+
+    // An export is the profile's file: imported back under a free name.
+    QFile file(QDir(radial::folder()).filePath("Sculpt.json"));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    auto [name, menu] = radial::importText(file.readAll(), "Imported");
+    file.close();
+    EXPECT_EQ(name, "Sculpt");
+    EXPECT_EQ(radial::freeName(name), "Sculpt 2");
+    EXPECT_EQ(menu.value("slots", 0), 10);
+    EXPECT_EQ(radial::importText(QByteArray::fromStdString(shipped.dump()), "Bare").first, "Bare");  // a bare radialMenu
+    EXPECT_THROW(radial::importText("{\"nope\": 1}", "x"), radial::Problem);
+
+    // A broken file shows Default; deleting the one in use goes back to Default.
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("{broken");
+    file.close();
+    EXPECT_EQ(radial::radialMenu(shipped), shipped);
+    radial::remove("Sculpt");
+    EXPECT_EQ(radial::active(), "Default");
+    EXPECT_EQ(radial::profiles().size(), 1u);
+}
+
+TEST(AppRadialProfiles, EditorServerAnswersOnlyItsPage) {
+    ScopedProfiles scoped;
+    const json shipped = ui::Definitions::shipped().get("radialMenu");
+    radial::EditorServer server(radial::editorCatalog(), shipped);
+    ASSERT_TRUE(server.start());
+    const QUrl url = server.url();
+    const QByteArray host = "127.0.0.1:" + QByteArray::number(url.port());
+    const QByteArray base = url.path().toUtf8();  // /TOKEN/
+    auto get = [&](const QByteArray& path, const QByteArray& h = QByteArray()) { return server.answer("GET", base + path, h.isEmpty() ? host : h, {}); };
+
+    // The page, its scripts and an icon, from the resources; the catalog lists what the menu can hold.
+    EXPECT_EQ(get("").status, 200);
+    EXPECT_TRUE(get("").body.contains("Radial Editor"));
+    EXPECT_EQ(get("app.js").status, 200);
+    EXPECT_EQ(get("pie.js").type, "text/javascript; charset=utf-8");
+    EXPECT_EQ(get("icons/comb").type, "image/svg+xml");
+    EXPECT_EQ(get("icons/ui_sliders").status, 200);
+    const json catalog = json::parse(get("api/catalog").body.toStdString());
+    EXPECT_GE(catalog.at("tools").size(), 10u);
+    EXPECT_TRUE(catalog.at("actions").contains("display.tubeShaded"));
+    EXPECT_FALSE(catalog.at("icons").empty());
+
+    // Not its page: another token, another host name (DNS rebinding), a path out of the page.
+    EXPECT_EQ(server.answer("GET", "/nope/api/profiles", host, {}).status, 403);
+    EXPECT_EQ(get("api/profiles", "evil.example:" + QByteArray::number(url.port())).status, 403);
+    EXPECT_NE(get("../app.js").status, 200);
+
+    // Saving Default is refused; a new profile is saved and used, and the window would hear of it.
+    int changed = 0;
+    QObject::connect(&server, &radial::EditorServer::changed, [&changed] { ++changed; });
+    json mine = shipped;
+    mine["slots"] = 6;
+    EXPECT_EQ(server.answer("POST", base + "api/menu", host, QByteArray::fromStdString(json{{"profile", "Default"}, {"radialMenu", mine}}.dump())).status, 400);
+    const auto saved = server.answer("POST", base + "api/menu", host,
+                                     QByteArray::fromStdString(json{{"profile", "Web"}, {"radialMenu", mine}, {"create", true}, {"activate", true}}.dump()));
+    EXPECT_EQ(saved.status, 200);
+    EXPECT_EQ(changed, 1);
+    EXPECT_EQ(radial::active(), "Web");
+    const json read = json::parse(get("api/menu?profile=web").body.toStdString());
+    EXPECT_EQ(read.at("profile"), "Web");
+    EXPECT_EQ(read.at("radialMenu").value("slots", 0), 6);
+    const auto picked = server.answer("POST", base + "api/profiles", host, QByteArray::fromStdString(json{{"op", "activate"}, {"name", "Default"}}.dump()));
+    EXPECT_EQ(picked.status, 200);
+    EXPECT_EQ(radial::active(), "Default");
 }
 
 }  // namespace

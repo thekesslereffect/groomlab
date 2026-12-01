@@ -79,6 +79,20 @@ def QtNetwork():
     return module
 
 
+def QtWebEngine():
+    """(QtWebEngineWidgets, QtWebEngineCore) of the binding (the Radial Editor's page), None when the
+    binding has no web engine."""
+    try:
+        if QT6:
+            from PySide6 import QtWebEngineWidgets, QtWebEngineCore
+        else:
+            from PySide2 import QtWebEngineWidgets
+            QtWebEngineCore = QtWebEngineWidgets  # (Qt 5: the profile and the download are there)
+    except ImportError:
+        return None
+    return QtWebEngineWidgets, QtWebEngineCore
+
+
 def QtSvg():
     """The QtSvg module of the binding (QSvgRenderer is there in both)."""
     if QT6:

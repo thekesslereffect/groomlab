@@ -68,7 +68,7 @@ public:
     // The Select tool hides what the selection leaves out instead of freezing it (select()); the
     // window clears it when the tool changes.
     bool selectHides = false;
-    // The radial menu's Selects (Masking, Quick Select): a pick takes any guide shown, whatever group
+    // The radial menu's Selects (its Select tool item): a pick takes any guide shown, whatever group
     // or level the brushes work on (as Visibility > Select's does). Off when the tool changes.
     bool selectAnyGroup = false;
     // Shot sculpting (the core's, as Maya's Sculpt tab): with `on`, strokes reshape the groom as
