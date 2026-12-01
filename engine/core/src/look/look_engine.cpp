@@ -430,6 +430,7 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
         key.push_back(reinterpret_cast<std::uintptr_t>(in ? in->strandNormals.get() : nullptr));
         key.push_back(reinterpret_cast<std::uintptr_t>(in ? in->cursors.get() : nullptr));
         key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].directions.get() : nullptr));
+        key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].wetness.get() : nullptr));
     }
     if (key == dataKey_) return;
     const StrandSet& s = *base_;
@@ -443,6 +444,9 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
         if (k < run.inputs.size() && run.inputs[k].directions) {
             if (run.inputs[k].directions->size() != n) throw std::runtime_error("GPU preview: a stage's directions are for other strands");
             directionBlocks_[k] = blocks++;
+        }
+        if (k < run.inputs.size() && run.inputs[k].wetness && run.inputs[k].wetness->size() != n) {
+            throw std::runtime_error("GPU preview: a stage's wetness is for other strands");
         }
     }
     // Written in place where the engine holds it in memory (the CPU's), else up from here; each
@@ -476,6 +480,12 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
             float* d = data + (dataBlocks_[k] * n + i) * 4;
             const std::uint64_t seed = stages[k].seed;
             switch (stages[k].stage.kind) {
+                case StageKind::Gravity: {
+                    // Its wetness (StageInputs::wetness; dry without one): GravityCS's shorter l.
+                    const std::vector<float>* wet = k < run.inputs.size() && run.inputs[k].wetness ? run.inputs[k].wetness.get() : nullptr;
+                    d[0] = wet ? (*wet)[i] : 0.0f;
+                    break;
+                }
                 case StageKind::Interpolate: {
                     const InterpolateInputs* in = k < run.inputs.size() ? run.inputs[k].interpolate.get() : nullptr;
                     const Vec3f nrm = in && in->strandNormals && i < in->strandNormals->size() ? (*in->strandNormals)[i] : Vec3f{};
@@ -586,7 +596,6 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                     }
                     break;
                 }
-                case StageKind::Gravity:
                 case StageKind::Collide:
                 case StageKind::Blend: break;
                 case StageKind::Displace:

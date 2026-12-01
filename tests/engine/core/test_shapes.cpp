@@ -1335,6 +1335,31 @@ TEST(Gravity, RealHairStandsShortAndHangsLong) {
     for (std::size_t s = 0; s < scaled.size(); ++s) EXPECT_LT((scaled[s] - tall[s]).length(), 1e-3f) << s;
 }
 
+TEST(Gravity, WetHairHangsFlatter) {
+    // A Wet before it writes each strand's wetness: at 1 the gravito-bending length is 30% shorter
+    // (keratin half as stiff, the hair 30% heavier), so a level strand of fur droops (1 / 0.7)^3,
+    // about 2.9 times as far; at 0, or with no wetness channel, as dry.
+    auto drops = [](double wetness, bool channel) {
+        ShapeGraph sg;
+        sg.g.node(sg.scatter).params().set("length", 1.0);
+        NodeId combed = sg.add(op::kBend, sg.scatter, {{"angle", 180.0}, {"end", 0.0}, {"along", std::string("direction")},
+                                                         {"direction", Vec3f{1, 0, 0}}});
+        if (channel) combed = sg.add(op::kAttribute, combed, {{"name", std::string("wetness")}, {"value", wetness}});
+        const StrandsPtr level = sg.eval(combed);
+        const StrandsPtr out = sg.eval(sg.add(op::kGravity, combed, {}));
+        std::vector<double> d;
+        const auto a = tipsOverLength(*level), b = tipsOverLength(*out);
+        for (std::size_t s = 0; s < a.size(); ++s) d.push_back(a[s].y - b[s].y);
+        return d;
+    };
+    const auto dry = drops(0.0, false), dryChannel = drops(0.0, true), wet = drops(1.0, true);
+    ASSERT_EQ(dry.size(), wet.size());
+    for (std::size_t s = 0; s < dry.size(); ++s) {
+        EXPECT_NEAR(dryChannel[s], dry[s], 1e-6) << s;
+        EXPECT_NEAR(wet[s] / dry[s], std::pow(1.0 / 0.7, 3.0), 0.25) << s;
+    }
+}
+
 TEST(Gravity, TheShapeDoesNotDependOnThePointCount) {
     // The same strands at 16 and 64 points: their tips hang to within a few percent of the length.
     auto tips = [](std::int64_t segments) {

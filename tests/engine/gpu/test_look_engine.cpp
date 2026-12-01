@@ -3217,6 +3217,25 @@ TEST_P(LookEngineTest, GravityHangsAsTheCpuDoes) {
                        withParam(graph, "after", "stiffnessProfile", nlohmann::json::parse("[[0, 1], [0.5, 0.1], [1, 0]]")));
 }
 
+TEST_P(LookEngineTest, WetHairHangsAsTheCpuDoes) {
+    // A wetness channel (a Wet's; here an Attribute's, varying per strand) before Gravity: each
+    // strand hangs by its own wetness on the GPU as on the CPU, from Gravity and from a Noise
+    // before it in the run.
+    const std::string graph = withoutClearance(chainGraph(
+        {{"Attribute", R"("params": {"name": "wetness", "value": {"expression": "rand", "min": 0.0, "max": 1.0}})"},
+         {"Noise", R"("params": {"amplitude": 0.1, "frequency": 0.3})"},
+         {"Gravity", R"("params": {"hairScale": 10.0})"}}));
+    GroomSession session(groom(graph));
+    ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+    {
+        const Prepared p = prepare(session, {}, "n2");
+        ASSERT_EQ(p.chain.stages.front().kind, gpu::StageKind::Gravity);
+        ASSERT_TRUE(p.run.inputs.front().wetness) << "the strands' wetness handed to the run";
+    }
+    expectClose(runAndCompare(session, {}, session, "n2"));
+    expectClose(runAndCompare(session, {}, session, "n1"));
+}
+
 TEST_P(LookEngineTest, FlyawaysStrayAsTheCpuDoes) {
     // Strays (a fraction by ID, then by a map per strand) wandering, standing out and lengthened,
     // from Flyaway and from Interpolate; a dab; drags of each of its numbers and its seed.

@@ -485,6 +485,9 @@ struct StageInputs {
     // unit or zero, Displace's unit, Bend's as it is); null: the param's one for every strand.
     // Direction's: each strand's inclination, roll and strength (all three mapped).
     std::shared_ptr<const std::vector<Vec3f>> directions;
+    // Gravity (version 2): each strand's wetness, one a strand of the run's (strandWetness: a Wet
+    // before it); null: none, dry.
+    std::shared_ptr<const std::vector<float>> wetness;
     // Blend on the CPU engine: look b's strands (laid out as the run's, look a's), its points what
     // the stage mixes toward (a run's own Blend: its look b's stage).
     StrandsPtr blendWith;

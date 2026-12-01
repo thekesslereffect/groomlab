@@ -4781,6 +4781,7 @@ void PointsTextureCS(uint3 id : SV_DispatchThreadID) {
 // direction by a share growing with the load past it and its softness, keeping its length.
 
 #define GRAVITY_BEND 8.0f  // how fast strands bend where they bend most: over a whole strand within about 2% of gravity's (exp(-8 x the mean load, 0.5))
+#define GRAVITY_WET_SHORTER 0.3f  // version 2: l at wetness 1 against dry (E 4 GPa to 2, mass x 1.3: (0.5 / 1.3)^(1/3))
 #define GRAVITY_LENGTH_CM 4.6f  // version 2: hair's gravito-bending length (EI / (rho g A))^(1/3), a 70 micron hair (E 4 GPa)
 // Version 2's turn a radian of bend makes, as a share of the angle to gravity: 2 / pi, so a strand
 // held level (a quarter turn from gravity) turns by its bend while that is small, as a cantilever.
@@ -4855,9 +4856,13 @@ void GravityCS(uint3 id : SV_DispatchThreadID) {
     // the strength), so a strand held out level drops its tip by (L / l)^3 / 6 radians while that is
     // small. Turned toward the direction by that share of the angle (1 - exp(-...), never past it),
     // the turns above carried down as version 1's: short hair and fur stand, long hair hangs.
-    // gValue.z: the hair scale (real centimetres a scene unit); l in scene units 4.6 / it.
+    // gValue.z: the hair scale (real centimetres a scene unit); l in scene units 4.6 / it. Wet (the
+    // strand's numbers .x: its wetness, a Wet before it; 0 dry): l up to GRAVITY_WET_SHORTER shorter,
+    // the keratin half as stiff and the hair 30% heavier with the water it holds (l ~ (E / rho)^(1/3)),
+    // so wet hair hangs flatter.
     const bool real = gFlag.x != 0u;
-    const float ell = GRAVITY_LENGTH_CM / max(gValue.z, 1e-4f);
+    const float wet = clamp(strandData(s).x, 0.0f, 1.0f);
+    const float ell = GRAVITY_LENGTH_CM / max(gValue.z, 1e-4f) * (1.0f - GRAVITY_WET_SHORTER * wet);
     const float ell3 = ell * ell * ell;
     for (uint i = 1; i < n; ++i) {
         const float3 seg = loadPoint(begin + i) - loadPoint(begin + i - 1);

@@ -522,6 +522,18 @@ std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<Stran
     return variation;
 }
 
+std::shared_ptr<const std::vector<float>> strandWetness(const StrandSet& in) {
+    const std::vector<float>* perStrand = in.strandChannel("wetness");
+    const std::vector<float>* perPoint = perStrand ? nullptr : in.pointChannel("wetness");
+    if (!perStrand && !perPoint) return nullptr;
+    auto wet = std::make_shared<std::vector<float>>(in.strandCount(), 0.0f);
+    for (std::size_t s = 0; s < in.strandCount(); ++s) {
+        const float w = perStrand ? (*perStrand)[s] : in.strandPointCount(s) ? (*perPoint)[in.strandBegin(s)] : 0.0f;
+        (*wet)[s] = std::clamp(std::isfinite(w) ? w : 0.0f, 0.0f, 1.0f);
+    }
+    return wet;
+}
+
 bool ownMap(const ParamSet& params, const std::string& name) {
     return params.has(name) && std::get_if<MapRef>(&params.get(name)) != nullptr;
 }

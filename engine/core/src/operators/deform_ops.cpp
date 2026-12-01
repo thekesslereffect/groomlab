@@ -435,6 +435,7 @@ private:
         // result's copy.
         EngineStage engine{gpu::StageKind::Gravity, params(), scalp};
         engine.nodeVersion = nodeVersion();  // (version 2: real hair's weight and stiffness by its length)
+        if (nodeVersion() >= 2) engine.wetness = gpu::strandWetness(*in);  // (wet hair hangs flatter)
         if (!worldDirection.isConstant()) {
             engine.direction = [&](std::size_t s) {
                 const Vec3f down = worldDirection.at(*in, s);

@@ -171,6 +171,9 @@ struct EngineStage {
     // The node's version (Operator::nodeVersion: StageParamReader::nodeVersion), for a stage that
     // keeps an older version's behaviour; 0: none given.
     int nodeVersion = 0;
+    // Each strand's wetness (Gravity's: StageInputs::wetness), one a strand of the set it runs on;
+    // null: none.
+    std::shared_ptr<const std::vector<float>> wetness;
     // Its stage for the strands `which` of `in`, into `out` (all of them: null, the result made).
     StrandsPtr run(const StrandsPtr& in, const std::vector<std::uint32_t>* which, StrandSet* out) const;
 };

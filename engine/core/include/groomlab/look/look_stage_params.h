@@ -121,6 +121,10 @@ std::shared_ptr<ClumpInputs> clumpInputs(std::shared_ptr<const std::vector<std::
 std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<StrandId>& ids, std::uint64_t seed,
                                                          const std::vector<float>* lockRadius = nullptr, float packing = 0.0f);
 
+// Each strand's wetness (0-1) as a Wet before it wrote it (its `wetness` channel, per strand or at
+// the root per point); null without the channel: the hair dry.
+std::shared_ptr<const std::vector<float>> strandWetness(const StrandSet& in);
+
 // A param holding a map of its own, or that or a field plugged in (as its node's evaluation reads it).
 bool ownMap(const ParamSet& params, const std::string& name);
 bool mappedParam(const ParamSet& params, const std::string& name);

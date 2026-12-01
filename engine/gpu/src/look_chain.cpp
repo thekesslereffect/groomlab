@@ -2267,6 +2267,22 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
             auto with = std::make_shared<ClumpInputs>(*out[k].clump);
             with->variation = memo.variation;
             out[k].clump = std::move(with);
+        } else if (stage.kind == StageKind::Gravity && graph.node(id).nodeVersion() >= 2) {
+            // Wet hair hangs flatter (GravityCS): each strand's wetness, as a Wet before it wrote it
+            // on the strands it takes (strandWetness; none: dry). The channel names the strands as
+            // they come to it: the run's, while nothing before it gathers or splits them.
+            const StrandsPtr in = inputStrands(graph, id);
+            if (in) {
+                auto wet = strandWetness(*in);
+                if (wet) {
+                    const StrandsPtr base = baseStrands(graph, chain);
+                    if (!base || base->strandCount() != in->strandCount()) {
+                        *why = name + " reads the wetness of strands the run gathers or splits before it (the CPU's)";
+                        return false;
+                    }
+                    out[k].wetness = std::move(wet);
+                }
+            }
         } else if (stage.kind == StageKind::Curl && k < params.stages.size() && params.stages[k].flag[2] != 0) {
             // Coherent by clump: the clumps found on the strands it takes, as the CPU finds them.
             const StrandsPtr in = inputStrands(graph, id);
