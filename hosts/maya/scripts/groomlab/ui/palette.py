@@ -1218,6 +1218,7 @@ class ToolPalette(QtWidgets.QWidget):
         self.setWindowTitle("GroomLab Groom Tools")
         self.setWindowIcon(widgets.icon("logo"))
         self.tool = None
+        self._tool_tubes = None  # the groom whose tubes eye the Tube or Roots tool turned on (tool_tubes)
         self.strengths = dict(DEFAULT_STRENGTH)
         # Each brush's radius, falloff and curves as last left (strength: self.strengths), and the
         # tool whose settings the Brush block shows now (remember_brush, recall_brush).
@@ -1491,13 +1492,32 @@ class ToolPalette(QtWidgets.QWidget):
         self.card_title.setObjectName("toolCardTitle")
         self.card_title.setProperty("role", "toolTitle")
         head.addWidget(self.card_title)
+        # The Paint tab's header (issue #145): the icon and name as one bordered toggle, pressed
+        # while painting; it starts Paint on the picked map, and again stops it (after Q, say).
+        action = definitions.action("map.paint")
+        self.card_paint = widgets.Tile()
+        self.card_paint.setObjectName("toolCardPaint")
+        self.card_paint.setText(action["label"])
+        self.card_paint.setCheckable(True)
+        self.card_paint.setIconSize(QtCore.QSize(theme.px(18), theme.px(18)))
+        self.card_paint.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
+        self.card_paint.setProperty("role", "tool")
+        self.card_paint.setProperty("wide", True)
+        self.card_paint.setProperty("toggle", True)
+        self.card_paint.setToolTip(action["tip"])
+        self.card_paint.clicked.connect(lambda _=False: self.toggle_paint())
+        self.card_paint.setVisible(False)
+        head.addWidget(self.card_paint)
         head.addStretch(1)
+        self.card_head = head
+        self.card_head_gap = head.count() - 1  # the stretch before what it edits; after it with the Paint toggle
         # What the next stroke edits: the picked guide group, on the base groom or a corrective.
         self.card_editing = QtWidgets.QLabel()
         self.card_editing.setObjectName("toolCardEditing")
         self.card_editing.setProperty("role", "muted")
         self.card_editing.setTextFormat(QtCore.Qt.RichText)
         head.addWidget(self.card_editing)
+        head.addStretch(0)
         card.addLayout(head)
         self.card_hint = widgets.small_label("", role="toolHint", wrap=True)
         self.card_hint.setObjectName("toolCardHint")
@@ -2597,6 +2617,35 @@ class ToolPalette(QtWidgets.QWidget):
         Shift+click: every groom's)."""
         self._eye("hair", on, groomlab.set_hair_visible)
 
+    TUBE_TOOLS = ("shape", "roots")
+
+    def tool_tubes(self):
+        """The Tube and Roots tools draw the tubes as the tubes eye says, like every tool: as one of
+        them starts with the eye off it turns the eye on, and as it ends turns it off again (left on
+        if it was on before). Not an undo step of its own."""
+        from maya import cmds
+        groom = self.groom()
+        try:
+            if self.tool in self.TUBE_TOOLS:
+                if self._tool_tubes or not groom or groomlab.tubes_visible(groom):
+                    return
+                self._tool_tubes = groom
+                on = True
+            else:
+                groom, self._tool_tubes = self._tool_tubes, None
+                if not groom or not cmds.objExists(groom) or not groomlab.tubes_visible(groom):
+                    return
+                on = False
+            cmds.undoInfo(stateWithoutFlush=False)
+            try:
+                groomlab.set_tubes_visible(groom, on)
+            finally:
+                cmds.undoInfo(stateWithoutFlush=True)
+        except RuntimeError:
+            return
+        self._groom_rows = None
+        self.fill_grooms(self.groom())  # the eye's glyph now
+
     def tubes_visibility(self, on):
         """The tubes' eye: show or hide the current groom's tubes with every tool (its displayTubes;
         Shift+click: every groom's)."""
@@ -2857,6 +2906,7 @@ class ToolPalette(QtWidgets.QWidget):
                 if self.tool == "paint":
                     self.paint_tab.end_painting()  # the brush left Paint (a hotkey, the tool settings)
                 self.tool = mode
+                self.tool_tubes()
                 self.buttons[mode].setChecked(True)
                 self.leave_paint_tab()
                 self.show_tool_settings()
@@ -2947,6 +2997,7 @@ class ToolPalette(QtWidgets.QWidget):
         if tool != "roots" and self.root_card.tool.active():
             self.root_card.tool.leave()  # another tool: root mode left (an edit pending finished)
         self.tool = tool
+        self.tool_tubes()
         self.check_tiles(tool)
         self.leave_paint_tab()
         self.sync_brush()  # the tool's own radius, falloff and curves, before they go to it
@@ -3043,6 +3094,7 @@ class ToolPalette(QtWidgets.QWidget):
         """No tool here: every tile off, the card back to how to start."""
         self.check_tiles(None)
         self.tool = None
+        self.tool_tubes()
         self.paint_tab.end_painting()  # the map shown while painting goes back to how it was
         self.show_tool_settings()
 
@@ -3254,6 +3306,16 @@ class ToolPalette(QtWidgets.QWidget):
         if tool is None:
             return
         t = theme.current()
+        toggle = tool == "paint" and self.current_tab() == "paint"
+        self.card_icon.setVisible(not toggle)
+        self.card_title.setVisible(not toggle)
+        self.card_paint.setVisible(toggle)
+        # With the Paint toggle, the map it paints right beside it; else at the header's far end.
+        self.card_head.setStretch(self.card_head_gap, 0 if toggle else 1)
+        self.card_head.setStretch(self.card_head.count() - 1, 1 if toggle else 0)
+        if toggle:
+            self.paint_tile(self.card_paint, "paint", t)
+            self.sync_paint_toggle()
         self.card_icon.setPixmap(widgets.tinted_pixmap(tool, t.token("accentInk"), theme.px(18)))
         self.card_title.setText(NAMES.get(tool, tool.title()))
         # One line (the app's): the hint's first clause and the gesture every brush shares; the
@@ -3263,6 +3325,21 @@ class ToolPalette(QtWidgets.QWidget):
         self.card_hint.setText(short_hint(whole, category) if whole else "")
         self.card_hint.setVisible(False)  # (one header line: the tile's and the title's tooltip have it)
         self.card_title.setToolTip(whole)
+
+    def sync_paint_toggle(self):
+        """The Paint tab's toggle pressed while Paint is the tool."""
+        on = self.tool == "paint"
+        if self.card_paint.isChecked() != on:
+            self.card_paint.setChecked(on)
+
+    def toggle_paint(self):
+        """The Paint tab's toggle: Paint on the picked map, or (painting) done painting, the tab
+        kept; picking another map while it is on paints that one."""
+        if self.tool == "paint":
+            self.stop_tool()
+        else:
+            self.activate("paint")
+        self.sync_paint_toggle()
 
     def push(self, **flags):
         """Send changed settings to the active tool (the Paint card on the Paint tab while another
@@ -3594,9 +3671,13 @@ def current():
 
 
 def select_map(name):
-    """Pick map `name` in the Paint tab of the open Groom Tools (show() first)."""
+    """Pick map `name` in the Paint tab of the open Groom Tools (show() first): a map made just now
+    is listed first, so the tab never stays on (and hands the brush) the map picked before it."""
     if _window is not None:
-        _window.paint_tab.select(name)
+        tab = _window.paint_tab
+        if not tab.select(name):
+            tab.refresh(force=True)
+            tab.select(name)
 
 
 # What Maya runs to rebuild the Groom Tools in their dock as it restores its workspace (restore).

@@ -839,6 +839,11 @@ public:
     std::shared_ptr<const BraidTubeMesh> braidTubeMesh(const std::string& shown, int around = 0) const;
     // How many times braidTubeMesh built a mesh (tests and profiles: a cache hit leaves it).
     std::size_t braidTubeBuilds() const { return braidTubeBuilds_; }
+    // The braids' parent tubes (issue 148, braid_tubes.h braidPathTubes): every Braid node of the
+    // view's graph joining by region along guides, from its inputs as the last evaluation left them,
+    // by guide ID; what a host's tube display draws for those guides (TubeDisplayOptions::braids).
+    // Null: no such braid. Kept while what it is made from stays (the same pointer).
+    std::shared_ptr<const BraidPathTubes> braidParentTubes() const;
 
 private:
     // The document the last view evaluated (its times, notes and channels are the stats').
@@ -1216,6 +1221,8 @@ private:
                                    std::vector<GuidesPtr>* guides = nullptr) const;
     std::uint64_t braidTubesShown_ = 0;  // braidTubesSource at the last evaluation
     mutable std::size_t braidTubeBuilds_ = 0;
+    mutable std::shared_ptr<const BraidPathTubes> braidParentTubes_;  // braidParentTubes as last made
+    mutable std::uint64_t braidParentTubesKey_ = 0;
     bool boundsStale_ = false;  // the strands or guides changed while no view wanted bounds
     // The strands each document (the view's, a live stroke's) last gave a view: its node, the
     // graph's serial of them, the view's serial of them, and the set (not kept alive).

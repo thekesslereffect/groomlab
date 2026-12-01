@@ -31,7 +31,7 @@ import os
 import bpy
 from bpy.props import EnumProperty, IntProperty, StringProperty
 
-from . import agent_link, groom, icons, menu, photos, process, tool_props, tools, updates
+from . import actions, agent_link, groom, icons, menu, photos, process, tool_props, tools, updates
 from . import definitions as defs
 from .ops import active_groom
 from .ui import _wrap
@@ -385,7 +385,7 @@ def header_buttons(row, context):
             op = guides.operator("groomlab.eye", text="", icon="OUTLINER_DATA_CURVES", depress=bool(d.show_guides))
         op.what, op.mode = "GUIDES", "TOGGLE"
         guides.popover(GROOMLAB_PT_guide_display.__name__, text="", icon="DISCLOSURE_TRI_DOWN")
-        # The tubes' eye (show_tubes: with every tool; the Tube and Roots tools show them either way).
+        # The tubes' eye (show_tubes: with every tool, the Tube and Roots tools too, which turn it on).
         tubes = row.row(align=True)
         op = tubes.operator("groomlab.eye", text="", icon="MESH_CYLINDER", depress=bool(d.show_tubes))
         op.what, op.mode = "TUBES", "TOGGLE"
@@ -1036,10 +1036,18 @@ class VIEW3D_PT_groomlab_tools(bpy.types.Panel):
             body.prop(t, "full_density")
 
     def draw_maps(self, layout, context, t):
-        """The maps (under the Paint card: what it paints): + and Import in the header; each row its
-        RGBA tag and menu; the picked map's info under the list (issue #138: no info icon)."""
+        """The maps (under the Paint card: what it paints): the Paint toggle, + and Import in the
+        header; each row its swatch, kind and values (Guides · Gray) and menu; the picked map's
+        info under the list (issue #138: no info icon)."""
         layout = look(layout, "card")
         head = section_header(layout, "Maps", len(t.maps))
+        # Paint as a toggle (issue #145, lists.json's maps header): pressed while painting, on
+        # until clicked again or another tool takes over.
+        for aid in defs.get("lists/maps/header") or []:
+            if actions.bound(aid):
+                op_id, _props = actions.binding(aid)
+                head.operator(op_id, text=defs.action(aid)["label"], icon_value=icons.icon("paint"),
+                              depress=t.tool == "paint")
         sub = head.row(align=True)
         sub.alignment = "RIGHT"
         bar_icons(sub, "lists/maps/bar", "mapsbar", context, ("map.new", "map.import"))
@@ -1310,16 +1318,23 @@ class GROOMLAB_UL_groups(bpy.types.UIList):
         row_button(sub, "GROUPS", index, menu_name="GROOMLAB_MT_group_context")
 
 
+# A map row's indicator (issue #137): its kind's and values' short tags (choices.json).
+MAP_KIND_TAGS = dict((c["value"], c.get("tag", c["value"])) for c in defs.choices("mapKind"))
+MAP_VALUES_TAGS = dict((c["value"], c.get("tag", c["value"])) for c in defs.choices("mapValues"))
+
+
 class GROOMLAB_UL_maps(bpy.types.UIList):
-    """A map's row: its name, RGBA on a color map, then its menu (its info: under the list)."""
+    """A map's row: a swatch (gray, or color), its name, its kind and values (Texture · RGBA),
+    then its menu (its info: under the list)."""
 
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index=0):
         row = layout.row(align=True)
-        row.label(text=item.name)
+        color = item.channels > 1
+        row.label(text=item.name, icon="COLOR" if color else "IMAGE_ALPHA")
         sub = row.row(align=True)
         sub.alignment = "RIGHT"
-        if item.channels > 1:
-            sub.label(text="RGBA")
+        sub.label(text="%s · %s" % (MAP_KIND_TAGS.get(item.kind, item.kind),
+                                          MAP_VALUES_TAGS["color" if color else "gray"]))
         row_button(sub, "MAPS", index, menu_name="GROOMLAB_MT_map_context")
 
 

@@ -501,6 +501,32 @@ bool mappedPerPoint(StageKind kind, int i) {
                       kind == StageKind::Blend || kind == StageKind::Displace);
 }
 
+void holdAtBraidSeams(StageKind kind, const ParamSet& params, const StrandSet& in, const std::vector<std::uint32_t>* which,
+                      FieldValues* amplitude) {
+    if (kind != StageKind::Noise || !params.has("holdAtBraidSeams") || !params.getBool("holdAtBraidSeams")) return;
+    const std::vector<float>* cross = in.pointChannel("braidIntersection");
+    if (!cross || cross->size() != in.pointCount()) return;
+    const float hold = std::clamp(static_cast<float>(params.getDouble("seamHold")), 0.0f, 1.0f);
+    const float falloff = std::max(static_cast<float>(params.getDouble("seamFalloff")), 1e-4f);
+    if (hold <= 0.0f) return;
+    const FieldValues::Mode was = amplitude->mode;
+    const FieldFloats before = amplitude->values;
+    const std::size_t strands = which ? which->size() : in.strandCount();
+    amplitude->values.assign(in.pointCount(), 1.0f);
+    parallelFor(0, strands, [&](std::size_t k) {
+        const std::size_t s = which ? (*which)[k] : k, begin = in.strandBegin(s), n = in.strandPointCount(s);
+        for (std::size_t i = 0; i < n; ++i) {
+            const float m = std::clamp((*cross)[begin + i] / falloff, 0.0f, 1.0f);
+            const float held = 1.0f - hold * m * m * (3.0f - 2.0f * m);
+            const float v = was == FieldValues::kPerPoint ? before[begin + i] : was == FieldValues::kPerStrand ? before[k] : 1.0f;
+            amplitude->values[begin + i] = v * held;
+        }
+    }, 1024);
+    if (was == FieldValues::kNumber) amplitude->fixed = true;  // (the Braid's channel: nothing in a run writes it)
+    amplitude->mode = FieldValues::kPerPoint;
+    amplitude->program = nullptr;  // (per point now: the CPU's values)
+}
+
 void writeRootFrames(const StrandSet& in, const ScalpMesh* scalp, float* frames, const std::vector<std::uint32_t>* which) {
     const bool uvs = scalp && scalp->hasUVs();
     parallelFor(0, which ? which->size() : in.strandCount(), [&](std::size_t s) {

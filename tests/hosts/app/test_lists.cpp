@@ -689,16 +689,14 @@ TEST(AppLists, LeavingThePaintTabEndsPainting) {
     ASSERT_TRUE(maps->paintSelected());
     EXPECT_EQ(viewport->toolMode(), Viewport::ToolMode::Brush);
     EXPECT_EQ(doc->scalpMapDisplay(), "tex");
-    // The strands colored by the map, 0 to 1 (Maya's view_map).
-    EXPECT_EQ(window.displaySettings().colorMode, kAttributeColors);
-    EXPECT_EQ(window.displaySettings().colorSource, "tex");
-    EXPECT_FLOAT_EQ(window.displaySettings().colorMin, 0.0f);
-    EXPECT_FLOAT_EQ(window.displaySettings().colorMax, 1.0f);
+    // Shown where it is painted, alone (Maya's show_painted_map): the strands keep what they showed.
+    EXPECT_EQ(window.displaySettings().colorMode, modeBefore);
     ASSERT_TRUE(tools->showTab(QStringLiteral("tools")));
     EXPECT_EQ(viewport->toolMode(), Viewport::ToolMode::Camera) << "another tab: done painting";
     EXPECT_EQ(doc->scalpMapDisplay(), "") << "the map painting showed comes off the scalp";
     EXPECT_EQ(window.displaySettings().colorMode, modeBefore) << "the strands as they were";
-    // A guide layer painted: the guides show it too (Guide Color: Painted Layer), then as they were.
+    // A guide layer painted: the guides show it, each point its gray (Guide Color: Painted Layer),
+    // the strands as they were; then the guides as they were.
     ASSERT_EQ(doc->createMap("layer", "guides", false, 0.5f), "");
     maps->refresh();
     ASSERT_TRUE(tools->showTab(QStringLiteral("paint")));
@@ -706,6 +704,7 @@ TEST(AppLists, LeavingThePaintTabEndsPainting) {
     ASSERT_TRUE(maps->paintSelected());
     EXPECT_EQ(window.displaySettings().guideColorMode, 1);
     EXPECT_EQ(window.displaySettings().guideColorLayer, "layer");
+    EXPECT_EQ(window.displaySettings().colorMode, modeBefore);
     ASSERT_TRUE(tools->showTab(QStringLiteral("tools")));
     EXPECT_EQ(window.displaySettings().guideColorMode, 0);
     // A map shown on purpose (the maps panel's eye) stays when painting ends.

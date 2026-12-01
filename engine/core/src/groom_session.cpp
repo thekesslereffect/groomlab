@@ -4091,6 +4091,39 @@ std::uint64_t GroomSession::braidTubesSource(const std::string& shown,
     return key == 0 ? 1 : key;
 }
 
+std::shared_ptr<const BraidPathTubes> GroomSession::braidParentTubes() const {
+    const GraphDocument* doc = viewDoc();
+    if (!doc) return nullptr;
+    std::vector<std::string> names;
+    for (const auto& [name, id] : doc->nodesByName) {
+        const Operator& op = doc->graph.node(id);
+        if (op.typeName() == op::kBraid && op.params().getString("join") != "tube") names.push_back(name);
+    }
+    if (names.empty()) return nullptr;
+    std::vector<std::pair<const Operator*, std::vector<Value>>> nodes;
+    std::uint64_t key = braidTubesSource(braidTubesText(names), &nodes);
+    if (nodes.empty()) return nullptr;
+    key = hashCombine(key, 0x9A7E7B5ull);
+    if (key == braidParentTubesKey_) return braidParentTubes_;
+    ExternalInputs externals;
+    const MeshPtr& scalp = following_ ? followRest_ : scalp_;
+    if (scalp) externals.set("scalp", scalp, scalp->surfaceHash());
+    EvalContext ctx = lastViewContext_;
+    ctx.externals = &externals;
+    ctx.keepPreviewCore = true;
+    auto made = std::make_shared<BraidPathTubes>();
+    for (const auto& node : nodes) {
+        try {
+            for (auto& [id, tube] : braidPathTubes(*node.first, ctx, node.second)) (*made)[id] = std::move(tube);
+        } catch (const std::exception&) {
+            continue;  // (an input that does not fit: the evaluation says so)
+        }
+    }
+    braidParentTubesKey_ = key;
+    braidParentTubes_ = made->empty() ? nullptr : std::shared_ptr<const BraidPathTubes>(std::move(made));
+    return braidParentTubes_;
+}
+
 std::shared_ptr<const BraidTubeMesh> GroomSession::braidTubeMesh(const std::string& shown, int around) const {
     std::vector<std::pair<const Operator*, std::vector<Value>>> nodes;
     std::vector<GuidesPtr> guides;

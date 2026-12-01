@@ -2655,6 +2655,7 @@ GuideSet GuideHierarchy::flattenGroup(GroupId groupId) const {
         out.hasTube = true;
         out.tube = g.tube;
         out.tube.scaleWidth(scale_);
+        out.tubeScale = scale_;
         out.frameUp = g.frameUp;
         out.rootAcross = g.rootAcross;
         out.rootRing = g.rootRing;
@@ -2685,6 +2686,7 @@ GuideSet GuideHierarchy::flatten(int level) const {
         out.hasTube = true;
         out.tube = g.tube;
         out.tube.scaleWidth(scale_);
+        out.tubeScale = scale_;
         out.frameUp = g.frameUp;
         out.rootAcross = g.rootAcross;
         out.rootRing = g.rootRing;

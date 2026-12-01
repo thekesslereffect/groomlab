@@ -125,6 +125,9 @@ The tools are the same in Maya, the standalone app and Blender, in the same orde
 - **Paint** paints the map picked in the Paint tab (see Paint maps in section 3). To paint how
   thick the hair is or where it grows, make the map with **+ New Map > for a setting** (Width,
   Density...); Ctrl paints toward 0, so it thins the hair or takes it away.
+  Opening the Paint tab starts painting; the **Paint** button at the top of its card shows
+  pressed while it is on. Click it to stop (Maya's Q stops it too) and again to paint again. It
+  stays on while you pick other maps.
 
 ### Brush settings
 

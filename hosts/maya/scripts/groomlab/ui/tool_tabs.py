@@ -931,6 +931,9 @@ KIND_LABELS = {"guides": "guides", "vertices": "vertices", "texture": "texture"}
 # New Map dialog, the list's tooltips and Convert to.
 KIND_TIPS = dict((c["value"], c["tip"]) for c in definitions.choices("mapKind"))
 VALUES_TIPS = dict((c["value"], c["tip"]) for c in definitions.choices("mapValues"))
+# A map row's indicator (issue #137): its kind and its values, the short tags choices.json gives them.
+KIND_TAGS = dict((c["value"], c.get("tag", c["value"])) for c in definitions.choices("mapKind"))
+VALUES_TAGS = dict((c["value"], c.get("tag", c["value"])) for c in definitions.choices("mapValues"))
 CHANNELS = "rgba"
 MISSING_ROLE = QtCore.Qt.UserRole + 3  # a texture map's list row: its image's expected path when it is missing
 IMAGE_FILTER = ("Images (*.png *.jpg *.jpeg *.tga *.bmp *.psd *.gif *.hdr *.pic *.pnm *.pgm *.ppm);;"
@@ -1362,13 +1365,15 @@ class PaintTab(_GroomTab):
                           self.menu_state(), checked=lambda item: delete_map_files())
 
     def _row(self, m, color, lost):
-        """A map's row: its name (a lost image marked), RGBA on a color map, then its menu (its info
-        shows under the list when it is picked)."""
+        """A map's row: a swatch (a gray ramp, or red green blue on a color map), its name (a lost
+        image marked), its kind and values (Texture \u00b7 RGBA), then its menu (its info shows
+        under the list when it is picked)."""
         name = m["name"]
         pick = lambda: self.select(name)  # noqa: E731
         more = widgets.menu_button("Rename, convert, the image, delete", self.fill_row_menu, before=pick)
         more.setObjectName("mapMenu_" + name)
-        return widgets.ListRow(("\u26a0 " if lost else "") + name, "RGBA" if color else "", (more,))
+        tag = "%s \u00b7 %s" % (KIND_TAGS.get(m["kind"], m["kind"]), VALUES_TAGS["color" if color else "gray"])
+        return widgets.ListRow(("\u26a0 " if lost else "") + name, tag, (more,), icon=_map_icon(4 if color else 1))
 
     def show_reader(self):
         """The Graph Editor, on the first node reading the picked map."""
@@ -1626,24 +1631,23 @@ class PaintTab(_GroomTab):
 
     # What painting turns on to show the map: the strands colored by it, and the scalp.
     PAINT_VIEWS = (("strandColorMode", None), ("strandColorSource", "string"), ("strandColorMin", None),
-                   ("strandColorMax", None), ("scalpMapDisplay", "string"))
+                   ("strandColorMax", None), ("scalpMapDisplay", "string"), ("guideColorMode", None),
+                   ("guideColorLayer", "string"))
 
     def _views(self, groom):
         from maya import cmds
         return {attr: cmds.getAttr(groom + "." + attr) for attr, _ in self.PAINT_VIEWS}
 
     def show_while_painting(self, name):
-        """While the Paint brush is on a map, the strands show it (and the scalp, a scalp map's);
-        end_painting() puts back what they showed before painting started."""
+        """While the Paint brush is on a map, it shows where it is painted: a guide map on the guides,
+        a vertex or texture map on the scalp; end_painting() puts back what showed before."""
         if not self.groom or not name:
             return
         painted = self.__dict__.setdefault("_painted_views", {})
         if self.groom not in painted:
             painted[self.groom] = [self._views(self.groom), None]
-        if not groomlab.scalp_view_node(self.groom):  # a node's eye lit: the view stays on it (issue #124)
-            groomlab.view_map(self.groom, name)
-        if self.current_kind() in ("vertices", "texture"):
-            groomlab.show_map_on_scalp(self.groom, name)
+        from groomlab import painting
+        painting.show_painted_map(self.groom, name, self.current_kind())
         painted[self.groom][1] = self._views(self.groom)  # what painting shows now
         self._sync_views()
 

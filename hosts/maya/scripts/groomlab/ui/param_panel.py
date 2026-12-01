@@ -1279,7 +1279,7 @@ class ParamPanel(QtWidgets.QScrollArea):
                 row.addWidget(b)
                 boxes.append(b)
             for b in boxes:
-                b.editingFinished.connect(lambda: set_value([x.value() for x in boxes]))
+                b.committed.connect(lambda _v: set_value([x.value() for x in boxes]))
             w.boxes = boxes
         else:
             field = QtWidgets.QLineEdit(expression)
@@ -1397,7 +1397,7 @@ class ParamPanel(QtWidgets.QScrollArea):
                 set_value(rgb)
 
             for b in boxes:
-                b.editingFinished.connect(typed)
+                b.committed.connect(lambda _v, typed=typed: typed())
             if spec.get("worldDirection") and spec.get("unit") == "length" and on_change is None:
                 # A world position (Transform's pivot): Pick takes the selection's.
                 picker = QtWidgets.QToolButton()
@@ -1822,7 +1822,7 @@ class MappableEditor(QtWidgets.QWidget):
             box.setDecimals(6)
             box.setValue(float(self.value.get(key, 0.0 if key == "min" else 1.0)) * f)
             box.setToolTip("the value where the map is %s" % ("0 (black)" if key == "min" else "1 (white)"))
-            box.editingFinished.connect(lambda k=key, b=box: self.set_field(k, b.value() / f))
+            box.committed.connect(lambda v, k=key: self.set_field(k, v / f))  # an arrow commits too (#152)
             form.addRow("%s (%s)%s" % (key, "black" if key == "min" else "white", suffix), box)
 
     def layers(self, source="guide"):

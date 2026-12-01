@@ -14,7 +14,7 @@ import groomlab_core
 from groomlab.base import no_undo, undo_chunk, undoable
 from groomlab.params import get_graph, set_graph, set_param
 from groomlab.paths import asset_folder, asset_name, portable_path, resolve_path, _bump
-from groomlab.guides import list_guide_groups, selected_guides, _targets
+from groomlab.guides import color_guides_by_map, list_guide_groups, selected_guides, _targets
 from groomlab.brushes import brush_tool, _rgba
 
 
@@ -323,17 +323,15 @@ def map_users(groom, name):
 
 
 def paint_map(groom, name, value=1.0, strength=0.5, color=None, channels="rgba", **brush_options):
-    """Start the Paint brush painting `value` into map `name`, showing the map (on the strands,
-    and on the scalp for a scalp map): drag over the guides for a guide layer, over the scalp
-    for a vertex or texture map. A color map is painted `color` (r, g, b[, a]; white when None)
+    """Start the Paint brush painting `value` into map `name`, showing the map where it is painted
+    (a guide map on the guides alone, a vertex or texture map on the scalp alone): drag over the
+    guides for a guide layer, over the scalp for a vertex or texture map. A color map is painted `color` (r, g, b[, a]; white when None)
     in the channels of `channels` ("rgba" or a subset, e.g. "r" to paint one packed mask)."""
     kind = map_kind(groom, name)
     if not kind:
         raise ValueError("no map named %r" % name)
     _remember_view(groom)
-    if not scalp_view_node(groom):  # a node's eye lit: the view stays on it, the map still painted
-        view_map(groom, name)
-    show_map_on_scalp(groom, name if kind != "guides" else None)
+    show_painted_map(groom, name, kind)
     texture = next((m["texture"] for m in maps(groom) if m["name"] == name), "") if kind == "texture" else ""
     if map_channels(groom, name) == 4 and color is None:
         color = (1.0, 1.0, 1.0, 1.0)
@@ -346,7 +344,25 @@ def paint_map(groom, name, value=1.0, strength=0.5, color=None, channels="rgba",
 # What the groom showed before painting showed a map: put back when the Paint brush ends (another
 # tool, Q, or another brush), so painting never leaves the strands colored by the map.
 _VIEW_ATTRS = (("strandColorMode", None), ("strandColorSource", "string"), ("strandColorMin", None),
-               ("strandColorMax", None), ("scalpMapDisplay", "string"))
+               ("strandColorMax", None), ("scalpMapDisplay", "string"), ("guideColorMode", None),
+               ("guideColorLayer", "string"))
+
+
+def show_painted_map(groom, name, kind=None):
+    """What painting map `name` shows: where it is painted, alone. A guide map on the guides (each
+    point its gray), the scalp and strands as they were before painting; a vertex or texture map
+    on the scalp, the guides and strands as they were."""
+    kind = kind or map_kind(groom, name)
+    if kind == "guides":
+        color_guides_by_map(groom, name)
+        if cmds.getAttr(groom + ".strandColorMode") == 2 and cmds.getAttr(groom + ".strandColorSource") == name:
+            cmds.setAttr(groom + ".strandColorMode", 0)
+        if not scalp_view_node(groom) and cmds.getAttr(groom + ".scalpMapDisplay") == name:
+            cmds.setAttr(groom + ".scalpMapDisplay", "", type="string")
+    else:
+        show_map_on_scalp(groom, name)
+        if cmds.getAttr(groom + ".guideColorMode") == 1 and cmds.getAttr(groom + ".guideColorLayer") == name:
+            color_guides_by_map(groom, None)
 _painting = {"groom": None, "view": None, "job": None}
 
 

@@ -27,6 +27,7 @@
 #include "main_window.h"
 #include "maps_panel.h"
 #include "overlay.h"
+#include "viewport.h"
 
 namespace groomlab::app {
 
@@ -286,6 +287,15 @@ void AppActions::addListBindings(ui::Bindings& b, MainWindow& w) {
         if (!error.empty()) m->report(qs(error));
         return error.empty();
     };
+    // Paint as a toggle (issue #145): on paints the picked map (the Paint tab kept), off is done
+    // painting there; on while another map is picked, which it then paints.
+    auto painting = [m] { return m->viewport_->toolMode() == Viewport::ToolMode::Brush && m->brush_.toolId() == "paint"; };
+    b["map.paint"] = {[m, painting](const json&, bool) {
+                          if (!m->document_) return;
+                          if (painting()) m->viewport_->setToolMode(Viewport::ToolMode::Camera);
+                          else m->chooseTool(QStringLiteral("paint"));
+                      },
+                      [painting](const json&) { return painting(); }, groomOpen};
     b["map.new"] = {run([m] {
                         if (!m->document_) return;
                         m->groomTools_->showTab(QStringLiteral("paint"));

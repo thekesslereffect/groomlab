@@ -33,6 +33,11 @@ using nlohmann::json;
 
 QString TrimmedSpinBox::textFromValue(double value) const { return trimmedNumber(value, decimals()); }
 
+void TrimmedSpinBox::stepBy(int steps) {
+    QDoubleSpinBox::stepBy(steps);
+    if (QLineEdit* line = lineEdit()) line->deselect();
+}
+
 namespace {
 
 constexpr int kRampButtons = 30;  // the row of buttons under the plot

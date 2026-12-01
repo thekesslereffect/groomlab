@@ -102,6 +102,36 @@ QString choiceTip(const char* list, const std::string& value) {
     return {};
 }
 
+// A choice's short tag (choices.json "tag": Guides, Vertex, Texture; Gray, RGBA): a map row's
+// indicator (issue #137), its value when it has none.
+QString choiceTag(const char* list, const std::string& value) {
+    for (const ui::json& c : defs().choices(list)) {
+        if (c.value("value", std::string()) == value) return qs(c.value("tag", value));
+    }
+    return qs(value);
+}
+
+// A map row's swatch (issue #137): a gray ramp for a gray map, red green blue for a color map.
+QPixmap mapSwatch(bool color, qreal ratio) {
+    const int size = 12;
+    QPixmap pixmap(QSize(size, size) * ratio);
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setPen(Qt::NoPen);
+    if (color) {
+        const QColor colors[] = {QColor(0xe0, 0x46, 0x4b), QColor(0x3f, 0xbf, 0x5f), QColor(0x3d, 0x7e, 0xff)};
+        const int third = size / 3;
+        for (int i = 0; i < 3; ++i) painter.fillRect(i * third, 0, i < 2 ? third : size - 2 * third, size, colors[i]);
+    } else {
+        QLinearGradient ramp(0, 0, size, 0);
+        ramp.setColorAt(0.0, QColor(0x10, 0x10, 0x10));
+        ramp.setColorAt(1.0, QColor(0xf0, 0xf0, 0xf0));
+        painter.fillRect(0, 0, size, size, ramp);
+    }
+    return pixmap;
+}
+
 }  // namespace
 
 MapsPanel::MapsPanel(QWidget* parent) : QWidget(parent) {
@@ -114,6 +144,10 @@ MapsPanel::MapsPanel(QWidget* parent) : QWidget(parent) {
     // The header: Maps, how many, + New Map and Import (glyphs).
     header_ = new ListHeader(tr("Maps"), host);
     header_->setObjectName(QStringLiteral("mapsHeader"));
+    // Paint as a toggle (issue #145): on until clicked again or another brush takes over.
+    paintBar_ = new ListBar(header_);
+    paintBar_->setObjectName(QStringLiteral("mapsPaintBar"));
+    header_->addGlyph(paintBar_);
     bar_ = new ListBar(header_);
     bar_->setObjectName(QStringLiteral("mapsBar"));
     header_->addGlyph(bar_);
@@ -470,6 +504,7 @@ void MapsPanel::setActions(const ui::Bindings& bindings, const ui::FillOptions& 
     options_.liveShortcuts = false;
     // + New Map and Import in the header (glyphs); a map's info and menu on its row.
     bar_->build(defs().get("lists/maps/bar"), bindings_, options_, ListBar::Part::Labeled);
+    paintBar_->build(defs().get("lists/maps/header"), bindings_, options_, ListBar::Part::All);
     shownKey_.clear();
     refresh();
 }
@@ -547,15 +582,24 @@ void MapsPanel::refreshShowOn() {
 }
 
 QWidget* MapsPanel::rowFor(QListWidgetItem* item, const QString& text, bool color, bool unused) {
-    // A map's row: its name (a lost image marked), RGBA on a color map, then ⓘ (a dot: nothing reads
-    // it yet) and the menu.
+    // A map's row: a swatch, its name (a lost image marked), its kind and values (Texture · RGBA,
+    // issue #137), then the menu.
     const std::string name = item->data(Qt::UserRole).toString().toStdString();
     auto pick = [this, item] {
         if (list_->currentItem() != item) list_->setCurrentItem(item);
     };
     QToolButton* more = rowMenuButton(tr("Rename, convert, the image, delete"), [this](QMenu* menu) { fillRowMenu(menu); }, pick, list_);
     more->setObjectName(QStringLiteral("mapMenu_") + qs(name));
-    auto* row = new ListRow(text, color ? QStringLiteral("RGBA") : QString(), {more}, list_);
+    const QString tag = choiceTag("mapKind", item->data(kKindRole).toString().toStdString()) + QString::fromUtf8(" · ") +
+                        choiceTag("mapValues", color ? "color" : "gray");
+    auto* row = new ListRow(text, tag, {more}, list_);
+    if (auto* line = qobject_cast<QHBoxLayout*>(row->layout())) {
+        auto* swatch = new QLabel(row);
+        swatch->setObjectName(QStringLiteral("mapSwatch"));
+        swatch->setPixmap(mapSwatch(color, devicePixelRatioF()));
+        swatch->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        line->insertWidget(0, swatch);
+    }
     if (unused) row->setToolTip(tr("Nothing reads %1 yet: Use for picks a setting").arg(qs(name)));
     if (item->data(kMissingRole).isValid()) row->label()->setStyleSheet(QStringLiteral("color: %1;").arg(theme::warningText().name()));
     return row;
@@ -901,7 +945,12 @@ void MapsPanel::refreshRows() {
     colorRow_->setEnabled(has);
     useFor_->setEnabled(has);
     bar_->refresh();
+    paintBar_->refresh();
     updating_ = false;
+}
+
+void MapsPanel::refreshPaintToggle() {
+    if (paintBar_) paintBar_->refresh();
 }
 
 void MapsPanel::setNewMapFields(const QString& name, const QString& kind, bool color, double value, int resolution) {

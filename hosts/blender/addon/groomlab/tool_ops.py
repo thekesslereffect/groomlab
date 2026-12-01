@@ -488,6 +488,7 @@ class ToolSession(object):
         if clear_tool:
             with props.quiet():
                 context.scene.groomlab_tools.tool = ""
+            tools.tool_tubes(context, "")
             display.mark(active(context))  # the views without the tool (no paint view, no tube wires)
             finish_density_later(context)
         display.redraw()
@@ -633,6 +634,7 @@ def stop_tool(context):
     with props.quiet():
         context.scene.groomlab_tools.tool = ""
         context.scene.groomlab_tools.root_mode = ""
+    tools.tool_tubes(context, "")
     if _session[0] is not None:
         _session[0].leave(context)
     display.mark(active(context))
@@ -695,6 +697,20 @@ class GROOMLAB_OT_tool(bpy.types.Operator):
         if s is not None:
             start_modal(context)
         return {"FINISHED"}
+
+
+class GROOMLAB_OT_map_paint(bpy.types.Operator):
+    """Paint the picked map: on until clicked again (or another tool takes over), and on while you pick other maps"""
+    bl_idname = "groomlab.map_paint"
+    bl_label = "Paint"
+
+    def execute(self, context):
+        # The Paint tab's toggle (issue #145, actions.json's map.paint): done painting there (the
+        # tab kept), or Paint on the picked map.
+        if context.scene.groomlab_tools.tool == "paint":
+            stop_tool(context)
+            return {"FINISHED"}
+        return bpy.ops.groomlab.tool("EXEC_DEFAULT", tool="paint")
 
 
 class GROOMLAB_OT_tool_exit(bpy.types.Operator):
@@ -2743,7 +2759,7 @@ def unregister_keymaps():
     _keymaps.clear()
 
 
-classes = (GROOMLAB_OT_tool_modal, GROOMLAB_OT_tool, GROOMLAB_OT_tool_exit, GROOMLAB_OT_tool_undo,
+classes = (GROOMLAB_OT_tool_modal, GROOMLAB_OT_tool, GROOMLAB_OT_map_paint, GROOMLAB_OT_tool_exit, GROOMLAB_OT_tool_undo,
            GROOMLAB_OT_step_level, GROOMLAB_OT_group_new, GROOMLAB_OT_group_edit, GROOMLAB_OT_guides_edit,
            GROOMLAB_OT_map_new, GROOMLAB_OT_paint_param, GROOMLAB_OT_map_remove, GROOMLAB_OT_map_fill,
            GROOMLAB_OT_map_import, GROOMLAB_OT_map_relink, GROOMLAB_OT_map_rename, GROOMLAB_OT_map_convert,
