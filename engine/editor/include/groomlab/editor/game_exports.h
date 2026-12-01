@@ -65,6 +65,10 @@ struct GltfCardsOptions {
     std::string name = "groom";       // the root node; meshes <name>_cards (or _<lod>) and <name>_scalpCap
     bool binary = true;
     std::vector<std::string> lods;    // a mesh per level of detail (the host's bake of each); none: the cards as they are
+    // With lods: every level on the first one's atlas (its cards laid on its cells by the
+    // strands they share: applyCardAtlas), one material and one set of maps for all of them; each
+    // level's occlusion the shared map's (the unique-layout one is a mesh's own).
+    bool sharedAtlas = false;
     int resolution = 0;               // the cards' maps (gameExportResolution)
     int capResolution = 0;            // the hair cap's (0: scalpCapResolution's)
     float occlusion = 1.0f;

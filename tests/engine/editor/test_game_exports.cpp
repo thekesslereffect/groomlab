@@ -6,9 +6,14 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <fstream>
+#include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 #include "groomlab/editor/game_exports.h"
 #include "groomlab/graph_io.h"
@@ -93,6 +98,33 @@ TEST(EditorGameExports, GltfCardsAMeshPerLevelAndTheCap) {
     EXPECT_TRUE(std::filesystem::exists(std::filesystem::u8path(done.files[0])));
     EXPECT_GT(done.cards, 0u);
     EXPECT_TRUE(done.warnings.empty());
+
+    // Sharing one atlas: the low level's cards laid on the hero's cells, one cards material and
+    // one set of maps for both (the cap's its own), in a .gltf beside its maps.
+    {
+        GltfCardsOptions shared = o;
+        shared.path = (std::filesystem::temp_directory_path() / "groomlab_editor_cards_shared.gltf").u8string();
+        shared.binary = false;
+        auto materialsAndImages = [&](const GltfCardsOptions& opts) {
+            const GltfCardsExport written = writeGltfCards(opts, HairLook{}, source);
+            std::ifstream in(std::filesystem::u8path(written.files[0]));
+            const nlohmann::json doc = nlohmann::json::parse(in);
+            std::set<int> used;
+            for (const auto& mesh : doc["meshes"]) used.insert(mesh["primitives"][0]["material"].get<int>());
+            for (const std::string& f : written.files) {
+                std::error_code ec;
+                std::filesystem::remove(std::filesystem::u8path(f), ec);
+            }
+            return std::make_tuple(doc["materials"].size(), doc["images"].size(), used.size());
+        };
+        shared.sharedAtlas = false;
+        const auto [ownMaterials, ownImages, ownUsed] = materialsAndImages(shared);
+        shared.sharedAtlas = true;
+        const auto [oneMaterials, oneImages, oneUsed] = materialsAndImages(shared);
+        EXPECT_EQ(oneMaterials, ownMaterials - 1) << "the low level takes the hero's";
+        EXPECT_LT(oneImages, ownImages);
+        EXPECT_EQ(oneUsed, 2u) << "the cards' material and the cap's";
+    }
 
     // No LODs: the cards as they are; a scalp without UVs: the cards still go, a warning says why.
     o.lods.clear();

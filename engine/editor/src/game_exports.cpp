@@ -125,11 +125,30 @@ GltfCardsExport writeGltfCards(const GltfCardsOptions& o, const HairLook& look, 
     if (!o.generator.empty()) doc.generator = o.generator;
     GltfCardsExport out;
     const std::vector<std::string> levels = o.lods.empty() ? std::vector<std::string>{std::string()} : o.lods;
+    // Shared: the first level's atlas, material and maps for every level after it.
+    const bool share = o.sharedAtlas && levels.size() > 1;
+    if (share) settings.worldOcclusion = false;
+    CardAtlas atlas;
+    CardTextures sharedTextures;
+    int sharedMaterial = -1;
     for (const std::string& lod : levels) {
         const CardBake bake = source.bake(lod, resolution, o.occlusion);
         if (!bake.cards) throw std::runtime_error("the groom has no cards (a Cards node)");
         settings.name = name + (lod.empty() ? "_cards" : "_" + lod);
-        addCardsToGltf(doc, *bake.cards, bake.textures, settings);
+        if (share && sharedMaterial >= 0) {
+            CardMesh laid = *bake.cards;
+            applyCardAtlas(laid, atlas, bake.strands.get());
+            settings.sharedMaterial = sharedMaterial;
+            addCardsToGltf(doc, laid, sharedTextures, settings);
+            settings.sharedMaterial = -1;
+        } else {
+            addCardsToGltf(doc, *bake.cards, bake.textures, settings);
+            if (share) {
+                atlas = captureCardAtlas(*bake.cards, bake.strands.get());
+                sharedTextures = bake.textures;
+                sharedMaterial = static_cast<int>(doc.materials.size()) - 1;
+            }
+        }
         out.meshes.push_back(settings.name);
         out.cards = bake.cards->cards.size();
     }
