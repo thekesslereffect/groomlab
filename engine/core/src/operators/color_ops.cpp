@@ -23,6 +23,7 @@
 #include <limits>
 #include <memory>
 #include <unordered_map>
+#include <utility>
 
 #include "groomlab/color_patterns.h"
 #include "groomlab/curve.h"
@@ -574,7 +575,7 @@ private:
                 // (Version 2: the tip's profile by the share of the hair's length, arcSharesOf.)
                 std::vector<float> shares;
                 if (scaledRandom) arcSharesOf(*out, s, shares);
-                const Vec3f* pts = out->strandPoints(s);
+                const Vec3f* pts = std::as_const(*out).strandPoints(s);  // (read: the points stay shared, not copied)
                 float age = 0.0f;  // (the hair's length from the root to point i: its age there)
                 for (std::size_t i = 0; i < n; ++i) {
                     if (i > 0) age += (pts[i] - pts[i - 1]).length();
