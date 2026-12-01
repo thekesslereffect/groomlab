@@ -393,6 +393,21 @@ std::vector<Case> cases() {
         {"ClumpRepel", "op",  // a negative strength: the strands within twice repelRadius pushed out
          R"({"name": "op", "type": "Clump", "params": {"count": 30, "strength": -0.8, "repelRadius": 0.15}})",
          link("interp", "op", "strands")},
+        // Repel: the ClumpRepel's parting as a node of its own (centers of its own).
+        {"Repel", "op",
+         R"({"name": "op", "type": "Repel", "params": {"centersFrom": "pick", "count": 30, "strength": 0.8, "radius": 0.15}})",
+         link("interp", "op", "strands")},
+        // PressLocks: ClumpLocks' clumps pressed against each other where they meet.
+        {"PressLocks", "op",
+         R"({"name": "clump", "type": "Clump", "params": {"count": 20, "strength": 0.9, "volumize": 0.05}},
+            {"name": "op", "type": "PressLocks", "params": {"lockChannel": "clumpId", "distance": 0.5}})",
+         link("interp", "clump", "strands") + "," + link("clump", "op", "strands")},
+        // GuideLength: the strands' Flow shape at their guides' blended length.
+        {"GuideLength", "op",
+         R"({"name": "flow", "type": "Flow", "params": {"lift": 20.0, "bend": 0.5, "seed": 3}},
+            {"name": "op", "type": "GuideLength", "params": {"smoothness": 0.6}})",
+         link("scatter", "flow", "strands") + "," + link("flow", "op", "strands") + "," + link("guides", "op", "guides") + "," +
+             link("scalp", "op", "scalp")},
         {"ClumpOwnCenters", "op",  // centersFrom pick: centers of its own, by size (darts on the scalp)
          R"({"name": "op", "type": "Clump", "params": {"strength": 0.7, "clumpBy": "size", "size": 0.35}})",
          link("interp", "op", "strands")},
@@ -607,8 +622,10 @@ std::vector<Case> cases() {
             {"name": "op", "type": "Propagate", "params": {"count": 4, "segments": 3, "keepShaft": false}})",
          R"({"from": "interp", "to": "split", "input": "strands"},
             {"from": "split", "to": "op", "input": "shafts", "output": "b"})"},
-        // Subdivide: a render's one level (each segment halved along the smooth curve).
-        {"Subdivide", "op", R"({"name": "op", "type": "Subdivide", "params": {"levels": 1}})", link("interp", "op", "strands")},
+        // Subdivide (Resample's subdivide mode): a render's one level (each segment halved along the
+        // smooth curve).
+        {"Subdivide", "op", R"({"name": "op", "type": "Resample", "params": {"mode": "subdivide", "levels": 1}})",
+         link("interp", "op", "strands")},
         // Spectrum: the sweep relaxed, the middle band deepened, the high band (any frizz) taken out.
         {"Spectrum", "op", R"({"name": "op", "type": "Spectrum", "params": {"lowGain": 0.7, "midGain": 1.6, "highGain": 0.0, "lowWavelength": 4.0, "highWavelength": 0.6}})", link("interp", "op", "strands")},
         // SmoothChannel: a HairColor's tip, a step halfway along each strand (per point colorR), smoothed
@@ -1010,7 +1027,10 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         // No braided strands to resample.
         "Resample.braidSegments", "Resample.braidMinSegments", "Resample.braidMaxAngle",
         // Points added (a zigzag's corners, a coil's turns, subdivisions): no mix of what came in.
-        "CurlZigzag.affect", "CurlCoil.affect", "Subdivide.affect",
+        "CurlZigzag.affect", "CurlCoil.affect",
+        // Subdividing: the other modes' params; resampling, the subdivide mode's.
+        "Subdivide.segments", "Subdivide.minSegments", "Subdivide.maxAngle", "Subdivide.braidSegments",
+        "Subdivide.braidMinSegments", "Subdivide.braidMaxAngle", "Resample.levels", "Resample.viewportLevels",
         // A repel radius with no negative strength (ClumpRepel's has one).
         "Clump.repelRadius", "ClumpFlat.repelRadius", "ClumpGuides.repelRadius", "ClumpLocks.repelRadius",
         "ClumpOwnCenters.repelRadius", "ClumpRegions.repelRadius", "ClumpScatterCenters.repelRadius",

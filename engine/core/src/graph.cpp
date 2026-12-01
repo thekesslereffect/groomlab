@@ -968,6 +968,7 @@ std::map<NodeId, Graph::Resolution> Graph::strandResolutions(bool viewport) cons
             if (src != kNoNode) readers[src].push_back(id);
         }
         if (node.op->typeName() != op::kResample || off(node, viewport)) continue;
+        if (node.op->params().getString("mode") == "subdivide") continue;  // (asks nothing: its points its own)
         if (!live.empty() && !live.count(id)) continue;
         PortType type = PortType::Curves;
         try {
@@ -1056,6 +1057,10 @@ std::string Graph::strandResolutionNote(NodeId id, bool viewport) const {
         if (outputType(id) == PortType::Guides) return {};
     } catch (const GraphError&) {
         return {};
+    }
+    if (node.op->params().getString("mode") == "subdivide") {
+        return "Subdivides: it sets no Scatter's resolution (the strands grow with another Resample's segments), and only "
+               "what comes after it pays for its points";
     }
     const std::set<NodeId> live = nodesReachingOutput();
     if (fedNothing(id) && !live.empty()) {

@@ -935,7 +935,7 @@ MStatus GpuPreviewCmd::doIt(const MArgList& args) {
             return MS::kSuccess;
         }
         if (db.isFlagSet("-endDrag")) {
-            shape->setLiveDrag(false);  // the release refines the strands again (a Subdivide's)
+            shape->setLiveDrag(false);  // the release refines the strands again (a subdividing Resample's)
             if (GpuPreviewRequest* request = gpuPreviewRequest(shape)) {
                 if (request->active()) {
                     // The viewport draws the drag's last values from the GPU: the commit that follows
@@ -998,14 +998,14 @@ MStatus GpuPreviewCmd::doIt(const MArgList& args) {
                    preview->accepts(*shape, overrides, &why);
         };
         bool takes = check();
-        // A Subdivide refining the output for the viewport ends the GPU's run: for the drag the
-        // view hands the strands on unrefined (GroomSession::setLiveDrag) and the GPU runs the
-        // nodes before it; the release (-endDrag) refines them again. Not for a drag of the
-        // Subdivide itself (its levels are what the drag shows).
+        // A subdividing Resample refining the output for the viewport ends the GPU's run: for the
+        // drag the view hands the strands on unrefined (GroomSession::setLiveDrag) and the GPU runs
+        // the nodes before it; the release (-endDrag) refines them again. Not for a drag of the
+        // subdividing Resample itself (its levels are what the drag shows).
         if (!takes && readable && !shape->session().liveDrag() && shape->session().viewRefinesStrands()) {
             const GraphDocument* doc = shape->session().viewDocument();
             const auto it = doc ? doc->nodesByName.find(inner) : std::map<std::string, NodeId>::const_iterator{};
-            if (doc && it != doc->nodesByName.end() && doc->graph.node(it->second).typeName() != "Subdivide") {
+            if (doc && it != doc->nodesByName.end() && !GroomSession::subdivides(doc->graph.node(it->second))) {
                 shape->setLiveDrag(true);
                 shape->frame();  // the view without the refinement, evaluated now
                 takes = check();

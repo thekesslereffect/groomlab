@@ -1131,10 +1131,10 @@ public:
     }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"strength", 0.7, "Overall pull toward the clump center, -1 to 1 (mappable, per point). Negative "
-                                       "pushes strands away from the centers (part fur around whiskers, horns, eyes): "
-                                       "those within repelRadius, out toward it"}
-                .soft(-1, 1),
+            ParamSpec{"strength", 0.7, "Overall pull toward the clump center, 0-1 (mappable, per point). Parting hair "
+                                       "around centers is the Repel node's (a Clump saved with a negative strength still "
+                                       "pushes the strands within repelRadius away from its centers)"}
+                .soft(0, 1),
             {"profile", Ramp{{0.0f, 0.0f}, {0.4f, 0.5f}, {1.0f, 1.0f}}, "Pull along the length, root to tip"},
             ParamSpec{"centersFrom", std::string("pick"),
                       "Where the clumps' centers come from: pick: it picks them on the scalp where strands grow "
@@ -3660,6 +3660,82 @@ std::vector<float> clumpLockRadii(const StrandSet& in, const std::vector<std::ui
 bool clumpState(const Operator& op, const StrandsPtr& output, ClumpState* state) {
     const auto* clump = dynamic_cast<const ClumpOp*>(&op);
     return clump && clump->state(output, state);
+}
+
+// Repel: the hair parted around centers (whiskers, horns, eyes): the strands within `radius` of a
+// center pushed out away from it, the nearest the most, keeping their order and each strand's
+// length. Clump's repel (a negative strength) as a node of its own: an inner Clump the node drives
+// with the strength negated (a map's range negated too; a field plugged in multiplies the number,
+// so the number's sign carries).
+class RepelOp : public Operator {
+public:
+    std::vector<std::string> externalInputs() const override { return {"scalp", "parts"}; }
+    std::string typeName() const override { return op::kRepel; }
+    std::string category() const override { return "look"; }
+    std::vector<PortSpec> inputs() const override {
+        return {{"strands", PortType::Strands}, {"centers", PortType::Curves, true}};  // guides or strands
+    }
+    std::vector<ParamSpec> paramSpecs() const override {
+        return {
+            ParamSpec{"strength", 1.0, "How far the strands near a center are pushed out, 0-1 (mappable, per point)", "fraction"}
+                .soft(0, 1),
+            ParamSpec{"radius", 0.5, "How far from its center a strand is pushed out to at least (the part's half width): "
+                                     "those within twice it move out, the nearest to it, keeping their order; those "
+                                     "farther away stay (mappable: each strand's own)", "length"}
+                .atLeast(0)
+                .soft(0, 3),
+            {"profile", Ramp::constant(1.0f), "The push along the length, root to tip"},
+            ParamSpec{"centersFrom", std::string("inputCurves"),
+                      "inputCurves: the curves on the centers input (whiskers, horns, guides); inputPoints: the strands "
+                      "nearest the centers input's points; pick: centers of its own among the strands", "",
+                      {"inputCurves", "inputPoints", "pick"}},
+            notAnimatable({"count", std::int64_t{50}, "centersFrom pick: about how many centers"})
+                .atLeast(1)
+                .soft(1, 500)
+                .when("centersFrom", {"pick"}),
+            notAnimatable({"seed", std::int64_t{0}, "Random seed for the centers it picks"}).adv(),
+        };
+    }
+
+    Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        if (!clump_) clump_ = OperatorRegistry::instance().create(op::kClump);
+        ParamSet& p = clump_->params();
+        // The strength negated: a number's sign, a map's range; a field's product with it carries.
+        const ParamValue& strength = params().get("strength");
+        if (const MapRef* map = std::get_if<MapRef>(&strength)) {
+            MapRef negated = *map;
+            negated.min = -map->min;
+            negated.max = -map->max;
+            p.set("strength", negated);
+        } else {
+            p.set("strength", -params().getDouble("strength"));
+        }
+        p.setField("strength", params().field("strength"));
+        p.set("repelRadius", params().get("radius"));
+        p.setField("repelRadius", params().field("radius"));
+        p.set("profile", params().getRamp("profile"));
+        p.set("centersFrom", params().getString("centersFrom"));
+        p.set("clumpBy", std::string("count"));
+        p.set("count", params().getInt("count"));
+        p.set("seed", params().getInt("seed"));
+        p.set("clumpChannel", std::string());  // (no clumps: no channel)
+        p.set("packing", 0.0);
+        return clump_->evaluate(ctx, inputs);
+    }
+
+private:
+    mutable std::mutex mutex_;
+    mutable std::unique_ptr<Operator> clump_;  // the inner Clump, kept (its pick of centers too)
+};
+
+void registerRepelOperator(OperatorRegistry& registry) {
+    registry.registerType(op::kRepel,
+                          {"look",
+                           "Parts the hair around centers (whiskers, horns, eyes): strands near a center pushed out away "
+                           "from it, keeping their order and length.",
+                           "repel part push away whiskers horns eyes avoid"},
+                          [] { return std::make_unique<RepelOp>(); });
 }
 
 void registerClumpOperator(OperatorRegistry& registry) {

@@ -1007,6 +1007,47 @@ TEST(Clump, OwnCentersAreKeptAcrossAStrengthTweakAndTheSameOnOneThread) {
     }
 }
 
+TEST(Repel, PartsTheHairAsANegativeClumpDid) {
+    // The Repel node: the strands near its centers (whiskers) pushed out, as a Clump of that
+    // strength negated pushes them, to the bit; a mapped strength too (its range negated). The
+    // strands far from every center stay as they came.
+    LookGraph lg(3000.0);
+    const StrandsPtr before = lg.eval(lg.scatter);
+    auto centers = std::make_shared<GuideSet>();
+    centers->add(1, test::straightCurve({0.5f, 0, 0.5f}, {0, 2, 0}, 8));
+    centers->add(2, test::straightCurve({0.1f, 0, 0.15f}, {0.8f, 0.15f, 0}, 8));
+    lg.ext.set("centers", GuidesPtr(centers), 7);
+    const NodeId src = lg.g.addNode(op::kGuides);
+    lg.g.node(src).params().set("input", std::string("centers"));
+    const NodeId repel = lg.add(op::kRepel, lg.scatter);
+    lg.g.connect(src, repel, 1);
+    lg.g.node(repel).params().set("strength", 0.8);
+    lg.g.node(repel).params().set("radius", 0.12);
+    const NodeId clump = lg.add(op::kClump, lg.scatter);
+    lg.g.connect(src, clump, 1);
+    lg.g.node(clump).params().set("centersFrom", std::string("inputCurves"));
+    lg.g.node(clump).params().set("strength", -0.8);
+    lg.g.node(clump).params().set("profile", Ramp::constant(1.0f));
+    lg.g.node(clump).params().set("repelRadius", 0.12);
+    lg.g.node(clump).params().set("packing", 0.0);
+    const StrandsPtr parted = lg.eval(repel), negative = lg.eval(clump);
+    ASSERT_EQ(parted->pointCount(), negative->pointCount());
+    EXPECT_EQ(parted->positions(), negative->positions());
+    EXPECT_GT(maxDisplacement(*parted, *before), 0.01f) << "some strands parted";
+    // Mapped: a range of 0.2 to 0.8, as a Clump's of -0.2 to -0.8.
+    MapRef map;
+    map.source = MapRef::Source::Expression;
+    map.name = "rand";
+    map.min = 0.2f;
+    map.max = 0.8f;
+    lg.g.node(repel).params().set("strength", map);
+    MapRef negated = map;
+    negated.min = -0.2f;
+    negated.max = -0.8f;
+    lg.g.node(clump).params().set("strength", negated);
+    EXPECT_EQ(lg.eval(repel)->positions(), lg.eval(clump)->positions());
+}
+
 TEST(Clump, NegativeStrengthPartsTheStrandsAroundTheirCenters) {
     // Fur standing up from the plane; a long whisker standing at (0.5, 0.5), one lying low along
     // the skin, and one exactly on a strand: a negative strength pushes the fur within the repel
@@ -5675,6 +5716,34 @@ TEST(Interpolate, TakingLengthKeepsTheFlowShape) {
     }
     f.lg.g.node(f.interp).params().set("take", std::string("sideways"));
     EXPECT_THROW(f.lg.eval(f.interp), GraphError);
+}
+
+TEST(GuideLength, TakesTheGuidesLengthAsInterpolatesTakeLengthDid) {
+    // The GuideLength node: Interpolate's take length as a node of its own, the same strands to the
+    // bit (its binding params passed on: the limit's influence channel too); a mapped smoothness as
+    // well. It shows none of the shape's params.
+    GuidedFlow f;
+    f.lg.g.node(f.interp).params().set("take", std::string("length"));
+    const NodeId guides = f.lg.g.addNode(op::kGuides);
+    const NodeId length = f.lg.add(op::kGuideLength, f.comb);
+    f.lg.g.connect(guides, length, 1);
+    f.lg.g.node(length).params().set("limitDistance", 0.2);
+    const StrandsPtr taken = f.lg.eval(f.interp), own = f.lg.eval(length);
+    ASSERT_EQ(own->pointCount(), taken->pointCount());
+    EXPECT_EQ(own->positions(), taken->positions());
+    ASSERT_TRUE(own->strandChannel("guideInfluence"));
+    EXPECT_EQ(*own->strandChannel("guideInfluence"), *taken->strandChannel("guideInfluence"));
+    MapRef map;
+    map.source = MapRef::Source::Expression;
+    map.name = "rand";
+    f.lg.g.node(f.interp).params().set("smoothness", map);
+    f.lg.g.node(length).params().set("smoothness", map);
+    EXPECT_EQ(f.lg.eval(length)->positions(), f.lg.eval(f.interp)->positions());
+    for (const ParamSpec& s : f.lg.g.node(length).paramSpecs()) {
+        for (const char* shapes : {"take", "blend", "followBends", "keepClearance", "keepCurls", "fillTubes", "tubeBlend"}) {
+            EXPECT_NE(s.name, shapes);
+        }
+    }
 }
 
 TEST(Interpolate, StrandsFollowTheSmoothCurveThroughAGuidesPoints) {

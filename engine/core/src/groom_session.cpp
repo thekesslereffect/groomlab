@@ -3361,11 +3361,17 @@ GroomStats GroomSession::stats() const {
     return out;
 }
 
+bool GroomSession::subdivides(const Operator& op) {
+    return op.typeName() == op::kResample && op.params().getString("mode") == "subdivide";
+}
+
+bool GroomSession::refinesView(const Operator& op) { return subdivides(op) && op.params().getInt("viewportLevels") > 0; }
+
 bool GroomSession::viewRefinesStrands() const {
     if (!doc_) return false;
     bool refines = false;
     doc_->graph.forEachActiveUpstream(doc_->output, [&](const std::string&, const Operator& op) {
-        refines = refines || (op.typeName() == op::kSubdivide && op.params().getInt("viewportLevels") > 0);
+        refines = refines || refinesView(op);
         return !refines;
     });
     return refines;

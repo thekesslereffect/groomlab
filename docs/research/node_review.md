@@ -515,7 +515,11 @@ Each changes saved looks or moves a param, so it needs a yes first. Decisions 2 
    and node versions for the kernel fixes that change looks (Noise per length, Twist, Part, Wind,
    Braid).
 3. **Moving jobs between nodes:** Subdivide into Resample, `take: length` out of Interpolate,
-   SelfCollide's `locks` into a node of its own, Repel out of Clump. Under the principles, splitting
+   SelfCollide's `locks` into a node of its own, Repel out of Clump (all done 2026-12-01: Resample's
+   subdivide mode, saved Subdivides loading as it; the GuideLength node, an inner Interpolate of take
+   length, Interpolate's `take` kept for saved nodes; the Repel node, an inner
+   Clump of the strength negated; Clump's strength 0-1 on its panel, a saved negative one still repels; and the PressLocks node,
+   SelfCollide's locks mode, its `mode` advanced). Under the principles, splitting
    a second job out is in keeping; folding a primitive away needs a reason.
 4. **Renames** (Simplify 32): `space` to `coherence`, `stray` to `distance`, `rootStiffness` to
    `hold`, `frequency` to `gustSize`, Merge's `blend` to `seamWidth`, `inclination` to `lift`.

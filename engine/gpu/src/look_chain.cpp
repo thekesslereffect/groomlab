@@ -243,6 +243,11 @@ bool evenResample(const Graph& graph, NodeId id) {
     return p.getString("mode") == "even";
 }
 
+// A Resample subdividing (its subdivide mode).
+bool subdividing(const Graph& graph, NodeId id) {
+    return graph.node(id).typeName() == op::kResample && graph.node(id).params().getString("mode") == "subdivide";
+}
+
 // A Wet at a wetness of 0: dry, it hands its input on as it came (WetOp) and runs no level.
 bool dryWet(const Graph& graph, NodeId id) {
     return graph.node(id).typeName() == op::kWet && !(graph.node(id).params().getDouble("wetness") > 0.0);
@@ -377,9 +382,10 @@ Role roleOf(const GraphDocument& doc, NodeId id, StageKind* kind, std::string* w
     }
     if (type == op::kOutput || off || (affect == AffectKind::None && !affectPlugged) || type == op::kSwitch ||
         (type == op::kResample && evenResample(graph, id)) || channelsOnly(type) ||
-        // A Subdivide of no viewport levels hands its input on in the viewport (SubdivideOp), as one
-        // does while a host drags a param (EvalContext::liveDrag: its strands handed on as they came).
-        (type == op::kSubdivide && (graph.node(id).params().getInt("viewportLevels") == 0 || jiggleHandsOn(graph, id))) ||
+        // A Resample subdividing by no viewport levels hands its input on in the viewport
+        // (subdivideLevels), as one does while a host drags a param (EvalContext::liveDrag: its
+        // strands handed on as they came).
+        (subdividing(graph, id) && (graph.node(id).params().getInt("viewportLevels") == 0 || jiggleHandsOn(graph, id))) ||
         ((type == op::kJiggle || type == op::kMeshCut) && jiggleHandsOn(graph, id)) ||
         dryWet(graph, id)) {
         return Role::PassOn;

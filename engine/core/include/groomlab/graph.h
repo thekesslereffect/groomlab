@@ -667,7 +667,7 @@ struct EvalContext {
     // the other way round (EvaluationMode).
     bool viewport = false;
     // A host's live param drag (GroomSession::setLiveDrag), in the viewport: the nodes that only
-    // refine the look for it (Subdivide) hand their input on, so the GPU's preview runs the nodes
+    // refine the look for it (a subdividing Resample) hand their input on, so the GPU's preview runs the nodes
     // before them; the release evaluates them again. The nodes reading it salt their keys with it.
     bool liveDrag = false;
     // A brush stroke is live in the viewport (GroomSession::hasPreview: the tool's guides stand in

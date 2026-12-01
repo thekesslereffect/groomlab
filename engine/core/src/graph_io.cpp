@@ -25,8 +25,20 @@ namespace {
 using json = nlohmann::json;
 
 // Node types renamed after grooms were saved with them: {old name, new name}.
-constexpr std::pair<const char*, const char*> kRetiredTypes[] = {
+// A retired node type, the type its nodes load as, and (`mode`, else none) the mode of that type
+// that does its job: its nodes load at that type's newest version with the mode set, and without
+// the params it takes no more (`dropped`, else none).
+struct RetiredType {
+    const char* old;
+    const char* now;
+    const char* mode = nullptr;
+    const char* dropped = nullptr;
+};
+constexpr RetiredType kRetiredTypes[] = {
     {"Sculpt", "SculptGuides"},  // 0.52.0 (SculptStrands came in)
+    // 2026-12 (node review): Subdivide became Resample's subdivide mode (levels and viewportLevels
+    // the same; its affect, which nothing it added points to could mix, gone).
+    {"Subdivide", "Resample", "subdivide", "affect"},
 };
 
 // A retired param name of a node type: its new name and how its value reads in the new terms.
@@ -173,11 +185,17 @@ bool renameRetired(json& value) {
     if (value.is_object()) {
         const auto type = value.find("type");
         if (type != value.end() && type->is_string() && value.contains("name")) {
-            for (const auto& [old, now] : kRetiredTypes) {
-                if (type->get_ref<const std::string&>() == old) {
-                    *type = now;
-                    renamed = true;
+            for (const RetiredType& retired : kRetiredTypes) {
+                if (type->get_ref<const std::string&>() != retired.old) continue;
+                *type = retired.now;
+                renamed = true;
+                if (retired.mode) {
+                    if (!value.contains("params") || !value["params"].is_object()) value["params"] = json::object();
+                    value["params"]["mode"] = retired.mode;
+                    if (retired.dropped) value["params"].erase(retired.dropped);
+                    value.erase("version");  // (the new type's newest)
                 }
+                break;
             }
         }
         for (auto item : value.items()) renamed = renameRetired(item.value()) || renamed;
@@ -822,7 +840,7 @@ std::string graphOrDefault(const std::string& text) { return blankGraph(text) ? 
 
 std::string renameRetiredNodeTypes(const std::string& text) {
     bool named = false;  // (most graphs name none: no parse then)
-    for (const auto& [old, now] : kRetiredTypes) named = named || text.find('"' + std::string(old) + '"') != std::string::npos;
+    for (const RetiredType& retired : kRetiredTypes) named = named || text.find('"' + std::string(retired.old) + '"') != std::string::npos;
     // Or a retired param's old name (every registered type's, found once).
     static const std::vector<std::string> oldParams = [] {
         std::vector<std::string> names;

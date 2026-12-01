@@ -452,11 +452,22 @@ public:
                                                         "the way to the Output, asks for). 0: keep each strand's. Braided strands keep "
                                                         "the points their weave is drawn with (Braid's resolution)"})
                 .range(0, 1024)
-                .soft(0, 64),
+                .soft(0, 64)
+                .when("mode", {"even", "curvature", "length"}),
             {"mode", std::string("even"), "even: segments for every strand; curvature: fewer points for render and export, "
                                           "fewer for straighter strands, placed where they bend; length: fewer for "
-                                          "shorter strands",
-             "", {"even", "curvature", "length"}},
+                                          "shorter strands; subdivide: smooth strands from few points, each level "
+                                          "doubling the segments along a smooth curve through them (asking the Scatters "
+                                          "for nothing: put it last)",
+             "", {"even", "curvature", "length", "subdivide"}},
+            notAnimatable({"levels", std::int64_t{2}, "With subdivide, renders and exports: each level doubles the segments, a "
+                                                      "smooth curve through the points (0: as they come)"})
+                .range(0, kMaxSubdivideLevels)
+                .when("mode", {"subdivide"}),
+            notAnimatable({"viewportLevels", std::int64_t{1}, "With subdivide, the viewport's levels (fewer draws faster; while a "
+                                                              "param is dragged none, so the GPU previews the nodes before it)"})
+                .range(0, kMaxSubdivideLevels)
+                .when("mode", {"subdivide"}),
             notAnimatable({"minSegments", std::int64_t{3}, "With length or curvature: the fewest segments a strand gets"})
                 .atLeast(1)
                 .soft(1, 16)
@@ -471,7 +482,9 @@ public:
                                                "points the Braid weaves them with (its resolution); even: braidSegments each; "
                                                "curvature: fewer on their straight runs, placed where they bend; length: "
                                                "fewer for shorter braided strands",
-             "", {"keep", "even", "curvature", "length"}}.adv(),
+             "", {"keep", "even", "curvature", "length"}}
+                .adv()
+                .when("mode", {"even", "curvature", "length"}),
             notAnimatable({"braidSegments", std::int64_t{0}, "Segments per braided strand: even, that many; curvature, at "
                                                              "most that many; length, the longest braided strand's. 0: as "
                                                              "many as each has"})
@@ -640,12 +653,19 @@ public:
         return true;
     }
 
+    // Subdivided: the levels of this evaluation (the viewport's, the render's, none while dragged).
+    std::uint64_t contextSalt(const EvalContext& ctx) const override {
+        if (params().getString("mode") != "subdivide") return 0;
+        return hash64(0x5DB0u + static_cast<std::uint64_t>(subdivideLevels(params(), ctx)));
+    }
+
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         const StrandsPtr in = requireStrands(inputs, op::kResample);
         const auto segments = static_cast<int>(params().getInt("segments"));
         const std::string mode = params().getString("mode");
+        if (mode == "subdivide") return subdivideStrands(in, subdivideLevels(params(), ctx));
         if (mode != "even" && mode != "length" && mode != "curvature") {
-            throw GraphError("Resample: mode must be even, length or curvature");
+            throw GraphError("Resample: mode must be even, length, curvature or subdivide");
         }
         const bool adaptive = mode != "even";
         const bool byLength = mode == "length";
@@ -766,7 +786,8 @@ void registerWidthOperator(OperatorRegistry& registry) {
 
 void registerResampleOperator(OperatorRegistry& registry) {
     registry.registerType(op::kResample,
-                          {"shape", "Evens out the points along each strand.", "points segments cvs even"},
+                          {"shape", "Evens out the points along each strand, or smooths few points into many (subdivide).",
+                           "points segments cvs even subdivide smooth curves catmull subdivision render resolution"},
                           [] { return std::make_unique<ResampleOp>(); });
 }
 

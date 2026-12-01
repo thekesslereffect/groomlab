@@ -2001,13 +2001,13 @@ TEST(GpuPreview, AScriptNodeRunsOnTheCpu) {
 }
 
 TEST(GpuPreview, ASubdivideOfNoViewportLevelsHandsOn) {
-    // A Subdivide at the end: of no viewport levels it hands its input on in the viewport, so the
+    // A subdividing Resample at the end: of no viewport levels it hands its input on in the viewport, so the
     // nodes before it run on the GPU; of some, its smooth points are the CPU's.
     const auto doc = [](int viewportLevels) {
         return loadGraphJson(R"({"version": 1, "output": "out",
           "nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "scatter", "type": "Scatter"},
                     {"name": "clump", "type": "Clump"},
-                    {"name": "smooth", "type": "Subdivide", "params": {"viewportLevels": )" + std::to_string(viewportLevels) + R"(}},
+                    {"name": "smooth", "type": "Resample", "params": {"mode": "subdivide", "viewportLevels": )" + std::to_string(viewportLevels) + R"(}},
                     {"name": "out", "type": "Output"}],
           "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "clump", "input": "strands"},
                           {"from": "clump", "to": "smooth", "input": "strands"}, {"from": "smooth", "to": "out", "input": "strands"}]})");
@@ -4752,12 +4752,12 @@ TEST_P(LookEngineTest, ACompoundsNodesRunOnTheGpu) {
 }
 
 TEST_P(LookEngineTest, ASubdivideAtTheEndHandsTheStrandsOnForADrag) {
-    // A Subdivide refining the output for the viewport ends the GPU's run: a drag of the Noise
+    // A subdividing Resample refining the output for the viewport ends the GPU's run: a drag of the Noise
     // before it is the CPU's. During a live drag (GroomSession::setLiveDrag) the view hands the
     // strands on unrefined and the GPU runs the Noise, as the CPU evaluates the graph holding the
     // value under the same drag.
     nlohmann::json g = nlohmann::json::parse(withoutClearance(chainGraph({{"Noise", R"("params": {"amplitude": 0.1, "frequency": 2.0})"}})));
-    g["nodes"].push_back(nlohmann::json::parse(R"({"name": "subdivide", "type": "Subdivide", "params": {"viewportLevels": 1}})"));
+    g["nodes"].push_back(nlohmann::json::parse(R"({"name": "subdivide", "type": "Resample", "params": {"mode": "subdivide", "viewportLevels": 1}})"));
     for (auto& c : g["connections"]) {
         if (c["to"] == "output") c["to"] = "subdivide";
     }

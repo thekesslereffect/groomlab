@@ -212,6 +212,14 @@ StrandsPtr applyAffect(const StrandSet& in, const StrandsPtr& out, const ScalarF
 // (Resample's braided strands by their own mode).
 StrandsPtr resampleStrands(const StrandSet& source, const std::vector<std::size_t>& points, bool byCurvature = false,
                            bool smooth = false, const std::vector<char>* curvedEach = nullptr);
+// Resample's subdivide mode (subdivide_op.cpp): each level doubles every strand's segments along a
+// smooth curve through its points (strands of fewer than 3 points stay), widths and per-point
+// channels following linearly; 0 levels: `in` as it is. subdivideLevels: the levels an evaluation
+// subdivides by (`levels`, the viewport's `viewportLevels`; none while a host drags a param in the
+// viewport: EvalContext::liveDrag).
+constexpr std::int64_t kMaxSubdivideLevels = 4;  // 16 pieces a segment
+int subdivideLevels(const ParamSet& params, const EvalContext& ctx);
+StrandsPtr subdivideStrands(const StrandsPtr& in, int levels);
 // Strand s of `source` resampled into `out`'s points for it (as many as `out` has; evenly by arc
 // length, or closer together where it bends with `byCurvature`), widths (`widths`: `source` has
 // them) and point channels (`inPoint` into `outPoint`) following: what resampleStrands does for each.

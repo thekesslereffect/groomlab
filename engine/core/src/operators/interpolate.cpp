@@ -1282,8 +1282,9 @@ public:
             ParamSpec{"falloff", Ramp::linear(1.0f, 0.0f), "With limitDistance above 0: the guides' influence over it, at "
                                                            "the guide to limitDistance away"}
                 .in("Limit"),
-            ParamSpec{"take", std::string("shape"), "shape: the guides' shape and length; length: each strand keeps its own "
-                                                    "shape and takes the guides' length", "", {"shape", "length"}}
+            ParamSpec{"take", std::string("shape"), "shape: the guides' shape and length; length (saved Interpolates; new "
+                                                    "ones: the GuideLength node): each strand keeps its own shape and takes "
+                                                    "the guides' length", "", {"shape", "length"}}
                 .adv(),
             ParamSpec{"influenceChannel", std::string("guideInfluence"), "With limitDistance above 0: per-strand channel "
                                                                        "receiving the guides' influence, 0-1 (empty: none)"}
@@ -3323,6 +3324,93 @@ private:
     mutable std::shared_ptr<const InterpolateState> engineState_;
 };
 
+// GuideLength: each strand keeps its own shape (from Flow, Bend, a Scatter's direction) and takes
+// its guides' blended length. Interpolate's take length as a node of its own: an inner Interpolate
+// of take length, its binding params the node's (the shape's alone left out), so a brush dab
+// blends again only the strands bound to the guides it moved, as Interpolate's does.
+class GuideLengthOp : public Operator {
+public:
+    std::string typeName() const override { return op::kGuideLength; }
+    std::string category() const override { return "grow"; }
+    std::vector<PortSpec> inputs() const override {
+        return {{"strands", PortType::Strands}, {"guides", PortType::Guides, true}, {"scalp", PortType::Mesh, true}};
+    }
+    bool carriesChannels(std::size_t slot) const override { return slot <= 1; }
+    // Interpolate's params but take and those of the shape alone (shown with take shape, and those
+    // shown with them).
+    std::vector<ParamSpec> paramSpecs() const override {
+        static const std::vector<ParamSpec> specs = [] {
+            std::vector<ParamSpec> all = InterpolateOp().paramSpecs(), kept;
+            std::set<std::string> dropped = {"take"};
+            for (const ParamSpec& s : all) {
+                if (dropped.count(s.name) || dropped.count(s.showWhen.param)) {
+                    dropped.insert(s.name);
+                    continue;
+                }
+                kept.push_back(s);
+            }
+            return kept;
+        }();
+        return specs;
+    }
+    std::vector<ChannelWrite> channelWrites() const override {
+        std::vector<ChannelWrite> out;
+        const std::string influence = params().getString("influenceChannel");
+        if (params().getDouble("limitDistance") > 0.0 && !influence.empty()) out.push_back({influence, "influenceChannel"});
+        const std::string region = params().getString("regionChannel");
+        if (!params().getString("regionMap").empty() && !region.empty()) out.push_back({region, "regionChannel"});
+        return out;
+    }
+    std::vector<std::string> externalInputs() const override {
+        std::vector<std::string> names;
+        if (params().getBool("respectParts")) names.push_back("parts");
+        if (!params().getString("regionMap").empty()) {
+            names.push_back("scalp");
+            names.push_back("maps");
+        }
+        return names;
+    }
+    std::uint64_t contextSalt(const EvalContext& ctx) const override {
+        return InterpolateOp::regionSalt(ctx, params().getString("regionMap"));
+    }
+
+    Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return synced().evaluate(ctx, inputs);
+    }
+    bool evaluateIncremental(const EvalContext& ctx, const std::vector<Value>& inputs, const IncrementalInputs& incremental,
+                             Value* out, StrandChanges* changed) const override {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return synced().evaluateIncremental(ctx, inputs, incremental, out, changed);
+    }
+    void adoptKeptWork(const Operator& previous) override {
+        const auto* from = dynamic_cast<const GuideLengthOp*>(&previous);
+        if (!from || from == this) return;
+        const std::lock_guard<std::mutex> lock(from->mutex_);
+        if (!from->interpolate_) return;
+        const std::lock_guard<std::mutex> mine(mutex_);
+        synced().adoptKeptWork(*from->interpolate_);
+    }
+
+private:
+    // The inner Interpolate, its params the node's and take length (under mutex_).
+    InterpolateOp& synced() const {
+        if (!interpolate_) {
+            interpolate_ = std::make_unique<InterpolateOp>();
+            interpolate_->applyDefaults();
+        }
+        ParamSet& p = interpolate_->params();
+        for (const ParamSpec& s : paramSpecs()) {
+            p.set(s.name, params().get(s.name));
+            p.setField(s.name, params().field(s.name));
+        }
+        p.set("take", std::string("length"));
+        return *interpolate_;
+    }
+    mutable std::mutex mutex_;
+    mutable std::unique_ptr<InterpolateOp> interpolate_;  // kept: its binding serves the next evaluation
+};
+
 }  // namespace
 
 bool interpolateState(const Operator& op, const StrandsPtr& output, InterpolateState* state) {
@@ -3588,6 +3676,14 @@ std::shared_ptr<const std::vector<std::uint32_t>> interpolateRestCursors(const I
 std::size_t interpolateBindCount() { return bindCount.load(); }
 std::size_t interpolateStrandBindCount() { return strandBindCount.load(); }
 void setInterpolateReferencePaths(bool reference) { referencePaths = reference; }
+
+void registerGuideLengthOperator(OperatorRegistry& registry) {
+    registry.registerType(op::kGuideLength,
+                          {"grow",
+                           "Each strand keeps its own shape (combed, bent, flowed) and takes its guides' length.",
+                           "guides length interpolate take keep shape flow comb"},
+                          [] { return std::make_unique<GuideLengthOp>(); });
+}
 
 void registerInterpolateOperator(OperatorRegistry& registry) {
     registry.registerType(op::kInterpolate,

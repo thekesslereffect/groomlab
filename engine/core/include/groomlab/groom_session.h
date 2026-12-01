@@ -798,8 +798,8 @@ public:
     // The compounds the documents hold as their nodes inline (GraphEdit::flattenCompounds): a
     // host's node name or param (a compound's, an exposed param) as the documents name them.
     const GraphEdit::FlatCompounds& flatCompounds() const { return flat_; }
-    // A host's live param drag (EvalContext::liveDrag): while on, the viewport's Subdivide nodes
-    // hand their input on, so the GPU's preview runs the nodes before them (the next view's
+    // A host's live param drag (EvalContext::liveDrag): while on, the viewport's subdividing
+    // Resamples (subdivides) hand their input on, so the GPU's preview runs the nodes before them (the next view's
     // evaluation makes their result again); off, the next view refines them again.
     void setLiveDrag(bool on) { liveDrag_ = on; }
     bool liveDrag() const { return liveDrag_; }
@@ -808,9 +808,14 @@ public:
     // of its own; off (the release), the view shows every strand again from its own cache.
     void setCpuDrag(bool on) { cpuDrag_ = on; }
     bool cpuDrag() const { return cpuDrag_; }
-    // Whether the output is refined for the viewport by a Subdivide (one not bypassed, of viewport
-    // levels): what a live drag (setLiveDrag) hands on.
+    // Whether the output is refined for the viewport by a subdividing Resample (one not bypassed,
+    // of viewport levels): what a live drag (setLiveDrag) hands on.
     bool viewRefinesStrands() const;
+    // Whether `op` subdivides (a Resample of mode subdivide: the Subdivide node until 2026-12), and
+    // whether it refines the viewport's strands (of viewport levels): a host's drag of its own
+    // params is what it shows, never handed on.
+    static bool subdivides(const Operator& op);
+    static bool refinesView(const Operator& op);
 
     // The strand channel `channel` as node `node` of the view's graph left it in the last
     // evaluation, one value per strand of `shown` (matched by strand ID; NaN for a strand the node

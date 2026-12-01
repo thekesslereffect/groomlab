@@ -33,11 +33,12 @@ GROOMLAB_OPERATOR(Input)                 // a compound input inside its subgraph
 // [grow]
 GROOMLAB_OPERATOR(Scatter)               // Mesh -> Strands
 GROOMLAB_OPERATOR(Interpolate)           // Strands + Guides -> Strands
+GROOMLAB_OPERATOR(GuideLength)           // Strands + Guides -> Strands (each strand's own shape at its guides' length)
 GROOMLAB_OPERATOR(Cull)                  // Strands -> Strands (thinned by a map)
 // [shape]
 GROOMLAB_OPERATOR(Length)                // Strands -> Strands
 GROOMLAB_OPERATOR(Width)                 // Strands -> Strands
-GROOMLAB_OPERATOR(Resample)              // Curves -> Curves (segments per strand)
+GROOMLAB_OPERATOR(Resample)              // Curves -> Curves (segments per strand; subdivide: doubled per level along a smooth curve)
 GROOMLAB_OPERATOR(Direction)             // Curves -> Curves (turned about the root to an inclination and roll)
 GROOMLAB_OPERATOR(Flow)                  // Strands -> Strands (laid along the flow arrows on the scalp)
 GROOMLAB_OPERATOR(Part)                  // Strands -> Strands (opens the parts)
@@ -45,7 +46,6 @@ GROOMLAB_OPERATOR(Smooth)                // Curves -> Curves (bumps up to a size
 GROOMLAB_OPERATOR(Mirror)                // Curves -> Curves (mirrored across a plane, rooted again on the scalp)
 GROOMLAB_OPERATOR(RestoreLength)         // Curves (+ Curves reference) -> Curves (segment lengths restored)
 GROOMLAB_OPERATOR(SculptGuides)          // Guides (+ Mesh scalp) -> Guides (brush strokes kept in the node: sculpt.h)
-GROOMLAB_OPERATOR(Subdivide)             // Curves -> Curves (segments doubled per level along a smooth curve; viewport/render levels)
 GROOMLAB_OPERATOR(SculptStrands)         // Strands -> Strands (brushed on the strands themselves; edits kept by strand ID, filled into new ones)
 // [deform]
 GROOMLAB_OPERATOR(Bend)                  // Curves -> Curves (bent toward a direction between a start and an end)
@@ -57,9 +57,11 @@ GROOMLAB_OPERATOR(FollowGuides)          // Strands + Guides rest + Guides now -
 // [collide]
 GROOMLAB_OPERATOR(Collide)               // Strands + Mesh (+ Mesh collider) -> Strands (push out of the meshes)
 GROOMLAB_OPERATOR(SelfCollide)           // Strands -> Strands (overpacked hair pushed apart: no strand through another)
+GROOMLAB_OPERATOR(PressLocks)            // Strands -> Strands (locks pressed flat against each other where they meet)
 GROOMLAB_OPERATOR(MeshCut)               // Curves (+ Mesh) -> Curves (cut where they cross the mesh)
 // [look]
 GROOMLAB_OPERATOR(Clump)                 // Strands + Guides (centers) -> Strands
+GROOMLAB_OPERATOR(Repel)                 // Strands + Guides (centers) -> Strands (parts the hair around its centers: whiskers, horns, eyes)
 GROOMLAB_OPERATOR(Twist)                 // Strands (+ Guides axes) -> Strands (turned around an axis)
 GROOMLAB_OPERATOR(Braid)                 // Strands + Guides (braid paths) -> Strands
 GROOMLAB_OPERATOR(Bun)                   // Guides (bun places) -> Guides (coiled paths a Braid winds the hair along: buns)
