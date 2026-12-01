@@ -2045,6 +2045,18 @@ TEST(MeshDistance, OneNearTheMeshZeroFarFromItAtRootsOrPoints) {
         for (std::size_t i = 0; i < strands->strandPointCount(s); ++i) most = std::max(most, byPoint->atPoint(*strands, s, i) - rootValues[s]);
     }
     EXPECT_GT(most, 0.5f);
+    // Group by mesh: a Group by map, MeshDistance on its value: the strands near the ball in it.
+    p.set("from", std::string("root"));
+    const NodeId group = lg.add(op::kGroup, lg.scatter);
+    lg.g.node(group).params().set("by", std::string("map"));
+    lg.g.setParamInputs(group, {"value"});
+    lg.g.connect(near, group, 1);
+    const StrandsPtr grouped = lg.eval(group);
+    const std::vector<float>* members = grouped->strandChannel("group1");
+    ASSERT_TRUE(members);
+    for (std::size_t s = 0; s < grouped->strandCount(); ++s) {
+        EXPECT_EQ((*members)[s], rootValues[s] >= 0.5f ? 1.0f : 0.0f) << "strand " << s;
+    }
 }
 
 TEST(ToGuides, SpreadByShapePicksMostWhereShapesDiffer) {
