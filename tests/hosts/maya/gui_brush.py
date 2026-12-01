@@ -174,13 +174,15 @@ def step_partial_upload():
 
 
 def step_shape_wires():
-    # The Shape brush: while it is on, the groom draws its guides' tubes as wires (every guide's,
-    # none being selected), on OpenGL and DirectX 11 alike; a stroke paints the tubes near it, one
-    # undo step; another brush and the wires go.
+    # The Shape brush: with the Tubes eye on (the palette turns it on as the Shape tool starts,
+    # issue #145), the groom draws its guides' tubes as wires (every guide's, none being selected),
+    # on OpenGL and DirectX 11 alike; a stroke paints the tubes near it, one undo step; the eye off
+    # again (another tool from the palette) and the wires go.
     groomlab, groom, ctx = state["groomlab"], state["groom"], state["ctx"]
-    cmds.setAttr(groom + ".displayTubes", False)  # (the Tubes switch off: the tool's wires alone)
+    cmds.setAttr(groom + ".displayTubes", False)
     before = cyan_pixels("shape_off")
     groomlab.brush_tool("shape", radius=120, strength=1.0, tube_channel="width")
+    groomlab.set_tubes_visible(groom, True)  # (as the palette's tool_tubes does)
     on = cyan_pixels("shape_on")
     check("the Shape brush draws the tubes as wires (%d cyan pixels, %d before)" % (on, before), on > before + 40)
     data0 = cmds.getAttr(groom + ".guideData")
@@ -227,6 +229,7 @@ def step_shape_wires():
     cmds.undo()
     cmds.undo()
     groomlab.brush_tool("comb", radius=260, strength=1.0)
+    groomlab.set_tubes_visible(groom, False)  # (as the palette's tool_tubes does)
     off = cyan_pixels("shape_put_away")
     check("another brush: the tube wires go (%d cyan pixels)" % off, off < before + 10)
     later(step_length_keys)
@@ -612,8 +615,7 @@ def step_redo():
         cmds.groomLabBrushCtx(ctx, edit=True, maskByScalp=masked)
         start = time.time()
         cmds.groomLabBrushCtx(ctx, edit=True, debugStroke=sweep)
-        timings[masked] = time.time() - start
-        cmds.undo()
+        timings[masked] = time.time() - start  # (a flat map: smoothing it records no undo step)
     cmds.groomLabBrushCtx(ctx, edit=True, maskByScalp=True)
     say("[ budget ] texture smoothing, 24 dabs at radius 150 on 1024x1024: masked by the scalp %.0f ms, "
         "unmasked %.0f ms (reported only)" % (timings[True] * 1000, timings[False] * 1000))
