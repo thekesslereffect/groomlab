@@ -410,6 +410,25 @@ TEST(RenderData, OpacityFollowsItsProfileAndVariesPerStrand) {
     expectThreadIndependent(rig, data, "RenderData");
 }
 
+TEST(RenderData, EllipticityWritesEachStrandsWhenSet) {
+    // Off (0) no channel; set, each strand's ellipticity, up to ellipticityRandom less at random.
+    Rig rig;
+    EXPECT_FALSE(rig.eval(rig.add(op::kRenderData, rig.scatter))->strandChannel(kEllipticityChannel));
+    const NodeId flat = rig.add(op::kRenderData, rig.scatter, {{"ellipticity", 0.3}});
+    const std::vector<float>* e = rig.eval(flat)->strandChannel(kEllipticityChannel);
+    ASSERT_TRUE(e);
+    for (const float v : *e) EXPECT_FLOAT_EQ(v, 0.3f);
+    const NodeId varied = rig.add(op::kRenderData, rig.scatter, {{"ellipticity", 0.4}, {"ellipticityRandom", 0.5}});
+    const std::vector<float>& v = *rig.eval(varied)->strandChannel(kEllipticityChannel);
+    std::set<float> distinct(v.begin(), v.end());
+    for (const float x : v) {
+        EXPECT_GE(x, 0.2f - 1e-6f);
+        EXPECT_LE(x, 0.4f);
+    }
+    EXPECT_GT(distinct.size(), v.size() / 2);
+    expectThreadIndependent(rig, varied, "RenderData");
+}
+
 // ---- HairColor's highlight -------------------------------------------------------------------
 
 TEST(HairColorHighlight, DefaultsWriteNoChannels) {

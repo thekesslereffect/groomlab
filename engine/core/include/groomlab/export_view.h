@@ -50,6 +50,11 @@ constexpr const char* kIridescenceChannel = "iridescence";
 // below 1). Every strand channel reaches Arnold as uniform user data of its name, and Blender as
 // an attribute.
 constexpr const char* kOpacityChannel = "opacity";
+// RenderData's ellipticity: per strand, 0 round .. under 1 flat, how flat the hair's cross section
+// is (1 - its minor axis over its major: straight Asian hair about 0.1, wavy European 0.3,
+// tightly curled 0.5). Written only where the node sets it. Blender's hair shader then takes its
+// Huang model with an aspect ratio of 1 - it; Arnold and the rest get it as user data.
+constexpr const char* kEllipticityChannel = "ellipticity";
 // Wet's wetness (and a Simulate's with water or rain): per point, 0 dry .. 1 soaked (hair_color.h
 // wetShading: darker, more saturated and glossier hair; Maya's viewport and the app shade it,
 // Arnold: varying `wetness` user data, which create_hair_shader's wet network reads). A strand

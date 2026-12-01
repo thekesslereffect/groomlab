@@ -330,6 +330,16 @@ def build(mat, present, look):
                 for name in ("Roughness", "Radial Roughness"):
                     if name in b.inputs:
                         links.new(strand, b.inputs[name])
+        if "ellipticity" in present:  # RenderData's per strand: the Huang model, its aspect ratio 1 - it
+            aspect = _math(nodes, links, "SUBTRACT", 1.0, _attribute(nodes, "ellipticity", (0, y - 800)).outputs["Fac"],
+                           x=150, y=y - 800)
+            for b in bsdfs:
+                try:
+                    b.model = "HUANG"  # (Blender 4.0 on; before it, Chiang's round hair)
+                except TypeError:
+                    continue
+                if "Aspect Ratio" in b.inputs:
+                    links.new(aspect, b.inputs["Aspect Ratio"])
         shader = bsdfs[0].outputs[0]
         if engine == "CYCLES" and extra > 0.0:
             black = nodes.new("ShaderNodeBsdfHairPrincipled")
