@@ -120,6 +120,9 @@ std::int64_t wetLevelCount(const ParamSet& wet);
 // Level j's (0 the largest) Clump profile of `levels` at `wetness`: all a change of the wetness
 // changes of the levels (their centers stay).
 Ramp wetLevelProfile(std::int64_t j, std::int64_t levels, float wetness);
+// The same for the level whose Clump params are `level` (WetState::params): a Wet's version 2 level
+// (its profileSpan set) over a real length along the hair, by its clumps' real spacing.
+Ramp wetLevelProfile(std::int64_t j, std::int64_t levels, float wetness, const ParamSet& level);
 
 // ---- Interpolate --------------------------------------------------------------------------------
 

@@ -83,6 +83,11 @@ void clumpShape(const ParamSet& clump, const Get& get, StageParams* s) {
     s->value[2] = static_cast<float>(get("flatness"));
     // keepLength (look.slang ClumpCS; a Wet's levels and saved version 1-2 nodes: off).
     s->value[3] = clump.has("keepLength") && clump.getBool("keepLength") ? 1.0f : 0.0f;
+    // A Wet's level (version 2): its profiles over an absolute length (StageParams::rampSpan).
+    if (clump.has("profileSpan") && clump.getDouble("profileSpan") > 0.0) {
+        s->rampByArc = true;
+        s->rampSpan = static_cast<float>(clump.getDouble("profileSpan"));
+    }
     const float repelRadius = static_cast<float>(get("repelRadius"));
     std::memcpy(&s->flag[0], &repelRadius, sizeof(float));  // the kernel reads its bits as a float
     const std::string pastTip = clump.getString("pastTip");

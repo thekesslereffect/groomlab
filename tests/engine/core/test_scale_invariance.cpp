@@ -120,7 +120,7 @@ std::string withHairScale(const std::string& text, double factor) {
         if (v.is_object()) {
             if (v.contains("type") && v["type"].is_string()) {
                 const std::string type = v["type"].get<std::string>();
-                if (type == "Gravity") {
+                if (type == "Gravity" || type == "Wet") {
                     json& params = v["params"];
                     if (!params.is_object()) params = json::object();
                     params["hairScale"] = params.value("hairScale", 1.0) * factor;

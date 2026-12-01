@@ -4820,9 +4820,10 @@ std::size_t movedBy(GroomSession& session, const std::string& name, float by = 1
 
 // ---- Wet -----------------------------------------------------------------------------------------
 
-// A Wet's params (its levels and wetness, a clumpSize clumping the test's strands at every level).
+// A Wet's params (its levels and wetness, a clumpSize clumping the test's strands at every level; their hair
+// five times as long in real centimetres, so every level forms on them at any wetness).
 std::string wetParams(int levels, double wetness) {
-    return R"("params": {"levels": )" + std::to_string(levels) + R"(, "wetness": )" + std::to_string(wetness) + R"(, "clumpSize": 2.0})";
+    return R"("params": {"levels": )" + std::to_string(levels) + R"(, "wetness": )" + std::to_string(wetness) + R"(, "clumpSize": 2.0, "hairScale": 5.0})";
 }
 
 TEST_P(LookEngineTest, WetClumpsItsLevelsAsTheCpuDoes) {

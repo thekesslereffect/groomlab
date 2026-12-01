@@ -471,6 +471,10 @@ Along alongStart(uint begin, uint n) {
     a.total = total;
     return a;
 }
+// A profile over an absolute length (bit 2 of its straight word, with bit 1: a Wet's levels): read
+// at the arc length from the root over that length (its float bits in the profile's fourth word,
+// which holds no table then), 1 past it, whatever the strand's own length.
+bool profileAbsolute() { return (gRamp.z & 4u) != 0u; }
 // Point i's share along the strand: of its arc length, or (by index) paramAt.
 float alongShare(inout Along a, uint i) {
     if (!profileByArc()) return paramAt(i, a.n);
@@ -479,6 +483,7 @@ float alongShare(inout Along a, uint i) {
         a.arc = arc;
         a.at += 1u;
     }
+    if (profileAbsolute()) return min(divExact(a.arc, asfloat(gRamp.w)), 1.0f);
     return a.total > 1e-12f ? min(divExact(a.arc, a.total), 1.0f) : paramAt(i, a.n);
 }
 float profileAlong(inout Along a, uint i) { return profileByArc() ? rampAtExact(gRamp, alongShare(a, i)) : rampAlong(i, a.n); }

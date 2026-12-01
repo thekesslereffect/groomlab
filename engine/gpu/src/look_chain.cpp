@@ -919,7 +919,7 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
                     s.value[1] = static_cast<float>(get("volumize"));
                     shape(level, get);
                     s.seed = static_cast<std::uint64_t>(level.getInt("seed"));
-                    s.ramp = wetLevelProfile(stage.level, levels, static_cast<float>(number("wetness")));
+                    s.ramp = wetLevelProfile(stage.level, levels, static_cast<float>(number("wetness")), level);
                     s.ramp2 = level.getRamp("volumizeProfile");
                     break;
                 }
@@ -1039,8 +1039,12 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
             }
         }
         // Its profiles by arc length from its node's version on (readStageParams' rule, for the
-        // stages read here by hand too: Jiggle's); a Wet's levels as its Clumps (version 1): by index.
-        s.rampByArc = stage.level < 0 && profileByArcSince(stage.kind) > 0 && reader.nodeVersion >= profileByArcSince(stage.kind);
+        // stages read here by hand too: Jiggle's); a Wet's levels as its Clumps make them (version
+        // 1: by index; version 2, an absolute length: clumpShape's rampSpan).
+        if (stage.level < 0) {
+            s.rampByArc = profileByArcSince(stage.kind) > 0 && reader.nodeVersion >= profileByArcSince(stage.kind);
+        }
+        if (s.rampSpan > 0.0f) s.rampByArc = true;
         // ---- Affect masks ----
         // Restricted by its affect (or one dragged): its result mixed back by it after its last stage.
         if (maskedNode(graph, id) || params.field(kAffectParam) != nullptr || overridden(doc, overrides, id, kAffectParam)) {

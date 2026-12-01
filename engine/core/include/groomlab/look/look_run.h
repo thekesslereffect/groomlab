@@ -158,6 +158,10 @@ struct StageParams {
     // Its profiles (and its start, end and span along the strand) by each point's share of its
     // strand's arc length, not its index (profileByArcSince: the node's version reads them so).
     bool rampByArc = false;
+    // With rampByArc, a length (scene units) its profiles are read over instead of the strand's own:
+    // each point's arc length from the root over it, 1 past it (a Wet's levels: look.slang
+    // profileAbsolute); 0: the strand's.
+    float rampSpan = 0.0f;
     Ramp ramp2;           // a second profile (Clump's volumizeProfile), by point index
     bool hasRamp2 = false;
     // Affect masks. Masked (its affect a map, a field plugged

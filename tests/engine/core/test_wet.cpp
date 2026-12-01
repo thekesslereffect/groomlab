@@ -119,9 +119,10 @@ TEST(Wet, ClumpsGrowFromRootToTip) {
         previous = engaged;
         EXPECT_NEAR(clumpSpread(*out, *ids, 0), clumpSpread(*in, *ids, 0), 1e-6f) << name;
     }
-    // At the tip the biggest clumps are tight.
+    // At the tip the biggest clumps are pulled in. (6 cm of hair: past where the biggest level
+    // forms, 2.4 cm out, yet not as tight as long hair's tips: tightness grows over 30 cm.)
     const std::vector<float>& big = *out->strandChannel("clumpId");
-    EXPECT_LT(clumpSpread(*out, big, n - 1), 0.2f * clumpSpread(*in, big, n - 1));
+    EXPECT_LT(clumpSpread(*out, big, n - 1), 0.5f * clumpSpread(*in, big, n - 1));
     // Every point says how wet it is.
     const std::vector<float>* wetness = out->pointChannel("wetness");
     ASSERT_TRUE(wetness);
@@ -156,10 +157,36 @@ TEST(Wet, SmallClumpsNestInBigOnes) {
     }
 }
 
+TEST(Wet, EachLevelFormsAtARealLengthAlongTheHair) {
+    // Where the biggest clumps pull in (their spread halved) is a length along the hair, the
+    // elastocapillary length's: about as far out on 30 cm hair as on 6 cm. A Wet saved at version 1
+    // formed it at a share of the strand: five times as far out on hair five times as long.
+    auto engagedCm = [](double length, int version) {
+        WetBed bed;
+        bed.g.node(bed.scatter).params().set("length", length);
+        bed.g.node(bed.wet).params().set("wetness", 0.8);
+        if (version) bed.g.node(bed.wet).setNodeVersion(version);
+        const StrandsPtr in = bed.input(), out = bed.output();
+        const std::vector<float>& ids = *out->strandChannel("clumpId");
+        const std::size_t n = out->uniformPointCount();
+        const float spacing = static_cast<float>(length) / static_cast<float>(n - 1);
+        for (std::size_t i = 1; i < n; ++i) {
+            if (clumpSpread(*out, ids, i) < 0.5f * clumpSpread(*in, ids, i)) return spacing * static_cast<float>(i);
+        }
+        return 1e9f;
+    };
+    const float shortHair = engagedCm(6.0, 0), longHair = engagedCm(30.0, 0);
+    EXPECT_LT(shortHair, 6.0f);
+    EXPECT_GT(longHair, 0.5f * shortHair);
+    EXPECT_LT(longHair, 2.0f * shortHair);
+    EXPECT_GT(engagedCm(30.0, 1), 3.0f * engagedCm(6.0, 1));
+}
+
 TEST(Wet, ScaleInvariant) {
     // The same groom 100 times as big (plane, length, density and clumpSize fitted) makes the same
     // strands, 100 times as far apart.
     WetBed small(1.0f), big(100.0f);
+    big.g.node(big.wet).params().set("hairScale", 0.01);  // (its hair as long as the small one's: lengths are real)
     const StrandsPtr a = small.output();
     const StrandsPtr b = big.output();
     ASSERT_TRUE(a && b);
@@ -227,7 +254,7 @@ TEST(Wet, KeepsItsLevelsForItsResult) {
     std::size_t centers = 0;
     for (std::size_t j = 0; j < 3; ++j) {
         SCOPED_TRACE(j);
-        EXPECT_TRUE(state->params[j].getRamp("profile") == wetLevelProfile(static_cast<std::int64_t>(j), 3, 0.6f));
+        EXPECT_TRUE(state->params[j].getRamp("profile") == wetLevelProfile(static_cast<std::int64_t>(j), 3, 0.6f, state->params[j]));
         EXPECT_EQ(state->params[j].getString("centersFrom"), "pick");
         const ClumpState& level = state->levels[j];
         ASSERT_TRUE(level.assigned);

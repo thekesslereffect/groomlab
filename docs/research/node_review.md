@@ -154,7 +154,7 @@ Physics, from the second pass (how many of its parts asked in brackets):
 | 8 | **Jiggle and Wind know length:** each strand's own frequency from L and width (fur rings at tens of Hz, 30 cm hair near 1 Hz) | One 2 Hz spring for every strand |
 | 9 | **Noise frequency per unit length, by arc length, with Curl's refinement:** strand space gives every strand the same number of waves, read by point index, with no limit to what the points can show | `look_ops.cpp:2401`; Houdini's Limit Frequency To Representable Values |
 | 10 | **Curl `weight` scaled physically:** stretch grows with the length below × R², so tight coils hold and loose waves fall out. Today it counts turns below, which gets that backwards | Miller 2014 |
-| 11 | **Wet starts at absolute lengths** and its wetness feeds Gravity and Simulate | `wet_op.cpp:41-45` |
+| 11 | Done for the starts (phase 5, Wet version 2, `hairScale`): each level from sqrt(r_k L_ec) cm, L_ec 3 cm, its Clump's profile over 30 cm (Clump's hidden `profileSpan`, look.slang profileAbsolute). Still open: wetness feeding Gravity and Simulate. **Wet starts at absolute lengths** and its wetness feeds Gravity and Simulate | `wet_op.cpp:41-45` |
 
 Kernel bugs, from the first pass (each confirmed against the code):
 
