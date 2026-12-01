@@ -4717,6 +4717,12 @@ void PointsTextureCS(uint3 id : SV_DispatchThreadID) {
 // direction by a share growing with the load past it and its softness, keeping its length.
 
 #define GRAVITY_BEND 8.0f  // how fast strands bend where they bend most: over a whole strand within about 2% of gravity's (exp(-8 x the mean load, 0.5))
+#define GRAVITY_LENGTH_CM 4.6f  // version 2: hair's gravito-bending length (EI / (rho g A))^(1/3), a 70 micron hair (E 4 GPa)
+// Version 2's turn a radian of bend makes, as a share of the angle to gravity: 2 / pi, so a strand
+// held level (a quarter turn from gravity) turns by its bend while that is small, as a cantilever.
+// (Not sin of the angle over it: a strand standing straight up would then never fall, where real
+// hair longer than about twice the bending length buckles and does.)
+#define GRAVITY_LEVEL_SHARE 0.63661977f
 
 float4 turnAboutAxis(float3 unitAxis, float angle) { return float4(unitAxis * sin(0.5f * angle), cos(0.5f * angle)); }
 float3 turnApplied(float4 q, float3 p) {  // p + 2w (v x p) + 2 v x (v x p)
@@ -4778,6 +4784,17 @@ void GravityCS(uint3 id : SV_DispatchThreadID) {
     float4 carried = float4(0.0f, 0.0f, 0.0f, 1.0f);  // the turns of the segments above
     float arc = 0.0f;
     const float stiffness = fieldAt(1, gValue.y, s, 0);
+    // Version 2 (gFlag.x): real hair. A segment ds long bends as a cantilever's does under the
+    // hair beyond it (L_b long, its weight's lever about the segment L_b / 2): by ds L_b^2 / (2 l^3)
+    // radians held level (GRAVITY_LEVEL_SHARE), l the gravito-bending length (EI over the
+    // weight a length, cubed: 4.6 cm for a 70 micron hair; times the stiffness and its profile, over
+    // the strength), so a strand held out level drops its tip by (L / l)^3 / 6 radians while that is
+    // small. Turned toward the direction by that share of the angle (1 - exp(-...), never past it),
+    // the turns above carried down as version 1's: short hair and fur stand, long hair hangs.
+    // gValue.z: the hair scale (real centimetres a scene unit); l in scene units 4.6 / it.
+    const bool real = gFlag.x != 0u;
+    const float ell = GRAVITY_LENGTH_CM / max(gValue.z, 1e-4f);
+    const float ell3 = ell * ell * ell;
     for (uint i = 1; i < n; ++i) {
         const float3 seg = loadPoint(begin + i) - loadPoint(begin + i - 1);
         const float len = len3(seg);
@@ -4786,16 +4803,25 @@ void GravityCS(uint3 id : SV_DispatchThreadID) {
             continue;
         }
         const float3 dir = turnApplied(carried, seg / len);
-        const float load = max(0.0f, total - (arc + 0.5f * len)) / total;
-        const float stiff = clamp(stiffness * rampAt(arc / total), 0.0f, 1.0f);
+        const float beyond = max(0.0f, total - (arc + 0.5f * len));
+        const float load = beyond / total;
+        const float profiled = stiffness * rampAt(arc / total);
+        const float stiff = clamp(profiled, 0.0f, 1.0f);
         arc += len;
-        const float share = 1.0f - exp(-amount * GRAVITY_BEND * (1.0f - stiff) * load * len / total);
         // The turn toward the direction (straight against it: about any way across).
         const float c = clamp(dot(dir, down), -1.0f, 1.0f);
         float3 axis = cross(dir, down);
         const float sine = len3(axis);
         axis = sine > 1e-6f ? axis / sine : anyPerpendicular(dir);
-        const float angle = atan2(sine, c) * share;
+        const float toward = atan2(sine, c);
+        float share;
+        if (real) {
+            const float bend = amount * len * beyond * beyond / (2.0f * ell3 * max(profiled, 1e-3f));
+            share = 1.0f - exp(-bend * GRAVITY_LEVEL_SHARE);
+        } else {
+            share = 1.0f - exp(-amount * GRAVITY_BEND * (1.0f - stiff) * load * len / total);
+        }
+        const float angle = toward * share;
         const float4 turn = angle > 0.0f ? turnAboutAxis(axis, angle) : float4(0.0f, 0.0f, 0.0f, 1.0f);
         previous = previous + turnApplied(turn, dir) * len;
         storePoint(gOut, begin + i, previous);

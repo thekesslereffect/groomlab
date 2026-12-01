@@ -1201,6 +1201,9 @@ TEST(Gravity, StrandsHangFromTheRootKeepingTheirLengths) {
         return drop / static_cast<double>(out.strandCount());
     };
     const NodeId gravity = sg.add(op::kGravity, combed);
+    // (Version 1: the same droop at any length, stiff at the root by its profile's default then.)
+    sg.g.node(gravity).setNodeVersion(1);
+    sg.g.node(gravity).params().set("stiffnessProfile", Ramp{{0.0f, 1.0f}, {0.25f, 0.5f}, {1.0f, 0.5f}});
     const StrandsPtr out = sg.eval(gravity);
     for (std::size_t s = 0; s < out->strandCount(); ++s) {
         const std::size_t n = out->strandPointCount(s);
@@ -1221,6 +1224,47 @@ TEST(Gravity, StrandsHangFromTheRootKeepingTheirLengths) {
     EXPECT_EQ(sg.eval(gravity)->positions(), before->positions());
 }
 
+// The level strands' tips, each less its root, over the longest strand's length.
+std::vector<Vec3f> tipsOverLength(const StrandSet& out) {
+    std::vector<Vec3f> tips;
+    const float length = out.extent().longestStrand;
+    for (std::size_t s = 0; s < out.strandCount(); ++s) {
+        tips.push_back((out.strandPoints(s)[out.strandPointCount(s) - 1] - out.strandPoints(s)[0]) * (1.0f / length));
+    }
+    return tips;
+}
+
+TEST(Gravity, RealHairStandsShortAndHangsLong) {
+    // Strands combed out level (+x), a centimetre long: real fur barely droops, its tip about L G / 8
+    // below level (a cantilever under its own weight, G = (L / 4.6 cm)^3); the same strands at
+    // 30 cm (hairScale 30) hang, their tips most of their length below the root; and strands 10 cm
+    // long in the scene take, scaled, the shape these take at hairScale 10.
+    auto levelTips = [](double length, double hairScale) {
+        ShapeGraph sg;
+        sg.g.node(sg.scatter).params().set("length", length);
+        const NodeId combed = sg.add(op::kBend, sg.scatter, {{"angle", 180.0}, {"end", 0.0}, {"along", std::string("direction")},
+                                                              {"direction", Vec3f{1, 0, 0}}});
+        const StrandsPtr level = sg.eval(combed);
+        const StrandsPtr out = sg.eval(sg.add(op::kGravity, combed, {{"hairScale", hairScale}}));
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            for (std::size_t i = 1; i < out->strandPointCount(s); ++i) EXPECT_NEAR(segment(*out, s, i), segment(*level, s, i), 1e-5f * length);
+        }
+        return std::make_pair(tipsOverLength(*level), tipsOverLength(*out));
+    };
+    const auto [level, fur] = levelTips(1.0, 1.0);
+    const double g = std::pow(1.0 / 4.6, 3.0);
+    for (std::size_t s = 0; s < fur.size(); ++s) {
+        const double drop = level[s].y - fur[s].y;
+        EXPECT_GT(drop, 0.5 * g / 8.0) << s;
+        EXPECT_LT(drop, 1.5 * g / 8.0) << s;
+    }
+    const auto hanging = levelTips(1.0, 30.0).second;
+    for (std::size_t s = 0; s < hanging.size(); ++s) EXPECT_GT(level[s].y - hanging[s].y, 0.6) << s;
+    const auto scaled = levelTips(1.0, 10.0).second, tall = levelTips(10.0, 1.0).second;
+    ASSERT_EQ(scaled.size(), tall.size());
+    for (std::size_t s = 0; s < scaled.size(); ++s) EXPECT_LT((scaled[s] - tall[s]).length(), 1e-3f) << s;
+}
+
 TEST(Gravity, TheShapeDoesNotDependOnThePointCount) {
     // The same strands at 16 and 64 points: their tips hang to within a few percent of the length.
     auto tips = [](std::int64_t segments) {
@@ -1228,7 +1272,7 @@ TEST(Gravity, TheShapeDoesNotDependOnThePointCount) {
         sg.g.node(sg.segmentsNode).params().set("segments", segments);
         const NodeId combed = sg.add(op::kBend, sg.scatter, {{"angle", 180.0}, {"end", 0.0}, {"along", std::string("direction")},
                                                               {"direction", Vec3f{1, 0, 0}}});
-        const StrandsPtr out = sg.eval(sg.add(op::kGravity, combed));
+        const StrandsPtr out = sg.eval(sg.add(op::kGravity, combed, {{"hairScale", 30.0}}));  // (30 cm: hanging)
         std::vector<Vec3f> result;
         for (std::size_t s = 0; s < out->strandCount(); ++s) result.push_back(out->strandPoints(s)[out->strandPointCount(s) - 1]);
         return std::make_pair(result, out->extent().longestStrand);

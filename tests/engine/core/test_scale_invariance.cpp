@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <map>
 #include <set>
@@ -107,6 +108,31 @@ Made make(const GroomData& groom, const std::string& preset, std::optional<doubl
         made.error = e.what();
     }
     return made;
+}
+
+// The preset at another scale's real hair: the physics nodes' hairScale (real centimetres a scene
+// unit holds) times `factor`, 1 / k for a scene k times as big, so its hair is as long as before.
+// (Their lengths are real: a groom at another scale with hairScale 1 holds hair of other lengths,
+// which hangs otherwise.)
+std::string withHairScale(const std::string& text, double factor) {
+    json preset = json::parse(text);
+    std::function<void(json&)> walk = [&](json& v) {
+        if (v.is_object()) {
+            if (v.contains("type") && v["type"].is_string()) {
+                const std::string type = v["type"].get<std::string>();
+                if (type == "Gravity") {
+                    json& params = v["params"];
+                    if (!params.is_object()) params = json::object();
+                    params["hairScale"] = params.value("hairScale", 1.0) * factor;
+                }
+            }
+            for (auto& [key, child] : v.items()) walk(child);
+        } else if (v.is_array()) {
+            for (json& child : v) walk(child);
+        }
+    };
+    walk(preset);
+    return preset.dump();
 }
 
 constexpr double kTolerance = 1e-3;  // of the groom's size (0.2 mm on a head): a field's cells, never a hidden length
@@ -213,7 +239,8 @@ TEST(ScaleInvariance, EveryShippedPresetLooksTheSameAtEveryScale) {
         const std::string text = readText(p.path);
         const Made base = make(reference.data, text, size, reference.directory);
         for (const float k : {0.01f, 0.1f, 10.0f, 100.0f}) {
-            const Made big = make(scaledGroom(reference.data, k), text, size * k, reference.directory);
+            const std::string scaledText = withHairScale(text, 1.0 / k);
+            const Made big = make(scaledGroom(reference.data, k), scaledText, size * k, reference.directory);
             const std::string what = p.name + " at x" + std::to_string(k);
             if (!base.error.empty() || !big.error.empty()) {
                 EXPECT_EQ(big.error, base.error) << what << ": the same error at every scale";
@@ -227,7 +254,7 @@ TEST(ScaleInvariance, EveryShippedPresetLooksTheSameAtEveryScale) {
             std::string where;
             if (!fine(d)) {  // the nodes whose strands differ (in the graph's order), to say where it goes wrong
                 const Made a = make(reference.data, text, size, reference.directory, true);
-                const Made b = make(scaledGroom(reference.data, k), text, size * k, reference.directory, true);
+                const Made b = make(scaledGroom(reference.data, k), scaledText, size * k, reference.directory, true);
                 for (std::size_t i = 0; i < a.nodes.size() && i < b.nodes.size(); ++i) {
                     const Difference n = compare(*a.nodes[i].second, *b.nodes[i].second, k, size);
                     if (fine(n)) continue;

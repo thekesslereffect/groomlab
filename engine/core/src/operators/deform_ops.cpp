@@ -374,21 +374,35 @@ class GravityOp : public Operator {
 public:
     std::string typeName() const override { return op::kGravity; }
     std::string category() const override { return "shape"; }
+    // 2: real hair's weight against its stiffness, by its length in centimetres (look.slang
+    // GravityCS): each segment bends as a cantilever does under the hair beyond it, so short hair
+    // and fur stand and long hair hangs (the gravito-bending length 4.6 cm of a 70 micron hair);
+    // `stiffness` 1 is real hair, `hairScale` the real length of a scene unit's. Version 1: the same
+    // droop at any length, `stiffness` 0-1 how much a strand resisted it.
+    int version() const override { return 2; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"strength", 1.0, "How far strands bend under their weight (mappable): 0 none, 1 hanging, more heavier"}
+            ParamSpec{"strength", 1.0, "How heavy the hair is, times real hair's (mappable): 0 none, 1 real hair, more heavier"}
                 .soft(0, 2),
             ParamSpec{"direction", Vec3f{0.0f, -1.0f, 0.0f}, "Gravity's direction (world space; or an expression "
                                                              "giving a vector per strand: a painted one, vmap(\"name\") * 2 - 1)"}
                 .world()
                 .vectorExpr(),
-            ParamSpec{"stiffness", 1.0, "Bend stiffness: how much strands resist bending, 0-1 (mappable), times "
-                                        "stiffnessProfile (1 there: not at all)", "fraction"}
-                .range(0, 1),
-            {"stiffnessProfile", Ramp{{0.0f, 1.0f}, {0.25f, 0.5f}, {1.0f, 0.5f}},
-             "Stiffness along the length, root to tip (1 at the root: strands leave the scalp in their own direction)"},
+            ParamSpec{"stiffness", 1.0, "How stiff strands are, times real hair's (mappable): 1 real hair, more stands up "
+                                        "more (gel, thick fur), times stiffnessProfile. Nodes saved at version 1: 0-1, how "
+                                        "much strands resist the bend"}
+                .range(0, 100)
+                .soft(0, 4),
+            ParamSpec{"stiffnessProfile", Ramp::constant(1.0f), "Stiffness along the length, root to tip"}.formerDefault(
+                2, Ramp{{0.0f, 1.0f}, {0.25f, 0.5f}, {1.0f, 0.5f}}),
+            ParamSpec{"hairScale", 1.0, "Real centimetres of hair a scene unit holds: 1 for a groom made in centimetres; "
+                                        "10 for one made ten times too small (its hair as heavy and as stiff as real hair "
+                                        "ten times longer)"}
+                .range(1e-4, 1e4)
+                .soft(0.1, 10)
+                .adv(),
         };
     }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
@@ -420,6 +434,7 @@ private:
         // (its field's: unit, or zero); in full, or the strands the input changed in, into the last
         // result's copy.
         EngineStage engine{gpu::StageKind::Gravity, params(), scalp};
+        engine.nodeVersion = nodeVersion();  // (version 2: real hair's weight and stiffness by its length)
         if (!worldDirection.isConstant()) {
             engine.direction = [&](std::size_t s) {
                 const Vec3f down = worldDirection.at(*in, s);

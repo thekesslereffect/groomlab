@@ -447,7 +447,7 @@ std::vector<Case> cases() {
             {"name": "op", "type": "Noise", "params": {"amplitude": 0.08, "affect": {"attribute": "front"}}})j",
          link("interp", "front", "strands") + "," + link("front", "op", "strands")},
         {"GravityCollide", "op",  // hung, then kept off the scalp
-         R"({"name": "hang", "type": "Gravity", "params": {"strength": 3.0, "stiffness": 0.2}},
+         R"({"name": "hang", "type": "Gravity", "params": {"strength": 3.0, "stiffness": 0.2, "hairScale": 20.0}},
             {"name": "op", "type": "Collide", "params": {"offset": 0.02}})",
          link("interp", "hang", "strands") + "," + link("hang", "op", "strands") + "," + link("scalp", "op", "scalp")},
         {"Displace", "op",

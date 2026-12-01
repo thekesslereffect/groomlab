@@ -167,6 +167,10 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             }
             if (r.directions) down = Vec3f{};  // (each strand's: StageInputs::directions)
             if (!mappable("strength", &s->value[0]) || !mappable("stiffness", &s->value[1])) return false;
+            // Version 2 (look.slang GravityCS: by real lengths): its hair scale. (A reader without
+            // the node's version: version 1's.)
+            s->flag[0] = r.nodeVersion >= 2 ? 1 : 0;
+            s->value[2] = static_cast<float>(std::max(number("hairScale"), 1e-4));
             if (!(down.length() < 1e-6f)) {
                 const Vec3f unit = down.normalized();
                 s->value2[0] = unit.x;

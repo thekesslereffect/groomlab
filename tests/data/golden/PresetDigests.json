@@ -715,10 +715,10 @@
   },
   "gravity": {
    "channels": {},
-   "everything": "73b23390be66ffc9",
+   "everything": "12553f516119857c",
    "ids": "20ed751c376a9e91",
    "points": 45657,
-   "positions": "2500bdb3bc7e72df",
+   "positions": "b29fcca49d342e54",
    "roots": "3489599712871aca",
    "strands": 5073,
    "widths": "f178ffa5275d6606"
@@ -971,13 +971,13 @@
     "strand.melanin": "7ac7006147591d07",
     "strand.melaninRedness": "8e7501db85c21a65"
    },
-   "everything": "d9f3629f46dc281a",
+   "everything": "56fd67ff20691301",
    "ids": "c04cfe6e72c2e911",
    "points": 140928,
-   "positions": "c783d6a0dcff93d6",
+   "positions": "39edc26c9f56c988",
    "roots": "5f06ef95f2e7231c",
    "strands": 8808,
-   "widths": "e07479f58f7a3362"
+   "widths": "28e3a1a661e4788c"
   },
   "vine_leaves": {
    "channels": {},

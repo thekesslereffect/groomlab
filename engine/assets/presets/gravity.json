@@ -1,7 +1,7 @@
 {
   "version": 1,
   "size": 20.0,
-  "about": {"title": "Gravity", "description": "Makes hair hang naturally under its own weight.", "category": "Add-ons"},
+  "about": {"title": "Gravity", "description": "Makes hair hang under its own weight by its length, as real hair does: short hair stands, long hair hangs. Light hair here (strength 0.15); at 1, real hair, long hair falls onto the head: add a Collide after it.", "category": "Add-ons"},
   "exposed": [
     {"node": "gravity", "param": "strength", "name": "strength"},
     {"node": "gravity", "param": "stiffness", "name": "stiffness"}
@@ -11,7 +11,7 @@
     {"name": "guides", "type": "Guides", "ui": {"x": 0, "y": 180}},
     {"name": "scatter", "type": "Scatter", "params": {"density": 80.0, "length": 15.0}, "ui": {"x": 240, "y": 0}},
     {"name": "interpolate", "type": "Interpolate", "ui": {"x": 480, "y": 0}},
-    {"name": "gravity", "type": "Gravity", "params": {"strength": 0.6, "stiffness": 0.8}, "ui": {"x": 720, "y": 0}},
+    {"name": "gravity", "type": "Gravity", "params": {"strength": 0.15, "stiffness": 1.0}, "ui": {"x": 720, "y": 0}},
     {"name": "output", "type": "Output", "ui": {"x": 960, "y": 0}}
   ],
   "connections": [

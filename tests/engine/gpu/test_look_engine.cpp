@@ -3259,7 +3259,7 @@ TEST_P(LookEngineTest, CollideKeepsStrandsOutAsTheCpuDoes) {
         bool collider;
     };
     const std::string shallow = R"("params": {"offset": 0.12, "maxDepth": 0.6})", deep = R"("params": {"offset": 0.12, "maxDepth": 3.0})";
-    const std::string hang = R"("params": {"strength": 1.6, "stiffness": 0.2})";
+    const std::string hang = R"("version": 1, "params": {"strength": 1.6, "stiffness": 0.2})";  // (version 1: hung into the scalp at any length)
     const Case cases[] = {{"through a ball", {{"Collide", shallow}}, true},
                           {"hung into the scalp", {{"Gravity", hang}, {"Collide", deep}}, false},
                           {"hung into the scalp and through a ball", {{"Gravity", hang}, {"Collide", shallow}}, true}};
@@ -3439,7 +3439,7 @@ TEST_P(LookEngineTest, CollideSoftensAsTheCpuDoes) {
     const char* const params[] = {R"("params": {"offset": 0.12, "maxDepth": 0.6, "softness": 0.3})",
                                   R"("params": {"offset": 0.12, "maxDepth": 0.6, "softness": 1.5})",
                                   R"("params": {"offset": 0.12, "maxDepth": 3.0, "softness": 1.0})"};
-    const std::string hang = R"("params": {"strength": 1.6, "stiffness": 0.2})";
+    const std::string hang = R"("version": 1, "params": {"strength": 1.6, "stiffness": 0.2})";  // (version 1: hung into the scalp at any length)
     for (const char* p : params) {
         for (const bool hung : {false, true}) {
             SCOPED_TRACE(std::string(p) + (hung ? ", hung into the scalp" : ", through a ball"));
