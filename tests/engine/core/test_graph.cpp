@@ -2129,6 +2129,25 @@ float fieldOf(Graph& graph, NodeId id) {
     return field ? field->atRoot(StrandRoot{}) : -1.0f;
 }
 
+TEST(Notes, RestoreLengthWithNothingToRestoreFromSaysSo) {
+    // Its strands pass through, as ever, and a note says why: nothing on its reference input.
+    const std::string graph =
+        R"({"nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "scatter", "type": "Scatter", "params": {"density": 20.0}},
+                      {"name": "restore", "type": "RestoreLength"}],
+            "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "restore", "input": "strands"}],
+            "output": "restore"})";
+    GraphDocument doc = loadGraphJson(graph);
+    ExternalInputs ext;
+    ext.set("scalp", test::makePlane(4), 1);
+    EvalContext ctx;
+    ctx.externals = &ext;
+    const StrandsPtr out = doc.graph.evaluateStrands(doc.node("restore"), ctx);
+    ASSERT_TRUE(out && out->strandCount() > 0);
+    const auto notes = doc.graph.lastNotes();
+    ASSERT_EQ(notes.count(doc.node("restore")), 1u);
+    EXPECT_NE(notes.at(doc.node("restore")).find("reference"), std::string::npos) << notes.at(doc.node("restore"));
+}
+
 TEST(NodeVersions, OldNodesKeepTheirBehaviourUntilUpgraded) {
     const TestOperator registered("TestVersioned", [] { return std::make_unique<VersionedTestOp>(); });
     const std::string saved =

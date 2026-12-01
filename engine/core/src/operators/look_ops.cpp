@@ -2465,13 +2465,16 @@ private:
 class ToGuidesOp : public Operator {
 public:
     std::string typeName() const override { return op::kToGuides; }
+    // 2: a fraction below 1 picks its guides evenly over the scalp (pickSpreadCount: Clump's even
+    // spots, a little random), so they cover it as a groomer's would; before, by ID hash (patchy).
+    int version() const override { return 2; }
     std::string category() const override { return "grow"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
     PortSpec output() const override { return {"guides", PortType::Guides}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            notAnimatable({"fraction", 1.0, "Fraction of the strands that become guides, chosen by ID (stable), of those every "
-                                            "preview holds (all of a small or unthinned set)", "fraction"})
+            notAnimatable({"fraction", 1.0, "Fraction of the strands that become guides, spread evenly over the scalp (stable), "
+                                            "of those every preview holds (all of a small or unthinned set)", "fraction"})
                 .range(0, 1),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the choice"}).adv(),
             {"channels", true, "Carry strand channels over as guide attributes (point channels as per-point layers)"},
@@ -2480,7 +2483,7 @@ public:
         };
     }
 
-    Value evaluate(const EvalContext&, const std::vector<Value>& inputs) const override {
+    Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         const StrandsPtr in = requireStrands(inputs, 0, op::kToGuides);
         auto out = std::make_shared<GuideSet>();
         out->setDisplayColor(params().getVec3("color"));
@@ -2495,9 +2498,24 @@ public:
         std::vector<const std::vector<float>*> strandValues, pointValues;  // the channels of `names` and `layers`
         for (const std::string& name : names) strandValues.push_back(in->strandChannel(name));
         for (const std::string& name : layers) pointValues.push_back(in->pointChannel(name));
+        // Version 2, a fraction below 1: that share of the core strands, spread evenly over the scalp.
+        std::vector<char> picked;
+        if (nodeVersion() >= 2 && fraction < 1.0f) {
+            picked.assign(in->strandCount(), 0);
+            std::size_t cores = 0;
+            for (std::size_t s = 0; s < in->strandCount(); ++s) cores += core.core(s) && in->strandPointCount(s) >= 2 ? 1 : 0;
+            const auto want = static_cast<std::size_t>(std::lround(static_cast<double>(std::max(fraction, 0.0f)) * static_cast<double>(cores)));
+            if (want > 0) {
+                for (const std::size_t s : pickSpreadCount(*in, scalpOf(ctx), want, seed)) {
+                    if (s < picked.size()) picked[s] = 1;
+                }
+            }
+        }
         for (std::size_t s = 0; s < in->strandCount(); ++s) {
             if (!core.core(s)) continue;
-            if (fraction < 1.0f && unitFloat(hashCombine(in->ids()[s], seed ^ 0x70C0)) >= fraction) continue;
+            if (!picked.empty() ? !picked[s] : fraction < 1.0f && unitFloat(hashCombine(in->ids()[s], seed ^ 0x70C0)) >= fraction) {
+                continue;
+            }
             const Vec3f* pts = in->strandPoints(s);
             const std::size_t begin = in->strandBegin(s), n = in->strandPointCount(s);
             Guide& g = out->add(in->ids()[s], std::vector<Vec3f>(pts, pts + n));
@@ -2736,15 +2754,25 @@ private:
 // roots leans toward the shape of its nearest strands there (of the other side's core strands,
 // preview_core.h: the same at every preview density; root-relative, resampled to its own point
 // count): halfway at the seam, so both sides meet in the same shape, fading to its own shape at
-// `blend`. Writes into `out`.
-void matchAcrossSeam(const StrandSet& own, const StrandSet& other, float blend, float match, StrandSet& out) {
+// `blend`. Writes into `out`. `keep` (Merge's version 2): each strand keeps its length, the other
+// side's shape scaled to it and the blended strand walked again from its root at its own segments'
+// lengths; and the strands are matched where their roots sit on the rest scalp (CageBinding; a
+// scalp deforming moves no match). Before: toward the other's shape at its length (a short strand
+// beside long ones stretched), matched by where the roots are now.
+void matchAcrossSeam(const StrandSet& own, const StrandSet& other, float blend, float match, StrandSet& out,
+                     const ScalpMesh* scalp = nullptr, bool keep = false) {
+    const CageBinding binding(keep ? scalp : nullptr);
+    auto rootOf = [&](const StrandSet& set, std::size_t s) {
+        const Vec3f at = set.strandPoints(s)[0];
+        return keep && scalp ? binding.stablePosition(set.roots()[s], at) : at;
+    };
     // The other side's core strands with a shape to lean toward (2 points or more), by their roots.
     std::vector<Vec3f> otherRoots;
     std::vector<std::size_t> shaped;
     const PreviewCore core(other);
     for (std::size_t s = 0; s < other.strandCount(); ++s) {
         if (other.strandPointCount(s) < 2 || !core.core(s)) continue;
-        otherRoots.push_back(other.strandPoints(s)[0]);
+        otherRoots.push_back(rootOf(other, s));
         shaped.push_back(s);
     }
     const PointIndex index(otherRoots);
@@ -2755,7 +2783,7 @@ void matchAcrossSeam(const StrandSet& own, const StrandSet& other, float blend, 
         const Vec3f* pts = own.strandPoints(s);
         std::size_t near[kNear];
         float d2[kNear];
-        const std::size_t found = index.kNearest(pts[0], kNear, near, d2);
+        const std::size_t found = index.kNearest(rootOf(own, s), kNear, near, d2);
         if (found == 0) return;
         const float d = std::sqrt(d2[0]);
         if (d >= blend) return;
@@ -2765,12 +2793,16 @@ void matchAcrossSeam(const StrandSet& own, const StrandSet& other, float blend, 
         shape.assign(n, Vec3f{});
         resampled.resize(n);
         float total = 0.0f;
+        const float ownLength = keep ? arcLength(pts, n) : 0.0f;
         for (std::size_t k = 0; k < found; ++k) {
             const std::size_t j = shaped[near[k]];
             const std::size_t m = other.strandPointCount(j);
             const float wk = 1.0f / (d2[k] + 1e-4f * blend * blend);
             resampleByArcLengthInto(other.strandPoints(j), m, resampled.data(), n);
-            for (std::size_t p = 0; p < n; ++p) shape[p] += (resampled[p] - resampled[0]) * wk;
+            // (keep: its shape at this strand's length)
+            const float otherLength = keep ? arcLength(other.strandPoints(j), m) : 0.0f;
+            const float scale = keep && otherLength > 0.0f ? ownLength / otherLength : 1.0f;
+            for (std::size_t p = 0; p < n; ++p) shape[p] += (resampled[p] - resampled[0]) * (wk * scale);
             total += wk;
         }
         if (total <= 0.0f) return;
@@ -2778,6 +2810,16 @@ void matchAcrossSeam(const StrandSet& own, const StrandSet& other, float blend, 
         for (std::size_t p = 1; p < n; ++p) {
             const Vec3f target = pts[0] + shape[p] / total;
             dst[p] = pts[p] + (target - pts[p]) * w;
+        }
+        if (keep) {  // walked again from the root, each segment its own length along its blended way
+            Vec3f at = pts[0], before = pts[0];
+            for (std::size_t p = 1; p < n; ++p) {
+                const Vec3f way = dst[p] - before;
+                before = dst[p];
+                const float len = (pts[p] - pts[p - 1]).length(), l = way.length();
+                at = at + (l > 1e-12f ? way * (len / l) : (pts[p] - pts[p - 1]));
+                dst[p] = at;
+            }
         }
     });
 }
@@ -2967,6 +3009,10 @@ std::shared_ptr<const InstanceSet> mergeInstances(const std::shared_ptr<const In
 class MergeOp : public Operator {
 public:
     std::string typeName() const override { return op::kMerge; }
+    // 2: blended at the seam, each strand keeps its length and strands match where their roots sit
+    // on the rest scalp (matchAcrossSeam's keep); before, they took the other side's length.
+    int version() const override { return 2; }
+    std::vector<std::string> externalInputs() const override { return {"scalp"}; }  // (the seam's roots at rest)
     bool carriesChannels(std::size_t) const override { return true; }
     std::string category() const override { return "utility"; }
     std::vector<PortSpec> inputs() const override {
@@ -2981,18 +3027,20 @@ public:
         };
     }
 
-    Value evaluate(const EvalContext&, const std::vector<Value>& inputs) const override {
+    Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         const StrandsPtr a = requireStrands(inputs, 0, op::kMerge);
         const StrandsPtr b = valueAs<StrandsPtr>(inputs.at(1));
         if (!b || b->empty()) return a;
+        const bool keep = nodeVersion() >= 2;
+        const ScalpMesh* scalp = keep ? scalpOf(ctx) : nullptr;
         const float blend = static_cast<float>(params().getDouble("blend"));
         const float match = static_cast<float>(params().getDouble("strength"));
         auto out = std::make_shared<StrandSet>(*a);
         auto bOut = std::make_shared<StrandSet>(*b);  // shares b's arrays until written
         if (blend > 0.0f && match > 0.0f && !a->empty()) {
             // Both sides lean toward the other as it was (not as already blended).
-            matchAcrossSeam(*a, *b, blend, match, *out);
-            matchAcrossSeam(*b, *a, blend, match, *bOut);
+            matchAcrossSeam(*a, *b, blend, match, *out, scalp, keep);
+            matchAcrossSeam(*b, *a, blend, match, *bOut, scalp, keep);
         }
         const auto renamed = makeIdsUnique(*a, *bOut);
         offsetGroupIds(*a, *bOut);
@@ -3563,6 +3611,13 @@ std::vector<float> stableGroupNumbers(const std::vector<std::uint64_t>& keys) {
         numbers[k] = static_cast<float>(n);
     }
     return numbers;
+}
+
+std::vector<std::size_t> pickSpreadCount(const StrandSet& in, const ScalpMesh* scalp, std::size_t count, std::uint64_t seed) {
+    ParamSet everyStrand;
+    everyStrand.set("weight", 1.0);
+    const ScalarField weight(everyStrand, "weight", nullptr);
+    return placeClumpCenters(planClumpCenters(in, scalp, count, 0.0f, weight, seed), static_cast<float>(kCenterRandomness));
 }
 
 std::vector<std::size_t> pickSpreadStrands(const StrandSet& in, const ScalpMesh* scalp, float spacing, std::uint64_t seed) {

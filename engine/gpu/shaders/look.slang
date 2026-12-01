@@ -7293,8 +7293,9 @@ void BendCS(uint3 id : SV_DispatchThreadID) {
 // Direction. gValue: inclination, roll, strength, inclinationRandom (each its number, or the field
 // gFlag.y, .z, .w, gFlag2.x holds: the field's index, 12 none, look_stage_params.h
 // kDirectionNumber); gValue2.xyz: the direction roll 0 points along, .w: rollRandom (its field
-// gFlag2.y); gFlag.x: by the scalp's UVs; the strand's numbers .xy: its draws. Each strand rooted on
-// the scalp turned about its root toward its inclination and roll, by the strength's share.
+// gFlag2.y); gFlag.x: by the scalp's UVs; gFlag2.z: the inclination at most 90 degrees (version 3:
+// never into the skin); the strand's numbers .xy: its draws. Each strand rooted on the scalp turned
+// about its root toward its inclination and roll, by the strength's share.
 float directionParam(uint slot, float number, uint s) { return slot < 12u ? fieldAt(slot, number, s, 0) : number; }
 
 [shader("compute")]
@@ -7315,6 +7316,7 @@ void DirectionCS(uint3 id : SV_DispatchThreadID) {
     const float inclineRandom = directionParam(gFlag2.x, gValue.w, s), rollRandom = directionParam(gFlag2.y, gValue2.w, s);
     if (inclineRandom > 0.0f) incline += inclineRandom * d.x;
     if (rollRandom > 0.0f) roll += rollRandom * d.y;
+    if (gFlag2.z != 0u) incline = min(incline, 90.0f);
     const RootAxes a = rootAxesOf(s, begin, n, gValue2.xyz, gFlag.x != 0u);
     const float i = incline * SHAPER_RADIANS, r = roll * SHAPER_RADIANS;
     const float3 target = a.n * cos(i) + (a.t * cos(r) + a.b * sin(r)) * sin(i);

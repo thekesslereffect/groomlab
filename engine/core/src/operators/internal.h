@@ -373,6 +373,8 @@ private:
 // its centers by size, at its randomness default, every core strand allowed: preview_core.h), in
 // the order picked: Braid's paths without a braids input.
 std::vector<std::size_t> pickSpreadStrands(const StrandSet& in, const ScalpMesh* scalp, float spacing, std::uint64_t seed);
+// The same, about `count` of them over the scalp (Clump's clumpBy count; ToGuides' even pick).
+std::vector<std::size_t> pickSpreadCount(const StrandSet& in, const ScalpMesh* scalp, std::size_t count, std::uint64_t seed);
 
 // Scatter's placement, for others that place points on a scalp the way it places roots (Clump's
 // centers): spots on `rest` (a rest pose: a cage's rest points) at `density` per unit area, each

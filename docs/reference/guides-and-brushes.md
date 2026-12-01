@@ -27,7 +27,8 @@ and adds a Guides node for a group. Every group, child groups too, is drawn in a
 swatch shows it and picks another (`set_guide_group_color`). A `Guides` node reads every group at a `level` (-1: each family's deepest groups, a group
 without children its own guides), or the
 groups named in `group` (one or several, their guides together), and leaves the groups in `exclude`
-out; in the Graph Editor both have a **+** menu of the groom's groups. Other text params offer what
+out; in the Graph Editor both have a **+** menu of the groom's groups. A name of no group (a typo, a
+group renamed) gives no guides and a note naming it; the rest of the groom still grows. Other text params offer what
 exists too: a dropdown for fixed values (Braid `style`, HairColor `mode`, Instance
 `orient`, ...) and suggestions for names (color sets, parts, meshes, controls). A param naming an
 attribute (a strand channel) says **Writes** or **Reads**: a writing one (Clump's `clumpChannel`,

@@ -309,6 +309,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                 s->value2[1] = direction.y;
                 s->value2[2] = direction.z;
                 s->flag[0] = params.getString("along") == "tangent" ? 1 : 0;
+                s->flag2[2] = r.nodeVersion == 1 || r.nodeVersion == 2 ? 0 : 1;  // (version 3: at most 90 degrees)
             } else {
                 if (!mappable("distance", &s->value[0])) return false;
                 s->flag[0] = params.getString("along") != "direction" ? 1 : 0;

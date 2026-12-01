@@ -298,7 +298,9 @@ groomlab.add_bun(groom, ["bunCurve1"], style="rope", shape="coil")
   gathered into, a ponytail's base), then `turns` times round it: `coil` (wound round the stem at
   `radius`, each turn `rise` higher, the last `shrink` as wide as the first: a wrapped bun, a top
   knot) or `flat` (a snail spiral out to `radius`, lying low). `tuck` turns the end in under the
-  coil toward the middle; `clockwise` and `startAngle` say which way and from where it winds;
+  coil toward the middle; `clockwise` and `startAngle` say which way and from where it winds
+  (0: world forward turned onto the bun's axis, smoothly as the axis turns; a top knot starts at the
+  front);
   `axis` `normal` stands the bun out of the scalp whatever way its guide points. `radius`,
   `turns`, `rise`, `lift` and `startAngle` are mappable, read at each bun's root.
 - **The braid** is the Braid node's: its width, style, tightness, ties and the rest. Keep `rise`

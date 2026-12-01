@@ -283,6 +283,26 @@ TEST(Direction, InclinationFromTheNormalAndRollAroundIt) {
     EXPECT_EQ(rig.eval(random), rig.eval(rig.scatter));  // (the cache cleared above: the scatter made again)
 }
 
+TEST(Direction, ItsInclinationWithItsRandomNeverDipsIntoTheSkin) {
+    // Version 3: inclination 80 with 30 more or less at random tops out at 90, flat along the scalp
+    // (the plane's normal +y): no strand starts below it. A node saved before version 3 dipped in.
+    Rig rig;
+    const NodeId tilted = rig.add(op::kDirection, rig.scatter, {{"inclination", 80.0}, {"inclinationRandom", 30.0}});
+    const StrandsPtr out = rig.eval(tilted);
+    std::size_t flat = 0;
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        const float y = firstSegment(*out, s).y;
+        EXPECT_GE(y, -1e-5f) << "strand " << s;
+        if (std::abs(y) < 1e-4f) ++flat;
+    }
+    EXPECT_GT(flat, out->strandCount() / 5) << "the draws past 90: flat along the scalp";
+    rig.g.node(tilted).setNodeVersion(2);
+    const StrandsPtr old = rig.eval(tilted);
+    std::size_t under = 0;
+    for (std::size_t s = 0; s < old->strandCount(); ++s) under += firstSegment(*old, s).y < -1e-3f ? 1 : 0;
+    EXPECT_GT(under, 0u) << "version 2: unclamped";
+}
+
 // ---- MeshCut ---------------------------------------------------------------------------------
 
 // A horizontal plane at height y facing down (normal -Y, toward the scalp: the strands start

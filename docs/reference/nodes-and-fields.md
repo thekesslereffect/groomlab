@@ -223,8 +223,9 @@ Strands grown and shaped in the graph can become guide curves, Yeti-style, for a
 takes guides:
 - **`ToGuides`:** turns strands into guides: their core (the strands every preview holds, so the
   guides are the same at every preview density: all of a scatter of under 5,000 strands, or one
-  never thinned). `fraction` keeps a stable share of those, chosen by ID, and their channels come
-  along as guide attributes (point channels as per-point layers).
+  never thinned). `fraction` keeps a stable share of those, spread evenly over the scalp (version 2;
+  version 1 chose by ID, patchy), and their channels come along as guide attributes (point
+  channels as per-point layers).
 - **Uses:** feed them either into Clump's `centers` for procedural clumping, or into Interpolate
   as procedural guides.
 

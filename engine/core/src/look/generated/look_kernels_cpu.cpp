@@ -32317,6 +32317,12 @@ void _DirectionCS(void* _S3211, void* entryPointParams_48, void* globalParams_49
         roll_0 = _S3222;
 
     }
+    if(((&kernelContext_262)->globalParams_0->Look_0->gFlag2_0.z) != 0U)
+    {
+
+        incline_0 = (groomlab_min((incline_0), (90.0f)));
+
+    }
 
     Vector<float, 4>  _S3225 = (&kernelContext_262)->globalParams_0->Look_0->gValue2_0;
 

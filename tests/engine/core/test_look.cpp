@@ -1892,6 +1892,35 @@ TEST(ToGuides, StrandsBecomeGuidesForClumping) {
     EXPECT_GT(maxDisplacement(*lg.eval(lg.scatter), *clumped), 0.0f);
 }
 
+TEST(ToGuides, AFractionIsSpreadEvenlyOverTheScalp) {
+    // Version 2: a fraction's guides spread over the scalp, each about as far from its nearest as
+    // the spacing allows; version 1 picked by ID hash, clustered and gapped.
+    LookGraph lg(400.0);
+    const NodeId toGuides = lg.add(op::kToGuides, lg.scatter);
+    lg.g.node(toGuides).params().set("fraction", 0.1);
+    const std::size_t strands = lg.eval(lg.scatter)->strandCount();
+    auto closest = [&](int version) {
+        lg.g.node(toGuides).setNodeVersion(version);
+        lg.g.node(toGuides).params().set("seed", std::int64_t{version});  // (a new evaluation each)
+        const GuidesPtr guides = std::get<GuidesPtr>(lg.evalValue(toGuides));
+        EXPECT_GT(guides->size(), strands / 20) << "version " << version;
+        EXPECT_LT(guides->size(), strands / 5) << "version " << version;
+        double sum = 0.0;  // each guide's nearest other's distance, on average
+        for (std::size_t a = 0; a < guides->size(); ++a) {
+            float nearest = 1e30f;
+            for (std::size_t b = 0; b < guides->size(); ++b) {
+                if (b != a) nearest = std::min(nearest, (guides->guides()[a].points[0] - guides->guides()[b].points[0]).length());
+            }
+            sum += nearest;
+        }
+        return static_cast<float>(sum / static_cast<double>(guides->size()));
+    };
+    const float even = closest(2), hashed = closest(1);
+    // (Picked at random they lie nearer each other, the Scatter's roots below them near-even
+    // already: about 1.3 times as near here.)
+    EXPECT_GT(even, 1.2f * hashed) << "even " << even << ", by ID " << hashed;
+}
+
 }  // namespace
 }  // namespace groomlab
 
@@ -3401,6 +3430,39 @@ TEST(Bun, EachGuideBecomesAPathWindingRoundItsStem) {
     const GuidesPtr flat = valueAs<GuidesPtr>(bun->evaluate(ctx, {Value(GuidesPtr(guides))}));
     for (std::size_t i = 6; i < flat->guides()[0].points.size(); ++i) EXPECT_NEAR(flat->guides()[0].points[i].y, 0.3f, 1e-4f);
     EXPECT_NEAR(std::hypot(flat->guides()[0].points.back().x, flat->guides()[0].points.back().z), 0.5f, 1e-3f);
+}
+
+TEST(Bun, ItsStartTurnsSmoothlyWithItsAxis) {
+    // Version 2: a guide's axis swept round (across the axes' diagonals, where version 1's frame
+    // switched world axes) and up to straight up: where the winding starts turns a little each step,
+    // never jumps. Version 1's jumped.
+    auto startOf = [](const Vec3f& axis, int version) {
+        auto guides = std::make_shared<GuideSet>();
+        guides->add(1, {{0.0f, 0.0f, 0.0f}, axis});
+        auto bun = OperatorRegistry::instance().create(op::kBun);
+        if (version) bun->setNodeVersion(version);
+        bun->params().set("lift", 0.0);
+        EvalContext ctx;
+        const GuidesPtr paths = valueAs<GuidesPtr>(bun->evaluate(ctx, {Value(GuidesPtr(guides))}));
+        const Vec3f at = paths->guides()[0].points[20];  // a little way into the winding
+        return (at - axis.normalized() * at.dot(axis.normalized())).normalized();
+    };
+    auto worstStep = [&](int version) {
+        float worst = 0.0f;
+        Vec3f before;
+        for (int k = 0; k <= 200; ++k) {
+            const float t = static_cast<float>(k) / 200.0f;
+            // Round from +x to +z through the diagonal, rising to nearly straight up.
+            const float around = 1.5707963f * t, up = 1.5f * t;
+            const Vec3f axis{std::cos(around) * std::cos(up), std::sin(up), std::sin(around) * std::cos(up)};
+            const Vec3f start = startOf(axis, version);
+            if (k > 0) worst = std::max(worst, std::acos(std::clamp(start.dot(before), -1.0f, 1.0f)));
+            before = start;
+        }
+        return worst;
+    };
+    EXPECT_LT(worstStep(0), 0.1f) << "version 2: no jump";
+    EXPECT_GT(worstStep(1), 0.5f) << "version 1: jumps where its frame switched axes";
 }
 
 TEST(Bun, ABraidGathersTheHairIntoTheBun) {
@@ -5973,6 +6035,34 @@ TEST(Merge, BlendMeetsTheShapesAtTheSeam) {
     EXPECT_NEAR(blended->strandPoints(99)[2].x, 1.995f, 1e-5f);
     for (std::size_t s = 0; s < 100; ++s) {  // roots never move
         EXPECT_EQ(blended->strandPoints(s)[0], plain->strandPoints(s)[0]);
+    }
+}
+
+TEST(Merge, AStrandMeetingLongerHairAtTheSeamKeepsItsLength) {
+    // b's strands twice as long as a's: at the seam a takes on b's shape at its own length (version
+    // 2), not b's length (version 1 stretched it).
+    const StrandsPtr a = strandRow(0.0f, 0.5f, 50, {0, 1, 0}, 0);
+    auto longB = std::make_shared<StrandSet>(*strandRow(0.5f, 1.0f, 50, {1, 0, 0}, 1000));
+    for (std::size_t s = 0; s < longB->strandCount(); ++s) {
+        Vec3f* q = longB->strandPoints(s);
+        for (std::size_t i = 1; i < longB->strandPointCount(s); ++i) q[i] = q[0] + (q[i] - q[0]) * 2.0f;
+    }
+    const StrandsPtr b = longB;
+    for (const int version : {2, 1}) {
+        auto merge = OperatorRegistry::instance().create(op::kMerge);
+        merge->setNodeVersion(version);
+        merge->params().set("blend", 0.2);
+        EvalContext ctx;
+        const auto blended = valueAs<StrandsPtr>(merge->evaluate(ctx, {a, b}));
+        const float was = arcLength(a->strandPoints(49), a->strandPointCount(49));
+        const float now = arcLength(blended->strandPoints(49), blended->strandPointCount(49));
+        if (version == 2) {
+            EXPECT_NEAR(now, was, 1e-4f * was) << "its own length";
+            const float bWas = arcLength(b->strandPoints(0), b->strandPointCount(0));
+            EXPECT_NEAR(arcLength(blended->strandPoints(50), blended->strandPointCount(50)), bWas, 1e-4f * bWas);
+        } else {
+            EXPECT_GT(now, 1.1f * was) << "version 1: stretched toward b's length";
+        }
     }
 }
 

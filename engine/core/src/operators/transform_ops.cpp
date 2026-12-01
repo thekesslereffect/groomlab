@@ -182,14 +182,16 @@ public:
     std::string typeName() const override { return op::kDirection; }
     std::string category() const override { return "shape"; }
     // 2: along direction by default (nodes saved before keep tangent: ParamSpec::formerDefault).
-    int version() const override { return 2; }
+    // 3: a strand's inclination with its random draw no more than 90 degrees (flat along the scalp),
+    // never into the skin (before, unclamped: a strand at 80 drawn 20 more dipped under it).
+    int version() const override { return 3; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"inclination", 45.0, "Degrees from the scalp's normal at the root: 0 straight out, 90 flat along the "
-                                           "scalp (mappable)", "angle"}
+                                           "scalp, never past it with its random draw (mappable)", "angle"}
                 .soft(0, 90),
             ParamSpec{"roll", 0.0, "Degrees around the normal from where roll 0 points (along) (mappable)", "angle"}
                 .soft(-180, 180),
@@ -238,7 +240,8 @@ private:
         strength.validate(*in);
         const bool identity = strength.isConstant() && strength.maximum() <= 0.0f;
 
-        const EngineStage engine{gpu::StageKind::Direction, params(), scalp};
+        EngineStage engine{gpu::StageKind::Direction, params(), scalp};
+        engine.nodeVersion = nodeVersion();  // (version 3: the inclination at most 90 degrees)
         const bool local = inclination.strandLocal() && roll.strandLocal() && strength.strandLocal() &&
                            paramsStrandLocal(params(), {"inclinationRandom", "rollRandom"}, scalp, *in);
         return reshapeEach(in, identity, local, incremental, true, result, changed, engine);

@@ -271,7 +271,7 @@ public:
 private:
     // In full, or (with `incremental`) only the strands the inputs changed in, into the last
     // result's copy; false when that cannot be done.
-    bool run(const EvalContext& /*ctx*/, const std::vector<Value>& inputs, const IncrementalInputs* incremental, Value* result,
+    bool run(const EvalContext& ctx, const std::vector<Value>& inputs, const IncrementalInputs* incremental, Value* result,
              StrandChanges* changed) const {
         const StrandsPtr in = requireStrands(inputs, 0, op::kRestoreLength);
         // The input handed on (nothing to restore): the graph passes its changes on.
@@ -311,7 +311,16 @@ private:
             if (!even) {
                 bool found = false;
                 ref.restore = gpu::restoreInputs(*in, refStrands.get(), refGuides.get(), nullptr, &found);
-                if (!found) return handOn();  // nothing to restore from
+                if (!found) {  // nothing to restore from: said, not silent
+                    if (!refStrands && !refGuides) {
+                        ctx.note("nothing on its reference input: connect the strands as they were before the nodes that "
+                                 "stretched them (or set mode even, which needs none); the strands pass through");
+                    } else {
+                        ctx.note("its reference holds none of these strands' IDs (it must be the same strands, before the "
+                                 "nodes that stretched them); the strands pass through");
+                    }
+                    return handOn();
+                }
             }
             *result = gpu::runStage(gpu::StageKind::RestoreLength, params(), in, nullptr, std::move(ref));
             return true;
