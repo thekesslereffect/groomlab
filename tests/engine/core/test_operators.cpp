@@ -512,11 +512,41 @@ TEST(Length, TrimsAShareOfTheStrandsByARandomRange) {
     }
 }
 
+TEST(Width, AShaftOfOneWidthTaperingAtTheTipUnlessCut) {
+    // A new Width: the shaft one width, its last tipTaper of length tapering to a point; a cut hair
+    // keeps the shaft's width to its end. A node saved at version 1 thins over the whole strand.
+    OneOp g;
+    const NodeId w = g.graph.addNode(op::kWidth);
+    ParamSet& p = g.graph.node(w).params();
+    p.set("width", 0.2);
+    p.set("randomness", 0.0);
+    p.set("tipTaper", 0.5);
+    g.graph.connect(g.scatter, w, 0);
+    const auto out = g.eval(w);
+    ASSERT_GT(out->strandCount(), 0u);
+    const std::size_t n = out->strandPointCount(0);
+    const Vec3f* pts = out->strandPoints(0);
+    const float total = arcLength(pts, n);
+    ASSERT_GT(total, 0.9f);
+    float along = 0.0f;
+    for (std::size_t k = 0; k < n; ++k) {
+        if (k > 0) along += (pts[k] - pts[k - 1]).length();
+        const float rest = total - along;
+        const float want = 0.2f * std::min(rest / 0.5f, 1.0f);
+        EXPECT_NEAR(out->widths()[k], want, 1e-5f) << k;
+    }
+    p.set("cut", 1.0);
+    const auto blunt = g.eval(w);
+    EXPECT_NEAR(blunt->widths()[n - 1], 0.2f, 1e-6f);
+}
+
 TEST(Width, RootToTip) {
     OneOp g;
     const NodeId w = g.graph.addNode(op::kWidth);
     g.graph.node(w).params().set("width", 0.2);
     g.graph.node(w).params().set("profile", Ramp::linear(1.0f, 0.0f));
+    g.graph.node(w).params().set("randomness", 0.0);  // (the profile alone: no variation, no tip taper)
+    g.graph.node(w).params().set("tipTaper", 0.0);
     g.graph.connect(g.scatter, w, 0);
 
     const auto out = g.eval(w);
@@ -545,6 +575,8 @@ TEST(Width, APerPointExpressionShapesTheWidthAlongTheStrand) {
     map.max = 0.2f;
     g.graph.node(w).params().set("width", map);
     g.graph.node(w).params().set("profile", Ramp::constant(1.0f));
+    g.graph.node(w).params().set("randomness", 0.0);  // (the expression alone)
+    g.graph.node(w).params().set("tipTaper", 0.0);
     g.graph.connect(g.scatter, w, 0);
 
     const auto out = g.eval(w);
@@ -577,7 +609,7 @@ TEST(GraphIo, DefaultGraphEvaluates) {
     const auto strands = doc.graph.evaluateStrands(doc.output, ctx);
     ASSERT_TRUE(strands);
     EXPECT_NEAR(static_cast<double>(strands->strandCount()), 80.0, 25.0);  // default density 80, area 1
-    EXPECT_FLOAT_EQ(strands->widths()[0], 0.007f);  // Width's default, at the root
+    EXPECT_NEAR(strands->widths()[0], 0.007f, 0.2f * 0.007f + 1e-6f);  // Width's default at the root, varied up to a fifth
 }
 
 TEST(GraphIo, RoundTripKeepsParamsAndConnections) {

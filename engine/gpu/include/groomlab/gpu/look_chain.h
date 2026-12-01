@@ -253,6 +253,8 @@ private:
         bool branch = false;   // `made` names the strands of its centers' branch (centersFrom inputCurves)
         std::shared_ptr<const std::vector<StrandId>> ids;  // per center: its ID
         std::uint64_t seed = 0;                            // what `variation` was drawn for
+        float packing = 0.0f;                              // and the packing it holds
+        std::shared_ptr<const std::vector<float>> lockRadius;  // per center (ClumpState::lockRadius)
         std::shared_ptr<const std::vector<float>> variation;
     };
     struct CurlMemo {

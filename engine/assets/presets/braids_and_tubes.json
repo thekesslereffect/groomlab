@@ -23,7 +23,7 @@
     {"name": "hairTie", "type": "Instance", "params": {"prototype": "groomlab:hairTie", "sizeMode": "fitStrand", "fitWidth": true, "fitScale": 0.85, "orient": "strand", "count": 1, "probability": 1.0, "spinRandom": 1.0, "aspect": 0.92, "scale": 0.02}, "ui": {"x": 1440, "y": 0}},
     {"name": "noise", "type": "Noise", "params": {"amplitude": 0.02, "frequency": 2.0}, "ui": {"x": 1680, "y": 0}},
     {"name": "color", "type": "HairColor", "params": {"melanin": 0.55, "redness": 0.1, "melaninRandom": 0.04}, "ui": {"x": 1920, "y": 0}},
-    {"name": "width", "type": "Width", "params": {"width": 0.007, "profile": [[0, 1], [0.6, 0.85], [1, 0.1]]}, "ui": {"x": 2160, "y": 0}},
+    {"name": "width", "type": "Width", "params": {"width": 0.007, "profile": [[0, 1], [0.6, 0.85], [1, 0.1]], "randomness": 0.0, "tipTaper": 0.0}, "ui": {"x": 2160, "y": 0}},
     {"name": "output", "type": "Output", "ui": {"x": 2400, "y": 0}}
   ],
   "connections": [

@@ -56,9 +56,12 @@ constexpr float kDensity = 0.015f;
 // change clump (everyday_sim's Simulate carries that on: its far strands move). (At randomness 1,
 // no relaxing, hair_basics' far strands stay within 2e-6.
 // EvenRootsTheirPreviewAndOwnClumpsChangeOnlyNearTheEdit holds the small clumps.)
-const std::set<std::string> kLargeClumps = {"blend_two_looks", "braids_and_tubes", "braids_free_ends", "curly",
-                                            "everyday_sim",    "game_cards",       "hair_basics",      "merge_layers",
-                                            "parted_style",    "wind_and_jiggle"};
+// cinematic_hair and feathered_fur clump toward the groom's guides, clumps reaching from the bulge
+// to the far side: each lock as thick as its hair packs (Clump's packing: by the strands it holds),
+// a clump gaining the bulge's strands thickens all along.
+const std::set<std::string> kLargeClumps = {"blend_two_looks", "braids_and_tubes", "braids_free_ends", "cinematic_hair",
+                                            "curly",           "everyday_sim",     "feathered_fur",    "game_cards",
+                                            "hair_basics",     "merge_layers",     "parted_style",     "wind_and_jiggle"};
 
 // Presets whose far strands may change with the edit, and why.
 const std::map<std::string, std::string> kGlobal = {

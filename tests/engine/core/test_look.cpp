@@ -619,6 +619,7 @@ TEST(Clump, PullsTipsOntoTheirCenter) {
     lg.g.connect(src, clump, 1);
     lg.g.node(clump).params().set("centersFrom", std::string("inputCurves"));  // onto the center curves themselves
     lg.g.node(clump).params().set("strength", 1.0);  // all the way onto the center at the tip
+    lg.g.node(clump).params().set("packing", 0.0);   // (onto the axis itself: no lock's thickness)
 
     const StrandsPtr before = lg.eval(lg.scatter);
     const StrandsPtr out = lg.eval(clump);
@@ -645,6 +646,57 @@ TEST(Clump, PullsTipsOntoTheirCenter) {
     // Every strand free: nothing moves.
     lg.g.node(clump).params().set("strength", ParamValue(MapRef{MapRef::Source::Expression, "rand(1) < 2 ? 0 : 1"}));
     EXPECT_NEAR(maxDisplacement(*lg.eval(clump), *before), 0.0f, 1e-6f);
+}
+
+TEST(Clump, PackingKeepsALockAsThickAsItsHair) {
+    // At strength 1 a lock of N hairs of width w is no thinner than they pack: radius
+    // (w / 2) sqrt(N / 0.6) (70 microns without a Width), its strands filling the disk; packing scales
+    // it, 0 onto the axis.
+    LookGraph lg;
+    auto centers = std::make_shared<GuideSet>();
+    centers->add(1, test::straightCurve({0.25f, 0, 0.5f}, {0, 1, 0}, 8));
+    centers->add(2, test::straightCurve({0.75f, 0, 0.5f}, {0.3f, 1, 0}, 8));
+    lg.ext.set("centers", GuidesPtr(centers), 7);
+    const NodeId src = lg.g.addNode(op::kGuides);
+    lg.g.node(src).params().set("input", std::string("centers"));
+    const NodeId clump = lg.add(op::kClump, lg.scatter);
+    lg.g.connect(src, clump, 1);
+    lg.g.node(clump).params().set("centersFrom", std::string("inputCurves"));
+    lg.g.node(clump).params().set("strength", 1.0);
+    lg.g.node(clump).params().set("keepLength", false);  // (the tips where the pull lays them)
+    for (const double packing : {1.0, 0.5, 0.0}) {
+        lg.g.node(clump).params().set("packing", packing);
+        const StrandsPtr out = lg.eval(clump);
+        const std::vector<int> centerOf = centerIndices(lg, clump, out);
+        std::map<int, int> count;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) ++count[centerOf[s]];
+        std::map<int, double> sum, most;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            const int c = centerOf[s];
+            const Vec3f* p = out->strandPoints(s);
+            const double r = (p[out->strandPointCount(s) - 1] - centers->guides()[c].points.back()).length();
+            sum[c] += r;
+            most[c] = std::max(most[c], r);
+        }
+        for (const auto& [c, n] : count) {
+            ASSERT_GT(n, 4) << c;
+            const double radius = packing * 0.5 * 0.007 * std::sqrt(n / 0.6);
+            EXPECT_LE(most[c], radius * 1.001 + 1e-5) << packing << " " << c;
+            if (packing > 0.0) {
+                // Filling the disk (a spot drawn uniform over its area: on average 2/3 of the radius out).
+                EXPECT_NEAR(sum[c] / n, radius * 2.0 / 3.0, radius * 0.25) << packing << " " << c;
+            }
+        }
+    }
+    // A Clump saved before version 3 gathers onto the axis.
+    lg.g.node(clump).setNodeVersion(2);
+    lg.g.node(clump).params().set("packing", 1.0);
+    const StrandsPtr old = lg.eval(clump);
+    const std::vector<int> centerOf = centerIndices(lg, clump, old);
+    for (std::size_t s = 0; s < old->strandCount(); ++s) {
+        const Vec3f* p = old->strandPoints(s);
+        EXPECT_NEAR((p[old->strandPointCount(s) - 1] - centers->guides()[centerOf[s]].points.back()).length(), 0.0f, 1e-4f);
+    }
 }
 
 TEST(Clump, SaysWhereAcrossItsClumpEachStrandGrowsSoALengthCanShapeFeathers) {
@@ -741,6 +793,7 @@ TEST(Clump, StrandStrengthRandomLetsEachStrandHangLooseItsOwnWay) {
     const NodeId src = lg.g.addNode(op::kGuides);
     lg.g.node(src).params().set("input", std::string("centers"));
     const NodeId clump = lg.add(op::kClump, lg.scatter);
+    lg.g.node(clump).params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
     lg.g.node(clump).params().set("keepLength", false);  // (as saved before keepLength)
     lg.g.connect(src, clump, 1);
     lg.g.node(clump).params().set("centersFrom", std::string("inputCurves"));
@@ -783,6 +836,7 @@ TEST(Clump, VolumizeProfileShapesTheLockAlongItsLength) {
         strands->addStrand(static_cast<StrandId>(k + 1), test::straightCurve({r * std::cos(a), 0, r * std::sin(a)}, {0, 1, 0}, 8));
     }
     auto clump = OperatorRegistry::instance().create(op::kClump);
+    clump->params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
     clump->params().set("keepLength", false);  // (as saved before keepLength)
     clump->params().set("strength", 1.0);
     clump->params().set("profile", Ramp::constant(1.0f));
@@ -834,6 +888,7 @@ TEST(Clump, StrandsFollowCoiledCentersTurnByTurn) {
                            test::straightCurve({0.12f * std::cos(a), 0, 0.12f * std::sin(a)}, {0, kHeight, 0}, 300));
     }
     auto clump = OperatorRegistry::instance().create(op::kClump);
+    clump->params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
     clump->params().set("keepLength", false);  // (as saved before keepLength)
     clump->params().set("strength", 1.0);
     clump->params().set("profile", Ramp::constant(1.0f));
@@ -882,6 +937,7 @@ TEST(Clump, FitLaysEachStrandAlongItsCenterTipToTipAndExtendByItsOwnLength) {
     strands->addStrand(2, test::straightCurve({-0.1f, 0, 0.05f}, {0, 0.4f, 0}, 8));
     strands->addStrand(3, test::straightCurve({0, 0, -0.1f}, {0.2f, 1.5f, 0}, 8));
     auto clump = OperatorRegistry::instance().create(op::kClump);
+    clump->params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
     clump->params().set("keepLength", false);  // (as saved before keepLength)
     clump->params().set("strength", 1.0);
     clump->params().set("profile", Ramp::constant(1.0f));
@@ -6004,6 +6060,8 @@ TEST(Interpolate, CarriesPerPointGuideLayersIntoPointChannels) {
     map.max = 0.1f;
     lg.g.node(width).params().set("width", map);
     lg.g.node(width).params().set("profile", Ramp::constant(1.0f));
+    lg.g.node(width).params().set("randomness", 0.0);  // (the band alone)
+    lg.g.node(width).params().set("tipTaper", 0.0);
     const StrandsPtr wide = lg.eval(width);
     for (std::size_t s = 0; s < wide->strandCount(); ++s) {
         const std::size_t begin = wide->strandBegin(s);
@@ -6880,7 +6938,7 @@ TEST(Width, LeavesThePointsShared) {
     auto in = uprights({0.1f, 0.2f});
     const StrandsPtr out = valueAs<StrandsPtr>(applyOp(op::kWidth, {StrandsPtr(in)}));
     EXPECT_EQ(out->positions().data(), in->positions().data());  // widths written, points not cloned
-    EXPECT_NEAR(out->widths()[0], 0.007f, 1e-6f);
+    EXPECT_NEAR(out->widths()[0], 0.007f, 0.2f * 0.007f + 1e-6f);  // (the default width, varied up to a fifth)
 }
 
 TEST(Bend, AlongTheNormalNegativeAnglesStopAtTheScalp) {
@@ -6931,6 +6989,7 @@ TEST(Clump, WithoutCentersPicksItsOwn) {
     // clumpId written either way (-1 for every strand with count 0).
     LookGraph lg;
     const NodeId clump = lg.add(op::kClump, lg.scatter);
+    lg.g.node(clump).params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
     lg.g.node(clump).params().set("count", std::int64_t{12});
     const StrandsPtr before = lg.eval(lg.scatter);
     const StrandsPtr out = lg.eval(clump);
@@ -6964,6 +7023,7 @@ TEST(Clump, WithoutCentersPicksItsOwn) {
     lg.ext.set("guides", picked, picked->contentHash());
     const NodeId guides = lg.g.addNode(op::kGuides);
     const NodeId fed = lg.add(op::kClump, lg.scatter);
+    lg.g.node(fed).params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
     lg.g.connect(guides, fed, 1);
     lg.g.node(fed).params().set("centersFrom", std::string("inputPoints"));
     const StrandsPtr same = lg.eval(fed);

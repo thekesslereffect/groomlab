@@ -368,6 +368,7 @@ private:
         std::uint32_t aux[4] = {};
         std::shared_ptr<const void> alive[4];  // what a, b, c and d are of where nothing else keeps it (compared by address)
         bool framesMade = false;
+        bool framesFramed = false;  // (and with the frames: a volume, flatness or packing came on later)
         std::uint64_t madeFrames = 0;  // a sharing engine's own root frames: for the strands of this baseSerial_ (0: none)
         std::vector<const void*> chunks;  // Interpolate: the binding's chunks its buffer holds
         // Interpolate: where each chunk's records are (words) and the room there, where the records

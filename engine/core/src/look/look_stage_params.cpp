@@ -139,6 +139,9 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
         }
         case StageKind::Width: {
             if (!mappable("width", &s->value[0]) || !mappable("randomness", &s->value[1])) return false;
+            // The tip's taper (a length; 0: none, as nodes saved at version 1) and the share cut blunt.
+            s->value[2] = static_cast<float>(std::max(params.has("tipTaper") ? number("tipTaper") : 0.0, 0.0));
+            s->value[3] = static_cast<float>(std::clamp(params.has("cut") ? number("cut") : 0.0, 0.0, 1.0));
             s->ramp = r.ramp("profile");
             return true;
         }
@@ -430,15 +433,19 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             s->ramp2 = r.ramp("frequencyProfile");
             s->flag2[0] = std::any_of(s->ramp2.keys.begin(), s->ramp2.keys.end(), [](const auto& k) { return k.second != 1.0f; }) ? 1 : 0;
             s->hasRamp2 = s->flag2[0] != 0;
-            // Weighted curls (CurlOp's weight: the turns spread where hair hangs below them): the
-            // weight over kWeightTurns and the unit weightDirection, as CurlOp::run takes them (none
-            // without a direction).
+            // Weighted curls (CurlOp's weight: the turns spread where hair hangs below them) and the
+            // unit weightDirection (none without a direction). Version 2, as real hair (look.slang
+            // curlLoadScale, value2[3] 1): weight 1.3 / l^3, l hair's gravito-bending length in cm;
+            // version 1: the weight over kWeightTurns (10). Mapped: those its values' multiplier.
+            s->value2[3] = r.nodeVersion == 1 ? 0.0f : 1.0f;
             const Vec3f weightDirection = r.vector("weightDirection");
             if (weightDirection.length() > 0.0f) {
                 const Vec3f down = weightDirection.normalized();
                 float weight = 0.0f;
                 if (!mappable("weight", &weight)) return false;
-                s->value2[1] = std::max(0.0f, weight) / 10.0f;  // (curl_op.cpp kWeightTurns; mapped: 1 / 10 its values' multiplier)
+                constexpr double kLength = 4.6;  // (look.slang GRAVITY_LENGTH_CM)
+                const double scale = r.nodeVersion == 1 ? 0.1 : 1.3 / (kLength * kLength * kLength);
+                s->value2[1] = static_cast<float>(std::max(0.0, static_cast<double>(weight)) * scale);
                 std::memcpy(&s->flag2[1], &down.x, sizeof(float));  // the kernel reads their bits as floats
                 std::memcpy(&s->flag2[2], &down.y, sizeof(float));
                 std::memcpy(&s->flag2[3], &down.z, sizeof(float));
@@ -487,23 +494,27 @@ std::shared_ptr<ClumpInputs> clumpInputs(std::shared_ptr<const std::vector<std::
 
 std::shared_ptr<ClumpInputs> clumpInputs(std::shared_ptr<const std::vector<std::uint32_t>> assigned,
                                          std::shared_ptr<const std::vector<Vec3f>> curves, std::shared_ptr<const std::vector<Vec3f>> normals,
-                                         const std::vector<StrandId>& ids, std::uint64_t seed) {
+                                         const std::vector<StrandId>& ids, std::uint64_t seed, const std::vector<float>* lockRadius,
+                                         float packing) {
     auto made = std::make_shared<ClumpInputs>();
     made->assigned = std::move(assigned);
     made->centers = ids.size();
     made->curves = std::move(curves);
     made->normals = std::move(normals);
-    made->variation = clumpVariation(ids, seed);
+    made->variation = clumpVariation(ids, seed, lockRadius, packing);
     return made;
 }
 
-std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<StrandId>& ids, std::uint64_t seed) {
+std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<StrandId>& ids, std::uint64_t seed,
+                                                         const std::vector<float>* lockRadius, float packing) {
+    const bool packs = packing > 0.0f && lockRadius && lockRadius->size() == ids.size();
     auto variation = std::make_shared<std::vector<float>>(ids.size() * 4, 0.0f);
     for (std::size_t c = 0; c < ids.size(); ++c) {
         float* v = variation->data() + c * 4;
         v[0] = unitFloat(hashCombine(ids[c], seed ^ 0x57E4Aull));
         v[1] = unitFloat(hashCombine(ids[c], seed ^ 0x2AD1Bull));
         v[2] = unitFloat(hashCombine(ids[c], seed ^ 0xF1A7));
+        v[3] = packs ? packing * (*lockRadius)[c] : 0.0f;
     }
     return variation;
 }

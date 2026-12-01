@@ -108,7 +108,8 @@ class CurlOp : public Operator {
 public:
     // 2: keepLength on by default (the hair keeps its length and the curl pulls its reach in), and
     // frequency counted along the hair, 0.25 by default (the curl 0.4 a unit of reach made at
-    // radius 0.5); nodes saved before keep both as they were (ParamSpec::formerDefault).
+    // radius 0.5); nodes saved before keep both as they were (ParamSpec::formerDefault). Its weight
+    // as real hair's (by the hair below times the radius squared; version 1: by the turns below).
     int version() const override { return 2; }
     // The scalp's normal at each root seeds the frames the curls turn in.
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
@@ -162,11 +163,13 @@ public:
                 .when("coherence", {"clump"})
                 .readsChannel(),
             ParamSpec{"weight", 0.0,
-                      "How much each part of a curl stretches under the hair hanging below it, 0 or more: its turns spread "
-                      "apart where more turns hang below them along weightDirection (loose at the root, tight at the tip; "
-                      "long ringlets more than short curls, hair lying across it or pointing up barely), each turn keeping "
-                      "its length, so the radius narrows (an overstretched curl goes straight). 0: none; 1: 10 turns hanging "
-                      "straight below a point double its spacing (mappable)"}
+                      "How much each part of a curl stretches under the hair hanging below it, 0 or more; 1: as real hair "
+                      "(centimetre units). Its turns spread apart where more hair hangs below them along weightDirection "
+                      "(loose at the root, tight at the tip; long ringlets more than short curls, hair lying across it or "
+                      "pointing up barely), by the hair below times the radius squared, so tight coils hold and loose waves "
+                      "fall out; each turn keeps its length, so the radius narrows (an overstretched curl goes straight). "
+                      "0: none (mappable). Nodes saved at version 1: 1 makes 10 turns hanging straight below a point double "
+                      "its spacing"}
                 .range(0, 10)
                 .soft(0, 2),
             ParamSpec{"weightDirection", Vec3f{0.0f, -1.0f, 0.0f},
@@ -554,6 +557,8 @@ bool CurlOp::runOwn(const EvalContext& ctx, const std::vector<Value>& inputs, co
     // look.slang's CurlCS, the GPU preview's own (look_cpu.h): in full (coherent by clump: the
     // clumps' middles made first, CurlAxesCS), or the strands the input changed in, into the last
     // result's copy (laid out as the input).
+    gpu::StageParamReader reader(params(), "");
+    reader.nodeVersion = nodeVersion();  // (version 2: its weight as real hair's)
     if (!last) {
         gpu::StageInputs inputs;
         phase.next("curl.clumpInputs");
@@ -563,12 +568,12 @@ bool CurlOp::runOwn(const EvalContext& ctx, const std::vector<Value>& inputs, co
             if (!inputs.curl) throw GraphError("Curl: coherence clump needs a Clump before it (no '" + channel + "' channel to find the clumps)");
         }
         phase.next("curl.run");
-        *result = gpu::runStage(gpu::StageKind::Curl, params(), in, scalp, std::move(inputs));
+        *result = gpu::runStage(gpu::StageKind::Curl, reader, in, scalp, std::move(inputs));
         return true;
     }
     auto out = std::make_shared<StrandSet>(*in);
     positionsOfLast(*out, last, *incremental);  // the strands left alone, as they were made
-    gpu::runStageOnStrands(gpu::StageKind::Curl, params(), in, changes->strands, scalp, *out);
+    gpu::runStageOnStrands(gpu::StageKind::Curl, reader, in, changes->strands, scalp, *out);
     *result = StrandsPtr(out);
     *changed = *changes;
     return true;

@@ -1209,6 +1209,17 @@ public:
                                           "the axis as along its strand, as extend). Off: the points pulled alone, each strand "
                                           "taking the length of the way to its center"}
                 .formerDefault(3, false),
+            ParamSpec{"packing", 1.0, "How tight a lock can get, 0-1: at 1 no tighter than its hairs pack (its strands, at "
+                                      "full density and of the widths they carry, hairWidth without a Width before it, filling "
+                                      "60% of the lock's cross-section), so strength 1 gathers a lock as thick as its hair, "
+                                      "never a line; 0: every strand onto the axis at strength 1", "fraction"}
+                .range(0, 1)
+                .formerDefault(3, 0.0),
+            ParamSpec{"hairWidth", 0.007, "The hair width packing takes where the strands carry none (no Width before the "
+                                          "Clump), scene units: 70 microns at a head's scale", "width"}
+                .atLeast(0)
+                .soft(0, 0.05)
+                .adv(),
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Per-strand channel receiving the clump's number, from its center's ID (the same while that center "
                       "is; empty: none). Chained Clumps each want their own (lockId, then clumpId), for a Twist, Cards or "
@@ -1347,6 +1358,7 @@ public:
         state->centerRoots = made_.roots;
         state->picked = made_.picked;
         state->offsets = made_.offsets;
+        state->lockRadius = made_.lockRadius;
         return true;
     }
     // Masked: its state answers for the mixed result the graph keeps (Operator::resultMixed).
@@ -1378,6 +1390,7 @@ private:
         std::shared_ptr<const std::vector<float>> numbers;  // per center: its number (clumpNumbers; none without a channel)
         std::vector<std::size_t> picked;        // centers of its own: the strand each guide is (ClumpState)
         std::vector<Vec3f> offsets;             // centers on the scalp: per guide, its axis's offset (ClumpState)
+        std::vector<float> lockRadius;          // per center: how thin its hair packs (ClumpState)
         // Regions (regionChannel): the strands' regions' hash (0: none), each center's region, and
         // whether some center's is its nearest strand's.
         std::uint64_t regionHash = 0;
@@ -2193,6 +2206,14 @@ private:
         parallelFor(0, roots.size(), [&](std::size_t c) { (*centerNormals)[c] = rootNormalOr(scalp, used[c]->root); }, 256);
         const auto curvesMade = std::make_shared<const std::vector<Vec3f>>(std::move(curves));
         const std::shared_ptr<const std::vector<Vec3f>> normalsMade = std::move(centerNormals);
+        // Packing (version 3; a Wet's levels and a braid's sections none): each lock no thinner than
+        // its hair packs, its radius from its strands counted at full density.
+        const float packing = nodeVersion() >= 3 && !alongBraid && params().has("packing")
+                                  ? static_cast<float>(std::clamp(params().getDouble("packing"), 0.0, 1.0))
+                                  : 0.0f;
+        const std::vector<float> lockRadius =
+            packing > 0.0f ? clumpLockRadii(*in, *assigned, used.size(), std::max(params().getDouble("hairWidth"), 0.0), tubeIds)
+                           : std::vector<float>();
         // What it keeps for the GPU preview (operator_state.h clumpState).
         made.curves.reset();
         auto keep = [&] {
@@ -2215,6 +2236,7 @@ private:
             made_.numbers = numbers;
             made_.picked = std::move(picked);
             made_.offsets = std::move(axisOffsets);
+            made_.lockRadius = lockRadius;
             made_.queries = std::move(queries);
             made_.partsKey = partsKey;
             made_.regionHash = regionHash;
@@ -2239,7 +2261,7 @@ private:
         gpu::StageParamReader reader(stageParams, "");
         reader.nodeVersion = nodeVersion();  // (version 3: its profiles by arc length)
         if (!last) {
-            auto inputs = gpu::clumpInputs(assigned, curvesMade, normalsMade, ids, seed);
+            auto inputs = gpu::clumpInputs(assigned, curvesMade, normalsMade, ids, seed, &lockRadius, packing);
             inputs->spots = !axisOffsets.empty();  // centers on the scalp (ClumpInputs::spots)
             inputs->samples = samples;
             taken.clump = std::move(inputs);
@@ -2259,7 +2281,7 @@ private:
         } else {
             auto theirs = std::make_shared<std::vector<std::uint32_t>>(dirty.size());
             for (std::size_t k = 0; k < dirty.size(); ++k) (*theirs)[k] = (*assigned)[dirty[k]];
-            auto inputs = gpu::clumpInputs(theirs, curvesMade, normalsMade, ids, seed);
+            auto inputs = gpu::clumpInputs(theirs, curvesMade, normalsMade, ids, seed, &lockRadius, packing);
             inputs->spots = !axisOffsets.empty();  // centers on the scalp (ClumpInputs::spots)
             inputs->samples = samples;
             taken.clump = std::move(inputs);
@@ -3544,6 +3566,33 @@ std::vector<std::size_t> pickSpreadStrands(const StrandSet& in, const ScalpMesh*
     const ScalarField weight(everyStrand, "weight", nullptr);
     return placeClumpCenters(planClumpCenters(in, scalp, 0, spacing, weight, seed),
                              static_cast<float>(kCenterRandomness));
+}
+
+std::vector<float> clumpLockRadii(const StrandSet& in, const std::vector<std::uint32_t>& assigned, std::size_t centers,
+                                  double hairWidth, const std::vector<float>* tubeIds) {
+    // N strands of mean width w filling kClumpHairPacking of a disk: pi R^2 phi = N pi w^2 / 4. Read
+    // on the core strands alone (every preview holds them, the render too), each standing for 1 /
+    // its core share of the render's: the same radii in every preview.
+    std::vector<double> count(centers, 0.0), widths(centers, 0.0);
+    const std::vector<float>& w = in.widths();
+    const bool hasWidths = in.widthsSet() && w.size() == in.pointCount();  // (else every one the 1 a Scatter leaves)
+    const PreviewCore roles(in);
+    const std::vector<std::size_t> core = coreStrands(in);
+    for (const std::size_t s : core) {
+        if (s >= assigned.size() || (tubeIds && s < tubeIds->size() && (*tubeIds)[s] >= 0.0f)) continue;
+        const std::uint32_t c = assigned[s];
+        if (c >= centers || in.strandPointCount(s) == 0) continue;
+        count[c] += 1.0;
+        widths[c] += hasWidths ? static_cast<double>(w[in.strandBegin(s)]) : hairWidth;
+    }
+    const double share = coreShareOf(in, roles, core);
+    std::vector<float> radius(centers, 0.0f);
+    for (std::size_t c = 0; c < centers; ++c) {
+        if (count[c] <= 0.0) continue;
+        const double width = std::max(widths[c] / count[c], 0.0);
+        radius[c] = static_cast<float>(0.5 * width * std::sqrt(count[c] / share / kClumpHairPacking));
+    }
+    return radius;
 }
 
 bool clumpState(const Operator& op, const StrandsPtr& output, ClumpState* state) {

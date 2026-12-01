@@ -476,7 +476,7 @@ TEST(ClumpVariation, ClumpNoiseAndCopyMoveEachClumpAsOne) {
     // before the Clump), still on one curve per clump.
     Clumped c;
     const std::map<std::string, ParamValue> full = {
-        {"strength", 1.0}, {"profile", Ramp::constant(1.0f)}, {"centersFrom", std::string("inputPoints")}};
+        {"strength", 1.0}, {"profile", Ramp::constant(1.0f)}, {"centersFrom", std::string("inputPoints")}, {"packing", 0.0}};
     auto with = full;
     with["copyAmount"] = 0.7;
     with["copyNeighbors"] = std::int64_t{2};

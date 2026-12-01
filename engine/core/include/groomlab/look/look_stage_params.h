@@ -110,11 +110,16 @@ void clumpShape(const ParamSet& clump, const Get& get, StageParams* s) {
 // and `seed` (clumpVariation: the strength's, the volume's and a random flatten's draws).
 std::shared_ptr<ClumpInputs> clumpInputs(std::shared_ptr<const std::vector<std::uint32_t>> assigned, std::vector<Vec3f> curves,
                                          std::vector<Vec3f> normals, const std::vector<StrandId>& ids, std::uint64_t seed);
-// The same of curves and normals already shared (a Clump's kept ones: no copies).
+// The same of curves and normals already shared (a Clump's kept ones: no copies); with each
+// center's `lockRadius` (ClumpState::lockRadius) and the packing scaling it.
 std::shared_ptr<ClumpInputs> clumpInputs(std::shared_ptr<const std::vector<std::uint32_t>> assigned,
                                          std::shared_ptr<const std::vector<Vec3f>> curves, std::shared_ptr<const std::vector<Vec3f>> normals,
-                                         const std::vector<StrandId>& ids, std::uint64_t seed);
-std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<StrandId>& ids, std::uint64_t seed);
+                                         const std::vector<StrandId>& ids, std::uint64_t seed,
+                                         const std::vector<float>* lockRadius = nullptr, float packing = 0.0f);
+// Per center 4 floats: the strength's draw, the volume's, a random flatten's turn, and the radius its
+// lock packs to at the tightest (packing times its lockRadius; 0: none).
+std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<StrandId>& ids, std::uint64_t seed,
+                                                         const std::vector<float>* lockRadius = nullptr, float packing = 0.0f);
 
 // A param holding a map of its own, or that or a field plugged in (as its node's evaluation reads it).
 bool ownMap(const ParamSet& params, const std::string& name);

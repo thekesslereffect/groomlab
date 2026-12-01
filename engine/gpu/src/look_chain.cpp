@@ -2090,6 +2090,7 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
                     fixed->neighbors = std::move(neighbors);
                 }
                 memo.ids = std::make_shared<const std::vector<StrandId>>(state.centerIds);
+                memo.lockRadius = std::make_shared<const std::vector<float>>(state.lockRadius);
                 if (clumpParams.getString("pastTip") == "extend") {
                     // How far past an axis's tip a point can go: the longest strand it takes (a
                     // Wet's level: the longest the Wet takes).
@@ -2253,10 +2254,15 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
                 }
             }
             // The per-clump variation: drawn from the centers' IDs and the seed (a seed dragged
-            // draws again).
-            if (memo.seed != seed || !memo.variation) {
-                memo.variation = clumpVariation(*memo.ids, seed);
+            // draws again), with each lock's packed radius (version 3's packing, ClumpOp's; a
+            // dragged packing scales it again; a Wet's levels none).
+            const float packing = !wet && graph.node(id).nodeVersion() >= 3 && clumpParams.has("packing")
+                                      ? static_cast<float>(std::clamp(clumpParams.getDouble("packing"), 0.0, 1.0))
+                                      : 0.0f;
+            if (memo.seed != seed || memo.packing != packing || !memo.variation) {
+                memo.variation = clumpVariation(*memo.ids, seed, memo.lockRadius.get(), packing);
                 memo.seed = seed;
+                memo.packing = packing;
             }
             auto with = std::make_shared<ClumpInputs>(*out[k].clump);
             with->variation = memo.variation;

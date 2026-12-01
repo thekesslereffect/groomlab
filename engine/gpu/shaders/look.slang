@@ -2696,6 +2696,11 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
     const float radius = max(fieldAt(1, gValue.y, s, 0), 0.0f);
     const float angle = kTwoPi * d.y;
     const float r = (volumizeRandom > 0.0f ? radius * (1.0f + volumizeRandom * (2.0f * variation.y - 1.0f)) : radius) * d.z;
+    // Packing (version 3): no lock thinner than its hair packs, the clump's radius at the tightest
+    // (variation.w: packing times (w / 2) sqrt(N / 0.6), ClumpOp's clumpLockRadii; 0: none), each
+    // strand at its spot in it as in a volumized lock.
+    const float packed = variation.w;
+    const float lockRadius = max(radius, packed);
     // Flatness: the way each clump's ribbon is thin in.
     const bool shaped = flatness > 0.0f;
     float2 thin = float2(1.0f, 0.0f);  // (the root frame's normal)
@@ -2765,14 +2770,14 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
     // round apart); farther out the root's way alone, to a few ten-thousandths of a turn. Version 1:
     // the root's way (a strand rooted on its center its own).
     float2 lockWay = float2(cos(angle), sin(angle));
-    if (radius > 0.0f) {
+    if (lockRadius > 0.0f) {
         const Frame first = centerFrame(c, 0);
         const float2 inFrame = float2(dot(rootOffset, first.n), dot(rootOffset, first.b));
         const float l = sqrt(inFrame.x * inFrame.x + inFrame.y * inFrame.y);
         if (l > 1e-6f * (1.0f + len3(rootOffset)) && gFlag2.w == 0u) {
             lockWay = inFrame / l;
         } else if (l > 1e-6f * (1.0f + len3(rootOffset))) {
-            const float near = 0.01f * radius;
+            const float near = 0.01f * lockRadius;
             const float own = near * near / (l * l + near * near);
             const float2 blended = (inFrame / l) * (1.0f - own) + lockWay * own;
             const float b = sqrt(blended.x * blended.x + blended.y * blended.y);
@@ -2810,11 +2815,11 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
             }
             float3 at = centerPoint(c, k) * (1.0f - f) + centerPoint(c, k + 1) * f;
             if (extend && arc > centerLength) at = at + tipWay * (arc - centerLength);  // pastTip extend
-            if (radius > 0.0f) {
+            if (lockRadius > 0.0f) {
                 // A fixed spot in the lock's disk, in the center's frame there (between samples), the
-                // disk as wide there as volumizeProfile says.
+                // disk as wide there as volumizeProfile says (and no thinner than its hair packs).
                 const Frame fr = frameBetween(centerFrame(c, k), centerFrame(c, k + 1), f);
-                const float ri = r * profile2Along(along, i);
+                const float ri = max(r * profile2Along(along, i), packed * d.z);
                 const float3 target = at + ((fr.n * (ri * lockWay.x) + fr.b * (ri * lockWay.y)) + fr.t * 0.0f);
                 moved = p + (target - p) * w;
                 if (shaped) moved = flattened(moved, at, fr, thin, w, flatness);
@@ -3373,8 +3378,29 @@ float curlEase(float arc, float t, float frequency) {
 // spacingRandom) of key `key` (from the strand's or clump's four draws).
 uint curlSpacingKey(float4 r) { return curlSpacingKey(r.x, r.y, r.z, r.w); }
 bool curlProfiled() { return gFlag2.x != 0u; }
-// Weighted curls (gValue2.y: the weight over kWeightTurns, mapped its multiplier; 0: none).
+// Weighted curls (gValue2.y: the weight's multiplier, mapped too; 0: none).
 bool curlWeighed() { return gValue2.y > 0.0f; }
+// The load per turn hanging below a point (curlStretchOf's weight) for a curl of radius `radius`
+// at `frequency` turns a unit of hair. Version 1: the weight over kWeightTurns (gValue2.y's).
+// Version 2 (gValue2.w 1), as real hair: a helix carrying the hair below it (L of it, the turns
+// below over f) stretches along its wire by e = 1.3 L R^2 / l^3 (its wire twisting under the load
+// times R, GJ about 0.77 EI; l hair's gravito-bending length, 4.6 cm: gValue2.y holds weight 1.3 /
+// l^3), its pitch's share of a turn's wire, sin a, growing by that: q = 1 + e / sin a. (A turn
+// 1 / f along the axis and 2 pi R around, as curlStretchedShare keeps its wire: sin a =
+// 1 / sqrt(1 + (2 pi f R)^2).) So tight coils hold and loose waves fall out, long hair below more
+// than short.
+float curlLoadScale(float weight, float radius, float frequency) {
+    if (gValue2.w == 0.0f) return weight;
+    if (!(frequency > 0.0f)) return 0.0f;
+    const float turn = kTwoPi * frequency * radius;
+    return weight * radius * radius * sqrt(1.0f + turn * turn) / frequency;
+}
+// A strand's curl radius at its root, as curlTurnOf reads it there (before its variation): a
+// coil's the width a Width before it made times coilWidths, else the field's.
+float curlRootRadius(uint s, uint begin, float strandRadius) {
+    if (gFlag.w != 0u) return asfloat(gAux0.Load(begin * 4)) * gValue.x;
+    return fieldPerPoint(0) ? fieldAt(0, gValue.x, s, begin) : strandRadius;
+}
 // Whether the profiled arc is other than the arc.
 bool curlSpaced() { return curlProfiled() || curlWeighed(); }
 // The share of its radius r a curl keeps where its pitch stretches
@@ -3638,8 +3664,12 @@ void curlAxisAlong<A : IAxisSamples>(uint c, A axis) {
         }
     }
     if (!weighed) return;
-    // The profiled arcs weighted by the stretch (Axis::weigh).
-    curlStretchOf(stretch, turns, CURL_SAMPLES, cn.weight);
+    // The profiled arcs weighted by the stretch (Axis::weigh); the radius the clump's first core
+    // strand's, varied by the clump's draw.
+    const uint first = gAux1.Load((c * 8 + 3) * 4);
+    const float clumpRadius = (fieldPerPoint(0) ? fieldAt(0, gValue.x, first, strandBegin(first)) : fieldAt(0, gValue.x, first, 0)) *
+                              (1.0f + cn.randomness * (-1.0f + 2.0f * draw.y));
+    curlStretchOf(stretch, turns, CURL_SAMPLES, curlLoadScale(cn.weight, abs(clumpRadius), frequency));
     parc = 0.0f;
     gOut.Store(parcs * 4, asuint(parc));
     gOut.Store(stretches * 4, asuint(stretch[0]));
@@ -3909,7 +3939,7 @@ void curlStrandKeepingLength(uint s, uint begin, uint n) {
                 stretch[k] = max(0.0f, exactDot(v.f.t, down));
                 turns[k] = curlTurns(frequency, curlProfiled() ? v.parc : v.arc, cn.spacing, key);
             }
-            curlStretchOf(stretch, turns, v.samples, cn.weight);
+            curlStretchOf(stretch, turns, v.samples, curlLoadScale(cn.weight, abs(curlRootRadius(s, begin, strandRadius) * vary), frequency));
         }
     }
     PointWalk walk = pointWalkStart(begin, n);
@@ -4022,7 +4052,7 @@ void curlStrand(uint s) {
             stretch[k] = max(0.0f, exactDot(v.f.t, down));
             turns[k] = curlTurns(frequency, curlProfiled() ? v.parc : v.arc, cn.spacing, key);
         }
-        curlStretchOf(stretch, turns, v.samples, cn.weight);
+        curlStretchOf(stretch, turns, v.samples, curlLoadScale(cn.weight, abs(curlRootRadius(s, begin, strandRadius) * vary), frequency));
     }
     for (uint i = 1; i < n; ++i) {
         Frame fr;
@@ -4301,6 +4331,12 @@ void CurlCS(uint3 id : SV_DispatchThreadID) {
 // gValue.x: width (field 0, per point allowed), gValue.y: randomness (field 1, per strand); the profile by its keys. The
 // strand's number: its Rng's uniform(-1, 1). Writes the widths (gOut), the points stay as they came.
 
+// Width's tip (version 2): a strand not cut (its draw, strand data .y, at or past `cut`, gValue.w)
+// tapers to a point over its last gValue.z of length (0: none, version 1's), linearly, as an
+// uncut hair's tip does; `rest` the length left to the tip.
+bool widthTapers(uint s) { return gValue.z > 0.0f && !(strandData(s).y < gValue.w); }
+float widthTipTaper(float rest) { return clamp(rest / gValue.z, 0.0f, 1.0f); }
+
 [shader("compute")]
 [numthreads(GROUP_SIZE, 1, 1)]
 void WidthCS(uint3 id : SV_DispatchThreadID) {
@@ -4311,12 +4347,13 @@ void WidthCS(uint3 id : SV_DispatchThreadID) {
     const float total = strandLength(begin, n);
     const float randomness = clamp(fieldAt(1, gValue.y, s, 0), 0.0f, 1.0f);  // (its range: a map's values too)
     const float vary = randomness > 0.0f ? 1.0f + randomness * strandData(s).x : 1.0f;
+    const bool tapers = widthTapers(s);
     float along = 0.0f;
     for (uint k = 0; k < n; ++k) {
         if (k > 0) along += len3(loadPoint(begin + k) - loadPoint(begin + k - 1));
         const float t = total > 1e-12f ? along / total : (n > 1 ? float(k) / float(n - 1) : 0.0f);
         const float w = (fieldPerPoint(0) ? fieldAt(0, gValue.x, s, begin + k) : fieldAt(0, gValue.x, s, 0)) * vary;
-        gOut.Store((begin + k) * 4, asuint(w * rampAt(t)));
+        gOut.Store((begin + k) * 4, asuint(w * rampAt(t) * (tapers ? widthTipTaper(total - along) : 1.0f)));
     }
 }
 
@@ -4337,7 +4374,7 @@ void WidthPointsCS(uint3 id : SV_DispatchThreadID) {
     const float vary = randomness > 0.0f ? 1.0f + randomness * strandData(a.s).x : 1.0f;
     const float t = total > 1e-12f ? along / total : (a.n > 1 ? float(a.i) / float(a.n - 1) : 0.0f);
     const float w = (fieldPerPoint(0) ? fieldAt(0, gValue.x, a.s, p) : fieldAt(0, gValue.x, a.s, 0)) * vary;
-    gOut.Store(p * 4, asuint(w * rampAt(t)));
+    gOut.Store(p * 4, asuint(w * rampAt(t) * (widthTapers(a.s) ? widthTipTaper(total - along) : 1.0f)));
 }
 
 // ---- Part: each segment turned away from its part -------------------------------------------------

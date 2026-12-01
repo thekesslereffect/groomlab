@@ -634,8 +634,9 @@ std::shared_ptr<StrandSet> hanging(std::size_t n, float length, float sway = 0.0
     }
     return strands;
 }
-StrandsPtr curled(const StrandsPtr& in, const std::map<std::string, ParamValue>& params) {
+StrandsPtr curled(const StrandsPtr& in, const std::map<std::string, ParamValue>& params, int version = 0) {
     auto curl = OperatorRegistry::instance().create(op::kCurl);
+    if (version > 0) curl->setNodeVersion(version);  // (0: the newest)
     for (const auto& [k, v] : curlAsBefore(params)) curl->params().set(k, v);
     EvalContext ctx;
     return valueAs<StrandsPtr>(curl->evaluate(ctx, {Value(in)}));
@@ -820,7 +821,9 @@ TEST(Curl, WeightZeroIsTheCurlAsBefore) {
     }
 }
 
-TEST(Curl, WeightSpreadsTheTurnsWhereHairHangsBelowThem) {
+TEST(Curl, Version1WeightSpreadsTheTurnsWhereHairHangsBelowThem) {
+    // (Curl's version 1 weight: the turns below, scale-invariant.)
+    auto curled1 = [](const StrandsPtr& in, const std::map<std::string, ParamValue>& params) { return curled(in, params, 1); };
     // Straight strands hanging down (length L, f turns a unit): with weight w the local pitch at
     // arc s is (1 + (w / 10) f (L - s)) times the plain one (all the turns below it hang straight
     // down), so the angle is 2 pi f W(s), W = ln((1 + k f L) / (1 + k f (L - s))) / (k f) with k =
@@ -834,7 +837,7 @@ TEST(Curl, WeightSpreadsTheTurnsWhereHairHangsBelowThem) {
                                                    {"tolerance", 0.0}};
     auto weighted = common;
     weighted["weight"] = double(w);
-    const StrandsPtr out = curled(in, weighted), plain = curled(in, common);
+    const StrandsPtr out = curled1(in, weighted), plain = curled1(in, common);
     for (std::size_t s = 0; s < out->strandCount(); ++s) {
         const std::size_t n = out->strandPointCount(s);
         auto angleAt = [&](const StrandSet& c, std::size_t i) {
@@ -874,11 +877,11 @@ TEST(Curl, WeightSpreadsTheTurnsWhereHairHangsBelowThem) {
     // a turn's wire length): straight there.
     auto heavy = common;
     heavy["weight"] = 5.0;
-    const StrandsPtr taut = curled(in, heavy);
+    const StrandsPtr taut = curled1(in, heavy);
     for (std::size_t s = 0; s < taut->strandCount(); ++s) EXPECT_EQ(taut->strandPoints(s)[64], in->strandPoints(s)[64]) << "strand " << s;
     // Long ringlets stretch more than short curls: twice the length carries twice the turns.
     const StrandsPtr shortIn = hanging(129, 0.5f * length);
-    const StrandsPtr shortOut = curled(shortIn, weighted);
+    const StrandsPtr shortOut = curled1(shortIn, weighted);
     auto rootRadius = [&](const StrandSet& c, const StrandSet& before, std::size_t i) { return (c.strandPoints(0)[i] - before.strandPoints(0)[i]).length(); };
     EXPECT_LT(rootRadius(*out, *in, 77), rootRadius(*shortOut, *shortIn, 39));  // both at 30% of their length
     // Every shape, by clump too, with randomness and phases at random: fewer turns near the root
@@ -895,9 +898,9 @@ TEST(Curl, WeightSpreadsTheTurnsWhereHairHangsBelowThem) {
                                                      {"tolerance", 0.0},
                                                      {"spacingRandom", 0.4}};
             const StrandsPtr loose = hanging(65, length, 0.4f);
-            const StrandsPtr a = curled(loose, params);
+            const StrandsPtr a = curled1(loose, params);
             params["weight"] = 1.0;
-            const StrandsPtr b = curled(loose, params);
+            const StrandsPtr b = curled1(loose, params);
             // How far the curl wanders over the strand's first third: its path's length less the
             // axis's (tighter turns, more path).
             auto path = [&](const StrandSet& c, std::size_t s) {
@@ -911,6 +914,70 @@ TEST(Curl, WeightSpreadsTheTurnsWhereHairHangsBelowThem) {
             }
         }
     }
+}
+
+TEST(Curl, WeightStretchesAsRealHairTightCoilsHoldLooseWavesFallOut) {
+    // Version 2: a helix of radius R at f turns a unit of hair carrying the hair below it (L - s of
+    // it, hanging straight down) stretches along its wire by e = 1.3 (L - s) R^2 / l^3 (l 4.6 cm),
+    // its pitch's share of the wire, sin a = 1 / sqrt(1 + (2 pi f R)^2), growing by that: the local
+    // pitch q = 1 + K (L - s) times the plain one, K = w 1.3 R^2 / (l^3 sin a). So the angle is
+    // 2 pi f W(s), W = ln((1 + K L) / (1 + K (L - s))) / K, as version 1's with K for its k f.
+    const float length = 30.0f, f = 0.2f, r = 0.5f, w = 1.0f;
+    const float ell = 4.6f, rise = 1.0f / std::sqrt(1.0f + (kTwoPi * f * r) * (kTwoPi * f * r));
+    const float K = w * 1.3f * r * r / (ell * ell * ell * rise);
+    const StrandsPtr in = hanging(513, length);
+    const std::map<std::string, ParamValue> common{{"radius", double(r)},  {"frequency", double(f)}, {"randomness", 0.0},
+                                                   {"phaseRandom", 0.0},   {"profile", Ramp::constant(1.0f)},
+                                                   {"tolerance", 0.0},     {"keepLength", false}};
+    auto weighted = common;
+    weighted["weight"] = double(w);
+    const StrandsPtr out = curled(in, weighted);
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        const std::size_t n = out->strandPointCount(s);
+        auto angleAt = [&](std::size_t i) {
+            const Vec3f d = out->strandPoints(s)[i] - in->strandPoints(s)[i];
+            return std::atan2(d.z, d.x);
+        };
+        auto expected = [&](float arc) { return kTwoPi * f / K * std::log((1.0f + K * length) / (1.0f + K * (length - arc))); };
+        const std::size_t from = (n - 1) / 10;
+        float unwrapped = 0.0f, previous = angleAt(from);
+        for (std::size_t i = from + 1; i < n; ++i) {
+            const float arc = static_cast<float>(i) / static_cast<float>(n - 1) * length;
+            float turn = angleAt(i) - previous;
+            while (turn <= -kTwoPi / 2.0f) turn += kTwoPi;
+            while (turn > kTwoPi / 2.0f) turn -= kTwoPi;
+            unwrapped += turn;
+            previous = angleAt(i);
+            EXPECT_NEAR(std::fabs(unwrapped), expected(arc) - expected(static_cast<float>(from) / static_cast<float>(n - 1) * length), 5e-3f)
+                << "strand " << s << " point " << i;
+        }
+    }
+    // The same curl a tenth the size (a tight coil, R 0.5 mm, 2 turns a centimetre) under the same hair
+    // stretches a hundred times less: its turns near the root as the plain curl's.
+    auto turnsNearRoot = [&](const StrandsPtr& c, std::size_t to) {
+        float sum = 0.0f, previous = 0.0f;
+        for (std::size_t i = 1; i <= to; ++i) {
+            const Vec3f d = c->strandPoints(0)[i] - in->strandPoints(0)[i];
+            const float angle = std::atan2(d.z, d.x);
+            float turn = i > 1 ? angle - previous : 0.0f;
+            while (turn <= -kTwoPi / 2.0f) turn += kTwoPi;
+            while (turn > kTwoPi / 2.0f) turn -= kTwoPi;
+            sum += turn;
+            previous = angle;
+        }
+        return std::fabs(sum) / kTwoPi;
+    };
+    auto tight = weighted;
+    tight["radius"] = double(r) / 10.0;
+    tight["frequency"] = double(f) * 10.0;
+    auto tightPlain = common;
+    tightPlain["radius"] = double(r) / 10.0;
+    tightPlain["frequency"] = double(f) * 10.0;
+    const float loose = turnsNearRoot(out, 128), loosePlain = turnsNearRoot(curled(in, common), 128);
+    const float coil = turnsNearRoot(curled(in, tight), 128), coilPlain = turnsNearRoot(curled(in, tightPlain), 128);
+    EXPECT_LT(loose, 0.93f * loosePlain);          // the loose wave opens near the root
+    EXPECT_GT(coil, 0.99f * coilPlain);            // the coil holds
+    EXPECT_LT(coil, coilPlain + 0.02f);
 }
 
 TEST(Curl, WeightLeavesStrandsPointingUpOrAcross) {
@@ -930,7 +997,9 @@ TEST(Curl, WeightLeavesStrandsPointingUpOrAcross) {
     for (std::size_t p = 0; p < c->pointCount(); ++p) EXPECT_NEAR((c->positions()[p] - d->positions()[p]).length(), 0.0f, 1e-6f);
 }
 
-TEST(Curl, WeightIsScaleInvariantAndDeterministic) {
+TEST(Curl, Version1WeightIsScaleInvariantAndDeterministic) {
+    // (Curl's version 1 weight: the turns below, scale-invariant.)
+    auto curled1 = [](const StrandsPtr& in, const std::map<std::string, ParamValue>& params) { return curled(in, params, 1); };
     // The load counts turns, not length: strands 100 times larger, with 100 times the radius and a
     // hundredth of the frequency, curl 100 times larger. Two evaluations make the same strands.
     const float k = 100.0f;
@@ -943,13 +1012,13 @@ TEST(Curl, WeightIsScaleInvariantAndDeterministic) {
                                                  {"coherence", std::string(coherence)},
                                                  {"frequencyProfile", Ramp{{0.0f, 0.5f}, {1.0f, 1.0f}}}};
         const std::shared_ptr<StrandSet> small = hanging(33, 4.0f, 0.5f);
-        const StrandsPtr base = curled(small, params);
-        EXPECT_EQ(curled(small, params)->positions(), base->positions());
+        const StrandsPtr base = curled1(small, params);
+        EXPECT_EQ(curled1(small, params)->positions(), base->positions());
         auto large = std::make_shared<StrandSet>(*small);
         for (Vec3f& p : large->mutablePositions()) p = p * k;
         params["radius"] = 0.2 * k;
         params["frequency"] = 1.5 / k;
-        const StrandsPtr scaled = curled(large, params);
+        const StrandsPtr scaled = curled1(large, params);
         ASSERT_EQ(scaled->offsets(), base->offsets());
         float worst = 0.0f;
         for (std::size_t p = 0; p < base->pointCount(); ++p) worst = std::max(worst, (scaled->positions()[p] - base->positions()[p] * k).length());
@@ -1036,7 +1105,8 @@ TEST(Curl, PhaseStartsEveryCurlAtTheSamePlace) {
 
 TEST(Curl, CoilsAFewStrandWidthsAcross) {
     ShapeGraph sg;
-    const NodeId width = sg.add(op::kWidth, sg.scatter, {{"width", 0.01}, {"profile", Ramp::constant(1.0f)}});
+    const NodeId width = sg.add(op::kWidth, sg.scatter,
+                                {{"width", 0.01}, {"profile", Ramp::constant(1.0f)}, {"randomness", 0.0}, {"tipTaper", 0.0}});
     const NodeId coil = sg.add(op::kCurl, width,
                                {{"shape", std::string("coil")}, {"coilWidths", 4.0}, {"randomness", 0.0}, {"frequency", 20.0},
                                 {"profile", Ramp::constant(1.0f)}, {"radius", 5.0}, {"tolerance", 0.0}});  // the radius is not a coil's
@@ -1450,7 +1520,7 @@ TEST(Width, RandomnessVariesEachStrandsWidth) {
     // Each strand's widths times one factor of its own, within the randomness either way; none
     // without it (the widths as before), others with another seed.
     ShapeGraph sg;
-    const NodeId plain = sg.add(op::kWidth, sg.scatter, {{"width", 0.01}});
+    const NodeId plain = sg.add(op::kWidth, sg.scatter, {{"width", 0.01}, {"randomness", 0.0}});
     const NodeId none = sg.add(op::kWidth, sg.scatter, {{"width", 0.01}, {"randomness", 0.0}, {"seed", std::int64_t{4}}});
     EXPECT_EQ(sg.eval(plain)->widths(), sg.eval(none)->widths());
     const NodeId varied = sg.add(op::kWidth, sg.scatter, {{"width", 0.01}, {"randomness", 0.4}});

@@ -28,20 +28,6 @@ constexpr float kFloorDepth = 1.0f / 8.0f;
 constexpr float kFloorCell = 1.0f / 256.0f;
 constexpr int kFloorBandAboveCap = 4;
 
-// The share of a render's strands each core strand stands for: 1 for a set without roles (every
-// strand core); else the core share its Scatter took (coreShare: a power of two down to kCoreShare),
-// the least of those above every core strand's hashed ID (each under it: previewRole). The same in
-// every preview, which holds the same core.
-double coreShareOf(const StrandSet& in, const PreviewCore& roles, const std::vector<std::size_t>& core) {
-    if (roles.all()) return 1.0;
-    float highest = 0.0f;
-    for (const std::size_t s : core) highest = std::max(highest, unitFloat(hash64(in.ids()[s])));
-    float share = 1.0f;
-    while (share * 0.5f > kCoreShare && share * 0.5f > highest) share *= 0.5f;
-    if (share * 0.5f <= kCoreShare && kCoreShare > highest && share > kCoreShare) share = kCoreShare;
-    return share;
-}
-
 }  // namespace
 
 bool finitePoints(const Vec3f* p, std::size_t n) {

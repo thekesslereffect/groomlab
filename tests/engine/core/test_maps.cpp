@@ -254,6 +254,7 @@ TEST(Maps, AttributeDrivesClumpStrength) {
     mg.g.node(attr).params().set("name", std::string("pull"));
     mg.g.connect(mg.scatter, attr, 0);
     const NodeId clump = mg.g.addNode(op::kClump);
+    mg.g.node(clump).params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
     mg.g.node(clump).params().set("keepLength", false);  // (as saved before keepLength)
     mg.g.connect(attr, clump, 0);
     mg.g.connect(src, clump, 1);
@@ -279,6 +280,7 @@ TEST(Maps, ColorSetDrivesWidth) {
     const NodeId width = mg.g.addNode(op::kWidth);
     mg.g.connect(mg.scatter, width, 0);
     mg.g.node(width).params().set("width", mapOf(MapRef::Source::ColorSet, "mask", 0.01f, 0.05f));
+    mg.g.node(width).params().set("randomness", 0.0);  // (the map's widths alone)
     const StrandsPtr out = mg.eval(width);
     for (std::size_t s = 0; s < out->strandCount(); ++s) {
         const float x = out->strandPoints(s)[0].x;
@@ -327,6 +329,8 @@ TEST(Maps, AnAttributeMapReadsAPointChannelPerPoint) {
     mg.g.connect(color, width, 0);
     mg.g.node(width).params().set("width", mapOf(MapRef::Source::Attribute, "colorR", 0.0f, 0.1f));
     mg.g.node(width).params().set("profile", Ramp::constant(1.0f));
+    mg.g.node(width).params().set("randomness", 0.0);  // (the channel alone: no variation, no tip taper)
+    mg.g.node(width).params().set("tipTaper", 0.0);
     const StrandsPtr out = mg.eval(width);
     ASSERT_GT(out->strandCount(), 0u);
     for (std::size_t i = 0; i < out->strandCount(); ++i) {

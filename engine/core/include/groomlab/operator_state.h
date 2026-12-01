@@ -86,7 +86,20 @@ struct ClumpState {
     // how far its axis lies from that strand (the strand's root to the center's spot), the curve
     // being the strand moved by it. Empty otherwise (each axis its strand as it is).
     std::vector<Vec3f> offsets;
+    // Per center (in `curves` order): the radius its strands pack into at the most (clumpLockRadii;
+    // empty: packing off), what packing scales.
+    std::vector<float> lockRadius;
 };
+// Clump's packing: how much of a lock's cross-section its hair fills at the tightest (wet or
+// gathered hair, about 0.6).
+constexpr double kClumpHairPacking = 0.6;
+// Per center (of `centers`) the radius of the lock its strands (`assigned`: each strand's center)
+// pack into, (w / 2) sqrt(N / kClumpHairPacking): N its strands at full density (its core strands
+// over their core share: the same in every preview), w their mean width at the root (`hairWidth`
+// where they carry none). Strands in a tube (`tubeIds`, a Clump following tubes: 0 or more) are left
+// out, their tube shaping their lock.
+std::vector<float> clumpLockRadii(const StrandSet& in, const std::vector<std::uint32_t>& assigned, std::size_t centers,
+                                  double hairWidth, const std::vector<float>* tubeIds = nullptr);
 // False when `op` is not a Clump or kept nothing for `output`.
 // (`output`: the Clump's last result, or what the graph handed on of it with no strand hidden:
 // preview_core.h sameOrShown; the same for interpolateState.)

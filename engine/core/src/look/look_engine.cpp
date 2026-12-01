@@ -524,9 +524,10 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                     break;
                 }
                 case StageKind::Width: {
-                    // WidthOp's variation draw.
+                    // WidthOp's variation draw, and whether it is cut blunt (under `cut`).
                     Rng rng(hashCombine(id, seed ^ 0x3D17ull));
                     d[0] = rng.uniform(-1.0f, 1.0f);
+                    d[1] = unitFloat(hashCombine(id, seed ^ 0xC07Bull));
                     break;
                 }
                 case StageKind::Part: break;  // (its numbers: PartInputs)
@@ -1115,6 +1116,7 @@ void LookEngine::putStageInputs(const LookRun& run) {
                     held.b = data->curves.get();
                     held.alive[1] = data->curves;
                     held.framesMade = false;
+                    held.framesFramed = false;
                     runUploadMegabytes_ += static_cast<double>(bytes) / 1e6;
                 }
             } else {
@@ -1136,6 +1138,7 @@ void LookEngine::putStageInputs(const LookRun& run) {
                     held.samples = samples;
                     held.alive[1] = data->chosen;
                     held.framesMade = false;
+                    held.framesFramed = false;
                     runUploadMegabytes_ += static_cast<double>(bytes) / 1e6;
                 }
                 // Centers made by a branch of their own: that branch run first, on its strands.
@@ -2279,12 +2282,17 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
                 const ClumpInputs& in = *r.inputs[k].clump;
                 c.flag2[3] = in.spots ? 1u : 0u;  // centers on the scalp (ClumpInputs::spots)
                 const bool made = !in.curves;
-                // Frames for a volume (the lock round each center) or a flatness.
-                const bool framed = p.value[1] > 0.0f || p.value[2] > 0.0f;  // (volumize: a number, or 1 mapped)
+                // Frames for a volume (the lock round each center: volumize, or packing's radius in
+                // a center's variation) or a flatness.
+                bool packed = false;
+                if (in.variation) {
+                    for (std::size_t v = 3; v < in.variation->size() && !packed; v += 4) packed = (*in.variation)[v] > 0.0f;
+                }
+                const bool framed = p.value[1] > 0.0f || p.value[2] > 0.0f || packed;  // (volumize: a number, or 1 mapped)
                 // copyAmount on centers made here: resampled into a buffer of their own, then shared.
                 const bool share = made && in.neighbors && p.value2[2] > 0.0f && in.centers > 1;
                 const std::size_t centerGroups = (in.centers + 63) / 64;
-                if (in.centers > 0 && (made || !held_[k].framesMade)) {
+                if (in.centers > 0 && (made || !held_[k].framesMade || (framed && !held_[k].framesFramed))) {
                     // The centers' curves made from the points so far (the Clump's own strands), and
                     // with a volumize or a flatness their frames; their arc lengths where the
                     // curves are final (not shared after).
@@ -2303,7 +2311,10 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
                     cb.aux[0] = made ? auxBuffer(k, 2) : -1;
                     slots.push_back(centers);
                     steps.push_back({Kernel::Centers, cb, centerGroups, false, -3});
-                    if (!made) held_[k].framesMade = true;
+                    if (!made) {
+                        held_[k].framesMade = true;
+                        held_[k].framesFramed = framed && !share;
+                    }
                 }
                 if (share) {
                     StageConstants shared = c;

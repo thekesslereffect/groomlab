@@ -286,15 +286,29 @@ class WidthOp : public Operator {
 public:
     std::string typeName() const override { return op::kWidth; }
     std::string category() const override { return "shape"; }
+    // 2: as real hair, a shaft of one width tapering over its last `tipTaper` (a length, half a
+    // centimetre) unless it was `cut` blunt, varying a fifth from hair to hair (version 1's defaults:
+    // thinning to 0.3 over the whole strand, no variation: mid-lengths rendered a third too thin).
+    int version() const override { return 2; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"width", 0.007, "Width, scene units (mappable, per point: e.g. an expression of t or a point channel)",
                       "width"}
                 .soft(0, 0.05),
-            {"profile", Ramp::linear(1.0f, 0.3f), "Width along the length, root to tip, times width"},
-            ParamSpec{"randomness", 0.0, "Per-strand variation of the width, 0-1 (mappable): up to that share thinner or thicker",
+            ParamSpec{"profile", Ramp::constant(1.0f), "Width along the length, root to tip, times width"}.formerDefault(
+                2, Ramp::linear(1.0f, 0.3f)),
+            ParamSpec{"randomness", 0.2, "Per-strand variation of the width, 0-1 (mappable): up to that share thinner or thicker",
                       "fraction"}
+                .range(0, 1)
+                .formerDefault(2, 0.0),
+            ParamSpec{"tipTaper", 0.5, "How long each hair's tip tapers to a point, scene units (an uncut hair's: about half "
+                                       "a centimetre); 0: no taper", "length"}
+                .atLeast(0)
+                .soft(0, 3)
+                .formerDefault(2, 0.0),
+            ParamSpec{"cut", 0.0, "Share of the hairs cut blunt, 0-1: their tips keep the shaft's width (scalp hair is "
+                                  "mostly cut; fur and uncut hair taper)", "fraction"}
                 .range(0, 1),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv(),
         };

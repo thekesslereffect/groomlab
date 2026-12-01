@@ -225,6 +225,8 @@ TEST(Rachis, KeptShaftsAreAsWideAsTheirRachis) {
     auto width = OperatorRegistry::instance().create(op::kWidth);
     width->params().set("width", 0.004);
     width->params().set("profile", Ramp::constant(1.0f));
+    width->params().set("randomness", 0.0);  // (one width every barb, to its tip)
+    width->params().set("tipTaper", 0.0);
     EvalContext ctx;
     ctx.externals = &f.ext;
     const StrandsPtr widened = valueAs<StrandsPtr>(width->evaluate(ctx, {Value(out)}));
