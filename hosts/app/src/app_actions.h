@@ -33,6 +33,9 @@ class QDialog;
 namespace groomlab::app {
 
 class MainWindow;
+namespace radial {
+class EditorServer;
+}
 
 struct AppActions {
     // Action id -> what it runs, with its checked, enabled and text getters.
@@ -57,11 +60,20 @@ struct AppActions {
     // (Select as the Select tool, selecting the guides to work on), an action by its binding, an
     // option set on the brush (a switch flipped, a value picked) and the Groom Tools shown again.
     static std::vector<MarkingMenu::Item> radialMenuItems(MainWindow& window);
+    // The radialMenu shown: the profile in use's (radial_profiles.h: the person's own, made in the
+    // Radial Editor), else marking_menu.json's. Read again each time the menu opens.
+    static nlohmann::json radialMenu();
+    // The root ring's slot count (radialMenu.slots; 8 when missing).
+    static int radialMenuSlots();
     static void runMarkingMenuItem(MainWindow& window, const MarkingMenu::Item& item);
-    // GroomLab > Radial Menu Settings...: a small window (objectName radialMenuSettings, one at a time)
-    // setting the radial menu's shortcut (a key with its modifiers; a clash with a menu's shortcut said)
-    // and its size, live (MainWindow::setRadialMenuShortcut, setRadialMenuScale).
+    // GroomLab > Settings > Radial Menu Settings...: a small window (objectName radialMenuSettings, one
+    // at a time) setting the radial menu's shortcut (a key with its modifiers; a clash with a menu's
+    // shortcut said), its size, live (MainWindow::setRadialMenuShortcut, setRadialMenuScale), and the
+    // profile it shows, with Open Radial Editor... (the editor in the web browser: radialEditor).
     static QDialog* showRadialMenuSettings(MainWindow& window);
+    // The Radial Editor's server (radial_profiles.h; a child of the window, objectName
+    // radialEditorServer), started the first time; nullptr when it can't listen.
+    static radial::EditorServer* radialEditor(MainWindow& window);
 
     // ---- The Graph Editor (app_graph_actions.cpp: graph_ui.json, as Maya's graph_editor.py) ------
     // Its bar's menus (Add Node, Presets, Edit) and the right-click menus of the graph's nodes,

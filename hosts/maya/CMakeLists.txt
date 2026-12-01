@@ -273,6 +273,10 @@ install(FILES "${PROJECT_SOURCE_DIR}/hosts/app/fonts/Inter[opsz,wght].ttf" "${PR
 # Their reader (ui_definitions.py) with them; never a source tree's bytecode.
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/engine/ui/" DESTINATION "${GROOMLAB_MODULE_DIR}/ui" COMPONENT GroomLab
         PATTERN "__pycache__" EXCLUDE)
+# The app's icons beside them (ui/icons): every icon a radial menu item can name, which the Radial
+# Editor (ui/radial_editor, GroomLab > Settings > Radial Menu Settings) lists and draws.
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/hosts/app/icons/" DESTINATION "${GROOMLAB_MODULE_DIR}/ui/icons" COMPONENT GroomLab
+        FILES_MATCHING PATTERN "*.svg" PATTERN "app_icon.svg" EXCLUDE)
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/engine/assets/nodes/" DESTINATION "${GROOMLAB_MODULE_DIR}/nodes" COMPONENT GroomLab)  # compound nodes (.glnode) shipped with every host
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/engine/assets/alphas/" DESTINATION "${GROOMLAB_MODULE_DIR}/alphas" COMPONENT GroomLab)  # brush alphas shipped with every host
 # The sample meshes (CC BY 4.0): Nika, Manny, the wolf, Buddy (its rig, buddy_rig.ma; the .fbx is Blender's).

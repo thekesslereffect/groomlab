@@ -177,12 +177,6 @@ MainWindow::MainWindow() {
         redisplay();
         guidesPanel_->invalidate();
         groomTools_->refreshTubes();  // the Tubes section's targets
-        if (quickSelectBack_ >= 0 && viewport_->toolMode() == Viewport::ToolMode::Select) {
-            // Quick Select (the radial menu's Masking): one pick, then back to the brush (or the camera).
-            const auto back = static_cast<Viewport::ToolMode>(quickSelectBack_);
-            quickSelectBack_ = -1;
-            viewport_->setToolMode(back);
-        }
     });
     connect(viewport_, &Viewport::deleteRequested, this, [this] { guidesPanel_->deleteSelected(); });
     connect(viewport_, &Viewport::leaveSculptNodeRequested, this, [this] { leaveSculptNode(); });
@@ -190,7 +184,6 @@ MainWindow::MainWindow() {
     connect(viewport_, &Viewport::toolModeChanged, this, [this](Viewport::ToolMode mode) {
         if (mode != Viewport::ToolMode::Select) brush_.selectHides = false;  // (the radial menu's Visibility > Select)
         if (mode != Viewport::ToolMode::Select) brush_.selectAnyGroup = false;  // (the radial menu's Selects)
-        if (mode != Viewport::ToolMode::Select) quickSelectBack_ = -1;
         if (mode == Viewport::ToolMode::Brush && locked_ && locked_->isChecked()) {
             // A locked groom ignores brushes (Maya's locked attribute): the camera again.
             report(tr("The groom is locked: unlock it (Properties > Groom > Locked) to brush it"));

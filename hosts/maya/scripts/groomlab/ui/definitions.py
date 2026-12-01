@@ -41,6 +41,25 @@ def _reader():
 
 
 _ui = _reader()
+_profiles = None
+
+
+def radial_profiles():
+    """engine/ui/radial_profiles.py, beside the reader: the radial menu's profiles (the person's own
+    menus) and the Radial Editor's server."""
+    global _profiles
+    if _profiles is None:
+        spec = importlib.util.spec_from_file_location("groomlab_radial_profiles", os.path.join(_ui.folder(), "radial_profiles.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _profiles = module
+    return _profiles
+
+
+def radial_menu():
+    """The radialMenu the radial menu shows: the profile in use's (radial_profiles), else the shipped
+    marking_menu.json's."""
+    return radial_profiles().radial_menu(get("radialMenu"))
 FILES = _ui.FILES
 folder = _ui.folder
 document = _ui.document

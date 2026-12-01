@@ -42,6 +42,7 @@
 #include "look_panel.h"
 #include "main_window.h"
 #include "marking_menu.h"
+#include "radial_profiles.h"
 #include "node_graph.h"
 #include "overlay.h"
 #include "reference_window.h"
@@ -199,39 +200,27 @@ ui::Bindings AppActions::bindings(MainWindow& w) {
     b["display.tubesAlways"] = {run([m] { m->tubes_->setChecked(!m->tubes_->isChecked()); }), [m](const json&) { return m->tubes_->isChecked(); },
                                 groomOpen, {}, {}, QStringLiteral("tubesAlways")};
 
-    // ---- The radial menu's Masking and Visibility (marking_menu.json) ----
-    // Masking: the freeze mask (Full every guide unfrozen, Empty every guide frozen); its Select and
-    // Mask Brush are the Select and Freeze tools.
-    b["mask.full"] = {run([m] {
-                          if (!m->document_) return;
-                          if (!m->brush().sculptFreeze("unfreeze_all")) {
-                              m->document_->editGuides("unfreeze all", [](GuideHierarchy& h) { unfreezeAll(h); });
-                          }
-                          m->guidesEdited();
-                      }),
-                      {}, groomOpen, {}, {}, QStringLiteral("maskFull")};
-    b["mask.empty"] = {run([m] {
-                           if (!m->document_) return;
-                           m->document_->editGuides("freeze all", [](GuideHierarchy& h) { soloGuides(h, {}); });
-                           m->guidesEdited();
-                       }),
-                       {}, groomOpen, {}, {}, QStringLiteral("maskEmpty")};
-    // Quick Select: the Select tool for one pick (the rest frozen), then back to the tool mode it
-    // came from (the brush as it was: MainWindow's selectionChanged).
-    b["mask.quickSelect"] = {run([m] {
-                                 const Viewport::ToolMode from = m->viewport_->toolMode();
-                                 m->setUiMode(QStringLiteral("groom"));
-                                 m->brush_.selectHides = false;
-                                 m->viewport_->setToolMode(Viewport::ToolMode::Select);
-                                 m->brush_.selectAnyGroup = true;  // (any group or level: the radial menu's)
-                                 m->quickSelectBack_ =
-                                     static_cast<int>(from == Viewport::ToolMode::Select ? Viewport::ToolMode::Camera : from);
-                                 const BrushEntry* e = brushEntry(m->brush_.toolId());
-                                 m->notify(from == Viewport::ToolMode::Brush && e
-                                               ? QObject::tr("Pick the guides to work on: then back to %1").arg(QString::fromStdString(e->label))
-                                               : QObject::tr("Pick the guides to work on"));
-                             }),
-                             {}, groomOpen, {}, {}, QStringLiteral("maskQuickSelect")};
+    // The tubes' look (the Tubes panel's Shaded, Wireframe, Colors, Level colors): its boxes toggled
+    // (they carry the settings; their pills follow).
+    auto tubeLook = [m](const char* name) -> QCheckBox* {
+        TubePanel* tubes = m->groomTools_ ? m->groomTools_->tubePanel() : nullptr;
+        return tubes ? tubes->findChild<QCheckBox*>(QLatin1String(name)) : nullptr;
+    };
+    for (const auto& [id, name] : {std::pair<const char*, const char*>{"display.tubeShaded", "tubeShaded"},
+                                   {"display.tubeWireframe", "tubeWireframe"},
+                                   {"display.tubeColors", "tubeColors"},
+                                   {"display.tubeLevelColors", "tubeLevelColors"}}) {
+        b[id] = {run([tubeLook, name = name] {
+                     if (QCheckBox* box = tubeLook(name)) box->toggle();
+                 }),
+                 [tubeLook, name = name](const json&) {
+                     const QCheckBox* box = tubeLook(name);
+                     return box && box->isChecked();
+                 },
+                 groomOpen};
+    }
+
+    // ---- The radial menu's Visibility (marking_menu.json) ----
     // Visibility: guides hidden one by one (kHiddenLayer: hidden guides are locked too). Select is
     // the Select tool hiding what the lasso leaves out (BrushSession::selectHides).
     b["visibility.select"] = {run([m] {
@@ -275,23 +264,30 @@ ui::Bindings AppActions::bindings(MainWindow& w) {
     auto rootMode = [m](RootTubeTool::Mode a, RootTubeTool::Mode b2) {
         return m->brush_.rootMode() && (m->brush_.roots().mode() == a || m->brush_.roots().mode() == b2);
     };
-    auto tubeRoots = [m](bool draw) {
+    // Select Root: the card's Select root (every root's middle shown, one clicked selects it); picked
+    // again, back to Draw.
+    auto tubeRoots = [m](RootTubeTool::Mode mode) {
         m->setUiMode(QStringLiteral("groom"));
         const bool picked = m->brush_.toolId() == "roots" && m->viewport_->toolMode() == Viewport::ToolMode::Brush;
         if (!picked) m->chooseTool(QStringLiteral("roots"));  // (starts Draw root)
         m->shell_->groomToolsDock()->show();
         m->shell_->groomToolsDock()->raise();
         TubePanel* tubes = m->groomTools_->tubePanel();
+        const bool draw = mode == RootTubeTool::Mode::Place;
         if (!tubes || (!picked && draw)) return;  // (Draw root: picking the brush started it)
         if (draw) tubes->drawRoot();
-        else tubes->editRoots();
+        else if (mode == RootTubeTool::Mode::Edit) tubes->editRoots();
+        else tubes->selectRoot();
     };
-    b["tube.drawRoot"] = {run([tubeRoots] { tubeRoots(true); }),
+    b["tube.drawRoot"] = {run([tubeRoots] { tubeRoots(RootTubeTool::Mode::Place); }),
                           [rootMode](const json&) { return rootMode(RootTubeTool::Mode::Place, RootTubeTool::Mode::Draw); }, groomOpen,
                           {}, {}, QStringLiteral("tubeDrawRoot")};
-    b["tube.editRoot"] = {run([tubeRoots] { tubeRoots(false); }),
+    b["tube.editRoot"] = {run([tubeRoots] { tubeRoots(RootTubeTool::Mode::Edit); }),
                           [rootMode](const json&) { return rootMode(RootTubeTool::Mode::Edit, RootTubeTool::Mode::Edit); }, groomOpen,
                           {}, {}, QStringLiteral("tubeEditRoot")};
+    b["tube.selectRoot"] = {run([tubeRoots] { tubeRoots(RootTubeTool::Mode::Select); }),
+                            [rootMode](const json&) { return rootMode(RootTubeTool::Mode::Select, RootTubeTool::Mode::Duplicate); },
+                            groomOpen, {}, {}, QStringLiteral("tubeSelectRoot")};
     // Make Braid / Unbraid (issue 129): the Tube card's, on the selected tubes.
     b["tube.makeBraid"] = {run([m] {
                                if (TubePanel* tubes = m->groomTools_->tubePanel()) tubes->makeBraid(true);
@@ -661,6 +657,8 @@ bool setOptionValue(BrushToolSettings& s, const std::string& setting, const std:
 std::vector<MarkingMenu::Item> AppActions::radialMenuItems(MainWindow& w) {
     using Item = MarkingMenu::Item;
     const ui::Definitions& d = ui::Definitions::shipped();
+    // The profile in use (the Radial Editor's: the person's own menu), else the shipped one.
+    const json menu = radialMenu();
     const ui::Bindings bound = bindings(w);
     ui::ResolveOptions options;
     options.state = state(w);
@@ -706,7 +704,7 @@ std::vector<MarkingMenu::Item> AppActions::radialMenuItems(MainWindow& w) {
         return item;
     };
     // The picked brush's options, at the positions in order.
-    const json& brushOptions = d.get("radialMenu/brushOptions");
+    const json brushOptions = menu.contains("brushOptions") ? menu.at("brushOptions") : d.get("radialMenu/brushOptions");
     auto brushOptionsOf = [&](Item& submenu) {
         const std::string current = w.brush_.toolId();
         const BrushEntry* e = brushEntry(current);
@@ -819,6 +817,19 @@ std::vector<MarkingMenu::Item> AppActions::radialMenuItems(MainWindow& w) {
         };
         fill(submenu, 0);
     };
+    // A position's slot in a ring of `slots`: a number (0 the top, clockwise), or a compass point (in a
+    // ring of another count, the slot nearest its direction); -1 none.
+    auto slotOf = [](const json& position, int slotCount) {
+        if (position.is_number_integer()) {
+            const int k = position.get<int>();
+            return k >= 0 && k < slotCount ? k : -1;
+        }
+        if (!position.is_string()) return -1;
+        const int k = MarkingMenu::positionIndex(position.get<std::string>());
+        if (k < 0 || slotCount == 8) return k;
+        return static_cast<int>(std::lround(k * slotCount / 8.0)) % slotCount;
+    };
+    int slotCount = 8;  // the ring being read: the root's radialMenuSlots(), a submenu's 8
     std::function<std::vector<Item>(const json&)> ring = [&](const json& entries) {
         std::vector<Item> out;
         for (const json& entry : entries) {
@@ -836,17 +847,31 @@ std::vector<MarkingMenu::Item> AppActions::radialMenuItems(MainWindow& w) {
                 submenu.icon = radialIcon(entry.value("icon", std::string()));
                 if (entry.value("generator", std::string()) == "brushOptions") brushOptionsOf(submenu);
                 else if (entry.value("generator", std::string()) == "guideGroups") guideGroupsOf(submenu);
-                else if (entry.contains("items")) submenu.items = ring(entry.at("items"));
+                else if (entry.contains("items")) {
+                    const int outer = slotCount;
+                    slotCount = 8;
+                    submenu.items = ring(entry.at("items"));
+                    slotCount = outer;
+                }
                 if (submenu.items.empty()) submenu.enabled = false;
                 item = submenu;
             }
             if (!item) continue;
-            item->position = MarkingMenu::positionIndex(entry.value("position", std::string()));
+            item->position = slotOf(entry.contains("position") ? entry.at("position") : json(), slotCount);
             out.push_back(*item);
         }
         return out;
     };
-    return ring(d.get("radialMenu/items"));
+    slotCount = radialMenuSlots();
+    return ring(menu.value("items", json::array()));
+}
+
+json AppActions::radialMenu() { return radial::radialMenu(ui::Definitions::shipped().get("radialMenu")); }
+
+int AppActions::radialMenuSlots() {
+    const json menu = radialMenu();
+    const json slotCount = menu.is_object() ? menu.value("slots", json(8)) : json(8);
+    return slotCount.is_number_integer() ? std::clamp(slotCount.get<int>(), MarkingMenu::kMinSlots, MarkingMenu::kMaxSlots) : 8;
 }
 
 void AppActions::runMarkingMenuItem(MainWindow& w, const MarkingMenu::Item& item) {
@@ -888,7 +913,7 @@ void AppActions::runMarkingMenuItem(MainWindow& w, const MarkingMenu::Item& item
     }
     if (item.kind != Kind::Tool) return;
     // A tool: Groom mode, where the tools work; Select is the Select tool (never its toggle back to
-    // the camera, as its tile does when picked again), selecting guides to work on (Masking).
+    // the camera, as its tile does when picked again), selecting guides to work on.
     w.setUiMode(QStringLiteral("groom"));
     if (item.id == "select") {
         w.brush_.selectHides = false;
@@ -897,6 +922,17 @@ void AppActions::runMarkingMenuItem(MainWindow& w, const MarkingMenu::Item& item
     } else {
         w.chooseTool(QString::fromStdString(item.id));
     }
+}
+
+radial::EditorServer* AppActions::radialEditor(MainWindow& w) {
+    if (auto* server = w.findChild<radial::EditorServer*>(QStringLiteral("radialEditorServer"))) return server;
+    auto* server = new radial::EditorServer(radial::editorCatalog(), ui::Definitions::shipped().get("radialMenu"), &w);
+    server->setObjectName(QStringLiteral("radialEditorServer"));
+    if (!server->start()) {
+        delete server;
+        return nullptr;
+    }
+    return server;
 }
 
 QDialog* AppActions::showRadialMenuSettings(MainWindow& w) {
@@ -930,9 +966,41 @@ QDialog* AppActions::showRadialMenuSettings(MainWindow& w) {
     size->setValue(static_cast<int>(std::lround(w.markingMenu()->scale() * 100.0)));
     size->setToolTip(QObject::tr("How big the radial menu draws: its pills, text and reach (the mouse wheel over the open "
                                  "menu sizes it too)"));
+    // The profile the radial menu shows (Default: GroomLab's), and the Radial Editor that makes them.
+    auto* profile = new QComboBox(dialog);
+    profile->setObjectName(QStringLiteral("radialProfile"));
+    profile->setToolTip(QObject::tr("The radial menu GroomLab shows: Default (GroomLab's), or one of your own made in the Radial Editor"));
+    auto fillProfiles = [profile] {
+        const QSignalBlocker block(profile);
+        profile->clear();
+        for (const radial::Profile& p : radial::profiles())
+            profile->addItem(p.builtin ? QObject::tr("%1 (GroomLab's)").arg(p.name) : p.name, p.name);
+        profile->setCurrentIndex(std::max(0, profile->findData(radial::active())));
+    };
+    fillProfiles();
+    auto* edit = new QPushButton(QObject::tr("Open Radial Editor..."), dialog);
+    edit->setObjectName(QStringLiteral("radialEditorOpen"));
+    edit->setToolTip(QObject::tr("Make your own radial menus (profiles): arrange the rings, test them, save, import and "
+                                 "export. Opens in your web browser; Maya shows the same profiles"));
+    auto* profileRow = new QHBoxLayout;
+    profileRow->addWidget(profile, 1);
+    profileRow->addWidget(edit);
     form->addRow(QObject::tr("Shortcut"), keys);
     form->addRow(QString(), clash);
     form->addRow(QObject::tr("Size"), size);
+    form->addRow(QObject::tr("Profile"), profileRow);
+    QObject::connect(profile, &QComboBox::activated, dialog, [&w, profile](int index) {
+        try {
+            radial::setActive(profile->itemData(index).toString());
+        } catch (const std::exception& e) {
+            w.report(QString::fromStdString(e.what()));
+        }
+    });
+    QObject::connect(edit, &QPushButton::clicked, dialog, [&w] {
+        if (radial::EditorServer* server = radialEditor(w)) QDesktopServices::openUrl(server->url());
+        else w.report(QObject::tr("The Radial Editor could not start (no free port on 127.0.0.1)"));
+    });
+    if (radial::EditorServer* server = radialEditor(w)) QObject::connect(server, &radial::EditorServer::changed, profile, fillProfiles);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::RestoreDefaults | QDialogButtonBox::Close, dialog);
     auto* layout = new QVBoxLayout(dialog);
     layout->addLayout(form);
