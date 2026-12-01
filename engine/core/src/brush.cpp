@@ -1122,7 +1122,7 @@ std::size_t stamp(GuideHierarchy& h, const ScalpMesh* scalp, const BrushSettings
                 layer.assign(g->points.size(), scalar);
             }
             for (std::size_t i = 0; i < layer.size() && i < e.pointWeights.size(); ++i) {
-                layer[i] += (s.value - layer[i]) * e.pointWeights[i];
+                layer[i] += (compositePaintValue(layer[i], s.value, s.paintMode) - layer[i]) * e.pointWeights[i];
             }
             h.setPointAttribute(id, s.attribute, std::move(layer));
         } else if (!e.points.empty()) {

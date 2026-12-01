@@ -120,8 +120,9 @@ struct ClumpCenter {
 // from the section's middle there (its strands' mean as they came) becomes its lock center's
 // offset times k plus its own offset from that center as clumped (tightened: (1 - w)^4 of what it
 // came with, w the strength's share there): k (one a station, eased along
-// the section) gives the offsets the mean square they had, the tube as thick, and a point that
-// would lie farther out than the farthest did is drawn back to that (the tube's wall). The locks spread out to fill the tube as they
+// the section) gives the offsets the mean square they had, the tube as thick; then, direction by
+// direction round the section, the points reach as far as its strands did (its outline: the
+// Braid's bulge, flatness and pressed faces) and never past it. The locks spread out to fill the tube as they
 // gather, gaps opening between them, instead of the tube shrinking onto its centers. `regions`:
 // each strand's section; `centerStrand(c)`: the strand that is center c (its points as they came).
 template <class CenterStrand>
@@ -219,13 +220,112 @@ void keepTubeThickness(const StrandSet& in, StrandSet& out, const std::vector<fl
             for (std::size_t o = j >= 2 ? j - 2 : 0; o <= std::min(j + 2, stations - 1); ++o, ++count) sum += k[o];
             eased[j] = sum / static_cast<float>(count);
         }
-        // Each point spread with its lock, and drawn back onto the tube's wall where that would take
-        // it out past the farthest point there (a lock at the edge lies against the wall).
-        for (const Sample& q : samples) {
+        // The section's outline, direction by direction (issue 148: the shape its Braid gave it, the
+        // bulge's lobes, its flatness, the faces pressed against the other sections): at each
+        // station, round its middle in the plane square to the section there, kWedges wedges, each
+        // the farthest its strands reached as they came. The clumped points are scaled wedge by
+        // wedge to reach as far again (eased between wedges and along the section), and none lies
+        // past the outline in its own direction: the locks gather inside the section's shape, never
+        // eroding it to a rounder, thinner one.
+        constexpr std::size_t kWedges = 16;
+        std::vector<Vec3f> across(stations), through(stations);
+        for (std::size_t j = 0; j < stations; ++j) {
+            Vec3f t = middle[std::min(j + 1, stations - 1)] - middle[j > 0 ? j - 1 : 0];
+            if (t.length() < 1e-12f) t = Vec3f{0.0f, 1.0f, 0.0f};
+            t = t.normalized();
+            Vec3f u = j > 0 ? across[j - 1] - t * across[j - 1].dot(t) : anyPerpendicular(t);  // (carried along: no flips)
+            if (u.length() < 1e-6f) u = anyPerpendicular(t);
+            across[j] = u.normalized();
+            through[j] = t.cross(across[j]);
+        }
+        auto wedgeOf = [&](std::size_t j, const Vec3f& o, float* r) {
+            const float x = o.dot(across[j]), y = o.dot(through[j]);
+            *r = std::sqrt(x * x + y * y);
+            constexpr float kHalfTurn = 3.14159265358979f;
+            const float turn = (std::atan2(y, x) + kHalfTurn) / (2.0f * kHalfTurn);  // 0-1 round the section
+            return turn * static_cast<float>(kWedges);
+        };
+        std::vector<float> wasOut(stations * kWedges, 0.0f), nowOut(stations * kWedges, 0.0f);
+        std::vector<Vec3f> placed(samples.size());
+        for (std::size_t k = 0; k < samples.size(); ++k) {
+            const Sample& q = samples[k];
+            placed[k] = q.a * eased[q.j] + q.b;
+            // (Its core strands alone, as every preview holds them: the scale, the outline over the
+            // reach now, is the same at any density. A hair out past the core's outline keeps its own
+            // reach as its wall, below.)
+            if (!core.core(q.s)) continue;
+            float r = 0.0f;
+            const auto w = static_cast<std::size_t>(wedgeOf(q.j, in.strandPoints(q.s)[q.i] - q.m, &r)) % kWedges;
+            wasOut[q.j * kWedges + w] = std::max(wasOut[q.j * kWedges + w], r);
+            float r2 = 0.0f;
+            const auto w2 = static_cast<std::size_t>(wedgeOf(q.j, placed[k], &r2)) % kWedges;
+            nowOut[q.j * kWedges + w2] = std::max(nowOut[q.j * kWedges + w2], r2);
+        }
+        // A wedge no strand reached (a thin section's ends): its neighbours' reach, round and along.
+        auto filled = [&](std::vector<float>& reach) {
+            for (std::size_t j = 0; j < stations; ++j) {
+                float* row = reach.data() + j * kWedges;
+                const float most = *std::max_element(row, row + kWedges);
+                if (!(most > 0.0f)) {
+                    std::fill(row, row + kWedges, farthest[j]);
+                    continue;
+                }
+                for (int pass = 0; pass < static_cast<int>(kWedges); ++pass) {
+                    bool empty = false;
+                    for (std::size_t w = 0; w < kWedges; ++w) {
+                        if (row[w] > 0.0f) continue;
+                        empty = true;
+                        row[w] = std::max(row[(w + 1) % kWedges], row[(w + kWedges - 1) % kWedges]);
+                    }
+                    if (!empty) break;
+                }
+            }
+        };
+        filled(wasOut);
+        filled(nowOut);
+        // Each wedge's scale (its outline over its reach now), eased round the section and along it.
+        std::vector<float> scale(stations * kWedges, 1.0f), eased2(stations * kWedges, 1.0f);
+        for (std::size_t i = 0; i < scale.size(); ++i) {
+            scale[i] = nowOut[i] > 1e-12f ? std::clamp(wasOut[i] / nowOut[i], 0.25f, 4.0f) : 1.0f;
+        }
+        for (std::size_t j = 0; j < stations; ++j) {
+            for (std::size_t w = 0; w < kWedges; ++w) {
+                float sum = 0.0f;
+                int count = 0;
+                for (std::size_t o = j >= 2 ? j - 2 : 0; o <= std::min(j + 2, stations - 1); ++o) {
+                    for (int dw = -1; dw <= 1; ++dw) {
+                        sum += scale[o * kWedges + (w + kWedges + static_cast<std::size_t>(dw + static_cast<int>(kWedges))) % kWedges];
+                        ++count;
+                    }
+                }
+                eased2[j * kWedges + w] = sum / static_cast<float>(count);
+            }
+        }
+        // Between two wedges' values, by where round the section a point lies.
+        auto between = [&](const std::vector<float>& v, std::size_t j, float at) {
+            const float x = at - 0.5f;  // (a wedge's value at its middle)
+            const float fl = std::floor(x);
+            const float f = x - fl;
+            const auto w0 = static_cast<std::size_t>(static_cast<long long>(fl) + static_cast<long long>(kWedges)) % kWedges;
+            const std::size_t w1 = (w0 + 1) % kWedges;
+            return v[j * kWedges + w0] * (1.0f - f) + v[j * kWedges + w1] * f;
+        };
+        // Each point spread with its lock, scaled to its section's outline in its direction, and
+        // never past it (a lock at the edge lies against the wall): the core's outline there, or the
+        // point's own reach as it came where that is farther (the section's farthest hair, which the
+        // core's fewer strands fall short of, so the locks do not stop inside it).
+        for (std::size_t k = 0; k < samples.size(); ++k) {
+            const Sample& q = samples[k];
             Vec3f* after = out.strandPoints(q.s);
-            Vec3f offset = q.a * eased[q.j] + q.b;
-            const float r = offset.length(), most = farthest[q.j];
-            if (r > most && r > 0.0f) offset = offset * (most / r);
+            Vec3f offset = placed[k];
+            float r = 0.0f;
+            const float at = wedgeOf(q.j, offset, &r);
+            if (r > 0.0f) {
+                offset = offset * between(eased2, q.j, at);
+                const float wall = std::max(between(wasOut, q.j, at), (in.strandPoints(q.s)[q.i] - q.m).length());
+                const float now = offset.length();
+                if (wall > 0.0f && now > wall) offset = offset * (wall / now);
+            }
             after[q.i] = q.m + offset;
         }
     }, 1);
@@ -2131,6 +2231,9 @@ private:
         if (alongBraid) {
             paired = params();
             paired.set("pastTip", std::string("byPoint"));
+            // (Each strand as long as the Braid laid it along its section already: kept by point, its
+            // length's walk would slide it back along the braid and shrink the section's outline.)
+            paired.set("keepLength", false);
         }
         const ParamSet& stageParams = alongBraid ? paired : params();
         gpu::StageParamReader reader(stageParams, "");
@@ -2428,6 +2531,19 @@ public:
                                           "with along the way the noise moved it, so frizz and waves pull the tip in as real hair "
                                           "does. Off: the points moved alone, lengthening the hair"}
                 .formerDefault(3, false),
+            ParamSpec{"holdAtBraidSeams", false,
+                      "After a Braid: less noise where the braid's sections meet (its braidIntersection mask), so big "
+                      "noise lifts the free lobes and leaves the seams tight"},
+            ParamSpec{"seamHold", 1.0, "How much less noise at the braid's seams: 1 none there, 0 as much as anywhere",
+                      "fraction"}
+                .range(0, 1)
+                .when("holdAtBraidSeams", {"true"}),
+            ParamSpec{"seamFalloff", 1.0, "How far from the seams the hold reaches, on the braidIntersection mask: "
+                                          "low, only right at the seams; 1, as far as the Braid's intersectionFalloff; "
+                                          "above 1, softer still (not all of it even at a seam)"}
+                .atLeast(0.01)
+                .soft(0.01, 2)
+                .when("holdAtBraidSeams", {"true"}),
         };
     }
 

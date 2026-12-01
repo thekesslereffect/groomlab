@@ -230,6 +230,7 @@
     "parts.mirrorNegative": {"label": "Mirror -X to +X", "tip": "Across the brushes' Mirror (X when it is off): -X's parts copied over +X, whose own parts go; a part crossing the middle once (ear to ear) is made symmetric from its -X half. One undo step"},
     "parts.mirrorPositive": {"label": "Mirror +X to -X", "tip": "Across the brushes' Mirror (X when it is off): +X's parts copied over -X, whose own parts go; a part crossing the middle once (ear to ear) is made symmetric from its +X half. One undo step"},
 
+    "map.paint": {"label": "Paint", "tip": "Paint the picked map: on until clicked again (or another tool takes over, Q in Maya), and on while you pick other maps", "icon": "groomLab_paint", "checkable": true},
     "map.new": {"label": "New Map...", "tip": "A new map: on the guides, on the scalp's vertices, or a texture; blank, or for a setting (Density, Width, Length...: made, linked and painted at once; Ctrl on Density removes hair)"},
     "map.import": {"label": "Import Image as Map...", "tip": "A new texture map from an image (named after the file; a JPEG, TGA, PSD... is copied into the masks folder as a PNG; color or gray as the image is)"},
     "map.rename": {"label": "Rename...", "tip": "Rename the map; Map nodes and params reading it follow", "needs": ["map"]},

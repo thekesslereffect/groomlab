@@ -7,8 +7,8 @@ description: Painting maps that drive node parameters - guide, vertex and textur
 
 <Callout title="In the app and in Blender">
   **App:** **Groom Tools > Paint** (Groom mode) has the same Paint card and maps list. **+ New
-  Map > for a setting** makes the map and starts the brush on it; **Paint this map** paints any
-  other map, and **Show on** shows it. A mappable param's **Paint** pill in **Node Settings** works
+  Map > for a setting** makes the map and starts the brush on it; **Paint** in the Maps header
+  paints any other map (a toggle), and **Show on** shows it. A mappable param's **Paint** pill in **Node Settings** works
   like the Graph Editor's **Paint** chip below ([GroomLab app](/docs/app#painting-maps)).
 
   **Blender:** **N** > **GroomLab** tab > **Groom Tools** > **Paint** tab: **New Map** (with
@@ -121,10 +121,20 @@ a swatch and **R G B A** toggles, and the brush paints only the enabled channels
 The Paint tab shows Paint's card (its **Brush** and **Paint** blocks) over the maps list; the
 picked map's own settings are in the box under the list.
 
+- **Paint** in the card's header (the app and Blender: in the **Maps** header) is a toggle: on, it
+  paints the picked map until you click it again or take another tool, and picking another map
+  paints that one.
+- Each map's row shows a swatch and its kind and values: **Guides**, **Vertex** or **Texture**,
+  then **Gray** or **RGBA**.
+- While you paint, a map shows where it is painted: a guide map on the guides (each guide point
+  its value, black 0 to white 1), a vertex or texture map on the scalp. The strands keep their
+  colors.
+
 - **Value** (or **Color**, in the card's Paint block) is what the brush paints toward; **Fill**
   sets the whole map to it (for a guide map with guides selected, only the selected guides).
-- **Show on** Guides, Strands or Scalp (under the list) displays the map from black to white;
-  "Read by" lists the parameters it drives.
+- **Show on** Guides, Strands or Scalp (under the list) displays the map from black to white
+  (Strands colors the hair by it as well while you paint); "Read by" lists the parameters it
+  drives.
 - In the card's Brush block, **Falloff** sets the brush edge softness and **Smooth** sets how
   strongly Shift+drag blurs.
 

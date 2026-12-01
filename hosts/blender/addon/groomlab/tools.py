@@ -369,6 +369,27 @@ def active(context):
     return active_groom(context)
 
 
+TUBE_TOOLS = ("shape", "roots")
+_tool_tubes = [None]  # the groom (its object's name) whose Tubes eye the Tube or Roots tool turned on
+
+
+def tool_tubes(context, tool):
+    """The Tube and Roots tools draw the tubes as the Tubes eye says, like every tool (issue #145):
+    one of them starting with the eye off turns it on, and the tool ending turns it off again (left
+    on if it was on before). Maya's tool_tubes, the app's refreshTool."""
+    if tool in TUBE_TOOLS:
+        scalp = active(context)
+        if _tool_tubes[0] is not None or scalp is None or not groom.is_groom(scalp) or scalp.groomlab_tools.show_tubes:
+            return
+        _tool_tubes[0] = scalp.name
+        scalp.groomlab_tools.show_tubes = True  # (its update redraws)
+        return
+    name, _tool_tubes[0] = _tool_tubes[0], None
+    scalp = bpy.data.objects.get(name) if name else None
+    if scalp is not None and scalp.groomlab_tools.show_tubes:
+        scalp.groomlab_tools.show_tubes = False
+
+
 def pick(context, tool):
     """Picks a tool as Maya's palette does: the tool's own strength, radius, falloff and curves back
     (the defaults the first time), its settings sent. Returns the helper's tool_get answer."""
@@ -400,6 +421,7 @@ def pick(context, tool):
         t.strength = strength_for(t, tool)
         if tool == "paint":
             t.tab = "PAINT"
+    tool_tubes(context, tool)
     scalp = active(context)
     if scalp is None:
         status(scene, "Select a groom first; tools work on the selected groom.")

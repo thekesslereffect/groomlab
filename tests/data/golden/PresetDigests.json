@@ -43,6 +43,7 @@
   },
   "braids": {
    "channels": {
+    "point.braidIntersection": "23f33482d5922d2a",
     "point.braidPress": "64e29b4021f82c64",
     "point.braidTail": "af470ec41f62ffc5",
     "point.braidWoven": "69bc77c0e2691cf7",
@@ -55,7 +56,7 @@
     "strand.melanin": "090163b2ca516840",
     "strand.melaninRedness": "ba12ffef6db79a34"
    },
-   "everything": "66de09763b1b68ad",
+   "everything": "bdaa892915eede79",
    "ids": "20ed751c376a9e91",
    "points": 532665,
    "positions": "5f4f163596e3da18",
@@ -65,6 +66,7 @@
   },
   "braids_and_tubes": {
    "channels": {
+    "point.braidIntersection": "369bf02c10446964",
     "point.braidPress": "369bf02c10446964",
     "point.braidTail": "369bf02c10446964",
     "point.braidWoven": "369bf02c10446964",
@@ -82,7 +84,7 @@
     "strand.tubeU": "9e3893d40d78fcb1",
     "strand.tubeV": "d91df41c1204e5cc"
    },
-   "everything": "c075833b0cd282c5",
+   "everything": "4d3e491c077b5565",
    "ids": "d960092680c33616",
    "points": 756,
    "positions": "c80c5b75799ba642",
@@ -92,9 +94,10 @@
   },
   "braids_basic": {
    "channels": {
-    "point.braidPress": "4a0354ad2934dd1f",
-    "point.braidTail": "f02b7fd612a8470d",
-    "point.braidWoven": "fd0df536887c2e1c",
+    "point.braidIntersection": "4d9b3d1d716d5b9b",
+    "point.braidPress": "f1e44ec71188ccff",
+    "point.braidTail": "846a1067d09289e1",
+    "point.braidWoven": "390d4fc446f5be38",
     "strand.braidFlat": "dd8d58cf1165003d",
     "strand.braidId": "83a75ce4abe35325",
     "strand.braidSection": "23c12dc43b831a12",
@@ -105,16 +108,17 @@
     "strand.melanin": "e9d577246646e940",
     "strand.melaninRedness": "dd8d58cf1165003d"
    },
-   "everything": "acac0960add49d21",
+   "everything": "8a48ffab9e1eadb5",
    "ids": "d549773474c67b21",
    "points": 764866,
-   "positions": "285f1500260d4c8e",
+   "positions": "938855d6214605b8",
    "roots": "b1ee8b8b0af213b0",
    "strands": 18773,
-   "widths": "c74027f92ac9572b"
+   "widths": "b626d3e3a5d6a14d"
   },
   "braids_beaded": {
    "channels": {
+    "point.braidIntersection": "05335630e41b7cbd",
     "point.braidPress": "99119ad7dba89c76",
     "point.braidTail": "af470ec41f62ffc5",
     "point.braidWoven": "69bc77c0e2691cf7",
@@ -127,7 +131,7 @@
     "strand.melanin": "090163b2ca516840",
     "strand.melaninRedness": "ba12ffef6db79a34"
    },
-   "everything": "3308248446d11236",
+   "everything": "51b3f2e6a991296e",
    "ids": "20ed751c376a9e91",
    "points": 532665,
    "positions": "4c9ee056600b3979",
@@ -137,6 +141,7 @@
   },
   "braids_cornrows": {
    "channels": {
+    "point.braidIntersection": "98c35757a67272c0",
     "point.braidPress": "945a96a39bf6bb3e",
     "point.braidTail": "68cfa8c799cdc9de",
     "point.braidWoven": "78b29b7ce247772b",
@@ -149,16 +154,17 @@
     "strand.melanin": "090163b2ca516840",
     "strand.melaninRedness": "ba12ffef6db79a34"
    },
-   "everything": "1479ef319e991e3a",
+   "everything": "bef1658adf8e20c1",
    "ids": "20ed751c376a9e91",
    "points": 64866,
-   "positions": "142afb28e0f4bfe0",
+   "positions": "abe1aac86cb54ef6",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "94408327d9c17f6e"
+   "widths": "f16fd193031e6c8f"
   },
   "braids_curly_ends": {
    "channels": {
+    "point.braidIntersection": "4cc9ebbcb4d0963d",
     "point.braidPress": "e0c9649a7886b2ca",
     "point.braidTail": "290c77225a6542e8",
     "point.braidWoven": "69bc77c0e2691cf7",
@@ -171,7 +177,7 @@
     "strand.melanin": "090163b2ca516840",
     "strand.melaninRedness": "ba12ffef6db79a34"
    },
-   "everything": "23205fee9f049780",
+   "everything": "e209c7dbcbe1223a",
    "ids": "20ed751c376a9e91",
    "points": 532665,
    "positions": "79c2b85ddcc1bba7",
@@ -181,6 +187,7 @@
   },
   "braids_fishtail_ponytail": {
    "channels": {
+    "point.braidIntersection": "10baead7cfd51b55",
     "point.braidPress": "dff6864ba1b98feb",
     "point.braidTail": "dc366587e281c3dd",
     "point.braidWoven": "3bb2eb6e8c07d928",
@@ -193,16 +200,17 @@
     "strand.melanin": "090163b2ca516840",
     "strand.melaninRedness": "ba12ffef6db79a34"
    },
-   "everything": "3cb9cef465d67a1d",
+   "everything": "84d0c961767193fb",
    "ids": "20ed751c376a9e91",
    "points": 395922,
-   "positions": "42e57d51793c3543",
+   "positions": "687b3b5f6094f683",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "a2682da9a620454b"
+   "widths": "58d83ed779fa5df5"
   },
   "braids_free_ends": {
    "channels": {
+    "point.braidIntersection": "4e7055ebb07c4829",
     "point.braidPress": "0545173c25f94161",
     "point.braidTail": "9be41e59135c4862",
     "point.braidWoven": "69bc77c0e2691cf7",
@@ -216,7 +224,7 @@
     "strand.melanin": "247dee15d7f5a256",
     "strand.melaninRedness": "ba12ffef6db79a34"
    },
-   "everything": "66bc30af3c476d6c",
+   "everything": "51a75c0addfcaeed",
    "ids": "20ed751c376a9e91",
    "points": 532665,
    "positions": "e7802c6f7a6dc4e4",
@@ -226,6 +234,7 @@
   },
   "braids_french": {
    "channels": {
+    "point.braidIntersection": "7a29b90138ba5690",
     "point.braidPress": "cd64b9f320a17419",
     "point.braidTail": "0c91be3ff798f2e0",
     "point.braidWoven": "d29a442d1ea5afc0",
@@ -238,16 +247,17 @@
     "strand.melanin": "090163b2ca516840",
     "strand.melaninRedness": "ba12ffef6db79a34"
    },
-   "everything": "c18ecd3cba9b7f24",
+   "everything": "84ebc6de279c096b",
    "ids": "20ed751c376a9e91",
    "points": 93850,
-   "positions": "243b7f5ba713724b",
+   "positions": "2c92d372f34282b3",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "61797d7892f46d6a"
+   "widths": "6ee3823298e94626"
   },
   "braids_twists": {
    "channels": {
+    "point.braidIntersection": "122dc97791b0d0d3",
     "point.braidPress": "657462c6556324db",
     "point.braidTail": "be39b626ff35d27f",
     "point.braidWoven": "4ec29fbcd654c09a",
@@ -260,7 +270,7 @@
     "strand.melanin": "090163b2ca516840",
     "strand.melaninRedness": "ba12ffef6db79a34"
    },
-   "everything": "45b1312fd7c4c469",
+   "everything": "9e46b1dc369695c0",
    "ids": "20ed751c376a9e91",
    "points": 334818,
    "positions": "a3630c0cd6f050af",

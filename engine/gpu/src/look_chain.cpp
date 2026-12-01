@@ -1502,6 +1502,14 @@ bool readLookFields(const GraphDocument& doc, const LookChain& chain, const Scal
             ok = read(names[i].c_str(), mappedPerPoint(stage.kind, static_cast<int>(i)), &v[i]);
         }
         if (!ok) return false;
+        // Noise's Hold at Braid Seams: its amplitude held back where the strands it takes carry it.
+        if (stage.kind == StageKind::Noise && graph.node(id).params().has("holdAtBraidSeams") && paramsOf().getBool("holdAtBraidSeams")) {
+            if (!in) {
+                *why = "not evaluated";
+                return false;
+            }
+            holdAtBraidSeams(stage.kind, paramsOf(), *in, nullptr, &v[0]);
+        }
     }
     f.serial = ++serials;
     *out = std::move(f);

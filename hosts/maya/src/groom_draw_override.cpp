@@ -569,8 +569,11 @@ void GroomSubSceneOverride::updateTubeWires(MHWRender::MSubSceneContainer& conta
     const std::string hidden = MPlug(object_, GroomShape::aHiddenGuideGroups).asString().asChar();
     const std::string tubeView = MPlug(object_, GroomShape::aTubeViewGroup).asString().asChar();
     const std::string mixedView = MPlug(object_, GroomShape::aMixedView).asString().asChar();
+    // A braid's parent guide's tube as its braid (issue 148): the session's, kept while its braids stay.
+    const std::shared_ptr<const BraidPathTubes> braids = shape_->session().braidParentTubes();
     std::uint64_t key = hashCombine(hashCombine(shape_->hierarchyVersion(), uiSelection_),
                                     hashChars(hashChars(hashChars(0x7B3u, hidden), tubeView), mixedView));
+    key = hashCombine(key, reinterpret_cast<std::uintptr_t>(braids.get()));
     key = hashCombine(key, reinterpret_cast<std::uintptr_t>(hierarchy.get()));
     key = hashCombine(key, (tubeShadedDrawn_ ? 2u : 1u) + (tubeWireframeDrawn_ ? 4u : 0u) + (tubeColorsDrawn_ ? 8u : 0u) + (tubeLevelColorsDrawn_ ? 16u : 0u));
     if (key == tubeWiresKey_ && (container.find(kTubeWiresItem) || container.find(kTubeSurfacesItem))) return;
@@ -590,6 +593,7 @@ void GroomSubSceneOverride::updateTubeWires(MHWRender::MSubSceneContainer& conta
     options.hiddenGuideGroups = hidden;
     options.tubeViewGroup = tubeView;
     options.mixedView = mixedView;
+    options.braids = braids;
     TubeDisplay tubes = buildTubeDisplay(*hierarchy, options, selected);
     auto shared = [](DisplayGeometry& g) -> std::shared_ptr<const DisplayGeometry> {
         if (g.positions.empty()) return nullptr;

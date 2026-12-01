@@ -207,7 +207,14 @@ def _map_index_changed(self, context):
         return
     if 0 <= self.map_index < len(self.maps):
         with props.quiet():
-            self.paint_map = self.maps[self.map_index].name
+            m = self.maps[self.map_index]
+            self.paint_map = m.name
+            # Shown where it is painted, alone (Maya's show_painted_map): a guide map on the guides
+            # (each point its gray), a vertex or texture map on the scalp; the strands keep their
+            # colors (Strands turns them on).
+            self.show_on_guides = m.kind == "guides"
+            self.show_on_scalp = m.kind != "guides"
+            self.show_on_strands = False
         from . import display, tools
         tools.push_safely(context)
         scalp = tools.active(context)
@@ -692,9 +699,9 @@ class GroomLabTools(bpy.types.PropertyGroup):
     channel_b: BoolProperty(name="B", default=True, update=_push(), description=defs.choice("paintChannel", "b")["tip"])
     channel_a: BoolProperty(name="A", default=True, update=_push(), description=defs.choice("paintChannel", "a")["tip"])
     show_on_guides: BoolProperty(name="Guides", default=False, update=_display, description="Color the guides by the map")
-    show_on_strands: BoolProperty(name="Strands", default=True, update=_display,
-                                  description="Color the strands by the map while painting, black 0 to white 1 (Maya's view_map); "
-                                              "they go back to their own colors when painting ends")
+    show_on_strands: BoolProperty(name="Strands", default=False, update=_display,
+                                  description="Color the strands by the map while painting, black 0 to white 1 (off: the map "
+                                              "shows where it is painted alone); they go back to their own colors when painting ends")
     show_on_scalp: BoolProperty(name="Scalp", default=True, update=_display,
                                 description="Show the map on the scalp (black to white), whatever its kind")
     scalp_channel: EnumProperty(name=defs.get("choices/scalpChannel")["label"], items=defs.enum_items("scalpChannel"),

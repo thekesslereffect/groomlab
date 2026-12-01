@@ -38,6 +38,8 @@ class TrimmedSpinBox : public QDoubleSpinBox {
 public:
     using QDoubleSpinBox::QDoubleSpinBox;
     QString textFromValue(double value) const override;
+    // An arrow's step (issue #152): the value taken at once (valueChanged), the text left unselected.
+    void stepBy(int steps) override;
 };
 
 // ---- RampEditor ---------------------------------------------------------------------------------
