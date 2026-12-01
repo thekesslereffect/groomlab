@@ -1041,6 +1041,8 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         // Length's fraction picks the strands its randomness trims: none without randomness.
         "LengthCutColorSet.fraction", "FieldDrivenLength.fraction", "LayersDrivenLength.fraction", "MapLength.fraction",
         "MeshDistance.fraction", "MeshDistance.length",
+        // RenderData's ellipticityRandom scales an ellipticity, 0 in its case.
+        "RenderData.ellipticityRandom",
         // The color layers set the colors these would.
         "ColorLayersDrivenColor.melanin", "ColorLayersDrivenColor.redness", "ColorLayersDrivenColor.greys",
         // One prototype (no variants); fixed sizes (fitScale and aspect fit strands); fitted sizes (no scale).
