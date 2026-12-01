@@ -337,8 +337,9 @@ BrushWeightFn BrushTool::screenWeight(const ToolView& view, float x, float y) co
 
 BrushSettings BrushToolSettings::guideBrush() const {
     BrushSettings b = brush;
+    // (Not the Clump brush, which writes its own clump layer a guide at a time: modeName "clump".)
     if (b.mode == BrushMode::Attribute && paintKind == "guides" && !b.attribute.empty() && b.attribute != b.freeze &&
-        b.attribute != kHiddenLayer) {
+        b.attribute != kHiddenLayer && modeName() != "clump") {
         b.pointwise = true;
     }
     return b;

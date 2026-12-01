@@ -1049,6 +1049,10 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         "BraidFed.inflate", "BraidFed.release", "BraidFed.tieLength", "BraidFed.cinch", "BraidFed.gather",
         // A bun's braid: its end bound (no tail to fade or let go), no ties.
         "Bun.tailSmoothness", "Bun.release", "Bun.tieLength", "Bun.cinch",
+        // No bulge (bulge 0): its offsets move nothing; guides with no tube for a braid to follow.
+        "Braid.bulgeOffsetAlong", "Braid.bulgeOffsetOut", "Braid.tubeFollow", "BraidFed.bulgeOffsetAlong",
+        "BraidFed.bulgeOffsetOut", "BraidFed.tubeFollow", "BraidFreeTies.bulgeOffsetAlong",
+        "BraidFreeTies.bulgeOffsetOut", "Bun.bulgeOffsetAlong", "Bun.bulgeOffsetOut", "Bun.tubeFollow",
         // Feathers with no down zone (down 0; PropagateDown's has one); round a shaft no sides to
         // weigh; splits under 1 gather no barbs.
         "Propagate.downLength", "Propagate.downCurl", "Propagate.downFrizz", "PropagateGuidesAround.downLength",

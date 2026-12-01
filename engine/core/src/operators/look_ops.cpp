@@ -250,8 +250,10 @@ void keepTubeThickness(const StrandSet& in, StrandSet& out, const std::vector<fl
         for (std::size_t k = 0; k < samples.size(); ++k) {
             const Sample& q = samples[k];
             placed[k] = q.a * eased[q.j] + q.b;
-            // (Every strand of the section, not its core alone: the outline is its farthest hair's,
-            // which the core's fewer strands fall short of, so the locks would stop inside it.)
+            // (Its core strands alone, as every preview holds them: the scale, the outline over the
+            // reach now, is the same at any density. A hair out past the core's outline keeps its own
+            // reach as its wall, below.)
+            if (!core.core(q.s)) continue;
             float r = 0.0f;
             const auto w = static_cast<std::size_t>(wedgeOf(q.j, in.strandPoints(q.s)[q.i] - q.m, &r)) % kWedges;
             wasOut[q.j * kWedges + w] = std::max(wasOut[q.j * kWedges + w], r);
@@ -309,7 +311,9 @@ void keepTubeThickness(const StrandSet& in, StrandSet& out, const std::vector<fl
             return v[j * kWedges + w0] * (1.0f - f) + v[j * kWedges + w1] * f;
         };
         // Each point spread with its lock, scaled to its section's outline in its direction, and
-        // never past it (a lock at the edge lies against the wall).
+        // never past it (a lock at the edge lies against the wall): the core's outline there, or the
+        // point's own reach as it came where that is farther (the section's farthest hair, which the
+        // core's fewer strands fall short of, so the locks do not stop inside it).
         for (std::size_t k = 0; k < samples.size(); ++k) {
             const Sample& q = samples[k];
             Vec3f* after = out.strandPoints(q.s);
@@ -318,7 +322,7 @@ void keepTubeThickness(const StrandSet& in, StrandSet& out, const std::vector<fl
             const float at = wedgeOf(q.j, offset, &r);
             if (r > 0.0f) {
                 offset = offset * between(eased2, q.j, at);
-                const float wall = between(wasOut, q.j, at);
+                const float wall = std::max(between(wasOut, q.j, at), (in.strandPoints(q.s)[q.i] - q.m).length());
                 const float now = offset.length();
                 if (wall > 0.0f && now > wall) offset = offset * (wall / now);
             }
