@@ -6722,6 +6722,26 @@ TEST(Merge, KeepsBothSidesChannels) {
     EXPECT_FLOAT_EQ(band[a->pointCount()], 0.0f);
 }
 
+TEST(Merge, MoreSidesOnCAndDMergeOnInTurn) {
+    // c and d merged on after a and b, as chained Merges would: the strands in order, every ID
+    // unique, each side's channels kept; nothing on c with d set: d merged on all the same.
+    auto a = uprights({0.1f, 0.2f}), b = uprights({0.3f}), c = uprights({0.5f, 0.6f}), d = uprights({0.8f});
+    c->addStrandChannel("colorR") = {0.4f, 0.6f};
+    const StrandsPtr four = valueAs<StrandsPtr>(applyOp(op::kMerge, {StrandsPtr(a), StrandsPtr(b), StrandsPtr(c), StrandsPtr(d)}));
+    ASSERT_EQ(four->strandCount(), 6u);
+    EXPECT_TRUE(four->validate());
+    const StrandsPtr chained = valueAs<StrandsPtr>(applyOp(
+        op::kMerge, {valueAs<StrandsPtr>(applyOp(op::kMerge, {valueAs<StrandsPtr>(applyOp(op::kMerge, {StrandsPtr(a), StrandsPtr(b)})), StrandsPtr(c)})),
+                     StrandsPtr(d)}));
+    EXPECT_EQ(four->positions(), chained->positions());
+    EXPECT_EQ(four->ids(), chained->ids());
+    std::set<StrandId> ids(four->ids().begin(), four->ids().end());
+    EXPECT_EQ(ids.size(), 6u);
+    EXPECT_FLOAT_EQ((*four->strandChannel("colorR"))[3], 0.4f);
+    const StrandsPtr skipping = valueAs<StrandsPtr>(applyOp(op::kMerge, {StrandsPtr(a), StrandsPtr(b), Value{}, StrandsPtr(d)}));
+    EXPECT_EQ(skipping->strandCount(), 4u);
+}
+
 StrandsPtr merged(const StrandsPtr& a, const StrandsPtr& b) {
     return valueAs<StrandsPtr>(applyOp(op::kMerge, {a, b}));
 }

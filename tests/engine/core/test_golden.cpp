@@ -438,6 +438,12 @@ std::vector<Case> cases() {
          R"({"name": "more", "type": "Scatter", "params": {"density": 100.0, "seed": 7}},
             {"name": "op", "type": "Merge"})",
          link("scalp", "more", "scalp") + "," + link("interp", "op", "a") + "," + link("more", "op", "b")},
+        {"MergeSides", "op",  // a, b and c (two scatters of their own) merged in turn
+         R"({"name": "more", "type": "Scatter", "params": {"density": 100.0, "seed": 7}},
+            {"name": "again", "type": "Scatter", "params": {"density": 60.0, "seed": 9}},
+            {"name": "op", "type": "Merge"})",
+         link("scalp", "more", "scalp") + "," + link("scalp", "again", "scalp") + "," + link("interp", "op", "a") + "," +
+             link("more", "op", "b") + "," + link("again", "op", "c")},
         {"Switch", "op",
          R"({"name": "more", "type": "Scatter", "params": {"density": 100.0, "seed": 7}},
             {"name": "op", "type": "Switch", "params": {"index": 1}})",

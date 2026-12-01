@@ -3151,8 +3151,10 @@ public:
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }  // (the seam's roots at rest)
     bool carriesChannels(std::size_t) const override { return true; }
     std::string category() const override { return "utility"; }
+    // a and b, and more sides on c and d, each merged on in turn (the seam's blend between the
+    // strands so far and the next side).
     std::vector<PortSpec> inputs() const override {
-        return {{"a", PortType::Strands}, {"b", PortType::Strands, true}};
+        return {{"a", PortType::Strands}, {"b", PortType::Strands, true}, {"c", PortType::Strands, true}, {"d", PortType::Strands, true}};
     }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
@@ -3165,8 +3167,12 @@ public:
     }
 
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
-        const StrandsPtr a = requireStrands(inputs, 0, op::kMerge);
-        const StrandsPtr b = valueAs<StrandsPtr>(inputs.at(1));
+        StrandsPtr merged = requireStrands(inputs, 0, op::kMerge);
+        for (std::size_t side = 1; side < inputs.size() && side < 4; ++side) merged = mergeTwo(ctx, merged, valueAs<StrandsPtr>(inputs[side]));
+        return merged;
+    }
+    // a with b merged on (nothing on b: a as it came).
+    StrandsPtr mergeTwo(const EvalContext& ctx, const StrandsPtr& a, const StrandsPtr& b) const {
         if (!b || b->empty()) return a;
         const bool keep = nodeVersion() >= 2;
         const ScalpMesh* scalp = keep ? scalpOf(ctx) : nullptr;
@@ -3202,6 +3208,10 @@ public:
                              Value* result, StrandChanges* changed) const override {
         const StrandsPtr a = requireStrands(inputs, 0, op::kMerge);
         const StrandsPtr b = valueAs<StrandsPtr>(inputs.at(1));
+        // (More sides on c or d: in full.)
+        for (std::size_t side = 2; side < inputs.size(); ++side) {
+            if (const StrandsPtr more = valueAs<StrandsPtr>(inputs[side]); more && !more->empty()) return false;
+        }
         if (!b || b->empty() || a->empty()) return false;  // a handed on: the graph passes its changes on
         const float blend = static_cast<float>(params().getDouble("seamWidth"));
         const float match = static_cast<float>(params().getDouble("strength"));

@@ -396,6 +396,8 @@ Role roleOf(const GraphDocument& doc, NodeId id, StageKind* kind, std::string* w
         if (out && a && out == a) return Role::PassOn;
         const ParamSet& p = graph.node(id).params();
         if (p.getDouble("seamWidth") > 0.0 && p.getDouble("strength") > 0.0) return Role::End;
+        // More sides on c or d: the CPU's (the run goes up a, b's strands following).
+        if (upstream(graph, id, 2) || upstream(graph, id, 3)) return Role::End;
     }
     if (type == op::kCull || type == op::kSplit || type == op::kMirror) {
         // Every strand kept, none added: its input handed on as it came. Strands kept by what the run
