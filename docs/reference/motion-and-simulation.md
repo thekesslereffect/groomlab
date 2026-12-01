@@ -90,7 +90,11 @@ scalp alone carries each strand rigidly with its root, whatever the skin does ar
 core, so Maya, the standalone app, groom files, the CLI and the Arnold procedural all run it the
 same way. Between the guides and Interpolate, it moves the guides as a position-based rod solver
 does over the frames since `startFrame` (from rest in the groomed shape): segments keep their
-length (`stretchStiffness`), the groomed curves and twist pull back (`bend`, `twist`), points are held to
+length (`stretchStiffness`), the groomed curves and twist pull back (`bend`, `twist`; with `realHair`, as
+real hair's: each joint as stiff as real hair's bending over its segment's length, EI / l, each point
+as heavy as the hair beside it, so a guide bends as real hair of its length does whatever its point
+count: a level 2 cm guide droops under a degree, 10 cm about 50, 40 cm hangs; `hairStiffness` 1 real
+hair, `hairScale` real centimetres a scene unit; its twist from GJ, about 0.77 EI), points are held to
 the groomed shape moving with the root by `hold` (mappable) times `holdProfile` along the length (saved before as `rootStiffness` and `rootStiffnessProfile`), roots ride the scalp;
 gravity, air `drag` toward a gusting wind (`windSpeed`, `windDirection`, `windGust`,
 `windFrequency`), `damping` of the motion relative to the root, `inertia` (the share of the head's

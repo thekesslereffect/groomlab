@@ -41,10 +41,28 @@ public:
             notAnimatable({"stretchStiffness", 1.0, "How strongly segments keep their length, 0-1 (1: hair does not stretch) "
                                                     "(mappable, per point)"})
                 .range(0, 1).adv(),
+            notAnimatable({"realHair", false, "Bend and weigh as real hair: each joint as stiff as real hair over its "
+                                              "segment's length and each point as heavy as the hair beside it, so a guide "
+                                              "bends as real hair of its length does whatever its points (2 cm stands, 40 cm "
+                                              "hangs). Off: bend and twist below, the same at every length"}),
+            notAnimatable(ParamSpec{"hairStiffness", 1.0, "Real hair: how stiff, times real hair's (more: gel, thick fur)"}
+                              .range(1e-4, 100)
+                              .soft(0.1, 10))
+                .when("realHair", {"true"}),
+            notAnimatable(ParamSpec{"hairScale", 1.0, "Real hair: real centimetres a scene unit holds (1 for a groom made in "
+                                                      "centimetres)"}
+                              .range(1e-4, 1e4)
+                              .soft(0.1, 10))
+                .when("realHair", {"true"})
+                .adv(),
             notAnimatable({"bend", 0.5, "How strongly guides keep their groomed curves, 0-1 (0: a rope, 1: stiff) (mappable, "
                                         "per point)"})
-                .range(0, 1),
-            notAnimatable({"twist", 0.5, "How strongly guides keep their groomed twist, 0-1 (mappable, per point)"}).range(0, 1).adv(),
+                .range(0, 1)
+                .when("realHair", {"false"}),
+            notAnimatable({"twist", 0.5, "How strongly guides keep their groomed twist, 0-1 (mappable, per point)"})
+                .range(0, 1)
+                .when("realHair", {"false"})
+                .adv(),
             notAnimatable({"damping", 0.1, "How quickly swinging dies out, 0-1 (mappable, per point)"}).range(0, 1),
             notAnimatable({"drag", 0.05, "Air drag, 0-1: slows the hair against the air (and carries it with the wind) "
                                          "(mappable, per point)"})

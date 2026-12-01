@@ -289,6 +289,55 @@ std::vector<Vec3f> stepGuide(SimCache& cache, const SimSettings& s, const Guides
     return cache.frame(cache.lastFrame())->guides()[0].points;
 }
 
+TEST(Simulation, RealHairBendsByItsLengthWhateverItsPoints) {
+    // realHair: a level guide of 2, 10 and 40 cm (gravity 980 cm/s^2, free past its root), settled
+    // at 6 to 41 points. Real hair's cantilever: 2 cm stands (its tip about (L / 4.6)^3 / 6 radians
+    // down, under a degree), 40 cm hangs, 10 cm between; at any point count within a few degrees.
+    // (The same guides without it: 2 cm drooped 72 to 92 degrees and 40 cm 11 to 85 by its points.)
+    std::map<float, std::pair<float, float>> range;  // length: the least and most droop over the points
+    for (const float length : {2.0f, 10.0f, 40.0f}) {
+        range[length] = {1e9f, -1e9f};
+        for (const int segments : {5, 10, 20, 40}) {
+            auto guides = std::make_shared<GuideSet>();
+            guides->add(1, test::straightCurve({0.0f, 0.0f, 0.0f}, Vec3f{length, 0.0f, 0.0f}, segments));
+            SimSettings s = unitSettings();
+            s.gravity = 980.0f;
+            s.collisionOffset = 0.0f;
+            s.realHair = true;
+            SimCache cache;
+            const std::vector<Vec3f> out = stepGuide(cache, s, guides, 240);
+            const Vec3f tip = out.back() - out.front();
+            const float droop = std::atan2(-tip.y, tip.x) * 57.29578f;
+            range[length].first = std::min(range[length].first, droop);
+            range[length].second = std::max(range[length].second, droop);
+            for (std::size_t k = 1; k < out.size(); ++k) EXPECT_NEAR(segment(out, k), length / segments, 0.05f * length / segments);
+        }
+    }
+    EXPECT_LT(range[2.0f].second, 2.0f) << "2 cm stands";
+    EXPECT_GT(range[2.0f].first, 0.2f);
+    EXPECT_GT(range[10.0f].first, 30.0f);
+    EXPECT_LT(range[10.0f].second, 70.0f);
+    EXPECT_GT(range[40.0f].first, 75.0f) << "40 cm hangs";
+    for (const auto& [length, r] : range) EXPECT_LT(r.second - r.first, 10.0f) << length << " cm: by its points";
+    // Stiffer, and a scene in millimetres (hairScale 0.1: a unit 1 mm), as the same hair.
+    auto droopOf = [&](float stiffness, float hairScale, float units) {
+        auto guides = std::make_shared<GuideSet>();
+        guides->add(1, test::straightCurve({0.0f, 0.0f, 0.0f}, Vec3f{10.0f * units, 0.0f, 0.0f}, 20));
+        SimSettings s = unitSettings();
+        s.gravity = 980.0f * units;
+        s.collisionOffset = 0.0f;
+        s.realHair = true;
+        s.hairStiffness = stiffness;
+        s.hairScale = hairScale;
+        SimCache cache;
+        const std::vector<Vec3f> out = stepGuide(cache, s, guides, 240);
+        const Vec3f tip = out.back() - out.front();
+        return std::atan2(-tip.y, tip.x) * 57.29578f;
+    };
+    EXPECT_LT(droopOf(8.0f, 1.0f, 1.0f), 0.5f * droopOf(1.0f, 1.0f, 1.0f)) << "stiffer";
+    EXPECT_NEAR(droopOf(1.0f, 0.1f, 10.0f), droopOf(1.0f, 1.0f, 1.0f), 2.0f) << "the same hair in millimetres";
+}
+
 TEST(Water, UnderwaterHairRisesWithBuoyancy) {
     // A guide hanging from its root, a little off the vertical: buoyancy above gravity's pull floats
     // it up past its root (slowly: the water drags), less than that leaves it hanging.
