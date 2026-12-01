@@ -46,7 +46,7 @@ without the Graph Editor, to `shots/` for side-by-side review. `npm run shots --
 
 1. `src/lab/options.ts`: add a choice to a dimension, or a new dimension (id, label, group,
    choices, and a `qt` note saying how Qt would do it).
-2. Branch on it where it matters: `useOpt("tools") === "list"`. Colors, sizes and corners come
+2. Switch on it where it matters: `useOpt("tools") === "list"`. Colors, sizes and corners come
    from tokens (`src/theme/tokens.ts`), so a new theme or accent is one entry there.
 3. Optionally add it to a direction at the bottom of `options.ts`.
 

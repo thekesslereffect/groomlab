@@ -9,13 +9,17 @@ Script Editor (Python tab) and run, or keep it as a shelf button.
 
 The profiles (the person's own menus) live in %APPDATA%/GroomLab/radial_menus and need no reload:
 the menu reads the one in use each time it opens. C++ changes (the plug-in) still need a restart.
+
+The checkout: GROOMLAB_REPO, else the repo this file sits in (run as a file); pasted into the
+Script Editor, set REPO below to your checkout.
 """
 import importlib
 import os
 import shutil
 import sys
 
-REPO = r"C:\Users\tsimo\Desktop\TMP\000_AppsClaude\002_GroomLab"
+REPO = os.environ.get("GROOMLAB_REPO") or (
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) if "__file__" in globals() else "")
 INSTALL = os.path.join(os.path.expanduser("~"), "Documents", "maya", "modules", "GroomLab")
 SYNC = True
 
@@ -31,6 +35,8 @@ def _copy_tree(src, dst):
 
 
 if SYNC:
+    if not REPO or not os.path.isdir(os.path.join(REPO, "engine", "ui")):
+        raise RuntimeError("Set REPO (or GROOMLAB_REPO) to your GroomLab checkout")
     _copy_tree(os.path.join(REPO, "engine", "ui"), os.path.join(INSTALL, "ui"))
     _copy_tree(os.path.join(REPO, "hosts", "app", "icons"), os.path.join(INSTALL, "ui", "icons"))
     for name in ("radial_menu.py", "definitions.py", "qt.py"):
