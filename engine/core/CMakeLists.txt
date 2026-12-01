@@ -191,6 +191,7 @@ add_library(groomlab_core_objects OBJECT
     src/operators/sculpt_strands_op.cpp
     src/operators/roll_op.cpp
     src/operators/mesh_distance_op.cpp
+    src/operators/lay_op.cpp
 )
 # What every user of the core's objects needs: its headers.
 add_library(groomlab_core_headers INTERFACE)

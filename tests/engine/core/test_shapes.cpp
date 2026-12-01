@@ -1138,6 +1138,32 @@ TEST(Curl, FlatnessFlattensEachTurnAndLeftHandedWindsTheOtherWay) {
                                        ->positions());
 }
 
+TEST(Lay, LaysCombedHairFlatOntoTheScalpKeepingItsLength) {
+    // Strands combed over toward +x (a Bend), then laid onto the plane: every point over it at the
+    // offset, each segment its length, the roots where they were, the hair lying on toward +x.
+    // Strength 0: as they came.
+    ShapeGraph sg;
+    const NodeId bend = sg.add(op::kBend, sg.scatter,
+                               {{"angle", 60.0}, {"along", std::string("direction")}, {"direction", Vec3f{1.0f, 0.0f, 0.0f}}});
+    const StrandsPtr combed = sg.eval(bend);
+    const NodeId lay = sg.add(op::kLay, bend, {{"reach", 5.0}, {"softness", 0.0}, {"offset", 0.01}});
+    const StrandsPtr laid = sg.eval(lay);
+    for (std::size_t s = 0; s < laid->strandCount(); ++s) {
+        const Vec3f* a = combed->strandPoints(s);
+        const Vec3f* b = laid->strandPoints(s);
+        const std::size_t n = laid->strandPointCount(s);
+        EXPECT_EQ(b[0], a[0]);
+        for (std::size_t i = 1; i < n; ++i) {
+            EXPECT_NEAR((b[i] - b[i - 1]).length(), (a[i] - a[i - 1]).length(), 1e-4f) << "strand " << s << " segment " << i;
+            // (Over the plane: past its edge the hair lies on the edge's plane as far as it reaches.)
+            if (i > 2 && b[i].x < 0.98f) EXPECT_NEAR(b[i].y, 0.01f, 0.005f) << "strand " << s << " point " << i << ": on the plane";
+            if (b[i].x < 0.98f) EXPECT_GT(b[i].x, b[i - 1].x) << "lying toward +x";
+        }
+    }
+    sg.g.node(lay).params().set("strength", 0.0);
+    EXPECT_EQ(sg.eval(lay)->positions(), combed->positions());
+}
+
 TEST(Roll, RollsTheEndIntoAFlatCurlKeepingTheHair) {
     // Straight strands up from the plane: the last half rolled toward +z, one turn (length 2 pi
     // radius, no tightening): the strand below it as it was, every segment its length, the roll in

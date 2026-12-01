@@ -700,6 +700,16 @@ std::vector<Case> cases() {
             {"name": "near", "type": "MeshDistance", "params": {"from": "point", "near": 0.1, "far": 0.6, "invert": true}},
             {"name": "op", "type": "Width", "params": {"width": 0.02}, "paramInputs": ["width"]})",
          link("ball", "near", "mesh") + "," + link("interp", "op", "strands") + "," + link("near", "op", "width")},
+        // Lay: the hair laid down onto the scalp near its roots (softly, more toward the tips); and
+        // onto the ball where it reaches it.
+        {"Lay", "op",
+         R"({"name": "op", "type": "Lay", "params": {"reach": 0.4, "softness": 0.6, "strength": 0.8, "offset": 0.01,
+            "profile": [[0, 0.3], [1, 1]]}})",
+         link("interp", "op", "strands")},
+        {"LayOnMesh", "op",
+         R"({"name": "ball", "type": "ColliderMesh", "params": {"name": "collider"}},
+            {"name": "op", "type": "Lay", "params": {"reach": 0.6, "softness": 0.3, "offset": 0.02}})",
+         link("interp", "op", "strands") + "," + link("ball", "op", "surface")},
     };
 }
 
