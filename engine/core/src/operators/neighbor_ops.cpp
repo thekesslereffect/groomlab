@@ -74,7 +74,7 @@ public:
                 .range(0, 1),
             {"profile", Ramp::constant(1.0f), "Amount along the length, root to tip"},
             ParamSpec{"preserveLength", true, "Scale the blended strand back to its own length"}.adv(),
-            {"respectParts", true, "Never blend with a strand across a part"},
+            ParamSpec{"respectParts", true, "Never blend with a strand across a part"}.adv(),
             ParamSpec{"regionChannel", std::string("region"),
                       "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands blend "
                       "only with strands of their own region; empty, or a channel the strands lack: across regions"}

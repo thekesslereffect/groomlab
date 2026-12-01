@@ -3240,8 +3240,8 @@ TEST_P(LookEngineTest, FlyawaysStrayAsTheCpuDoes) {
     // Strays (a fraction by ID, then by a map per strand) wandering, standing out and lengthened,
     // from Flyaway and from Interpolate; a dab; drags of each of its numbers and its seed.
     const std::string params[] = {
-        R"("params": {"fraction": 0.3, "stray": 0.9, "standOut": 0.4, "lengthen": 0.3, "start": 0.2, "seed": 5})",
-        R"("params": {"fraction": {"expression": "0.5 * rand", "min": 0.0, "max": 1.0}, "stray": {"expression": "0.5 + rand", "min": 0.0, "max": 2.0},
+        R"("params": {"fraction": 0.3, "distance": 0.9, "standOut": 0.4, "lengthen": 0.3, "start": 0.2, "seed": 5})",
+        R"("params": {"fraction": {"expression": "0.5 * rand", "min": 0.0, "max": 1.0}, "distance": {"expression": "0.5 + rand", "min": 0.0, "max": 2.0},
                       "frequency": 2.5})"};
     for (const std::string& p : params) {
         SCOPED_TRACE(p);
@@ -3263,7 +3263,7 @@ TEST_P(LookEngineTest, FlyawaysStrayAsTheCpuDoes) {
     g.after = "Flyaway";
     g.afterParams = params[0];
     const std::string graph = g.json();
-    const std::pair<const char*, double> drags[] = {{"stray", 1.6},   {"standOut", 0.8}, {"lengthen", 0.6}, {"start", 0.5},
+    const std::pair<const char*, double> drags[] = {{"distance", 1.6},   {"standOut", 0.8}, {"lengthen", 0.6}, {"start", 0.5},
                                                     {"frequency", 3.0}, {"fraction", 0.5}, {"seed", 9.0}};
     for (const auto& [param, value] : drags) {
         SCOPED_TRACE(param);
@@ -3602,11 +3602,11 @@ TEST_P(LookEngineTest, CurlCoilsByTheStrandsWidthsAsTheCpuDoes) {
 TEST_P(LookEngineTest, GravityFlyawaysAndCollideStayInTheBounds) {
     // lookBounds grown by Gravity, Flyaway and Collide, at values far past the graph's.
     const std::string graph = chainGraph({{"Gravity", R"("params": {"strength": 0.5})"},
-                                          {"Flyaway", R"("params": {"fraction": 0.4, "stray": 0.8, "lengthen": 0.3})"},
+                                          {"Flyaway", R"("params": {"fraction": 0.4, "distance": 0.8, "lengthen": 0.3})"},
                                           {"Collide", R"("params": {"offset": 0.2})"}});
     GroomSession session(groom(graph));
     ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
-    const gpu::Overrides drag{{"n0", {{"strength", 2.0}}}, {"n1", {{"stray", 2.5}, {"lengthen", 0.9}, {"standOut", 1.0}}}};
+    const gpu::Overrides drag{{"n0", {{"strength", 2.0}}}, {"n1", {{"distance", 2.5}, {"lengthen", 0.9}, {"standOut", 1.0}}}};
     const Prepared p = prepare(session, drag, "interpolate");
     auto engine = backend_->engine();
     engine->setBase(p.base, session.last().scalp.get());
@@ -3677,11 +3677,11 @@ TEST_P(LookEngineTest, WindBlowsAsTheCpuDoes) {
     ViewRequest late;
     late.time = 2.7;
     const std::string params[] = {
-        R"("params": {"strength": 0.6, "gust": 0.7, "frequency": 0.4, "speed": 20.0, "turbulence": 0.5, "direction": [1.0, 0.2, 0.3], "seed": 3})",
+        R"("params": {"strength": 0.6, "gust": 0.7, "gustSize": 2.5, "speed": 20.0, "turbulence": 0.5, "direction": [1.0, 0.2, 0.3], "seed": 3})",
         R"("params": {"strength": {"expression": "0.2 + 0.6 * rand", "min": 0.0, "max": 2.0}, "gust": 0.0, "turbulence": 0.0,
                       "direction": [0.0, -1.0, 1.0]})",
         // Looped (the time 2.7 s past the range, repeating it): the noises on the loop's circle.
-        R"("params": {"strength": 0.6, "gust": 0.7, "frequency": 0.4, "speed": 20.0, "turbulence": 0.5, "direction": [1.0, 0.2, 0.3],
+        R"("params": {"strength": 0.6, "gust": 0.7, "gustSize": 2.5, "speed": 20.0, "turbulence": 0.5, "direction": [1.0, 0.2, 0.3],
                       "loop": true, "loopStart": 1, "loopEnd": 37})"};
     for (const std::string& p : params) {
         SCOPED_TRACE(p);
@@ -3716,7 +3716,7 @@ TEST_P(LookEngineTest, WindBlowsAsTheCpuDoes) {
         ASSERT_TRUE(committed.evaluate(late).strands);
         expectPointsClose(runAndCompare(dragged, overrides, committed));
     };
-    const std::pair<const char*, double> drags[] = {{"strength", 0.9}, {"gust", 0.3},       {"frequency", 0.8},
+    const std::pair<const char*, double> drags[] = {{"strength", 0.9}, {"gust", 0.3},       {"gustSize", 1.25},
                                                     {"speed", 45.0},   {"turbulence", 0.1}, {"seed", 7.0}};
     for (const auto& [param, value] : drags) {
         SCOPED_TRACE(param);
@@ -3728,7 +3728,7 @@ TEST_P(LookEngineTest, WindBlowsAsTheCpuDoes) {
     // Looped: drags of the numbers its circle comes from.
     LookGraph looped = g;
     looped.afterParams = params[2];
-    for (const auto& [param, value] : {std::pair<const char*, double>{"speed", 45.0}, {"frequency", 0.8}}) {
+    for (const auto& [param, value] : {std::pair<const char*, double>{"speed", 45.0}, {"gustSize", 1.25}}) {
         SCOPED_TRACE(std::string("looped ") + param);
         GroomSession dragged(groom(looped.json()));
         ASSERT_TRUE(dragged.evaluate(late).strands);
@@ -5252,18 +5252,18 @@ TEST_P(LookEngineTest, BendBendsAsTheCpuDoes) {
 }
 
 TEST_P(LookEngineTest, DirectionTurnsAsTheCpuDoes) {
-    // Its inclination and roll with random spreads (roll 0 along a direction laid on the scalp, then
+    // Its lift and roll with random spreads (roll 0 along a direction laid on the scalp, then
     // along the scalp's U), part of the way, two of its params by maps per strand; from Direction and
     // from Interpolate; a dab; drags.
     const std::pair<std::string, bool> cases[] = {
-        {R"("params": {"inclination": 60.0, "roll": 30.0, "rollRandom": 20.0, "inclinationRandom": 5.0, "seed": 2, "along": "direction"})", false},
-        {R"("params": {"inclination": {"expression": "rand", "min": 20.0, "max": 80.0}, "strength": {"expression": "rand", "min": 0.2, "max": 1.0},
+        {R"("params": {"lift": 30.0, "roll": 30.0, "rollRandom": 20.0, "liftRandom": 5.0, "seed": 2, "along": "direction"})", false},
+        {R"("params": {"lift": {"expression": "rand", "min": 70.0, "max": 10.0}, "strength": {"expression": "rand", "min": 0.2, "max": 1.0},
                        "roll": 45.0, "along": "direction", "direction": [1.0, 0.0, 0.0]})",
          false},
-        {R"("params": {"inclination": 70.0, "roll": {"expression": "rand", "min": -90.0, "max": 90.0}, "strength": 0.6})", true},
+        {R"("params": {"lift": 20.0, "roll": {"expression": "rand", "min": -90.0, "max": 90.0}, "strength": 0.6})", true},
         // All five mapped (each its own field).
-        {R"("params": {"inclination": {"expression": "rand", "min": 20.0, "max": 80.0}, "roll": {"expression": "rand", "min": -60.0, "max": 60.0},
-                       "strength": {"expression": "rand", "min": 0.3, "max": 1.0}, "inclinationRandom": {"expression": "rand", "min": 0.0, "max": 15.0},
+        {R"("params": {"lift": {"expression": "rand", "min": 70.0, "max": 10.0}, "roll": {"expression": "rand", "min": -60.0, "max": 60.0},
+                       "strength": {"expression": "rand", "min": 0.3, "max": 1.0}, "liftRandom": {"expression": "rand", "min": 0.0, "max": 15.0},
                        "rollRandom": {"expression": "rand", "min": 0.0, "max": 40.0}, "along": "direction", "seed": 3})",
          false}};
     for (const auto& [params, uvs] : cases) {
@@ -5272,11 +5272,11 @@ TEST_P(LookEngineTest, DirectionTurnsAsTheCpuDoes) {
         GroomData data = uvs ? paintedGroom(graph) : groom(graph);
         EXPECT_SHAPER_MATCHES(data, "n0");
     }
-    const std::string graph = shaperGraph("Direction", R"("params": {"inclination": 50.0, "roll": 20.0, "along": "direction", "rollRandom": 10.0})");
-    EXPECT_SHAPER_DRAG(graph, "n0", "inclination", 75.0, 75.0);
+    const std::string graph = shaperGraph("Direction", R"("params": {"lift": 40.0, "roll": 20.0, "along": "direction", "rollRandom": 10.0})");
+    EXPECT_SHAPER_DRAG(graph, "n0", "lift", 15.0, 15.0);
     EXPECT_SHAPER_DRAG(graph, "n0", "roll", -40.0, -40.0);
     EXPECT_SHAPER_DRAG(graph, "n0", "strength", 0.5, 0.5);
-    EXPECT_SHAPER_DRAG(graph, "n0", "inclinationRandom", 12.0, 12.0);
+    EXPECT_SHAPER_DRAG(graph, "n0", "liftRandom", 12.0, 12.0);
     EXPECT_SHAPER_DRAG(graph, "n0", "rollRandom", 60.0, 60.0);
     EXPECT_SHAPER_DRAG(graph, "n0", "seed", 4.0, 4);
     EXPECT_SHAPER_DRAG(graph, "n0", "direction", Vec3f(0.0f, 0.0f, 1.0f), nlohmann::json::array({0.0, 0.0, 1.0}));
@@ -6633,8 +6633,8 @@ TEST(CpuEngine, TheOperatorsGiveTheirStagesBits) {
         {"Displace", R"("params": {"distance": 0.08, "along": "direction", "direction": {"expression": "[y, 1, 0]"}})", false, true},
         {"Part", R"("params": {"strength": 0.8, "width": 0.3})"},
         {"Part", R"("params": {"strength": {"expression": "0.4 + 0.6 * rand", "min": 0.0, "max": 1.0}, "width": 0.5, "profile": [[0, 0], [1, 1]]})"},
-        {"Flyaway", R"("params": {"stray": 0.1, "fraction": 0.3, "frequency": 3.0, "start": 0.2, "standOut": 0.3, "lengthen": 0.2, "seed": 5})"},
-        {"Flyaway", R"("params": {"stray": {"expression": "0.05 + 0.1 * rand", "min": 0.0, "max": 1.0}, "fraction": {"expression": "rand", "min": 0.0, "max": 0.6}})"},
+        {"Flyaway", R"("params": {"distance": 0.1, "fraction": 0.3, "frequency": 3.0, "start": 0.2, "standOut": 0.3, "lengthen": 0.2, "seed": 5})"},
+        {"Flyaway", R"("params": {"distance": {"expression": "0.05 + 0.1 * rand", "min": 0.0, "max": 1.0}, "fraction": {"expression": "rand", "min": 0.0, "max": 0.6}})"},
         {"Twist", R"("params": {"turns": 0.6})"},
         {"Twist", R"("params": {"turns": {"expression": "0.3 + rand", "min": -2.0, "max": 2.0}, "profile": [[0, 0], [1, 1]]})"},
         {"Tangle", R"("params": {"strength": 0.6, "fraction": 0.5})"},

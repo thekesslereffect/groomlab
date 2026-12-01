@@ -164,7 +164,7 @@ public:
                       "Each strand's saturation up to this share more or less, at random (mappable; grey and white stay neutral)",
                       "fraction"}
                 .range(0, 1)
-                .in("Random"),
+                .in("Random").adv(),
             ParamSpec{"clumpShare", 0.5,
                       "How much of the randomness the strands of one clump share: 0 each strand its own, 1 the whole clump "
                       "alike (mappable; needs a Clump before HairColor: its clumpChannel)",
@@ -175,7 +175,7 @@ public:
                       "The channel naming each strand's clump, for clumpShare: a Clump's clumpChannel (clumpId by default; "
                       "with chained Clumps, the one whose clumps should share a color)"}
                 .in("Random")
-                .readsChannel(true, "clumpShare"),
+                .readsChannel(true, "clumpShare").adv(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).in("Advanced").adv(),
             // ---- The tips.
             ParamSpec{"tipColor", Vec3f(0.55f, 0.42f, 0.28f),
@@ -197,7 +197,7 @@ public:
                       "fraction"}
                 .range(0, 1)
                 .soft(0, 0.5)
-                .in("Tip"),
+                .in("Tip").adv(),
             // ---- The highlight (hair_color.h hairLobes: kDefaultHairSpecular, kDefaultHairRoughness
             // and kDefaultHairTilt, as doubles).
             ParamSpec{"specular", 0.3, "Highlight strength, 0 none to 1 bright (mappable; 0.3 is aiStandardHair's full specular tint)"}

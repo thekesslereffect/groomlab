@@ -2677,7 +2677,7 @@ public:
                 .range(0, 1)
                 .formerDefault(2, 0.0)
                 .addedIn(2)
-                .in("Sections"),
+                .in("Sections").adv(),
             ParamSpec{"inflate", 0.5, "How fat the sections are, whatever separate is: 0 their own size, 1 grown "
                                       "until, pressed, they fill the braid, the grooves between them shallow; above 1 "
                                       "(typed, up to 4) overdriven, pressed flatter against each other. Pressed "
@@ -2781,7 +2781,7 @@ public:
                       "that spot (as many as its share of the section's hair takes), so clumps made before braiding "
                       "show inside the sections. Empty, or with feed: each strand its own spot"}
                 .readsChannel(true)
-                .in("Strands"),
+                .in("Strands").adv(),
             ParamSpec{"gatherSmoothness", 0.0, "How gradually the weave starts where the hair has gathered: 0 at once; "
                                                "more, the sections begin as one round bundle and their crossings grow "
                                                "over up to four weave steps (mappable, per braid)", "fraction"}
@@ -2824,16 +2824,16 @@ public:
                 .range(0, 32)
                 .soft(0, 8)
                 .in("Ties"),
-            ParamSpec{"tieLength", 0.5, "Each tie's length, in braid widths (mappable, per braid)"}.atLeast(0.05).soft(0.1, 2).in("Ties"),
+            ParamSpec{"tieLength", 0.5, "Each tie's length, in braid widths (mappable, per braid)"}.atLeast(0.05).soft(0.1, 2).in("Ties").adv(),
             ParamSpec{"tieSpacing", 0.0, "From one tie to the next, in braid widths (0: spread along the braid; mappable, per braid)"}
                 .atLeast(0)
                 .soft(0, 4)
-                .in("Ties"),
+                .in("Ties").adv(),
             ParamSpec{"cinch", 0.35, "How much the braid narrows inside a tie (mappable, per braid)", "fraction"}.range(0, 0.9).in("Ties"),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).in("Strands").adv(),
-            {"display", std::string("hair"), "hair: the braided strands; paths: each braid's path and its sections' "
+            ParamSpec{"display", std::string("hair"), "hair: the braided strands; paths: each braid's path and its sections' "
                                              "center curves in their place, to see the weave",
-             "", {"hair", "paths"}},
+             "", {"hair", "paths"}}.adv(),
         };
     }
 

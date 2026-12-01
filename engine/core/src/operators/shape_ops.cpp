@@ -467,11 +467,11 @@ public:
                 .soft(1, 45)
                 .when("mode", {"curvature"}),
             // Braided strands (a Braid's woven hair): a mode and controls of their own (BraidPoints).
-            {"braidMode", std::string("keep"), "Braided strands (a Braid's woven hair), whatever the others' mode: keep: the "
+            ParamSpec{"braidMode", std::string("keep"), "Braided strands (a Braid's woven hair), whatever the others' mode: keep: the "
                                                "points the Braid weaves them with (its resolution); even: braidSegments each; "
                                                "curvature: fewer on their straight runs, placed where they bend; length: "
                                                "fewer for shorter braided strands",
-             "", {"keep", "even", "curvature", "length"}},
+             "", {"keep", "even", "curvature", "length"}}.adv(),
             notAnimatable({"braidSegments", std::int64_t{0}, "Segments per braided strand: even, that many; curvature, at "
                                                              "most that many; length, the longest braided strand's. 0: as "
                                                              "many as each has"})

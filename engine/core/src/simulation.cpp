@@ -840,7 +840,7 @@ SimSettings SimSettings::fromParams(const ParamSet& p) {
     s.windDirection = p.getVec3("windDirection", s.windDirection);
     s.windGust = f("windGust", s.windGust);
     s.windFrequency = f("windFrequency", s.windFrequency);
-    s.rootStiffnessProfile = p.getRamp("rootStiffnessProfile", s.rootStiffnessProfile);
+    s.rootStiffnessProfile = p.getRamp("holdProfile", s.rootStiffnessProfile);
     s.inertia = f("inertia", s.inertia);
     s.collideScalp = p.getBool("collideScalp", s.collideScalp);
     s.collisionOffset = f("collisionOffset", s.collisionOffset);
@@ -862,7 +862,7 @@ SimSettings SimSettings::fromParams(const ParamSet& p) {
     s.dryTime = f("dryTime", s.dryTime);
     s.wetWeight = f("wetWeight", s.wetWeight);
     s.rain = f("rain", s.rain);
-    s.rootStiffness = f("rootStiffness", s.rootStiffness);
+    s.rootStiffness = f("hold", s.rootStiffness);
     s.mass = f("mass", s.mass);
     s.strength = f("strength", s.strength);
     s.volume = f("volume", s.volume);
@@ -949,7 +949,7 @@ std::uint64_t parseSimulationStamp(const std::string& text) {
 
 const std::vector<std::string>& simulationMapParams() {
     static const std::vector<std::string> kNames{"stretchStiffness", "bend", "twist", "damping",
-                                                 "drag", "rootStiffness", "mass", "strength", "collisionOffset"};
+                                                 "drag", "hold", "mass", "strength", "collisionOffset"};
     return kNames;
 }
 
@@ -2147,8 +2147,8 @@ std::string simulatePresetParamsJson(const std::string& name) {
         params.set("twist", twist);
         params.set("damping", damping);
         params.set("drag", drag);
-        params.set("rootStiffness", rootStiffness);
-        params.set("rootStiffnessProfile", std::move(profile));
+        params.set("hold", rootStiffness);
+        params.set("holdProfile", std::move(profile));
         params.set("inertia", inertia);
         params.set("iterations", iterations);
     };

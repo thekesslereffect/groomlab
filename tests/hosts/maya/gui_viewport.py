@@ -2774,7 +2774,7 @@ def gpu_preview_check():
     # Mapped params and world-space noise: Curl's radius by an expression along the strand, Noise
     # in world space; a drag of Noise's frequency draws what its commit draws.
     groomlab.set_param(groom, "curl", "radius", {"expression": "0.01 + 0.03 * pt", "min": 0.0, "max": 1.0})
-    groomlab.set_param(groom, "noise", "space", "world")
+    groomlab.set_param(groom, "noise", "coherence", "world")
     cmds.refresh(currentView=True, force=True)
     taken = cmds.groomLabGpuPreview(shape, node="noise", param="frequency", value=3.0)
     drawn = shot("gpu_mapped")
@@ -2789,7 +2789,7 @@ def gpu_preview_check():
     # with hold the commit's at the same value. (Maya 2022 did not cull the item with stale bounds
     # in this view beside the groom; the frame is compared all the same.)
     groomlab.set_param(groom, "curl", "radius", 0.02)
-    groomlab.set_param(groom, "noise", "space", "strand")
+    groomlab.set_param(groom, "noise", "coherence", "strand")
     # (Curl at the points it is given: the noise stretches the strands to many more turns, and a
     # commit adding points to them would draw rounder curls than the GPU's preview of the drag.)
     groomlab.set_param(groom, "curl", "tolerance", 0.0)

@@ -2129,6 +2129,51 @@ float fieldOf(Graph& graph, NodeId id) {
     return field ? field->atRoot(StrandRoot{}) : -1.0f;
 }
 
+TEST(GraphIo, ParamsSavedUnderTheirOldNamesLoadIntoTheNew) {
+    // Renamed params (ParamSpec::renamedFrom): a graph saved before loads into the new names, its
+    // values read in their terms (Direction's lift 90 less the inclination, a map's ends too; Wind's
+    // gust size one over its frequency), its param inputs, links and a compound's exposes renamed.
+    const std::string saved = R"({"nodes": [
+        {"name": "noise", "type": "Noise", "params": {"space": "world"}},
+        {"name": "fly", "type": "Flyaway", "params": {"stray": 0.4}, "paramInputs": ["stray"]},
+        {"name": "dir", "type": "Direction", "params": {"inclination": 30.0, "inclinationRandom": 5.0}},
+        {"name": "mapped", "type": "Direction", "params": {"inclination": {"expression": "rand", "min": 10.0, "max": 80.0}}},
+        {"name": "wind", "type": "Wind", "params": {"frequency": 0.1}},
+        {"name": "merge", "type": "Merge", "params": {"blend": 0.3}},
+        {"name": "sim", "type": "Simulate", "params": {"rootStiffness": 0.7}},
+        {"name": "field", "type": "Map", "params": {"name": "mask"}},
+        {"name": "wrap", "type": "Compound", "params": {"definition": {"graph": {"nodes": [
+            {"name": "n", "type": "Noise", "params": {"space": "world"}}], "connections": []}, "expose": {"how": "n.space"}}}},
+        {"name": "out", "type": "Output"}],
+        "connections": [{"from": "field", "to": "fly", "input": "stray"}], "output": "out"})";
+    const GraphDocument doc = loadGraphJson(saved);
+    const auto params = [&](const char* name) -> const ParamSet& { return doc.graph.node(doc.node(name)).params(); };
+    EXPECT_EQ(params("noise").getString("coherence"), "world");
+    EXPECT_DOUBLE_EQ(params("fly").getDouble("distance"), 0.4);
+    EXPECT_DOUBLE_EQ(params("dir").getDouble("lift"), 60.0);
+    EXPECT_DOUBLE_EQ(params("dir").getDouble("liftRandom"), 5.0);
+    const MapRef* map = std::get_if<MapRef>(&params("mapped").get("lift"));
+    ASSERT_TRUE(map);
+    EXPECT_FLOAT_EQ(map->min, 80.0f);
+    EXPECT_FLOAT_EQ(map->max, 10.0f);
+    EXPECT_DOUBLE_EQ(params("wind").getDouble("gustSize"), 10.0);
+    EXPECT_DOUBLE_EQ(params("merge").getDouble("seamWidth"), 0.3);
+    EXPECT_DOUBLE_EQ(params("sim").getDouble("hold"), 0.7);
+    std::size_t slot = 0;
+    const auto inputs = doc.graph.inputSpecs(doc.node("fly"));
+    while (slot < inputs.size() && inputs[slot].name != "distance") ++slot;
+    ASSERT_LT(slot, inputs.size()) << "the param input under its new name";
+    NodeId src = 0;
+    EXPECT_TRUE(doc.graph.inputSource(doc.node("fly"), slot, &src));
+    EXPECT_EQ(src, doc.node("field"));
+    // Saved again: the new names alone.
+    const std::string again = saveGraphJson(doc);
+    for (const char* old : {"\"space\"", "\"stray\"", "\"inclination\"", "\"rootStiffness\"", "n.space"}) {
+        EXPECT_EQ(again.find(old), std::string::npos) << old;
+    }
+    EXPECT_NE(again.find("n.coherence"), std::string::npos);
+}
+
 TEST(Notes, RestoreLengthWithNothingToRestoreFromSaysSo) {
     // Its strands pass through, as ever, and a note says why: nothing on its reference input.
     const std::string graph =

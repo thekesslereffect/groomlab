@@ -1224,14 +1224,14 @@ public:
                                           "no other guide reaches (2 neighbors or more)"}
                 .atLeast(0)
                 .soft(0, 1)
-                .when("neighbors", {"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"}),
+                .when("neighbors", {"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"}).adv(),
             ParamSpec{"blend", std::string("directions"), "How the guides' shapes combine: offsets: their points averaged (guides "
                                                        "pointing different ways pull the strand in, preserveLength scales it "
                                                        "back); directions: each segment along their segments' average way, "
                                                        "at their average length (no pulling in; a strand between two parted "
                                                        "guides keeps their length)", "", {"offsets", "directions"}}
                 .when("take", {"shape"})
-                .formerDefault(2, std::string("offsets")),
+                .formerDefault(2, std::string("offsets")).adv(),
             ParamSpec{"followBends", 0.0,
                       "How much each strand's place round its guides turns with them as they bend and curl (mappable): "
                       "0 each strand a copy of its guides moved over to its root (a lock bent over flattens into a "
@@ -1267,7 +1267,7 @@ public:
                 .atLeast(0.01)
                 .soft(0.5, 20)
                 .in("Curls")
-                .when("take", {"shape"}),
+                .when("take", {"shape"}).adv(),
             ParamSpec{"respectParts", true, "Never blend guides from the other side of a part"}.adv(),
             ParamSpec{"followSurface", true, "Measure how far guides reach along the scalp (the scalp input), not in a "
                                               "straight line, so they do not reach across an ear, a fold or a thin shell "

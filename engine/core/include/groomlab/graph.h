@@ -427,6 +427,14 @@ struct ParamSpec {
     // older version does nothing with it until it is upgraded, so no panel lists it there
     // (param_conditions.h paramInVersion; the spec JSON's "addedIn").
     int added = 0;
+    // The name the param was saved under before it was renamed (empty: never), and how its value
+    // reads in the new name's terms: a graph's JSON holding the old name loads into the new one
+    // (graph_io renameRetired: its params, paramInputs, paramControls, links to it, a compound's
+    // exposes), so saved grooms and presets keep working (a script setting the old name by hand
+    // takes the new one).
+    enum class Renamed { Same, Complement90, Reciprocal };
+    std::string renamedFrom = {};
+    Renamed renamedValue = Renamed::Same;
 
     // The spec with hard limits (and the slider's range, unless one is set).
     ParamSpec range(double lo, double hi) const {
@@ -494,6 +502,13 @@ struct ParamSpec {
     ParamSpec units(std::string u) const {
         ParamSpec s = *this;
         s.unit = std::move(u);
+        return s;
+    }
+    // Saved before under `old` (renamedFrom), its value `how` read in this param's terms.
+    ParamSpec renamed(std::string old, Renamed how = Renamed::Same) const {
+        ParamSpec s = *this;
+        s.renamedFrom = std::move(old);
+        s.renamedValue = how;
         return s;
     }
     // `unit` only while `param` holds one of `values`, for nodes saved before `version` (from it on,

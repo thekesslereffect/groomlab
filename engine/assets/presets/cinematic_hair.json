@@ -29,7 +29,7 @@
     {"name": "interpolate1", "type": "Interpolate", "params": {"blend": "offsets"}, "ui": {"x": 480, "y": 180}},
     {"name": "collide", "type": "Collide", "params": {"maxDepth": 1.5, "offset": 0.025}, "ui": {"x": 2880, "y": 0}},
     {"name": "noise1", "type": "Noise", "params": {"amplitude": 0.401, "fraction": 0.243, "frequency": 0.367, "octaves": 2, "profile": [[0.0, 0.1393], [0.0961, 0.5902], [0.3874, 1.0], [0.7968, 1.0], [1.0, 0.8607]], "seed": 1}, "ui": {"x": 1440, "y": 0}},
-    {"name": "flyaway", "type": "Flyaway", "params": {"fraction": 0.017, "frequency": 1.395, "lengthen": 0.0, "standOut": 0.0, "start": 0.0, "stray": 1.224}, "ui": {"x": 1680, "y": 0}}
+    {"name": "flyaway", "type": "Flyaway", "params": {"fraction": 0.017, "frequency": 1.395, "lengthen": 0.0, "standOut": 0.0, "start": 0.0, "distance": 1.224}, "ui": {"x": 1680, "y": 0}}
   ],
   "connections": [
     {"from": "scalp", "to": "scatter", "input": "scalp"},

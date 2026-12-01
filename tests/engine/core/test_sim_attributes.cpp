@@ -215,7 +215,7 @@ TEST(SimAttributes, MapsAtTheDefaultsAreTheSolverAsItWas) {
     const std::vector<Vec3f> plain = run(s, {guides, sphere, {}}, 16);
     ParamSet params;
     const std::pair<const char*, float> defaults[] = {{"stretchStiffness", 1.0f}, {"bend", 0.5f}, {"twist", 0.5f},
-                                                      {"damping", 0.1f},          {"drag", 0.05f},       {"rootStiffness", 1.0f},
+                                                      {"damping", 0.1f},          {"drag", 0.05f},       {"hold", 1.0f},
                                                       {"mass", 1.0f},             {"strength", 1.0f}};
     for (const auto& [name, value] : defaults) {
         MapRef m;
@@ -280,7 +280,7 @@ TEST(SimAttributes, MassAndStiffnessMapsChangeTheMotionAsPainted) {
     SimSettings held = unitSettings();
     held.rootStiffnessProfile = Ramp::constant(0.5f);
     ParamSet freed;
-    freed.set("rootStiffness", guideMap("mask"));  // mask 0: scale 0, free
+    freed.set("hold", guideMap("mask"));  // mask 0: scale 0, free
     SimInputs part{guides, nullptr, {}};
     part.maps = simulationMaps(freed, *guides, nullptr);
     const std::vector<Vec3f> r = run(held, part, 24);

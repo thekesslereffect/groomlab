@@ -340,7 +340,7 @@ and any `attribute_map` of that name then reads the strands per point (see below
 
 - **Mappable parameters** include `Scatter.density`, `Clump.strength`, `Noise.amplitude`,
   `Curl.radius`, `Noise.fraction`, `Length.keep`, `Width.width`, `Blend.mix`,
-  `HairColor.tipStrength`, `Flyaway.fraction` and `stray`, `Tangle.fraction` and `strength`,
+  `HairColor.tipStrength`, `Flyaway.fraction` and `distance`, `Tangle.fraction` and `strength`,
   `HairColor.melanin`, `redness`, `greys`, `specular` and `roughness`, `Bands.strength`,
   `FeatherColor.iridescence`, `RenderData.opacity`, `Attribute.value`.
 - **Per-point maps:** a map varies along each strand when it is an `attribute_map` naming a

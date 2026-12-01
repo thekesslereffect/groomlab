@@ -95,8 +95,10 @@ bool blankGraph(const std::string& text);
 // The graph a groom evaluates, as text: defaultGraphJson() for a blank one, else `text` as is.
 std::string graphOrDefault(const std::string& text);
 
-// A graph saved before a node type was renamed, with its nodes' types renamed (in compounds too):
-// Sculpt is SculptGuides since 0.52.0. `text` as is when it names no old type. parse() and
+// A graph saved before a node type or a param was renamed, with its nodes' types renamed (in
+// compounds too: Sculpt is SculptGuides since 0.52.0) and their params (ParamSpec::renamedFrom: in
+// params, paramInputs, paramControls, the links to them and a compound's exposes; Direction's
+// inclination is its lift, 90 less). `text` as is when it names no old type or param. parse() and
 // GroomSession::setGraphJson rename as they read; Maya writes the result back to a groom's graph
 // when a scene opens, so its own checks of a node's type see the new name.
 std::string renameRetiredNodeTypes(const std::string& text);

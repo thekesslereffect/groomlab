@@ -93,9 +93,9 @@ public:
             ParamSpec{"startAngle", 0.0, "Where round the middle the hair starts winding, degrees (mappable, per bun)", "angle"}
                 .soft(-180, 180)
                 .adv(),
-            {"axis", std::string("guide"),
+            ParamSpec{"axis", std::string("guide"),
              "The bun's axis: guide, along each guide (root to tip); normal, out of the scalp at its root", "",
-             {"guide", "normal"}},
+             {"guide", "normal"}}.adv(),
         };
     }
 

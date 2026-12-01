@@ -47,7 +47,9 @@ class FlyawayOp : public Operator {
 public:
     std::string typeName() const override { return op::kFlyaway; }
     // 2: fraction 0.01 by default (nodes saved before keep 0.03: ParamSpec::formerDefault).
-    int version() const override { return 3; }  // 3: where strays leave (start) by arc length, not point index
+    // 3: where strays leave (start) by arc length, not point index; standOut 0.2 for new nodes (the
+    // presets' 0 to 0.35; before 0.5).
+    int version() const override { return 3; }
     // Its strays flagged, on top of an earlier Flyaway's.
     std::vector<ChannelWrite> channelWrites() const override { return {{"flyaway", "", true}}; }
     std::string category() const override { return "look"; }
@@ -55,12 +57,15 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"fraction", 0.01, "Fraction of strands that stray (mappable)", "fraction"}.soft(0, 1).formerDefault(2, 0.03),
-            ParamSpec{"stray", 0.75, "How far strays wander from the flow at the tip, scene units (mappable)", "length"}
+            ParamSpec{"distance", 0.75, "How far strays wander from the flow at the tip, scene units (mappable)", "length"}
+                .renamed("stray")
                 .soft(0, 3),
-            ParamSpec{"frequency", 1.5, "Arcs per strand length (mappable)"}.soft(0, 5),
+            ParamSpec{"frequency", 1.5, "Arcs per strand length (mappable)"}.soft(0, 5).adv(),
             ParamSpec{"start", 0.25, "Where along the length strays leave the flow, 0 root to 1 tip (mappable)"}.range(0, 0.99),
-            ParamSpec{"standOut", 0.5, "How much strays stand out along their root direction, 0-1 (mappable)", "fraction"}.range(0, 1),
-            ParamSpec{"lengthen", 0.15, "Extra length of strays, a fraction of their length (up to; mappable)"}.atLeast(0).soft(0, 1),
+            ParamSpec{"standOut", 0.2, "How much strays stand out along their root direction, 0-1 (mappable)", "fraction"}
+                .range(0, 1)
+                .formerDefault(3, 0.5),
+            ParamSpec{"lengthen", 0.15, "Extra length of strays, a fraction of their length (up to; mappable)"}.atLeast(0).soft(0, 1).adv(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv(),
         };
     }
@@ -85,7 +90,7 @@ private:
         const StrandsPtr in = requireStrands(inputs, op::kFlyaway);
         const ScalpMesh* scalp = scalpOf(ctx);
         const ScalarField fractionField(params(), "fraction", scalp);
-        const ScalarField strayField(params(), "stray", scalp);
+        const ScalarField strayField(params(), "distance", scalp);
         fractionField.validate(*in);
         strayField.validate(*in);
         const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
@@ -182,7 +187,7 @@ public:
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Strands stick only to strands of their own clump (this channel, which a Clump writes), never "
                       "across the gap to the next clump; empty, or a channel the strands lack: across clumps"}
-                .readsChannel(true),
+                .readsChannel(true).adv(),
             ParamSpec{"regionChannel", std::string("region"),
                       "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands stick "
                       "only to strands of their own region; empty, or a channel the strands lack: across regions"}

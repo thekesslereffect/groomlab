@@ -213,12 +213,12 @@ public:
             notAnimatable({"levels", std::int64_t{3},
                            "How many sizes of clump nest inside one another, each half the size of the one above, "
                            "the smallest forming nearest the root"})
-                .range(1, kMaxLevels),
+                .range(1, kMaxLevels).adv(),
             notAnimatable({"randomness", 0.3,
                            "How random the clumps' centers are: 0 evenly spread, 1 at random (some side by side), "
                            "up to 2. As Clump's", "fraction"})
                 .range(0, 2)
-                .soft(0, 1),
+                .soft(0, 1).adv(),
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Per-strand channel receiving the biggest clumps' numbers (what a Cards, Twist or HairColor's "
                       "clumpShare after it follows); each smaller level writes it with the level's halvings after "

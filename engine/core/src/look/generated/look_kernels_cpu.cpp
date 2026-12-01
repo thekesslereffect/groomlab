@@ -32286,24 +32286,27 @@ void _DirectionCS(void* _S3212, void* entryPointParams_48, void* globalParams_49
 
     float _S3222 = directionParam_0((&kernelContext_262)->globalParams_0->Look_0->gFlag_0.y, (&kernelContext_262)->globalParams_0->Look_0->gValue_0.x, _S3214, &kernelContext_262);
 
+
+    float incline_0 = 90.0f - _S3222;
+
     float _S3223 = directionParam_0((&kernelContext_262)->globalParams_0->Look_0->gFlag_0.z, (&kernelContext_262)->globalParams_0->Look_0->gValue_0.y, _S3214, &kernelContext_262);
 
     float _S3224 = directionParam_0((&kernelContext_262)->globalParams_0->Look_0->gFlag2_0.x, (&kernelContext_262)->globalParams_0->Look_0->gValue_0.w, _S3214, &kernelContext_262);
 
     float _S3225 = directionParam_0((&kernelContext_262)->globalParams_0->Look_0->gFlag2_0.y, (&kernelContext_262)->globalParams_0->Look_0->gValue2_0.w, _S3214, &kernelContext_262);
 
-    float incline_0;
+    float incline_1;
 
     if(_S3224 > 0.0f)
     {
 
-        incline_0 = _S3222 + _S3224 * _S3221.x;
+        incline_1 = incline_0 + _S3224 * _S3221.x;
 
     }
     else
     {
 
-        incline_0 = _S3222;
+        incline_1 = incline_0;
 
     }
 
@@ -32323,7 +32326,7 @@ void _DirectionCS(void* _S3212, void* entryPointParams_48, void* globalParams_49
     if(((&kernelContext_262)->globalParams_0->Look_0->gFlag2_0.z) != 0U)
     {
 
-        incline_0 = (groomlab_min((incline_0), (90.0f)));
+        incline_1 = (groomlab_min((incline_1), (90.0f)));
 
     }
 
@@ -32331,7 +32334,7 @@ void _DirectionCS(void* _S3212, void* entryPointParams_48, void* globalParams_49
 
     RootAxes_0 _S3227 = rootAxesOf_0(_S3214, _S3215, _S3216, Vector<float, 3> {_S3226.x, _S3226.y, _S3226.z}, ((&kernelContext_262)->globalParams_0->Look_0->gFlag_0.x) != 0U, &kernelContext_262);
 
-    float i_99 = incline_0 * 0.01745329238474369f;
+    float i_99 = incline_1 * 0.01745329238474369f;
 
     float r_43 = roll_0 * 0.01745329238474369f;
     Vector<float, 3>  target_11 = _S3227.n_7 * (Vector<float, 3> )(groomlab_pm_cos((i_99))) + (_S3227.t_2 * (Vector<float, 3> )(groomlab_pm_cos((r_43))) + _S3227.b_5 * (Vector<float, 3> )(groomlab_pm_sin((r_43)))) * (Vector<float, 3> )(groomlab_pm_sin((i_99)));

@@ -3630,7 +3630,8 @@ hosts (`missingInstancePrototypes`, `scales.h`).
 - How much of a node's effect is `strength`. A param that would only blend the result with the
   input is left out: `affect` does that on every node.
 - A choice of way is `along` (the scalp's U direction is `tangent`); a world vector is
-  `direction`; `space` is only strand or world.
+  `direction`; what moves as one is `coherence` (Noise: strand or world; Curl: strand or clump);
+  Transform's frame is `space` (strand or world).
 - A node's one ramp along the strand is `profile`; the ramp of a param `x` is `xProfile`.
 - A param naming the clump channel is `clumpChannel`; other channel params say what they hold.
 - A field's output range is `min`/`max` (set in reverse, it inverts); Control's `min`/`max` are

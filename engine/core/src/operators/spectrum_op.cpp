@@ -148,12 +148,12 @@ public:
                                             "is low (scene units)", "length"}
                 .range(0.001, 1000)
                 .soft(0.5, 20)
-                .in("Bands"),
+                .in("Bands").adv(),
             ParamSpec{"highWavelength", 1.0, "Where the high band starts: the length of hair a swing takes, this short or "
                                              "shorter is high (scene units)", "length"}
                 .range(0.001, 1000)
                 .soft(0.05, 5)
-                .in("Bands"),
+                .in("Bands").adv(),
         };
     }
 

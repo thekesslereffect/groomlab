@@ -138,7 +138,7 @@ public:
                       "Smooth random variation of the spacing along each strand (each clump's with coherence clump), 0-1 "
                       "(mappable): the frequency varies by up to this share every turn or two",
                       "fraction"}
-                .range(0, 1),
+                .range(0, 1).adv(),
             {"profile", Ramp{{0.0f, 0.0f}, {0.25f, 1.0f}, {1.0f, 1.0f}},
              "Radius along the length, root to tip (eased in from 0 at the root over the first quarter turn)"},
             {"shape", std::string("helix"),

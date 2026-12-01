@@ -758,7 +758,7 @@ TEST(Incremental, SwitchMergeBlendCullAndBraidFollowDabs) {
     const ChainEdit seam = [&](Chain& c) {
         masked(c);
         c.node(op::kSwitch).params().set("index", std::int64_t{1});
-        c.node(op::kMerge).params().set("blend", 0.2);
+        c.node(op::kMerge).params().set("seamWidth", 0.2);
     };
     seam(*chain);
     for (int dab = 0; dab < 3; ++dab) {

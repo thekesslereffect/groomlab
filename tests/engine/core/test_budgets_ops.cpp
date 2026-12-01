@@ -161,7 +161,7 @@ TEST(Budget, ShapeOperatorsOnAHead) {
     report("Noise (strand space, smooth)", *in, timeOp(op::kNoise, in, [](Operator& o) { o.params().set("amplitude", 0.5); }));
     report("Noise (world space)", *in, timeOp(op::kNoise, in, [](Operator& o) {
                o.params().set("amplitude", 0.5);
-               o.params().set("space", std::string("world"));
+               o.params().set("coherence", std::string("world"));
            }));
     report("Noise (kinky: frizz)", *in, timeOp(op::kNoise, in, [](Operator& o) {
                o.params().set("amplitude", 0.3);

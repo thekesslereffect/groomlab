@@ -1202,7 +1202,7 @@ public:
                       "(a rope's plies, coils) stay with the same stretch of it however long each is. After a Braid "
                       "(centersFrom upstreamClump by braidSection) fit takes each point toward its center's point at the "
                       "same spot along the braid, so the clumps gather across each section and keep inside its tube",
-                      "", {"fit", "extend", "nearest"}},
+                      "", {"fit", "extend", "nearest"}}.adv(),
             ParamSpec{"keepLength", true, "Keep each hair's length: each segment rebuilt from the root with the length it came with, "
                                           "along the way the clump pulls it, so a strand gathers into its lock without stretching "
                                           "or shrinking and uneven ends stay uneven (pastTip fit then lays each point as far along "
@@ -1224,7 +1224,7 @@ public:
                       "Per-strand channel receiving the clump's number, from its center's ID (the same while that center "
                       "is; empty: none). Chained Clumps each want their own (lockId, then clumpId), for a Twist, Cards or "
                       "HairColor's clumpShare to follow the one it names"}
-                .writesChannel(),
+                .writesChannel().adv(),
             ParamSpec{"distChannel", std::string(),
                       "Per-strand channel receiving how far across its clump the strand is rooted: 0 at its center, 1 "
                       "halfway to the next center and past it (along the scalp, by root). Name it (clumpDist) and a Length's keep of "
@@ -1240,7 +1240,7 @@ public:
                 .writesChannel()
                 .adv(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the centers it picks and the per-clump variation"}).adv(),
-            {"respectParts", true, "Never clump toward a center on the other side of a part"},
+            ParamSpec{"respectParts", true, "Never clump toward a center on the other side of a part"}.adv(),
             ParamSpec{"regionChannel", std::string("region"),
                       "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands clump "
                       "only toward centers of their own region (a center's region is its strand's, its own value of the "
@@ -1256,7 +1256,7 @@ public:
                       "rooted in and a strand gathers toward its own tube's; strands in no tube clump as ever. Off: by "
                       "root across tubes. "
                       "Strands without those channels clump as ever either way"}
-                .when("centersFrom", {"pick", "upstreamClump"}),
+                .when("centersFrom", {"pick", "upstreamClump"}).adv(),
             ParamSpec{"repelRadius", 0.5, "With a negative strength: how far from its center a strand is pushed out to at "
                                           "least (the part's half width): those within twice it move out, the nearest "
                                           "to it, keeping their order; those farther away stay as they are (mappable: "
@@ -1268,12 +1268,12 @@ public:
                                        "mappable: read at each strand, so a clump flattens by its strands' own)",
                       "fraction"}
                 .range(0, 1),
-            {"flatAlong", std::string("surface"),
+            ParamSpec{"flatAlong", std::string("surface"),
              "Which way a flat clump lies: surface: flat along the scalp; random: turned at random per clump; direction: "
-             "its width along flatDirection", "", {"surface", "random", "direction"}},
+             "its width along flatDirection", "", {"surface", "random", "direction"}}.adv(),
             ParamSpec{"flatDirection", Vec3f{1.0f, 0.0f, 0.0f}, "Flatten direction: the way a ribbon's width runs (world space)"}
                 .world()
-                .when("flatAlong", {"direction"}),
+                .when("flatAlong", {"direction"}).adv(),
             // XGen's and Yeti's clump controls, each per clump (by its center's ID), 0: none.
             ParamSpec{"volumize", 0.0, "Each clump's volume: its strands gather into a round lock this thick round its "
                                        "center, each keeping its place round it so none cross (dreads, wet strings, "
@@ -1290,11 +1290,11 @@ public:
                                              "(mappable: the clump's draw times each strand's own share)",
                       "fraction"}
                 .range(0, 1)
-                .in("Random"),
+                .in("Random").adv(),
             ParamSpec{"strandStrengthRandom", 0.0, "Each strand's strength scaled down by up to this share, at random per "
                                                    "strand: some hug the clump, some hang loose (mappable)", "fraction"}
                 .range(0, 1)
-                .in("Random"),
+                .in("Random").adv(),
             ParamSpec{"volumizeRandom", 0.0, "Each clump's volume up to this share bigger or smaller, at random per clump "
                                              "(mappable: the clump's draw times each strand's own share)",
                       "fraction"}
@@ -1304,7 +1304,7 @@ public:
             ParamSpec{"copyAmount", 0.0, "Each clump takes on this share of its neighbouring clumps' shape (their center "
                                          "curves, from their roots), so clumps share one flow", "fraction"}
                 .range(0, 1)
-                .in("Shape"),
+                .in("Shape").adv(),
         };
     }
 
@@ -2477,7 +2477,7 @@ public:
                                             "of those every preview holds (all of a small or unthinned set)", "fraction"})
                 .range(0, 1),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the choice"}).adv(),
-            {"channels", true, "Carry strand channels over as guide attributes (point channels as per-point layers)"},
+            ParamSpec{"channels", true, "Carry strand channels over as guide attributes (point channels as per-point layers)"}.adv(),
             ParamSpec{"color", Vec3f(0.25f, 0.85f, 0.55f), "The color these guides draw in when they are shown as guides "
                                                           "(a Sculpt node after this one), linear RGB", "color"}.adv(),
         };
@@ -2558,13 +2558,14 @@ public:
             ParamSpec{"frequency", 0.5, "Features per scene unit, along the hair (strand) or through space (world) "
                                         "(mappable). Nodes saved before version 3: per strand length in strand space",
                       "perLength"}
-                .unitsWhenBefore(3, "space", {"world"})
+                .unitsWhenBefore(3, "coherence", {"world"})
                 .soft(0, 20)
                 .formerDefault(3, 3.0),
             ParamSpec{"octaves", std::int64_t{1}, "Fractal octaves"}.range(1, 8).adv().formerDefault(2, std::int64_t{2}),
             {"profile", Ramp::linear(0.0f, 1.0f), "Amplitude along the length, root to tip"},
-            {"space", std::string("strand"), "strand: independent per strand; world: coherent across strands", "",
-             {"strand", "world"}},
+            ParamSpec{"coherence", std::string("strand"), "strand: each strand its own noise; world: one noise through "
+                                                       "space, coherent across strands", "",
+             {"strand", "world"}}.renamed("space"),
             ParamSpec{"fraction", 1.0, "Share of the strands that get it, 0-1 (mappable): a few, at a high frequency, "
                                        "for frizz", "fraction"}
                 .soft(0, 1),
@@ -2618,7 +2619,7 @@ private:
         const ScalarField frequencyField(params(), "frequency", scalpOf(ctx));
         frequencyField.validate(*in);
         const float frequency = static_cast<float>(params().getDouble("frequency"));
-        const bool strandSpace = params().getString("space") != "world";
+        const bool strandSpace = params().getString("coherence") != "world";
         const bool kinky = params().getString("mode") == "kinky";
 
         const StrandChanges* changes = nullptr;
@@ -3020,10 +3021,11 @@ public:
     }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"blend", 0.0, "Where a and b meet, strands this close to the other side take on its shape, "
+            ParamSpec{"seamWidth", 0.0, "Where a and b meet, strands this close to the other side take on its shape, "
                                     "meeting halfway at the seam (0: no blending; nothing on b: a passes through)", "length"}
-                .soft(0, 2),
-            ParamSpec{"strength", 1.0, "How far the shapes meet at the seam, 0-1", "fraction"}.range(0, 1),
+                .soft(0, 2)
+                .renamed("blend"),
+            ParamSpec{"strength", 1.0, "How far the shapes meet at the seam, 0-1", "fraction"}.range(0, 1).adv(),
         };
     }
 
@@ -3033,7 +3035,7 @@ public:
         if (!b || b->empty()) return a;
         const bool keep = nodeVersion() >= 2;
         const ScalpMesh* scalp = keep ? scalpOf(ctx) : nullptr;
-        const float blend = static_cast<float>(params().getDouble("blend"));
+        const float blend = static_cast<float>(params().getDouble("seamWidth"));
         const float match = static_cast<float>(params().getDouble("strength"));
         auto out = std::make_shared<StrandSet>(*a);
         auto bOut = std::make_shared<StrandSet>(*b);  // shares b's arrays until written
@@ -3066,7 +3068,7 @@ public:
         const StrandsPtr a = requireStrands(inputs, 0, op::kMerge);
         const StrandsPtr b = valueAs<StrandsPtr>(inputs.at(1));
         if (!b || b->empty() || a->empty()) return false;  // a handed on: the graph passes its changes on
-        const float blend = static_cast<float>(params().getDouble("blend"));
+        const float blend = static_cast<float>(params().getDouble("seamWidth"));
         const float match = static_cast<float>(params().getDouble("strength"));
         if (blend > 0.0f && match > 0.0f) return false;
         const StrandChanges* changesA = someStrandsChanged(incremental, 0);
@@ -3329,10 +3331,10 @@ public:
                                           "which pulls such a strand in)"}
                 .adv()
                 .formerDefault(2, false),
-            {"include", std::string("shapeAndLook"),
+            ParamSpec{"include", std::string("shapeAndLook"),
              "What moves toward b: the shape (points, widths) and the look (HairColor's color, melanin, redness, "
              "roughness), or the shape alone; IDs and other channels always stay a's",
-             "", {"shapeAndLook", "shape"}},
+             "", {"shapeAndLook", "shape"}}.adv(),
             ParamSpec{"mixChannel", std::string("blend"), "Per-strand channel receiving the mix, e.g. for the shader (empty: "
                                                           "none)"}
                 .adv()

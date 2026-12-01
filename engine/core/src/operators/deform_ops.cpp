@@ -82,7 +82,7 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"offset", 0.05, "Distance kept between strands and the surfaces", "length"}.soft(0, 0.5),
-            ParamSpec{"maxDepth", 3.0, "Points deeper under a surface than this are not pushed", "length"}.soft(0, 10),
+            ParamSpec{"maxDepth", 3.0, "Points deeper under a surface than this are not pushed", "length"}.soft(0, 10).adv(),
             ParamSpec{"softness", 0.0, "Length along the strand, before it meets the collider, over which it curves onto "
                                        "it and then slides along it, its segments' lengths kept, instead of folding flat "
                                        "where it touches (0: a hard push; the scalp's always is)", "length"}
@@ -237,7 +237,7 @@ public:
                 .soft(0.1, 5),
             ParamSpec{"strength", 1.0, "How far strands at the part turn away from it, 0-1 (mappable)", "fraction"}.range(0, 1),
             {"profile", Ramp::linear(0.0f, 1.0f), "Turn along the length, root to tip"},
-            ParamSpec{"part", std::string(), "Only this part (empty: every part)"}.when("partsFrom", {"painted"}),
+            ParamSpec{"part", std::string(), "Only this part (empty: every part)"}.when("partsFrom", {"painted"}).adv(),
             ParamSpec{"splitAngle", 90.0, "How sharply the hair must split to make a part: the angle between its flow "
                                           "on the two sides of the line, degrees (lower finds softer partings)", "angle"}
                 .range(1, 180)

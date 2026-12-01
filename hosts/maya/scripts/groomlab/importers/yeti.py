@@ -1059,8 +1059,11 @@ class YetiReader(object):
     def _node_scraggle(self, n, foreign, what):
         amount = self.param(n, "scraggle", 1.0).times(self.param(n, "scraggleMultiplier", 1.0))
         length = getattr(self, "guide_length", 1.0)
-        op = ForeignOp("noise", {"space": "strand", "octaves": 2,
-                                 "frequency": max(0.01, self.num(n, "scraggleFrequency", 1.0)) * SCRAGGLE_FREQUENCY,
+        # (Yeti counts features per fibre; GroomLab's Noise per scene unit along the hair: over the
+        # guides' median length.)
+        op = ForeignOp("noise", {"coherence": "strand", "octaves": 2,
+                                 "frequency": max(0.01, self.num(n, "scraggleFrequency", 1.0)) * SCRAGGLE_FREQUENCY
+                                 / max(length, 1e-6),
                                  "profile": ramp_keys([(0.0, self.num(n, "rootScraggle", 0.0)),
                                                        (1.0, self.num(n, "tipScraggle", 1.0))], linear=True),
                                  "seed": len(foreign.ops) + 1},
@@ -1082,7 +1085,7 @@ class YetiReader(object):
             op.params["fraction"] = max(0.0, percent)
         foreign.ops.append(op)
         self.report.approximated(what, "Noise: amplitude = scraggle x multiplier x %g x the guides' median length "
-                                       "%.4g; frequency %g x %g per strand length; root/tip scraggle as the "
+                                       "%.4g; frequency %g x %g per strand length, over that length; root/tip scraggle as the "
                                        "profile; percent as the fraction (not calibrated against Yeti)" %
                                  (SCRAGGLE_AMPLITUDE, length, self.num(n, "scraggleFrequency", 1.0),
                                   SCRAGGLE_FREQUENCY))

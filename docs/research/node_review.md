@@ -183,15 +183,15 @@ Docs:
 
 | # | Change | Effect |
 | --- | --- | --- |
-| 24 | **Clump:** `clumpBy` `size` for new nodes (20 of 23 preset Clumps set it); six controls on the face (`size`, `strength`, `profile`, thickness, `keepLength`, and the rest advanced); `flatAlong` only with flatness | 20 basic to about 6 |
-| 25 | **Simulate:** wind from a Wind node, water and rain settings under their condition, six params to advanced (`everyday_sim` sets 6) | 34 shown to about 10 to 14 |
-| 26 | **Cards:** fold the six hair and feather twins, move atlas settings to the bake, hide three | 44 to about 25, half hidden |
-| 27 | **Interpolate:** hide `blend`, `guideWeight`, `curlLength`; show `falloff` only with `limitDistance` (8 of its 12 basic params never leave their default in 44 preset nodes) | 12 shown to about 7 |
-| 28 | **Scatter:** fix the "a head is 80 to 120" comment (that is follicular units; hairs are about 160 to 230/cm²); follicles on and `randomness` about 0.3 for new nodes (real follicles are near-regular); hide `layout` and the follicle details | About 8 params off the face |
-| 29 | **Wet** to `wetness` and `clumpSize`; hides on Tangle, Flyaway (and `standOut` from 0.5 to the presets' 0 to 0.35), Braid, Bun, Transform, Bend, Collide's `maxDepth`, HairColor, Propagate | Node by node |
+| 24 | Done in part (2026-12-01): 15 params to advanced (centerWeight, pastTip, the channels, respectParts, followTubes, repelRadius, flatAlong, flatDirection, the randoms, copyAmount); `clumpBy` stays count for new nodes (owner). **Clump:** `clumpBy` `size` for new nodes (20 of 23 preset Clumps set it); six controls on the face (`size`, `strength`, `profile`, thickness, `keepLength`, and the rest advanced); `flatAlong` only with flatness | 20 basic to about 6 |
+| 25 | Done in part: stretchStiffness, twist, inertia, substeps, iterations, preroll, dryTime and wetWeight to advanced; water, current and buoyancy only with `water`. Not done: its wind from a Wind node (a job move). **Simulate:** wind from a Wind node, water and rain settings under their condition, six params to advanced (`everyday_sim` sets 6) | 34 shown to about 10 to 14 |
+| 26 | Not yet: folding the hair and feather twins and moving the atlas settings to the bake change the node, not its panel. **Cards:** fold the six hair and feather twins, move atlas settings to the bake, hide three | 44 to about 25, half hidden |
+| 27 | Done in part: `blend`, `guideWeight`, `curlLength` to advanced (`falloff` only with `limitDistance` needs a numeric condition the panels have not). **Interpolate:** hide `blend`, `guideWeight`, `curlLength`; show `falloff` only with `limitDistance` (8 of its 12 basic params never leave their default in 44 preset nodes) | 12 shown to about 7 |
+| 28 | Done in part: `layout`, `follicleHairs`, `follicleRadius` to advanced; follicles and randomness keep their defaults (owner). **Scatter:** fix the "a head is 80 to 120" comment (that is follicular units; hairs are about 160 to 230/cm²); follicles on and `randomness` about 0.3 for new nodes (real follicles are near-regular); hide `layout` and the follicle details | About 8 params off the face |
+| 29 | Done in part: Wet shows `wetness` and `clumpSize` (levels, randomness, clumpChannel, hairScale advanced); Flyaway `standOut` 0.2 for new nodes (version 3), `frequency` and `lengthen` advanced; Braid, Bun, Tangle, Transform, Collide's `maxDepth`, HairColor hides as listed; also ToGuides, ToStrands, Part, Curl, Spectrum, Resample, BlendNeighbors, Blend, Merge, Guides per the node table. Not done: merges of params (Braid's smoothness pair, HairColor's randoms, Tangle's reach) and Propagate's down params (keyed to a number). **Wet** to `wetness` and `clumpSize`; hides on Tangle, Flyaway (and `standOut` from 0.5 to the presets' 0 to 0.35), Braid, Bun, Transform, Bend, Collide's `maxDepth`, HairColor, Propagate | Node by node |
 | 30 | **Multi-level clumping as a compound of single Clumps:** two or three Clumps inside, big to small and nested, showing size and tightness reductions outside; anyone can open it and put a Noise between levels | No new node type |
 | 31 | **Strays:** keep them Flyaway's job, paired with Clump in a compound if wanted; replace the documented expression route (`rand(7) < 0.03 ? 0.2 : 1`) with that | Per the principles |
-| 32 | **One word per idea** (decision 4): `coherence` (Curl) against `space` (Noise); `inclination` (Direction) against lift; `preserveLength` against `keepLength`; `frequency` meaning gust size on Wind and hertz on Jiggle; Merge's `blend` against the Blend node | Renames |
+| 32 | Done (2026-12-01): Noise `coherence`, Flyaway `distance`, Simulate `hold` and `holdProfile`, Wind `gustSize` (one over the old frequency), Merge `seamWidth`, Direction `lift` (90 less the inclination) and `liftRandom`; old names load through ParamSpec::renamedFrom (graph_io renameRetired: params, paramInputs, paramControls, links, exposes; fitting, scaling, paste and checks too). **One word per idea** (decision 4): `coherence` (Curl) against `space` (Noise); `inclination` (Direction) against lift; `preserveLength` against `keepLength`; `frequency` meaning gust size on Wind and hertz on Jiggle; Merge's `blend` against the Blend node | Renames |
 
 ### Add: worth taking
 
@@ -493,9 +493,20 @@ Owner, 2026-11-30:
   Jiggle's `stiffness` (1 real hair, each strand's frequency by its length) replaces `frequency`
   for new nodes; Wind's `strength` is its push over the hair's weight.
 
+Owner, 2026-12-01:
+
+- **Noise frequency per unit length** in strand space, presets converted (accepting looks shifting on
+  other grooms); **Braid keeps length** against the longest strand of each braid.
+- **Renames, all of them** (decision 4), old names still loading; **panels cut as proposed**
+  (decision 5); of the new-node defaults only **Flyaway `standOut` 0.2** (Clump's `clumpBy` and
+  Scatter's randomness and follicles stay); **split the jobs out** (decision 3): Subdivide into
+  Resample, `take: length` out of Interpolate, SelfCollide's `locks` into a node of its own, Repel
+  out of Clump.
+
 ## Open decisions
 
-Each changes saved looks or moves a param, so it needs a yes first.
+Each changes saved looks or moves a param, so it needs a yes first. Decisions 2 to 5 were answered
+2026-12-01 (above).
 
 1. **Physics on absolute lengths in detail** (phase 5): whether a stylized or wrong-scale groom
    gets a "hair size" factor on Gravity, Jiggle and Wind.

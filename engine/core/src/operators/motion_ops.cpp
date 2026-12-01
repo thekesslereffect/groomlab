@@ -49,7 +49,7 @@ StrandsPtr withShaftsHeld(const StrandsPtr& in, const StrandsPtr& made) {
 }
 
 // Bends strands along a wind blowing toward `direction`. Its strength varies over space and time
-// through a noise field that travels with the wind (`frequency`: gust size, `speed`: how fast
+// through a noise field that travels with the wind (`gustSize`: one over its features' frequency, `speed`: how fast
 // gusts pass); `gust` is how much it varies, and sways the direction a little. `turbulence` adds
 // a fast flutter that grows toward the tips. Each segment turns toward the wind by strength x
 // gust x `profile` along the length, keeping its length; roots never move. With `loop` the wind
@@ -80,9 +80,11 @@ public:
                 .soft(0, 1)
                 .formerDefault(2, 0.3),
             ParamSpec{"gust", 0.5, "How much the wind varies over space and time, 0-1 (mappable; 0: steady)"}.range(0, 1),
-            ParamSpec{"frequency", 0.1, "Gust size: noise features per scene unit (smaller: broader gusts)", "perLength"}
+            ParamSpec{"gustSize", 10.0, "How big the gusts are, scene units from one to the next (larger: broader gusts)",
+                      "length"}
                 .atLeast(0)
-                .soft(0, 1),
+                .soft(0, 50)
+                .renamed("frequency", ParamSpec::Renamed::Reciprocal),
             ParamSpec{"speed", 20.0, "How fast the gusts travel with the wind, scene units per second", "length"}
                 .soft(0, 100),
             ParamSpec{"turbulence", 0.2, "A fast small flutter growing toward the tips, 0-1 (mappable)"}.atLeast(0).soft(0, 1),

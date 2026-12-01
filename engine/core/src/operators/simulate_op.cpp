@@ -36,11 +36,11 @@ public:
         return {
             notAnimatable({"stretchStiffness", 1.0, "How strongly segments keep their length, 0-1 (1: hair does not stretch) "
                                                     "(mappable, per point)"})
-                .range(0, 1),
+                .range(0, 1).adv(),
             notAnimatable({"bend", 0.5, "How strongly guides keep their groomed curves, 0-1 (0: a rope, 1: stiff) (mappable, "
                                         "per point)"})
                 .range(0, 1),
-            notAnimatable({"twist", 0.5, "How strongly guides keep their groomed twist, 0-1 (mappable, per point)"}).range(0, 1),
+            notAnimatable({"twist", 0.5, "How strongly guides keep their groomed twist, 0-1 (mappable, per point)"}).range(0, 1).adv(),
             notAnimatable({"damping", 0.1, "How quickly swinging dies out, 0-1 (mappable, per point)"}).range(0, 1),
             notAnimatable({"drag", 0.05, "Air drag, 0-1: slows the hair against the air (and carries it with the wind) "
                                          "(mappable, per point)"})
@@ -76,16 +76,18 @@ public:
                 .atLeast(0)
                 .soft(0, 1)
                 .in("Wind"),
-            notAnimatable({"rootStiffness", 1.0, "How firmly the hair is held to its groomed shape (moving with its root) each "
-                                                 "frame, times rootStiffnessProfile (mappable, per point): 0 frees it, 2 "
+            notAnimatable({"hold", 1.0, "How firmly the hair is held to its groomed shape (moving with its root) each "
+                                                 "frame, times holdProfile (mappable, per point): 0 frees it, 2 "
                                                  "holds it twice as firmly"})
                 .atLeast(0)
-                .soft(0, 2),
-            notAnimatable({"rootStiffnessProfile", Ramp{{0.0f, 1.0f}, {0.2f, 0.0f}},
-                           "rootStiffness along the length, root to tip: 1 attached, 0 free"}),
+                .soft(0, 2)
+                .renamed("rootStiffness"),
+            notAnimatable({"holdProfile", Ramp{{0.0f, 1.0f}, {0.2f, 0.0f}},
+                           "hold along the length, root to tip: 1 attached, 0 free"})
+                .renamed("rootStiffnessProfile"),
             notAnimatable({"inertia", 1.0, "How much of the head's motion the hair feels, 0-1 (0: carried rigidly by its "
                                            "root; lower: less floppy)", "fraction"})
-                .range(0, 1),
+                .range(0, 1).adv(),
             notAnimatable({"collideScalp", true, "Keep the guides out of the scalp"}).in("Collisions"),
             notAnimatable({"collisionOffset", 0.05, "Distance kept from the scalp and the collider (mappable, per point, "
                                                     "scene units: for braids, half the Braid's width, so a thick braid "
@@ -137,7 +139,7 @@ public:
                                                        "hold over the second, so a shot starting mid-motion or far from "
                                                        "the rest pose starts with the hair hanging as it would"})
                 .range(0, 10000)
-                .soft(0, 100),
+                .soft(0, 100).adv(),
             notAnimatable({"seed", std::int64_t{0}, "Another wind with the same settings"}).in("Wind").adv(),
             notAnimatable({"cacheMode", std::string("live"),
                            "live: playing or scrubbing past the cached frames simulates them; cached: only Simulate Range "
@@ -156,7 +158,7 @@ public:
                 .atLeast(0)
                 .soft(0, 2)
                 .when("water", {"true"})
-                .in("Water"),
+                .in("Water").when("water", {"true"}),
             notAnimatable({"waterDrag", 0.5, "Drag in the water, 0-1: far stronger than the air's, motion slows and "
                                              "follows the current"})
                 .range(0, 1)
@@ -173,10 +175,10 @@ public:
             notAnimatable({"dryTime", 10.0, "Seconds wet hair takes to dry most of the way out of the water", "seconds"})
                 .atLeast(0.01)
                 .soft(0.1, 60)
-                .in("Water"),
+                .in("Water").adv(),
             notAnimatable({"wetWeight", 0.5, "How much heavier and limper wet hair is above the water, 0-1"})
                 .range(0, 1)
-                .in("Water"),
+                .in("Water").adv(),
             notAnimatable({"rain", 0.0, "Rain wetting the hair, 0-1 (1: soaked in about a second); no forces"})
                 .range(0, 1)
                 .in("Water"),

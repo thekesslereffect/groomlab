@@ -526,7 +526,7 @@ TEST(Noise, OctavesFinerThanTheStrandsPointsFadeOut) {
                 noise->params().set("frequency", static_cast<double>(frequency));
                 noise->params().set("octaves", std::int64_t{kOctaves});
                 noise->params().set("profile", Ramp::constant(1.0f));
-                noise->params().set("space", std::string(space));
+                noise->params().set("coherence", std::string(space));
                 noise->params().set("seed", std::int64_t{kSeed});
                 EvalContext ctx;
                 return valueAs<StrandsPtr>(noise->evaluate(ctx, {Value(StrandsPtr(in))}));
@@ -1440,7 +1440,7 @@ TEST(NoiseOp, WorldIsCoherentStrandIsIndependent) {
     LookGraph lg;
     const NodeId noise = lg.add(op::kNoise, lg.scatter);
     lg.g.node(noise).params().set("amplitude", 0.1);
-    lg.g.node(noise).params().set("space", std::string("world"));
+    lg.g.node(noise).params().set("coherence", std::string("world"));
     const StrandsPtr before = lg.eval(lg.scatter);
     const StrandsPtr world = lg.eval(noise);
     EXPECT_GT(maxDisplacement(*world, *before), 0.01f);
@@ -1466,7 +1466,7 @@ TEST(NoiseOp, WorldIsCoherentStrandIsIndependent) {
         return pairs ? spread / pairs : 0.0f;
     };
     const float worldSpread = neighbourSpread(*world);
-    lg.g.node(noise).params().set("space", std::string("strand"));
+    lg.g.node(noise).params().set("coherence", std::string("strand"));
     const float strandSpread = neighbourSpread(*lg.eval(noise));
     EXPECT_LT(worldSpread * 3.0f, strandSpread);
 }
@@ -6023,7 +6023,7 @@ TEST(Merge, BlendMeetsTheShapesAtTheSeam) {
     ASSERT_EQ(plain->strandCount(), 100u);
     EXPECT_NEAR(plain->strandPoints(49)[2].y, 1.0f, 1e-6f);  // no blending by default
 
-    merge->params().set("blend", 0.2);
+    merge->params().set("seamWidth", 0.2);
     const auto blended = valueAs<StrandsPtr>(merge->evaluate(ctx, {a, b}));
     ASSERT_EQ(blended->strandCount(), 100u);
     const Vec3f seamA = blended->strandPoints(49)[2] - blended->strandPoints(49)[0];  // a's last, at the seam
@@ -6051,7 +6051,7 @@ TEST(Merge, AStrandMeetingLongerHairAtTheSeamKeepsItsLength) {
     for (const int version : {2, 1}) {
         auto merge = OperatorRegistry::instance().create(op::kMerge);
         merge->setNodeVersion(version);
-        merge->params().set("blend", 0.2);
+        merge->params().set("seamWidth", 0.2);
         EvalContext ctx;
         const auto blended = valueAs<StrandsPtr>(merge->evaluate(ctx, {a, b}));
         const float was = arcLength(a->strandPoints(49), a->strandPointCount(49));

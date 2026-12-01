@@ -130,7 +130,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                 return false;
             }
             s->flag[0] = static_cast<int>(std::floor(number("octaves")));
-            s->flag[1] = params.getString("space") == "world" ? 1 : 0;
+            s->flag[1] = params.getString("coherence") == "world" ? 1 : 0;
             s->flag[2] = params.getString("mode") == "kinky" ? 1 : 0;
             s->flag[3] = params.getBool("keepLength") ? 1 : 0;  // (look.slang keepLengthOf; saved version 2 nodes: off)
             // Strand space by arc length, per scene unit (version 3: look.slang noisePerLength).
@@ -186,7 +186,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             return true;
         }
         case StageKind::Flyaway: {
-            if (!mappable("stray", &s->value[0]) || !mappable("fraction", &s->value[1])) return false;
+            if (!mappable("distance", &s->value[0]) || !mappable("fraction", &s->value[1])) return false;
             if (!mappable("frequency", &s->value[2]) || !mappable("start", &s->value[3]) || !mappable("standOut", &s->value2[0]) ||
                 !mappable("lengthen", &s->value2[1])) {
                 return false;
@@ -219,7 +219,8 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                 const double hairScale = std::max(number("hairScale"), 1e-4);
                 s->value[0] *= static_cast<float>(hairScale * hairScale * hairScale);
             }
-            const auto frequency = static_cast<float>(number("frequency"));
+            const double gustSize = number("gustSize");
+            const auto frequency = static_cast<float>(gustSize > 0.0 ? 1.0 / gustSize : 0.0);  // (the gusts' noise features a unit)
             const double speed = number("speed");
             if (!mappable("gust", &s->value[1]) || !mappable("turbulence", &s->value[3])) return false;
             s->value[2] = frequency;
@@ -297,7 +298,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                 // Its mapped params' fields, in directionMapped's order: each param's field, or
                 // kDirectionNumber (look.slang directionParam's slots: flag 1-3, flag2 0-1).
                 const std::vector<std::string> fields = directionMapped(params);
-                const char* const names[5] = {"inclination", "roll", "strength", "inclinationRandom", "rollRandom"};
+                const char* const names[5] = {"lift", "roll", "strength", "liftRandom", "rollRandom"};
                 float* const values[5] = {&s->value[0], &s->value[1], &s->value[2], &s->value[3], &s->value2[3]};
                 int* const slots[5] = {&s->flag[1], &s->flag[2], &s->flag[3], &s->flag2[0], &s->flag2[1]};
                 for (int i = 0; i < 5; ++i) {
@@ -542,7 +543,7 @@ bool mappedParam(const ParamSet& params, const std::string& name) { return ownMa
 
 std::vector<std::string> directionMapped(const ParamSet& params) {
     std::vector<std::string> names;
-    for (const char* name : {"inclination", "roll", "strength", "inclinationRandom", "rollRandom"}) {
+    for (const char* name : {"lift", "roll", "strength", "liftRandom", "rollRandom"}) {
         if (mappedParam(params, name)) names.push_back(name);
     }
     return names;

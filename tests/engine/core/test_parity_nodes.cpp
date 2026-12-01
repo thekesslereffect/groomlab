@@ -255,14 +255,14 @@ TEST(Direction, InclinationFromTheNormalAndRollAroundIt) {
     Rig rig;
     const StrandsPtr before = rig.eval(rig.scatter);
     // Inclination 0: along the normal, as Scatter grows them (each point to the bit? within rounding).
-    const NodeId straight = rig.add(op::kDirection, rig.scatter, {{"inclination", 0.0}});
+    const NodeId straight = rig.add(op::kDirection, rig.scatter, {{"lift", 90.0}});
     const StrandsPtr up = rig.eval(straight);
     for (std::size_t s = 0; s < up->strandCount(); s += 5) EXPECT_NEAR(firstSegment(*up, s).y, 1.0f, 1e-5f);
     // Flat along the scalp's U (+x), then rolled a quarter turn to the bitangent (U x N = +z).
     const ParamValue tangent = std::string("tangent");  // (roll 0 along the scalp's U)
-    const NodeId flat = rig.add(op::kDirection, rig.scatter, {{"inclination", 90.0}, {"roll", 0.0}, {"along", tangent}});
-    const NodeId rolled = rig.add(op::kDirection, rig.scatter, {{"inclination", 90.0}, {"roll", 90.0}, {"along", tangent}});
-    const NodeId half = rig.add(op::kDirection, rig.scatter, {{"inclination", 90.0}, {"strength", 0.5}, {"along", tangent}});
+    const NodeId flat = rig.add(op::kDirection, rig.scatter, {{"lift", 0.0}, {"roll", 0.0}, {"along", tangent}});
+    const NodeId rolled = rig.add(op::kDirection, rig.scatter, {{"lift", 0.0}, {"roll", 90.0}, {"along", tangent}});
+    const NodeId half = rig.add(op::kDirection, rig.scatter, {{"lift", 0.0}, {"strength", 0.5}, {"along", tangent}});
     const StrandsPtr f = rig.eval(flat), r = rig.eval(rolled), h = rig.eval(half);
     for (std::size_t s = 0; s < f->strandCount(); ++s) {
         EXPECT_NEAR(angleBetween(firstSegment(*f, s), Vec3f(1, 0, 0)), 0.0f, 1e-3f);
@@ -274,20 +274,20 @@ TEST(Direction, InclinationFromTheNormalAndRollAroundIt) {
     // Without UVs roll 0 points along the direction laid onto the scalp.
     Rig noUV(test::makePlane(8));
     const NodeId byVector = noUV.add(op::kDirection, noUV.scatter,
-                                     {{"inclination", 90.0}, {"direction", Vec3f{0.0f, -1.0f, 1.0f}}});
+                                     {{"lift", 0.0}, {"direction", Vec3f{0.0f, -1.0f, 1.0f}}});
     const StrandsPtr v = noUV.eval(byVector);
     for (std::size_t s = 0; s < v->strandCount(); s += 3) EXPECT_NEAR(angleBetween(firstSegment(*v, s), Vec3f(0, 0, 1)), 0.0f, 1e-3f);
-    const NodeId random = rig.add(op::kDirection, rig.scatter, {{"rollRandom", 90.0}, {"inclinationRandom", 10.0}});
+    const NodeId random = rig.add(op::kDirection, rig.scatter, {{"rollRandom", 90.0}, {"liftRandom", 10.0}});
     expectThreadIndependent(rig, random, "Direction");
     rig.g.setBypass(random, true);
     EXPECT_EQ(rig.eval(random), rig.eval(rig.scatter));  // (the cache cleared above: the scatter made again)
 }
 
 TEST(Direction, ItsInclinationWithItsRandomNeverDipsIntoTheSkin) {
-    // Version 3: inclination 80 with 30 more or less at random tops out at 90, flat along the scalp
+    // Version 3: lift 10 with 30 more or less at random bottoms out at 0, flat along the scalp
     // (the plane's normal +y): no strand starts below it. A node saved before version 3 dipped in.
     Rig rig;
-    const NodeId tilted = rig.add(op::kDirection, rig.scatter, {{"inclination", 80.0}, {"inclinationRandom", 30.0}});
+    const NodeId tilted = rig.add(op::kDirection, rig.scatter, {{"lift", 10.0}, {"liftRandom", 30.0}});
     const StrandsPtr out = rig.eval(tilted);
     std::size_t flat = 0;
     for (std::size_t s = 0; s < out->strandCount(); ++s) {

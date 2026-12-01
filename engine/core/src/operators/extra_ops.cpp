@@ -315,7 +315,7 @@ public:
                 .range(0, 256)
                 .soft(0, 32),
             ParamSpec{"width", 0.005, "Strand width until a Width node sets it (mappable, per point)", "width"}.atLeast(0).soft(0, 0.02),
-            {"channels", true, "Carry the guides' painted maps over as strand channels"},
+            ParamSpec{"channels", true, "Carry the guides' painted maps over as strand channels"}.adv(),
         };
     }
 

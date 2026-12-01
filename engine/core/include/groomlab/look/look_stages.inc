@@ -54,11 +54,11 @@ GROOMLAB_STAGE(Width, "width", "width randomness", "profile", "", "affect width 
 GROOMLAB_STAGE(Part, "part", "strength width", "profile", "", "affect strength width")
 GROOMLAB_STAGE(Gravity, "gravity", "strength stiffness", "stiffnessProfile", "", "affect strength stiffness")
 // (Its strays are drawn on the GPU by ID: a fraction or seed dragged picks others.)
-GROOMLAB_STAGE(Flyaway, "flyaway", "stray fraction frequency start standOut lengthen", "", "", "affect stray fraction frequency start standOut lengthen seed")
+GROOMLAB_STAGE(Flyaway, "flyaway", "distance fraction frequency start standOut lengthen", "", "", "affect distance fraction frequency start standOut lengthen seed")
 // (Its offset a number of the kernel's, its fields' tables made for every offset sharing the CPU's
 // field: LookInputs::read. Its depth and softness make the tables: the CPU's.)
 GROOMLAB_STAGE(Collide, "collide", "", "", "", "affect offset")
-GROOMLAB_STAGE(Wind, "wind", "strength gust turbulence", "profile", "", "affect strength gust frequency speed turbulence seed")
+GROOMLAB_STAGE(Wind, "wind", "strength gust turbulence", "profile", "", "affect strength gust gustSize speed turbulence seed")
 GROOMLAB_STAGE(Blend, "blend", "mix", "profile", "", "mix")
 // (The hair grid's layout is the core strands' and the scalp's: none of these change it.)
 GROOMLAB_STAGE(SelfCollide, "selfCollide", "strength", "profile", "", "affect strength packing")
@@ -66,7 +66,7 @@ GROOMLAB_STAGE(Static, "static", "strength randomness", "profile", "", "affect s
 // The shapers working on each strand alone (transform_ops.cpp, deform_ops.cpp DisplaceOp,
 // extra_ops.cpp TwistOp). Direction's mapped fields are the ones it maps (directionMapped).
 GROOMLAB_STAGE(Bend, "bend", "angle start end randomness", "", "direction", "affect angle start end randomness seed")
-GROOMLAB_STAGE(Direction, "direction", "", "", "direction", "affect inclination roll strength inclinationRandom rollRandom seed")
+GROOMLAB_STAGE(Direction, "direction", "", "", "direction", "affect lift roll strength liftRandom rollRandom seed")
 GROOMLAB_STAGE(Transform, "transform", "scale scaleRandom", "", "translate rotate pivot translateRandom rotateRandom",
                "affect scale scaleRandom seed")
 GROOMLAB_STAGE(Displace, "displace", "distance", "profile", "direction", "affect distance")

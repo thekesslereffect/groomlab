@@ -7295,7 +7295,7 @@ void BendCS(uint3 id : SV_DispatchThreadID) {
     }
 }
 
-// Direction. gValue: inclination, roll, strength, inclinationRandom (each its number, or the field
+// Direction. gValue: lift (90 less the inclination off the normal), roll, strength, liftRandom (each its number, or the field
 // gFlag.y, .z, .w, gFlag2.x holds: the field's index, 12 none, look_stage_params.h
 // kDirectionNumber); gValue2.xyz: the direction roll 0 points along, .w: rollRandom (its field
 // gFlag2.y); gFlag.x: by the scalp's UVs; gFlag2.z: the inclination at most 90 degrees (version 3:
@@ -7317,7 +7317,7 @@ void DirectionCS(uint3 id : SV_DispatchThreadID) {
         return;
     }
     const float4 d = strandData(s);
-    float incline = directionParam(gFlag.y, gValue.x, s), roll = directionParam(gFlag.z, gValue.y, s);
+    float incline = 90.0f - directionParam(gFlag.y, gValue.x, s), roll = directionParam(gFlag.z, gValue.y, s);
     const float inclineRandom = directionParam(gFlag2.x, gValue.w, s), rollRandom = directionParam(gFlag2.y, gValue2.w, s);
     if (inclineRandom > 0.0f) incline += inclineRandom * d.x;
     if (rollRandom > 0.0f) roll += rollRandom * d.y;

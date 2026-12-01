@@ -459,16 +459,17 @@ def _mask(op, value, what, resolver, file_names, report):
 def _noise_op(magnitude, frequency, correlation, ramp, mask, what, resolver, file_names, report, guide_length):
     mag, mag_map = _value_source(magnitude, what + " magnitude", resolver, file_names, report, "noise")
     freq = _float(seexpr.simplify(frequency)[1] if seexpr.simplify(frequency)[0] == "const" else None, 1.0)
-    # Strand space: GroomLab's frequency counts features per strand length, as XGen's does.
+    # XGen counts features per strand length; GroomLab's Noise (version 3) per scene unit, along the
+    # hair (coherence strand) or through space (world): over the guides' median length either way.
     params = {"amplitude": mag * NOISE_AMPLITUDE_PER_MAGNITUDE * max(guide_length, 1e-6),
-              "frequency": max(0.01, freq) * NOISE_FREQUENCY_PER_FREQUENCY, "space": "strand", "octaves": 1}
+              "frequency": max(0.01, freq) * NOISE_FREQUENCY_PER_FREQUENCY / max(guide_length, 1e-6),
+              "coherence": "strand", "octaves": 1}
     if ramp:
         params["profile"] = ramp_keys(ramp[0], linear=ramp[1])
     corr_kind = seexpr.simplify(correlation) if correlation is not None else ("const", 0.0)
     corr = corr_kind[1] if corr_kind[0] == "const" else 0.0
     if corr >= 0.5:
-        params["space"] = "world"
-        params["frequency"] = params["frequency"] / max(guide_length, 1e-6)  # world: per scene unit
+        params["coherence"] = "world"
         report.approximated(what, "correlation %g: world-space noise (coherent across strands)" % corr)
     elif corr > 0:
         report.approximated(what, "correlation %g: strand noise (each strand its own)" % corr)
@@ -477,7 +478,7 @@ def _noise_op(magnitude, frequency, correlation, ramp, mask, what, resolver, fil
         op.maps["amplitude"] = mag_map
     _mask(op, mask, what, resolver, file_names, report)
     report.approximated(what, "Noise: amplitude %.4g = magnitude x %.2g x the guides' median length %.3g; frequency "
-                              "%g x %g per strand length (calibrated on matching grooms)" %
+                              "%g x %g per strand length, over that length (calibrated on matching grooms)" %
                         (params["amplitude"], NOISE_AMPLITUDE_PER_MAGNITUDE, guide_length, freq,
                          NOISE_FREQUENCY_PER_FREQUENCY))
     return op

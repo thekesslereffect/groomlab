@@ -1528,7 +1528,7 @@ TEST(Noise, KinkyIsStraightBetweenRandomKnots) {
     // World space: neighbours kink alike (their knots from the noise at their roots); strand
     // space: each its own.
     auto spread = [&](const std::string& space) {
-        const NodeId n = sg.add(op::kNoise, sg.scatter, {{"keepLength", false}, {"mode", std::string("kinky")}, {"space", space}, {"frequency", 2.0},
+        const NodeId n = sg.add(op::kNoise, sg.scatter, {{"keepLength", false}, {"mode", std::string("kinky")}, {"coherence", space}, {"frequency", 2.0},
                                                          {"amplitude", 0.1}, {"profile", Ramp::constant(1.0f)}});
         const StrandsPtr k = sg.eval(n);
         double sum = 0.0;

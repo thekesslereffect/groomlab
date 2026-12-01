@@ -412,7 +412,7 @@ TEST(Presets, FittingScalesVectorsConditionalUnitsAndExpressionVariables) {
     ASSERT_TRUE(frequency);
     EXPECT_EQ((*frequency)["unit"], "perLength");
     EXPECT_FALSE(frequency->contains("unitWhen"));
-    EXPECT_EQ((*frequency)["unitWhenBefore"], json({{"before", 3}, {"param", "space"}, {"in", {"world"}}}));
+    EXPECT_EQ((*frequency)["unitWhenBefore"], json({{"before", 3}, {"param", "coherence"}, {"in", {"world"}}}));
     json noise = {{"size", 1.0},
                   {"nodes", json::array({{{"name", "w"}, {"type", "Noise"}, {"params", {{"space", "world"}, {"frequency", 4.0}}}},
                                          {{"name", "s"}, {"type", "Noise"}, {"params", {{"frequency", 4.0}}}},
@@ -429,7 +429,7 @@ TEST(Presets, FittingScalesVectorsConditionalUnitsAndExpressionVariables) {
     const json added = json::parse(fitNewNodeParamsJson("Noise", "", kDefaultsScalpSize * 10.0));
     EXPECT_DOUBLE_EQ(added["frequency"].get<double>(), 0.05);
     EXPECT_DOUBLE_EQ(added["amplitude"].get<double>(), 2.0);
-    const json addedWorld = json::parse(fitNewNodeParamsJson("Noise", R"({"space": "world"})", kDefaultsScalpSize * 10.0));
+    const json addedWorld = json::parse(fitNewNodeParamsJson("Noise", R"({"coherence": "world"})", kDefaultsScalpSize * 10.0));
     EXPECT_DOUBLE_EQ(addedWorld["frequency"].get<double>(), 0.05);
 
     // A field plugged into a param is a factor of the param's own number (field.h): its range stays.
