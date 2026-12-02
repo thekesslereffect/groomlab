@@ -220,6 +220,46 @@ TEST(Parts, ASoftPartBlendsAndOpensPartway) {
     EXPECT_NEAR(opened(0.0f), 0.0f, 1e-6f);
 }
 
+TEST(Parts, APartNodesStrengthSoftensThePartForTheNodesBeforeIt) {
+    // A drawn (hard) part and a Part node of strength s (its width too small to open anything):
+    // the Interpolate before it blends across the part as much as s leaves, 1 the hard part, 0 as
+    // none; a Part node saved at version 1 or bypassed leaves the part hard; a map varies it.
+    Scene scene;
+    auto leanWith = [&](const std::string& partNode, bool drawn) {
+        GroomData d;
+        d.scalp = scene.plane;
+        d.guides = scene.guides;
+        if (drawn) d.partsJson = middlePart(*scene.plane).toJson();
+        std::string graph = defaultGraphJson();
+        const std::string interp = "\"type\": \"Interpolate\"";
+        graph.replace(graph.find(interp), interp.size(), interp + ", \"params\": {\"neighbors\": 6}");
+        const std::string scatter = "\"type\": \"Scatter\"";
+        graph.replace(graph.find(scatter), scatter.size(), scatter + ", \"params\": {\"density\": 3000.0}");
+        if (!partNode.empty()) {
+            const std::string nodes = "\"nodes\": [";
+            graph.replace(graph.find(nodes), nodes.size(), nodes + partNode + ", ");
+        }
+        d.graphJson = graph;
+        return leftOfPartLean(*Groom(d).evaluate(1.0f, 0.0));
+    };
+    auto partNode = [](const std::string& strength, const std::string& extra = "") {
+        return "{\"name\": \"opener\", \"type\": \"Part\"" + extra + ", \"params\": {\"width\": 1e-6, \"strength\": " + strength + "}}";
+    };
+    const float mixed = leanWith("", false), hard = leanWith("", true);
+    EXPECT_GT(mixed, hard + 0.05f);
+    EXPECT_NEAR(leanWith(partNode("1.0"), true), hard, 1e-5f);
+    EXPECT_NEAR(leanWith(partNode("0.0"), true), mixed, 1e-5f) << "strength 0: as no part";
+    const float soft = leanWith(partNode("0.5"), true);
+    EXPECT_LT(soft, mixed - 0.02f);
+    EXPECT_GT(soft, hard + 0.02f);
+    EXPECT_NEAR(leanWith(partNode("0.0", ", \"version\": 1"), true), hard, 1e-5f) << "version 1: the part as drawn";
+    EXPECT_NEAR(leanWith(partNode("0.0", ", \"bypass\": true"), true), hard, 1e-5f) << "bypassed";
+    // A map: hard at the part's near end (z 0), fading to none at its far end (z 1).
+    const float mapped = leanWith(partNode("{\"expression\": \"1 - z\"}"), true);
+    EXPECT_LT(mapped, mixed - 0.01f);
+    EXPECT_GT(mapped, hard + 0.01f);
+}
+
 TEST(Parts, InterpolateFindsThePartingInItsGuides) {
     // No part drawn: the guides lean apart either side of the middle (a parting combed into them).
     // partsFrom auto finds it there and keeps the hair apart as the drawn part does; painted, the

@@ -143,8 +143,13 @@ groomlab.list_parts(groom); groomlab.remove_part(groom, "crown"); groomlab.clear
 groomlab.set_part_strength(groom, "crown", 0.5)           # a soft part (1: hard, the default)
 ```
 
-- **Soft parts:** a part's `strength` (0-1; 1, a drawn part's, is hard; Houdini's Guide Partition
-  strength) makes what lies across it count 1 - strength as much: Interpolate's guides and
+- **Softening a part with the Part node:** the Part node's `strength` (0-1, mappable) is how
+  strongly the hair parts where it reads it: the strands beside the line turn away that much, and
+  Interpolate, Clump and BlendNeighbors (before it in the graph) blend across the line the rest. 1,
+  the default, a hard part; 0 the part gone; paint a map on it to soften the part along its length.
+  (A Part node saved before 0.53 leaves drawn parts hard, as they were.)
+- **Soft parts:** a part's own `strength` (0-1; 1, a drawn part's, is hard; Houdini's Guide Partition
+  strength), times the Part node's where it has one, makes what lies across it count 1 - strength as much: Interpolate's guides and
   BlendNeighbors' neighbours across it weigh that share, a Clump's centers across it are as many times
   as far, and the Part node opens it that much. 0 is no part. Stored on the part (`strength` in its
   JSON, only below 1), so saved parts stay hard (`groomLabParts -strength name 0.5` in Maya).

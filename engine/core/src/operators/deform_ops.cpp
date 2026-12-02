@@ -220,8 +220,10 @@ public:
     std::string typeName() const override { return op::kPart; }
     // 2: each strand turns away from its part as a whole (its way, root to tip, turned and each
     // segment with it), so its curls and waves turn with it (version 1 turned each segment on its
-    // own toward the way away, flattening them); and its profile by arc length (version 1: by point
-    // index).
+    // own toward the way away, flattening them); its profile by arc length (version 1: by point
+    // index); and, with painted parts, its strength sets how firm they are where it reads it
+    // (Graph::softenedParts: Interpolate, Clump and BlendNeighbors before it blend across a part
+    // that much; version 1 left every drawn part hard).
     int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
@@ -235,7 +237,11 @@ public:
             ParamSpec{"width", 1.5, "Distance from the part over which strands lean away (scene units; mappable)", "length"}
                 .atLeast(1e-6)
                 .soft(0.1, 5),
-            ParamSpec{"strength", 1.0, "How far strands at the part turn away from it, 0-1 (mappable)", "fraction"}.range(0, 1),
+            ParamSpec{"strength", 1.0, "How strongly the hair parts, 0-1 (mappable: paint where the part is soft): the "
+                                     "strands beside a part turn away from it that much, and with painted parts the "
+                                     "hair blends across it the rest (Interpolate, Clump and BlendNeighbors before it): "
+                                     "1 a hard part, 0 none", "fraction"}
+                .range(0, 1),
             {"profile", Ramp::linear(0.0f, 1.0f), "Turn along the length, root to tip"},
             ParamSpec{"part", std::string(), "Only this part (empty: every part)"}.when("partsFrom", {"painted"}).adv(),
             ParamSpec{"splitAngle", 90.0, "How sharply the hair must split to make a part: the angle between its flow "

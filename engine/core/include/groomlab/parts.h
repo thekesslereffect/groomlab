@@ -17,6 +17,7 @@
 // side, so hair flows around the end of a part.
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -85,7 +86,12 @@ public:
         int part = -1;        // which part
         std::size_t segment = 0;
         float distance = 0.0f;  // to the line, rest pose
+        // How firm the part is where the point lies, 0-1 (a Part node's strength there:
+        // withFirmness); 1 without one, a hard part as drawn.
+        float firmness = 1.0f;
     };
+    // How firm part `part` is at a rest-pose point, 0-1 (graph.cpp: the Part nodes' strength).
+    using Firmness = std::function<float(int part, const Vec3f& restPoint)>;
     // Side of a rest-pose point (e.g. scalp.restPositionOr(root, ...)). The nearest segment is
     // found through a box tree per part; between equally near segments the first part's, then
     // its first segment, wins (as a scan of every segment in order would pick).
@@ -93,11 +99,14 @@ public:
     static bool separated(const Side& a, const Side& b) {
         return a.part >= 0 && a.part == b.part && a.side != 0 && b.side != 0 && a.side != b.side;
     }
-    // How much what lies at b counts from a: 1 on the same side (or no part between), 1 - the
-    // part's strength across it (0 across a hard part).
+    // How much what lies at b counts from a: 1 on the same side (or no part between), across it 1
+    // less the part's strength times its firmness where a lies (0 across a hard part).
     float crossing(const Side& a, const Side& b) const {
-        return separated(a, b) ? 1.0f - strengthOf(a.part) : 1.0f;
+        return separated(a, b) ? 1.0f - strengthOf(a.part) * a.firmness : 1.0f;
     }
+    // These parts as firm as `firmness` says where a point lies (each Side's firmness), keyed by
+    // `key` too (contentHash, sideHash): a Part node's strength, number or map, softening them.
+    std::shared_ptr<const PartLines> withFirmness(Firmness firmness, std::uint64_t key) const;
     // Part `part`'s strength (Part::strength), 1 for none.
     float strengthOf(int part) const {
         return part >= 0 && static_cast<std::size_t>(part) < strengths_.size() ? strengths_[static_cast<std::size_t>(part)] : 1.0f;
@@ -128,6 +137,7 @@ private:
 
     std::vector<std::string> names_;
     std::vector<float> strengths_;  // per part
+    Firmness firmness_;             // none: every part as firm as drawn
     std::vector<std::vector<Vec3f>> rest_, restNormals_, current_;
     std::vector<std::vector<SegmentNode>> trees_;  // per part
     float extent_ = 0.0f;  // the largest coordinate of the rest lines (rounding slack scales with it)

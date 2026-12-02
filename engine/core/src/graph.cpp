@@ -2082,7 +2082,105 @@ Value Graph::evaluateOutput(NodeId id, std::size_t output, const EvalContext& ct
     return output < outs.size() ? std::move(outs[output]) : Value{};
 }
 
-std::vector<Value> Graph::evaluateOutputs(NodeId id, const EvalContext& ctx) {
+PartsPtr Graph::softenedParts(const EvalContext& ctx) {
+    const PartsPtr base = valueAs<PartsPtr>(ctx.external("parts"));
+    if (!base || base->empty()) return nullptr;
+    // The Part nodes softening painted parts: each one's part (empty: every one) and strength.
+    struct Soft {
+        std::string only;
+        ParamValue strength;
+    };
+    std::vector<Soft> softs;
+    for (const auto& [id, node] : nodes_) {
+        if (node.bypass || node.op->typeName() != op::kPart || node.op->nodeVersion() < 2) continue;
+        const ParamSet& p = node.op->params();
+        if (p.has("partsFrom") && p.getString("partsFrom") == "auto") continue;
+        softs.push_back({p.has("part") ? p.getString("part") : std::string(), p.has("strength") ? p.get("strength") : ParamValue(1.0)});
+    }
+    if (softs.empty()) return nullptr;
+    // Keyed by the parts, each node's strength and what a map of it reads (mapParamsKey), and the
+    // guides a guide layer blends from.
+    const ExternalInputs::Entry* partsEntry = ctx.externals ? ctx.externals->find("parts") : nullptr;
+    const ExternalInputs::Entry* guidesEntry = ctx.externals ? ctx.externals->find("guides") : nullptr;
+    std::uint64_t key = hashCombine(partsEntry ? partsEntry->hash : 0, 0x50F7u);
+    for (const Soft& soft : softs) {
+        ParamSet one;
+        one.set("strength", soft.strength);
+        key = hashString(hashParam(key, soft.strength), soft.only);
+        key = hashCombine(key, mapParamsKey(one, ctx));
+        if (const MapRef* map = std::get_if<MapRef>(&soft.strength); map && map->source == MapRef::Source::Guide) {
+            key = hashCombine(key, guidesEntry ? guidesEntry->hash : 0);
+        }
+    }
+    if (softParts_ && key == softPartsKey_) return softParts_;
+    // Each strength as a field on the scalp (a map read at the rest point's nearest root), else its number.
+    const MeshPtr scalp = valueAs<MeshPtr>(ctx.external("scalp"));
+    const GuidesPtr guides = valueAs<GuidesPtr>(ctx.external("guides"));
+    struct Reader {
+        std::string only;
+        std::shared_ptr<const ScalarField> field;  // a map's; null: `constant`
+        float constant = 1.0f;
+    };
+    std::vector<Reader> readers;
+    bool mapped = false;
+    for (const Soft& soft : softs) {
+        Reader r;
+        r.only = soft.only;
+        if (std::holds_alternative<MapRef>(soft.strength) && scalp) {
+            ParamSet one;
+            one.set("strength", soft.strength);
+            try {
+                r.field = std::make_shared<const ScalarField>(one, "strength", scalp.get(), guides.get());
+                mapped = true;
+            } catch (const GraphError&) {
+                r.constant = 1.0f;  // (a map it cannot read: the Part node says so as it evaluates)
+            }
+        } else if (const double* d = std::get_if<double>(&soft.strength)) {
+            r.constant = static_cast<float>(*d);
+        } else if (const std::int64_t* i = std::get_if<std::int64_t>(&soft.strength)) {
+            r.constant = static_cast<float>(*i);
+        }
+        readers.push_back(std::move(r));
+    }
+    const MeshPtr rest = mapped && scalp ? (scalp->hasRest() ? std::make_shared<const ScalpMesh>(scalp->restPose()) : scalp) : nullptr;
+    // A part none of them names stays as drawn; one several name, as firm as the firmest says.
+    PartLines::Firmness firmness = [readers, names = base->names(), rest, scalp, guides](int part, const Vec3f& q) {
+        const std::string& name = part >= 0 && static_cast<std::size_t>(part) < names.size() ? names[static_cast<std::size_t>(part)] : std::string();
+        float most = 0.0f;
+        bool any = false, rooted = false;
+        StrandRoot root;
+        for (const Reader& r : readers) {
+            if (!r.only.empty() && r.only != name) continue;
+            float v = r.constant;
+            if (r.field) {
+                if (!rooted) {
+                    root = rest ? rest->closestPoint(q).root : StrandRoot{};
+                    rooted = true;
+                }
+                v = root.face >= 0 ? r.field->atRoot(root) : 1.0f;
+            }
+            most = any ? std::max(most, v) : v;
+            any = true;
+        }
+        return any ? std::clamp(most, 0.0f, 1.0f) : 1.0f;
+    };
+    softParts_ = base->withFirmness(std::move(firmness), key);
+    softPartsKey_ = key;
+    return softParts_;
+}
+
+std::vector<Value> Graph::evaluateOutputs(NodeId id, const EvalContext& given) {
+    // The painted parts as firm as the Part nodes make them, over the host's for this evaluation.
+    ExternalInputs softened;
+    EvalContext withSoftParts;
+    const PartsPtr soft = given.externals ? softenedParts(given) : nullptr;
+    if (soft) {
+        softened.setParent(given.externals);
+        softened.set("parts", soft, soft->contentHash());
+        withSoftParts = given;
+        withSoftParts.externals = &softened;
+    }
+    const EvalContext& ctx = soft ? withSoftParts : given;
     // Strand resolution is the Resample node's: Scatter only places roots and grows them with the
     // most segments any Resample downstream of it asks for (8 without), whichever node is being
     // evaluated (viewNode too, so a node viewed before the Resample shows what the output is made

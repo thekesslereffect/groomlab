@@ -1325,6 +1325,13 @@ private:
     bool reaches(NodeId from, NodeId target) const;  // is target upstream of or equal to from
     // Sets every linked param from its controls in ctx's externals (its own value without them).
     void applyControls(const EvalContext& ctx);
+    // The painted parts (the "parts" external) as firm as the graph's Part nodes' strength makes
+    // them where it reads it (a number or a map: PartLines::withFirmness), for the nodes before
+    // them to blend across (Interpolate, Clump, BlendNeighbors); null when no Part node (version 2
+    // on, painted parts) softens them. Kept while its key holds (softPartsKey_).
+    PartsPtr softenedParts(const EvalContext& ctx);
+    PartsPtr softParts_;
+    std::uint64_t softPartsKey_ = 0;
     // Puts back the own value of each param no Value input sets any more (its link cut).
     void releaseDriven(Node& node);
     // Whether the node's param slot `slot` (after its operator's inputs) takes a Value port.

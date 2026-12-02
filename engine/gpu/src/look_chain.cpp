@@ -321,6 +321,22 @@ bool previewableOverrides(const GraphDocument& doc, const Overrides& overrides, 
                 *why = node + "." + param + " is the CPU's";
                 return false;
             }
+            // A Part's strength (version 2, painted parts) softens the drawn parts for every node
+            // reading them (Graph::softenedParts): with one (Interpolate, Clump, BlendNeighbors), the
+            // CPU's, which evaluates them again.
+            if (type == op::kPart && param == "strength" && doc.graph.node(it->second).nodeVersion() >= 2 &&
+                doc.graph.node(it->second).params().getString("partsFrom") != "auto") {
+                bool read = false;
+                for (const NodeId other : doc.graph.nodeIds()) {
+                    if (doc.graph.node(other).typeName() == op::kPart) continue;
+                    const std::vector<std::string> ext = doc.graph.node(other).externalInputs();
+                    read = read || std::find(ext.begin(), ext.end(), "parts") != ext.end();
+                }
+                if (read) {
+                    *why = node + ".strength softens the drawn parts the nodes before it read (the CPU's)";
+                    return false;
+                }
+            }
             // A Value input sets it: a number dragged over it does nothing (as on the CPU).
             if (doc.graph.paramDriven(it->second, param)) {
                 *why = node + "." + param + " is set by a Value input (the CPU's)";

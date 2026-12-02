@@ -2972,7 +2972,21 @@ TEST_P(LookEngineTest, PartLeansAwayAsTheCpuDoes) {
         EXPECT_LT(alone.positions.mean, kMeanTolerance);
         expectClose(runAndCompare(session, {}, session, guides ? "interpolate" : "clump"));
     }
-    const std::pair<const char*, double> drags[] = {{"strength", 0.4}, {"width", 0.8}};
+    {
+        // Its strength softens the drawn parts the Clump before it reads (Graph::softenedParts):
+        // a drag of it is the CPU's, which makes the Clump again.
+        LookGraph g;
+        g.after = "Part";
+        GroomData data = groom(g.json());
+        data.partsJson = meridianParts(*data.scalp);
+        GroomSession session(data);
+        ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+        std::string why;
+        EXPECT_FALSE(gpu::previewableOverrides(*session.viewDocument(), {{"after", {{"strength", 0.4}}}}, &why));
+        EXPECT_NE(why.find("softens"), std::string::npos) << why;
+        EXPECT_TRUE(gpu::previewableOverrides(*session.viewDocument(), {{"after", {{"width", 0.8}}}}, &why)) << why;
+    }
+    const std::pair<const char*, double> drags[] = {{"width", 0.8}};
     for (const auto& [param, value] : drags) {
         LookGraph g;
         g.after = "Part";
