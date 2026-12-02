@@ -161,6 +161,89 @@ TEST(Parts, InterpolateDoesNotBlendAcrossAPart) {
     EXPECT_FLOAT_EQ(ignored, mixed);   // respectParts off: as if there were no part
 }
 
+TEST(Parts, ASoftPartBlendsAndOpensPartway) {
+    // A part of strength 0.5: the strands beside it lean between no part's blend and the hard
+    // part's; 0 as no part; its strength kept through JSON, a hard part's not written. The Part
+    // node opens it half as far.
+    Scene scene;
+    auto leanAt = [&](float strength, bool parts) {
+        GroomData d;
+        d.scalp = scene.plane;
+        d.guides = scene.guides;
+        if (parts) {
+            PartSet set = middlePart(*scene.plane);
+            EXPECT_TRUE(set.setStrength(set.parts[0].name, strength));
+            d.partsJson = set.toJson();
+        }
+        std::string graph = defaultGraphJson();
+        const std::string interp = "\"type\": \"Interpolate\"";
+        graph.replace(graph.find(interp), interp.size(), interp + ", \"params\": {\"neighbors\": 6}");
+        const std::string scatter = "\"type\": \"Scatter\"";
+        graph.replace(graph.find(scatter), scatter.size(), scatter + ", \"params\": {\"density\": 3000.0}");
+        d.graphJson = graph;
+        return leftOfPartLean(*Groom(d).evaluate(1.0f, 0.0));
+    };
+    const float mixed = leanAt(1.0f, false), hard = leanAt(1.0f, true), soft = leanAt(0.5f, true), none = leanAt(0.0f, true);
+    EXPECT_LT(soft, mixed - 0.02f);
+    EXPECT_GT(soft, hard + 0.02f);
+    EXPECT_NEAR(none, mixed, 1e-5f);
+    PartSet set = middlePart(*scene.plane);
+    EXPECT_EQ(set.toJson().find("strength"), std::string::npos) << "a hard part as before";
+    set.setStrength(set.parts[0].name, 0.25f);
+    EXPECT_FLOAT_EQ(PartSet::fromJson(set.toJson()).parts[0].strength, 0.25f);
+    EXPECT_NE(set.contentHash(), middlePart(*scene.plane).contentHash());
+    EXPECT_FALSE(set.setStrength("nothing", 0.5f));
+
+    // The Part node: a strand beside a half-strength part leans half as far.
+    const auto plane = test::makePlane(8);
+    auto strands = std::make_shared<StrandSet>();
+    const SurfacePoint sp = plane->closestPoint({0.45f, 0, 0.5f});
+    strands->addStrand(1, test::straightCurve(sp.position, {0, 1, 0}, 6), {}, sp.root);
+    auto opened = [&](float strength) {
+        PartSet parted = middlePart(*plane);
+        parted.setStrength(parted.parts[0].name, strength);
+        ExternalInputs ext;
+        ext.set("scalp", MeshPtr(plane), plane->contentHash());
+        const auto lines = std::make_shared<const PartLines>(parted, *plane);
+        ext.set("parts", PartsPtr(lines), lines->contentHash());
+        EvalContext ctx;
+        ctx.externals = &ext;
+        auto part = OperatorRegistry::instance().create(op::kPart);
+        part->params().set("width", 0.2);
+        const StrandsPtr out = valueAs<StrandsPtr>(part->evaluate(ctx, {StrandsPtr(strands)}));
+        return std::atan2(-(out->strandPoints(0)[6].x - out->strandPoints(0)[0].x), out->strandPoints(0)[6].y - out->strandPoints(0)[0].y);
+    };
+    const float full = opened(1.0f), half = opened(0.5f);
+    EXPECT_GT(full, 0.1f);
+    EXPECT_GT(half, 0.2f * full);
+    EXPECT_LT(half, 0.8f * full);
+    EXPECT_NEAR(opened(0.0f), 0.0f, 1e-6f);
+}
+
+TEST(Parts, InterpolateFindsThePartingInItsGuides) {
+    // No part drawn: the guides lean apart either side of the middle (a parting combed into them).
+    // partsFrom auto finds it there and keeps the hair apart as the drawn part does; painted, the
+    // two sides blend.
+    Scene scene;
+    auto lean = [&](const char* from, bool drawn) {
+        GroomData d;
+        d.scalp = scene.plane;
+        d.guides = scene.guides;
+        if (drawn) d.partsJson = middlePart(*scene.plane).toJson();
+        std::string graph = defaultGraphJson();
+        const std::string interp = "\"type\": \"Interpolate\"";
+        graph.replace(graph.find(interp), interp.size(),
+                      interp + ", \"params\": {\"neighbors\": 6, \"partsFrom\": \"" + std::string(from) + "\"}");
+        const std::string scatter = "\"type\": \"Scatter\"";
+        graph.replace(graph.find(scatter), scatter.size(), scatter + ", \"params\": {\"density\": 3000.0}");
+        d.graphJson = graph;
+        return leftOfPartLean(*Groom(d).evaluate(1.0f, 0.0));
+    };
+    const float found = lean("auto", false), blended = lean("painted", false), drawn = lean("painted", true);
+    EXPECT_LT(found, blended - 0.1f) << "the parting found keeps the sides apart";
+    EXPECT_NEAR(found, drawn, 0.1f);
+}
+
 TEST(Parts, PartOperatorOpensTheGap) {
     const auto plane = test::makePlane(8);
     auto strands = std::make_shared<StrandSet>();

@@ -57,6 +57,7 @@ std::uint64_t PartSet::contentHash() const {
     std::uint64_t h = hash64(parts.size());
     for (const Part& p : parts) {
         for (unsigned char c : p.name) h = hashCombine(h, c);
+        if (p.strength != 1.0f) h = hashFloat(hashCombine(h, 0x5751u), p.strength);  // (only when below 1)
         for (const StrandRoot& r : p.points) {
             h = hashCombine(h, static_cast<std::uint64_t>(static_cast<std::int64_t>(r.face)));
             h = hashFloat(hashFloat(h, r.u), r.v);
@@ -70,7 +71,9 @@ std::string PartSet::toJson() const {
     for (const Part& p : parts) {
         json pts = json::array();
         for (const StrandRoot& r : p.points) pts.push_back({r.face, r.u, r.v});
-        out.push_back({{"name", p.name}, {"points", pts}});
+        json part = {{"name", p.name}, {"points", pts}};
+        if (p.strength != 1.0f) part["strength"] = p.strength;  // (a hard part as before)
+        out.push_back(std::move(part));
     }
     return json{{"version", 1}, {"parts", out}}.dump();
 }
@@ -85,6 +88,15 @@ std::string PartSet::add(const std::string& base, const std::vector<Vec3f>& poin
     const std::size_t count = std::clamp<std::size_t>(points.size(), 2, std::max<std::size_t>(samples, 2));
     parts.push_back(fromPoints(name, resampleByArcLength(points.data(), points.size(), count), scalp));
     return name;
+}
+
+bool PartSet::setStrength(const std::string& name, float strength) {
+    for (Part& p : parts) {
+        if (p.name != name) continue;
+        p.strength = std::clamp(std::isfinite(strength) ? strength : 1.0f, 0.0f, 1.0f);
+        return true;
+    }
+    return false;
 }
 
 bool PartSet::remove(const std::string& name) {
@@ -119,7 +131,7 @@ PartSet PartSet::transferred(const ScalpMapping& mapping) const {
     if (to.triangleCount() == 0) throw std::invalid_argument("transfer: the new scalp has no faces");
     PartSet out;
     for (const Part& part : parts) {
-        Part moved{part.name, {}};
+        Part moved{part.name, {}, part.strength};
         moved.points.reserve(part.points.size());
         for (const StrandRoot& r : part.points) {
             if (!from.contains(r)) continue;
@@ -142,6 +154,7 @@ PartSet PartSet::fromJson(const std::string& text) {
         for (const json& p : parts) {
             Part part;
             part.name = p.at("name").get<std::string>();
+            part.strength = std::clamp(p.value("strength", 1.0f), 0.0f, 1.0f);
             for (const json& r : p.at("points")) {
                 part.points.push_back({r.at(0).get<std::int32_t>(), r.at(1).get<float>(), r.at(2).get<float>()});
             }
@@ -171,6 +184,7 @@ PartLines::PartLines(const PartSet& set, const ScalpMesh& scalp) {
         buildTree(tree, rest, 0, static_cast<std::uint32_t>(rest.size() - 1));
         trees_.push_back(std::move(tree));
         names_.push_back(part.name);
+        strengths_.push_back(std::clamp(part.strength, 0.0f, 1.0f));
         rest_.push_back(std::move(rest));
         restNormals_.push_back(std::move(normals));
         current_.push_back(std::move(current));

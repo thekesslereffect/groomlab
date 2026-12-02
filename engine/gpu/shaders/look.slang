@@ -4474,6 +4474,9 @@ void PartCS(uint3 id : SV_DispatchThreadID) {
         amount = clamp(fieldAt(0, gValue.x, s, 0), 0.0f, 1.0f) * falloff;
     }
     const float3 away = side.xyz;
+    // A soft part (strength under 1: the away vector that long) opens that much; a hard part's is unit.
+    const float awayLength = len3(away);
+    if (awayLength < 0.999f) amount *= awayLength;
     if (amount <= 0.0f || len3(away) == 0.0f) {
         for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, loadPoint(begin + i));
         return;

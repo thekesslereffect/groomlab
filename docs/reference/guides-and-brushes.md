@@ -140,7 +140,17 @@ groomlab.draw_part_tool(groom)                           # scalp made live, EP c
 names = groomlab.add_part(groom, curves, name="crown")    # stored on the groom, bound to the scalp
 groomlab.add_part_node(groom, width=0.25)                 # a Part node: opens the gap
 groomlab.list_parts(groom); groomlab.remove_part(groom, "crown"); groomlab.clear_parts(groom)
+groomlab.set_part_strength(groom, "crown", 0.5)           # a soft part (1: hard, the default)
 ```
+
+- **Soft parts:** a part's `strength` (0-1; 1, a drawn part's, is hard; Houdini's Guide Partition
+  strength) makes what lies across it count 1 - strength as much: Interpolate's guides and
+  BlendNeighbors' neighbours across it weigh that share, a Clump's centers across it are as many times
+  as far, and the Part node opens it that much. 0 is no part. Stored on the part (`strength` in its
+  JSON, only below 1), so saved parts stay hard (`groomLabParts -strength name 0.5` in Maya).
+- **Parts found in the guides:** Interpolate's `partsFrom` `auto` (advanced, with `respectParts`)
+  keeps the hair apart where its guides split (flowing away to both sides of a line, as the Part
+  node's `partsFrom` auto finds them), with no part drawn.
 
 - **No mixing:** `Interpolate` and `Clump` never take a guide or a clump center from the other
   side of a part. Their `respectParts` parameter is on by default. To keep whole areas apart

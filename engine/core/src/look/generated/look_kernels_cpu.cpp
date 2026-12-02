@@ -20942,6 +20942,14 @@ void _PartCS(void* _S2120, void* entryPointParams_19, void* globalParams_20)
 
 
     Vector<float, 3>  away_4 = Vector<float, 3> {side_4.x, side_4.y, side_4.z};
+
+    float awayLength_0 = len3_0(away_4);
+    if(awayLength_0 < 0.99900001287460327f)
+    {
+
+        amount_2 = amount_2 * awayLength_0;
+
+    }
     if(amount_2 <= 0.0f)
     {
 
@@ -20951,7 +20959,7 @@ void _PartCS(void* _S2120, void* entryPointParams_19, void* globalParams_20)
     else
     {
 
-        _S2133 = (len3_0(away_4)) == 0.0f;
+        _S2133 = awayLength_0 == 0.0f;
 
     }
 

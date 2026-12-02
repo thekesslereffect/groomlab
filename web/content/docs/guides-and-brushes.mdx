@@ -776,7 +776,9 @@ Selection** and **Clear Selection**.
 Pick **Part** and draw along the parting on the scalp. Interpolation no longer blends guides
 across the line, and a **Part** node opens the gap (its `width` sets how far). If the parting is
 already combed into the guides, set the Part node's `partsFrom` to `auto` instead; it detects
-the parts where the hair splits, with no drawing needed.
+the parts where the hair splits, with no drawing needed (Interpolate's `partsFrom` `auto` keeps
+the hair apart there too). A part can be soft: `groomlab.set_part_strength(groom, "crown", 0.5)`
+lets half the blend across it and opens it half as far (1, the default, is a hard part).
 
 ## Short hair without guides
 

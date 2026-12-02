@@ -183,9 +183,10 @@ public:
             for (std::size_t i = 0; i < found && kept < k; ++i) {
                 const std::size_t g = group.strands[idx[i]];
                 if (g == s || in->strandPointCount(g) < 2) continue;
-                if (parts && PartLines::separated(sides[s], sides[g])) continue;
+                const float share = parts ? parts->crossing(sides[s], sides[g]) : 1.0f;  // (a soft part's 1 - strength)
+                if (!(share > 0.0f)) continue;
                 nearOf[s][kept] = static_cast<std::uint32_t>(g);
-                weight[kept] = 1.0f / std::max(std::sqrt(d2[i]), 1e-6f);
+                weight[kept] = share / std::max(std::sqrt(d2[i]), 1e-6f);
                 wsum += weight[kept];
                 ++kept;
             }

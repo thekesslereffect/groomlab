@@ -1231,7 +1231,9 @@ std::shared_ptr<PartInputs> partInputs(const StrandSet& in, const PartLines* lin
         if (!open || in.strandPointCount(s) < 2 || !scalp->contains(root)) return;
         const PartLines::Side side = lines->sideOf(scalp->restPositionOr(root, in.strandPoints(s)[0]), only);
         if (side.side == 0 || side.distance >= within) return;
-        const Vec3f away = lines->awayFrom(side, scalp->normal(root));
+        // (A soft part: the away vector as long as its strength, PartCS opening it that much.)
+        const float strength = lines->strengthOf(side.part);
+        const Vec3f away = lines->awayFrom(side, scalp->normal(root)) * (strength < 1.0f ? strength : 1.0f);
         to[0] = away.x;
         to[1] = away.y;
         to[2] = away.z;

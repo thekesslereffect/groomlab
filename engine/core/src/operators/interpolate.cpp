@@ -1310,6 +1310,13 @@ public:
                 .in("Curls")
                 .when("take", {"shape"}).adv(),
             ParamSpec{"respectParts", true, "Never blend guides from the other side of a part"}.adv(),
+            ParamSpec{"partsFrom", std::string("painted"),
+                      "Which parts: painted, the lines drawn with the Part tool; auto, found where the guides split "
+                      "(flowing away to both sides of a line, as the Part node's auto finds them), so a parting "
+                      "combed into the guides keeps the hair apart without drawing it",
+                      "", {"painted", "auto"}}
+                .when("respectParts", {"true"})
+                .adv(),
             ParamSpec{"followSurface", true, "Measure how far guides reach along the scalp (the scalp input), not in a "
                                               "straight line, so they do not reach across an ear, a fold or a thin shell "
                                               "(the same on a smooth scalp)"}
@@ -1373,7 +1380,7 @@ public:
     bool fillsTubes() const { return params().getBool("fillTubes") && params().getString("take") == "shape"; }
     std::vector<std::string> externalInputs() const override {
         std::vector<std::string> names;
-        if (params().getBool("respectParts")) names.push_back("parts");
+        if (params().getBool("respectParts") && params().getString("partsFrom") != "auto") names.push_back("parts");
         if (!params().getString("regionMap").empty()) {  // read on the scalp, found in the host's catalog
             names.push_back("scalp");
             names.push_back("maps");
@@ -1462,7 +1469,9 @@ public:
         const auto* held = static_cast<const Binding*>(state->binding.get());
         if (!held || roots.size() != held->roots.size() || roots.empty() || guideRoots.size() != roots.size()) return false;
         if (!guideWeights.empty() && guideWeights.size() != roots.size()) return false;
-        BindParams b = bindParams(roots.size(), groomParts, held->fronts != nullptr);
+        // (partsFrom auto: the parts this node found on its guides, not the groom's.)
+        const PartsPtr found = params().getString("partsFrom") == "auto" ? lastAutoParts() : nullptr;
+        BindParams b = bindParams(roots.size(), found ? found.get() : groomParts, held->fronts != nullptr);
         b.guideWeights = guideWeights.empty() ? nullptr : &guideWeights;
         const std::uint64_t key = weighedKey(hashPoints(held->baseKey, roots), guideWeights);
         std::shared_ptr<const Binding> previous;
@@ -1854,7 +1863,9 @@ private:
         if (last && (attrNames != made.attrNames || layerNames != made.layerNames)) return false;
         // Parts: strands skip guides across a part.
         phase.next("interpolate.regions");
-        const PartsPtr parts = params().getBool("respectParts") ? valueAs<PartsPtr>(ctx.external("parts")) : nullptr;
+        const PartsPtr parts = !params().getBool("respectParts")            ? nullptr
+                               : params().getString("partsFrom") == "auto" ? autoPartsOf(*guides, scalp.get())
+                                                                           : valueAs<PartsPtr>(ctx.external("parts"));
         BindParams b = bindParams(roots.size(), parts.get(), align);
 
         // Where each strand looks for its guides: its root on the rest scalp when there is one.
@@ -3115,17 +3126,28 @@ private:
                 if (!sub.guides.empty()) {  // a region's: their indices among all the guides
                     for (std::size_t j = 0; j < found; ++j) idx[j] = sub.guides[idx[j]];
                 }
+                // How much each candidate counts across any part (a soft part's 1 - strength).
+                std::array<float, kMaxCandidates + 1> crossing;
+                bool soft = false;
                 if (parts) {
-                    // Keep the guides on this strand's side of any part.
+                    // Keep the guides on this strand's side of any hard part, those across a soft
+                    // one at its share (weighed after).
                     const PartLines::Side side = parts->sideOf(query);
                     std::size_t kept = 0;
                     for (std::size_t j = 0; j < found; ++j) {
-                        if (PartLines::separated(side, guideSides[idx[j]])) continue;
+                        const float share = parts->crossing(side, guideSides[idx[j]]);
+                        if (!(share > 0.0f)) continue;
                         idx[kept] = idx[j];
                         dist2[kept] = dist2[j];
+                        crossing[kept] = share;
+                        soft = soft || share < 1.0f;
                         ++kept;
                     }
-                    if (kept > 0) found = kept;  // every guide across: blend as before
+                    if (kept > 0) {
+                        found = kept;
+                    } else {
+                        soft = false;  // every guide across: blend as before
+                    }
                 }
                 if (found == 0) continue;
 
@@ -3296,6 +3318,16 @@ private:
                     }
                     if (scaledSum > 0.0f) std::copy(scaled.begin(), scaled.begin() + static_cast<std::ptrdiff_t>(found), w.begin());
                 }
+                // Across a soft part: each guide's share scaled by how much it counts there.
+                if (soft && !nearestOnly) {
+                    std::array<float, kMaxCandidates + 1> scaled;
+                    float scaledSum = 0.0f;
+                    for (std::size_t j = 0; j < found; ++j) {
+                        scaled[j] = w[j] * crossing[j];
+                        scaledSum += scaled[j];
+                    }
+                    if (scaledSum > 0.0f) std::copy(scaled.begin(), scaled.begin() + static_cast<std::ptrdiff_t>(found), w.begin());
+                }
                 // The nearest guide's distance (the influence), then the guides with a share of
                 // the weights (kept in 16 bits: quantizeWeights): the others add nothing to any
                 // blend (a guide past its reach weighs 0). Every weight 0 (underflowed): left as it is.
@@ -3347,6 +3379,31 @@ private:
         if (memo_.size() > kBindingMemo) memo_.resize(kBindingMemo);
     }
 
+    // partsFrom auto: the parts found on the guides (findAutoParts, the Part node's defaults: a split
+    // of 90 degrees, 15% of the scalp's size at least), kept while the guides and scalp are.
+    PartsPtr autoPartsOf(const GuideSet& guides, const ScalpMesh* scalp) const {
+        if (!scalp || scalp->triangleCount() == 0 || guides.empty()) return nullptr;
+        const std::uint64_t key = hashCombine(guides.contentHash(), scalp->surfaceHash());
+        {
+            const std::lock_guard<std::mutex> lock(autoPartsMutex_);
+            if (autoPartsKey_ == key && autoPartsMade_) return autoParts_;
+        }
+        const PartSet found = findAutoParts(*guidesAsStrands(guides), *scalp, 90.0f, 0.15f);
+        PartsPtr made = found.empty() ? nullptr : std::make_shared<const PartLines>(found, *scalp);
+        const std::lock_guard<std::mutex> lock(autoPartsMutex_);
+        autoParts_ = made;
+        autoPartsKey_ = key;
+        autoPartsMade_ = true;
+        return made;
+    }
+    PartsPtr lastAutoParts() const {
+        const std::lock_guard<std::mutex> lock(autoPartsMutex_);
+        return autoParts_;
+    }
+    mutable std::mutex autoPartsMutex_;
+    mutable PartsPtr autoParts_;
+    mutable std::uint64_t autoPartsKey_ = 0;
+    mutable bool autoPartsMade_ = false;
     mutable std::mutex memoMutex_;
     mutable std::vector<std::pair<std::uint64_t, std::shared_ptr<const Binding>>> memo_;  // newest first
     mutable std::mutex madeMutex_;
@@ -3407,7 +3464,7 @@ public:
     }
     std::vector<std::string> externalInputs() const override {
         std::vector<std::string> names;
-        if (params().getBool("respectParts")) names.push_back("parts");
+        if (params().getBool("respectParts") && params().getString("partsFrom") != "auto") names.push_back("parts");
         if (!params().getString("regionMap").empty()) {
             names.push_back("scalp");
             names.push_back("maps");

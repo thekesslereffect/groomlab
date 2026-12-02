@@ -2136,10 +2136,16 @@ private:
             const std::size_t found = search->kNearest(query, near.size(), near.data(), d2.data());
             std::size_t c = centerAt(near[0]);  // everything across: the nearest
             const PartLines::Side side = parts->sideOf(binding.refined() ? restRootOr(scalp, in->roots()[s], pts[0]) : query);
+            // The nearest by its distance over how much it counts across (a soft part's 1 -
+            // strength: as many times as far; across a hard part never).
+            float best = std::numeric_limits<float>::infinity();
             for (std::size_t i = 0; i < found; ++i) {
-                if (!PartLines::separated(side, centerSides[centerAt(near[i])])) {
+                const float share = parts->crossing(side, centerSides[centerAt(near[i])]);
+                if (!(share > 0.0f)) continue;
+                const float far2 = share < 1.0f ? d2[i] / (share * share) : d2[i];
+                if (far2 < best) {
+                    best = far2;
                     c = centerAt(near[i]);
-                    break;
                 }
             }
             return static_cast<std::uint32_t>(c);

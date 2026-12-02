@@ -31,6 +31,8 @@ const char* kNameFlag[] = {"-n", "-name"};
 const char* kRemove[] = {"-rm", "-remove"};
 const char* kClear[] = {"-cl", "-clear"};
 const char* kList[] = {"-ls", "-list"};
+// A part's strength (parts.h Part::strength): -strength <name> <0-1>.
+const char* kStrength[] = {"-st", "-strength"};
 // Mirror to Other Side (issue 105): "positive" or "negative", that side copied over the other, across
 // -symmetry (x, y, z: a plane at -center; topology: the scalp's own), the parts or, with -flow, the
 // flow arrows and sinks.
@@ -56,6 +58,7 @@ MSyntax PartsCmd::newSyntax() {
     s.addFlag(kRemove[0], kRemove[1], MSyntax::kString);
     s.addFlag(kClear[0], kClear[1]);
     s.addFlag(kList[0], kList[1]);
+    s.addFlag(kStrength[0], kStrength[1], MSyntax::kString, MSyntax::kDouble);
     s.addFlag(kMirror[0], kMirror[1], MSyntax::kString);
     s.addFlag(kSymmetry[0], kSymmetry[1], MSyntax::kString);
     s.addFlag(kCenter[0], kCenter[1], MSyntax::kDouble);
@@ -119,8 +122,14 @@ MStatus PartsCmd::doIt(const MArgList& args) {
             if (!set.remove(name.asChar())) return fail(kName, "no part named " + name);
         } else if (db.isFlagSet(kClear[0])) {
             set.parts.clear();
+        } else if (db.isFlagSet(kStrength[0])) {
+            MString name;
+            double strength = 1.0;
+            db.getFlagArgument(kStrength[0], 0, name);
+            db.getFlagArgument(kStrength[0], 1, strength);
+            if (!set.setStrength(name.asChar(), static_cast<float>(strength))) return fail(kName, "no part named " + name);
         } else {
-            return fail(kName, "give -fromCurves, -remove, -clear, -mirror or -list");
+            return fail(kName, "give -fromCurves, -remove, -clear, -strength, -mirror or -list");
         }
     
         modifier_.newPlugValueString(plug, set.empty() ? MString("") : MString(set.toJson().c_str()));
