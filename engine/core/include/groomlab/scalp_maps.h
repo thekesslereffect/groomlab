@@ -86,8 +86,12 @@ inline std::string paramMapName(const std::string& node, const std::string& para
     return sanitizeMapName(node + "_" + param);
 }
 
+// Whether a node's text param names a map (or holds an image's path): Interpolate's and
+// GuideLength's regionMap.
+bool namesMap(const std::string& nodeType, const std::string& param);
+
 // The graph (its JSON, graph_io.h) with every reader of map `from` reading `to`: Map nodes by
-// name (a Map node without one reads "mask"), Interpolate's regionMap by name, map params whose guide or
+// name (a Map node without one reads "mask"), the params naming a map (namesMap), map params whose guide or
 // colorSet source names it, inside compounds' definitions too. Everything else is kept as written; `changed` says
 // whether any reader moved (the same text when none did).
 std::string retargetMapReaders(const std::string& graphJson, const std::string& from, const std::string& to,
@@ -95,7 +99,7 @@ std::string retargetMapReaders(const std::string& graphJson, const std::string& 
 // What reads map `name` in the graph (its JSON), every host's "Read by": the Map nodes of that
 // name (a Map node without one reads "mask"), and the (node, param) pairs it feeds: each input a
 // Map node of it is linked to, then per node the map params whose guide or colorSet source names
-// it and Interpolate's regionMap naming it. The graph's own nodes: those inside
+// it and the params naming it (namesMap). The graph's own nodes: those inside
 // compounds are not listed (retargetMapReaders does follow a rename into them).
 struct MapReaders {
     std::vector<std::string> nodes;

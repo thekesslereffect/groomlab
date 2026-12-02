@@ -673,7 +673,7 @@ private:
         const ScalarField widthRandom(params(), "widthRandom", scalp), guardsField(params(), "guards", scalp);
         const std::array<const ScalarField*, 6> fields = {&bandMelanin, &bandRedness, &randomness, &offsetRandom, &widthRandom, &guardsField};
         for (const ScalarField* f : fields) f->validate(*in);
-        const ColorField bandDye(params(), "dye");
+        const ColorField bandDye(params(), "dye", scalp);
         const Ramp profile = params().getRamp("profile");
         const int count = static_cast<int>(params().getInt("count"));
         const float guards = static_cast<float>(params().getDouble("guards"));
@@ -681,7 +681,7 @@ private:
         if (guardsBy != "random" && guardsBy != "longest") throw GraphError(where + "guardsBy must be random or longest");
         const bool undercoat = !guardsField.isConstant() || guards < 1.0f;
         const bool byLength = undercoat && guardsBy == "longest";
-        const ColorField undercoatDye(params(), "undercoatDye");
+        const ColorField undercoatDye(params(), "undercoatDye", scalp);
         bandDye.validate(*in);
         undercoatDye.validate(*in);
         const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
@@ -997,7 +997,7 @@ private:
             f->validate(*in);
             perFeather = perFeather || !f->isConstant();
         }
-        const ColorField patternDye(params(), "dye"), downColorField(params(), "downColor");
+        const ColorField patternDye(params(), "dye", scalp), downColorField(params(), "downColor", scalp);
         patternDye.validate(*in);
         downColorField.validate(*in);
         pattern.count = static_cast<float>(params().getDouble("count"));

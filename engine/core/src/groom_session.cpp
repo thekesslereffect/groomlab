@@ -51,7 +51,10 @@ namespace groomlab {
 
 namespace {
 
-// The guides an Interpolate feeding `shown` takes, when a GuideCache, Simulate or DriveGuides node on
+// The nodes blending the guides at each strand (their shapes, or their lengths).
+bool blendsGuides(const std::string& type) { return type == "Interpolate" || type == "GuideLength"; }
+
+// The guides an Interpolate or GuideLength feeding `shown` takes, when a GuideCache, Simulate or DriveGuides node on
 // its guides input moved them this frame (its output not its input passed through): what the
 // viewport draws as the moving guides. Every value read is the evaluation's own (cached): no extra
 // work.
@@ -75,7 +78,7 @@ GuidesPtr movingGuidesOf(Graph& graph, NodeId shown, const EvalContext& ctx) {
         stack.pop_back();
         if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
         seen.push_back(id);
-        if (graph.node(id).typeName() == "Interpolate" && !graph.bypassed(id)) {
+        if (blendsGuides(graph.node(id).typeName()) && !graph.bypassed(id)) {
             const std::ptrdiff_t slot = guidesSlot(id);
             NodeId source = 0;
             std::size_t output = 0;
@@ -108,7 +111,7 @@ GuidesPtr movingGuidesOf(Graph& graph, NodeId shown, const EvalContext& ctx) {
     return nullptr;
 }
 
-// Issue 130: the guides each Interpolate feeding `shown` takes after nodes that shape them (a Curl,
+// Issue 130: the guides each Interpolate or GuideLength feeding `shown` takes after nodes that shape them (a Curl,
 // a Noise, a Sculpt... between it and the Guides node it reads: a Guides node set to one level's
 // group, piped into a Curl), each set once: what the viewport draws those guides as (their tubes
 // with them), so the guides and tubes of that level show the graph's shapes, and follow when a
@@ -131,7 +134,7 @@ std::vector<GuidesPtr> shapedGuidesOf(Graph& graph, NodeId shown, const EvalCont
         stack.pop_back();
         if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
         seen.push_back(id);
-        if (graph.node(id).typeName() == "Interpolate" && !graph.bypassed(id)) {
+        if (blendsGuides(graph.node(id).typeName()) && !graph.bypassed(id)) {
             const std::ptrdiff_t slot = guidesSlot(id);
             NodeId source = 0;
             std::size_t output = 0;

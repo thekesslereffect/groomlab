@@ -844,6 +844,10 @@ void Graph::applyValueInputs(NodeId id, const EvalContext& ctx, Keys& keys, Tran
     for (std::size_t slot = 0; slot < nodeRecord(id).inputs.size(); ++slot) {
         applyValueInputs(nodeRecord(id).inputs[slot], ctx, keys, transient, done);
     }
+    driveParams(id, ctx, keys, transient);
+}
+
+void Graph::driveParams(NodeId id, const EvalContext& ctx, Keys& keys, Transient* transient) {
     Node& node = nodeRecord(id);
     releaseDriven(node);
     node.drivenVaries = false;
@@ -1182,10 +1186,12 @@ std::string Graph::strandResolutionNote(NodeId id, bool viewport) const {
 }
 
 EvalContext Graph::nodeContext(NodeId id, const EvalContext& ctx, const Keys& keys) const {
-    if (keys.segments.empty()) return ctx;
     EvalContext out = ctx;
-    const auto it = keys.segments.find(id);
-    out.strandSegments = it == keys.segments.end() ? 0 : it->second.segments;
+    if (!keys.segments.empty()) {
+        const auto it = keys.segments.find(id);
+        out.strandSegments = it == keys.segments.end() ? 0 : it->second.segments;
+    }
+    if (const auto it = keys.externals.find(id); it != keys.externals.end()) out.externals = it->second;
     return out;
 }
 
@@ -1213,10 +1219,11 @@ std::uint64_t Graph::computeKey(NodeId id, const EvalContext& ctx, Keys& memo) c
     // A node kept at an older behaviour (Operator::nodeVersion) is another result.
     if (node.op->nodeVersion() != node.op->version()) key = hashCombine(key, 0x7E5000u + static_cast<unsigned>(node.op->nodeVersion()));
     key = hashCombine(key, node.op->cacheSalt());
-    key = hashCombine(key, node.op->contextSalt(nodeContext(id, ctx, memo)));
+    const EvalContext nodeCtx = nodeContext(id, ctx, memo);
+    key = hashCombine(key, node.op->contextSalt(nodeCtx));
     key = hashCombine(key, mapParamsKey(node.op->params(), ctx));
     for (const std::string& name : node.op->externalInputs()) {
-        const ExternalInputs::Entry* e = ctx.externals ? ctx.externals->find(name) : nullptr;
+        const ExternalInputs::Entry* e = nodeCtx.externals ? nodeCtx.externals->find(name) : nullptr;
         key = hashString(key, name);
         key = hashCombine(key, e ? node.op->externalKey(name, *e) : 0);
     }
@@ -2082,72 +2089,161 @@ Value Graph::evaluateOutput(NodeId id, std::size_t output, const EvalContext& ct
     return output < outs.size() ? std::move(outs[output]) : Value{};
 }
 
-PartsPtr Graph::softenedParts(const EvalContext& ctx) {
-    const PartsPtr base = valueAs<PartsPtr>(ctx.external("parts"));
-    if (!base || base->empty()) return nullptr;
-    // The Part nodes softening painted parts: each one's part (empty: every one) and strength.
-    struct Soft {
-        std::string only;
-        ParamValue strength;
-    };
-    std::vector<Soft> softs;
-    for (const auto& [id, node] : nodes_) {
-        if (node.bypass || node.op->typeName() != op::kPart || node.op->nodeVersion() < 2) continue;
-        const ParamSet& p = node.op->params();
-        if (p.has("partsFrom") && p.getString("partsFrom") == "auto") continue;
-        softs.push_back({p.has("part") ? p.getString("part") : std::string(), p.has("strength") ? p.get("strength") : ParamValue(1.0)});
+std::vector<std::pair<NodeId, SoftPart>> Graph::softPartNodes(const std::set<NodeId>& live, const EvalContext& ctx, Keys& keys,
+                                                              Transient* transient) {
+    std::vector<std::pair<NodeId, SoftPart>> out;
+    std::set<NodeId> valuesSet;
+    for (const NodeId id : nodeIds()) {
+        Node& node = nodeRecord(id);
+        const std::string type = node.op->typeName();
+        if (type != op::kPart && type != op::kCompound) continue;
+        if (off(node, ctx.viewport) || affectOf(*node.op) == AffectKind::None || (!live.empty() && !live.count(id))) continue;
+        // Its params as they evaluate: what Value inputs set, and a field plugged into the strength.
+        // An input that cannot be read leaves them as they are (the node says so as it evaluates).
+        FieldPtr plugged;
+        std::uint64_t pluggedKey = 0;
+        const std::size_t own = node.op->inputs().size();
+        try {
+            for (std::size_t k = 0; k < node.paramInputs.size(); ++k) {
+                const std::size_t slot = own + k;
+                const NodeId src = slot < node.inputs.size() ? node.inputs[slot] : kNoNode;
+                const bool value = src != kNoNode && valueSlot(node, k);
+                if (src == kNoNode || (!value && (type != op::kPart || node.paramInputs[k] != "strength"))) continue;
+                applyValueInputs(src, ctx, keys, transient, valuesSet);
+                if (value) continue;
+                const std::vector<Value> outs = evaluateWithKeys(src, ctx, keys, transient);
+                const std::size_t output = node.inputOutputs[slot];
+                const Value v = output < outs.size() ? outs[output] : Value{};
+                plugged = valueAs<FieldPtr>(v);
+                if (const UniformPtr uniform = valueAs<UniformPtr>(v)) plugged = uniformField(*uniform);
+                pluggedKey = hashCombine(computeKey(src, ctx, keys), output);
+            }
+            driveParams(id, ctx, keys, transient);
+        } catch (const GraphError&) {
+        }
+        std::vector<SoftPart> parts;
+        node.op->softParts(ctx, &parts);
+        for (SoftPart& part : parts) {
+            if (plugged) {
+                part.strength.setField("strength", plugged);
+                part.key = pluggedKey;
+            }
+            out.emplace_back(id, std::move(part));
+        }
     }
-    if (softs.empty()) return nullptr;
-    // Keyed by the parts, each node's strength and what a map of it reads (mapParamsKey), and the
-    // guides a guide layer blends from.
+    return out;
+}
+
+std::vector<SoftPart> Graph::softParts(NodeId output, const EvalContext& ctx) {
+    // The nodes making the output.
+    std::set<NodeId> live;
+    std::vector<NodeId> stack{output};
+    while (!stack.empty()) {
+        const NodeId n = stack.back();
+        stack.pop_back();
+        if (n == kNoNode || !live.insert(n).second) continue;
+        const Node& up = nodeRecord(n);
+        stack.insert(stack.end(), up.inputs.begin(), up.inputs.end());
+    }
+    applyControls(ctx);
+    Keys keys;
+    Transient transient;
+    std::vector<SoftPart> out;
+    for (auto& [id, part] : softPartNodes(live, ctx, keys, &transient)) out.push_back(std::move(part));
+    return out;
+}
+
+void Graph::softenParts(const EvalContext& ctx, Keys& keys) {
+    const PartsPtr base = valueAs<PartsPtr>(ctx.external("parts"));
+    if (!base || base->empty()) return;
+    // (Their params' own keys: nothing made here is keyed by the parts they soften.)
+    Keys own;
+    own.segments = keys.segments;
+    Transient transient;
+    const auto softs = softPartNodes(nodesReachingOutput(), ctx, own, cacheIntermediates_ ? nullptr : &transient);
+    keys.ran.insert(own.ran.begin(), own.ran.end());
+    if (softs.empty()) {
+        softParts_.clear();
+        return;
+    }
+    // The Part nodes after each node (through any input), by their place in `softs`.
+    std::map<NodeId, std::set<std::size_t>> after;
+    for (std::size_t i = 0; i < softs.size(); ++i) {
+        std::vector<NodeId> stack = nodeRecord(softs[i].first).inputs;
+        while (!stack.empty()) {
+            const NodeId n = stack.back();
+            stack.pop_back();
+            if (n == kNoNode || !after[n].insert(i).second) continue;
+            const Node& up = nodeRecord(n);
+            stack.insert(stack.end(), up.inputs.begin(), up.inputs.end());
+        }
+    }
+    std::map<std::uint64_t, PartsPtr> made;
+    std::map<std::set<std::size_t>, const ExternalInputs*> bySet;
+    for (const auto& [id, parts] : after) {
+        const ExternalInputs*& externals = bySet[parts];
+        if (!externals) {
+            std::vector<const SoftPart*> these;
+            for (const std::size_t i : parts) these.push_back(&softs[i].second);
+            const PartsPtr soft = softenedParts(base, these, ctx, &made);
+            keys.softened.emplace_back();
+            keys.softened.back().setParent(ctx.externals);
+            keys.softened.back().set("parts", soft, soft->contentHash());
+            externals = &keys.softened.back();
+        }
+        keys.externals[id] = externals;
+    }
+    softParts_ = std::move(made);
+}
+
+PartsPtr Graph::softenedParts(const PartsPtr& base, const std::vector<const SoftPart*>& softs, const EvalContext& ctx,
+                              std::map<std::uint64_t, PartsPtr>* made) const {
+    // Keyed by the parts, each node's strength and what a map or field of it reads, and the guides a
+    // guide layer blends from.
     const ExternalInputs::Entry* partsEntry = ctx.externals ? ctx.externals->find("parts") : nullptr;
     const ExternalInputs::Entry* guidesEntry = ctx.externals ? ctx.externals->find("guides") : nullptr;
     std::uint64_t key = hashCombine(partsEntry ? partsEntry->hash : 0, 0x50F7u);
-    for (const Soft& soft : softs) {
-        ParamSet one;
-        one.set("strength", soft.strength);
-        key = hashString(hashParam(key, soft.strength), soft.only);
-        key = hashCombine(key, mapParamsKey(one, ctx));
-        if (const MapRef* map = std::get_if<MapRef>(&soft.strength); map && map->source == MapRef::Source::Guide) {
+    for (const SoftPart* soft : softs) {
+        const ParamValue& strength = soft->strength.get("strength");
+        key = hashString(hashParam(key, strength), soft->part);
+        key = hashCombine(hashCombine(key, mapParamsKey(soft->strength, ctx)), soft->key);
+        if (const MapRef* map = std::get_if<MapRef>(&strength); map && map->source == MapRef::Source::Guide) {
             key = hashCombine(key, guidesEntry ? guidesEntry->hash : 0);
         }
     }
-    if (softParts_ && key == softPartsKey_) return softParts_;
-    // Each strength as a field on the scalp (a map read at the rest point's nearest root), else its number.
+    if (const auto it = made->find(key); it != made->end()) return it->second;
+    if (const auto it = softParts_.find(key); it != softParts_.end()) return (*made)[key] = it->second;
+    // Each strength as a field on the scalp (read at the rest point's nearest root), else its number.
     const MeshPtr scalp = valueAs<MeshPtr>(ctx.external("scalp"));
     const GuidesPtr guides = valueAs<GuidesPtr>(ctx.external("guides"));
     struct Reader {
         std::string only;
-        std::shared_ptr<const ScalarField> field;  // a map's; null: `constant`
+        std::shared_ptr<const ScalarField> field;  // a map's or a plugged field's; null: `constant`
         float constant = 1.0f;
     };
     std::vector<Reader> readers;
     bool mapped = false;
-    for (const Soft& soft : softs) {
+    for (const SoftPart* soft : softs) {
         Reader r;
-        r.only = soft.only;
-        if (std::holds_alternative<MapRef>(soft.strength) && scalp) {
-            ParamSet one;
-            one.set("strength", soft.strength);
-            try {
-                r.field = std::make_shared<const ScalarField>(one, "strength", scalp.get(), guides.get());
+        r.only = soft->part;
+        try {
+            auto field = std::make_shared<const ScalarField>(soft->strength, "strength", scalp.get(), guides.get());
+            if (field->isConstant()) {
+                r.constant = field->maximum();
+            } else if (scalp) {
+                r.field = std::move(field);
                 mapped = true;
-            } catch (const GraphError&) {
-                r.constant = 1.0f;  // (a map it cannot read: the Part node says so as it evaluates)
             }
-        } else if (const double* d = std::get_if<double>(&soft.strength)) {
-            r.constant = static_cast<float>(*d);
-        } else if (const std::int64_t* i = std::get_if<std::int64_t>(&soft.strength)) {
-            r.constant = static_cast<float>(*i);
+        } catch (const GraphError&) {  // (a map it cannot read: the Part node says so as it evaluates)
         }
         readers.push_back(std::move(r));
     }
     const MeshPtr rest = mapped && scalp ? (scalp->hasRest() ? std::make_shared<const ScalpMesh>(scalp->restPose()) : scalp) : nullptr;
-    // A part none of them names stays as drawn; one several name, as firm as the firmest says.
+    // A part none of them names: as firm as it was; one several name, as firm as the firmest says.
     PartLines::Firmness firmness = [readers, names = base->names(), rest, scalp, guides](int part, const Vec3f& q) {
         const std::string& name = part >= 0 && static_cast<std::size_t>(part) < names.size() ? names[static_cast<std::size_t>(part)] : std::string();
-        float most = 0.0f;
-        bool any = false, rooted = false;
+        float most = -1.0f;
+        bool rooted = false;
         StrandRoot root;
         for (const Reader& r : readers) {
             if (!r.only.empty() && r.only != name) continue;
@@ -2159,28 +2255,14 @@ PartsPtr Graph::softenedParts(const EvalContext& ctx) {
                 }
                 v = root.face >= 0 ? r.field->atRoot(root) : 1.0f;
             }
-            most = any ? std::max(most, v) : v;
-            any = true;
+            most = std::max(most, std::clamp(v, 0.0f, 1.0f));
         }
-        return any ? std::clamp(most, 0.0f, 1.0f) : 1.0f;
+        return most;
     };
-    softParts_ = base->withFirmness(std::move(firmness), key);
-    softPartsKey_ = key;
-    return softParts_;
+    return (*made)[key] = base->withFirmness(std::move(firmness), key);
 }
 
-std::vector<Value> Graph::evaluateOutputs(NodeId id, const EvalContext& given) {
-    // The painted parts as firm as the Part nodes make them, over the host's for this evaluation.
-    ExternalInputs softened;
-    EvalContext withSoftParts;
-    const PartsPtr soft = given.externals ? softenedParts(given) : nullptr;
-    if (soft) {
-        softened.setParent(given.externals);
-        softened.set("parts", soft, soft->contentHash());
-        withSoftParts = given;
-        withSoftParts.externals = &softened;
-    }
-    const EvalContext& ctx = soft ? withSoftParts : given;
+std::vector<Value> Graph::evaluateOutputs(NodeId id, const EvalContext& ctx) {
     // Strand resolution is the Resample node's: Scatter only places roots and grows them with the
     // most segments any Resample downstream of it asks for (8 without), whichever node is being
     // evaluated (viewNode too, so a node viewed before the Resample shows what the output is made
@@ -2202,6 +2284,7 @@ std::vector<Value> Graph::evaluateOutputs(NodeId id, const EvalContext& given) {
             std::unordered_map<std::uint64_t, Adopted>& adopted;
             ~Release() { adopted.clear(); }
         } release{adopted_};
+        softenParts(ctx, keys);
         // Params a Value input drives take its value (so they key the cache too).
         applyValueInputs(id, ctx, keys, nullptr, valuesSet);
         std::vector<Value> result = evaluateWithKeys(id, ctx, keys, nullptr);
@@ -2226,6 +2309,7 @@ std::vector<Value> Graph::evaluateOutputs(NodeId id, const EvalContext& given) {
         return result;
     }
     adopted_.clear();
+    softenParts(ctx, keys);
     {
         Transient values;  // the values' own evaluations, kept for nothing after
         applyValueInputs(id, ctx, keys, &values, valuesSet);

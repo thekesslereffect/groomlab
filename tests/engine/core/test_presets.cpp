@@ -1045,6 +1045,18 @@ TEST(Presets, EditingAnExposedParamEqualsEditingTheInnerNode) {
     EXPECT_GE(changed, compared / 2) << "most presets' edits change the groom";
 }
 
+TEST(Presets, ChoicesSavedUnderOldNamesAreReadAsTheNewOnes) {
+    // FieldCombine's min and max, darken and lighten now: checked, pasted and loaded so.
+    for (const auto& [old, now] : {std::pair<const char*, const char*>{"min", "darken"}, {"max", "lighten"}}) {
+        const std::string graph = std::string(R"({"version": 1, "output": "c", "nodes": [
+            {"name": "c", "type": "FieldCombine", "params": {"mode": ")") + old + R"("}}], "connections": []})";
+        EXPECT_TRUE(presetParamProblems(graph).empty()) << old;
+        EXPECT_EQ(nlohmann::json::parse(renameRetiredNodeTypes(graph))["nodes"][0]["params"]["mode"], now);
+        const GraphDocument doc = loadGraphJson(graph);
+        EXPECT_EQ(doc.graph.node(doc.node("c")).params().getString("mode"), now);
+    }
+}
+
 TEST(Presets, ParamsAreCheckedAgainstTheirSpecsInEveryHost) {
     // presetParamProblems (Maya's presets.check, every host's paste): kinds, choices, maps on
     // params that take none, inputs and keys that cannot be, a Compound's exposed names.

@@ -135,6 +135,23 @@ std::array<float, 2> hueSaturation(const Rgb& c) {
 
 // A melanin's color is the hair color whose absorption (Chiang's mapping: Arnold's base color, the
 // viewport's hairColorSigma) is the pigment's: so the RGB renders as aiStandardHair's melanin.
+TEST(HairColor, EveryColorNodeReadsAMapOnItsColors) {
+    // A map a color param holds itself (the check of presets lets it, ParamSpec::colorField), read on
+    // the scalp by every node with one, not HairColor alone.
+    for (const auto& [type, params] : std::vector<std::pair<std::string, json>>{
+             {"Bands", {{"dye", {{"colorSet", "tint"}}}, {"undercoatDye", {{"colorSet", "tint"}}}, {"guards", 0.5}}},
+             {"FeatherColor", {{"dye", {{"colorSet", "tint"}}}, {"downColor", {{"colorSet", "tint"}}}}},
+             {"Debug", {{"show", "color"}, {"color", {{"colorSet", "tint"}}}}}}) {
+        GroomData d = colorGroom(json::object());
+        json graph = json::parse(d.graphJson);
+        for (json& n : graph["nodes"]) {
+            if (n["name"] == "color") n = {{"name", "color"}, {"type", type}, {"params", params}};
+        }
+        d.graphJson = graph.dump();
+        EXPECT_NO_THROW(Groom(d).evaluate(1.0f, 0.0)) << type;
+    }
+}
+
 TEST(HairColorModel, AMelaninsColorAbsorbsAsThePigment) {
     for (const float m : {0.0f, 0.1f, 0.35f, 0.6f, 0.9f, 1.0f}) {
         for (const float r : {0.0f, 0.3f, 1.0f}) {

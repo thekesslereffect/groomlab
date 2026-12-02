@@ -277,13 +277,19 @@ PartLines::Side PartLines::sideOf(const Vec3f& q, const std::string& only) const
     const Vec3f nearest = a + (b - a) * bestT;
     const float s = (q - nearest).dot(across);
     best.side = s > 0.0f ? 1 : (s < 0.0f ? -1 : 0);
-    if (firmness_ && best.side != 0) best.firmness = std::clamp(firmness_(best.part, q), 0.0f, 1.0f);
+    if (firmness_ && best.side != 0) {
+        const float firm = firmness_(best.part, q);
+        best.firmness = firm < 0.0f ? 1.0f : std::min(firm, 1.0f);
+    }
     return best;
 }
 
 std::shared_ptr<const PartLines> PartLines::withFirmness(Firmness firmness, std::uint64_t key) const {
     auto made = std::make_shared<PartLines>(*this);
-    made->firmness_ = std::move(firmness);
+    made->firmness_ = firmness_ ? Firmness([before = firmness_, now = std::move(firmness)](int part, const Vec3f& q) {
+        return std::max(before(part, q), now(part, q));
+    })
+                                : std::move(firmness);
     made->hash_ = hashCombine(hash_, key);
     made->sideHash_ = hashCombine(sideHash_, key);
     return made;

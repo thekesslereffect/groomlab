@@ -47,14 +47,15 @@ def set_instance_prototype(groom, node, mesh, model=None):
 
 @undoable("braid")
 def add_braid(groom, curves=None, style="three", group="braids", width=0.25, frequency=1.0, region=0.25,
-              dutch=False, after=None, feed=None, feed_until=None):
+              dutch=False, after=None, feed=None, feed_until=None, tightness=None):
     """Braid strands along paths; returns the Braid node's name.
 
     `curves` (drawn from the scalp along the braid) become the guide group
     `group` (default "braids"); without curves the group's guides are used
     (draw them with the Draw tool and group "braids"). style: "three",
     "four", "five", "fishtail", "rope" or "cornrow"; dutch raises the braid;
-    frequency sets how close the crossings are (1 natural). Strands rooted
+    frequency sets how close the crossings are (1 natural; `tightness`, its
+    name before, is taken too). Strands rooted
     within `region` of a path's root join its braid (large, e.g. 0.45: a
     ponytail braid the hair sweeps over the scalp into). With `feed` (the
     default for cornrows) strands within `region` of anywhere along the path
@@ -65,6 +66,8 @@ def add_braid(groom, curves=None, style="three", group="braids", width=0.25, fre
     strand channels the Cards node builds braid cards from.
     """
     from groomlab import graph as gm
+    if tightness is not None:
+        frequency = tightness
     params = {"style": style, "width": float(width), "frequency": float(frequency), "region": float(region),
               "dutch": bool(dutch)}
     if feed is not None:
@@ -123,7 +126,7 @@ def add_bun(groom, curves=None, style="three", shape="coil", group="buns", radiu
 @undoable("instances")
 def add_instances(groom, prototype, probability=0.1, count=1, t_range=(0.6, 1.0), scale=0.02, orient="strand",
                   scale_random=0.3, spin_random=1.0, offset=0.0, seed=None, before="output",
-                  scale_by_width=True, size_mode="fixed", fit_scale=1.0, aspect=0.1,
+                  scale_by_width=True, pin_to_rest=True, size_mode="fixed", fit_scale=1.0, aspect=0.1,
                   deform="none", deform_axis="y", exposure="external", exposure_falloff=None, axis=None,
                   axis_falloff=None):
     """Instance the mesh `prototype` on the strands; returns the Instance node's name.
@@ -135,7 +138,7 @@ def add_instances(groom, prototype, probability=0.1, count=1, t_range=(0.6, 1.0)
     scale_by_width: sizes follow the strand's width where they sit (over its
     root width), so they shrink toward thin tips. Each keeps its distance
     from the root as measured at rest, so strands that stretch (simulated
-    guides) don't slide it.
+    guides) don't slide it (`pin_to_rest`, taken as before, turns that off no more).
     exposure: "external" (near the hair's outer surface, where they are seen),
     "internal" or "both"; exposure_falloff how deep under the surface (scene
     units). axis: "+x", "-x", "+y", "-y", "+z" or "-z" puts them only on the
@@ -158,6 +161,8 @@ def add_instances(groom, prototype, probability=0.1, count=1, t_range=(0.6, 1.0)
     one picks other strands).
     """
     from groomlab import graph as gm
+    if not pin_to_rest:
+        cmds.warning("add_instances: pin_to_rest=False does nothing any more: instances are always pinned")
     model = gm.GraphModel.from_groom(groom)
     params = {"prototype": prototype, "probability": probability, "count": count,
               "tMin": float(t_range[0]), "tMax": float(t_range[1]), "scale": scale,

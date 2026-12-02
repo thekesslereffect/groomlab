@@ -260,6 +260,13 @@ public:
         if (params().getString("partsFrom") == "auto") return {"scalp"};
         return {"scalp", "parts"};
     }
+    void softParts(const EvalContext&, std::vector<SoftPart>* out) const override {
+        if (nodeVersion() < 2 || params().getString("partsFrom") == "auto") return;
+        SoftPart soft;
+        soft.part = params().getString("part");
+        soft.strength.set("strength", params().get("strength"));
+        out->push_back(std::move(soft));
+    }
 
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         Value out;

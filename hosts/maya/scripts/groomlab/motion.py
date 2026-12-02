@@ -38,9 +38,9 @@ def _loop(loop, start, end):
 
 
 @undoable("add wind")
-def add_wind(groom, direction=(1.0, 0.0, 0.0), strength=None, gust=None, gust_size=None, speed=None,
-             turbulence=None, profile=None, seed=None, loop=None, loop_start=None, loop_end=None, hair_scale=None,
-             frequency=None):
+def add_wind(groom, direction=(1.0, 0.0, 0.0), strength=None, gust=None, frequency=None, speed=None,
+             turbulence=None, profile=None, seed=None, loop=None, loop_start=None, loop_end=None, gust_size=None,
+             hair_scale=None):
     """Add a Wind node: strands bend along a wind that varies over space and time (play the timeline
     to see it). It goes just before the output (before a Collide or Cards ending the chain:
     motion_anchor), so collisions, cards, exports and renders all see it. `direction` is where the
@@ -63,8 +63,8 @@ def add_wind(groom, direction=(1.0, 0.0, 0.0), strength=None, gust=None, gust_si
 
 
 @undoable("add jiggle")
-def add_jiggle(groom, strength=1.0, stiffness=None, damping=None, history=None, profile=None, loop=None,
-               loop_start=None, loop_end=None, hair_scale=None, frequency=None):
+def add_jiggle(groom, strength=1.0, frequency=None, damping=None, history=None, profile=None, loop=None,
+               loop_start=None, loop_end=None, stiffness=None, hair_scale=None):
     """Add a Jiggle node: strands lag behind the scalp's motion, overshoot when it stops and
     settle, worked out on each frame from the scalp's last `history` frames (no simulation
     cache: it scrubs, and renders on a farm the same). It goes where add_wind puts Wind.

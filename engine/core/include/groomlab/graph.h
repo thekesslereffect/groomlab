@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -682,6 +683,13 @@ private:
     const ExternalInputs* parent_ = nullptr;
 };
 
+// A Part node's say on how firm the painted parts are (Operator::softParts).
+struct SoftPart {
+    std::string part;       // only this part; empty: every part
+    ParamSet strength;      // "strength": a number or map, and the field plugged into it
+    std::uint64_t key = 0;  // the plugged field's key
+};
+
 struct EvalContext {
     float previewDensity = 1.0f;  // PG-4: 1.0 for render, < 1.0 for interactive preview
     double time = 0.0;
@@ -938,6 +946,9 @@ public:
     virtual bool forEachActiveInner(const std::string& /*prefix*/, const ActiveNodeVisitor& /*visit*/) const {
         return true;
     }
+    // The painted parts it softens for the nodes before it (a Part; a Compound's Part nodes), with
+    // its params as they are now. Adds to `out`.
+    virtual void softParts(const EvalContext& /*ctx*/, std::vector<SoftPart>* /*out*/) const {}
 
     // The strand channels (attributes) this node writes as set: each param marked writesChannel
     // holding a name (the default), and whatever an operator writes under fixed names or only in
@@ -1190,6 +1201,8 @@ public:
     // the kept work of the node of its name and type there (adoptKeptWork), so
     // what it keeps for the results it reuses (Interpolate's binding) stays.
     void adoptCache(const Graph& previous);
+    // The painted parts softened by the nodes making `output` (a compound's inner graph: Operator::softParts).
+    std::vector<SoftPart> softParts(NodeId output, const EvalContext& ctx);
     // Another graph's cached results offered to this graph's next evaluation by their keys alone:
     // a node keyed as one of them (the same operator, params, inputs and external data) takes its
     // result instead of running, as with adoptCache; a node whose own result is keyed as asked
@@ -1339,13 +1352,21 @@ private:
     bool reaches(NodeId from, NodeId target) const;  // is target upstream of or equal to from
     // Sets every linked param from its controls in ctx's externals (its own value without them).
     void applyControls(const EvalContext& ctx);
-    // The painted parts (the "parts" external) as firm as the graph's Part nodes' strength makes
-    // them where it reads it (a number or a map: PartLines::withFirmness), for the nodes before
-    // them to blend across (Interpolate, Clump, BlendNeighbors); null when no Part node (version 2
-    // on, painted parts) softens them. Kept while its key holds (softPartsKey_).
-    PartsPtr softenedParts(const EvalContext& ctx);
-    PartsPtr softParts_;
-    std::uint64_t softPartsKey_ = 0;
+    struct Keys;
+    struct Transient;  // per-evaluation results when not caching
+    // The Part nodes (and compounds holding some) softening painted parts in this evaluation, their
+    // params as they evaluate in it: those on, of `live` (empty: all), in the nodes' order.
+    std::vector<std::pair<NodeId, SoftPart>> softPartNodes(const std::set<NodeId>& live, const EvalContext& ctx, Keys& keys,
+                                                           Transient* transient);
+    // Gives each node the painted parts (the "parts" external) as firm as the Part nodes after it
+    // make them where they read their strength (a number, map or field: PartLines::withFirmness), to
+    // blend across (Interpolate, Clump, BlendNeighbors): in keys.externals, the nodes before no such
+    // Part node the parts as they are. With an Output node, only the Part nodes on the way to it count.
+    void softenParts(const EvalContext& ctx, Keys& keys);
+    // `base` as firm as `softs` make it, found by its key in `made` or the last evaluation's.
+    PartsPtr softenedParts(const PartsPtr& base, const std::vector<const SoftPart*>& softs, const EvalContext& ctx,
+                           std::map<std::uint64_t, PartsPtr>* made) const;
+    std::map<std::uint64_t, PartsPtr> softParts_;  // the last evaluation's, by key
     // Puts back the own value of each param no Value input sets any more (its link cut).
     void releaseDriven(Node& node);
     // Whether the node's param slot `slot` (after its operator's inputs) takes a Value port.
@@ -1358,15 +1379,19 @@ private:
         std::map<NodeId, Resolution> segments;
         // The nodes whose operators ran in this evaluation (their times are this evaluation's).
         std::set<NodeId> ran;
+        // The externals of the nodes before a Part node softening the painted parts (softenParts);
+        // the others read the context's.
+        std::list<ExternalInputs> softened;
+        std::map<NodeId, const ExternalInputs*> externals;
     };
-    // The context node `id` is evaluated (and keyed) with: its own strand segments.
+    // The context node `id` is evaluated (and keyed) with: its own strand segments and painted parts.
     EvalContext nodeContext(NodeId id, const EvalContext& ctx, const Keys& keys) const;
     std::uint64_t computeKey(NodeId id, const EvalContext& ctx, Keys& memo) const;
-    struct Transient;  // per-evaluation results when not caching
     // Sets the params of `id` and every node upstream of it that a Value input drives, from those
     // inputs' values (evaluated here, upstream first, so every node's key is made from its params
     // as they evaluate). `done`: the nodes already set in this evaluation.
     void applyValueInputs(NodeId id, const EvalContext& ctx, Keys& keys, Transient* transient, std::set<NodeId>& done);
+    void driveParams(NodeId id, const EvalContext& ctx, Keys& keys, Transient* transient);  // node `id`'s alone
     // How input `slot` of `node` (reading output `output` of `source`) changed since the value
     // the node's last result was made from (null: unknown).
     ChangesPtr inputChanges(const Node& node, std::size_t slot, const Node& source) const;

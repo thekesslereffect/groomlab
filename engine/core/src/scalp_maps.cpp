@@ -192,6 +192,10 @@ ScalpMaps scalpMapsFromGroomData(const GroomData& data) {
 
 // ---- Map names ---------------------------------------------------------------------------------
 
+bool namesMap(const std::string& nodeType, const std::string& param) {
+    return param == "regionMap" && (nodeType == "Interpolate" || nodeType == "GuideLength");
+}
+
 namespace {
 
 bool nameChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
@@ -212,15 +216,11 @@ bool retargetNodes(nlohmann::json& graph, const std::string& from, const std::st
             params["name"] = to;
             changed = true;
         }
-        // Interpolate's regionMap names a map.
-        for (const auto& [type, param] : {std::pair<const char*, const char*>{"Interpolate", "regionMap"}}) {
-            if (node.value("type", std::string()) == type && params.contains(param) && params[param].is_string() &&
-                params[param].get<std::string>() == from) {
-                params[param] = to;
+        for (auto& [key, value] : params.items()) {
+            if (value.is_string() && value.get<std::string>() == from && namesMap(node.value("type", std::string()), key)) {
+                value = to;
                 changed = true;
             }
-        }
-        for (auto& [key, value] : params.items()) {
             if (!value.is_object()) continue;
             if (key == "definition" && node.value("type", std::string()) == "Compound" && depth < 16 && value.contains("graph") &&
                 value["graph"].is_object()) {
@@ -273,10 +273,10 @@ void collectGraphMapNames(const nlohmann::json& graph, std::vector<std::pair<std
         const std::string type = node.value("type", std::string());
         const nlohmann::json params = node.contains("params") && node["params"].is_object() ? node["params"] : nlohmann::json::object();
         if (type == "Map") note(params.value("name", std::string("mask")), "map");
-        for (const auto& [param, kind] : {std::pair<const char*, const char*>{"regionMap", "Interpolate"}}) {
-            if (type != kind || !params.contains(param) || !params[param].is_string()) continue;
-            const std::string value = params[param].get<std::string>();
-            if (!value.empty() && !isImagePath(value)) note(value, "map");
+        for (const auto& [key, value] : params.items()) {
+            if (!value.is_string() || !namesMap(type, key)) continue;
+            const std::string name = value.get<std::string>();
+            if (!name.empty() && !isImagePath(name)) note(name, "map");
         }
         for (const auto& [key, value] : params.items()) {
             if (!value.is_object()) continue;
@@ -324,9 +324,6 @@ std::string retargetMapReaders(const std::string& graphJson, const std::string& 
 
 namespace {
 
-// The params naming a map as text: Interpolate's regionMap.
-constexpr std::pair<const char*, const char*> kNamedMapParams[] = {{"Interpolate", "regionMap"}};
-
 // The params of `node` reading map `name`: a guide or colorSet source naming it, then the text params.
 std::vector<std::string> mapParamsOf(const nlohmann::json& node, const std::string& name) {
     std::vector<std::string> out;
@@ -335,11 +332,8 @@ std::vector<std::string> mapParamsOf(const nlohmann::json& node, const std::stri
     for (const auto& [param, v] : params.items()) {
         if (v.is_object() && (v.value("guide", nlohmann::json()) == name || v.value("colorSet", nlohmann::json()) == name)) out.push_back(param);
     }
-    for (const auto& [type, param] : kNamedMapParams) {
-        if (node.value("type", std::string()) == type && params.contains(param) && params[param].is_string() &&
-            params[param].get<std::string>() == name) {
-            out.push_back(param);
-        }
+    for (const auto& [param, v] : params.items()) {
+        if (v.is_string() && v.get<std::string>() == name && namesMap(node.value("type", std::string()), param)) out.push_back(param);
     }
     return out;
 }

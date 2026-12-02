@@ -3072,6 +3072,9 @@ class PipelineTest(HelperTestCase):
         moved, still = self.compat_session(), self.compat_session()
         for s in (moved, still):
             self.add_simulate(s)
+            # (Guides half a centimetre long: as stiff as real hair that short they are back with the
+            # head by the last frame, so nothing of the swing would be left to see.)
+            self.call("set_param", session=s, node="sim", param="realHair", value=False)
         scalp = self.call("get_scalp", session=moved)
         rest = self.h.array(scalp["arrays"]["points"])
         frames = []

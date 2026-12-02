@@ -418,7 +418,8 @@ class PipelineOpsTest(unittest.TestCase):
         # A second braid of the group reads the same paths (graph_inserts.h insertBraid, every host's);
         # a style the Braid has not is refused.
         braids = [n["name"] for n in graph_of(head)["nodes"] if n["type"] == "Braid"]
-        second = pipeline.add_braid(head, style="cornrow")
+        second = pipeline.add_braid(head, style="cornrow", tightness=1.5)
+        self.assertEqual(param(head, second, "frequency"), 1.5)  # (tightness: its name before)
         self.assertNotIn(second, braids)
         self.assertEqual(link(head, second, "braids"), link(head, braid, "braids"))
         self.assertIs(param(head, second, "feed"), True)

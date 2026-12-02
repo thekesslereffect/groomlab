@@ -41,6 +41,18 @@ constexpr RetiredType kRetiredTypes[] = {
     {"Subdivide", "Resample", "subdivide", "affect"},
 };
 
+// A choice of a node type's param saved under another name.
+struct RetiredChoice {
+    const char* type;
+    const char* param;
+    const char* old;
+    const char* now;
+};
+constexpr RetiredChoice kRetiredChoices[] = {
+    {"FieldCombine", "mode", "min", "darken"},  // 2026-12 (node review): Layers' names
+    {"FieldCombine", "mode", "max", "lighten"},
+};
+
 // A retired param name of a node type: its new name and how its value reads in the new terms.
 struct RetiredParam {
     std::string old, now;
@@ -201,6 +213,14 @@ bool renameRetired(json& value) {
                     value.erase("version");  // (the new type's newest)
                 }
                 break;
+            }
+            for (const RetiredChoice& retired : kRetiredChoices) {
+                if (type->get_ref<const std::string&>() != retired.type || !value.contains("params") || !value["params"].is_object()) continue;
+                json& params = value["params"];
+                const auto choice = params.find(retired.param);
+                if (choice == params.end() || !choice->is_string() || choice->get_ref<const std::string&>() != retired.old) continue;
+                *choice = retired.now;
+                renamed = true;
             }
         }
         for (auto item : value.items()) renamed = renameRetired(item.value()) || renamed;
@@ -851,6 +871,7 @@ std::string graphOrDefault(const std::string& text) { return blankGraph(text) ? 
 std::string renameRetiredNodeTypes(const std::string& text) {
     bool named = false;  // (most graphs name none: no parse then)
     for (const RetiredType& retired : kRetiredTypes) named = named || text.find('"' + std::string(retired.old) + '"') != std::string::npos;
+    for (const RetiredChoice& retired : kRetiredChoices) named = named || text.find('"' + std::string(retired.type) + '"') != std::string::npos;
     // Or a retired param's old name (every registered type's, found once).
     static const std::vector<std::string> oldParams = [] {
         std::vector<std::string> names;

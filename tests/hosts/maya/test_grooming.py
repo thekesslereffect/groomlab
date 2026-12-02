@@ -3277,8 +3277,9 @@ class GroomingTest(unittest.TestCase):
     def test_braid_from_curves(self):
         before = cmds.exactWorldBoundingBox(self.groom)
         path = cmds.curve(degree=2, point=[(0.0, 1.0, 0.0), (0.0, 1.5, 0.3), (0.0, 1.6, 1.2)])
-        node = groomlab.add_braid(self.groom, [path], style="fishtail", region=0.6, width=0.2)
+        node = groomlab.add_braid(self.groom, [path], style="fishtail", region=0.6, width=0.2, tightness=1.5)
         graph = groomlab.get_graph(self.groom)
+        self.assertEqual({n["name"]: n for n in graph["nodes"]}[node]["params"]["frequency"], 1.5)  # (tightness: its name before)
         types = {n["name"]: n["type"] for n in graph["nodes"]}
         self.assertEqual(types[node], "Braid")
         paths = [n for n in graph["nodes"] if n["type"] == "Guides" and n.get("params", {}).get("group") == "braids"]
@@ -6497,6 +6498,12 @@ class MotionTest(unittest.TestCase):
         graph = groomlab.get_graph(self.groom)
         self.assertIn({"from": node, "to": "collide_box", "input": "strands"}, graph["connections"])
         self.assertEqual(self.graph_node(node)["params"]["history"], 6)
+        # The arguments scripts gave by place still are the ones they were.
+        old = groomlab.add_jiggle(self.groom, 0.5, 3.0, 0.4)
+        self.assertEqual(self.graph_node(old)["params"]["damping"], 0.4)
+        self.assertEqual(self.graph_node(old)["params"]["stiffness"], 1.0)
+        old = groomlab.add_wind(self.groom, (1, 0, 0), 0.2, 0.5, 0.25, 2.0)
+        self.assertAlmostEqual(self.graph_node(old)["params"]["gustSize"], 4.0)
         wind = groomlab.add_wind(self.groom)
         self.assertIn({"from": wind, "to": "collide_box", "input": "strands"}, groomlab.get_graph(self.groom)["connections"])
         self.assertEqual(groomlab.errors(self.groom), [])

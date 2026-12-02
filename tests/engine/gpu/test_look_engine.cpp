@@ -3942,6 +3942,12 @@ TEST_P(LookEngineTest, TheLookPresetsRunOnTheGpu) {
                     shake.max = std::max(shake.max, 5e-3);
                 }
                 expectGridShakenClose(c, shake, widths);
+            } else if (std::string(name) == "curly") {
+                // (Its Clump hands Curl strands 4e-6 from the CPU's, and Curl turns the whole of a lock
+                // by what it makes of them: the CPU's own moves 1e-3 for strands shaken by 1e-6. Within
+                // twice that.)
+                const Compared c = runAndCompare(session, {}, session);
+                expectGridShakenClose(c, cpuShake(session, "curl", 1e-6f), widths);
             } else {
                 expectRun(runAndCompare(session, {}, session));
             }
@@ -4245,8 +4251,11 @@ gpu::PointError cpuShake(GroomSession& session, const std::string& name, float b
     }
     EvalContext ctx;
     ctx.externals = &ext;
-    const StrandsPtr a = valueAs<StrandsPtr>(node->evaluate(ctx, {Value(in)}));
-    const StrandsPtr b = valueAs<StrandsPtr>(node->evaluate(ctx, {Value(StrandsPtr(shaken))}));
+    std::vector<Value> inputs(node->inputs().size());  // (its other inputs plugged to nothing)
+    inputs[0] = Value(in);
+    const StrandsPtr a = valueAs<StrandsPtr>(node->evaluate(ctx, inputs));
+    inputs[0] = Value(StrandsPtr(shaken));
+    const StrandsPtr b = valueAs<StrandsPtr>(node->evaluate(ctx, inputs));
     return a && b ? gpu::compareVectors(a->positions(), b->positions()) : e;
 }
 

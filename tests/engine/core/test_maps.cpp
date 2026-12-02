@@ -992,6 +992,13 @@ TEST(Maps, OneNameRuleAndOneRenameForEveryHost) {
         "density", "thickness", &changed));
     EXPECT_TRUE(changed);
     EXPECT_EQ(regioned["nodes"][0]["params"]["regionMap"], "thickness");
+    // GuideLength's too, and what reads it.
+    const std::string lengths = R"({"version": 1, "output": "i", "nodes": [{"name": "i", "type": "GuideLength", "params": {"regionMap": "density"}}]})";
+    EXPECT_EQ(nlohmann::json::parse(retargetMapReaders(lengths, "density", "thickness", &changed))["nodes"][0]["params"]["regionMap"], "thickness");
+    EXPECT_TRUE(changed);
+    const auto named = graphMapNames(lengths);
+    ASSERT_EQ(named.size(), 1u);
+    EXPECT_EQ(named[0].first, "density");
 
     // The file follows the map when it is named after it.
     EXPECT_EQ(renamedMapTexture("masks/hair/density.png", "density", "thickness"), "masks/hair/thickness.png");

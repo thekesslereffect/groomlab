@@ -3218,6 +3218,27 @@ private:
                     } else if (fronts && !plain(0)) {
                         pathOf(0);
                     }
+                    // Across a soft part: the nearest with each guide as far as it counts little
+                    // (its distance over its share), so a firmer part hands its strands over bit by
+                    // bit to the guide on their own side, the hard part's pick at a strength of 1.
+                    if (soft) {
+                        float best = std::numeric_limits<float>::infinity();
+                        for (std::size_t j = 0; j < found; ++j) {
+                            float d2 = dist2[j];
+                            if (b.followSurface && !plain(j)) {
+                                const SurfacePath& p = pathOf(j);
+                                if (p.kind == SurfacePath::Kind::Bent) d2 = p.distance * p.distance;
+                                if (p.kind == SurfacePath::Kind::Beyond) d2 = std::numeric_limits<float>::infinity();
+                            }
+                            const float apart = d2 / (crossing[j] * crossing[j]);
+                            if (apart < best) {
+                                best = apart;
+                                pick = j;
+                                nearest2 = d2;
+                            }
+                        }
+                        if (fronts && !plain(pick)) pathOf(pick);
+                    }
                     idx[0] = idx[pick];
                     twist[0] = twistOf(pick);
                     w[0] = 1.0f;

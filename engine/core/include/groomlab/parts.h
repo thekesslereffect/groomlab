@@ -90,7 +90,8 @@ public:
         // withFirmness); 1 without one, a hard part as drawn.
         float firmness = 1.0f;
     };
-    // How firm part `part` is at a rest-pose point, 0-1 (graph.cpp: the Part nodes' strength).
+    // How firm part `part` is at a rest-pose point, 0-1 (graph.cpp: the Part nodes' strength);
+    // negative: nothing said of it, as firm as drawn.
     using Firmness = std::function<float(int part, const Vec3f& restPoint)>;
     // Side of a rest-pose point (e.g. scalp.restPositionOr(root, ...)). The nearest segment is
     // found through a box tree per part; between equally near segments the first part's, then
@@ -105,7 +106,8 @@ public:
         return separated(a, b) ? 1.0f - strengthOf(a.part) * a.firmness : 1.0f;
     }
     // These parts as firm as `firmness` says where a point lies (each Side's firmness), keyed by
-    // `key` too (contentHash, sideHash): a Part node's strength, number or map, softening them.
+    // `key` too (contentHash, sideHash): a Part node's strength, number or map, softening them. Made
+    // firmer by firmness given before (a compound's Part nodes and those after it): the firmest counts.
     std::shared_ptr<const PartLines> withFirmness(Firmness firmness, std::uint64_t key) const;
     // Part `part`'s strength (Part::strength), 1 for none.
     float strengthOf(int part) const {

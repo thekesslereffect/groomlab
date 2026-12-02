@@ -318,6 +318,10 @@ TEST(AssetFiles, FindMissingFilesEveryHostsWay) {
         "connections": []})";
     const auto params = graphFileParams(graph);
     ASSERT_EQ(params.size(), 4u);
+    const auto regions = graphFileParams(R"({"version": 1, "output": "i", "nodes": [
+        {"name": "i", "type": "GuideLength", "params": {"regionMap": "maps/regions.png"}}], "connections": []})");
+    ASSERT_EQ(regions.size(), 1u);
+    EXPECT_EQ(regions[0], std::make_pair(std::string("i.regionMap"), std::string("maps/regions.png")));
     EXPECT_EQ(params[0], std::make_pair(std::string("curves.path"), std::string("a/curves.abc")));
     EXPECT_EQ(params[1].first, "tint.color");
     EXPECT_EQ(params[2], std::make_pair(std::string("len.keep"), std::string("maps/keep.<UDIM>.png")));

@@ -1784,17 +1784,15 @@ class ParamPanel(QtWidgets.QScrollArea):
             except RuntimeError:
                 return [], "every part"
         if (op_type == "Map" and param == "name") or \
-                (op_type == "Interpolate" and param == "regionMap"):
-            if op_type in ("HairColor", "Interpolate"):
+                (op_type in ("Interpolate", "GuideLength") and param == "regionMap"):
+            if op_type != "Map":
                 try:
                     # Color maps first: they paint hair color and regions (a gray map reads as gray).
                     entries = groomlab.maps(groom) if groom else []
                 except RuntimeError:
                     entries = []
-                if op_type == "HairColor":  # (guide layers lie on the guides, not at the scalp's UVs)
-                    entries = [m for m in entries if m.get("kind") != "guides"]
                 # Regions: guide maps first (each value a region, each strand its nearest guide's).
-                guide_maps = [m["name"] for m in entries if m.get("kind") == "guides"] if op_type == "Interpolate" else []
+                guide_maps = [m["name"] for m in entries if m.get("kind") == "guides"]
                 names = guide_maps + [m["name"] for m in entries if m.get("channels") == 4 and m["name"] not in guide_maps] + \
                     [m["name"] for m in entries if m.get("channels") != 4 and m["name"] not in guide_maps]
                 # Then the scalp's own color sets (an image file's path can be typed in).

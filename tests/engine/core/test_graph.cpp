@@ -684,6 +684,18 @@ TEST(GraphInserts, DriversGoRightAfterTheGuidesAndASimulationAfterThem) {
     EXPECT_TRUE(feeds(other, "guides", drive2, "strands"));
     EXPECT_TRUE(feeds(other, drive2, sim2, "guides"));
     EXPECT_NO_THROW(loadGraphJson(other.toJson())) << "a graph that loads";
+    // A GuideLength the Guides node feeds takes the simulated guides too; alone, it is what they feed.
+    json lengths = json::parse(defaultGraphJson());
+    lengths["nodes"].push_back({{"name", "lengths"}, {"type", "GuideLength"}});
+    for (json& c : lengths["connections"]) {
+        if (c["from"] == "interpolate") c["from"] = "lengths";
+    }
+    lengths["connections"].push_back({{"from", "interpolate"}, {"to", "lengths"}, {"input", "strands"}});
+    lengths["connections"].push_back({{"from", "guides"}, {"to", "lengths"}, {"input", "guides"}});
+    GraphEdit both(lengths.dump());
+    const std::string sim3 = insertSimulate(both);
+    EXPECT_TRUE(feeds(both, sim3, "interpolate", "guides"));
+    EXPECT_TRUE(feeds(both, sim3, "lengths", "guides"));
 }
 
 TEST(GraphInserts, MotionGoesBeforeTheCollideEndingTheChain) {
