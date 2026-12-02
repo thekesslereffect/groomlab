@@ -58,9 +58,65 @@ void gaussian(const std::vector<Vec3f>& x, float sigma, std::vector<Vec3f>& out,
     }
 }
 
+// `x` (one a segment, `len` their lengths) smoothed by a Gaussian of `sigma` along the hair: each
+// segment weighed by the Gaussian of its middle's arc distance times its length (the hair it
+// covers), so segments of any spacing filter alike; `before` and `after` go on past the ends as
+// segments of the mean length `step`. Sigma below about a third of the mean segment: as it is.
+void gaussianAlong(const std::vector<Vec3f>& x, const std::vector<float>& len, float sigma, float step,
+                   std::vector<Vec3f>& out, const Vec3f& before, const Vec3f& after) {
+    const std::size_t n = x.size();
+    if (n < 2 || !(sigma > 0.3f * step)) {
+        out = x;
+        return;
+    }
+    out.resize(n);
+    thread_local std::vector<float> mid;  // each segment's middle, arc length from the root
+    mid.resize(n);
+    float arc = 0.0f;
+    for (std::size_t i = 0; i < n; ++i) {
+        mid[i] = arc + 0.5f * len[i];
+        arc += len[i];
+    }
+    const float reach = 3.0f * sigma, inv = -0.5f / (sigma * sigma);
+    for (std::size_t i = 0; i < n; ++i) {
+        Vec3f sum{};
+        float total = 0.0f;
+        for (std::size_t j = i + 1; j-- > 0;) {  // toward the root
+            const float d = mid[i] - mid[j];
+            if (d > reach) break;
+            const float w = pm::exp(d * d * inv) * len[j];
+            sum = sum + x[j] * w;
+            total += w;
+        }
+        for (std::size_t j = i + 1; j < n; ++j) {  // toward the tip
+            const float d = mid[j] - mid[i];
+            if (d > reach) break;
+            const float w = pm::exp(d * d * inv) * len[j];
+            sum = sum + x[j] * w;
+            total += w;
+        }
+        // Past the ends: segments of `step` going on as `before` and `after`.
+        for (float d = mid[i] + 0.5f * step; d <= reach; d += step) {
+            const float w = pm::exp(d * d * inv) * step;
+            sum = sum + before * w;
+            total += w;
+        }
+        for (float d = (arc - mid[i]) + 0.5f * step; d <= reach; d += step) {
+            const float w = pm::exp(d * d * inv) * step;
+            sum = sum + after * w;
+            total += w;
+        }
+        out[i] = sum * (1.0f / total);
+    }
+}
+
 class SpectrumOp : public Operator {
 public:
     std::string typeName() const override { return op::kSpectrum; }
+    // 2: a new node is the identity (highGain 1, as every band; before 0: frizz taken out), and its
+    // bands and profile by arc length along the hair (before: by sample index at the mean segment,
+    // so unevenly spaced points filtered by their count, not their length).
+    int version() const override { return 2; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }
@@ -82,21 +138,22 @@ public:
                 .range(0, 4)
                 .soft(0, 2)
                 .in("Bands"),
-            ParamSpec{"highGain", 0.0, "The high band: frizz and kinks, swings shorter than highWavelength (0 removes them, "
+            ParamSpec{"highGain", 1.0, "The high band: frizz and kinks, swings shorter than highWavelength (0 removes them, "
                                        "1 keeps them, more roughens; mappable)", ""}
                 .range(0, 4)
                 .soft(0, 2)
-                .in("Bands"),
+                .in("Bands")
+                .formerDefault(2, 0.0),
             ParamSpec{"lowWavelength", 6.0, "Where the low band ends: the length of hair a swing takes, this long or longer "
                                             "is low (scene units)", "length"}
                 .range(0.001, 1000)
                 .soft(0.5, 20)
-                .in("Bands"),
+                .in("Bands").adv(),
             ParamSpec{"highWavelength", 1.0, "Where the high band starts: the length of hair a swing takes, this short or "
                                              "shorter is high (scene units)", "length"}
                 .range(0.001, 1000)
                 .soft(0.05, 5)
-                .in("Bands"),
+                .in("Bands").adv(),
         };
     }
 
@@ -122,6 +179,7 @@ public:
         auto out = std::make_shared<StrandSet>(*in);
         out->mutablePositions();
         const RampAlong along(profile, *out);
+        const bool byArc = nodeVersion() >= 2;  // (its bands and profile along the hair)
         // A Gaussian halves a swing of wavelength L where its sigma is L sqrt(ln 2 / 2) / pi.
         const float toSigma = std::sqrt(pm::log(2.0f) / 2.0f) / 3.14159265f;
         parallelFor(0, out->strandCount(), [&](std::size_t s) {
@@ -158,14 +216,21 @@ public:
             const float step = total / static_cast<float>(segs);
             // (The low band goes on past the ends as the strand's overall way; low + middle as the
             // low band's ends, so taking the frizz out keeps a root's own lean.)
-            gaussian(way, toSigma * lowWave / step, low, overall, overall);
-            gaussian(way, toSigma * highWave / step, smooth, low.front(), low.back());
+            if (byArc) {
+                gaussianAlong(way, len, toSigma * lowWave, step, low, overall, overall);
+                gaussianAlong(way, len, toSigma * highWave, step, smooth, low.front(), low.back());
+            } else {
+                gaussian(way, toSigma * lowWave / step, low, overall, overall);
+                gaussian(way, toSigma * highWave / step, smooth, low.front(), low.back());
+            }
             // Walked again from the root, each segment its own length.
             Vec3f at = p[0];
+            float arc = 0.0f;  // (version 2: the profile at each segment's middle by its share of the length)
             for (std::size_t i = 0; i < segs; ++i) {
                 const Vec3f result = overall + (low[i] - overall) * lowGain + (smooth[i] - low[i]) * midGain + (way[i] - smooth[i]) * highGain;
                 // (Blended by strength x profile at the segment's middle.)
-                const float w = amount * 0.5f * (along(i, n) + along(i + 1, n));
+                const float w = amount * (byArc ? profile((arc + 0.5f * len[i]) / total) : 0.5f * (along(i, n) + along(i + 1, n)));
+                arc += len[i];
                 const Vec3f blended = way[i] + (result - way[i]) * w;
                 const float bl = blended.length();
                 at = at + (bl > 1e-12f ? blended * (1.0f / bl) : way[i]) * len[i];

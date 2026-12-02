@@ -2659,7 +2659,7 @@ TEST(AppRender, DrawsTheSampleGroomOffscreen) {
 }
 
 // A 1 x 1 plane in xz (normals up) and straight strands out of it, 3 long, `width` wide at the
-// root, Width's profile 1 to `tip` along them, `density` a unit square, evaluated at preview
+// root (each the same: no tip taper, no randomness), Width's profile 1 to `tip` along them, `density` a unit square, evaluated at preview
 // density `preview`: what the width as coverage tests look at side on.
 StrandsPtr coverageStrands(float width, float tip, MeshPtr* scalpOut, float density = 300.0f, float preview = 1.0f) {
     std::vector<Vec3f> points;
@@ -2681,7 +2681,7 @@ StrandsPtr coverageStrands(float width, float tip, MeshPtr* scalpOut, float dens
     data.graphJson = R"({"version": 1, "output": "output", "nodes": [{"name": "scalp", "type": "Scalp"},
         {"name": "scatter", "type": "Scatter", "params": {"density": )" + std::to_string(density) + R"(, "length": 3.0}},
         {"name": "width", "type": "Width", "params": {"width": )" + std::to_string(width) +
-                     R"(, "profile": {"keys": [[0.0, 1.0], [1.0, )" + std::to_string(tip) + R"(]]}}},
+                     R"(, "randomness": 0.0, "tipTaper": 0.0, "profile": {"keys": [[0.0, 1.0], [1.0, )" + std::to_string(tip) + R"(]]}}},
         {"name": "output", "type": "Output"}],
       "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "width", "input": "strands"},
         {"from": "width", "to": "output", "input": "strands"}]})";

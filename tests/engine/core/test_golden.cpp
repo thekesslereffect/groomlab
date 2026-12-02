@@ -295,7 +295,7 @@ std::vector<Case> cases() {
          R"({"name": "op", "type": "Bend", "params": {"angle": 50.0, "along": "direction", "direction": [1.0, -1.0, 0.0], "end": 0.6}})",
          link("interp", "op", "strands")},
         {"Direction", "op",
-         R"({"name": "op", "type": "Direction", "params": {"inclination": 60.0, "roll": 30.0, "rollRandom": 20.0, "inclinationRandom": 5.0, "seed": 2}})",
+         R"({"name": "op", "type": "Direction", "params": {"lift": 30.0, "roll": 30.0, "rollRandom": 20.0, "liftRandom": 5.0, "seed": 2}})",
          link("interp", "op", "strands")},
         {"MeshCut", "op",
          R"({"name": "ball", "type": "ColliderMesh", "params": {"name": "collider"}},
@@ -345,15 +345,18 @@ std::vector<Case> cases() {
          link("interp", "clump", "strands") + "," + link("clump", "op", "strands")},
         {"HairColorRgb", "op",
          R"({"name": "clump", "type": "Clump", "params": {"count": 30, "strength": 0.5}},
-            {"name": "op", "type": "HairColor", "params": {"melanin": 0.2, "dye": [1.0, 0.8, 0.6], "map": "mask",
-             "hueRandom": 0.1, "saturationRandom": 0.2, "valueRandom": 0.3, "tipColor": [0.8, 0.7, 0.5], "tipStrength": 0.5, "seed": 5}})",
-         link("interp", "clump", "strands") + "," + link("clump", "op", "strands")},
+            {"name": "paint", "type": "Map", "params": {"name": "mask"}},
+            {"name": "op", "type": "HairColor", "params": {"melanin": 0.2, "dye": [1.0, 0.8, 0.6],
+             "hueRandom": 0.1, "saturationRandom": 0.2, "valueRandom": 0.3, "tipColor": [0.8, 0.7, 0.5], "tipStrength": 0.5, "seed": 5},
+             "paramInputs": ["dye"]})",
+         link("interp", "clump", "strands") + "," + link("clump", "op", "strands") +
+             R"(, {"from": "paint", "output": "rgb", "to": "op", "input": "dye"})"},
         // Bands over HairColor's colors: two to a strand, guard hairs at random and a tinted undercoat.
         {"Bands", "op",
          R"({"name": "color", "type": "HairColor", "params": {"melanin": 0.6, "tipStrength": 0.4, "seed": 2}},
             {"name": "op", "type": "Bands", "params": {"count": 2, "guards": 0.7, "undercoatDye": [0.8, 0.75, 0.7], "seed": 2}})",
          link("interp", "color", "strands") + "," + link("color", "op", "strands")},
-        {"Flyaway", "op", R"({"name": "op", "type": "Flyaway", "params": {"fraction": 0.2, "stray": 0.2, "seed": 2}})",
+        {"Flyaway", "op", R"({"name": "op", "type": "Flyaway", "params": {"fraction": 0.2, "distance": 0.2, "seed": 2}})",
          link("interp", "op", "strands")},
         {"Cards", "op", R"({"name": "op", "type": "Cards", "params": {"segments": 4}})",  // strands pass through
          link("interp", "op", "strands")},
@@ -393,13 +396,34 @@ std::vector<Case> cases() {
         {"ClumpRepel", "op",  // a negative strength: the strands within twice repelRadius pushed out
          R"({"name": "op", "type": "Clump", "params": {"count": 30, "strength": -0.8, "repelRadius": 0.15}})",
          link("interp", "op", "strands")},
+        // Length set: every strand made a length (some extended past their tips), none trimmed
+        // under the minimum, a share new growth.
+        {"LengthSet", "op",
+         R"({"name": "op", "type": "Length", "params": {"mode": "set", "length": 1.2, "fraction": 0.5, "randomness": 0.6,
+            "minLength": 0.6, "newGrowth": 0.2, "newGrowthLength": 0.3, "seed": 4}})",
+         link("interp", "op", "strands")},
+        // Repel: the ClumpRepel's parting as a node of its own (centers of its own).
+        {"Repel", "op",
+         R"({"name": "op", "type": "Repel", "params": {"centersFrom": "pick", "count": 30, "strength": 0.8, "radius": 0.15}})",
+         link("interp", "op", "strands")},
+        // PressLocks: ClumpLocks' clumps pressed against each other where they meet.
+        {"PressLocks", "op",
+         R"({"name": "clump", "type": "Clump", "params": {"count": 20, "strength": 0.9, "volumize": 0.05}},
+            {"name": "op", "type": "PressLocks", "params": {"lockChannel": "clumpId", "distance": 0.5}})",
+         link("interp", "clump", "strands") + "," + link("clump", "op", "strands")},
+        // GuideLength: the strands' Flow shape at their guides' blended length.
+        {"GuideLength", "op",
+         R"({"name": "flow", "type": "Flow", "params": {"lift": 20.0, "bend": 0.5, "seed": 3}},
+            {"name": "op", "type": "GuideLength", "params": {"smoothness": 0.6}})",
+         link("scatter", "flow", "strands") + "," + link("flow", "op", "strands") + "," + link("guides", "op", "guides") + "," +
+             link("scalp", "op", "scalp")},
         {"ClumpOwnCenters", "op",  // centersFrom pick: centers of its own, by size (darts on the scalp)
          R"({"name": "op", "type": "Clump", "params": {"strength": 0.7, "clumpBy": "size", "size": 0.35}})",
          link("interp", "op", "strands")},
-        {"NoiseWorld", "op", R"({"name": "op", "type": "Noise", "params": {"amplitude": 0.05, "frequency": 3.0, "space": "world"}})",
+        {"NoiseWorld", "op", R"({"name": "op", "type": "Noise", "params": {"amplitude": 0.05, "frequency": 3.0, "coherence": "world"}})",
          link("interp", "op", "strands")},
         {"NoiseStrand", "op",
-         R"({"name": "op", "type": "Noise", "params": {"amplitude": 0.05, "space": "strand", "octaves": 3}})",
+         R"({"name": "op", "type": "Noise", "params": {"amplitude": 0.05, "coherence": "strand", "octaves": 3}})",
          link("interp", "op", "strands")},
         {"Curl", "op", R"({"name": "op", "type": "Curl", "params": {"radius": 0.03, "randomness": 0.5}})",
          link("interp", "op", "strands")},
@@ -417,6 +441,12 @@ std::vector<Case> cases() {
          R"({"name": "more", "type": "Scatter", "params": {"density": 100.0, "seed": 7}},
             {"name": "op", "type": "Merge"})",
          link("scalp", "more", "scalp") + "," + link("interp", "op", "a") + "," + link("more", "op", "b")},
+        {"MergeSides", "op",  // a, b and c (two scatters of their own) merged in turn
+         R"({"name": "more", "type": "Scatter", "params": {"density": 100.0, "seed": 7}},
+            {"name": "again", "type": "Scatter", "params": {"density": 60.0, "seed": 9}},
+            {"name": "op", "type": "Merge"})",
+         link("scalp", "more", "scalp") + "," + link("scalp", "again", "scalp") + "," + link("interp", "op", "a") + "," +
+             link("more", "op", "b") + "," + link("again", "op", "c")},
         {"Switch", "op",
          R"({"name": "more", "type": "Scatter", "params": {"density": 100.0, "seed": 7}},
             {"name": "op", "type": "Switch", "params": {"index": 1}})",
@@ -447,7 +477,7 @@ std::vector<Case> cases() {
             {"name": "op", "type": "Noise", "params": {"amplitude": 0.08, "affect": {"attribute": "front"}}})j",
          link("interp", "front", "strands") + "," + link("front", "op", "strands")},
         {"GravityCollide", "op",  // hung, then kept off the scalp
-         R"({"name": "hang", "type": "Gravity", "params": {"strength": 3.0, "stiffness": 0.2}},
+         R"({"name": "hang", "type": "Gravity", "params": {"strength": 3.0, "stiffness": 0.2, "hairScale": 20.0}},
             {"name": "op", "type": "Collide", "params": {"offset": 0.02}})",
          link("interp", "hang", "strands") + "," + link("hang", "op", "strands") + "," + link("scalp", "op", "scalp")},
         {"Displace", "op",
@@ -459,13 +489,16 @@ std::vector<Case> cases() {
         {"NoiseKinky", "op", R"({"name": "op", "type": "Noise", "params": {"mode": "kinky", "amplitude": 0.04, "frequency": 6.0}})",
          link("interp", "op", "strands")},
         {"NoiseKinkyWorld", "op",
-         R"({"name": "op", "type": "Noise", "params": {"mode": "kinky", "space": "world", "amplitude": 0.04, "frequency": 4.0}})",
+         R"({"name": "op", "type": "Noise", "params": {"mode": "kinky", "coherence": "world", "amplitude": 0.04, "frequency": 4.0}})",
          link("interp", "op", "strands")},
         {"WidthRandom", "op", R"({"name": "op", "type": "Width", "params": {"width": 0.01, "randomness": 0.5, "seed": 2}})",
          link("interp", "op", "strands")},
         {"CurlWave", "op", R"({"name": "op", "type": "Curl", "params": {"shape": "wave", "radius": 0.03, "phase": 0.3, "phaseRandom": 0.5}})",
          link("interp", "op", "strands")},
         {"CurlZigzag", "op", R"({"name": "op", "type": "Curl", "params": {"shape": "zigzag", "radius": 0.03, "frequency": 6.0}})",
+         link("interp", "op", "strands")},
+        {"CurlFlat", "op",  // turns flattened toward ellipses, half the strands winding left
+         R"({"name": "op", "type": "Curl", "params": {"radius": 0.03, "flatness": 0.6, "leftHanded": 0.5}})",
          link("interp", "op", "strands")},
         {"CurlCoil", "op",
          R"({"name": "width", "type": "Width", "params": {"width": 0.01}},
@@ -484,15 +517,15 @@ std::vector<Case> cases() {
          link("interp", "op", "strands")},
         {"Output", "op", R"({"name": "op", "type": "Output"})", link("interp", "op", "strands")},
         {"Wind", "op",
-         R"({"name": "op", "type": "Wind", "params": {"direction": [1.0, -0.2, 0.3], "strength": 0.5, "gust": 0.8, "frequency": 0.7, "speed": 3.0, "turbulence": 0.4, "seed": 2}})",
+         R"({"name": "op", "type": "Wind", "params": {"direction": [1.0, -0.2, 0.3], "strength": 0.5, "gust": 0.8, "gustSize": 1.4285714285714286, "speed": 3.0, "turbulence": 0.4, "seed": 2}})",
          link("interp", "op", "strands"), false, 1.75},
         {"Jiggle", "op",
-         R"({"name": "op", "type": "Jiggle", "params": {"strength": 1.2, "frequency": 2.5, "damping": 0.25, "history": 10}})",
+         R"({"name": "op", "type": "Jiggle", "params": {"strength": 1.2, "damping": 0.25, "history": 10, "hairScale": 30.0}})",
          link("interp", "op", "strands"), false, 0.0, true},
         // Twelve frames of the solver on the guides (the session's frame as the external "sim:op"),
         // the strands grown from them.
         {"Simulate", "grown",
-         R"({"name": "op", "type": "Simulate", "params": {"gravity": 9.8, "bend": 0.3, "collisionOffset": 0.02, "windSpeed": 1.5, "seed": 3}},
+         R"({"name": "op", "type": "Simulate", "params": {"realHair": false, "gravity": 9.8, "bend": 0.3, "collisionOffset": 0.02, "windSpeed": 1.5, "seed": 3}},
             {"name": "grown", "type": "Interpolate"})",
          link("guides", "op", "guides") + "," + link("scatter", "grown", "strands") + "," + link("op", "grown", "guides") + "," +
              link("scalp", "grown", "scalp"),
@@ -607,8 +640,10 @@ std::vector<Case> cases() {
             {"name": "op", "type": "Propagate", "params": {"count": 4, "segments": 3, "keepShaft": false}})",
          R"({"from": "interp", "to": "split", "input": "strands"},
             {"from": "split", "to": "op", "input": "shafts", "output": "b"})"},
-        // Subdivide: a render's one level (each segment halved along the smooth curve).
-        {"Subdivide", "op", R"({"name": "op", "type": "Subdivide", "params": {"levels": 1}})", link("interp", "op", "strands")},
+        // Subdivide (Resample's subdivide mode): a render's one level (each segment halved along the
+        // smooth curve).
+        {"Subdivide", "op", R"({"name": "op", "type": "Resample", "params": {"mode": "subdivide", "levels": 1}})",
+         link("interp", "op", "strands")},
         // Spectrum: the sweep relaxed, the middle band deepened, the high band (any frizz) taken out.
         {"Spectrum", "op", R"({"name": "op", "type": "Spectrum", "params": {"lowGain": 0.7, "midGain": 1.6, "highGain": 0.0, "lowWavelength": 4.0, "highWavelength": 0.6}})", link("interp", "op", "strands")},
         // SmoothChannel: a HairColor's tip, a step halfway along each strand (per point colorR), smoothed
@@ -656,6 +691,34 @@ std::vector<Case> cases() {
          link("interp", "op", "strands")},
         // SculptStrands with no strokes: the strands as fed (its strokes: test_sculpt_strands.cpp).
         {"SculptStrands", "op", R"({"name": "op", "type": "SculptStrands"})", link("interp", "op", "strands")},
+        // Roll: the ends rolled under into tightening spirals, lengths and radii varied.
+        {"Roll", "op",
+         R"({"name": "op", "type": "Roll", "params": {"length": 0.4, "radius": 0.05, "tighten": 0.3, "randomness": 0.3, "seed": 2}})",
+         link("interp", "op", "strands")},
+        // MeshDistance: the hair under the ball cut short (Length's keep from 1 far off to 0.4 near
+        // it, by each root); and each point's width thinned where it passes near the ball.
+        {"MeshDistance", "op",
+         R"({"name": "ball", "type": "ColliderMesh", "params": {"name": "collider"}},
+            {"name": "near", "type": "MeshDistance", "params": {"near": 1.1, "far": 1.8}},
+            {"name": "keep", "type": "FieldRemap", "params": {"outMin": 1.0, "outMax": 0.4}},
+            {"name": "op", "type": "Length", "params": {}, "paramInputs": ["keep"]})",
+         link("ball", "near", "mesh") + "," + link("near", "keep", "in") + "," + link("interp", "op", "strands") + "," +
+             link("keep", "op", "keep")},
+        {"MeshDistancePoints", "op",
+         R"({"name": "ball", "type": "ColliderMesh", "params": {"name": "collider"}},
+            {"name": "near", "type": "MeshDistance", "params": {"from": "point", "near": 0.1, "far": 0.6, "min": 1.0, "max": 0.0}},
+            {"name": "op", "type": "Width", "params": {"width": 0.02}, "paramInputs": ["width"]})",
+         link("ball", "near", "mesh") + "," + link("interp", "op", "strands") + "," + link("near", "op", "width")},
+        // Lay: the hair laid down onto the scalp near its roots (softly, more toward the tips); and
+        // onto the ball where it reaches it.
+        {"Lay", "op",
+         R"({"name": "op", "type": "Lay", "params": {"reach": 0.4, "softness": 0.6, "strength": 0.8, "offset": 0.01,
+            "profile": [[0, 0.3], [1, 1]]}})",
+         link("interp", "op", "strands")},
+        {"LayOnMesh", "op",
+         R"({"name": "ball", "type": "ColliderMesh", "params": {"name": "collider"}},
+            {"name": "op", "type": "Lay", "params": {"reach": 0.6, "softness": 0.3, "offset": 0.02}})",
+         link("interp", "op", "strands") + "," + link("ball", "op", "surface")},
     };
 }
 
@@ -986,6 +1049,9 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
     static const std::set<std::string> kUnused = {
         // Length's fraction picks the strands its randomness trims: none without randomness.
         "LengthCutColorSet.fraction", "FieldDrivenLength.fraction", "LayersDrivenLength.fraction", "MapLength.fraction",
+        "MeshDistance.fraction", "MeshDistance.length",
+        // RenderData's ellipticityRandom scales an ellipticity, 0 in its case.
+        "RenderData.ellipticityRandom",
         // The color layers set the colors these would.
         "ColorLayersDrivenColor.melanin", "ColorLayersDrivenColor.redness", "ColorLayersDrivenColor.greys",
         // One prototype (no variants); fixed sizes (fitScale and aspect fit strands); fitted sizes (no scale).
@@ -1010,7 +1076,13 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         // No braided strands to resample.
         "Resample.braidSegments", "Resample.braidMinSegments", "Resample.braidMaxAngle",
         // Points added (a zigzag's corners, a coil's turns, subdivisions): no mix of what came in.
-        "CurlZigzag.affect", "CurlCoil.affect", "Subdivide.affect",
+        "CurlZigzag.affect", "CurlCoil.affect",
+        // Length's set length with mode keep; its keep with mode set.
+        "Length.length", "LengthCutColorSet.length", "FieldDrivenLength.length", "LayersDrivenLength.length",
+        "MapLength.length", "LengthSet.keep",
+        // Subdividing: the other modes' params; resampling, the subdivide mode's.
+        "Subdivide.segments", "Subdivide.minSegments", "Subdivide.maxAngle", "Subdivide.braidSegments",
+        "Subdivide.braidMinSegments", "Subdivide.braidMaxAngle", "Resample.levels", "Resample.viewportLevels",
         // A repel radius with no negative strength (ClumpRepel's has one).
         "Clump.repelRadius", "ClumpFlat.repelRadius", "ClumpGuides.repelRadius", "ClumpLocks.repelRadius",
         "ClumpOwnCenters.repelRadius", "ClumpRegions.repelRadius", "ClumpScatterCenters.repelRadius",
@@ -1022,7 +1094,7 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         "CurveProfile.volumizeRandom", "ExpressionClump.volumizeRandom", "PropagateClump.volumizeRandom",
         "ToGuidesClump.volumizeRandom", "ValueCount.volumizeRandom",
         // Its strength fed by a port: the clumps it leaves alone stay alone.
-        "ExpressionClump.strengthRandom", "ExpressionClump.strandStrengthRandom",
+        "ExpressionClump.strengthRandom",
         // A comb's 180 degrees turns every strand onto the direction at any random share of them.
         "BendComb.randomness",
         // Repelled points are pushed, not pulled into a lock or a ribbon.
@@ -1078,6 +1150,7 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
     const json params = op->value("params", json::object());
     for (const json& p : spec->at("params")) {
         if (!p.value("mappable", false) || p.at("kind") != "float") continue;
+        if (p.contains("retiredIn")) continue;  // (shown on older nodes alone: Braid's separate)
         const std::string name = p.at("name");
         if (params.contains(name) && !params.at(name).is_number()) continue;  // a map already
         const json inputs = op->value("paramInputs", json::array());

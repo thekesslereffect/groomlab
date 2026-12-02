@@ -33,6 +33,11 @@ namespace {
 class TwistOp : public Operator {
 public:
     std::string typeName() const override { return op::kTwist; }
+    // 2: keepLength on by default (nodes saved before keep the hair the twist lengthened), and the
+    // profile scales how fast it turns, its turns added up along the length (version 1 scaled the
+    // angle reached: a profile falling toward the tip untwisted it); its profile and its place along
+    // the axis by arc length, each point's share of its strand's length (version 1: by point index).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override {
         return {{"strands", PortType::Curves}, {"axes", PortType::Guides, true}};
@@ -41,15 +46,20 @@ public:
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"turns", 1.0, "Turns around the axis per unit of its length; negative turns the other way (mappable)",
+            ParamSpec{"turns", 1.0, "Turns around the axis per unit of its length; negative turns the other way (mappable; "
+                                    "around clumps, read at each clump's first core strand, so a lock twists as one)",
                       "perLength"}
                 .soft(-2, 2),
-            {"profile", Ramp::constant(1.0f), "How much of the twist along the length, root to tip"},
+            {"profile", Ramp::constant(1.0f), "How fast it turns along the length, root to tip (a share of turns)"},
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "With nothing on the axes input: strands sharing this channel (a Clump's clumpChannel) twist around "
                       "their core strands' mean (those every preview holds). Unused while axes are connected"}
                 .adv()
                 .readsChannel(),
+            ParamSpec{"keepLength", true, "Keep each hair's length: the strand rebuilt from its root, each segment the length it came "
+                                          "with along the way the twist turned it, so twisting a lock pulls its strands' tips in. "
+                                          "Off: the points turned alone, lengthening the hair"}
+                .formerDefault(2, false),
         };
     }
 
@@ -108,13 +118,15 @@ private:
         axesOf.twist = gpu::twistInputs(*in, axesIn.get(), channel, false, &whyNot, last ? &changes->strands : nullptr);
         if (!axesOf.twist) throw GraphError("Twist: " + whyNot);
         if (aroundAxes && axesOf.twist->count == 0) return handOn();  // (no axis of two points)
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (version 1: the profile scales the angle reached)
         if (!last) {
-            *result = gpu::runStage(gpu::StageKind::Twist, params(), in, scalpOf(ctx), std::move(axesOf));
+            *result = gpu::runStage(gpu::StageKind::Twist, reader, in, scalpOf(ctx), std::move(axesOf));
             return true;
         }
         auto out = std::make_shared<StrandSet>(*in);
         positionsOfLast(*out, last, *incremental);  // the strands left alone, as they were made
-        gpu::runStageOnStrands(gpu::StageKind::Twist, params(), in, changes->strands, scalpOf(ctx), *out, std::move(axesOf));
+        gpu::runStageOnStrands(gpu::StageKind::Twist, reader, in, changes->strands, scalpOf(ctx), *out, std::move(axesOf));
         *changed = *changes;
         *result = StrandsPtr(out);
         return true;
@@ -131,6 +143,9 @@ private:
 class SmoothOp : public Operator {
 public:
     std::string typeName() const override { return op::kSmooth; }
+    // 2: its profile by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
@@ -168,7 +183,7 @@ private:
         // look.slang's SmoothCS, the GPU preview's own (look_cpu.h): in full, or the strands the input
         // changed in, into the last result's copy; no scale: the input handed on.
         return reshapeEach(in, !(scale > 0.0f), strength.strandLocal(), incremental, true, result, changed,
-                           EngineStage{gpu::StageKind::Smooth, params(), scalpOf(ctx)});
+                           EngineStage{gpu::StageKind::Smooth, params(), scalpOf(ctx), nullptr, nodeVersion()});
     }
 };
 
@@ -301,7 +316,7 @@ public:
                 .range(0, 256)
                 .soft(0, 32),
             ParamSpec{"width", 0.005, "Strand width until a Width node sets it (mappable, per point)", "width"}.atLeast(0).soft(0, 0.02),
-            {"channels", true, "Carry the guides' painted maps over as strand channels"},
+            ParamSpec{"channels", true, "Carry the guides' painted maps over as strand channels"}.adv(),
         };
     }
 

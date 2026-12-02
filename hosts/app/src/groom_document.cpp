@@ -1483,6 +1483,54 @@ std::string GroomDocument::upgradeNode(const std::string& node) {
     });
 }
 
+std::vector<std::string> GroomDocument::outdatedNodes() const {
+    try {
+        return GraphEdit(viewGraph().dump()).outdatedNodes();
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
+std::string GroomDocument::upgradeNodes(std::vector<std::string>* upgraded) {
+    if (outdatedNodes().empty()) return {};
+    std::vector<std::string> raised;
+    const std::string error = editGraph("upgrade nodes", [&](json& g) {
+        GraphEdit edit(g.dump());
+        raised = edit.upgradeNodes();
+        g = json::parse(edit.toJson());
+    });
+    if (error.empty() && upgraded) *upgraded = raised;
+    return error;
+}
+
+std::string GroomDocument::addLayer(const std::string& node, int above, int* made) {
+    if (!nodeJson(node)) return "no node '" + node + "'";
+    return editGraph("add a layer to " + node, [&](json& g) {
+        GraphEdit edit(g.dump());
+        const int layer = edit.addLayer(node, above);
+        if (made) *made = layer;
+        g = json::parse(edit.toJson());
+    });
+}
+
+std::string GroomDocument::removeLayer(const std::string& node, int layer) {
+    if (!nodeJson(node)) return "no node '" + node + "'";
+    return editGraph("remove layer " + std::to_string(layer) + " of " + node, [&](json& g) {
+        GraphEdit edit(g.dump());
+        edit.removeLayer(node, layer);
+        g = json::parse(edit.toJson());
+    });
+}
+
+std::string GroomDocument::moveLayer(const std::string& node, int layer, int to) {
+    if (!nodeJson(node)) return "no node '" + node + "'";
+    return editGraph("move layer " + std::to_string(layer) + " of " + node, [&](json& g) {
+        GraphEdit edit(g.dump());
+        edit.moveLayer(node, layer, to);
+        g = json::parse(edit.toJson());
+    });
+}
+
 void GroomDocument::refreshLibrary() {
     static const bool shipped = [] {
         setShippedNodeDir(shippedNodeFolder());

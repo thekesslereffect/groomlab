@@ -119,6 +119,12 @@ struct CardGltfSettings {
     float roughness = 0.5f;        // the hair look's roughness
     float specular = 0.3f;         // the hair look's specular (kept in the material's extras)
     std::array<float, 9> colorToRec709 = {1, 0, 0, 0, 1, 0, 0, 0, 1};  // the hair cap's bake (ScalpBakeSettings::colorToRec709)
+    // The unique-layout occlusion map (TEXCOORD_1) as the material's occlusion; off, the ORM's
+    // (TEXCOORD_0), which meshes sharing one material can share.
+    bool worldOcclusion = true;
+    // A material already in the document (an earlier level of detail's, its atlas shared): the
+    // mesh uses it, no maps or material of its own; -1 its own.
+    int sharedMaterial = -1;
 };
 
 // Adds the cards as one mesh (one primitive) with a material and two

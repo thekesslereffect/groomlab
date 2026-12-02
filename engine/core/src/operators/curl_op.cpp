@@ -106,6 +106,11 @@ struct Curve {
 // (ringlets).
 class CurlOp : public Operator {
 public:
+    // 2: keepLength on by default (the hair keeps its length and the curl pulls its reach in), and
+    // frequency counted along the hair, 0.25 by default (the curl 0.4 a unit of reach made at
+    // radius 0.5); nodes saved before keep both as they were (ParamSpec::formerDefault). Its weight
+    // as real hair's (by the hair below times the radius squared; version 1: by the turns below).
+    int version() const override { return 2; }
     // The scalp's normal at each root seeds the frames the curls turn in.
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::string typeName() const override { return op::kCurl; }
@@ -117,7 +122,14 @@ public:
             ParamSpec{"radius", 0.5, "Curl radius, scene units (mappable, per point); a coil's is coilWidths", "length"}
                 .soft(0, 2)
                 .when("shape", {"helix", "wave", "zigzag"}),
-            ParamSpec{"frequency", 0.4, "Turns per unit of length (mappable; coherence clump: its first core strand's)", "perLength"}.soft(0, 2),
+            ParamSpec{"frequency", 0.25, "Turns per unit of length: of the hair with keepLength, else of the strand's reach (mappable; "
+                                         "coherence clump: its first core strand's)", "perLength"}
+                .soft(0, 2)
+                .formerDefault(2, 0.4),
+            ParamSpec{"keepLength", true, "Keep each hair's length: the curl pulls the strand's reach in, as curly hair hangs shorter "
+                                          "than straight hair of the same length, and a curl is no wider than its hair allows. Off: "
+                                          "the curl winds around the strand where it lies, lengthening the hair"}
+                .formerDefault(2, false),
             {"frequencyProfile", Ramp::constant(1.0f),
              "Frequency along the length, root to tip, a share of frequency (the tightest): curls loosening or tightening "
              "toward the tip"},
@@ -126,7 +138,7 @@ public:
                       "Smooth random variation of the spacing along each strand (each clump's with coherence clump), 0-1 "
                       "(mappable): the frequency varies by up to this share every turn or two",
                       "fraction"}
-                .range(0, 1),
+                .range(0, 1).adv(),
             {"profile", Ramp{{0.0f, 0.0f}, {0.25f, 1.0f}, {1.0f, 1.0f}},
              "Radius along the length, root to tip (eased in from 0 at the root over the first quarter turn)"},
             {"shape", std::string("helix"),
@@ -136,6 +148,18 @@ public:
                                          "a Width node before it)"}
                 .soft(0, 10)
                 .when("shape", {"coil"}),
+            ParamSpec{"flatness", 0.0, "Helix and coil: how flat each turn is, 0 round to 1 flat (a wave in each strand's plane): "
+                                       "hair between curly and wavy, its turns ellipses",
+                      "fraction"}
+                .range(0, 1)
+                .when("shape", {"helix", "coil"}),
+            ParamSpec{"leftHanded", 0.0, "Helix and coil: the share of the strands winding the other way round, picked at random "
+                                         "(each clump's with coherence clump); 0: all one way, 0.5: half each way, as real "
+                                         "curly hair winds both ways",
+                      "fraction"}
+                .range(0, 1)
+                .adv()
+                .when("shape", {"helix", "coil"}),
             ParamSpec{"phase", 0.0, "Where along a turn every curl starts, in turns (0-1; mappable)", "turns"}.soft(0, 1)
                 .adv(),
             ParamSpec{"phaseRandom", 1.0, "How much of a turn each strand's (or clump's) start varies at random, 0-1 (mappable)",
@@ -151,11 +175,13 @@ public:
                 .when("coherence", {"clump"})
                 .readsChannel(),
             ParamSpec{"weight", 0.0,
-                      "How much each part of a curl stretches under the hair hanging below it, 0 or more: its turns spread "
-                      "apart where more turns hang below them along weightDirection (loose at the root, tight at the tip; "
-                      "long ringlets more than short curls, hair lying across it or pointing up barely), each turn keeping "
-                      "its length, so the radius narrows (an overstretched curl goes straight). 0: none; 1: 10 turns hanging "
-                      "straight below a point double its spacing (mappable)"}
+                      "How much each part of a curl stretches under the hair hanging below it, 0 or more; 1: as real hair "
+                      "(centimetre units). Its turns spread apart where more hair hangs below them along weightDirection "
+                      "(loose at the root, tight at the tip; long ringlets more than short curls, hair lying across it or "
+                      "pointing up barely), by the hair below times the radius squared, so tight coils hold and loose waves "
+                      "fall out; each turn keeps its length, so the radius narrows (an overstretched curl goes straight). "
+                      "0: none (mappable). Nodes saved at version 1: 1 makes 10 turns hanging straight below a point double "
+                      "its spacing"}
                 .range(0, 10)
                 .soft(0, 2),
             ParamSpec{"weightDirection", Vec3f{0.0f, -1.0f, 0.0f},
@@ -543,6 +569,8 @@ bool CurlOp::runOwn(const EvalContext& ctx, const std::vector<Value>& inputs, co
     // look.slang's CurlCS, the GPU preview's own (look_cpu.h): in full (coherent by clump: the
     // clumps' middles made first, CurlAxesCS), or the strands the input changed in, into the last
     // result's copy (laid out as the input).
+    gpu::StageParamReader reader(params(), "");
+    reader.nodeVersion = nodeVersion();  // (version 2: its weight as real hair's)
     if (!last) {
         gpu::StageInputs inputs;
         phase.next("curl.clumpInputs");
@@ -552,12 +580,12 @@ bool CurlOp::runOwn(const EvalContext& ctx, const std::vector<Value>& inputs, co
             if (!inputs.curl) throw GraphError("Curl: coherence clump needs a Clump before it (no '" + channel + "' channel to find the clumps)");
         }
         phase.next("curl.run");
-        *result = gpu::runStage(gpu::StageKind::Curl, params(), in, scalp, std::move(inputs));
+        *result = gpu::runStage(gpu::StageKind::Curl, reader, in, scalp, std::move(inputs));
         return true;
     }
     auto out = std::make_shared<StrandSet>(*in);
     positionsOfLast(*out, last, *incremental);  // the strands left alone, as they were made
-    gpu::runStageOnStrands(gpu::StageKind::Curl, params(), in, changes->strands, scalp, *out);
+    gpu::runStageOnStrands(gpu::StageKind::Curl, reader, in, changes->strands, scalp, *out);
     *result = StrandsPtr(out);
     *changed = *changes;
     return true;

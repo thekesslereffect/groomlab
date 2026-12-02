@@ -149,7 +149,7 @@ public:
         };
 
         if (show == "color") {
-            const ColorField color(params(), "color");
+            const ColorField color(params(), "color", scalp);
             color.validate(*in);
             const bool along = color.perPoint();
             colorChannels(along);

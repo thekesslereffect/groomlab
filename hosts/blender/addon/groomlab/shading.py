@@ -233,7 +233,7 @@ def wiring_key(present, look):
     rgb = bool(look.get("colorsByRgb") or look.get("colorBlends"))
     parts = ["v%d" % GROUP_VERSION, "rgb" if rgb else "pigment",
              ",".join(sorted(present)), "%.4f" % arnold_roughness(look), "%.4f" % extra_highlight(look),
-             "%.4f" % cuticle_tilt(look),
+             "%.4f" % cuticle_tilt(look), "%.4f" % float(look.get("coat", 0.0)),
              "%.4f,%.4f,%.4f" % tuple(look.get("dye") or (1.0, 1.0, 1.0))]
     if look.get("iridescent"):
         parts.append("ir %s %.4f" % (",".join("%.4f" % c for c in look.get("iridescenceColor") or ()),
@@ -249,23 +249,23 @@ def _attribute(nodes, name, location):
     return a
 
 
-def _hair_inputs(b, rc, tilt, **values):
+def _hair_inputs(b, rc, tilt, coat=0.0, **values):
     """Arnold's highlight on a Principled Hair (by socket name: unavailable sockets are not found by
     key)."""
-    values.update({"Roughness": rc, "Radial Roughness": rc, "Coat": 0.0, "IOR": 1.55, "Offset": math.radians(tilt),
+    values.update({"Roughness": rc, "Radial Roughness": rc, "Coat": coat, "IOR": 1.55, "Offset": math.radians(tilt),
                    "Random Color": 0.0, "Random Roughness": 0.0})
     for socket in b.inputs:
         if socket.name in values and not socket.is_linked:
             socket.default_value = values[socket.name]
 
 
-def _hair_bsdf(nodes, links, color, rc, tilt, location):
+def _hair_bsdf(nodes, links, color, rc, tilt, location, coat=0.0):
     b = nodes.new("ShaderNodeBsdfHairPrincipled")
     b.model = "CHIANG"
     b.parametrization = "COLOR"
     b.location = location
     links.new(color, b.inputs["Color"])
-    _hair_inputs(b, rc, tilt)
+    _hair_inputs(b, rc, tilt, coat)
     return b
 
 
@@ -322,7 +322,8 @@ def build(mat, present, look):
     for engine, y in (("CYCLES", 0), ("EEVEE", -900)):
         output = "Cycles" if engine == "CYCLES" else "EEVEE"
         colors = [n.outputs[output] for n in looks]
-        bsdfs = [_hair_bsdf(nodes, links, c, rc, tilt, (300, y + 300 - 450 * i)) for i, c in enumerate(colors)]
+        coat = float(look.get("coat", 0.0))  # HairColor's fur coat (Principled Hair's Coat)
+        bsdfs = [_hair_bsdf(nodes, links, c, rc, tilt, (300, y + 300 - 450 * i), coat) for i, c in enumerate(colors)]
         if "roughness" in present:  # HairColor's per strand: Cycles' for Arnold's 0.1 + 0.4 x it
             strand = _math(nodes, links, "MULTIPLY_ADD", _attribute(nodes, "roughness", (0, y - 650)).outputs["Fac"],
                            0.2, 0.3, x=150, y=y - 650)
@@ -330,6 +331,16 @@ def build(mat, present, look):
                 for name in ("Roughness", "Radial Roughness"):
                     if name in b.inputs:
                         links.new(strand, b.inputs[name])
+        if "ellipticity" in present:  # RenderData's per strand: the Huang model, its aspect ratio 1 - it
+            aspect = _math(nodes, links, "SUBTRACT", 1.0, _attribute(nodes, "ellipticity", (0, y - 800)).outputs["Fac"],
+                           x=150, y=y - 800)
+            for b in bsdfs:
+                try:
+                    b.model = "HUANG"  # (Blender 4.0 on; before it, Chiang's round hair)
+                except TypeError:
+                    continue
+                if "Aspect Ratio" in b.inputs:
+                    links.new(aspect, b.inputs["Aspect Ratio"])
         shader = bsdfs[0].outputs[0]
         if engine == "CYCLES" and extra > 0.0:
             black = nodes.new("ShaderNodeBsdfHairPrincipled")

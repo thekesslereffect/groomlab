@@ -279,7 +279,7 @@ def export_cards_unity(groom, directory=None, name=None, resolution=None, occlus
 
 
 def export_cards_gltf(groom, path=None, lod=None, lods=None, resolution=None, binary=True, cap=True, scale=0.01,
-                      alpha_mode="mask", alpha_cutoff=0.5, occlusion=1.0, name=None):
+                      alpha_mode="mask", alpha_cutoff=0.5, occlusion=1.0, name=None, shared_atlas=False):
     """The groom's game cards as glTF 2.0: a .glb (binary, the maps inside it) or, with
     binary=False, a .gltf with its .bin and PNG maps beside it. Y up, meters (`scale` 0.01 from
     Maya's centimeters); one mesh per level of detail, each a node under one root node named
@@ -291,7 +291,9 @@ def export_cards_gltf(groom, path=None, lod=None, lods=None, resolution=None, bi
     tip), TEXCOORD_0 (the shared texture atlas) and TEXCOORD_1 (the unique aoWorld atlas).
 
     `lods` (e.g. ["hero", "mid", "low"]) bakes a mesh <name>_<lod> for each preset (see
-    cards_preset) from a copy of the graph, the groom untouched; without, one mesh <name>_cards
+    cards_preset) from a copy of the graph, the groom untouched (`shared_atlas`: every level on the
+    first one's atlas, one material and one set of maps, its cards laid on the first's cells by the
+    strands they share; the occlusion then the shared map's); without, one mesh <name>_cards
     of the cards as they are, `lod` only naming the file as the other exports do. With `cap`
     (and a scalp with UVs) the hair cap <name>_scalpCap goes too. `path` defaults to the scene's
     exports folder, <name>_cards.glb. The groom's own bake is left alone. Returns the files written."""
@@ -319,6 +321,8 @@ def export_cards_gltf(groom, path=None, lod=None, lods=None, resolution=None, bi
             graphs.append(model.to_json(layout=False))
         kwargs["levelOfDetail"] = list(lods)
         kwargs["lodGraph"] = graphs
+        if shared_atlas:
+            kwargs["sharedAtlas"] = True
     return cmds.groomLabExportGltf(groom, **kwargs)
 
 

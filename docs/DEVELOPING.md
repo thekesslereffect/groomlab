@@ -3266,7 +3266,7 @@ scalp now (memo per view, cards, full density and scratch node; or by the host, 
 with the scalp, so the graph is a cache hit from frame to frame and motion key to key. At rest,
 or without a rest pose, nothing changes: the normal path, to the bit.
 
-**The rest pose.** An Instance node with `pinToRest` keeps each instance at the distance from the
+**The rest pose.** An Instance node (version 2 on) keeps each instance at the distance from the
 root its fraction gives on the strand at rest; one with `sizeMode` `fitStrand` sizes each from
 its strand's rest length (`fitScale` of it along the prototype's +Y, `aspect` of that across, a
 non-uniform scale every host's matrix carries). When some instance needs it
@@ -3551,8 +3551,9 @@ centers are linked into a Clump that picks; plain `connect`, pastes and scripts 
 param). A param that is unused while an input is linked (FieldCombine's `b`, Simulate's
 `waterLevel`) shows always and says so in its description. Specs are
 written with chainable helpers: `ParamSpec{"strength", 0.7, "..."}.range(-1, 1).in("Base")`,
-`.soft(lo, hi)`, `.adv()`, `.when("mode", {"scales"})`. The
-catalog writes `"showWhen": {"param", "in"}`; Maya's
+`.soft(lo, hi)`, `.adv()`, `.when("mode", {"scales"})`, or by a number, `.whenAbove("limitDistance",
+0.0)` (shown while that number param is above it; a map on it holds). The catalog writes
+`"showWhen": {"param", "in"}` (or `{"param", "above"}`); Maya's
 Graph Editor, the app's param panel and both of Blender's panels hide a row whose condition does
 not hold, or whose condition's param is hidden. A param shows only where it does something: `ParamUse.EveryDeclaredParamIsReadWhereItShows`
 (`test_param_use.cpp`) evaluates every operator on the shipped presets' inputs in many states (each
@@ -3630,7 +3631,8 @@ hosts (`missingInstancePrototypes`, `scales.h`).
 - How much of a node's effect is `strength`. A param that would only blend the result with the
   input is left out: `affect` does that on every node.
 - A choice of way is `along` (the scalp's U direction is `tangent`); a world vector is
-  `direction`; `space` is only strand or world.
+  `direction`; what moves as one is `coherence` (Noise: strand or world; Curl: strand or clump);
+  Transform's frame is `space` (strand or world).
 - A node's one ramp along the strand is `profile`; the ramp of a param `x` is `xProfile`.
 - A param naming the clump channel is `clumpChannel`; other channel params say what they hold.
 - A field's output range is `min`/`max` (set in reverse, it inverts); Control's `min`/`max` are

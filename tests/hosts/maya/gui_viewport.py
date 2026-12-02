@@ -569,7 +569,9 @@ COVERAGE_GRAPH = {
     "version": 1, "output": "output",
     "nodes": [{"name": "scalp", "type": "Scalp"},
               {"name": "scatter", "type": "Scatter", "params": {"density": 12.0, "length": 3.0}},
-              {"name": "width", "type": "Width", "params": {"width": 0.006, "profile": {"keys": [[0.0, 1.0], [1.0, 0.0]]}}},
+              # (randomness and tipTaper 0: the widths these checks set, alone; Width 2's defaults vary them.)
+              {"name": "width", "type": "Width", "params": {"width": 0.006, "profile": {"keys": [[0.0, 1.0], [1.0, 0.0]]},
+                                                            "randomness": 0.0, "tipTaper": 0.0}},
               {"name": "output", "type": "Output"}],
     "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},
                     {"from": "scatter", "to": "width", "input": "strands"},
@@ -577,19 +579,25 @@ COVERAGE_GRAPH = {
 }
 
 
-def band_ink(path, rows):
+def band_ink(path, rows, background=None):
     """How far a capture's pixels in each band of rows (fractions of its height, top 0) are from
-    its background (the mean color of its top 4 rows, above the strands), mean over the band."""
+    its background, mean over the band: the mean color of its top 4 rows (above the strands), or
+    `background`, a capture of the same view without them, pixel by pixel (where strands reach
+    the top of the picture)."""
     from groomlab.ui.qt import QtGui
-    image = QtGui.QImage(path).convertToFormat(QtGui.QImage.Format_RGB32)
-    w, h = image.width(), image.height()
-    data = bytes(image.constBits())[:image.sizeInBytes()]
 
-    def pixel(x, y):
+    def pixels(at):
+        image = QtGui.QImage(at).convertToFormat(QtGui.QImage.Format_RGB32)
+        return image.width(), image.height(), bytes(image.constBits())[:image.sizeInBytes()]
+
+    w, h, data = pixels(path)
+    under = pixels(background)[2] if background else None
+
+    def pixel(source, x, y):
         i = (y * w + x) * 4
-        return data[i + 2], data[i + 1], data[i]
+        return source[i + 2], source[i + 1], source[i]
 
-    top = [pixel(x, y) for y in range(4) for x in range(w)]
+    top = [pixel(data, x, y) for y in range(4) for x in range(w)]
     bg = [sum(p[c] for p in top) / float(len(top)) for c in range(3)]
     out = []
     for lo, hi in rows:
@@ -597,8 +605,9 @@ def band_ink(path, rows):
         total = 0.0
         for y in range(y0, y1):
             for x in range(w):
-                p = pixel(x, y)
-                total += sum(abs(p[c] - bg[c]) for c in range(3))
+                p = pixel(data, x, y)
+                b = pixel(under, x, y) if under else bg
+                total += sum(abs(p[c] - b[c]) for c in range(3))
         out.append(total / float(max((y1 - y0) * w, 1)))
     return out
 
@@ -736,10 +745,10 @@ def coverage_check(snapshots=None):
     cmds.file(new=True, force=True)
 
 
-def image_ink(path):
-    """How far a capture's pixels are from its background (the mean color of its top 4 rows), mean
-    over the whole picture."""
-    return band_ink(path, ((0.0, 1.0),))[0]
+def image_ink(path, background=None):
+    """How far a capture's pixels are from its background (the mean color of its top 4 rows, or
+    `background`'s pixels: band_ink), mean over the whole picture."""
+    return band_ink(path, ((0.0, 1.0),), background)[0]
 
 
 def dense_coverage_check(snapshots=None):
@@ -901,12 +910,17 @@ def lod_check(snapshots=None):
     def inks(name, views):
         """The mean ink with the level of detail on and off over `views` pictures a degree of orbit
         apart (a groom a few dozen pixels across is a few hundred hashed pixels: one picture's ink
-        is as noisy as a tenth)."""
+        is as noisy as a tenth), against the same view without the hair (near, the hair fills the
+        picture's top rows: they are no background there, and Width 2's untapered tips drawn there
+        lit or dark set the two pictures against different backgrounds)."""
         total_on = total_off = 0.0
         for v in range(views):
             on, off, stats = both(name if v == 0 else "%s_%d" % (name, v))
-            total_on += image_ink(on)
-            total_off += image_ink(off)
+            cmds.setAttr(groom + ".visibility", False)
+            background = shot("%s_background" % (name if v == 0 else "%s_%d" % (name, v)))
+            cmds.setAttr(groom + ".visibility", True)
+            total_on += image_ink(on, background)
+            total_off += image_ink(off, background)
             cmds.orbit("persp", rotationAngles=(0, 1.0))
         return total_on / views, total_off / views, stats
 
@@ -2357,14 +2371,17 @@ def strand_colors_check(snapshots=None):
     groomlab.set_map_texture(groom, "color", png, copy=True)
     graph = groomlab.get_graph(groom, expand_default=True)
     graph["nodes"].insert(-1, {"name": "noise", "type": "Noise", "params": {"amplitude": 0.03}})
-    graph["nodes"].insert(-1, {"name": "color", "type": "HairColor",
-                               "params": {"mode": "color", "map": "color"}})
+    # (The painted map through a Map node's rgb, times HairColor's white.)
+    graph["nodes"].insert(-1, {"name": "colorMap", "type": "Map", "params": {"name": "color"}})
+    graph["nodes"].insert(-1, {"name": "color", "type": "HairColor", "paramInputs": ["color"],
+                               "params": {"mode": "color", "color": [1.0, 1.0, 1.0]}})
     # (The iridescence below: FeatherColor's, nothing to do until then.)
     graph["nodes"].insert(-1, {"name": "sheen", "type": "FeatherColor", "params": {"pattern": "none"}})
     into = next(c for c in graph["connections"] if c["to"] == "output")
     graph["connections"] = [c for c in graph["connections"] if c is not into]
     graph["connections"] += [{"from": into["from"], "to": "noise", "input": "strands"},
                              {"from": "noise", "to": "color", "input": "strands"},
+                             {"from": "colorMap", "output": "rgb", "to": "color", "input": "color"},
                              {"from": "color", "to": "sheen", "input": "strands"},
                              {"from": "sheen", "to": "output", "input": "strands"}]
     for node in graph["nodes"]:
@@ -2774,7 +2791,7 @@ def gpu_preview_check():
     # Mapped params and world-space noise: Curl's radius by an expression along the strand, Noise
     # in world space; a drag of Noise's frequency draws what its commit draws.
     groomlab.set_param(groom, "curl", "radius", {"expression": "0.01 + 0.03 * pt", "min": 0.0, "max": 1.0})
-    groomlab.set_param(groom, "noise", "space", "world")
+    groomlab.set_param(groom, "noise", "coherence", "world")
     cmds.refresh(currentView=True, force=True)
     taken = cmds.groomLabGpuPreview(shape, node="noise", param="frequency", value=3.0)
     drawn = shot("gpu_mapped")
@@ -2789,7 +2806,7 @@ def gpu_preview_check():
     # with hold the commit's at the same value. (Maya 2022 did not cull the item with stale bounds
     # in this view beside the groom; the frame is compared all the same.)
     groomlab.set_param(groom, "curl", "radius", 0.02)
-    groomlab.set_param(groom, "noise", "space", "strand")
+    groomlab.set_param(groom, "noise", "coherence", "strand")
     # (Curl at the points it is given: the noise stretches the strands to many more turns, and a
     # commit adding points to them would draw rounder curls than the GPU's preview of the drag.)
     groomlab.set_param(groom, "curl", "tolerance", 0.0)

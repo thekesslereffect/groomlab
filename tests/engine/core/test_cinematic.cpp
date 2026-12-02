@@ -52,6 +52,31 @@ StrandsPtr run(const std::string& opJson, bool clumped = false) {
     return Groom(d).evaluate(1.0f, 0.0);
 }
 
+TEST(HairColor, PaleHairVariesLighterAsMuchAsDarker) {
+    // melaninRandom a share of the melanin: pale hair (0.05) varies both ways around it, by up to
+    // half of it, its mean about where it was; a node saved at version 1 adds the draw and clamps,
+    // so at 0.05 half its strands sit at 0 and the rest reach far darker.
+    auto stats = [](const char* version) {
+        const StrandsPtr s = run(std::string(R"j({"name": "op", "type": "HairColor", )j") + version +
+                                 R"j("params": {"melanin": 0.05, "melaninRandom": 0.5, "greys": 0.0}})j");
+        const std::vector<float>* melanin = s ? s->strandChannel("melanin") : nullptr;
+        std::array<float, 3> out = {1.0f, 0.0f, 0.0f};  // lowest, highest, mean
+        if (!melanin || melanin->empty()) return out;
+        for (const float m : *melanin) out[0] = std::min(out[0], m), out[1] = std::max(out[1], m), out[2] += m;
+        out[2] /= static_cast<float>(melanin->size());
+        return out;
+    };
+    const std::array<float, 3> now = stats("");
+    EXPECT_GT(now[0], 0.025f - 1e-6f);
+    EXPECT_LT(now[0], 0.03f);
+    EXPECT_LT(now[1], 0.075f + 1e-6f);
+    EXPECT_GT(now[1], 0.07f);
+    EXPECT_NEAR(now[2], 0.05f, 0.005f);
+    const std::array<float, 3> saved = stats(R"j("version": 1, )j");
+    EXPECT_EQ(saved[0], 0.0f);
+    EXPECT_GT(saved[1], 0.4f);
+}
+
 TEST(HairColor, MelaninVariesPerStrandAndSharesPerClump) {
     const StrandsPtr s = run(R"j({"name": "op", "type": "HairColor",
         "params": {"melanin": 0.5, "melaninRandom": 0.2, "clumpShare": 1.0, "greys": 0.0}})j", true);
@@ -198,6 +223,51 @@ TEST(HairColorRgb, WritesTheBaseColorAndVariesItDeterministically) {
     EXPECT_GT(differ, a->strandCount() / 2);
 }
 
+TEST(HairColorRgb, GreyTintYellowsTheGreysAlone) {
+    // Every strand grey: yellower with greyTint (blue the most absorbed), the same
+    // dye leaving pigmented strands as they were.
+    const StrandsPtr neutral = ColorGroom(test::makePlane(8), R"j({"melanin": 0.6, "greys": 1.0, "melaninRandom": 0.0})j").eval();
+    const StrandsPtr tinted =
+        ColorGroom(test::makePlane(8), R"j({"melanin": 0.6, "greys": 1.0, "greyTint": 1.0, "melaninRandom": 0.0})j").eval();
+    const std::array<float, 3> n = colorOf(*neutral, 0), t = colorOf(*tinted, 0);
+    EXPECT_LT(t[2], n[2] - 0.05f);
+    EXPECT_GT(t[0] - t[2], n[0] - n[2] + 0.05f) << "yellower";
+    const StrandsPtr dark = ColorGroom(test::makePlane(8), R"j({"melanin": 0.6, "melaninRandom": 0.0})j").eval();
+    const StrandsPtr darkTinted = ColorGroom(test::makePlane(8), R"j({"melanin": 0.6, "greyTint": 1.0, "melaninRandom": 0.0})j").eval();
+    EXPECT_EQ(colorOf(*dark, 0), colorOf(*darkTinted, 0));
+}
+
+TEST(HairColorRgb, SunBleachFadesThePigmentWithTheHairsAge) {
+    // Dark brown hair, bleached: each strand's root as it was, its points paler and warmer (red over
+    // blue rising) the farther along, by the hair's length there, not its share: a shorter
+    // bleachLength bleaches the same strand more.
+    auto colored = [](const char* params) { return ColorGroom(test::makePlane(8), params).eval(); };
+    const StrandsPtr plain = colored(R"j({"melanin": 0.7, "melaninRandom": 0.0})j");
+    const StrandsPtr sun = colored(R"j({"melanin": 0.7, "melaninRandom": 0.0, "sunBleach": 0.8, "bleachLength": 1.0})j");
+    const StrandsPtr strong = colored(R"j({"melanin": 0.7, "melaninRandom": 0.0, "sunBleach": 0.8, "bleachLength": 0.3})j");
+    ASSERT_TRUE(sun->pointChannel("colorR") && sun->pointChannel("colorB"));
+    const std::vector<float>& r = *sun->pointChannel("colorR");
+    const std::vector<float>& b = *sun->pointChannel("colorB");
+    const std::size_t s = 0, begin = sun->strandBegin(s), n = sun->strandPointCount(s);
+    const std::array<float, 3> root = colorOf(*plain, s);
+    EXPECT_NEAR(r[begin], root[0], 1e-6f) << "the root as it was";
+    EXPECT_NEAR(b[begin], root[2], 1e-6f);
+    for (std::size_t i = 1; i < n; ++i) EXPECT_GT(r[begin + i], r[begin + i - 1]) << "paler toward the tip";
+    // The tip: the melanin faded by b, the brown first (redness raised by half of b of what is left
+    // of it), so warmer than the same fading alone.
+    float length = 0.0f;
+    for (std::size_t i = 1; i < n; ++i) length += (sun->strandPoints(s)[i] - sun->strandPoints(s)[i - 1]).length();
+    const float bleach = 0.8f * (1.0f - std::exp(-length / 1.0f)), redness = kDefaultMelaninRedness;
+    const std::array<float, 3> tip = melaninColor(0.7f * (1.0f - bleach), redness + (1.0f - redness) * 0.5f * bleach);
+    const std::array<float, 3> fadedOnly = melaninColor(0.7f * (1.0f - bleach), redness);
+    const float g = (*sun->pointChannel("colorG"))[begin + n - 1];
+    EXPECT_NEAR(r[begin + n - 1], tip[0], 1e-4f);
+    EXPECT_NEAR(g, tip[1], 1e-4f);
+    EXPECT_NEAR(b[begin + n - 1], tip[2], 1e-4f);
+    EXPECT_GT(tip[0] / tip[2], fadedOnly[0] / fadedOnly[2]) << "warmer than fading alone";
+    EXPECT_GT((*strong->pointChannel("colorR"))[begin + n - 1], r[begin + n - 1]) << "a shorter bleachLength: more bleached";
+}
+
 TEST(HairColorRgb, ClumpVariationIsSharedPerClump) {
     ColorGroom g(test::makePlane(8), R"j({"mode": "color", "color": [0.5, 0.25, 0.1], "valueRandom": 0.5, "clumpShare": 1.0})j", true);
     const StrandsPtr s = g.eval();
@@ -222,7 +292,7 @@ TEST(HairColorRgb, AnImageAndAColorSetSampleTheScalpAtTheRoot) {
     writePpm(path, 32, 32, [](int x, int) { return x < 16 ? std::array<int, 3>{255, 0, 0} : std::array<int, 3>{255, 255, 255}; });
     const std::string quoted = "\"" + path + "\"";  // generic_string: forward slashes, so no JSON escaping
     {
-        ColorGroom g(tintedPlane(), R"j({"mode": "color", "map": )j" + quoted + R"j(})j");
+        ColorGroom g(tintedPlane(), R"j({"mode": "color", "color": {"texture": )j" + quoted + R"j(}})j");
         const StrandsPtr s = g.eval();
         ASSERT_GT(s->strandCount(), 50u);
         std::size_t left = 0, right = 0;
@@ -244,18 +314,18 @@ TEST(HairColorRgb, AnImageAndAColorSetSampleTheScalpAtTheRoot) {
         EXPECT_NEAR(colorOf(*again, 0)[2], 1.0f, 1e-5f);
         EXPECT_NEAR(colorOf(*again, 0)[0], 0.0f, 1e-5f);
     }
-    // Mode melanin: the texture (blue) dyes the pigment's color.
+    // Mode melanin: the texture (blue), the dye, dyes the pigment's color.
     {
-        ColorGroom g(tintedPlane(), R"j({"map": )j" + quoted + R"j(, "melanin": 0.0, "melaninRandom": 0.0, "dye": [1.0, 1.0, 0.5]})j");
+        ColorGroom g(tintedPlane(), R"j({"melanin": 0.0, "melaninRandom": 0.0, "dye": {"texture": )j" + quoted + R"j(}})j");
         const StrandsPtr s = g.eval();
-        EXPECT_NEAR(colorOf(*s, 0)[2], 0.5f, 1e-5f);
+        EXPECT_GT(colorOf(*s, 0)[2], 0.5f);
         EXPECT_NEAR(colorOf(*s, 0)[0], 0.0f, 1e-5f);
     }
     std::remove(path.c_str());
 
     // A color set, replacing the color: green right of x = 0.5, blue left.
     {
-        ColorGroom g(tintedPlane(), R"j({"mode": "color", "map": "tint"})j");
+        ColorGroom g(tintedPlane(), R"j({"mode": "color", "color": {"colorSet": "tint"}})j");
         const StrandsPtr s = g.eval();
         std::size_t checked = 0;
         for (std::size_t i = 0; i < s->strandCount(); ++i) {
@@ -270,9 +340,10 @@ TEST(HairColorRgb, AnImageAndAColorSetSampleTheScalpAtTheRoot) {
     }
 
     // Errors are GraphErrors on the node: no UVs, a missing file, a name nothing has.
-    EXPECT_THROW(ColorGroom(test::makePlane(4), R"j({"map": )j" + quoted + "}").eval(), GraphError);
-    EXPECT_THROW(ColorGroom(tintedPlane(), R"j({"map": "groomlab_no_such_texture.ppm"})j").eval(), GraphError);
-    EXPECT_THROW(ColorGroom(tintedPlane(), R"j({"map": "nope"})j").eval(), GraphError);
+    EXPECT_THROW(ColorGroom(test::makePlane(4), R"j({"mode": "color", "color": {"texture": )j" + quoted + "}}").eval(), GraphError);
+    EXPECT_THROW(ColorGroom(tintedPlane(), R"j({"mode": "color", "color": {"texture": "groomlab_no_such_texture.ppm"}})j").eval(),
+                 GraphError);
+    EXPECT_THROW(ColorGroom(tintedPlane(), R"j({"mode": "color", "color": {"colorSet": "nope"}})j").eval(), GraphError);
 }
 
 TEST(HairColorRgb, TipBlendWritesPointChannels) {

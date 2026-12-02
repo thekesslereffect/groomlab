@@ -254,6 +254,8 @@ TEST(Maps, AttributeDrivesClumpStrength) {
     mg.g.node(attr).params().set("name", std::string("pull"));
     mg.g.connect(mg.scatter, attr, 0);
     const NodeId clump = mg.g.addNode(op::kClump);
+    mg.g.node(clump).params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
+    mg.g.node(clump).params().set("keepLength", false);  // (as saved before keepLength)
     mg.g.connect(attr, clump, 0);
     mg.g.connect(src, clump, 1);
     mg.g.node(clump).params().set("strength", mapOf(MapRef::Source::Attribute, "pull"));
@@ -278,6 +280,7 @@ TEST(Maps, ColorSetDrivesWidth) {
     const NodeId width = mg.g.addNode(op::kWidth);
     mg.g.connect(mg.scatter, width, 0);
     mg.g.node(width).params().set("width", mapOf(MapRef::Source::ColorSet, "mask", 0.01f, 0.05f));
+    mg.g.node(width).params().set("randomness", 0.0);  // (the map's widths alone)
     const StrandsPtr out = mg.eval(width);
     for (std::size_t s = 0; s < out->strandCount(); ++s) {
         const float x = out->strandPoints(s)[0].x;
@@ -326,6 +329,8 @@ TEST(Maps, AnAttributeMapReadsAPointChannelPerPoint) {
     mg.g.connect(color, width, 0);
     mg.g.node(width).params().set("width", mapOf(MapRef::Source::Attribute, "colorR", 0.0f, 0.1f));
     mg.g.node(width).params().set("profile", Ramp::constant(1.0f));
+    mg.g.node(width).params().set("randomness", 0.0);  // (the channel alone: no variation, no tip taper)
+    mg.g.node(width).params().set("tipTaper", 0.0);
     const StrandsPtr out = mg.eval(width);
     ASSERT_GT(out->strandCount(), 0u);
     for (std::size_t i = 0; i < out->strandCount(); ++i) {
@@ -625,22 +630,28 @@ TEST(Maps, OneMapNodeFeedsTwoParamsFromTwoChannels) {
 }
 
 TEST(HairColor, APaintedMapColorsTheHairAndFollowsItsFile) {
-    // HairColor.map names a painted map: a color texture map's color at each root replaces the
-    // pigment's (or multiplies it); rewriting the file (a stroke) re-evaluates the node.
+    // A Map node reading a painted map by name, its rgb linked to HairColor's color (mode color,
+    // times its white) or dye (mode melanin): a color texture map's color at each root colors the
+    // hair or dyes the pigment; rewriting the file (a stroke) re-evaluates the node.
     const std::string path = tempPath("groomlab_haircolor_map.png");
     writeRgba(path, 16, 16, [](int x, int) { return x < 8 ? std::array<int, 4>{255, 0, 0, 255} : std::array<int, 4>{0, 0, 255, 255}; });
-    auto graphWith = [](const std::string& colorParams) {
-        return R"j({"version": 1, "output": "out", "nodes": [
+    // `param`: the HairColor param the Map's rgb colors ("": none), `map` the painted map it reads.
+    auto graphWith = [](const std::string& colorParams, const std::string& param = "", const std::string& map = "dye") {
+        const std::string linked = param.empty() ? std::string() : R"j(, "paramInputs": [")j" + param + R"j("])j";
+        const std::string paint = param.empty() ? std::string() : R"j({"name": "paint", "type": "Map", "params": {"name": ")j" + map + R"j("}},)j";
+        const std::string link = param.empty() ? std::string()
+                                               : R"j(, {"from": "paint", "output": "rgb", "to": "color", "input": ")j" + param + R"j("})j";
+        return R"j({"version": 1, "output": "out", "nodes": [)j" + paint + R"j(
             {"name": "scalp", "type": "Scalp"},
             {"name": "scatter", "type": "Scatter", "params": {"density": 400.0}},
-            {"name": "color", "type": "HairColor", "params": )j" + colorParams + R"j(},
+            {"name": "color", "type": "HairColor", "params": )j" + colorParams + linked + R"j(},
             {"name": "out", "type": "Output"}],
           "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},
-            {"from": "scatter", "to": "color", "input": "strands"}, {"from": "color", "to": "out", "input": "strands"}]})j";
+            {"from": "scatter", "to": "color", "input": "strands"}, {"from": "color", "to": "out", "input": "strands"})j" + link + "]}";
     };
     GroomData d;
     d.scalp = mappedPlane();
-    d.graphJson = graphWith(R"({"mode": "color", "map": "dye"})");
+    d.graphJson = graphWith(R"({"mode": "color", "color": [1.0, 1.0, 1.0]})", "color");
     d.maps["dye"] = {"texture", path};
     Groom groom(d);
     auto colorsBySide = [](const StrandSet& s) {
@@ -679,7 +690,7 @@ TEST(HairColor, APaintedMapColorsTheHairAndFollowsItsFile) {
 
     // Mode melanin: the map dyes the pigment (green keeps only the pigment's green).
     GroomData m = d;
-    m.graphJson = graphWith(R"({"map": "dye", "melaninRandom": 0})");
+    m.graphJson = graphWith(R"({"melaninRandom": 0})", "dye");
     GroomData plain = d;
     plain.graphJson = graphWith(R"({"melaninRandom": 0})");
     const auto [mulLeft, mulRight] = colorsBySide(*Groom(m).evaluate(1.0f, 0.0));
@@ -704,7 +715,7 @@ TEST(HairColor, APaintedMapColorsTheHairAndFollowsItsFile) {
     // A missing map is an error on the node, not a silent color.
     GroomData missing = d;
     missing.maps.clear();
-    missing.graphJson = graphWith(R"({"map": "nowhere"})");
+    missing.graphJson = graphWith(R"({"mode": "color"})", "color", "nowhere");
     Groom broken(missing);
     EXPECT_THROW(broken.evaluate(1.0f, 0.0), GraphError);
     std::remove(path.c_str());
@@ -852,7 +863,6 @@ TEST(Maps, EveryHostFindsAndUnlinksAMapsReadersAlike) {
         {"name": "scatter", "type": "Scatter", "params": {"density": 5.0}, "paramInputs": ["density", "seed"]},
         {"name": "len", "type": "Length", "params": {"keep": {"guide": "density", "min": 0.0, "max": 1.0}, "fraction": 0.5}},
         {"name": "wid", "type": "Width", "params": {"width": {"colorSet": "density"}}},
-        {"name": "col", "type": "HairColor", "params": {"map": "density"}},
         {"name": "interp", "type": "Interpolate", "params": {"regionMap": "density"}},
         {"name": "grp", "type": "Compound", "params": {"definition": {"graph": {"version": 1, "output": "x", "nodes": [
             {"name": "x", "type": "Map", "params": {"name": "density"}}], "connections": []}}}},
@@ -862,9 +872,9 @@ TEST(Maps, EveryHostFindsAndUnlinksAMapsReadersAlike) {
     using Pairs = std::vector<std::pair<std::string, std::string>>;
     const MapReaders readers = mapReaders(graph, "density");
     EXPECT_EQ(readers.nodes, std::vector<std::string>{"m"});
-    // The inputs its Map nodes feed, then the params naming it: a map source, HairColor's map,
-    // Interpolate's regionMap. The graph's own nodes only.
-    const Pairs users = {{"scatter", "density"}, {"len", "keep"}, {"wid", "width"}, {"col", "map"}, {"interp", "regionMap"}};
+    // The inputs its Map nodes feed, then the params naming it: a map source, Interpolate's
+    // regionMap. The graph's own nodes only.
+    const Pairs users = {{"scatter", "density"}, {"len", "keep"}, {"wid", "width"}, {"interp", "regionMap"}};
     EXPECT_EQ(readers.users, users);
     EXPECT_EQ(mapReaders(graph, "mask").nodes, std::vector<std::string>{"dflt"}) << "a Map node without a name reads mask";
     EXPECT_TRUE(mapReaders(graph, "other").users.empty());
@@ -897,7 +907,6 @@ TEST(Maps, EveryHostFindsAndUnlinksAMapsReadersAlike) {
     EXPECT_EQ(nodes["len"]["params"]["keep"], defaultOf("Length", "keep"));
     EXPECT_EQ(nodes["len"]["params"]["fraction"], 0.5);
     EXPECT_EQ(nodes["wid"]["params"]["width"], defaultOf("Width", "width"));
-    EXPECT_EQ(nodes["col"]["params"]["map"], defaultOf("HairColor", "map"));
     EXPECT_EQ(nodes["interp"]["params"]["regionMap"], defaultOf("Interpolate", "regionMap"));
     EXPECT_EQ(nodes["grp"]["params"]["definition"]["graph"]["nodes"][0]["params"]["name"], "density") << "compounds are left";
     EXPECT_EQ(after["output"], "out");
@@ -918,10 +927,10 @@ TEST(Maps, ARemovedMapIsLetGoOfInsideCompoundsToo) {
     using json = nlohmann::json;
     const std::string graph = R"({"version": 1, "output": "out", "nodes": [
         {"name": "grp", "type": "Compound", "params": {"definition": {"graph": {"version": 1, "output": "col", "nodes": [
-            {"name": "col", "type": "HairColor", "params": {"map": "density"}},
+            {"name": "col", "type": "Length", "params": {"keep": {"guide": "density"}}},
             {"name": "deep", "type": "Compound", "params": {"definition": {"graph": {"version": 1, "output": "interp", "nodes": [
                 {"name": "interp", "type": "Interpolate", "params": {"regionMap": "density"}}], "connections": []}}}},
-            {"name": "other", "type": "HairColor", "params": {"map": "kept"}}], "connections": []}}}},
+            {"name": "other", "type": "Interpolate", "params": {"regionMap": "kept"}}], "connections": []}}}},
         {"name": "out", "type": "Output"}], "connections": []})";
     bool changed = false;
     std::vector<std::pair<std::string, std::string>> unlinked;
@@ -929,9 +938,9 @@ TEST(Maps, ARemovedMapIsLetGoOfInsideCompoundsToo) {
     EXPECT_TRUE(changed);
     EXPECT_TRUE(unlinked.empty()) << "the top level's readers alone are listed";
     const json& inner = after["nodes"][0]["params"]["definition"]["graph"]["nodes"];
-    EXPECT_NE(inner[0]["params"].value("map", json()), json("density"));
+    EXPECT_FALSE(inner[0]["params"]["keep"].is_object());
     EXPECT_NE(inner[1]["params"]["definition"]["graph"]["nodes"][0]["params"].value("regionMap", json()), json("density"));
-    EXPECT_EQ(inner[2]["params"]["map"], "kept");
+    EXPECT_EQ(inner[2]["params"]["regionMap"], "kept");
     // A map no compound names: the same text.
     EXPECT_EQ(unlinkMapReaders(graph, "none", &changed), graph);
     EXPECT_FALSE(changed);
@@ -977,18 +986,19 @@ TEST(Maps, OneNameRuleAndOneRenameForEveryHost) {
     EXPECT_EQ(mask["nodes"][1]["params"]["name"], "cover");
     EXPECT_EQ(retargetMapReaders(graph, "nothing", "else", &changed), graph);
     EXPECT_FALSE(changed);
-    // HairColor's map, by name.
-    const nlohmann::json colored = nlohmann::json::parse(retargetMapReaders(
-        R"({"version": 1, "output": "c", "nodes": [{"name": "c", "type": "HairColor", "params": {"map": "density"}}]})", "density",
-        "thickness", &changed));
-    EXPECT_TRUE(changed);
-    EXPECT_EQ(colored["nodes"][0]["params"]["map"], "thickness");
     // Interpolate's regionMap, by name.
     const nlohmann::json regioned = nlohmann::json::parse(retargetMapReaders(
         R"({"version": 1, "output": "i", "nodes": [{"name": "i", "type": "Interpolate", "params": {"regionMap": "density"}}]})",
         "density", "thickness", &changed));
     EXPECT_TRUE(changed);
     EXPECT_EQ(regioned["nodes"][0]["params"]["regionMap"], "thickness");
+    // GuideLength's too, and what reads it.
+    const std::string lengths = R"({"version": 1, "output": "i", "nodes": [{"name": "i", "type": "GuideLength", "params": {"regionMap": "density"}}]})";
+    EXPECT_EQ(nlohmann::json::parse(retargetMapReaders(lengths, "density", "thickness", &changed))["nodes"][0]["params"]["regionMap"], "thickness");
+    EXPECT_TRUE(changed);
+    const auto named = graphMapNames(lengths);
+    ASSERT_EQ(named.size(), 1u);
+    EXPECT_EQ(named[0].first, "density");
 
     // The file follows the map when it is named after it.
     EXPECT_EQ(renamedMapTexture("masks/hair/density.png", "density", "thickness"), "masks/hair/thickness.png");

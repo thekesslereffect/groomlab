@@ -1,6 +1,6 @@
 # Node review: GroomLab against XGen, Yeti, Blender, Houdini and real hair
 
-Research note, 2026-11-30. Nothing here is built yet. It reviews every node family against Maya
+Research note, 2026-11-30; the plan carried out by 2026-12-01 (see [After the work](#after-the-work)). It reviews every node family against Maya
 XGen, Yeti, Blender and Houdini (with Ornatrix and Unreal where they matter) and against measured
 facts about real hair, on three axes: **usability** (how fast an artist gets a good result),
 **simplicity** (how few nodes and params a look needs) and **physical accuracy** (how much the
@@ -19,6 +19,7 @@ parts with firsthand data and measurements. The second pass's full reports are t
 - [Principles](#principles)
 - [How the research was done](#how-the-research-was-done)
 - [Summary](#summary)
+- [After the work](#after-the-work)
 - [Scorecard](#scorecard)
 - [Two rules we break](#two-rules-we-break)
 - [The plan](#the-plan)
@@ -28,6 +29,7 @@ parts with firsthand data and measurements. The second pass's full reports are t
 - [Physically grounded defaults](#physically-grounded-defaults)
 - [The other tools at a glance](#the-other-tools-at-a-glance)
 - [Where GroomLab leads](#where-groomlab-leads)
+- [Decided](#decided)
 - [Open decisions](#open-decisions)
 - [Not verified](#not-verified)
 - [Sources](#sources)
@@ -86,9 +88,114 @@ the stale doc names.
   looks use, and keep what we lead on. Nobody on the market gets curl shrinkage or length-aware
   droop right in a procedural node, so both are leads, not catch-ups.
 
+## After the work
+
+Checked 2026-12-01 against the `node-review` branch once every plan item was closed: two
+independent read-only passes (one for XGen and Yeti, one for Blender, Houdini and the physics),
+each against the code, not only the plan's "Done" notes, with the same per-tool reports as the
+evidence for the other tools. The scorecard below replaces the one under [Scorecard](#scorecard),
+which is kept as it was before the work.
+
+**In one line:** GroomLab now leads all four on usability in every family and on physical accuracy
+in nearly every family; Yeti still wins on simplicity (Clump, Simulate, Braid and the node count),
+Blender on generality, and Houdini on a realistic simulation out of the box.
+
+Most physical fixes are on for **new nodes** (saved ones keep their look); several stay **opt-in**
+by the owner's choice (`realHair`, `byWidth`, `plasticity`, `newGrowth`, Curl's `weight` and
+`leftHanded`, Interpolate's `keepCurls`), and no shipped preset turns those on.
+
+### Scorecard after the work
+
+Each cell names who wins: "GL" is GroomLab; "even" is a tie.
+
+| Family | Usability | Simplicity | Physical accuracy |
+| --- | --- | --- | --- |
+| Growth | GL against all four | GL against XGen and Houdini; even with Yeti; Blender (one node) | GL; tie with Houdini (its relaxed roots; our Scatter keeps random roots, the owner's choice) |
+| Clumping | GL against all four | Yeti (Clump shows 11, the plan's target was 6); even with XGen and Blender; Houdini slightly (fractal clumping in one node, ours a compound) | GL against all four: `packing` (Houdini's Accurate Bundling) and `keepLength` on new nodes; but Wet's levels still gather to a line |
+| Curl, noise, frizz, flyaway, twist | GL against all four | GL against XGen and Houdini; even with Yeti; Blender slightly | GL against all four (was mixed): Curl shortens its reach and keeps the hair's length, Noise per unit length |
+| Length, width, resample, smooth | GL against all four (Houdini's length modes matched) | Even | GL against all four; Yeti keeps a Minimum Width |
+| Direction, gravity, collide, motion, simulate | GL against all four | GL against XGen and Houdini; even with Blender; Yeti (Simulate shows 23 settings, Yeti about 14) | Static nodes: GL against all four (Gravity, Wind and Jiggle by real length). Simulate: Houdini by default, since `realHair` is opt-in |
+| Braids, wet, color, cards | GL against all four | GL against XGen and Blender; Yeti per node (Braid shows 24); Houdini on cards | GL (Houdini's medulla in its fiber shader aside) |
+| Brushes and guide tools | GL against all four | Blender; even with the rest | n/a |
+
+### The two rules and the physics
+
+| Finding | Now |
+| --- | --- |
+| Hair keeps its length | Met for new nodes: Curl, Noise, Clump, Twist, Displace and Braid. Wet's levels turn it off |
+| Physics on absolute lengths | Met for new Gravity, Wind, Jiggle, Wet and Noise; Simulate opt-in (`realHair`). Still by share of the strand: Flyaway's arcs and Curl's radius profile |
+| Width in the physics | Opt-in (`byWidth` on Gravity, Wind and Jiggle) |
+| Jiggle's frequency per strand | Met; still a rigid turn about the root, so no wave travels down long hair |
+| Clump thickness from width | Met (`packing` 1 for new nodes), except Wet's levels |
+| Width: a constant shaft and a tip taper | Met; `cut` 0 (the physics proposed 1 for scalp hair) |
+| Simulate in physical units | Opt-in, and partly: no width term in `realHair`, damping a plain factor, drag not tied to width, no hair-to-hair friction |
+| Curl | Coils' default 0.42 mm across (`coilWidths` 3) against 2 to 5 mm measured; `leftHanded` and `weight` opt-in |
+| Scatter roots | Random (randomness 1, follicles off), the owner's choice |
+
+### Done, but weaker than planned
+
+- **Panels:** Interpolate (7 shown), Wet (2), Scatter (4) and HairColor met their targets; Clump (11
+  shown of 30, target about 6), Simulate (23 shown of 44, target 10 to 14; `realHair` and
+  `plasticity` added to it), Braid (24 shown, target 19) and Cards (21 basic of 45, target about 25
+  in all) did not.
+- **Node count:** 85 operators, 5 more than before (Repel, PressLocks, GuideLength, Lay, Roll and
+  MeshDistance added; Subdivide folded into Resample), against Yeti's 27 nodes and 6 samplers. Each
+  is a single job, as the [principles](#principles) want, but the list is longer.
+- **Item 45, vector displacement:** Displace takes a world vector or a `vmap()` expression, not
+  XGen's tangent-space displacement maps (Mudbox or Maya, with `base` and `offset`).
+- **Item 38, brushes:** Attract and painted maps stand in for XGen's Clump brush and Blender's
+  Density brush, but neither adds, removes or clumps strands directly.
+- **`hairScale`:** the physics leads depend on it, and it is advanced and set per node (Gravity,
+  Wind, Jiggle, Wet, Simulate), not once per groom: a groom built at the wrong scale hangs wrong
+  until it is set on each.
+- **Width 2 and Maya's level of detail, near (settled 2026-12-01, the check's measure):**
+  lod_check's near framing read half the ink with displayClumpLod on (29 against 69). Against the
+  empty view's own pixels it is 265 against 254, within its tenth (Width 1: 256 against 256). The
+  check took the picture's top 4 rows for the background; near, `hair_basics` now fills them,
+  Width 2's untapered tips drawn there lit with it off and dark with it on, so the two pictures were
+  measured against different backgrounds. It now measures against a shot of the view without the
+  hair. (A coverage rule by each point's most, tried meanwhile, changed nothing and was dropped.)
+
+### Still open, by what it costs an artist
+
+1. **High: a realistic simulation is opt-in.** A default Simulate still droops 2 cm guides 72 to 92
+   degrees and depends on point count (item 43's probe); Houdini scales mass by length and width
+   unasked. Its panel shows 23 settings against Yeti's 14.
+2. **Medium-high:** live XGen import, as Yeti has (we read XGen's descriptions, not its Interactive
+   Grooms live); Houdini's Guide Deform (shape-matched capture with Preserve Shape); Blender's
+   general Geometry Nodes.
+3. **Medium:** Clump's `clumpBy` default (`count`, where 20 of 23 preset Clumps set `size`); Wet's
+   levels without packing; camera-adaptive pruning; breaking in the simulation (plasticity is
+   there); width-driven simulation stiffness; Relax and Deintersect brushes, and strand-level
+   Density and Clump brushes; Houdini's feather toolset; XGen's clump bulge and clump cut.
+4. **Low:** tangent-space vector displacement and XGen archive primitives with LODs; Yeti's
+   Minimum Width, paint Randomize and Sample, and Export Direction to a texture; guide advection
+   through velocity fields; Blender's parting by mesh islands; Maya's and Blender's force fields
+   in the simulation (not taken).
+
+### Where GroomLab now leads that it did not
+
+- **Hair keeps its length by default** on Curl, Noise, Clump, Twist, Displace and Braid (Yeti on
+  Curl, Scraggle and Clumping only; XGen by a 0-100 rescale; Blender and Houdini not by default).
+- **Curl shortens its reach as curly hair does**, its `weight` by the length below and the radius
+  squared; `flatness`, left-handed curls and the Roll node (Blender's Roll, Yeti's U/V Scale).
+  Nobody else on the market does curl shrinkage in a procedural node.
+- **Length-aware droop in a static node**, tied to wetness: short fur stands and long hair hangs
+  from one Gravity. Houdini gets this only from a simulation; XGen, Yeti and Blender not at all.
+- **Jiggle's frequency per strand and Wind by the hair's weight.**
+- **Clump thickness from strand width** (level with Houdini's Accurate Bundling) and wet clumps at
+  real lengths.
+- **Noise per unit length with octaves faded by the segments** (XGen's absolute wavelength, beyond
+  Blender's point-count dependence, near Houdini's Limit Frequency To Representable Values).
+- **Catch-ups:** Length's set, extend, minimum and new-growth modes (Houdini, XGen, Yeti); soft
+  parts and parts found in the guides (Houdini's partition strength); the Lay node (Blender's
+  Shrinkwrap); MeshDistance and the `curvature` variable (Yeti's Geometry sampler, Houdini's Guide
+  Mask); ToGuides by shape (Guide Reduce); ellipticity for Blender's Huang model; plasticity; the
+  Clump Levels and Clumps with Strays compounds; a cards triangle budget and LODs on one atlas.
+
 ## Scorecard
 
-"GL" is GroomLab. Each cell is the verdict of the four tool passes taken together.
+Before the work (2026-11-30). "GL" is GroomLab. Each cell is the verdict of the four tool passes taken together.
 
 | Family | Usability | Simplicity | Physical accuracy |
 | --- | --- | --- | --- |
@@ -143,31 +250,31 @@ Physics, from the second pass (how many of its parts asked in brackets):
 
 | # | Change | Evidence |
 | --- | --- | --- |
-| 1 | **Gravity knows length** (4 of 5): droop scales as (L/ℓ)³, ℓ a fitted length (4.6 cm by default), optionally from the strand's width (ℓ ∝ d^(2/3)). `strength` 1 then means real hair. Node version 2 | `look.slang:4423-4426` |
-| 2 | **Curl keeps the hair's length** (4 of 5): the curl shortens the reach instead of lengthening the hair. On for new nodes; say whether `frequency` counts turns per length of hair or of reach | Measured +45 to 53%; only `weight` keeps wire length today |
-| 3 | **`keepLength` on Noise and Clump** (4 of 5), and Twist and Displace: one switch, one walk, one name; BlendNeighbors' `preserveLength` renamed to match | NoiseCS, ClumpCS above |
-| 4 | **Clump thickness from strand width** (2 of 5): a lock never packs tighter than radius (w/2)·√(N/φ), so strength 1 no longer collapses it to a line | Houdini's Accurate Bundling |
-| 5 | **Clump's `pastTip fit` erases uneven ends** (3 of 5): tips map onto the center's tip, undoing a Length before the Clump. Default to keeping lengths, or map only up to each strand's own length | Five presets put Length before such a Clump |
-| 6 | **Interpolate `keepCurls` on for new nodes** (or automatic when the guides curl): strands between curly guides out of step come out straight | `interpolate.cpp:1255`, default 0 |
-| 7 | **Width: a constant shaft and a tip taper**, randomness about 0.2, for new nodes. Today it thins linearly to 0.3 over the whole strand, so mid-lengths render about 35% thin | `shape_ops.cpp:242`; all 32 preset Widths replace it |
-| 8 | **Jiggle and Wind know length:** each strand's own frequency from L and width (fur rings at tens of Hz, 30 cm hair near 1 Hz) | One 2 Hz spring for every strand |
-| 9 | **Noise frequency per unit length, by arc length, with Curl's refinement:** strand space gives every strand the same number of waves, read by point index, with no limit to what the points can show | `look_ops.cpp:2401`; Houdini's Limit Frequency To Representable Values |
-| 10 | **Curl `weight` scaled physically:** stretch grows with the length below × R², so tight coils hold and loose waves fall out. Today it counts turns below, which gets that backwards | Miller 2014 |
-| 11 | **Wet starts at absolute lengths** and its wetness feeds Gravity and Simulate | `wet_op.cpp:41-45` |
+| 1 | Done (phase 5, Gravity version 2, `hairScale`): each segment bends by ds L_b^2 / (2 l^3) times 2 / pi (a level strand bends as a cantilever; not sin of its angle, so hair standing straight up still falls), turned toward gravity by 1 - exp of that, the turns carried; l 4.6 cm over the hair scale; `stiffness` 1 real hair. Since: l from the strand's width (`byWidth`, opt-in) and wetness (Gravity version 2) done. **Gravity knows length** (4 of 5): droop scales as (L/ℓ)³, ℓ a fitted length (4.6 cm by default), optionally from the strand's width (ℓ ∝ d^(2/3)). `strength` 1 then means real hair. Node version 2 | `look.slang:4423-4426` |
+| 2 | Done (phase 2, Curl version 2): **Curl keeps the hair's length** (4 of 5): the curl shortens the reach instead of lengthening the hair. On for new nodes; `frequency` counts turns per unit of hair | Measured +45 to 53%; only `weight` keeps wire length today |
+| 3 | Done for Noise (version 3), Clump (version 3) and Twist (version 2) (phase 3): **`keepLength` on Noise and Clump** (4 of 5), and Twist and Displace: one switch, one walk, one name. The walk is Blender's Preserve Length (each segment the moved strand's own direction at its length before); a Clump keeping length lies along its center as `extend` does. Displace too (version 2, 2026-12-01), and `preserveLength` renamed `keepLength` on BlendNeighbors and Interpolate (old name still loading). (A walk written inside ClumpCS's pull loop made NVIDIA's OpenGL driver build a kernel that now and then never finished, even with keepLength off, and gave the GPU results of its own run to run; the walk runs after the loop as Noise's and Twist's does) | NoiseCS, ClumpCS above |
+| 4 | Done (Clump version 3, `packing` 0-1, 1 for new nodes): each lock packs no tighter than radius (w/2)√(N/0.6), N its strands at full density (its core strands over their core share: coreShareOf, the same in every preview), w their mean root width (`hairWidth`, 70 µm at a head's scale and fitted with the groom, without one); ClumpCS gathers into that disk as into a volumized lock (`clumpLockRadii`, variation.w). A Wet's levels and a braid's sections none. **Clump thickness from strand width** (2 of 5): a lock never packs tighter than radius (w/2)·√(N/φ), so strength 1 no longer collapses it to a line | Houdini's Accurate Bundling |
+| 5 | Done (Clump version 3): `keepLength`, on for new nodes, lays each point as far along the axis as along its strand, so `fit` acts as `extend` and a Length before the Clump keeps its uneven ends; nodes saved before keep fit's tip-to-tip mapping. **Clump's `pastTip fit` erases uneven ends** (3 of 5): tips map onto the center's tip, undoing a Length before the Clump. Default to keeping lengths, or map only up to each strand's own length | Five presets put Length before such a Clump |
+| 6 | Done (2026-12-01, Interpolate version 3; keepCurls on the GPU not taken: it was wanted for keepCurls on by default, which the owner declined, so only an Interpolate with keepCurls turned on previews on the CPU): the detector counts turns (a guide's swing about its smoothing; none under three quarters of a turn, all from a turn and a quarter), and a strand's swing is only grown back, so bends are left alone; `keepCurls` stays 0 for new nodes (owner: only Flyaway's default changes) and the CPU's in the GPU preview. Earlier (tried 2026-12-01, reverted): on by default it rebuilds hair that only bends, because its curl measure smooths over `curlLength` (4 cm) and any bend of a guide shorter than that reads as curl; clearance and brush dabs then broke, and keepCurls sends Interpolate to the CPU in the GPU preview. Needs a curl detector by turns (a turn at least) first, and keepCurls on the GPU. **Interpolate `keepCurls` on for new nodes** (or automatic when the guides curl): strands between curly guides out of step come out straight | `interpolate.cpp:1255`, default 0 |
+| 7 | Done (Width version 2): `profile` constant, `randomness` 0.2, `tipTaper` 0.5 (a length: the strand's last half centimetre tapers to a point) unless `cut` (the share cut blunt, by ID); version 1 nodes keep their defaults. The hair presets drop their thinning ramps for it; scales, leaves, feathers and braids keep their shapes (`tipTaper` 0). **Width: a constant shaft and a tip taper**, randomness about 0.2, for new nodes. Today it thins linearly to 0.3 over the whole strand, so mid-lengths render about 35% thin | `shape_ops.cpp:242`; all 32 preset Widths replace it |
+| 8 | Done (phase 5, Jiggle and Wind version 2, `hairScale`): Jiggle's springs per strand at hairFrequencyHz (cantilever and hanging chain, an octave band each side), `stiffness` 1 real hair replacing `frequency`; Wind's push bends as Gravity's weight does, strength over the hair's weight. Width done (2026-12-01) as `byWidth` on Gravity, Wind and Jiggle, off by default (the owner's choice: opt-in): the bending length by the root's width to the two thirds (StageInputs::bendScales, widthBendScales), on the GPU too. **Jiggle and Wind know length:** each strand's own frequency from L and width (fur rings at tens of Hz, 30 cm hair near 1 Hz) | One 2 Hz spring for every strand |
+| 9 | Done (Noise version 3): strand space per scene unit along the hair, by exact arc length (look.slang `noisePerLength`, `noiseArcTo`), its octaves faded by the segments' length; default 0.5, the frequency's unit per length in both spaces (ParamSpec `unitWhenBefore`: version 2 nodes keep per strand length for fitting and scaling). The 28 strand-space preset Noises converted to keep their waves per mean strand on the reference groom. Curl's refinement (adding points) not taken. **Noise frequency per unit length, by arc length, with Curl's refinement:** strand space gives every strand the same number of waves, read by point index, with no limit to what the points can show | `look_ops.cpp:2401`; Houdini's Limit Frequency To Representable Values |
+| 10 | Done (Curl version 2, `weight` 1 real hair): the stretch along the wire 1.3 L R² / ℓ³ over the pitch's share of a turn's wire (look.slang `curlLoadScale`); version 1 counts the turns below. **Curl `weight` scaled physically:** stretch grows with the length below × R², so tight coils hold and loose waves fall out. Today it counts turns below, which gets that backwards | Miller 2014 |
+| 11 | Done (the starts in phase 5, Wet version 2, `hairScale`; Simulate's wet weight in its version 2): each level from sqrt(r_k L_ec) cm, L_ec 3 cm, its Clump's profile over 30 cm (Clump's hidden `profileSpan`, look.slang profileAbsolute). Gravity (version 2) reads each strand's `wetness` (a Wet's channel): l × (1 − 0.3 wetness), on the GPU too (`StageInputs::wetness`). Simulate wets its own guides from water and rain (retuned 2026-12-01 in Simulate version 2: `wetWeight` 1 by default is real hair, 1.3 times the weight and half the bend stiffness soaked; version 1 nodes keep 0.5 and 1.5 times. Was: `wetWeight` 0.5: 1.5× the weight, 0.75× the bend at wetness 1, against the physics' 1.3× and 0.5×; a Wet runs on the look after it, so it cannot feed Simulate): retuning that is open. **Wet starts at absolute lengths** and its wetness feeds Gravity and Simulate | `wet_op.cpp:41-45` |
 
 Kernel bugs, from the first pass (each confirmed against the code):
 
 | # | Change | Where |
 | --- | --- | --- |
-| 12 | **Part and Wind carry turns down the strand**, as Gravity does: they turn each segment on its own toward a fixed direction, so curls and waves flatten | `look.slang:4033` (Part), `:4890` (Wind) |
-| 13 | **Braid without feed keeps hair length:** every strand is mapped over the whole path, so every end lands at the path's end | `braid_op.cpp:2261` |
-| 14 | **Profiles and matches by arc length, in one batch:** Smooth, BlendNeighbors, Blend, Noise, Wet and Spectrum read profiles by point index, and Bend, Flow, Flyaway and Tangle their start, end and span params. Gravity's `stiffnessProfile` and Width already use arc length | `rampAlong(i, n)` in each kernel |
-| 15 | **Twist integrates its rate:** the angle is `rate * t * profile(t)`, so a falling profile untwists the tip. Read `turns` per clump, not per strand | `look.slang:6982` |
-| 16 | **Length cuts point channels with the strand:** it keeps every point and respaces them over the kept length, so widths and channels, which stay on their indices, are squeezed onto the shorter strand | `LengthCS` |
-| 17 | **HairColor multiplies `melaninRandom`:** it is added then clamped, so very light and very dark hair vary one-sided | `color_ops.cpp:480` |
-| 18 | **Wind's flutter is capped:** it runs at 2 × frequency × speed Hz with no cap and aliases at film frame rates | `motion_ops.cpp:548` |
-| 19 | **Blend with `keepLength` does not snap:** a point at weight exactly 0 or 1 snaps to that look's own point after earlier points were integrated | `look.slang:4940` |
-| 20 | Smaller: Direction's `inclination` plus its random is unclamped and can dip under the skin; Bun's start angle jumps where its axis's frame switches world axes; RestoreLength passes through silently with nothing wired; Merge's seam match keeps no length and searches by current roots; Spectrum's `highGain` defaults to 0, so a new node is not the identity; ToGuides picks by ID hash, so its guides are unevenly spaced; a typo in Guides' group name throws | Node by node |
+| 12 | Done (phase 4, Part version 2, Wind version 2): each strand turns as a whole, its way (root to tip) turned toward the direction by each segment's share and the segment with it, so curls and waves turn with it; a straight strand turns as before. (Gravity's carried turns would compound share on share and change how far parts and wind reach.) Was: **Part and Wind carry turns down the strand**, as Gravity does: they turn each segment on its own toward a fixed direction, so curls and waves flatten | `look.slang:4033` (Part), `:4890` (Wind) |
+| 13 | Done (Braid version 3, `keepLength`, on for new nodes): each strand runs along its path as far as its length is of the path's longest core strand (the user's choice of reference; `Braider::longest`, `reachOf`); each reach in steps of 1/128 (`reachStep`), a shared station table a step (`PathTables`): as fast as before; a dab changing a path's longest strand re-braids in full. **Braid without feed keeps hair length:** every strand is mapped over the whole path, so every end lands at the path's end | `braid_op.cpp:2261` |
+| 14 | Done (phase 4b): profiles and the start, end and span shares by each point's share of the strand's arc length (look.slang `Along`, the profile's straight word's bit 1; look_stage_params.cpp `profileByArcSince` per node: Clump, Noise, Blend and Flyaway from 3, Part, Wind, Twist, Smooth, BlendNeighbors, Collide, SelfCollide, Static, Jiggle, Tangle and Bend from 2), with HairColor's tip and Blend's colors on the CPU. Wet's levels stay by index (its Clumps are version 1). Still by index: Curl's radius profile (its four-lane CPU path), Spectrum, SkinResponse, RenderData, and the matches (Tangle's partner point, Flyaway's stray path). **Profiles and matches by arc length, in one batch:** Smooth, BlendNeighbors, Blend, Noise, Wet and Spectrum read profiles by point index, and Bend, Flow, Flyaway and Tangle their start, end and span params. Gravity's `stiffnessProfile` and Width already use arc length | `rampAlong(i, n)` in each kernel |
+| 15 | Done (phase 4, in Twist version 2): the profile scales the rate, the turns added up root to tip (exact at a constant profile); `turns` read per clump too (2026-12-01, version 2: at each clump's first core strand). **Twist integrates its rate:** the angle is `rate * t * profile(t)`, so a falling profile untwists the tip. Read `turns` per clump, not per strand | `look.slang:6982` |
+| 16 | Done (phase 4b, Length version 2): each point's widths and point channels taken from where it lies on the strand as it came (LengthOp's withChannelsCut); the GPU preview hands a Length on strands with widths to the CPU. **Length cuts point channels with the strand:** it keeps every point and respaces them over the kept length, so widths and channels, which stay on their indices, are squeezed onto the shorter strand | `LengthCS` |
+| 17 | Done (phase 4, HairColor version 2): m (1 + r d). **HairColor multiplies `melaninRandom`:** it is added then clamped, so very light and very dark hair vary one-sided | `color_ops.cpp:480` |
+| 18 | Done (phase 4, Wind version 2): at a quarter of the frame rate. **Wind's flutter is capped:** it runs at 2 × frequency × speed Hz with no cap and aliases at film frame rates | `motion_ops.cpp:548` |
+| 19 | Done (phase 4, Blend version 3): a look given back to the bit only while the whole strand so far is at 0 or 1. **Blend with `keepLength` does not snap:** a point at weight exactly 0 or 1 snaps to that look's own point after earlier points were integrated | `look.slang:4940` |
+| 20 | Done: Direction version 3 (inclination with its random at most 90); Bun version 2 (its start from the least rotation of world up onto its axis: smooth, `bunStartWay`); RestoreLength notes why it passes through; Merge version 2 (seam keeps each strand's length, roots matched on the rest scalp); Spectrum version 2 (identity by default, bands and profile by arc length); ToGuides version 2 (a fraction spread evenly, `pickSpreadCount`); Guides notes a name of no group instead of throwing. Smaller: Direction's `inclination` plus its random is unclamped and can dip under the skin; Bun's start angle jumps where its axis's frame switches world axes; RestoreLength passes through silently with nothing wired; Merge's seam match keeps no length and searches by current roots; Spectrum's `highGain` defaults to 0, so a new node is not the identity; ToGuides picks by ID hash, so its guides are unevenly spaced; a typo in Guides' group name throws | Node by node |
 
 Docs:
 
@@ -182,33 +289,33 @@ Docs:
 
 | # | Change | Effect |
 | --- | --- | --- |
-| 24 | **Clump:** `clumpBy` `size` for new nodes (20 of 23 preset Clumps set it); six controls on the face (`size`, `strength`, `profile`, thickness, `keepLength`, and the rest advanced); `flatAlong` only with flatness | 20 basic to about 6 |
-| 25 | **Simulate:** wind from a Wind node, water and rain settings under their condition, six params to advanced (`everyday_sim` sets 6) | 34 shown to about 10 to 14 |
-| 26 | **Cards:** fold the six hair and feather twins, move atlas settings to the bake, hide three | 44 to about 25, half hidden |
-| 27 | **Interpolate:** hide `blend`, `guideWeight`, `curlLength`; show `falloff` only with `limitDistance` (8 of its 12 basic params never leave their default in 44 preset nodes) | 12 shown to about 7 |
-| 28 | **Scatter:** fix the "a head is 80 to 120" comment (that is follicular units; hairs are about 160 to 230/cm²); follicles on and `randomness` about 0.3 for new nodes (real follicles are near-regular); hide `layout` and the follicle details | About 8 params off the face |
-| 29 | **Wet** to `wetness` and `clumpSize`; hides on Tangle, Flyaway (and `standOut` from 0.5 to the presets' 0 to 0.35), Braid, Bun, Transform, Bend, Collide's `maxDepth`, HairColor, Propagate | Node by node |
-| 30 | **Multi-level clumping as a compound of single Clumps:** two or three Clumps inside, big to small and nested, showing size and tightness reductions outside; anyone can open it and put a Noise between levels | No new node type |
-| 31 | **Strays:** keep them Flyaway's job, paired with Clump in a compound if wanted; replace the documented expression route (`rand(7) < 0.03 ? 0.2 : 1`) with that | Per the principles |
-| 32 | **One word per idea** (decision 4): `coherence` (Curl) against `space` (Noise); `inclination` (Direction) against lift; `preserveLength` against `keepLength`; `frequency` meaning gust size on Wind and hertz on Jiggle; Merge's `blend` against the Blend node | Renames |
+| 24 | Done in part (2026-12-01): 15 params to advanced (centerWeight, pastTip, the channels, respectParts, followTubes, repelRadius, flatAlong, flatDirection, the randoms, copyAmount); `clumpBy` stays count for new nodes (owner). **Clump:** `clumpBy` `size` for new nodes (20 of 23 preset Clumps set it); six controls on the face (`size`, `strength`, `profile`, thickness, `keepLength`, and the rest advanced); `flatAlong` only with flatness | 20 basic to about 6 |
+| 25 | Done in part: stretchStiffness, twist, inertia, substeps, iterations, preroll, dryTime and wetWeight to advanced; water, current and buoyancy only with `water`. Its wind from a Wind node settled 2026-12-01 as not moved: Simulate's wind is the air the solver drags toward (a speed), Wind a push on the hair (over its weight), so one cannot stand for the other without changing every saved simulation; `windGust` and `windFrequency` to advanced instead. (Was: Not done: its wind from a Wind node (a job move).) **Simulate:** wind from a Wind node, water and rain settings under their condition, six params to advanced (`everyday_sim` sets 6) | 34 shown to about 10 to 14 |
+| 26 | Done for the panel (2026-12-01): the twins already show by `featherMode` (both only in auto); folding them would change saved nodes whose twins differ, so the feather twins' details (`featherSegmentsByLength`, `featherMinSegments`) and the atlas side (`padding`, `strandsRootFade`, `featherRootFade`, with `thinnestStrand` already) go to advanced instead of moving to the bake. Was: Not yet: folding the hair and feather twins and moving the atlas settings to the bake change the node, not its panel. **Cards:** fold the six hair and feather twins, move atlas settings to the bake, hide three | 44 to about 25, half hidden |
+| 27 | Done: `blend`, `guideWeight`, `curlLength` to advanced; `falloff` and `influenceChannel` only while `limitDistance` is above 0 (2026-12-01: a numeric showWhen, `ParamSpec::whenAbove`, `{param, above}`, in the core's rule and Blender's copy; a map holds). **Interpolate:** hide `blend`, `guideWeight`, `curlLength`; show `falloff` only with `limitDistance` (8 of its 12 basic params never leave their default in 44 preset nodes) | 12 shown to about 7 |
+| 28 | Done in part: `layout`, `follicleHairs`, `follicleRadius` to advanced; follicles and randomness keep their defaults (owner). **Scatter:** fix the "a head is 80 to 120" comment (that is follicular units; hairs are about 160 to 230/cm²); follicles on and `randomness` about 0.3 for new nodes (real follicles are near-regular); hide `layout` and the follicle details | About 8 params off the face |
+| 29 | Done in part: Wet shows `wetness` and `clumpSize` (levels, randomness, clumpChannel, hairScale advanced); Flyaway `standOut` 0.2 for new nodes (version 3), `frequency` and `lengthen` advanced; Braid, Bun, Tangle, Transform, Collide's `maxDepth`, HairColor hides as listed; also ToGuides, ToStrands, Part, Curl, Spectrum, Resample, BlendNeighbors, Blend, Merge, Guides per the node table. Merges of params settled 2026-12-01 without changing saved results: HairColor's `melaninRandom` and `valueRandom` and Braid's `width` and `tubeWidth` already show one at a time (by mode, by join), so they stay; Braid's two smoothness params and Tangle's `reach` go to advanced (was: Not done: merges of params (Braid's smoothness pair, HairColor's randoms, Tangle's reach)) and Propagate's down params (keyed to a number: done 2026-12-01, shown while `down` is above 0). **Wet** to `wetness` and `clumpSize`; hides on Tangle, Flyaway (and `standOut` from 0.5 to the presets' 0 to 0.35), Braid, Bun, Transform, Bend, Collide's `maxDepth`, HairColor, Propagate | Node by node |
+| 30 | Done (2026-12-01): the shipped Clump Levels compound (three Clumps, each `upstreamClump` of the one before; each level's size and strength outside). **Multi-level clumping as a compound of single Clumps:** two or three Clumps inside, big to small and nested, showing size and tightness reductions outside; anyone can open it and put a Noise between levels | No new node type |
+| 31 | Done (2026-12-01): the shipped Clumps with Strays compound (a Clump, then a Flyaway); nodes.md points to it instead of the expression. **Strays:** keep them Flyaway's job, paired with Clump in a compound if wanted; replace the documented expression route (`rand(7) < 0.03 ? 0.2 : 1`) with that | Per the principles |
+| 32 | Done (2026-12-01): Noise `coherence`, Flyaway `distance`, Simulate `hold` and `holdProfile`, Wind `gustSize` (one over the old frequency), Merge `seamWidth`, Direction `lift` (90 less the inclination) and `liftRandom`; old names load through ParamSpec::renamedFrom (graph_io renameRetired: params, paramInputs, paramControls, links, exposes; fitting, scaling, paste and checks too). **One word per idea** (decision 4): `coherence` (Curl) against `space` (Noise); `inclination` (Direction) against lift; `preserveLength` against `keepLength`; `frequency` meaning gust size on Wind and hertz on Jiggle; Merge's `blend` against the Blend node | Renames |
 
 ### Add: worth taking
 
 | # | Feature | From |
 | --- | --- | --- |
-| 33 | **Length modes:** trim (today), extend along the tip, set an absolute length, with a minimum; and a **new-growth share** (about 10% of scalp hairs under about 6 cm: the halo and thinning ends) | Houdini, XGen, Yeti, Blender; physics |
-| 34 | **Soft parts and regions** (a 0 to 1 strength, read alike by Interpolate, Clump and Part) and auto parts found before Interpolate | Houdini's Guide Partition strength, XGen's Region Mask |
-| 35 | **Noise `coherence: clump`**, as Curl has, so each clump level can wave as one | XGen's Correlation |
-| 36 | **Mesh-distance fields:** an expression function or field reading a ColliderMesh (distance, closest normal), and Group by mesh | Yeti's Geometry sampler, Houdini's Guide Mask, XGen's force fields |
-| 37 | **Lay hair onto a surface** (a Collide mode or a node): slicked and wet-on-skin hair, hair on shoulders | Blender's Shrinkwrap Hair Curves |
-| 38 | **Clump and Density brushes** | XGen, Blender |
-| 39 | **Curl shapes:** `roll` (pin curls, flipped ends) and `flatness` between helix and wave | Blender's Roll, Yeti's U/V Scale |
-| 40 | **An ellipticity channel** for Principled Hair's Huang model and RenderMan's eccentricity; random curl handedness | Blender; physics |
-| 41 | **Skin curvature at the root** as an expression variable | Houdini |
-| 42 | **Shape-based guide reduction** for simulating dense grooms; ToGuides with an even `count` | Houdini's Guide Reduce |
-| 43 | **Simulate in physical units:** stiffness, mass and drag from EI, ρA and width; plasticity; host force fields. First run a 2/10/40 cm probe: short guides may come out softer and point count may matter | Houdini, Yeti; physics |
-| 44 | **Cards:** a triangle budget on the node, LODs sharing one atlas (our own idea: Unreal gives each LOD its own settings) | Unreal's `Num Triangles` |
-| 45 | Smaller: Displace moving hair with displaced skin (and XGen-style vector displacement); Merge with N inputs; Wind gusts per clump; a coat control on HairColor for fur; keratin-yellow greys; age-based sun bleach | Node by node |
+| 33 | Done (2026-12-01, in Length version 2): `keep` above 1 extends straight on from the tip, `mode` set with a mappable `length`, `minLength`, `newGrowth` with `newGrowthLength` 6; all in LengthCS, on the GPU too. **Length modes:** trim (today), extend along the tip, set an absolute length, with a minimum; and a **new-growth share** (about 10% of scalp hairs under about 6 cm: the halo and thinning ends) | Houdini, XGen, Yeti, Blender; physics |
+| 34 | Done (2026-12-01): a part's `strength` (Part::strength, 0-1, 1 hard as before, stored only below 1; Maya `set_part_strength`): Interpolate's guides and BlendNeighbors' neighbours across it weigh 1 - strength, a Clump's centers across it as 1 / (1 - strength) times as far, the Part node opens it that much (PartCS by the away vector's length); Interpolate's `partsFrom` auto finds the parts in its guides (findAutoParts). Regions' strength not taken (a region map is already a mask). **Soft parts and regions** (a 0 to 1 strength, read alike by Interpolate, Clump and Part) and auto parts found before Interpolate | Houdini's Guide Partition strength, XGen's Region Mask |
+| 35 | Done (2026-12-01): `coherence` clump, each strand drawing by its clump's key (`clumpChannel`), on the GPU too. **Noise `coherence: clump`**, as Curl has, so each clump level can wave as one | XGen's Correlation |
+| 36 | Done (2026-12-01): a MeshDistance field node (a mesh in; 1 within near to 0 past far, at each root or point, inverted at will); Group by mesh through it (a Group by map, MeshDistance on its value); the closest normal as its outputs nx, ny, nz (2026-12-01). **Mesh-distance fields:** an expression function or field reading a ColliderMesh (distance, closest normal), and Group by mesh | Yeti's Geometry sampler, Houdini's Guide Mask, XGen's force fields |
+| 37 | Done (2026-12-01): a Lay node (the scalp or a mesh on `surface`; reach, softness, offset, strength and profile; keepLength rebuilds from the root and lays again, twice); CPU. **Lay hair onto a surface** (a Collide mode or a node): slicked and wet-on-skin hair, hair on shoulders | Blender's Shrinkwrap Hair Curves |
+| 38 | Covered by the brushes there (2026-12-01): XGen's Clump brush is Attract (guide tips pulled toward the brush) with the Attribute brush's clump paint; Blender's Density brush is the Paint tab's density map on Scatter. **Clump and Density brushes** | XGen, Blender |
+| 39 | Done (2026-12-01): Curl `flatness` (helix and coil turns to ellipses, at 1 a wave in the strand's plane) and `leftHanded` (with #40's handedness), on the GPU too; `roll` as a Roll node (2026-12-01: the end wound into a flat, tightening spiral under, out or toward a direction, each segment its length; on the GPU too). **Curl shapes:** `roll` (pin curls, flipped ends) and `flatness` between helix and wave | Blender's Roll, Yeti's U/V Scale |
+| 40 | Done: handedness (Curl `leftHanded`, 0 for new nodes: a share of strands or clumps winding left); the ellipticity channel done (2026-12-01): RenderData's `ellipticity` (0 by default) writes it per strand; Blender's shader takes the Huang model with aspect ratio 1 - it; RenderMan's network is not wired to it yet (the channel reaches it as a primvar). **An ellipticity channel** for Principled Hair's Huang model and RenderMan's eccentricity; random curl handedness | Blender; physics |
+| 41 | Done (2026-12-01): expression variable `curvature` (ScalpMesh::curvature, 1 / R on a ball: each triangle's vertex normals' spread along its edges, averaged at vertices by area), on the GPU too through the per-strand table. **Skin curvature at the root** as an expression variable | Houdini |
+| 42 | Done (2026-12-01): ToGuides `by` count (that many guides) and `spread` shape (farthest-point sampling of each strand's eight points by arc length: where it grows and how it lies). **Shape-based guide reduction** for simulating dense grooms; ToGuides with an even `count` | Houdini's Guide Reduce |
+| 43 | Done (2026-12-01): the probe, a level guide settled (gravity 980 cm/s^2, free past its root): with `bend` 0.5, 2 cm drooped 72 to 92 degrees and 40 cm 11 to 85 by its point count (6 to 41), so short guides were far too soft and points mattered. Simulate's `realHair` (opt-in): each joint EI / l (EI over the weight a length g l^3, l 4.6 cm by `hairScale`, times `hairStiffness`), each point the hair beside it, twist GJ 0.77 EI, the preload alike: 2 cm 0.7 to 0.85 degrees (the cantilever's 0.79), 10 cm 48 to 55, 40 cm 84.5 to 85 at any point count. Plasticity done (`plasticity`, 0 by default, `yieldAngle`: each frame a joint past the yield takes that share of the excess a second into its rest turn; held under its weight a guide creeps). Host force fields not taken: each host's fields (Maya's, Blender's) would be sampled per frame on the host side, beside the scalp's motion; the Wind node and Simulate's own wind and water cover the forces asked for. **Simulate in physical units:** stiffness, mass and drag from EI, ρA and width; plasticity; host force fields. First run a 2/10/40 cm probe: short guides may come out softer and point count may matter | Houdini, Yeti; physics |
+| 44 | Done: triangle budget (2026-12-01: `triangleBudget`, segments first, then cards; off by default); LODs sharing one atlas done (2026-12-01: the glTF export's `sharedAtlas`, every level on the first one's atlas, one material and one set of maps). **Cards:** a triangle budget on the node, LODs sharing one atlas (our own idea: Unreal gives each LOD its own settings) | Unreal's `Num Triangles` |
+| 45 | Done: keratin-yellow greys (HairColor `greyTint`, 0 for new nodes); Wind gusts per clump done (`coherence` clump: each clump's spot and flutter phase, on the GPU too); age-based sun bleach done (HairColor `sunBleach`, `bleachLength`: melanin faded by the length from the root, redness rising); coat done (HairColor `coat`, 0 by default: the render look's, Blender's Principled Hair Coat); Displace with displaced skin and vector displacement were there already (the scalp displaced before anything roots on it, issue #89; Displace's direction expression `vmap("name") * 2 - 1`); Merge with more inputs done (optional `c` and `d`, merged on in turn as chained Merges; the GPU preview hands such a Merge to the CPU). Smaller: Displace moving hair with displaced skin (and XGen-style vector displacement); Merge with N inputs; Wind gusts per clump; a coat control on HairColor for fur; keratin-yellow greys; age-based sun bleach | Node by node |
 
 ## Param counts
 
@@ -470,19 +577,55 @@ Worth keeping, and worth saying in the docs:
 - **Workflow:** one graph, a 5 ms redraw, the preview is the render's strands, brushing that
   survives upstream edits, Maya, Blender and the app from one engine.
 
+## Decided
+
+Owner, 2026-11-30:
+
+- **Presets always pick up the newest nodes** when a release ships, so people start from the most
+  up-to-date code; a node's version goes up at most once per release.
+- **Physical lengths are absolute**, the most accurate choice: ℓ (4.6 cm), the taper length, the
+  wet start and the new-growth length are real lengths in the engine's centimetres. A groom made at
+  the wrong scale, or the scale tests' tenth-size head, then hangs differently, as real hair of
+  that size would; `ScaleInvariance` exempts the physics nodes.
+- **`keepLength` on by default** for new Curl, Noise, Clump and Twist nodes.
+- **Curl's `frequency` counts turns per unit of hair length** once Curl keeps length.
+- **Curly presets accept the shorter reach** keeping length gives them; they are not lengthened to
+  keep today's silhouette.
+- **A hair scale param** on Gravity, Jiggle and Wind (1 by default) multiplies the lengths they
+  read, so a groom built at another scale sets it once (open decision 1).
+- **Gravity version 2 ships**, presets updated to it like every other node (open decision 2, for
+  Gravity).
+- **Physics params read as real hair** (owner, 2026-11-30: "whatever is more intuitive and accurate"):
+  Jiggle's `stiffness` (1 real hair, each strand's frequency by its length) replaces `frequency`
+  for new nodes; Wind's `strength` is its push over the hair's weight.
+
+Owner, 2026-12-01:
+
+- **Noise frequency per unit length** in strand space, presets converted (accepting looks shifting on
+  other grooms); **Braid keeps length** against the longest strand of each braid.
+- **Renames, all of them** (decision 4), old names still loading; **panels cut as proposed**
+  (decision 5); of the new-node defaults only **Flyaway `standOut` 0.2** (Clump's `clumpBy` and
+  Scatter's randomness and follicles stay); **split the jobs out** (decision 3): Subdivide into
+  Resample, `take: length` out of Interpolate, SelfCollide's `locks` into a node of its own, Repel
+  out of Clump.
+
 ## Open decisions
 
-Each changes saved looks or moves a param, so it needs a yes first.
+Each changes saved looks or moves a param, so it needs a yes first. Decisions 2 to 5 were answered
+2026-12-01 (above).
 
-1. **Physical lengths, fitted.** ℓ, the taper length, the wet start and the new-growth length
-   become length params fitted to the scalp: scale invariance holds while short and long hair
-   differ.
-2. **Which looks change for new nodes:** Gravity v2, Curl keeping length (and what `frequency` then
-   counts), Width's default, `keepCurls`, `clumpBy`, Scatter's randomness and follicles, Part's
-   strength and width, Flyaway's `standOut`; and node versions for the kernel fixes that change
-   looks (Noise per length, Twist, Part, Wind, Braid). Saved nodes keep theirs.
+1. **Physics on absolute lengths in detail** (phase 5): whether a stylized or wrong-scale groom
+   gets a "hair size" factor on Gravity, Jiggle and Wind.
+2. **Which other looks change for new nodes:** Gravity v2, Width's default, `keepCurls`,
+   `clumpBy`, Scatter's randomness and follicles, Part's strength and width, Flyaway's `standOut`;
+   and node versions for the kernel fixes that change looks (Noise per length, Twist, Part, Wind,
+   Braid).
 3. **Moving jobs between nodes:** Subdivide into Resample, `take: length` out of Interpolate,
-   SelfCollide's `locks` into a node of its own, Repel out of Clump. Under the principles, splitting
+   SelfCollide's `locks` into a node of its own, Repel out of Clump (all done 2026-12-01: Resample's
+   subdivide mode, saved Subdivides loading as it; the GuideLength node, an inner Interpolate of take
+   length, Interpolate's `take` kept for saved nodes; the Repel node, an inner
+   Clump of the strength negated; Clump's strength 0-1 on its panel, a saved negative one still repels; and the PressLocks node,
+   SelfCollide's locks mode, its `mode` advanced). Under the principles, splitting
    a second job out is in keeping; folding a primitive away needs a reason.
 4. **Renames** (Simplify 32): `space` to `coherence`, `stray` to `distance`, `rootStiffness` to
    `hold`, `frequency` to `gustSize`, Merge's `blend` to `seamWidth`, `inclination` to `lift`.
@@ -493,8 +636,8 @@ Each changes saved looks or moves a param, so it needs a yes first.
 - Nothing was rendered for this note; the visual weight of each fix is the physics report's
   estimate, and `cinematic_hair`'s guide Clump pulling the big locks' wave back is read from the
   wiring, not a render.
-- The Simulate scaling (short guides softer, point count mattering) is a code reading; it needs the
-  2/10/40 cm probe.
+- The Simulate scaling (short guides softer, point count mattering) was confirmed by the 2/10/40 cm
+  probe on 2026-12-01 (Add 43), and `realHair` fixes it.
 - Houdini and Yeti give few defaults; Houdini 22's custom clump curves come through the first input
   per the docs and a fourth input per a Houdini 19 forum thread.
 - The physics report's density and growth figures come from a review table (the primary pages

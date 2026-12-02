@@ -231,6 +231,13 @@ public:
         applyExposed(*d);  // the inner params as they evaluate
         return d->doc->graph.forEachActiveUpstream(d->doc->output, visit, prefix);
     }
+    void softParts(const EvalContext& ctx, std::vector<SoftPart>* out) const override {
+        const auto d = definition();
+        if (!d) return;
+        std::lock_guard<std::mutex> lock(d->mutex);
+        applyExposed(*d);
+        for (SoftPart& part : d->doc->graph.softParts(d->doc->output, ctx)) out->push_back(std::move(part));
+    }
 
 private:
     // What a library node's header says of an exposed param.

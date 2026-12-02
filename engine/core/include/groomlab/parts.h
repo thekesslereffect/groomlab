@@ -17,6 +17,7 @@
 // side, so hair flows around the end of a part.
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,6 +33,11 @@ class SubdivisionPlan;  // subdivision.h
 struct Part {
     std::string name;
     std::vector<StrandRoot> points;  // along the line, on the scalp
+    // How firmly it parts, 0-1 (Houdini's Guide Partition strength): what lies across it counts
+    // 1 - strength as much (Interpolate's guides, BlendNeighbors' neighbours; a Clump's centers
+    // across it as 1 / (1 - strength) times as far) and the Part node opens it that much; 1 (the
+    // default) a hard part, 0 none. Stored only when below 1.
+    float strength = 1.0f;
 };
 
 class PartSet {
@@ -51,6 +57,8 @@ public:
                     std::size_t samples = 64);
     // The part named `name` taken out; false when there is none (every host's Remove Part).
     bool remove(const std::string& name);
+    // Part `name`'s strength set (clamped to 0-1); false when there is none.
+    bool setStrength(const std::string& name, float strength);
     // The same parts bound to another scalp: each point to the closest point of `to` (GH-8).
     PartSet transferred(const ScalpMesh& from, const ScalpMesh& to, const ScalpFit& fit = {}) const;
     // The same by any mapping (transfer.h): each point where the mapping takes it.
@@ -78,13 +86,32 @@ public:
         int part = -1;        // which part
         std::size_t segment = 0;
         float distance = 0.0f;  // to the line, rest pose
+        // How firm the part is where the point lies, 0-1 (a Part node's strength there:
+        // withFirmness); 1 without one, a hard part as drawn.
+        float firmness = 1.0f;
     };
+    // How firm part `part` is at a rest-pose point, 0-1 (graph.cpp: the Part nodes' strength);
+    // negative: nothing said of it, as firm as drawn.
+    using Firmness = std::function<float(int part, const Vec3f& restPoint)>;
     // Side of a rest-pose point (e.g. scalp.restPositionOr(root, ...)). The nearest segment is
     // found through a box tree per part; between equally near segments the first part's, then
     // its first segment, wins (as a scan of every segment in order would pick).
     Side sideOf(const Vec3f& restPoint, const std::string& only = {}) const;
     static bool separated(const Side& a, const Side& b) {
         return a.part >= 0 && a.part == b.part && a.side != 0 && b.side != 0 && a.side != b.side;
+    }
+    // How much what lies at b counts from a: 1 on the same side (or no part between), across it 1
+    // less the part's strength times its firmness where a lies (0 across a hard part).
+    float crossing(const Side& a, const Side& b) const {
+        return separated(a, b) ? 1.0f - strengthOf(a.part) * a.firmness : 1.0f;
+    }
+    // These parts as firm as `firmness` says where a point lies (each Side's firmness), keyed by
+    // `key` too (contentHash, sideHash): a Part node's strength, number or map, softening them. Made
+    // firmer by firmness given before (a compound's Part nodes and those after it): the firmest counts.
+    std::shared_ptr<const PartLines> withFirmness(Firmness firmness, std::uint64_t key) const;
+    // Part `part`'s strength (Part::strength), 1 for none.
+    float strengthOf(int part) const {
+        return part >= 0 && static_cast<std::size_t>(part) < strengths_.size() ? strengths_[static_cast<std::size_t>(part)] : 1.0f;
     }
     // The direction away from the part on a point's side, tangent to the
     // scalp, in the current pose.
@@ -111,6 +138,8 @@ private:
                             std::uint32_t last);
 
     std::vector<std::string> names_;
+    std::vector<float> strengths_;  // per part
+    Firmness firmness_;             // none: every part as firm as drawn
     std::vector<std::vector<Vec3f>> rest_, restNormals_, current_;
     std::vector<std::vector<SegmentNode>> trees_;  // per part
     float extent_ = 0.0f;  // the largest coordinate of the rest lines (rounding slack scales with it)

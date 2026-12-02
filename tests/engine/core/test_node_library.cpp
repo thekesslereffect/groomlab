@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <functional>
 #include <map>
+#include <set>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -366,6 +367,43 @@ TEST(NodeLibrary, TheShippedNodesCheckAndChangeTheStrands) {
         EXPECT_TRUE(out->positions() != plain->positions() || out->strandChannelNames() != plain->strandChannelNames() ||
                     out->widths() != plain->widths());
     }
+    setShippedNodeDir("");
+}
+
+TEST(NodeLibrary, ClumpLevelsNestsEachLevelInsideTheOneBefore) {
+    // The shipped Clump Levels at a head's size on a ball of radius 1: every sub-lock (clumpId2)
+    // inside one big lock (clumpId), every fine clump (clumpId3) inside one sub-lock, and more
+    // clumps at each smaller level.
+    Library lib("levels");
+    setShippedNodeDir((fs::path(GROOMLAB_SHIPPED_PRESETS).parent_path() / "nodes").generic_string());
+    GroomData d;
+    d.scalp = test::makeSphere(12, 24, 10.0f);
+    d.graphJson = withNode(libraryNodeType("groomlab.clump_levels"), {}, 20.0);
+    const StrandsPtr out = Groom(d).evaluate(1.0f, 0.0);
+    ASSERT_TRUE(out);
+    const std::vector<float>* big = out->strandChannel("clumpId");
+    const std::vector<float>* mid = out->strandChannel("clumpId2");
+    const std::vector<float>* small = out->strandChannel("clumpId3");
+    ASSERT_TRUE(big && mid && small);
+    auto nested = [&](const std::vector<float>& inner, const std::vector<float>& outer) {
+        std::map<long long, long long> parent;
+        std::size_t clashes = 0;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            const long long i = std::llround(inner[s]), o = std::llround(outer[s]);
+            if (i < 0 || o < 0) continue;
+            auto [it, fresh] = parent.emplace(i, o);
+            if (!fresh && it->second != o) ++clashes;
+        }
+        return std::make_pair(parent.size(), clashes);
+    };
+    std::set<long long> bigs;
+    for (const float v : *big) bigs.insert(std::llround(v));
+    const auto [mids, midClashes] = nested(*mid, *big);
+    const auto [smalls, smallClashes] = nested(*small, *mid);
+    EXPECT_EQ(midClashes, 0u) << "a sub-lock across two big locks";
+    EXPECT_EQ(smallClashes, 0u) << "a fine clump across two sub-locks";
+    EXPECT_GT(mids, bigs.size());
+    EXPECT_GT(smalls, mids);
     setShippedNodeDir("");
 }
 

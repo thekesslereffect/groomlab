@@ -466,6 +466,9 @@ TEST(Graph, NodeCatalogIsEveryHostsAddNodeMenu) {
     EXPECT_EQ(nodeInfo("Twist")->category, "look");
     EXPECT_EQ(nodeInfo("ToGuides")->category, "convert");
     EXPECT_TRUE(nodeInfo("Compound")->hidden);
+    EXPECT_TRUE(nodeInfo("FieldCombine")->hidden);  // Layers does what it does; saved grooms keep theirs
+    EXPECT_FALSE(nodeInfo("Layers")->hidden);
+    EXPECT_NE(nodeInfo("Layers")->keywords.find("combine"), std::string::npos);
     EXPECT_LT(nodeMenuOrder("Scalp"), nodeMenuOrder("ImportCurves"));  // its place, though the hosts register it
     EXPECT_LT(nodeMenuOrder("ImportCurves"), nodeMenuOrder("Reference"));
     // Decimals: none for counts, one for degrees, by the slider's span otherwise.
@@ -684,6 +687,18 @@ TEST(GraphInserts, DriversGoRightAfterTheGuidesAndASimulationAfterThem) {
     EXPECT_TRUE(feeds(other, "guides", drive2, "strands"));
     EXPECT_TRUE(feeds(other, drive2, sim2, "guides"));
     EXPECT_NO_THROW(loadGraphJson(other.toJson())) << "a graph that loads";
+    // A GuideLength the Guides node feeds takes the simulated guides too; alone, it is what they feed.
+    json lengths = json::parse(defaultGraphJson());
+    lengths["nodes"].push_back({{"name", "lengths"}, {"type", "GuideLength"}});
+    for (json& c : lengths["connections"]) {
+        if (c["from"] == "interpolate") c["from"] = "lengths";
+    }
+    lengths["connections"].push_back({{"from", "interpolate"}, {"to", "lengths"}, {"input", "strands"}});
+    lengths["connections"].push_back({{"from", "guides"}, {"to", "lengths"}, {"input", "guides"}});
+    GraphEdit both(lengths.dump());
+    const std::string sim3 = insertSimulate(both);
+    EXPECT_TRUE(feeds(both, sim3, "interpolate", "guides"));
+    EXPECT_TRUE(feeds(both, sim3, "lengths", "guides"));
 }
 
 TEST(GraphInserts, MotionGoesBeforeTheCollideEndingTheChain) {
@@ -1292,6 +1307,69 @@ TEST(GraphControls, EveryHostMakesAndReadsControlsAlike) {
     (void)second;
 }
 
+TEST(GraphEdit, ALayerPanelAddsRemovesAndMovesLayersWithAllTheyHave) {
+    // Every host's layer panel on a Layers node (graph_edit.h addLayer...): a layer moves with its
+    // value, mode, opacity, the port exposed on its opacity, the link into it and the exposes
+    // naming it; a removed layer's link goes with it.
+    const std::string graph = R"({"version": 1, "output": "out", "nodes": [
+        {"name": "mask", "type": "FieldNoise"},
+        {"name": "stack", "type": "Layers", "paramInputs": ["layer2Opacity"],
+         "params": {"layers": 3, "layer1": 0.1, "layer2": 0.2, "layer2Mode": "multiply", "layer3": 0.3, "layer3Opacity": 0.5}},
+        {"name": "out", "type": "Output"}],
+      "connections": [{"from": "mask", "to": "stack", "input": "layer2Opacity"}],
+      "exposed": [{"node": "stack", "param": "layer2", "name": "middle"}]})";
+    GraphEdit edit(graph);
+    EXPECT_EQ(edit.layerCount("stack"), 3);
+    auto node = [&] {
+        const nlohmann::json g = nlohmann::json::parse(edit.toJson());
+        for (const nlohmann::json& n : g["nodes"]) {
+            if (n["name"] == "stack") return n;
+        }
+        return nlohmann::json();
+    };
+    auto linkInto = [&] {
+        const nlohmann::json g = nlohmann::json::parse(edit.toJson());
+        return g["connections"].empty() ? std::string() : g["connections"][0]["input"].get<std::string>();
+    };
+    // Layer 2 to the top: layer 3 comes down to 2.
+    edit.moveLayer("stack", 2, 3);
+    nlohmann::json n = node();
+    EXPECT_EQ(n["params"]["layer3"], 0.2);
+    EXPECT_EQ(n["params"]["layer3Mode"], "multiply");
+    EXPECT_EQ(n["params"]["layer2"], 0.3);
+    EXPECT_EQ(n["params"]["layer2Opacity"], 0.5);
+    EXPECT_EQ(n["paramInputs"], nlohmann::json::array({"layer3Opacity"}));
+    EXPECT_EQ(linkInto(), "layer3Opacity");
+    EXPECT_EQ(nlohmann::json::parse(edit.toJson())["exposed"][0]["param"], "layer3");
+    // A new layer over layer 1: the others move up; it is clear, normal and on.
+    EXPECT_EQ(edit.addLayer("stack", 1), 2);
+    n = node();
+    EXPECT_EQ(n["params"]["layers"], 4);
+    EXPECT_EQ(n["params"]["layer2Opacity"], 0.0);
+    EXPECT_EQ(n["params"]["layer2Mode"], "normal");
+    EXPECT_EQ(n["params"]["layer2On"], true);
+    EXPECT_EQ(n["params"]["layer3"], 0.3);
+    EXPECT_EQ(n["params"]["layer4"], 0.2);
+    EXPECT_EQ(linkInto(), "layer4Opacity");
+    EXPECT_EQ(edit.addLayer("stack"), 5);  // on top
+    // Removing the masked layer takes its link and expose with it; the one above comes down.
+    edit.removeLayer("stack", 4);
+    n = node();
+    EXPECT_EQ(n["params"]["layers"], 4);
+    EXPECT_FALSE(n.contains("paramInputs"));
+    EXPECT_EQ(linkInto(), "");
+    EXPECT_TRUE(nlohmann::json::parse(edit.toJson())["exposed"].empty());
+    EXPECT_FALSE(n["params"].contains("layer5"));
+    // The graph evaluates, and the limits hold.
+    EXPECT_NO_THROW(loadGraphJson(edit.toJson()));
+    EXPECT_THROW(edit.removeLayer("stack", 9), GraphError);
+    EXPECT_THROW(edit.layerCount("out"), GraphError);
+    for (int k = edit.layerCount("stack"); k < 8; ++k) edit.addLayer("stack");
+    EXPECT_THROW(edit.addLayer("stack"), GraphError);
+    while (edit.layerCount("stack") > 1) edit.removeLayer("stack", 1);
+    EXPECT_THROW(edit.removeLayer("stack", 1), GraphError);
+}
+
 TEST(GraphEdit, EveryHostEditsAGraphAlike) {
     // Maya's GraphModel and the app's node graph edit through this (graph_edit.h): names, seeds,
     // positions, connections with the type and cycle checks, a compound's ports, the warnings.
@@ -1590,8 +1668,11 @@ TEST(ParamSpecs, EachDefaultIsWrittenOnceInItsSpec) {
             }
         }
     }
-    // The simulation's settings struct starts where the Simulate node's specs do.
-    EXPECT_EQ(SimSettings::fromParams(OperatorRegistry::instance().create(op::kSimulate)->params()).hash(), SimSettings{}.hash());
+    // The simulation's settings struct starts where the Simulate node's specs do, but for realHair:
+    // on for a new node (Simulate 2), off in the struct (the solver's own tests, tuned on bend).
+    SimSettings real;
+    real.realHair = true;
+    EXPECT_EQ(SimSettings::fromParams(OperatorRegistry::instance().create(op::kSimulate)->params()).hash(), real.hash());
     // No operator writes a default a second time: no getter or field there takes a fallback.
     const std::filesystem::path root = std::filesystem::u8path(GROOMLAB_TEST_DATA) / ".." / "..";
     const std::regex fallback(R"((params\(\)|\bp|\bparams)\s*\.\s*get(Bool|Int|Double|String|Vec3|Ramp)\(\s*"[^"]*"\s*,)");
@@ -2057,7 +2138,7 @@ TEST(GraphEdit, NewNodesFitTheGroomsSize) {
     EXPECT_DOUBLE_EQ(params["fur"]["density"].get<double>(), 80.0 * 100.0);  // a density: over the square
     EXPECT_DOUBLE_EQ(params["fur"]["length"].get<double>(), 0.1);
     EXPECT_DOUBLE_EQ(params["curl"]["radius"].get<double>(), 1.0);
-    EXPECT_DOUBLE_EQ(params["curl"]["frequency"].get<double>(), 0.2);  // a rate per length: divided
+    EXPECT_DOUBLE_EQ(params["curl"]["frequency"].get<double>(), 0.125);  // a rate per length: divided (0.25 at the reference)
 
     // A preset fitted to another scalp: the defaults its nodes leave fitted with the rest.
     const nlohmann::json preset = nlohmann::json::parse(fitPresetJson(
@@ -2065,7 +2146,7 @@ TEST(GraphEdit, NewNodesFitTheGroomsSize) {
         10.0));
     EXPECT_DOUBLE_EQ(preset["nodes"][0]["params"]["amplitude"].get<double>(), 0.05);
     EXPECT_DOUBLE_EQ(preset["nodes"][1]["params"]["radius"].get<double>(), 0.25);
-    EXPECT_DOUBLE_EQ(preset["nodes"][1]["params"]["frequency"].get<double>(), 0.8);
+    EXPECT_DOUBLE_EQ(preset["nodes"][1]["params"]["frequency"].get<double>(), 0.5);
 }
 
 TEST(GroomSession, StrandsThatAreNotNumbersAreSaidAtTheirNode) {
@@ -2129,6 +2210,70 @@ float fieldOf(Graph& graph, NodeId id) {
     return field ? field->atRoot(StrandRoot{}) : -1.0f;
 }
 
+TEST(GraphIo, ParamsSavedUnderTheirOldNamesLoadIntoTheNew) {
+    // Renamed params (ParamSpec::renamedFrom): a graph saved before loads into the new names, its
+    // values read in their terms (Direction's lift 90 less the inclination, a map's ends too; Wind's
+    // gust size one over its frequency), its param inputs, links and a compound's exposes renamed.
+    const std::string saved = R"({"nodes": [
+        {"name": "noise", "type": "Noise", "params": {"space": "world"}},
+        {"name": "fly", "type": "Flyaway", "params": {"stray": 0.4}, "paramInputs": ["stray"]},
+        {"name": "dir", "type": "Direction", "params": {"inclination": 30.0, "inclinationRandom": 5.0}},
+        {"name": "mapped", "type": "Direction", "params": {"inclination": {"expression": "rand", "min": 10.0, "max": 80.0}}},
+        {"name": "wind", "type": "Wind", "params": {"frequency": 0.1}},
+        {"name": "merge", "type": "Merge", "params": {"blend": 0.3}},
+        {"name": "sim", "type": "Simulate", "params": {"rootStiffness": 0.7}},
+        {"name": "field", "type": "Map", "params": {"name": "mask"}},
+        {"name": "wrap", "type": "Compound", "params": {"definition": {"graph": {"nodes": [
+            {"name": "n", "type": "Noise", "params": {"space": "world"}}], "connections": []}, "expose": {"how": "n.space"}}}},
+        {"name": "out", "type": "Output"}],
+        "connections": [{"from": "field", "to": "fly", "input": "stray"}], "output": "out"})";
+    const GraphDocument doc = loadGraphJson(saved);
+    const auto params = [&](const char* name) -> const ParamSet& { return doc.graph.node(doc.node(name)).params(); };
+    EXPECT_EQ(params("noise").getString("coherence"), "world");
+    EXPECT_DOUBLE_EQ(params("fly").getDouble("distance"), 0.4);
+    EXPECT_DOUBLE_EQ(params("dir").getDouble("lift"), 60.0);
+    EXPECT_DOUBLE_EQ(params("dir").getDouble("liftRandom"), 5.0);
+    const MapRef* map = std::get_if<MapRef>(&params("mapped").get("lift"));
+    ASSERT_TRUE(map);
+    EXPECT_FLOAT_EQ(map->min, 80.0f);
+    EXPECT_FLOAT_EQ(map->max, 10.0f);
+    EXPECT_DOUBLE_EQ(params("wind").getDouble("gustSize"), 10.0);
+    EXPECT_DOUBLE_EQ(params("merge").getDouble("seamWidth"), 0.3);
+    EXPECT_DOUBLE_EQ(params("sim").getDouble("hold"), 0.7);
+    std::size_t slot = 0;
+    const auto inputs = doc.graph.inputSpecs(doc.node("fly"));
+    while (slot < inputs.size() && inputs[slot].name != "distance") ++slot;
+    ASSERT_LT(slot, inputs.size()) << "the param input under its new name";
+    NodeId src = 0;
+    EXPECT_TRUE(doc.graph.inputSource(doc.node("fly"), slot, &src));
+    EXPECT_EQ(src, doc.node("field"));
+    // Saved again: the new names alone.
+    const std::string again = saveGraphJson(doc);
+    for (const char* old : {"\"space\"", "\"stray\"", "\"inclination\"", "\"rootStiffness\"", "n.space"}) {
+        EXPECT_EQ(again.find(old), std::string::npos) << old;
+    }
+    EXPECT_NE(again.find("n.coherence"), std::string::npos);
+}
+
+TEST(Notes, RestoreLengthWithNothingToRestoreFromSaysSo) {
+    // Its strands pass through, as ever, and a note says why: nothing on its reference input.
+    const std::string graph =
+        R"({"nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "scatter", "type": "Scatter", "params": {"density": 20.0}},
+                      {"name": "restore", "type": "RestoreLength"}],
+            "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "restore", "input": "strands"}],
+            "output": "restore"})";
+    GraphDocument doc = loadGraphJson(graph);
+    ExternalInputs ext;
+    ext.set("scalp", test::makePlane(4), 1);
+    EvalContext ctx;
+    ctx.externals = &ext;
+    const StrandsPtr out = doc.graph.evaluateStrands(doc.node("restore"), ctx);
+    ASSERT_TRUE(out && out->strandCount() > 0);
+    const auto notes = doc.graph.lastNotes();
+    ASSERT_EQ(notes.count(doc.node("restore")), 1u);
+    EXPECT_NE(notes.at(doc.node("restore")).find("reference"), std::string::npos) << notes.at(doc.node("restore"));
+}
+
 TEST(NodeVersions, OldNodesKeepTheirBehaviourUntilUpgraded) {
     const TestOperator registered("TestVersioned", [] { return std::make_unique<VersionedTestOp>(); });
     const std::string saved =
@@ -2175,6 +2320,50 @@ TEST(NodeVersions, OldNodesKeepTheirBehaviourUntilUpgraded) {
                  GraphError);
 }
 
+TEST(NodeVersions, UpgradeNodesRaisesEveryOutdatedOneCompoundsInnerOnesToo) {
+    const TestOperator registered("TestVersioned", [] { return std::make_unique<VersionedTestOp>(); });
+    // A definition as an object and as text, one nested in the other; a type no build knows is left alone.
+    nlohmann::json nested = {{"inputs", nlohmann::json::array()}, {"expose", nlohmann::json::object()}};
+    nested["graph"] = {{"nodes", {{{"name", "deep"}, {"type", "TestVersioned"}, {"version", 1}, {"params", {{"gain", 3.0}}}}}},
+                       {"output", "deep"}};
+    nlohmann::json outer = {{"inputs", nlohmann::json::array()}, {"expose", nlohmann::json::object()}};
+    outer["graph"] = {{"nodes", {{{"name", "in"}, {"type", "TestVersioned"}, {"version", 1}, {"params", {{"gain", 4.0}}}},
+                                 {{"name", "group"}, {"type", "Compound"}, {"params", {{"definition", nested.dump()}}}}}},
+                      {"output", "in"}};
+    const nlohmann::json graph = {
+        {"nodes", {{{"name", "old"}, {"type", "TestVersioned"}, {"version", 1}, {"params", {{"gain", 3.0}}}},
+                   {{"name", "new"}, {"type", "TestVersioned"}, {"params", {{"gain", 3.0}}}},
+                   {{"name", "box"}, {"type", "Compound"}, {"params", {{"definition", outer}}}},
+                   {{"name", "odd"}, {"type", "NoSuchType"}, {"version", 1}}}},
+        {"output", "old"}};
+    const std::vector<std::string> all = {"old", "box/in", "box/group/deep"};
+    GraphEdit edit(graph.dump());
+    EXPECT_EQ(edit.outdatedNodes(), all);
+    EXPECT_EQ(edit.nodeVersion("old"), 1) << "asking changes nothing";
+    EXPECT_EQ(edit.upgradeNodes(), all);
+    EXPECT_TRUE(edit.outdatedNodes().empty());
+    EXPECT_TRUE(edit.upgradeNodes().empty());
+    EXPECT_EQ(edit.nodeVersion("old"), 2);
+    EXPECT_EQ(edit.nodeVersion("new"), 2);
+    // The definitions kept their form; the inner nodes' own values stayed.
+    for (const nlohmann::json& n : nlohmann::json::parse(edit.toJson())["nodes"]) {
+        if (n["name"] != "box") continue;
+        const nlohmann::json definition = n["params"]["definition"];
+        ASSERT_TRUE(definition.is_object());
+        for (const nlohmann::json& inner : definition["graph"]["nodes"]) {
+            if (inner["name"] == "in") {
+                EXPECT_EQ(inner["version"].get<int>(), 2);
+                EXPECT_DOUBLE_EQ(inner["params"]["gain"].get<double>(), 4.0);
+            }
+            if (inner["name"] != "group") continue;
+            ASSERT_TRUE(inner["params"]["definition"].is_string());
+            const nlohmann::json deep = nlohmann::json::parse(inner["params"]["definition"].get<std::string>())["graph"]["nodes"][0];
+            EXPECT_EQ(deep["version"].get<int>(), 2);
+            EXPECT_DOUBLE_EQ(deep["params"]["gain"].get<double>(), 3.0);
+        }
+    }
+}
+
 TEST(NodeVersions, AChangedDefaultKeepsTheFormerOneForNodesSavedBefore) {
     // Interpolate 2 made blend directions the default (ParamSpec::formerDefault): a node saved at 1
     // that leaves it out keeps offsets,
@@ -2193,7 +2382,7 @@ TEST(NodeVersions, AChangedDefaultKeepsTheFormerOneForNodesSavedBefore) {
     const nlohmann::json written = nlohmann::json::parse(saveGraphJson(doc));
     for (const nlohmann::json& n : written["nodes"]) {
         EXPECT_EQ(n["params"]["blend"].get<std::string>(), n["name"] == "old" ? "offsets" : "directions") << n["name"];
-        EXPECT_EQ(n["version"].get<int>(), n["name"] == "new" ? 2 : 1) << n["name"];
+        EXPECT_EQ(n["version"].get<int>(), n["name"] == "new" ? 3 : 1) << n["name"];
     }
     // An editor completing the params (what a host saves) gives the same.
     GraphEdit edit(saved);
@@ -2408,6 +2597,13 @@ TEST(ParamSpecs, ConditionsReadValuesByOneRule) {
     EXPECT_FALSE(conditionHolds(when, json(4)));
     EXPECT_TRUE(conditionHolds(json(), json(4))) << "no condition: it holds";
     EXPECT_TRUE(conditionHolds(json::object(), json(4)));
+    // Numeric: above a number (a switch as 0 or 1); a map always (it varies).
+    const json above = {{"param", "limitDistance"}, {"above", 0.0}};
+    EXPECT_TRUE(conditionHolds(above, json(0.5)));
+    EXPECT_FALSE(conditionHolds(above, json(0.0)));
+    EXPECT_FALSE(conditionHolds(above, json(-1)));
+    EXPECT_TRUE(conditionHolds(above, json(true)));
+    EXPECT_TRUE(conditionHolds(above, json{{"expression", "rand"}}));
 }
 
 TEST(ParamSpecs, EveryOperatorsRangesAreSound) {
@@ -2435,14 +2631,19 @@ TEST(ParamSpecs, EveryOperatorsRangesAreSound) {
             if (p.contains("showWhen")) {
                 // By a param's value alone (never by an input linked: graph.h ParamCondition).
                 const nlohmann::json& when = p["showWhen"];
-                ASSERT_EQ(when.size(), 2u) << what << ": showWhen is {param, in}: " << when.dump();
-                ASSERT_TRUE(when.contains("param") && when.contains("in")) << what << ": " << when.dump();
+                ASSERT_EQ(when.size(), 2u) << what << ": showWhen is {param, in} or {param, above}: " << when.dump();
+                ASSERT_TRUE(when.contains("param") && (when.contains("in") || when.contains("above"))) << what << ": " << when.dump();
                 const std::string other = when["param"].get<std::string>();
                 ASSERT_TRUE(byName.count(other)) << what << " shows when " << other;
                 EXPECT_NE(other, p["name"].get<std::string>()) << what << " shows by itself";
-                const nlohmann::json& choices = byName[other]["choices"];
-                for (const nlohmann::json& v : when["in"]) {
-                    if (!choices.empty()) EXPECT_NE(std::find(choices.begin(), choices.end(), v), choices.end()) << what << ": " << v;
+                if (when.contains("above")) {
+                    // (Numeric: by a number param.)
+                    EXPECT_TRUE(byName[other]["default"].is_number()) << what << " shows above " << other << ", not a number";
+                } else {
+                    const nlohmann::json& choices = byName[other]["choices"];
+                    for (const nlohmann::json& v : when["in"]) {
+                        if (!choices.empty()) EXPECT_NE(std::find(choices.begin(), choices.end(), v), choices.end()) << what << ": " << v;
+                    }
                 }
                 // The chain up (a param shows while the one it names does) ends.
                 std::set<std::string> seen = {p["name"].get<std::string>()};

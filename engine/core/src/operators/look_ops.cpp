@@ -1122,17 +1122,19 @@ public:
     std::string typeName() const override { return op::kClump; }
     // 2: centers it picks lie on the scalp, as many as the count asks (CenterPlan::onSpots); nodes
     // saved before keep 1, their centers among the strands' preview core (at most a few thousand).
-    int version() const override { return 2; }
+    // 3: keepLength on by default (nodes saved before keep each strand pulled point by point), and
+    // its profiles by arc length, each point's share of its strand's length (before: by point index).
+    int version() const override { return 3; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override {
         return {{"strands", PortType::Strands}, {"centers", PortType::Curves, true}};  // guides or strands
     }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"strength", 0.7, "Overall pull toward the clump center, -1 to 1 (mappable, per point). Negative "
-                                       "pushes strands away from the centers (part fur around whiskers, horns, eyes): "
-                                       "those within repelRadius, out toward it"}
-                .soft(-1, 1),
+            ParamSpec{"strength", 0.7, "Overall pull toward the clump center, 0-1 (mappable, per point). Parting hair "
+                                       "around centers is the Repel node's (a Clump saved with a negative strength still "
+                                       "pushes the strands within repelRadius away from its centers)"}
+                .soft(0, 1),
             {"profile", Ramp{{0.0f, 0.0f}, {0.4f, 0.5f}, {1.0f, 1.0f}}, "Pull along the length, root to tip"},
             ParamSpec{"centersFrom", std::string("pick"),
                       "Where the clumps' centers come from: pick: it picks them on the scalp where strands grow "
@@ -1200,12 +1202,32 @@ public:
                       "(a rope's plies, coils) stay with the same stretch of it however long each is. After a Braid "
                       "(centersFrom upstreamClump by braidSection) fit takes each point toward its center's point at the "
                       "same spot along the braid, so the clumps gather across each section and keep inside its tube",
-                      "", {"fit", "extend", "nearest"}},
+                      "", {"fit", "extend", "nearest"}}.adv(),
+            ParamSpec{"keepLength", true, "Keep each hair's length: each segment rebuilt from the root with the length it came with, "
+                                          "along the way the clump pulls it, so a strand gathers into its lock without stretching "
+                                          "or shrinking and uneven ends stay uneven (pastTip fit then lays each point as far along "
+                                          "the axis as along its strand, as extend). Off: the points pulled alone, each strand "
+                                          "taking the length of the way to its center"}
+                .formerDefault(3, false),
+            // Never shown (retired from version 1 on): the real hair's width in scene units, kept so
+            // fitting a groom to a scalp scales it with the groom (a width unit).
+            ParamSpec{"hairWidth", 0.007, "The hair width packing takes where the strands carry none (no Width before the "
+                                          "Clump), scene units: 70 microns at a head's scale", "width"}
+                .atLeast(0)
+                .soft(0, 0.05)
+                .adv()
+                .retiredIn(1),
+            ParamSpec{"packing", 1.0, "How tight a lock can get, 0-1: at 1 no tighter than its hairs pack (its strands, at "
+                                      "full density and of the widths they carry, 70 microns at a head's scale without a Width before it, filling "
+                                      "60% of the lock's cross-section), so strength 1 gathers a lock as thick as its hair, "
+                                      "never a line; 0: every strand onto the axis at strength 1", "fraction"}
+                .range(0, 1)
+                .formerDefault(3, 0.0),
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Per-strand channel receiving the clump's number, from its center's ID (the same while that center "
                       "is; empty: none). Chained Clumps each want their own (lockId, then clumpId), for a Twist, Cards or "
                       "HairColor's clumpShare to follow the one it names"}
-                .writesChannel(),
+                .writesChannel().adv(),
             ParamSpec{"distChannel", std::string(),
                       "Per-strand channel receiving how far across its clump the strand is rooted: 0 at its center, 1 "
                       "halfway to the next center and past it (along the scalp, by root). Name it (clumpDist) and a Length's keep of "
@@ -1221,7 +1243,7 @@ public:
                 .writesChannel()
                 .adv(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the centers it picks and the per-clump variation"}).adv(),
-            {"respectParts", true, "Never clump toward a center on the other side of a part"},
+            ParamSpec{"respectParts", true, "Never clump toward a center on the other side of a part"}.adv(),
             ParamSpec{"regionChannel", std::string("region"),
                       "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands clump "
                       "only toward centers of their own region (a center's region is its strand's, its own value of the "
@@ -1237,24 +1259,26 @@ public:
                       "rooted in and a strand gathers toward its own tube's; strands in no tube clump as ever. Off: by "
                       "root across tubes. "
                       "Strands without those channels clump as ever either way"}
-                .when("centersFrom", {"pick", "upstreamClump"}),
+                .when("centersFrom", {"pick", "upstreamClump"}).adv(),
             ParamSpec{"repelRadius", 0.5, "With a negative strength: how far from its center a strand is pushed out to at "
                                           "least (the part's half width): those within twice it move out, the nearest "
                                           "to it, keeping their order; those farther away stay as they are (mappable: "
-                                          "each strand's own)", "length"}
+                                          "each strand's own; Clumps saved before version 3: new ones part hair with "
+                                          "the Repel node, which sets it)", "length"}
                 .atLeast(0)
                 .soft(0, 2)
-                .adv(),
+                .adv()
+                .retiredIn(3),
             ParamSpec{"flatness", 0.0, "Squashes each clump across into a ribbon, 0-1, as much as it clumps there (wet hair; "
                                        "mappable: read at each strand, so a clump flattens by its strands' own)",
                       "fraction"}
                 .range(0, 1),
-            {"flatAlong", std::string("surface"),
+            ParamSpec{"flatAlong", std::string("surface"),
              "Which way a flat clump lies: surface: flat along the scalp; random: turned at random per clump; direction: "
-             "its width along flatDirection", "", {"surface", "random", "direction"}},
+             "its width along flatDirection", "", {"surface", "random", "direction"}}.adv(),
             ParamSpec{"flatDirection", Vec3f{1.0f, 0.0f, 0.0f}, "Flatten direction: the way a ribbon's width runs (world space)"}
                 .world()
-                .when("flatAlong", {"direction"}),
+                .when("flatAlong", {"direction"}).adv(),
             // XGen's and Yeti's clump controls, each per clump (by its center's ID), 0: none.
             ParamSpec{"volumize", 0.0, "Each clump's volume: its strands gather into a round lock this thick round its "
                                        "center, each keeping its place round it so none cross (dreads, wet strings, "
@@ -1271,11 +1295,7 @@ public:
                                              "(mappable: the clump's draw times each strand's own share)",
                       "fraction"}
                 .range(0, 1)
-                .in("Random"),
-            ParamSpec{"strandStrengthRandom", 0.0, "Each strand's strength scaled down by up to this share, at random per "
-                                                   "strand: some hug the clump, some hang loose (mappable)", "fraction"}
-                .range(0, 1)
-                .in("Random"),
+                .in("Random").adv(),
             ParamSpec{"volumizeRandom", 0.0, "Each clump's volume up to this share bigger or smaller, at random per clump "
                                              "(mappable: the clump's draw times each strand's own share)",
                       "fraction"}
@@ -1285,7 +1305,7 @@ public:
             ParamSpec{"copyAmount", 0.0, "Each clump takes on this share of its neighbouring clumps' shape (their center "
                                          "curves, from their roots), so clumps share one flow", "fraction"}
                 .range(0, 1)
-                .in("Shape"),
+                .in("Shape").adv(),
         };
     }
 
@@ -1339,6 +1359,7 @@ public:
         state->centerRoots = made_.roots;
         state->picked = made_.picked;
         state->offsets = made_.offsets;
+        state->lockRadius = made_.lockRadius;
         return true;
     }
     // Masked: its state answers for the mixed result the graph keeps (Operator::resultMixed).
@@ -1370,6 +1391,7 @@ private:
         std::shared_ptr<const std::vector<float>> numbers;  // per center: its number (clumpNumbers; none without a channel)
         std::vector<std::size_t> picked;        // centers of its own: the strand each guide is (ClumpState)
         std::vector<Vec3f> offsets;             // centers on the scalp: per guide, its axis's offset (ClumpState)
+        std::vector<float> lockRadius;          // per center: how thin its hair packs (ClumpState)
         // Regions (regionChannel): the strands' regions' hash (0: none), each center's region, and
         // whether some center's is its nearest strand's.
         std::uint64_t regionHash = 0;
@@ -1822,7 +1844,7 @@ private:
             };
             if (!last || made.output.lock() != last || !made.assigned || made.assigned->size() != in->strandCount() ||
                 !sameBits(made.roots, roots) || vanes.active() || !strength.strandLocal() || !volumize.strandLocal() ||
-                !paramsStrandLocal(params(), {"flatness", "repelRadius", "strengthRandom", "strandStrengthRandom", "volumizeRandom"}, scalp, *in) ||
+                !paramsStrandLocal(params(), {"flatness", "repelRadius", "strengthRandom", "volumizeRandom"}, scalp, *in) ||
                 made.regionHash != regionHash || made.centerRegions.size() != (strandRegions ? roots.size() : 0)) {
                 return false;
             }
@@ -2115,10 +2137,16 @@ private:
             const std::size_t found = search->kNearest(query, near.size(), near.data(), d2.data());
             std::size_t c = centerAt(near[0]);  // everything across: the nearest
             const PartLines::Side side = parts->sideOf(binding.refined() ? restRootOr(scalp, in->roots()[s], pts[0]) : query);
+            // The nearest by its distance over how much it counts across (a soft part's 1 -
+            // strength: as many times as far; across a hard part never).
+            float best = std::numeric_limits<float>::infinity();
             for (std::size_t i = 0; i < found; ++i) {
-                if (!PartLines::separated(side, centerSides[centerAt(near[i])])) {
+                const float share = parts->crossing(side, centerSides[centerAt(near[i])]);
+                if (!(share > 0.0f)) continue;
+                const float far2 = share < 1.0f ? d2[i] / (share * share) : d2[i];
+                if (far2 < best) {
+                    best = far2;
                     c = centerAt(near[i]);
-                    break;
                 }
             }
             return static_cast<std::uint32_t>(c);
@@ -2185,6 +2213,14 @@ private:
         parallelFor(0, roots.size(), [&](std::size_t c) { (*centerNormals)[c] = rootNormalOr(scalp, used[c]->root); }, 256);
         const auto curvesMade = std::make_shared<const std::vector<Vec3f>>(std::move(curves));
         const std::shared_ptr<const std::vector<Vec3f>> normalsMade = std::move(centerNormals);
+        // Packing (version 3; a Wet's levels and a braid's sections none): each lock no thinner than
+        // its hair packs, its radius from its strands counted at full density.
+        const float packing = nodeVersion() >= 3 && !alongBraid && params().has("packing")
+                                  ? static_cast<float>(std::clamp(params().getDouble("packing"), 0.0, 1.0))
+                                  : 0.0f;
+        const std::vector<float> lockRadius =
+            packing > 0.0f ? clumpLockRadii(*in, *assigned, used.size(), std::max(params().getDouble("hairWidth"), 0.0), tubeIds)
+                           : std::vector<float>();
         // What it keeps for the GPU preview (operator_state.h clumpState).
         made.curves.reset();
         auto keep = [&] {
@@ -2207,6 +2243,7 @@ private:
             made_.numbers = numbers;
             made_.picked = std::move(picked);
             made_.offsets = std::move(axisOffsets);
+            made_.lockRadius = lockRadius;
             made_.queries = std::move(queries);
             made_.partsKey = partsKey;
             made_.regionHash = regionHash;
@@ -2223,15 +2260,20 @@ private:
         if (alongBraid) {
             paired = params();
             paired.set("pastTip", std::string("byPoint"));
+            // (Each strand as long as the Braid laid it along its section already: kept by point, its
+            // length's walk would slide it back along the braid and shrink the section's outline.)
+            paired.set("keepLength", false);
         }
         const ParamSet& stageParams = alongBraid ? paired : params();
+        gpu::StageParamReader reader(stageParams, "");
+        reader.nodeVersion = nodeVersion();  // (version 3: its profiles by arc length)
         if (!last) {
-            auto inputs = gpu::clumpInputs(assigned, curvesMade, normalsMade, ids, seed);
+            auto inputs = gpu::clumpInputs(assigned, curvesMade, normalsMade, ids, seed, &lockRadius, packing);
             inputs->spots = !axisOffsets.empty();  // centers on the scalp (ClumpInputs::spots)
             inputs->samples = samples;
             taken.clump = std::move(inputs);
             phase.next("clump.run");
-            gpu::runStageInto(gpu::StageKind::Clump, stageParams, in, scalp, *out, std::move(taken));
+            gpu::runStageInto(gpu::StageKind::Clump, reader, in, scalp, *out, std::move(taken));
             phase.next("clump.channel");
             if (clumpIds) {
                 parallelFor(0, assigned->size(), [&](std::size_t s) {
@@ -2246,11 +2288,11 @@ private:
         } else {
             auto theirs = std::make_shared<std::vector<std::uint32_t>>(dirty.size());
             for (std::size_t k = 0; k < dirty.size(); ++k) (*theirs)[k] = (*assigned)[dirty[k]];
-            auto inputs = gpu::clumpInputs(theirs, curvesMade, normalsMade, ids, seed);
+            auto inputs = gpu::clumpInputs(theirs, curvesMade, normalsMade, ids, seed, &lockRadius, packing);
             inputs->spots = !axisOffsets.empty();  // centers on the scalp (ClumpInputs::spots)
             inputs->samples = samples;
             taken.clump = std::move(inputs);
-            gpu::runStageOnStrands(gpu::StageKind::Clump, stageParams, in, dirty, scalp, *out, std::move(taken));
+            gpu::runStageOnStrands(gpu::StageKind::Clump, reader, in, dirty, scalp, *out, std::move(taken));
             if (clumpIds) {
                 for (const std::uint32_t s : dirty) (*clumpIds)[s] = (*assigned)[s] != kNoCenter ? (*numbers)[(*assigned)[s]] : -1.0f;
             }
@@ -2421,6 +2463,52 @@ private:
     mutable std::vector<std::pair<std::uint64_t, std::shared_ptr<const Pick>>> pickMemo_;  // newest first
 };
 
+// `want` of the core strands of two points or more, each the one least like those picked before
+// it (farthest-point sampling): a strand's likeness its eight points by arc length, the mean of
+// their squared distances apart (so both where it grows and how it lies), the first the one of the
+// lowest hash by `seed`. Where the hair's shape changes most, the most guides (Houdini's Guide
+// Reduce): a dense groom simulated by a few.
+std::vector<std::size_t> pickByShape(const StrandSet& in, const PreviewCore& core, std::size_t want, std::uint64_t seed) {
+    constexpr std::size_t kSamples = 8;
+    std::vector<std::size_t> candidates;
+    for (std::size_t s = 0; s < in.strandCount(); ++s) {
+        if (core.core(s) && in.strandPointCount(s) >= 2) candidates.push_back(s);
+    }
+    std::vector<std::size_t> chosen;
+    if (candidates.empty() || want == 0) return chosen;
+    std::vector<Vec3f> shapes(candidates.size() * kSamples);
+    parallelFor(0, candidates.size(), [&](std::size_t k) {
+        const std::size_t s = candidates[k];
+        resampleByArcLengthInto(in.strandPoints(s), in.strandPointCount(s), shapes.data() + k * kSamples, kSamples);
+    }, 256);
+    std::size_t first = 0;
+    for (std::size_t k = 1; k < candidates.size(); ++k) {
+        if (hashCombine(in.ids()[candidates[k]], seed ^ 0x5A9E) < hashCombine(in.ids()[candidates[first]], seed ^ 0x5A9E)) first = k;
+    }
+    std::vector<float> nearest(candidates.size(), std::numeric_limits<float>::max());
+    std::size_t next = first;
+    while (chosen.size() < std::min(want, candidates.size())) {
+        chosen.push_back(candidates[next]);
+        const Vec3f* to = shapes.data() + next * kSamples;
+        parallelFor(0, candidates.size(), [&](std::size_t k) {
+            const Vec3f* mine = shapes.data() + k * kSamples;
+            float sum = 0.0f;
+            for (std::size_t i = 0; i < kSamples; ++i) {
+                const Vec3f d = mine[i] - to[i];
+                sum += d.dot(d);
+            }
+            nearest[k] = std::min(nearest[k], sum * (1.0f / kSamples));
+        }, 1024);
+        nearest[next] = -1.0f;
+        next = 0;
+        for (std::size_t k = 1; k < candidates.size(); ++k) {
+            if (nearest[k] > nearest[next]) next = k;
+        }
+        if (!(nearest[next] >= 0.0f)) break;
+    }
+    return chosen;
+}
+
 // Procedural guide curves (Yeti-style): strands grown and shaped in the graph
 // become guides, for Clump centers (secondary clumping), Interpolate or
 // anything else taking guides. Keeps a stable fraction of the core strands (preview_core.h: the
@@ -2430,26 +2518,42 @@ private:
 class ToGuidesOp : public Operator {
 public:
     std::string typeName() const override { return op::kToGuides; }
+    // 2: a fraction below 1 picks its guides evenly over the scalp (pickSpreadCount: Clump's even
+    // spots, a little random), so they cover it as a groomer's would; before, by ID hash (patchy).
+    int version() const override { return 2; }
     std::string category() const override { return "grow"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
     PortSpec output() const override { return {"guides", PortType::Guides}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            notAnimatable({"fraction", 1.0, "Fraction of the strands that become guides, chosen by ID (stable), of those every "
-                                            "preview holds (all of a small or unthinned set)", "fraction"})
-                .range(0, 1),
+            notAnimatable({"by", std::string("fraction"),
+                           "fraction: a share of the strands become guides; count: that many guides", "", {"fraction", "count"}}),
+            notAnimatable({"fraction", 1.0, "Fraction of the strands that become guides, spread evenly over the scalp (stable), "
+                                            "of those every preview holds (all of a small or unthinned set)", "fraction"})
+                .range(0, 1)
+                .when("by", {"fraction"}),
+            notAnimatable(ParamSpec{"count", std::int64_t{200}, "How many guides, spread evenly over the scalp (stable): of the "
+                                                                 "strands every preview holds, all of them where there are fewer"}
+                              .range(1, 1000000)
+                              .soft(10, 2000))
+                .when("by", {"count"}),
+            notAnimatable({"spread", std::string("scalp"),
+                           "scalp: the guides spread evenly over the scalp; shape: most where the hair's shapes differ most, "
+                           "each guide the strand least like those picked (where it grows and how it lies): few guides "
+                           "standing for a dense groom, as for simulating it", "", {"scalp", "shape"}}),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the choice"}).adv(),
-            {"channels", true, "Carry strand channels over as guide attributes (point channels as per-point layers)"},
+            ParamSpec{"channels", true, "Carry strand channels over as guide attributes (point channels as per-point layers)"}.adv(),
             ParamSpec{"color", Vec3f(0.25f, 0.85f, 0.55f), "The color these guides draw in when they are shown as guides "
                                                           "(a Sculpt node after this one), linear RGB", "color"}.adv(),
         };
     }
 
-    Value evaluate(const EvalContext&, const std::vector<Value>& inputs) const override {
+    Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         const StrandsPtr in = requireStrands(inputs, 0, op::kToGuides);
         auto out = std::make_shared<GuideSet>();
         out->setDisplayColor(params().getVec3("color"));
-        const float fraction = static_cast<float>(params().getDouble("fraction"));
+        const bool byCount = params().getString("by") == "count";
+        const float fraction = byCount ? 0.0f : static_cast<float>(params().getDouble("fraction"));
         const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
         const bool channels = params().getBool("channels");
         std::vector<std::string> names = channels ? in->strandChannelNames() : std::vector<std::string>{};
@@ -2460,9 +2564,76 @@ public:
         std::vector<const std::vector<float>*> strandValues, pointValues;  // the channels of `names` and `layers`
         for (const std::string& name : names) strandValues.push_back(in->strandChannel(name));
         for (const std::string& name : layers) pointValues.push_back(in->pointChannel(name));
+        // Version 2, a fraction below 1 (or a count): that share of the core strands (that many),
+        // spread evenly over the scalp.
+        std::vector<char> picked;
+        if (byCount || nodeVersion() >= 2 && fraction < 1.0f) {
+            picked.assign(in->strandCount(), 0);
+            std::size_t cores = 0;
+            for (std::size_t s = 0; s < in->strandCount(); ++s) cores += core.core(s) && in->strandPointCount(s) >= 2 ? 1 : 0;
+            const auto want = byCount ? std::min(cores, static_cast<std::size_t>(std::max<std::int64_t>(1, params().getInt("count"))))
+                                      : static_cast<std::size_t>(std::lround(static_cast<double>(std::max(fraction, 0.0f)) * static_cast<double>(cores)));
+            if (byCount && want >= cores) {
+                for (std::size_t s = 0; s < in->strandCount(); ++s) picked[s] = core.core(s) ? 1 : 0;
+            } else if (params().getString("spread") == "shape") {
+                for (const std::size_t s : pickByShape(*in, core, want, seed)) picked[s] = 1;
+            } else if (byCount && want > 0) {
+                // Exactly that many: the even spots (about as many as asked) asked for more until
+                // there are enough core strands among them, the extra ones dropped at random.
+                std::vector<std::size_t> spots;
+                std::size_t ask = want;
+                for (int tries = 0; tries < 8; ++tries) {
+                    spots.clear();
+                    for (const std::size_t s : pickSpreadCount(*in, scalpOf(ctx), ask, seed)) {
+                        if (s < picked.size() && core.core(s) && in->strandPointCount(s) >= 2) spots.push_back(s);
+                    }
+                    std::sort(spots.begin(), spots.end());  // (two spots can find one strand)
+                    spots.erase(std::unique(spots.begin(), spots.end()), spots.end());
+                    if (spots.size() >= want) break;
+                    ask = std::max(ask + 1, static_cast<std::size_t>(std::ceil(1.05 * static_cast<double>(ask) * static_cast<double>(want) /
+                                                                                 static_cast<double>(std::max<std::size_t>(spots.size(), 1)))));
+                }
+                std::sort(spots.begin(), spots.end(), [&](std::size_t a, std::size_t b) {
+                    return hashCombine(in->ids()[a], seed ^ 0x7C07) < hashCombine(in->ids()[b], seed ^ 0x7C07);
+                });
+                if (spots.size() > want) spots.resize(want);
+                for (const std::size_t s : spots) picked[s] = 1;
+                // Still short (the spots no denser): the core strands farthest from the guides so far.
+                if (spots.size() < want) {
+                    std::vector<std::size_t> rest;
+                    for (std::size_t s = 0; s < in->strandCount(); ++s) {
+                        if (!picked[s] && core.core(s) && in->strandPointCount(s) >= 2) rest.push_back(s);
+                    }
+                    std::vector<float> nearest(rest.size(), std::numeric_limits<float>::max());
+                    auto closer = [&](std::size_t to) {
+                        const Vec3f at = in->strandPoints(to)[0];
+                        parallelFor(0, rest.size(), [&](std::size_t k) {
+                            const Vec3f d = in->strandPoints(rest[k])[0] - at;
+                            nearest[k] = std::min(nearest[k], d.dot(d));
+                        }, 1024);
+                    };
+                    for (const std::size_t s : spots) closer(s);
+                    for (std::size_t added = spots.size(); added < want && !rest.empty(); ++added) {
+                        std::size_t far = 0;
+                        for (std::size_t k = 1; k < rest.size(); ++k) {
+                            if (nearest[k] > nearest[far]) far = k;
+                        }
+                        picked[rest[far]] = 1;
+                        nearest[far] = -1.0f;
+                        closer(rest[far]);
+                    }
+                }
+            } else if (want > 0) {
+                for (const std::size_t s : pickSpreadCount(*in, scalpOf(ctx), want, seed)) {
+                    if (s < picked.size()) picked[s] = 1;
+                }
+            }
+        }
         for (std::size_t s = 0; s < in->strandCount(); ++s) {
             if (!core.core(s)) continue;
-            if (fraction < 1.0f && unitFloat(hashCombine(in->ids()[s], seed ^ 0x70C0)) >= fraction) continue;
+            if (!picked.empty() ? !picked[s] : fraction < 1.0f && unitFloat(hashCombine(in->ids()[s], seed ^ 0x70C0)) >= fraction) {
+                continue;
+            }
             const Vec3f* pts = in->strandPoints(s);
             const std::size_t begin = in->strandBegin(s), n = in->strandPointCount(s);
             Guide& g = out->add(in->ids()[s], std::vector<Vec3f>(pts, pts + n));
@@ -2479,6 +2650,48 @@ public:
     }
 };
 
+// How far smooth noise at `frequency` fades on `strands` (octaveWeights): its base octave read
+// at each strand's point spacing in the noise's cells, per length (frequency per scene unit: world
+// space, and strand space from Noise 3: each segment's mean length times it) or per strand (strand
+// space before: the strand `frequency` cells long whatever its length). `faded`: the strands whose
+// waves lost a quarter or more; `segmentsNeeded`: the segments that draw every strand's in full
+// (half a cell a segment at most).
+struct NoiseFade {
+    std::size_t strands = 0, faded = 0, segmentsNeeded = 0;
+};
+NoiseFade noiseFade(const StrandSet& strands, float frequency, bool perLength) {
+    // In parallel blocks (every evaluation asks): each its counts and longest strand.
+    constexpr std::size_t kBlock = 4096;
+    struct Block {
+        std::size_t strands = 0, faded = 0;
+        double longest = 0.0;  // in cells
+    };
+    const std::size_t count = strands.strandCount();
+    std::vector<Block> blocks((count + kBlock - 1) / kBlock);
+    parallelFor(0, blocks.size(), [&](std::size_t b) {
+        Block& block = blocks[b];
+        for (std::size_t s = b * kBlock, end = std::min(count, s + kBlock); s < end; ++s) {
+            const std::size_t n = strands.strandPointCount(s);
+            if (n < 2) continue;
+            const double cells = static_cast<double>(frequency) * (perLength ? arcLength(strands.strandPoints(s), n) : 1.0);
+            float base = 1.0f;
+            octaveWeights(static_cast<float>(cells / static_cast<double>(n - 1)), 1, &base);
+            ++block.strands;
+            if (base < 0.75f) ++block.faded;
+            block.longest = std::max(block.longest, cells);
+        }
+    }, 1);
+    NoiseFade fade;
+    double longest = 0.0;
+    for (const Block& block : blocks) {
+        fade.strands += block.strands;
+        fade.faded += block.faded;
+        longest = std::max(longest, block.longest);
+    }
+    fade.segmentsNeeded = static_cast<std::size_t>(std::ceil(2.0 * longest));
+    return fade;
+}
+
 // Smooth random displacement. "world" space is coherent between neighbors
 // (waves through the groom); "strand" space is independent per strand. On a
 // fraction of the strands, with a high frequency, it is frizz. In `kinky` mode
@@ -2490,21 +2703,35 @@ public:
 class NoiseOp : public Operator {
 public:
     std::string typeName() const override { return op::kNoise; }
-    // 2: one octave by default (nodes saved before keep 2: ParamSpec::formerDefault).
-    int version() const override { return 2; }
+    // 2: one octave by default (nodes saved before keep 2: ParamSpec::formerDefault). 3: keepLength
+    // on by default (nodes saved before keep the hair the noise lengthened), and its profile by arc
+    // length, each point's share of its strand's length (before: by point index); in strand space its
+    // frequency per scene unit along the hair, by arc length (before: per strand length, by point
+    // index: every strand the same number of waves whatever its length).
+    int version() const override { return 3; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"amplitude", 0.2, "Displacement size, scene units (mappable, per point)", "length"}.soft(0, 1),
-            ParamSpec{"frequency", 3.0, "Features per scene unit (world) or per strand length (strand) (mappable)", "perLength"}
-                .unitsWhen("space", {"world"})
-                .soft(0, 20),
+            ParamSpec{"frequency", 0.5, "Features per scene unit, along the hair (strand) or through space (world) "
+                                        "(mappable). Nodes saved before version 3: per strand length in strand space",
+                      "perLength"}
+                .unitsWhenBefore(3, "coherence", {"world"})
+                .soft(0, 20)
+                .formerDefault(3, 3.0),
             ParamSpec{"octaves", std::int64_t{1}, "Fractal octaves"}.range(1, 8).adv().formerDefault(2, std::int64_t{2}),
             {"profile", Ramp::linear(0.0f, 1.0f), "Amplitude along the length, root to tip"},
-            {"space", std::string("strand"), "strand: independent per strand; world: coherent across strands", "",
-             {"strand", "world"}},
+            ParamSpec{"coherence", std::string("strand"), "strand: each strand its own noise; world: one noise through "
+                                                       "space, coherent across strands; clump: the strands of a clump "
+                                                       "one noise, so each clump waves as one (after a Clump)", "",
+             {"strand", "world", "clump"}}.renamed("space"),
+            ParamSpec{"clumpChannel", std::string("clumpId"),
+                      "Coherence clump: the channel naming each strand's clump (Clump writes clumpId)"}
+                .adv()
+                .when("coherence", {"clump"})
+                .readsChannel(),
             ParamSpec{"fraction", 1.0, "Share of the strands that get it, 0-1 (mappable): a few, at a high frequency, "
                                        "for frizz", "fraction"}
                 .soft(0, 1),
@@ -2512,6 +2739,10 @@ public:
             {"mode", std::string("smooth"),
              "smooth: waves; kinky: sharp kinks, straight between random offsets frequency apart (scraggle, frizz)", "",
              {"smooth", "kinky"}},
+            ParamSpec{"keepLength", true, "Keep each hair's length: the strand rebuilt from its root, each segment the length it came "
+                                          "with along the way the noise moved it, so frizz and waves pull the tip in as real hair "
+                                          "does. Off: the points moved alone, lengthening the hair"}
+                .formerDefault(3, false),
             ParamSpec{"holdAtBraidSeams", false,
                       "After a Braid: less noise where the braid's sections meet (its braidIntersection mask), so big "
                       "noise lifts the free lobes and leaves the seams tight"},
@@ -2554,7 +2785,7 @@ private:
         const ScalarField frequencyField(params(), "frequency", scalpOf(ctx));
         frequencyField.validate(*in);
         const float frequency = static_cast<float>(params().getDouble("frequency"));
-        const bool strandSpace = params().getString("space") != "world";
+        const bool strandSpace = params().getString("coherence") != "world";
         const bool kinky = params().getString("mode") == "kinky";
 
         const StrandChanges* changes = nullptr;
@@ -2570,27 +2801,51 @@ private:
                 return true;
             }
         }
-        // Smooth noise is read at the strand's points: the octaves finer than they draw fade out (in
-        // strand space a strand spans `frequency` cells whatever its length). (Kinky noise draws
-        // its knots `frequency` apart itself: nothing to fade.)
-        if (!kinky && strandSpace && !last && !gpu::mappedParam(params(), "frequency")) {
-            const std::size_t uniform = in->uniformPointCount();
-            float base = 1.0f;
-            if (uniform >= 2) octaveWeights(frequency / static_cast<float>(uniform - 1), 1, &base);
-            if (base == 0.0f) {
-                ctx.note("frequency " + std::to_string(frequency) + " is finer than the strands' " + std::to_string(uniform - 1) +
-                         " segments draw: the noise fades out; raise Resample's segments or lower the frequency");
+        // Smooth noise is read at the strand's points: the octaves finer than they draw fade out, so
+        // a frequency too high for the segments straightens the hair (look.slang noiseStrand). Say so,
+        // and how many segments draw it, once the base octave has lost a quarter of its waves on a
+        // strand. (Kinky noise draws its knots `frequency` apart itself: nothing to fade.)
+        if (!kinky && !last && !gpu::mappedParam(params(), "frequency") && frequency > 0.0f &&
+            !(amplitudeField.isConstant() && amplitudeField.maximum() == 0.0f)) {
+            const NoiseFade fade = noiseFade(*in, frequency, !strandSpace || nodeVersion() >= 3);
+            if (fade.faded > 0) {
+                char text[320];
+                std::snprintf(text, sizeof text,
+                              "frequency %g is finer than the segments draw on %zu of %zu strands: the noise fades there "
+                              "and the hair straightens; give Resample %zu segments or more, or lower the frequency",
+                              static_cast<double>(frequency), fade.faded, fade.strands, fade.segmentsNeeded);
+                ctx.note(text);
             }
         }
         // look.slang's NoiseCS, the GPU preview's own (look_cpu.h): in full, or the strands the input
         // changed in, into the last result's copy.
         StrandsPtr out;
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (its profiles by arc length from its version on)
+        // Coherence clump: each strand draws by its clump's key (strand space, the clumps' own noise).
+        std::shared_ptr<const std::vector<std::uint64_t>> keys;
+        if (params().getString("coherence") == "clump") {
+            const std::string channel = params().getString("clumpChannel");
+            keys = gpu::clumpDrawKeys(*in, channel);
+            if (!keys) ctx.note("no '" + channel + "' channel to find the clumps (a Clump before it writes one): each strand its own noise");
+        }
+        auto inputsFor = [&](const std::vector<std::uint32_t>* which) {
+            gpu::StageInputs inputs;
+            if (keys && !which) inputs.drawKeys = keys;
+            if (keys && which) {
+                auto listed = std::make_shared<std::vector<std::uint64_t>>(which->size());
+                for (std::size_t k = 0; k < which->size(); ++k) (*listed)[k] = (*keys)[(*which)[k]];
+                inputs.drawKeys = std::move(listed);
+            }
+            return inputs;
+        };
         if (!last) {
-            out = gpu::runStage(gpu::StageKind::Noise, params(), in, scalpOf(ctx));
+            out = gpu::runStage(gpu::StageKind::Noise, reader, in, scalpOf(ctx), inputsFor(nullptr));
         } else {
             auto made = std::make_shared<StrandSet>(*in);
             if (!pointsOfLast(*made, last, *incremental, *changes)) return false;  // the strands left alone, as they were made
-            gpu::runStageOnStrands(gpu::StageKind::Noise, params(), in, changes->strands, scalpOf(ctx), *made);
+            gpu::runStageOnStrands(gpu::StageKind::Noise, reader, in, changes->strands, scalpOf(ctx), *made,
+                                   inputsFor(&changes->strands));
             *changed = *changes;
             out = made;
         }
@@ -2688,15 +2943,43 @@ private:
 // roots leans toward the shape of its nearest strands there (of the other side's core strands,
 // preview_core.h: the same at every preview density; root-relative, resampled to its own point
 // count): halfway at the seam, so both sides meet in the same shape, fading to its own shape at
-// `blend`. Writes into `out`.
-void matchAcrossSeam(const StrandSet& own, const StrandSet& other, float blend, float match, StrandSet& out) {
+// `blend`. Writes into `out`. `keep` (Merge's version 2): each strand keeps its length, the other
+// side's shape scaled to it and the blended strand walked again from its root at its own segments'
+// lengths; and the strands are matched where their roots sit on the rest scalp (CageBinding; a
+// scalp deforming moves no match). Before: toward the other's shape at its length (a short strand
+// beside long ones stretched), matched by where the roots are now.
+// Whether every strand of `set` grows on `scalp`: its first point where the scalp puts its root now
+// (a strand grown on another scalp, an add_scalp piece's, names a face of its own mesh: its root
+// read on this one lands elsewhere).
+static bool rootedOn(const StrandSet& set, const ScalpMesh& scalp) {
+    for (std::size_t s = 0; s < set.strandCount(); ++s) {
+        if (set.strandPointCount(s) == 0) continue;
+        const StrandRoot& root = set.roots()[s];
+        if (!scalp.contains(root)) return false;
+        const Vec3f at = set.strandPoints(s)[0], here = scalp.position(root);
+        const float scale = 1.0f + std::max({std::abs(at.x), std::abs(at.y), std::abs(at.z)});
+        if (!((here - at).length() <= 1e-3f * scale)) return false;
+    }
+    return true;
+}
+
+void matchAcrossSeam(const StrandSet& own, const StrandSet& other, float blend, float match, StrandSet& out,
+                     const ScalpMesh* scalp = nullptr, bool keep = false) {
+    // At rest only when both sides grow on the scalp (both matched the same way); else by where the
+    // roots are now, as before version 2.
+    const bool atRest = keep && scalp && rootedOn(own, *scalp) && rootedOn(other, *scalp);
+    const CageBinding binding(atRest ? scalp : nullptr);
+    auto rootOf = [&](const StrandSet& set, std::size_t s) {
+        const Vec3f at = set.strandPoints(s)[0];
+        return atRest ? binding.stablePosition(set.roots()[s], at) : at;
+    };
     // The other side's core strands with a shape to lean toward (2 points or more), by their roots.
     std::vector<Vec3f> otherRoots;
     std::vector<std::size_t> shaped;
     const PreviewCore core(other);
     for (std::size_t s = 0; s < other.strandCount(); ++s) {
         if (other.strandPointCount(s) < 2 || !core.core(s)) continue;
-        otherRoots.push_back(other.strandPoints(s)[0]);
+        otherRoots.push_back(rootOf(other, s));
         shaped.push_back(s);
     }
     const PointIndex index(otherRoots);
@@ -2707,7 +2990,7 @@ void matchAcrossSeam(const StrandSet& own, const StrandSet& other, float blend, 
         const Vec3f* pts = own.strandPoints(s);
         std::size_t near[kNear];
         float d2[kNear];
-        const std::size_t found = index.kNearest(pts[0], kNear, near, d2);
+        const std::size_t found = index.kNearest(rootOf(own, s), kNear, near, d2);
         if (found == 0) return;
         const float d = std::sqrt(d2[0]);
         if (d >= blend) return;
@@ -2717,12 +3000,16 @@ void matchAcrossSeam(const StrandSet& own, const StrandSet& other, float blend, 
         shape.assign(n, Vec3f{});
         resampled.resize(n);
         float total = 0.0f;
+        const float ownLength = keep ? arcLength(pts, n) : 0.0f;
         for (std::size_t k = 0; k < found; ++k) {
             const std::size_t j = shaped[near[k]];
             const std::size_t m = other.strandPointCount(j);
             const float wk = 1.0f / (d2[k] + 1e-4f * blend * blend);
             resampleByArcLengthInto(other.strandPoints(j), m, resampled.data(), n);
-            for (std::size_t p = 0; p < n; ++p) shape[p] += (resampled[p] - resampled[0]) * wk;
+            // (keep: its shape at this strand's length)
+            const float otherLength = keep ? arcLength(other.strandPoints(j), m) : 0.0f;
+            const float scale = keep && otherLength > 0.0f ? ownLength / otherLength : 1.0f;
+            for (std::size_t p = 0; p < n; ++p) shape[p] += (resampled[p] - resampled[0]) * (wk * scale);
             total += wk;
         }
         if (total <= 0.0f) return;
@@ -2730,6 +3017,16 @@ void matchAcrossSeam(const StrandSet& own, const StrandSet& other, float blend, 
         for (std::size_t p = 1; p < n; ++p) {
             const Vec3f target = pts[0] + shape[p] / total;
             dst[p] = pts[p] + (target - pts[p]) * w;
+        }
+        if (keep) {  // walked again from the root, each segment its own length along its blended way
+            Vec3f at = pts[0], before = pts[0];
+            for (std::size_t p = 1; p < n; ++p) {
+                const Vec3f way = dst[p] - before;
+                before = dst[p];
+                const float len = (pts[p] - pts[p - 1]).length(), l = way.length();
+                at = at + (l > 1e-12f ? way * (len / l) : (pts[p] - pts[p - 1]));
+                dst[p] = at;
+            }
         }
     });
 }
@@ -2919,32 +3216,45 @@ std::shared_ptr<const InstanceSet> mergeInstances(const std::shared_ptr<const In
 class MergeOp : public Operator {
 public:
     std::string typeName() const override { return op::kMerge; }
+    // 2: blended at the seam, each strand keeps its length and strands match where their roots sit
+    // on the rest scalp (matchAcrossSeam's keep); before, they took the other side's length.
+    int version() const override { return 2; }
+    std::vector<std::string> externalInputs() const override { return {"scalp"}; }  // (the seam's roots at rest)
     bool carriesChannels(std::size_t) const override { return true; }
     std::string category() const override { return "utility"; }
+    // a and b, and more sides on c and d, each merged on in turn (the seam's blend between the
+    // strands so far and the next side).
     std::vector<PortSpec> inputs() const override {
-        return {{"a", PortType::Strands}, {"b", PortType::Strands, true}};
+        return {{"a", PortType::Strands}, {"b", PortType::Strands, true}, {"c", PortType::Strands, true}, {"d", PortType::Strands, true}};
     }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"blend", 0.0, "Where a and b meet, strands this close to the other side take on its shape, "
+            ParamSpec{"seamWidth", 0.0, "Where a and b meet, strands this close to the other side take on its shape, "
                                     "meeting halfway at the seam (0: no blending; nothing on b: a passes through)", "length"}
-                .soft(0, 2),
-            ParamSpec{"strength", 1.0, "How far the shapes meet at the seam, 0-1", "fraction"}.range(0, 1),
+                .soft(0, 2)
+                .renamed("blend"),
+            ParamSpec{"strength", 1.0, "How far the shapes meet at the seam, 0-1", "fraction"}.range(0, 1).adv(),
         };
     }
 
-    Value evaluate(const EvalContext&, const std::vector<Value>& inputs) const override {
-        const StrandsPtr a = requireStrands(inputs, 0, op::kMerge);
-        const StrandsPtr b = valueAs<StrandsPtr>(inputs.at(1));
+    Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
+        StrandsPtr merged = requireStrands(inputs, 0, op::kMerge);
+        for (std::size_t side = 1; side < inputs.size() && side < 4; ++side) merged = mergeTwo(ctx, merged, valueAs<StrandsPtr>(inputs[side]));
+        return merged;
+    }
+    // a with b merged on (nothing on b: a as it came).
+    StrandsPtr mergeTwo(const EvalContext& ctx, const StrandsPtr& a, const StrandsPtr& b) const {
         if (!b || b->empty()) return a;
-        const float blend = static_cast<float>(params().getDouble("blend"));
+        const bool keep = nodeVersion() >= 2;
+        const ScalpMesh* scalp = keep ? scalpOf(ctx) : nullptr;
+        const float blend = static_cast<float>(params().getDouble("seamWidth"));
         const float match = static_cast<float>(params().getDouble("strength"));
         auto out = std::make_shared<StrandSet>(*a);
         auto bOut = std::make_shared<StrandSet>(*b);  // shares b's arrays until written
         if (blend > 0.0f && match > 0.0f && !a->empty()) {
             // Both sides lean toward the other as it was (not as already blended).
-            matchAcrossSeam(*a, *b, blend, match, *out);
-            matchAcrossSeam(*b, *a, blend, match, *bOut);
+            matchAcrossSeam(*a, *b, blend, match, *out, scalp, keep);
+            matchAcrossSeam(*b, *a, blend, match, *bOut, scalp, keep);
         }
         const auto renamed = makeIdsUnique(*a, *bOut);
         offsetGroupIds(*a, *bOut);
@@ -2969,8 +3279,12 @@ public:
                              Value* result, StrandChanges* changed) const override {
         const StrandsPtr a = requireStrands(inputs, 0, op::kMerge);
         const StrandsPtr b = valueAs<StrandsPtr>(inputs.at(1));
+        // (More sides on c or d: in full.)
+        for (std::size_t side = 2; side < inputs.size(); ++side) {
+            if (const StrandsPtr more = valueAs<StrandsPtr>(inputs[side]); more && !more->empty()) return false;
+        }
         if (!b || b->empty() || a->empty()) return false;  // a handed on: the graph passes its changes on
-        const float blend = static_cast<float>(params().getDouble("blend"));
+        const float blend = static_cast<float>(params().getDouble("seamWidth"));
         const float match = static_cast<float>(params().getDouble("strength"));
         if (blend > 0.0f && match > 0.0f) return false;
         const StrandChanges* changesA = someStrandsChanged(incremental, 0);
@@ -3211,7 +3525,10 @@ public:
     std::string typeName() const override { return op::kBlend; }
     std::string category() const override { return "utility"; }
     // 2: keepLength on by default (nodes saved before keep blending points: ParamSpec::formerDefault).
-    int version() const override { return 2; }
+    // 3: keepLength gives a look back to the bit only where the whole strand is at 0 or at 1, not
+    // point by point (a profile reaching 0 or 1 partway jumped there: look.slang BlendCS); and its
+    // profile by arc length, each point's share of its strand's length (before: by point index).
+    int version() const override { return 3; }
     std::vector<PortSpec> inputs() const override { return {{"a", PortType::Strands}, {"b", PortType::Strands}}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
@@ -3230,10 +3547,10 @@ public:
                                           "which pulls such a strand in)"}
                 .adv()
                 .formerDefault(2, false),
-            {"include", std::string("shapeAndLook"),
+            ParamSpec{"include", std::string("shapeAndLook"),
              "What moves toward b: the shape (points, widths) and the look (HairColor's color, melanin, redness, "
              "roughness), or the shape alone; IDs and other channels always stay a's",
-             "", {"shapeAndLook", "shape"}},
+             "", {"shapeAndLook", "shape"}}.adv(),
             ParamSpec{"mixChannel", std::string("blend"), "Per-strand channel receiving the mix, e.g. for the shader (empty: "
                                                           "none)"}
                 .adv()
@@ -3343,10 +3660,12 @@ private:
             stageParams.setField("mix", nullptr);
             stageIn = withPicks;
         }
+        gpu::StageParamReader reader(stageParams, "");
+        reader.nodeVersion = nodeVersion();  // (version 2: keepLength snaps each point at 0 or 1)
         if (last) {
-            gpu::runStageOnStrands(gpu::StageKind::Blend, stageParams, stageIn, remade, scalpOf(ctx), *out, std::move(with));
+            gpu::runStageOnStrands(gpu::StageKind::Blend, reader, stageIn, remade, scalpOf(ctx), *out, std::move(with));
         } else {
-            gpu::runStageInto(gpu::StageKind::Blend, stageParams, stageIn, scalpOf(ctx), *out, std::move(with));
+            gpu::runStageInto(gpu::StageKind::Blend, reader, stageIn, scalpOf(ctx), *out, std::move(with));
         }
         auto blendStrand = [&](std::size_t s) {
             if (last) {  // made again from a's strand, as a full evaluation's copy of a starts it
@@ -3361,9 +3680,13 @@ private:
             const std::size_t begin = out->strandBegin(s), n = out->strandPointCount(s);
             // Same totals, different split: the strand stays a's (shape and look).
             const bool same = begin == b->strandBegin(s) && n == b->strandPointCount(s);
+            // (Version 3: the profile by the share of a's strand's length, as BlendCS reads it.)
+            std::vector<float> shares;
+            if (same && nodeVersion() >= 3) arcSharesOf(*a, s, shares);
             const auto weightAt = [&](std::size_t k) {
                 if (!same) return 0.0f;
-                return (perPoint ? std::clamp(amount.atPoint(*a, s, k), 0.0f, 1.0f) : w) * profile(k, n);
+                const float along = shares.empty() ? profile(k, n) : ramp(shares[k]);
+                return (perPoint ? std::clamp(amount.atPoint(*a, s, k), 0.0f, 1.0f) : w) * along;
             };
             float sum = 0.0f;
             if (same) {
@@ -3508,6 +3831,13 @@ std::vector<float> stableGroupNumbers(const std::vector<std::uint64_t>& keys) {
     return numbers;
 }
 
+std::vector<std::size_t> pickSpreadCount(const StrandSet& in, const ScalpMesh* scalp, std::size_t count, std::uint64_t seed) {
+    ParamSet everyStrand;
+    everyStrand.set("weight", 1.0);
+    const ScalarField weight(everyStrand, "weight", nullptr);
+    return placeClumpCenters(planClumpCenters(in, scalp, count, 0.0f, weight, seed), static_cast<float>(kCenterRandomness));
+}
+
 std::vector<std::size_t> pickSpreadStrands(const StrandSet& in, const ScalpMesh* scalp, float spacing, std::uint64_t seed) {
     ParamSet everyStrand;
     everyStrand.set("weight", 1.0);
@@ -3516,9 +3846,112 @@ std::vector<std::size_t> pickSpreadStrands(const StrandSet& in, const ScalpMesh*
                              static_cast<float>(kCenterRandomness));
 }
 
+std::vector<float> clumpLockRadii(const StrandSet& in, const std::vector<std::uint32_t>& assigned, std::size_t centers,
+                                  double hairWidth, const std::vector<float>* tubeIds) {
+    // N strands of mean width w filling kClumpHairPacking of a disk: pi R^2 phi = N pi w^2 / 4. Read
+    // on the core strands alone (every preview holds them, the render too), each standing for 1 /
+    // its core share of the render's: the same radii in every preview.
+    std::vector<double> count(centers, 0.0), widths(centers, 0.0);
+    const std::vector<float>& w = in.widths();
+    const bool hasWidths = in.widthsSet() && w.size() == in.pointCount();  // (else every one the 1 a Scatter leaves)
+    const PreviewCore roles(in);
+    const std::vector<std::size_t> core = coreStrands(in);
+    for (const std::size_t s : core) {
+        if (s >= assigned.size() || (tubeIds && s < tubeIds->size() && (*tubeIds)[s] >= 0.0f)) continue;
+        const std::uint32_t c = assigned[s];
+        if (c >= centers || in.strandPointCount(s) == 0) continue;
+        count[c] += 1.0;
+        widths[c] += hasWidths ? static_cast<double>(w[in.strandBegin(s)]) : hairWidth;
+    }
+    const double share = coreShareOf(in, roles, core);
+    std::vector<float> radius(centers, 0.0f);
+    for (std::size_t c = 0; c < centers; ++c) {
+        if (count[c] <= 0.0) continue;
+        const double width = std::max(widths[c] / count[c], 0.0);
+        radius[c] = static_cast<float>(0.5 * width * std::sqrt(count[c] / share / kClumpHairPacking));
+    }
+    return radius;
+}
+
 bool clumpState(const Operator& op, const StrandsPtr& output, ClumpState* state) {
     const auto* clump = dynamic_cast<const ClumpOp*>(&op);
     return clump && clump->state(output, state);
+}
+
+// Repel: the hair parted around centers (whiskers, horns, eyes): the strands within `radius` of a
+// center pushed out away from it, the nearest the most, keeping their order and each strand's
+// length. Clump's repel (a negative strength) as a node of its own: an inner Clump the node drives
+// with the strength negated (a map's range negated too; a field plugged in multiplies the number,
+// so the number's sign carries).
+class RepelOp : public Operator {
+public:
+    std::vector<std::string> externalInputs() const override { return {"scalp", "parts"}; }
+    std::string typeName() const override { return op::kRepel; }
+    std::string category() const override { return "look"; }
+    std::vector<PortSpec> inputs() const override {
+        return {{"strands", PortType::Strands}, {"centers", PortType::Curves, true}};  // guides or strands
+    }
+    std::vector<ParamSpec> paramSpecs() const override {
+        return {
+            ParamSpec{"strength", 1.0, "How far the strands near a center are pushed out, 0-1 (mappable, per point)", "fraction"}
+                .soft(0, 1),
+            ParamSpec{"radius", 0.5, "How far from its center a strand is pushed out to at least (the part's half width): "
+                                     "those within twice it move out, the nearest to it, keeping their order; those "
+                                     "farther away stay (mappable: each strand's own)", "length"}
+                .atLeast(0)
+                .soft(0, 3),
+            {"profile", Ramp::constant(1.0f), "The push along the length, root to tip"},
+            ParamSpec{"centersFrom", std::string("inputCurves"),
+                      "inputCurves: the curves on the centers input (whiskers, horns, guides); inputPoints: the strands "
+                      "nearest the centers input's points; pick: centers of its own among the strands", "",
+                      {"inputCurves", "inputPoints", "pick"}},
+            notAnimatable({"count", std::int64_t{50}, "centersFrom pick: about how many centers"})
+                .atLeast(1)
+                .soft(1, 500)
+                .when("centersFrom", {"pick"}),
+            notAnimatable({"seed", std::int64_t{0}, "Random seed for the centers it picks"}).adv(),
+        };
+    }
+
+    Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        if (!clump_) clump_ = OperatorRegistry::instance().create(op::kClump);
+        ParamSet& p = clump_->params();
+        // The strength negated: a number's sign, a map's range; a field's product with it carries.
+        const ParamValue& strength = params().get("strength");
+        if (const MapRef* map = std::get_if<MapRef>(&strength)) {
+            MapRef negated = *map;
+            negated.min = -map->min;
+            negated.max = -map->max;
+            p.set("strength", negated);
+        } else {
+            p.set("strength", -params().getDouble("strength"));
+        }
+        p.setField("strength", params().field("strength"));
+        p.set("repelRadius", params().get("radius"));
+        p.setField("repelRadius", params().field("radius"));
+        p.set("profile", params().getRamp("profile"));
+        p.set("centersFrom", params().getString("centersFrom"));
+        p.set("clumpBy", std::string("count"));
+        p.set("count", params().getInt("count"));
+        p.set("seed", params().getInt("seed"));
+        p.set("clumpChannel", std::string());  // (no clumps: no channel)
+        p.set("packing", 0.0);
+        return clump_->evaluate(ctx, inputs);
+    }
+
+private:
+    mutable std::mutex mutex_;
+    mutable std::unique_ptr<Operator> clump_;  // the inner Clump, kept (its pick of centers too)
+};
+
+void registerRepelOperator(OperatorRegistry& registry) {
+    registry.registerType(op::kRepel,
+                          {"look",
+                           "Parts the hair around centers (whiskers, horns, eyes): strands near a center pushed out away "
+                           "from it, keeping their order and length.",
+                           "repel part push away whiskers horns eyes avoid"},
+                          [] { return std::make_unique<RepelOp>(); });
 }
 
 void registerClumpOperator(OperatorRegistry& registry) {

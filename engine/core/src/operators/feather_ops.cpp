@@ -93,7 +93,7 @@ struct Barb {
 struct ShaftNumbers {
     float start = 0.0f, end = 1.0f, asymmetry = 0.0f, curl = 0.0f, lift = 0.0f, droop = 0.0f;
     float splits = 0.0f, splitAmount = 0.0f, lengthRandom = 0.0f, angleRandom = 0.0f;
-    float downTo = 0.0f, downLength = 1.0f, downCurl = 0.0f, downFrizz = 0.0f, width = 0.0f, shaftWidth = 0.0f;
+    float downTo = 0.0f, downLength = 1.0f, downCurl = 0.0f, downFrizz = 0.0f, shaftWidth = 0.0f;
     bool hasDown() const { return downTo > start; }
     bool rachis() const { return shaftWidth > 0.0f && std::isfinite(shaftWidth); }
 };
@@ -298,24 +298,25 @@ public:
             notAnimatable({"downCount", std::int64_t{20}, "Down barbs per side in the down zone (around: twice this)"})
                 .range(0, 100000)
                 .soft(0, 100)
-                .in("Down"),
+                .in("Down")
+                .whenAbove("down", 0.0),
             ParamSpec{"downLength", 1.0, "Down barbs' length, times the vane's there (mappable, per shaft)"}
                 .atLeast(0)
                 .soft(0, 2)
-                .in("Down"),
+                .in("Down")
+                .whenAbove("down", 0.0),
             ParamSpec{"downCurl", 140.0, "Degrees each down barb curls over its length (mappable, per shaft)", "angle"}
                 .soft(-360, 360)
-                .in("Down"),
+                .in("Down")
+                .whenAbove("down", 0.0),
             ParamSpec{"downFrizz", 25.0,
                       "Degrees of random kink at every segment of a down barb, in and out of the vane (mappable, per shaft)",
                       "angle"}
                 .atLeast(0)
                 .soft(0, 90)
-                .in("Down"),
-            notAnimatable({"downSegments", std::int64_t{12}, "Segments per down barb"}).range(1, 256).soft(1, 32).in("Down"),
-            ParamSpec{"width", 0.0, "Barb width (0: the shaft's width where the barb grows; mappable, per shaft)", "width"}
-                .atLeast(0)
-                .soft(0, 0.05),
+                .in("Down")
+                .whenAbove("down", 0.0),
+            notAnimatable({"downSegments", std::int64_t{12}, "Segments per down barb"}).range(1, 256).soft(1, 32).in("Down").whenAbove("down", 0.0),
             notAnimatable({"keepShaft", true, "Keep the shafts in the output (isShaft 1)"}).in("Rachis"),
             ParamSpec{"shaftWidth", 0.0, "The rachis's width at the root (0: none): the shafts become tubes of this "
                                          "width, a mesh to skin into the character (groomLabShape's outRachis) for "
@@ -336,7 +337,8 @@ public:
                                                              "still makes a round rachis (0: one a shaft point)"})
                 .range(0, 256)
                 .soft(0, 64)
-                .in("Rachis"),
+                .in("Rachis")
+                .adv(),
             ParamSpec{"rootOnShaft", true, "With a shaftWidth: barbs start on the rachis's surface, not its center line, "
                                            "so an engine binds them to their own rachis"}
                 .in("Rachis")
@@ -386,7 +388,7 @@ public:
         // Each shaft's numbers, read at it (mappable, per shaft; a number: the same for every shaft).
         const char* const perShaft[] = {"start", "end", "asymmetry", "curl", "lift", "droop", "splits", "splitAmount",
                                         "lengthRandom", "angleRandom", "down", "downLength", "downCurl", "downFrizz",
-                                        "width", "shaftWidth"};
+                                        "shaftWidth"};
         std::vector<std::unique_ptr<ScalarField>> shaftFields;
         for (const char* name : perShaft) {
             shaftFields.push_back(std::make_unique<ScalarField>(params(), name, scalp));
@@ -415,8 +417,7 @@ public:
             p.downLength = std::max(at(11), 0.0f);
             p.downCurl = at(12) * kDegrees;
             p.downFrizz = std::max(at(13), 0.0f) * kDegrees;
-            p.width = std::max(at(14), 0.0f);
-            p.shaftWidth = std::max(at(15), 0.0f);
+            p.shaftWidth = std::max(at(14), 0.0f);
         }, 64);
         // What any shaft has: a down zone (its channel), a rachis (its channel and the layer).
         // (The params' numbers' own, as with none mapped, then any shaft's.)
@@ -658,7 +659,7 @@ public:
             const std::size_t n = in->strandPointCount(s);
             const ShaftNumbers& numbersHere = numbers[s];
             const float lift = numbersHere.lift, droop = numbersHere.droop, downFrizz = numbersHere.downFrizz;
-            const float splitAmount = numbersHere.splitAmount, width = numbersHere.width, shaftWidth = numbersHere.shaftWidth;
+            const float splitAmount = numbersHere.splitAmount, shaftWidth = numbersHere.shaftWidth;
             const bool shaftRachis = numbersHere.rachis();
             const auto rachisRadius = [&](float u) {
                 return std::max(0.5f * shaftWidth * shaftWidthProfile(u), kMinRachisRadius * 0.5f * shaftWidth);
@@ -831,7 +832,8 @@ public:
                         const float a = values[begin + seg], c = values[begin + seg + 1];
                         return a + (c - a) * frac;
                     };
-                    const float w = width > 0.0f ? width : shaftWidths ? along(in->widths()) : 1.0f;
+                    // Each barb the shaft's width where it grows (a Width after it sets the barbs' own).
+                    const float w = shaftWidths ? along(in->widths()) : 1.0f;
                     std::fill(widths.begin() + static_cast<std::ptrdiff_t>(dst),
                               widths.begin() + static_cast<std::ptrdiff_t>(dst + b.points), w);
                     for (const auto& [from, to] : pointCopies) {

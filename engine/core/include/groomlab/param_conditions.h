@@ -19,12 +19,14 @@ namespace groomlab {
 std::string conditionText(const nlohmann::json& value);
 
 // Whether `condition` ({"param", "in"}) holds for `value`, the node's value of its param: its text
-// (conditionText) among `in`. No condition (not an object, or no param): it holds.
+// (conditionText) among `in`; a numeric one ({"param", "above"}) while the value (a number, or a
+// switch as 0 or 1) is above `above` (a map: it holds). No condition (not an object, or no param): it holds.
 bool conditionHolds(const nlohmann::json& condition, const nlohmann::json& value);
 
 // Whether a node at `nodeVersion` has the param of `spec` (a param's spec as JSON): not when a later
 // version of its operator added it ("addedIn", ParamSpec::added). Such a node does nothing with the
-// param until it is upgraded, so every panel leaves the param out there.
+// param until it is upgraded, so every panel leaves the param out there. Nor when its version
+// retired it ("retiredIn", ParamSpec::retired): the param's job is another's there.
 bool paramInVersion(const nlohmann::json& spec, int nodeVersion);
 
 // The Node panel's sections (every host's): for each of `params` (a node spec's "params", in its

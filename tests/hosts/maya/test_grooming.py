@@ -3277,8 +3277,9 @@ class GroomingTest(unittest.TestCase):
     def test_braid_from_curves(self):
         before = cmds.exactWorldBoundingBox(self.groom)
         path = cmds.curve(degree=2, point=[(0.0, 1.0, 0.0), (0.0, 1.5, 0.3), (0.0, 1.6, 1.2)])
-        node = groomlab.add_braid(self.groom, [path], style="fishtail", region=0.6, width=0.2)
+        node = groomlab.add_braid(self.groom, [path], style="fishtail", region=0.6, width=0.2, tightness=1.5)
         graph = groomlab.get_graph(self.groom)
+        self.assertEqual({n["name"]: n for n in graph["nodes"]}[node]["params"]["frequency"], 1.5)  # (tightness: its name before)
         types = {n["name"]: n["type"] for n in graph["nodes"]}
         self.assertEqual(types[node], "Braid")
         paths = [n for n in graph["nodes"] if n["type"] == "Guides" and n.get("params", {}).get("group") == "braids"]
@@ -3763,14 +3764,15 @@ class GroomingTest(unittest.TestCase):
 
     def test_painted_hair_color_reaches_the_exports(self):
         groomlab.set_graph(self.groom, CLASSIC_GRAPH)
-        # HairColor.map names a color map: its color at each root is the hair's, in the viewport
-        # and every exporter (USD displayColor, Alembic Cd: as the hair looks, its appearance).
+        # HairColor's color holds a color map (a vertex map: its color set): its color at each root is
+        # the hair's, in the viewport and every exporter (USD displayColor, Alembic Cd: as the hair
+        # looks, its appearance).
         from groomlab import graph as gm
         import array
         groomlab.add_map(self.groom, "dye", kind="vertices", color=(0.125, 0.75, 0.25, 1.0))
         model = gm.GraphModel.from_groom(self.groom)
         color = model.add_node("HairColor", name="color",
-                               params={"mode": "color", "map": "dye", "clumpShare": 0.0})
+                               params={"mode": "color", "color": {"colorSet": "dye"}, "clumpShare": 0.0})
         model.insert_before("output", color)
         model.save(self.groom)
         self.assertEqual(groomlab.errors(self.groom), [])
@@ -3799,9 +3801,10 @@ class GroomingTest(unittest.TestCase):
                                        if abs(floats[i] - shown[0]) < 1e-3 and abs(floats[i + 1] - shown[1]) < 1e-3 and
                                        abs(floats[i + 2] - shown[2]) < 1e-3))
             self.assertGreaterEqual(found, len(colors))
-        # Mode melanin: the map dyes the pigment's color; the map repainted, the hair follows.
+        # Mode melanin: the map, the dye, dyes the pigment's color; the map repainted, the hair follows.
         groomlab.set_param(self.groom, "color", "mode", "melanin")
         groomlab.set_param(self.groom, "color", "melaninRandom", 0.0)
+        groomlab.set_param(self.groom, "color", "dye", {"colorSet": "dye"})
         groomlab.export_usd(self.groom, usd, density=0.5)
         with open(usd) as f:
             block = re.search(r"primvars:displayColor\.timeSamples = \{\s*[\d.-]+: \[([^\]]*)\]", f.read()).group(1)
@@ -3817,7 +3820,7 @@ class GroomingTest(unittest.TestCase):
             self.assertAlmostEqual(got, want, places=3)
         self.assertGreater(red[0][0], 10 * red[0][1])  # red
         # A missing map is an error on the node.
-        groomlab.set_param(self.groom, "color", "map", "nowhere")
+        groomlab.set_param(self.groom, "color", "color", {"colorSet": "nowhere"})
         self.assertTrue(any("nowhere" in e for e in groomlab.errors(self.groom)))
 
     def test_asset_folder_beside_the_scene(self):
@@ -3901,7 +3904,7 @@ class GroomingTest(unittest.TestCase):
         with open(caches + "/sim.abc", "wb") as f:
             f.write(b"abc")
         model = gm.GraphModel.from_groom(self.groom, gm.OperatorCatalog.from_maya())
-        model.add_node("HairColor", name="tinted", params={"map": "groomlab/hero/caches/tint.png"})
+        model.add_node("HairColor", name="tinted", params={"mode": "color", "color": {"texture": "groomlab/hero/caches/tint.png"}})
         model.insert_before("output", "tinted")
         model.set_param("length", "keep", groomlab.texture_map("groomlab/hero/caches/root.<UDIM>.png"))
         model.save(self.groom)
@@ -3915,7 +3918,7 @@ class GroomingTest(unittest.TestCase):
         for name in ("tint.png", "root.1001.png", "root.1002.png", "sim.abc"):
             self.assertTrue(os.path.isfile(elsewhere + "/groomlab/hero2/caches/" + name), name)
         files = {(f["kind"], f["key"]): f["path"] for f in groomlab.file_dependencies(self.groom)}
-        self.assertEqual(files[("param", "tinted.map")], "groomlab/hero2/caches/tint.png")
+        self.assertEqual(files[("param", "tinted.color")], "groomlab/hero2/caches/tint.png")
         self.assertEqual(files[("param", "length.keep")], "groomlab/hero2/caches/root.<UDIM>.png")
         self.assertEqual(files[("simCache", "simulate")], "groomlab/hero2/caches/sim.abc")
         with open(elsewhere + "/hero2.ma") as f:
@@ -3946,25 +3949,25 @@ class GroomingTest(unittest.TestCase):
         # over the scalp, not through it.
         tail = cmds.curve(degree=2, point=[(0.0, 0.3, -0.95), (0.0, -0.2, -1.3), (0.0, -1.0, -1.4)])
         pony = groomlab.add_braid(self.groom, [tail], style="five", group="ponytail", width=0.3, region=0.8,
-                                  feed=False, tightness=1.5)
+                                  feed=False, frequency=1.5)
         params = {n["name"]: n.get("params", {}) for n in groomlab.get_graph(self.groom)["nodes"]}[pony]
         self.assertFalse(params["feed"])
         self.assertEqual(params["style"], "five")
-        self.assertAlmostEqual(params["tightness"], 1.5)
+        self.assertAlmostEqual(params["frequency"], 1.5)
         self.assertEqual(groomlab.errors(self.groom), [])
-        # Cards: braids make card sets of their own (Cards.braids, on by default); off, the
-        # braided strands are carded by clump like the rest. Both evaluate and draw.
+        # Cards: braids make card sets of their own (Cards.braidCards sections, the default); clumps,
+        # the braided strands are carded by clump like the rest. Both evaluate and draw.
         cards = groomlab.create_cards(self.groom, max_cards=12)
         self.assertEqual(groomlab.errors(self.groom), [])
         with_braids = groomlab.card_stats(self.groom)
         self.assertGreater(with_braids["cards"], 0)
-        groomlab.set_param(self.groom, cards, "braids", False)
+        groomlab.set_param(self.groom, cards, "braidCards", "clumps")
         self.assertEqual(groomlab.errors(self.groom), [])
         self.assertGreater(groomlab.card_stats(self.groom)["cards"], 0)
         if hasattr(cmds, "ogsRender"):
             folder = tempfile.mkdtemp(prefix="groomlab_braidcards_")
             cmds.workspace(folder, openWorkspace=True)
-            groomlab.set_param(self.groom, cards, "braids", True)
+            groomlab.set_param(self.groom, cards, "braidCards", "sections")
             groomlab.compare_cards(self.groom, True)
             try:
                 cmds.ogsRender(width=64, height=64)
@@ -5595,7 +5598,7 @@ class MapImagesTest(unittest.TestCase):
         self.assertEqual(groomlab.missing_files(self.groom), {"maps": {}, "params": {}, "attributes": {}})
         catalog = gm.OperatorCatalog.from_maya()
         model = gm.GraphModel.from_groom(self.groom, catalog)
-        model.add_node("HairColor", name="color", params={"map": "textures/tint.png"})
+        model.add_node("HairColor", name="color", params={"mode": "color", "color": {"texture": "textures/tint.png"}})
         model.insert_before("output", "color")
         model.set_param("length", "keep", groomlab.texture_map("textures/gone.png"))
         model.save(self.groom)
@@ -5614,7 +5617,7 @@ class MapImagesTest(unittest.TestCase):
         missing = groomlab.missing_files(self.groom)
         stored = "groomlab/untitled/masks/%s/density.png" % groomlab.asset_name(self.groom)
         self.assertEqual(missing, {"maps": {"density": stored},
-                                   "params": {"color.map": "textures/tint.png", "length.keep": "textures/gone.png"},
+                                   "params": {"color.color": "textures/tint.png", "length.keep": "textures/gone.png"},
                                    "attributes": {"groomFile": "renders/hair.groom"}})
         self.assertEqual(self.count(), 0)
         graph_before = cmds.getAttr(self.groom + ".graph")
@@ -5624,7 +5627,7 @@ class MapImagesTest(unittest.TestCase):
         self.assertEqual(report["relinked"], {g: {
             "maps": {"density": "recovered/groomlab/untitled/masks/%s/Density.png" % groomlab.asset_name(g)},
             "attributes": {"groomFile": "recovered/renders/hair.groom"}}})
-        self.assertEqual(report["ambiguous"], {g: {"params": {"color.map": [recovered + "/a/tint.png",
+        self.assertEqual(report["ambiguous"], {g: {"params": {"color.color": [recovered + "/a/tint.png",
                                                                                 recovered + "/b/tint.png"]}}})
         self.assertEqual(report["still_missing"], {g: {"params": {"length.keep": "textures/gone.png"}}})
         self.assertEqual(groomlab.map_texture(g, "density"), moved)
@@ -5638,9 +5641,9 @@ class MapImagesTest(unittest.TestCase):
         # A unique name relinks a graph param; the menu's action takes the folder as an argument.
         os.remove(recovered + "/b/tint.png")
         report = menu.find_missing_files_dialog(folder=recovered, grooms=[g])
-        self.assertEqual(report["relinked"][g]["params"], {"color.map": "recovered/a/tint.png"})
+        self.assertEqual(report["relinked"][g]["params"], {"color.color": "recovered/a/tint.png"})
         color = next(n for n in groomlab.get_graph(g)["nodes"] if n["name"] == "color")
-        self.assertEqual(color["params"]["map"], "recovered/a/tint.png")
+        self.assertEqual(color["params"]["color"]["texture"], "recovered/a/tint.png")
         self.assertEqual(groomlab.missing_files(g)["params"], {"length.keep": "textures/gone.png"})
         cmds.setAttr(g + ".groomFile", "", type="string")
         # Nothing missing: nothing asked.
@@ -5657,15 +5660,15 @@ class MapImagesTest(unittest.TestCase):
         groomlab.set_graph(self.groom, CLASSIC_GRAPH)
         original = self.density_map(1.0)
         model = gm.GraphModel.from_groom(self.groom, gm.OperatorCatalog.from_maya())
-        model.add_node("HairColor", name="color", params={"map": "textures/tint.png"})
+        model.add_node("HairColor", name="color", params={"mode": "color", "color": {"texture": "textures/tint.png"}})
         model.insert_before("output", "color")
         model.save(self.groom)
         cmds.setAttr(self.groom + ".groomFile", "renders/hair.groom", type="string")
         files = {(f["kind"], f["key"]): f for f in groomlab.file_dependencies(self.groom)}
-        self.assertEqual(set(files), {("map", "density"), ("param", "color.map"), ("attribute", "groomFile")})
+        self.assertEqual(set(files), {("map", "density"), ("param", "color.color"), ("attribute", "groomFile")})
         self.assertTrue(os.path.samefile(files[("map", "density")]["resolved"], original))
         self.assertTrue(files[("map", "density")]["exists"])
-        self.assertFalse(files[("param", "color.map")]["exists"])
+        self.assertFalse(files[("param", "color.color")]["exists"])
         self.assertEqual(files[("attribute", "groomFile")]["path"], "renders/hair.groom")
         settle = cmds.undoInfo(query=True, undoName=True)
         dependencies.sync(self.groom)
@@ -5724,7 +5727,7 @@ class MapImagesTest(unittest.TestCase):
         tint = write_image(elsewhere + "/tex/tint.png", gray=120)
         write_image(scene + "/textures/keep.png", gray=60)
         model = gm.GraphModel.from_groom(self.groom, gm.OperatorCatalog.from_maya())
-        model.add_node("HairColor", name="color", params={"map": tint})
+        model.add_node("HairColor", name="color", params={"mode": "color", "color": {"texture": tint}})
         model.set_param("length", "keep", groomlab.texture_map("textures/keep.png"))  # (relative: inside the scene)
         model.insert_before("output", "color")
         model.save(self.groom)
@@ -5734,7 +5737,7 @@ class MapImagesTest(unittest.TestCase):
         asset = groomlab.asset_name(self.groom)
         self.assertEqual(report["copied"], {self.groom: {
             "map": {"density": "groomlab/shot/masks/%s/density.png" % asset},
-            "param": {"color.map": "groomlab/shot/masks/%s/tint.png" % asset}}})
+            "param": {"color.color": "groomlab/shot/masks/%s/tint.png" % asset}}})
         self.assertEqual(report["missing"], {self.groom: {"attribute": {"guideCache": elsewhere + "/gone.abc"}}})
         self.assertEqual(report["inside"], 1)
         self.assertTrue(os.path.isfile(scene + "/groomlab/shot/masks/%s/density.png" % asset))
@@ -6495,6 +6498,12 @@ class MotionTest(unittest.TestCase):
         graph = groomlab.get_graph(self.groom)
         self.assertIn({"from": node, "to": "collide_box", "input": "strands"}, graph["connections"])
         self.assertEqual(self.graph_node(node)["params"]["history"], 6)
+        # The arguments scripts gave by place still are the ones they were.
+        old = groomlab.add_jiggle(self.groom, 0.5, 3.0, 0.4)
+        self.assertEqual(self.graph_node(old)["params"]["damping"], 0.4)
+        self.assertEqual(self.graph_node(old)["params"]["stiffness"], 1.0)
+        old = groomlab.add_wind(self.groom, (1, 0, 0), 0.2, 0.5, 0.25, 2.0)
+        self.assertAlmostEqual(self.graph_node(old)["params"]["gustSize"], 4.0)
         wind = groomlab.add_wind(self.groom)
         self.assertIn({"from": wind, "to": "collide_box", "input": "strands"}, groomlab.get_graph(self.groom)["connections"])
         self.assertEqual(groomlab.errors(self.groom), [])
@@ -6509,6 +6518,9 @@ class MotionTest(unittest.TestCase):
         # A still scalp: Jiggle changes nothing, and reads the scalp's past once, not every frame.
         still = {f: self.points_at(f) for f in (1, 2, 3, 4)}
         node = groomlab.add_jiggle(self.groom, history=8)
+        # (The sphere a 20 cm head, its 1.2-unit guides 12 cm: Jiggle's springs and Wind's push
+        # by real hair's length, which hair a centimetre long barely shows.)
+        groomlab.set_param(self.groom, node, "hairScale", 10.0)
         self.assertEqual(groomlab.errors(self.groom), [])
         for f in (1, 2, 3, 4):
             self.assertEqual(self.points_at(f), still[f])
@@ -6543,6 +6555,9 @@ class MotionTest(unittest.TestCase):
             cmds.setKeyframe(ear, attribute="translateX", time=frame, value=x)
         cmds.keyTangent(ear, attribute="translateX", inTangentType="linear", outTangentType="linear")
         node = groomlab.add_jiggle(self.groom, history=8)
+        # (Jiggle's springs by real hair's length: the ear's hair, about 0.3 units, as 30 cm of hair;
+        # as 3 cm it rings at about 40 Hz and rides the ear, as short real hair does.)
+        groomlab.set_param(self.groom, node, "hairScale", 100.0)
         self.assertEqual(groomlab.errors(self.groom), [])
         self.set_bypass(node, True)
         rigid = {f: self.points_at(f) for f in (4, 8, 30)}
@@ -6622,29 +6637,24 @@ class MotionTest(unittest.TestCase):
         self.stretch_guides_with_sim_curves(1.5, 10)
         cmds.polySphere(name="flake", radius=1, subdivisionsX=6, subdivisionsY=4)
         node = groomlab.add_instances(self.groom, exposure="both", prototype="flake", probability=1.0, t_range=(0.8, 0.8), scale=0.02,
-                                      scale_by_width=False, pin_to_rest=False)
+                                      scale_by_width=False)
         self.assertEqual(groomlab.errors(self.groom), [])
         rest, _ = self.viewport_instances(1)
         rest_length = [self.length(s) for s in rest]
 
-        # Not pinned: 0.8 of the length now, sliding out as the strands stretch.
-        strands, origins = self.viewport_instances(10)
-        self.assertGreater(sum(self.length(s) for s in strands) / sum(rest_length), 1.3)  # they did stretch
-        for s, o in zip(strands, origins):
-            self.assertLess(moved([o], [self.along(s, 0.8 * self.length(s))]), 1e-3)
-        stats = json.loads(cmds.groomLabGraphStats(self.groom))
-        self.assertEqual(stats["restEvaluations"], 0)
-
-        # Pinned: 0.8 of the rest length from the root, on the stretched strands.
-        groomlab.set_param(self.groom, node, "pinToRest", True)
+        # Pinned: 0.8 of the rest length from the root, on the stretched strands, not 0.8 of the
+        # length now (which slides out as the strands stretch).
         strands, pinned = self.viewport_instances(10)
+        self.assertGreater(sum(self.length(s) for s in strands) / sum(rest_length), 1.3)  # they did stretch
         for s, o, r in zip(strands, pinned, rest_length):
             self.assertLess(moved([o], [self.along(s, 0.8 * r)]), 1e-3)
-        self.assertGreater(max(moved([p], [q]) for p, q in zip(pinned, origins)), 0.05)
+        self.assertGreater(max(moved([o], [self.along(s, 0.8 * self.length(s))]) for s, o in zip(strands, pinned)), 0.05)
         self.viewport_instances(5)
         self.viewport_instances(7)
         stats = json.loads(cmds.groomLabGraphStats(self.groom))
-        self.assertEqual(stats["restEvaluations"], 1)  # the rest pose: once, not per frame
+        # The rest pose: once at most, not per frame (pinned from frame 1, where the groom is at rest
+        # and the rest pose takes that evaluation's own results: none of its own).
+        self.assertLessEqual(stats["restEvaluations"], 1)
         self.assertEqual(stats["instances"], len(pinned))
 
         # The USD export places them as the viewport does (preview density 1: the same strands).
@@ -6744,6 +6754,7 @@ class SimulateTest(unittest.TestCase):
         cmds.loadPlugin(PLUGIN_PATH)
 
     def add(self, **params):
+        params.setdefault("realHair", False)  # (these are tuned on bend: real hair is on by default since Simulate 2)
         node = sim.add_simulate(self.groom, gravity=9.8, collisionOffset=0.02, damping=0.2, **params)
         self.assertEqual(groomlab.errors(self.groom), [])
         return node
@@ -7794,6 +7805,9 @@ class KeyedParamsTest(unittest.TestCase):
         from groomlab import graph as gm
         groom = self.groom
         wind = groomlab.add_wind(groom, strength=1.0, gust=0.0)
+        # (The sphere a 20 cm head, its 1.2-unit guides 12 cm: Jiggle's springs and Wind's push
+        # by real hair's length, which hair a centimetre long barely shows.)
+        groomlab.set_param(groom, wind, "hairScale", 10.0)
         model = gm.GraphModel.from_groom(groom)
         color = model.add_node("HairColor")
         model.insert_before("output", color)

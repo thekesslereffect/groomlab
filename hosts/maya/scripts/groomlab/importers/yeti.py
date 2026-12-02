@@ -288,6 +288,18 @@ def multiply_profiles(a, b):
     return [(t, seexpr.ramp_at(a, t) * seexpr.ramp_at(b, t)) for t in ts]
 
 
+def turning_profile(keys, samples=32):
+    """How fast a strand turns along it, from the share `keys` (a ramp) of `t` turns it has turned by
+    each `t`: the slope of t times the ramp, sampled (linear keys)."""
+    keys = sorted(keys)
+    step = 1.0 / samples
+    turned = [i * step * seexpr.ramp_at(keys, i * step) for i in range(samples + 1)]
+    # Keys whose trapezoids add up to `turned`: each the mean slope of its neighbouring pieces.
+    slopes = [(b - a) / step for a, b in zip(turned, turned[1:])]
+    rate = [slopes[0]] + [0.5 * (a + b) for a, b in zip(slopes, slopes[1:])] + [slopes[-1]]
+    return _thin([(i * step, r) for i, r in enumerate(rate)])
+
+
 def _fmt(x):
     return ("%.6g" % x) if abs(x - round(x)) > 1e-9 or abs(x) >= 1e6 else str(int(round(x)))
 
@@ -963,8 +975,9 @@ class YetiReader(object):
 
     def _node_clumping(self, n, foreign, what):
         # Each strand along its clump curve by its length from the root, keeping its own (pastTip extend),
-        # as Yeti's clumped strands keep the lengths Grow gave them.
-        op = ForeignOp("clump", {"pastTip": "extend"}, source=what)
+        # as Yeti's clumped strands keep the lengths Grow gave them; gathered to a line, points blended
+        # (keepLength and packing, which new Clumps have on, said off: Yeti's attraction has neither).
+        op = ForeignOp("clump", {"pastTip": "extend", "keepLength": False, "packing": 0.0}, source=what)
         self.assign(op, "strength", self.param(n, "weight", 1.0), what + " weight", profile_param="profile")
         base, tip, bias = self.num(n, "attractionBase", 1.0), self.num(n, "attractionTip", 1.0), \
             self.num(n, "attractionBias", 0.0)
@@ -973,11 +986,19 @@ class YetiReader(object):
         keys = _ramp_points(current) if current is not None else None
         op.params["profile"] = ramp_keys(_thin(multiply_profiles(keys, attraction) if keys else attraction),
                                          linear=True)
-        # Yeti's clumpWeightRandom varies the weight per clump, weightRandom per strand.
-        for yeti_name, ours in (("clumpWeightRandom", "strengthRandom"), ("weightRandom", "strandStrengthRandom")):
-            rnd = self.num(n, yeti_name, 0.0)
-            if rnd > 0:
-                op.params[ours] = max(0.0, min(1.0, rnd))
+        # Yeti's clumpWeightRandom varies the weight per clump (strengthRandom); weightRandom per
+        # strand: the strength mapped by a random share of its own (an expression of rand).
+        rnd = self.num(n, "clumpWeightRandom", 0.0)
+        if rnd > 0:
+            op.params["strengthRandom"] = max(0.0, min(1.0, rnd))
+        rnd = max(0.0, min(1.0, self.num(n, "weightRandom", 0.0)))
+        if rnd > 0 and "strength" in op.maps:
+            self.report.approximated(what + " weightRandom", "the weight is mapped: every strand takes it as painted")
+        elif rnd > 0:
+            seed = zlib.crc32(((n.id or n.name) + "weight").encode("utf-8")) % 9973
+            weight = float(op.params.get("strength", 1.0))
+            op.maps["strength"] = MapSource("expression", expression="1 - %s * rand(0, 1, %d)" % (_fmt(rnd), seed),
+                                            name="strength", source=what, value_range=(0.0, weight))
         fly = self.num(n, "flyAway", 0.0)
         if fly > 0:
             seed = zlib.crc32((n.id or n.name).encode("utf-8")) % 9973
@@ -991,7 +1012,10 @@ class YetiReader(object):
                            (base, tip, bias))
         twist = self.num(n, "twist", 0.0)
         if abs(twist) > 1e-6:
-            foreign.ops.append(ForeignOp("twist", {"turns": 0.0, "profile": op.params["profile"]},
+            # (Twist's profile is how fast it turns there, Yeti's how far it has turned.)
+            rate = turning_profile(_ramp_points(op.params["profile"]))
+            foreign.ops.append(ForeignOp("twist", {"turns": 0.0, "profile": ramp_keys(rate, linear=True),
+                                                   "keepLength": False},
                                          source=what + " twist", per_strand={"turns": twist}))
             self.report.approximated(what + " twist", "a Twist of %g turns along the strand about each clump, as "
                                                       "much as the strands are attracted (the clump's profile)" % twist)
@@ -1059,8 +1083,11 @@ class YetiReader(object):
     def _node_scraggle(self, n, foreign, what):
         amount = self.param(n, "scraggle", 1.0).times(self.param(n, "scraggleMultiplier", 1.0))
         length = getattr(self, "guide_length", 1.0)
-        op = ForeignOp("noise", {"space": "strand", "octaves": 2,
-                                 "frequency": max(0.01, self.num(n, "scraggleFrequency", 1.0)) * SCRAGGLE_FREQUENCY,
+        # (Yeti counts features per fibre; GroomLab's Noise per scene unit along the hair: over the
+        # guides' median length.)
+        op = ForeignOp("noise", {"coherence": "strand", "octaves": 2, "keepLength": False,
+                                 "frequency": max(0.01, self.num(n, "scraggleFrequency", 1.0)) * SCRAGGLE_FREQUENCY
+                                 / max(length, 1e-6),
                                  "profile": ramp_keys([(0.0, self.num(n, "rootScraggle", 0.0)),
                                                        (1.0, self.num(n, "tipScraggle", 1.0))], linear=True),
                                  "seed": len(foreign.ops) + 1},
@@ -1082,7 +1109,7 @@ class YetiReader(object):
             op.params["fraction"] = max(0.0, percent)
         foreign.ops.append(op)
         self.report.approximated(what, "Noise: amplitude = scraggle x multiplier x %g x the guides' median length "
-                                       "%.4g; frequency %g x %g per strand length; root/tip scraggle as the "
+                                       "%.4g; frequency %g x %g per strand length, over that length; root/tip scraggle as the "
                                        "profile; percent as the fraction (not calibrated against Yeti)" %
                                  (SCRAGGLE_AMPLITUDE, length, self.num(n, "scraggleFrequency", 1.0),
                                   SCRAGGLE_FREQUENCY))
@@ -1122,7 +1149,7 @@ class YetiReader(object):
             return
         amount = self.param(n, name, 0.0)
         mult = next((self.num(n, k, 1.0) for k in ("displacementMultiplier", "multiplier") if k in n.params), 1.0)
-        op = ForeignOp("displace", {"along": "normal"}, source=what)
+        op = ForeignOp("displace", {"along": "normal", "keepLength": False}, source=what)
         root, tip = self.num(n, "rootDisplacement", 1.0), self.num(n, "tipDisplacement", 1.0)
         op.params["profile"] = ramp_keys([(0.0, root), (1.0, tip)], linear=True)
         self.assign(op, "distance", amount, what + " " + name, scale=mult, profile_param="profile")

@@ -18,7 +18,7 @@
     {"name": "combDown", "type": "Bend", "params": {"angle": 180.0, "start": 0.0, "end": 0.0, "along": "direction", "direction": [0.0, -1.0, 0.0]}, "ui": {"x": 480, "y": 0}},
     {"name": "interpolate", "type": "Interpolate", "ui": {"x": 720, "y": 0}},
     {"name": "size", "type": "Transform", "params": {"scale": 1.0, "scaleRandom": 0.1}, "ui": {"x": 960, "y": 0}},
-    {"name": "breadth", "type": "Width", "params": {"width": 0.9, "profile": [[0, 1], [1, 1]]}, "ui": {"x": 1200, "y": 0}},
+    {"name": "breadth", "type": "Width", "params": {"width": 0.9, "profile": [[0, 1], [1, 1]], "randomness": 0.0, "tipTaper": 0.0}, "ui": {"x": 1200, "y": 0}},
     {"name": "color", "type": "HairColor", "params": {"mode": "color", "color": [0.158, 0.103, 0.061], "tipColor": [0.05, 0.04, 0.02], "tipProfile": [[0, 0], [0.55, 0.1], [1, 1]], "hueRandom": 0.03, "valueRandom": 0.28, "tipStrength": 0.5}, "ui": {"x": 1440, "y": 0}},
     {"name": "scales", "type": "Scales", "params": {"prototype": "groomlab:scale", "size": 1.0, "scaleRandom": 0.1, "spinRandom": 0.03, "offset": 0.01, "lift": 3.0, "tile": 1.0, "stack": 0.02, "conform": true, "preview": "auto"}, "ui": {"x": 1680, "y": 0}},
     {"name": "output", "type": "Output", "ui": {"x": 1920, "y": 0}}

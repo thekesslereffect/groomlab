@@ -45,6 +45,7 @@ std::string conditionText(const ParamValue& value) {
 // Whether a UI shows the param as its node is set (its showWhen, and so on up).
 bool shown(const Operator& op, const std::vector<ParamSpec>& specs, const ParamSpec& spec, int depth = 0) {
     if (spec.added > op.nodeVersion()) return false;  // (added by a later version: param_conditions.h paramInVersion)
+    if (spec.retired > 0 && op.nodeVersion() >= spec.retired) return false;  // (retired there)
     if (spec.showWhen.empty()) return true;
     if (depth > 8) return true;
     const ParamSpec* other = nullptr;
@@ -52,9 +53,18 @@ bool shown(const Operator& op, const std::vector<ParamSpec>& specs, const ParamS
         if (s.name == spec.showWhen.param) other = &s;
     }
     if (!other) return true;
-    const std::string text = op.params().has(other->name) ? conditionText(op.params().get(other->name)) : conditionText(other->defaultValue);
+    const ParamValue& value = op.params().has(other->name) ? op.params().get(other->name) : other->defaultValue;
     bool holds = false;
-    for (const std::string& v : spec.showWhen.in) holds = holds || v == text;
+    if (spec.showWhen.above) {
+        const double* d = std::get_if<double>(&value);
+        const std::int64_t* i = std::get_if<std::int64_t>(&value);
+        const bool* b = std::get_if<bool>(&value);  // (a switch: 1 on, as conditionHolds reads it)
+        const double v = d ? *d : i ? static_cast<double>(*i) : b ? (*b ? 1.0 : 0.0) : 0.0;
+        holds = std::holds_alternative<MapRef>(value) || v > *spec.showWhen.above;  // (a map: it varies)
+    } else {
+        const std::string text = conditionText(value);
+        for (const std::string& v : spec.showWhen.in) holds = holds || v == text;
+    }
     return holds && shown(op, specs, *other, depth + 1);
 }
 

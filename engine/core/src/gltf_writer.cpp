@@ -503,6 +503,16 @@ int addCardsToGltf(GltfDocument& doc, const CardMesh& cards, const CardTextures&
         }
     }
 
+    if (settings.sharedMaterial >= 0) {
+        // An earlier level's material and maps (its atlas: this mesh's cards laid on its cells).
+        check(static_cast<std::size_t>(settings.sharedMaterial) < doc.materials.size(), "the shared material is not in the document");
+        p.material = settings.sharedMaterial;
+        GltfMesh mesh;
+        mesh.name = settings.name;
+        mesh.primitives.push_back(std::move(p));
+        doc.meshes.push_back(std::move(mesh));
+        return static_cast<int>(doc.meshes.size()) - 1;
+    }
     const std::vector<std::uint8_t> rgba = interleave(textures.size, textures.color, textures.coverage);
     std::vector<std::uint8_t> orm(3 * textures.occlusion.size());
     for (std::size_t i = 0; i < textures.occlusion.size(); ++i) {
@@ -514,7 +524,8 @@ int addCardsToGltf(GltfDocument& doc, const CardMesh& cards, const CardTextures&
     const bool hasNormal = textures.normal.size() == textures.tangent.size() && !textures.normal.empty();
     const std::vector<std::uint8_t> normal = hasNormal ? cardNormalOpenGl(textures) : std::vector<std::uint8_t>();
     // The maps encoded side by side.
-    const bool hasWorldAo = textures.worldOcclusion.size() == textures.occlusion.size() && !textures.worldOcclusion.empty();
+    const bool hasWorldAo = settings.worldOcclusion && textures.worldOcclusion.size() == textures.occlusion.size() &&
+                            !textures.worldOcclusion.empty();
     std::vector<PngImage> images = {{textures.size, textures.size, 4, &rgba}, {textures.size, textures.size, 3, &orm}};
     if (hasWorldAo) images.push_back({textures.size, textures.size, 1, &textures.worldOcclusion});
     if (hasNormal) images.push_back({textures.size, textures.size, 3, &normal});

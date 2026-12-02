@@ -18,7 +18,7 @@
     {"name": "interpolate", "type": "Interpolate", "ui": {"x": 480, "y": 0}},
     {"name": "clump", "type": "Clump", "params": {"clumpBy": "size", "size": 1.4, "strength": 0.85, "profile": [[0, 0], [0.3, 0.6], [1, 1]]}, "ui": {"x": 960, "y": 0}},
     {"name": "color", "type": "HairColor", "params": {"melanin": 0.65, "redness": 0.2}, "ui": {"x": 1200, "y": 0}},
-    {"name": "width", "type": "Width", "params": {"width": 0.007, "profile": [[0, 1], [1, 0.3]]}, "ui": {"x": 1440, "y": 0}},
+    {"name": "width", "type": "Width", "params": {"width": 0.007}, "ui": {"x": 1440, "y": 0}},
     {"name": "resample", "type": "Resample", "params": {"segments": 12}, "ui": {"x": 1680, "y": 0}},
     {"name": "cards", "type": "Cards", "params": {"widthScale": 1.0, "cardsPerClump": 2, "layers": 1, "flyawayCards": 0, "ruffle": 0.3, "segments": 8, "widthSegments": 2, "curvature": 0.3, "variations": 16, "atlasSize": 2048, "maxCards": 468}, "ui": {"x": 1920, "y": 0}},
     {"name": "output", "type": "Output", "ui": {"x": 2160, "y": 0}}

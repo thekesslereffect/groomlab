@@ -71,7 +71,9 @@ KernelSet kernelsOf(const LookParams& params, const std::vector<StageInputs>& in
                 }
                 break;
             case StageKind::Noise: set |= bit(K::Noise) | bit(K::NoisePoints); break;
-            case StageKind::Curl: set |= bit(K::Curl) | bit(K::CurlAxes); break;
+            case StageKind::Curl:
+                set |= bit(stages[k].value2[2] != 0.0f ? K::CurlKeep : K::Curl) | bit(K::CurlAxes);  // (keepLength)
+                break;
             case StageKind::Width: break;  // (always)
             case StageKind::Part: set |= bit(K::Part); break;
             case StageKind::Gravity: set |= bit(K::Gravity); break;
@@ -96,6 +98,7 @@ KernelSet kernelsOf(const LookParams& params, const std::vector<StageInputs>& in
             case StageKind::Transform: set |= bit(K::Transform); break;
             case StageKind::Displace: set |= bit(K::Displace); break;
             case StageKind::Twist: set |= bit(K::Twist) | bit(K::TwistAxes); break;
+            case StageKind::Roll: set |= bit(K::Roll); break;
             case StageKind::Smooth: set |= bit(K::Smooth); break;
             case StageKind::RestoreLength: set |= bit(K::RestoreLength); break;
             case StageKind::BlendNeighbors: set |= bit(K::BlendNeighbors); break;
@@ -165,7 +168,9 @@ float paramAt(std::size_t i, std::size_t n) { return n > 1 ? static_cast<float>(
 
 // The blocks of numbers per strand a stage has in kStrandData (every one has one; Flyaway two:
 // its strays' noise offset and draw, then its lengthening's draw; Transform two: its seven draws).
-std::size_t strandDataBlocks(StageKind kind) { return kind == StageKind::Flyaway || kind == StageKind::Transform ? 2 : 1; }
+std::size_t strandDataBlocks(StageKind kind) {
+    return kind == StageKind::Flyaway || kind == StageKind::Transform || kind == StageKind::Wind ? 2 : 1;
+}
 
 // A Clump's center: its curve, 3 floats a sample (ClumpInputs::samples), its frames, 9 a sample,
 // and its root normal (xyz, a pad).
@@ -430,6 +435,10 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
         key.push_back(reinterpret_cast<std::uintptr_t>(in ? in->strandNormals.get() : nullptr));
         key.push_back(reinterpret_cast<std::uintptr_t>(in ? in->cursors.get() : nullptr));
         key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].directions.get() : nullptr));
+        key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].wetness.get() : nullptr));
+        key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].drawKeys.get() : nullptr));
+        key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].drawSpots.get() : nullptr));
+        key.push_back(reinterpret_cast<std::uintptr_t>(k < run.inputs.size() ? run.inputs[k].bendScales.get() : nullptr));
     }
     if (key == dataKey_) return;
     const StrandSet& s = *base_;
@@ -443,6 +452,18 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
         if (k < run.inputs.size() && run.inputs[k].directions) {
             if (run.inputs[k].directions->size() != n) throw std::runtime_error("GPU preview: a stage's directions are for other strands");
             directionBlocks_[k] = blocks++;
+        }
+        if (k < run.inputs.size() && run.inputs[k].wetness && run.inputs[k].wetness->size() != n) {
+            throw std::runtime_error("GPU preview: a stage's wetness is for other strands");
+        }
+        if (k < run.inputs.size() && run.inputs[k].drawKeys && run.inputs[k].drawKeys->size() != n) {
+            throw std::runtime_error("GPU preview: a stage's draw keys are for other strands");
+        }
+        if (k < run.inputs.size() && run.inputs[k].bendScales && run.inputs[k].bendScales->size() != n) {
+            throw std::runtime_error("GPU preview: a stage's bending lengths are for other strands");
+        }
+        if (k < run.inputs.size() && run.inputs[k].drawSpots && run.inputs[k].drawSpots->size() != n) {
+            throw std::runtime_error("GPU preview: a stage's draw spots are for other strands");
         }
     }
     // Written in place where the engine holds it in memory (the CPU's), else up from here; each
@@ -476,6 +497,15 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
             float* d = data + (dataBlocks_[k] * n + i) * 4;
             const std::uint64_t seed = stages[k].seed;
             switch (stages[k].stage.kind) {
+                case StageKind::Gravity: {
+                    // Its wetness (StageInputs::wetness; dry without one): GravityCS's shorter l.
+                    const std::vector<float>* wet = k < run.inputs.size() && run.inputs[k].wetness ? run.inputs[k].wetness.get() : nullptr;
+                    d[0] = wet ? (*wet)[i] : 0.0f;
+                    // Its bending length's scale (StageInputs::bendScales, byWidth; 0: 1).
+                    const std::vector<float>* bend = k < run.inputs.size() ? run.inputs[k].bendScales.get() : nullptr;
+                    d[1] = bend ? (*bend)[i] : 0.0f;
+                    break;
+                }
                 case StageKind::Interpolate: {
                     const InterpolateInputs* in = k < run.inputs.size() ? run.inputs[k].interpolate.get() : nullptr;
                     const Vec3f nrm = in && in->strandNormals && i < in->strandNormals->size() ? (*in->strandNormals)[i] : Vec3f{};
@@ -488,8 +518,11 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                     break;
                 }
                 case StageKind::Length: {
-                    // LengthOp's draws: the trim's, and the pick's (under the fraction: trimmed).
+                    // LengthOp's draws: the trim's, and the pick's (under the fraction: trimmed); new
+                    // growth's pick (under newGrowth: new hair) and its length's.
                     d[0] = unitFloat(hashCombine(id, seed ^ 0x7A11));
+                    d[1] = unitFloat(hashCombine(id, seed ^ 0x6E6Eull));
+                    d[2] = unitFloat(hashCombine(id, seed ^ 0x6E4Cull));
                     d[3] = unitFloat(hashCombine(id, seed ^ 0x1E46));
                     break;
                 }
@@ -499,18 +532,19 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                     const std::uint64_t h = hashCombine(id, seed ^ 0x10C4);
                     d[1] = unitFloat(h);
                     d[2] = std::sqrt(unitFloat(hash64(h)));
-                    d[3] = unitFloat(hashCombine(id, seed ^ 0x5E7A9ull));  // strandStrengthRandom's draw
                     break;
                 }
                 case StageKind::Noise: {
                     // NoiseOp's strand offset (Rng(hash(id, seed)), three uniform(0, 1000)) and its
-                    // fraction gate.
-                    Rng rng(hashCombine(id, seed));
+                    // fraction gate; by its clump's key with coherence clump (StageInputs::drawKeys).
+                    const std::vector<std::uint64_t>* keys = k < run.inputs.size() ? run.inputs[k].drawKeys.get() : nullptr;
+                    const std::uint64_t key = keys ? (*keys)[i] : static_cast<std::uint64_t>(id);
+                    Rng rng(hashCombine(key, seed));
                     const Vec3f offset = randomOffsetZYX(rng);
                     d[0] = offset.x;
                     d[1] = offset.y;
                     d[2] = offset.z;
-                    d[3] = unitFloat(hashCombine(id, seed ^ 0xF822));
+                    d[3] = unitFloat(hashCombine(key, seed ^ 0xF822));
                     break;
                 }
                 case StageKind::Curl: {
@@ -524,9 +558,10 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                     break;
                 }
                 case StageKind::Width: {
-                    // WidthOp's variation draw.
+                    // WidthOp's variation draw, and whether it is cut blunt (under `cut`).
                     Rng rng(hashCombine(id, seed ^ 0x3D17ull));
                     d[0] = rng.uniform(-1.0f, 1.0f);
+                    d[1] = unitFloat(hashCombine(id, seed ^ 0xC07Bull));
                     break;
                 }
                 case StageKind::Part: break;  // (its numbers: PartInputs)
@@ -545,9 +580,23 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                     break;
                 }
                 case StageKind::Wind: {
-                    // WindOp's flutter phase along the strand (unitFloat of the ID's hash, in radians).
+                    // WindOp's flutter phase along the strand (unitFloat of the ID's hash, in radians),
+                    // and where it reads the gusts: with coherence clump its clump's key and spot
+                    // (StageInputs::drawKeys, drawSpots).
                     const std::uint64_t flutterSeed = hashCombine(seed, 0xF1E7);
-                    d[0] = unitFloat(hash64(id ^ flutterSeed)) * static_cast<float>(6.283185307179586);
+                    const std::vector<std::uint64_t>* keys = k < run.inputs.size() ? run.inputs[k].drawKeys.get() : nullptr;
+                    const std::vector<Vec3f>* spots = k < run.inputs.size() ? run.inputs[k].drawSpots.get() : nullptr;
+                    const std::uint64_t key = keys ? (*keys)[i] : static_cast<std::uint64_t>(id);
+                    d[0] = unitFloat(hash64(key ^ flutterSeed)) * static_cast<float>(6.283185307179586);
+                    if (spots) {
+                        d[1] = (*spots)[i].x;
+                        d[2] = (*spots)[i].y;
+                        d[3] = (*spots)[i].z;
+                    }
+                    // Its bending length's scale (StageInputs::bendScales, byWidth; 0: 1), the next block.
+                    const std::vector<float>* bend = k < run.inputs.size() ? run.inputs[k].bendScales.get() : nullptr;
+                    float* more = data + ((dataBlocks_[k] + 1) * n + i) * 4;
+                    more[0] = bend ? (*bend)[i] : 0.0f;
                     break;
                 }
                 case StageKind::SelfCollide: {
@@ -569,6 +618,7 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                 }
                 // The shapers' draws (transform_ops.cpp signedRandom, by the node's salt).
                 case StageKind::Bend: d[0] = unitFloat(hashCombine(id, seed ^ 0xBE4Dull)); break;
+                case StageKind::Roll: d[0] = unitFloat(hashCombine(id, seed ^ 0x2011ull)); break;  // (RollOp's draw)
                 case StageKind::Direction: {
                     constexpr std::uint64_t kSalt = 0xD12EC7ull;
                     d[0] = 2.0f * unitFloat(hashCombine(hashCombine(id, seed ^ kSalt), 0)) - 1.0f;
@@ -585,7 +635,6 @@ void LookEngine::putStrandData(const LookRun& run, bool frames) {
                     }
                     break;
                 }
-                case StageKind::Gravity:
                 case StageKind::Collide:
                 case StageKind::Blend: break;
                 case StageKind::Displace:
@@ -1115,6 +1164,7 @@ void LookEngine::putStageInputs(const LookRun& run) {
                     held.b = data->curves.get();
                     held.alive[1] = data->curves;
                     held.framesMade = false;
+                    held.framesFramed = false;
                     runUploadMegabytes_ += static_cast<double>(bytes) / 1e6;
                 }
             } else {
@@ -1136,6 +1186,7 @@ void LookEngine::putStageInputs(const LookRun& run) {
                     held.samples = samples;
                     held.alive[1] = data->chosen;
                     held.framesMade = false;
+                    held.framesFramed = false;
                     runUploadMegabytes_ += static_cast<double>(bytes) / 1e6;
                 }
                 // Centers made by a branch of their own: that branch run first, on its strands.
@@ -1274,7 +1325,8 @@ void LookEngine::putStageInputs(const LookRun& run) {
         }
         // ---- The shapers working on each strand alone ----
         const StageKind kind = stages[k].stage.kind;
-        if (kind == StageKind::Bend || kind == StageKind::Direction || kind == StageKind::Transform || kind == StageKind::Displace) {
+        if (kind == StageKind::Bend || kind == StageKind::Direction || kind == StageKind::Transform || kind == StageKind::Displace ||
+            kind == StageKind::Roll) {
             // Each strand's root on the scalp (look.slang rootFrameOf), once per roots and scalp. A
             // sharing engine given none makes them from its base and scalp, in its own memory.
             const RootInputs* data = in ? in->roots.get() : nullptr;
@@ -1636,11 +1688,17 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
     struct RampAt {
         std::uint32_t count = 0, offset = 0, straight = 0, tableCount = 0xffffffffu, tableOffset = 0;
     };
-    auto putRamp = [&](const Ramp& ramp, bool tabled) {
+    // (byArc: the kernel reads it by each point's share of its strand's arc length, look.slang
+    // profileByArc: no table by point index; its straight word's bit 1.)
+    // (span: read over that length, look.slang profileAbsolute: bit 2, its float bits as the table's
+    // count.)
+    auto putRamp = [&](const Ramp& ramp, bool tabled, bool byArc, float span) {
         RampAt at;
         at.count = static_cast<std::uint32_t>(ramp.keys.size());
         at.offset = static_cast<std::uint32_t>(ramps.size());
-        at.straight = ramp.straight ? 1u : 0u;
+        at.straight = (ramp.straight ? 1u : 0u) | (byArc ? 2u : 0u) | (byArc && span > 0.0f ? 4u : 0u);
+        if (byArc && span > 0.0f) std::memcpy(&at.tableCount, &span, sizeof span);
+        tabled = tabled && !byArc;
         for (std::size_t i = 0; i < ramp.keys.size(); ++i) {
             ramps.push_back(ramp.keys[i].first);
             ramps.push_back(ramp.keys[i].second);
@@ -1658,8 +1716,8 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
     };
     std::vector<RampAt> rampAt(stages.size()), rampAt2(stages.size());
     for (std::size_t k = 0; k < stages.size(); ++k) {
-        rampAt[k] = putRamp(stages[k].ramp, stages[k].tabled);
-        if (stages[k].hasRamp2) rampAt2[k] = putRamp(stages[k].ramp2, true);  // (RampAlong: by point index)
+        rampAt[k] = putRamp(stages[k].ramp, stages[k].tabled, stages[k].rampByArc, stages[k].rampSpan);
+        if (stages[k].hasRamp2) rampAt2[k] = putRamp(stages[k].ramp2, true, stages[k].rampByArc, stages[k].rampSpan);
     }
     if (ramps.empty()) ramps.push_back(0.0f);
     // The same profiles as the buffer holds (bit for bit: a drag of another param, a playback):
@@ -1793,7 +1851,8 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
             c.flag[3] = in ? static_cast<std::uint32_t>(in->centers) : 0u;  // (its root normals follow its frames)
             c.dispatch[1] = in ? static_cast<std::uint32_t>(in->samples) : 0u;  // a center's samples (look.slang clumpSamples)
         }
-        if (p.stage.kind == StageKind::Transform) std::memcpy(c.octaveSeeds, p.more, sizeof c.octaveSeeds);  // (look.slang gMore)
+        // (Transform's vectors, look.slang gMore; Curl's flatness and left-handed share, curlFlatness.)
+        if (p.stage.kind == StageKind::Transform || p.stage.kind == StageKind::Curl) std::memcpy(c.octaveSeeds, p.more, sizeof c.octaveSeeds);
         return c;
     };
     // FieldCS (and LongestCS before it) making a field's values from the points the stage takes.
@@ -2273,12 +2332,17 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
                 const ClumpInputs& in = *r.inputs[k].clump;
                 c.flag2[3] = in.spots ? 1u : 0u;  // centers on the scalp (ClumpInputs::spots)
                 const bool made = !in.curves;
-                // Frames for a volume (the lock round each center) or a flatness.
-                const bool framed = p.value[1] > 0.0f || p.value[2] > 0.0f;  // (volumize: a number, or 1 mapped)
+                // Frames for a volume (the lock round each center: volumize, or packing's radius in
+                // a center's variation) or a flatness.
+                bool packed = false;
+                if (in.variation) {
+                    for (std::size_t v = 3; v < in.variation->size() && !packed; v += 4) packed = (*in.variation)[v] > 0.0f;
+                }
+                const bool framed = p.value[1] > 0.0f || p.value[2] > 0.0f || packed;  // (volumize: a number, or 1 mapped)
                 // copyAmount on centers made here: resampled into a buffer of their own, then shared.
                 const bool share = made && in.neighbors && p.value2[2] > 0.0f && in.centers > 1;
                 const std::size_t centerGroups = (in.centers + 63) / 64;
-                if (in.centers > 0 && (made || !held_[k].framesMade)) {
+                if (in.centers > 0 && (made || !held_[k].framesMade || (framed && !held_[k].framesFramed))) {
                     // The centers' curves made from the points so far (the Clump's own strands), and
                     // with a volumize or a flatness their frames; their arc lengths where the
                     // curves are final (not shared after).
@@ -2297,7 +2361,10 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
                     cb.aux[0] = made ? auxBuffer(k, 2) : -1;
                     slots.push_back(centers);
                     steps.push_back({Kernel::Centers, cb, centerGroups, false, -3});
-                    if (!made) held_[k].framesMade = true;
+                    if (!made) {
+                        held_[k].framesMade = true;
+                        held_[k].framesFramed = framed && !share;
+                    }
                 }
                 if (share) {
                     StageConstants shared = c;
@@ -2355,14 +2422,15 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
                 b.aux[2] = auxBuffer(k, 0);  // the fields' tables, read as the clearance walk reads its
                 break;
             case StageKind::Noise: {
-                // Kinky in world space walks each strand's arc length: a thread a strand.
-                const bool byPoint = perPoint() && !(p.flag[1] != 0 && p.flag[2] != 0);
+                // Kinky in world space walks each strand's arc length, and keepLength (flag 3) rebuilds
+                // each strand from its root: a thread a strand.
+                const bool byPoint = perPoint() && !(p.flag[1] != 0 && p.flag[2] != 0) && p.flag[3] == 0;
                 kernel = byPoint ? Kernel::NoisePoints : Kernel::Noise;
                 groups = byPoint ? pointGroups : strandGroups;
                 break;
             }
             case StageKind::Curl: {
-                kernel = Kernel::Curl;
+                kernel = p.value2[2] != 0.0f ? Kernel::CurlKeep : Kernel::Curl;  // (keepLength: look.slang CurlKeepCS)
                 if (sharesBase()) groups = (n + 255) / 256;  // (the CPU's: four strands a thread, look.slang curlFour)
                 const CurlInputs* in = p.flag[2] != 0 && k < r.inputs.size() ? r.inputs[k].curl.get() : nullptr;
                 if (p.flag[2] != 0 && !in) throw std::runtime_error("GPU preview: Curl's clumps missing");
@@ -2396,6 +2464,7 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
             case StageKind::Direction: kernel = Kernel::Direction; b.aux[0] = auxBuffer(k, 0); break;
             case StageKind::Transform: kernel = Kernel::Transform; b.aux[0] = auxBuffer(k, 0); break;
             case StageKind::Displace: kernel = Kernel::Displace; b.aux[0] = auxBuffer(k, 0); break;
+            case StageKind::Roll: kernel = Kernel::Roll; b.aux[0] = auxBuffer(k, 0); break;
             case StageKind::Twist: {
                 kernel = Kernel::Twist;
                 const TwistInputs& in = *r.inputs[k].twist;

@@ -43,34 +43,36 @@
 
 // (Interpolate's other params pick each strand's guides and weights: the CPU's binding.)
 GROOMLAB_STAGE(Interpolate, "interpolate", "followBends", "falloff", "", "limitDistance followBends")
-GROOMLAB_STAGE(Length, "length", "keep fraction randomness", "", "", "affect keep fraction randomness seed")
-GROOMLAB_STAGE(Clump, "clump", "strength volumize flatness repelRadius strengthRandom strandStrengthRandom volumizeRandom", "volumizeProfile profile", "",
+GROOMLAB_STAGE(Length, "length", "keep fraction randomness length", "", "",
+               "affect keep fraction randomness seed length minLength newGrowth newGrowthLength")
+GROOMLAB_STAGE(Clump, "clump", "strength volumize flatness repelRadius strengthRandom volumizeRandom", "volumizeProfile profile", "",
                "affect strength repelRadius volumize flatness strengthRandom volumizeRandom seed")
 GROOMLAB_STAGE(Noise, "noise", "amplitude fraction frequency", "profile", "", "affect amplitude frequency fraction octaves seed")
 GROOMLAB_STAGE(Curl, "curl", "radius frequency randomness phase phaseRandom spacingRandom weight", "frequencyProfile profile", "weightDirection",
-               "affect radius frequency randomness phase phaseRandom coilWidths spacingRandom weight seed")
+               "affect radius frequency randomness phase phaseRandom coilWidths spacingRandom weight flatness leftHanded seed")
 GROOMLAB_STAGE(Width, "width", "width randomness", "profile", "", "affect width randomness seed")
 // (An auto Part's splitAngle and minLength pick which lines it finds: the CPU's.)
 GROOMLAB_STAGE(Part, "part", "strength width", "profile", "", "affect strength width")
 GROOMLAB_STAGE(Gravity, "gravity", "strength stiffness", "stiffnessProfile", "", "affect strength stiffness")
 // (Its strays are drawn on the GPU by ID: a fraction or seed dragged picks others.)
-GROOMLAB_STAGE(Flyaway, "flyaway", "stray fraction frequency start standOut lengthen", "", "", "affect stray fraction frequency start standOut lengthen seed")
+GROOMLAB_STAGE(Flyaway, "flyaway", "distance fraction frequency start standOut lengthen", "", "", "affect distance fraction frequency start standOut lengthen seed")
 // (Its offset a number of the kernel's, its fields' tables made for every offset sharing the CPU's
 // field: LookInputs::read. Its depth and softness make the tables: the CPU's.)
 GROOMLAB_STAGE(Collide, "collide", "", "", "", "affect offset")
-GROOMLAB_STAGE(Wind, "wind", "strength gust turbulence", "profile", "", "affect strength gust frequency speed turbulence seed")
+GROOMLAB_STAGE(Wind, "wind", "strength gust turbulence", "profile", "", "affect strength gust gustSize speed turbulence seed")
 GROOMLAB_STAGE(Blend, "blend", "mix", "profile", "", "mix")
 // (The hair grid's layout is the core strands' and the scalp's: none of these change it.)
 GROOMLAB_STAGE(SelfCollide, "selfCollide", "strength", "profile", "", "affect strength packing")
 GROOMLAB_STAGE(Static, "static", "strength randomness", "profile", "", "affect strength randomness")
 // The shapers working on each strand alone (transform_ops.cpp, deform_ops.cpp DisplaceOp,
-// extra_ops.cpp TwistOp). Direction's mapped fields are the ones it maps (directionMapped).
+// extra_ops.cpp TwistOp, roll_op.cpp RollOp). Direction's mapped fields are the ones it maps (directionMapped).
 GROOMLAB_STAGE(Bend, "bend", "angle start end randomness", "", "direction", "affect angle start end randomness seed")
-GROOMLAB_STAGE(Direction, "direction", "", "", "direction", "affect inclination roll strength inclinationRandom rollRandom seed")
+GROOMLAB_STAGE(Direction, "direction", "", "", "direction", "affect lift roll strength liftRandom rollRandom seed")
 GROOMLAB_STAGE(Transform, "transform", "scale scaleRandom", "", "translate rotate pivot translateRandom rotateRandom",
                "affect scale scaleRandom seed")
 GROOMLAB_STAGE(Displace, "displace", "distance", "profile", "direction", "affect distance")
 GROOMLAB_STAGE(Twist, "twist", "turns", "profile", "", "affect turns")
+GROOMLAB_STAGE(Roll, "roll", "length radius randomness", "", "direction", "affect length radius tighten randomness seed")
 // The shapers reading their neighbours or a reference (look_chain.cpp's section of them).
 // (BlendNeighbors' neighbors, Tangle's fraction, radius and seed pick whom a strand reads: the CPU's;
 // a Tangle strand's start and span are those of the strand its span's draw is (TangleInputs).)

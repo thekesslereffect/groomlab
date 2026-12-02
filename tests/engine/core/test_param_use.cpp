@@ -52,6 +52,7 @@ const std::map<std::string, std::string>& allowlist() {
         // the shaders (Maya's, Arnold's, Blender's), not the strands.
         {"FeatherColor.iridescenceColor", "render look (GroomSession::hairLook)"},
         {"FeatherColor.iridescenceShift", "render look (GroomSession::hairLook)"},
+        {"HairColor.coat", "render look (GroomSession::hairLook: Blender's Principled Hair Coat)"},
         // The slider range of the control a host makes for the node (Maya's ctl_ attribute).
         {"Control.min", "the host's control slider (hosts/maya/scripts/groomlab/params.py)"},
         {"Control.max", "the host's control slider (hosts/maya/scripts/groomlab/params.py)"},
@@ -65,7 +66,7 @@ const std::map<std::string, std::string>& allowlist() {
         {"Scalp.displacementZero", "the session's scalp (GroomSession::scalpDisplacements)"},
         // Read in viewport evaluations only (these states evaluate as renders do): test_cards.cpp's
         // Subdivide tests and the GPU preview's (look_chain.cpp).
-        {"Subdivide.viewportLevels", "viewport evaluations (EvalContext::viewport)"},
+        {"Resample.viewportLevels", "viewport evaluations (EvalContext::viewport)"},
         // Joining by tube: each braid's width when tubes are marked as braids, which the reference
         // groom has none of (test_tube_braids.cpp braids marked tubes).
         {"Braid.tubeWidth", "tubes marked as braids (test_tube_braids.cpp)"},
@@ -227,8 +228,15 @@ bool holds(const ParamCondition& condition, const State& s, const std::vector<Pa
     const ParamCondition* c = &condition;
     for (std::size_t hops = 0; c && !c->param.empty() && hops <= specs.size(); ++hops) {
         if (!s.params.has(c->param)) return false;
-        const std::string text = conditionText(s.params.get(c->param));
-        if (std::find(c->in.begin(), c->in.end(), text) == c->in.end()) return false;
+        if (c->above) {
+            const ParamValue& v = s.params.get(c->param);
+            const double* d = std::get_if<double>(&v);
+            const std::int64_t* i = std::get_if<std::int64_t>(&v);
+            if (!std::holds_alternative<MapRef>(v) && !((d ? *d : i ? static_cast<double>(*i) : 0.0) > *c->above)) return false;
+        } else {
+            const std::string text = conditionText(s.params.get(c->param));
+            if (std::find(c->in.begin(), c->in.end(), text) == c->in.end()) return false;
+        }
         const auto on = std::find_if(specs.begin(), specs.end(), [&](const ParamSpec& p) { return p.name == c->param; });
         c = on == specs.end() ? nullptr : &on->showWhen;
     }
@@ -478,6 +486,7 @@ TEST(ParamUse, EveryDeclaredParamIsReadWhereItShows) {
         }
         for (const ParamSpec& spec : specs) {
             const std::string name = type + "." + spec.name;
+            if (spec.retired > 0) continue;  // (shown on older nodes alone, which read it: MeshDistance's invert)
             if (!covered.count(spec.name) && !allowlist().count(name)) dead.push_back(name);
             if (covered.count(spec.name) && allowlist().count(name)) {
                 ADD_FAILURE() << name << " is read by its operator: drop it from the allowlist";

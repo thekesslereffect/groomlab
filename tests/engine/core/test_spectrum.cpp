@@ -33,8 +33,9 @@ StrandsPtr helices(int count, float radius, float pitch, float length = 12.0f, i
     return s;
 }
 
-StrandsPtr spectrum(const StrandsPtr& in, const std::function<void(ParamSet&)>& set) {
+StrandsPtr spectrum(const StrandsPtr& in, const std::function<void(ParamSet&)>& set, int version = 0) {
     auto node = OperatorRegistry::instance().create(op::kSpectrum);
+    if (version > 0) node->setNodeVersion(version);  // (0: the newest)
     set(node->params());
     ExternalInputs ext;
     EvalContext ctx;
@@ -136,6 +137,41 @@ TEST(Spectrum, StrengthBlendsTowardTheResult) {
     EXPECT_FLOAT_EQ(none, offLine(*frizz, 0));
     EXPECT_GT(half, full);
     EXPECT_LT(half, none);
+}
+
+TEST(Spectrum, ANewNodeGivesTheStrandsBack) {
+    // Version 2: every band kept by default, a new node the identity (version 1 took the frizz out).
+    const StrandsPtr in = helices(2, 0.08f, 0.3f);
+    EXPECT_EQ(spectrum(in, [](ParamSet&) {}), in);
+}
+
+TEST(Spectrum, TheBandsAreAlongTheHairHoweverItsPointsAreSpaced) {
+    // A frizz helix sampled densely at the root and sparsely at the tip (its points at the square
+    // of their share): version 2 measures its bands along the hair, so taking the high band out
+    // straightens it all along; version 1 read them by point index at the mean segment, too short a
+    // stretch of hair where the points crowd.
+    auto s = std::make_shared<StrandSet>();
+    std::vector<Vec3f> p;
+    const int points = 385;
+    for (int k = 0; k < points; ++k) {
+        const float u = static_cast<float>(k) / static_cast<float>(points - 1);
+        const float y = 12.0f * u * u;
+        const float a = 6.2831853f * y / 0.3f;
+        p.push_back({0.08f * (std::cos(a) - 1.0f), y, 0.08f * std::sin(a)});
+    }
+    s->addStrand(1, p);
+    const StrandsPtr uneven = s;
+    auto straightened = [&](int version) {
+        return spectrum(uneven, [](ParamSet& q) {
+            q.set("highGain", 0.0);
+            q.set("highWavelength", 2.0);
+        }, version);
+    };
+    const StrandsPtr now = straightened(0), before = straightened(1);
+    expectRootsAndLengthsKept(*uneven, *now);
+    const float reach = (now->strandPoints(0)[points - 1] - now->strandPoints(0)[0]).length();
+    EXPECT_LT(offLine(*now, 0), 0.01f * reach) << "straightened all along";
+    EXPECT_GT(offLine(*before, 0), 1.5f * offLine(*now, 0)) << "version 1: the crowded root's frizz left in part";
 }
 
 }  // namespace

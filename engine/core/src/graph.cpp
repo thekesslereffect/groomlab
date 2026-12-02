@@ -626,6 +626,54 @@ const char* valueKind(const Value& v) {
 
 }  // namespace
 
+namespace {
+
+// A param keyed, or fed by a wire, under the name a converting rename retired (graph_io keeps those
+// links under the old name, their values in its units): the param it is now (ParamSpec::renamedFrom
+// with a renamedValue other than Same); null for any other name.
+const ParamSpec* retiredTarget(const std::vector<ParamSpec>& specs, const std::string& param) {
+    for (const ParamSpec& s : specs) {
+        if (s.renamedFrom == param && s.renamedValue != ParamSpec::Renamed::Same) return &s;
+    }
+    return nullptr;
+}
+// The old param's number in the new one's terms (graph_io's renamedNumber).
+double retiredNumber(double v, ParamSpec::Renamed how) {
+    switch (how) {
+        case ParamSpec::Renamed::Complement90: return 90.0 - v;
+        case ParamSpec::Renamed::Reciprocal: return v != 0.0 ? 1.0 / v : 0.0;
+        default: return v;
+    }
+}
+// A value set under a retired name, in the new param's terms: a number converted, anything else as it is.
+ParamValue retiredValue(const ParamValue& v, ParamSpec::Renamed how) {
+    if (const double* d = std::get_if<double>(&v)) return retiredNumber(*d, how);
+    if (const std::int64_t* i = std::get_if<std::int64_t>(&v)) return retiredNumber(static_cast<double>(*i), how);
+    return v;
+}
+// A field wired in under a retired name, read in the new param's terms.
+class RetiredField : public FieldValue {
+public:
+    RetiredField(FieldPtr inner, ParamSpec::Renamed how) : inner_(std::move(inner)), how_(how) {}
+    float atRoot(const StrandRoot& root) const override { return f(inner_->atRoot(root)); }
+    float at(const StrandSet& strands, std::size_t s) const override { return f(inner_->at(strands, s)); }
+    float atPoint(const StrandSet& strands, std::size_t s, std::size_t p) const override { return f(inner_->atPoint(strands, s, p)); }
+    bool perPoint() const override { return inner_->perPoint(); }
+    // (A complement's largest is 90 less the inner's least, which a field does not say: 90 bounds it.)
+    float maximum() const override { return how_ == ParamSpec::Renamed::Complement90 ? 90.0f : f(inner_->maximum()); }
+    void validate(const StrandSet& strands) const override { inner_->validate(strands); }
+    bool readsPositions() const override { return inner_->readsPositions(); }
+    bool strandLocal() const override { return inner_->strandLocal(); }
+    float longestRead() const override { return inner_->longestRead(); }
+
+private:
+    float f(float v) const { return static_cast<float>(retiredNumber(static_cast<double>(v), how_)); }
+    FieldPtr inner_;
+    ParamSpec::Renamed how_;
+};
+
+}  // namespace
+
 std::vector<PortSpec> Graph::inputSpecs(NodeId id) const {
     const Node& node = nodeRecord(id);
     std::vector<PortSpec> specs = node.op->inputs();
@@ -634,9 +682,12 @@ std::vector<PortSpec> Graph::inputSpecs(NodeId id) const {
     for (const std::string& p : node.paramInputs) {
         const auto it = std::find_if(params.begin(), params.end(), [&](const ParamSpec& s) { return s.name == p; });
         PortSpec port{p, PortType::Field, true};  // a param its node no longer has (a compound's definition changed)
-        if (it != params.end()) {
-            paramPortSpec(*it, &port);
-            if (it->colorField) port.valueKind = ValueKind::Vec3;
+        // (A name a converting rename retired: its new param's port, under the old name its wire has.)
+        const ParamSpec* spec = it != params.end() ? &*it : retiredTarget(params, p);
+        if (spec) {
+            paramPortSpec(*spec, &port);
+            port.name = p;
+            if (spec->colorField) port.valueKind = ValueKind::Vec3;
         }
         specs.push_back(port);
     }
@@ -645,9 +696,14 @@ std::vector<PortSpec> Graph::inputSpecs(NodeId id) const {
 
 bool Graph::valueSlot(const Node& node, std::size_t k) const {
     if (k >= node.paramInputs.size()) return false;
-    for (const ParamSpec& s : nodeParamSpecs(*node.op)) {
+    const std::vector<ParamSpec> specs = nodeParamSpecs(*node.op);
+    for (const ParamSpec& s : specs) {
         PortSpec port;
         if (s.name == node.paramInputs[k]) return paramPortSpec(s, &port) && port.type == PortType::Value;
+    }
+    if (const ParamSpec* now = retiredTarget(specs, node.paramInputs[k])) {  // (a converting rename's old name)
+        PortSpec port;
+        return paramPortSpec(*now, &port) && port.type == PortType::Value;
     }
     return false;
 }
@@ -670,8 +726,9 @@ void Graph::setParamInputs(NodeId id, std::vector<std::string> params) {
     const auto ports = node.op->inputs();
     const std::vector<ParamSpec> specs = nodeParamSpecs(*node.op);
     for (const std::string& p : params) {
-        const auto spec = std::find_if(specs.begin(), specs.end(), [&](const ParamSpec& s) { return s.name == p; });
-        if (spec == specs.end()) throw GraphError(node.op->typeName() + " has no param '" + p + "' to expose");
+        auto named = std::find_if(specs.begin(), specs.end(), [&](const ParamSpec& s) { return s.name == p; });
+        const ParamSpec* spec = named != specs.end() ? &*named : retiredTarget(specs, p);  // (a retired name: its new param's)
+        if (!spec) throw GraphError(node.op->typeName() + " has no param '" + p + "' to expose");
         if (!paramPortSpec(*spec, nullptr)) {
             throw GraphError(node.op->typeName() + " param '" + p + "' cannot be an input: " +
                              (spec->port == ParamSpec::Port::None ? "it sets the node's own ports"
@@ -699,6 +756,7 @@ const ParamValue* keyedKind(const Operator& op, const std::string& param, const 
     for (const ParamSpec& s : specs) {
         if (s.name == param) *spec = &s;
     }
+    if (!*spec) *spec = retiredTarget(specs, param);  // (a converting rename's old name: the new param's)
     if (*spec) return &(*spec)->defaultValue;
     return op.params().has(param) ? &op.params().get(param) : nullptr;
 }
@@ -737,8 +795,9 @@ void Graph::setParamControls(NodeId id, std::map<std::string, std::vector<std::s
             continue;
         }
         // No longer linked: back to its own value if the last evaluation set it.
-        if (keyed.hasApplied && node.op->params().has(param) && sameParam(node.op->params().get(param), keyed.applied)) {
-            node.op->params().set(param, keyed.own);
+        const std::string& set = keyed.target.empty() ? param : keyed.target;
+        if (keyed.hasApplied && node.op->params().has(set) && sameParam(node.op->params().get(set), keyed.applied)) {
+            node.op->params().set(set, keyed.own);
         }
         it = node.keyed.erase(it);
     }
@@ -750,7 +809,8 @@ ParamSet Graph::storedParams(NodeId id) const {
     out.clearFields();
     for (const auto* set : {&node.keyed, &node.driven}) {
         for (const auto& [param, keyed] : *set) {
-            if (keyed.hasApplied && out.has(param) && sameParam(out.get(param), keyed.applied)) out.set(param, keyed.own);
+            const std::string& name = keyed.target.empty() ? param : keyed.target;  // (a retired name's: its new param)
+            if (keyed.hasApplied && out.has(name) && sameParam(out.get(name), keyed.applied)) out.set(name, keyed.own);
         }
     }
     return out;
@@ -770,8 +830,9 @@ void Graph::releaseDriven(Node& node) {
         }
         // No Value sets it now: back to its own value, if what it holds is what the input set.
         const Node::Keyed& d = it->second;
-        if (d.hasApplied && node.op->params().has(it->first) && sameParam(node.op->params().get(it->first), d.applied)) {
-            node.op->params().set(it->first, d.own);
+        const std::string& set = d.target.empty() ? it->first : d.target;
+        if (d.hasApplied && node.op->params().has(set) && sameParam(node.op->params().get(set), d.applied)) {
+            node.op->params().set(set, d.own);
         }
         it = node.driven.erase(it);
     }
@@ -783,6 +844,10 @@ void Graph::applyValueInputs(NodeId id, const EvalContext& ctx, Keys& keys, Tran
     for (std::size_t slot = 0; slot < nodeRecord(id).inputs.size(); ++slot) {
         applyValueInputs(nodeRecord(id).inputs[slot], ctx, keys, transient, done);
     }
+    driveParams(id, ctx, keys, transient);
+}
+
+void Graph::driveParams(NodeId id, const EvalContext& ctx, Keys& keys, Transient* transient) {
     Node& node = nodeRecord(id);
     releaseDriven(node);
     node.drivenVaries = false;
@@ -794,8 +859,11 @@ void Graph::applyValueInputs(NodeId id, const EvalContext& ctx, Keys& keys, Tran
         if (slot >= node.inputs.size() || node.inputs[slot] == kNoNode || !valueSlot(node, k)) continue;
         const std::string& param = node.paramInputs[k];
         if (specs.empty()) specs = nodeParamSpecs(*node.op);
-        const auto spec = std::find_if(specs.begin(), specs.end(), [&](const ParamSpec& s) { return s.name == param; });
-        if (spec == specs.end()) continue;
+        const auto named = std::find_if(specs.begin(), specs.end(), [&](const ParamSpec& s) { return s.name == param; });
+        // (Under a name a converting rename retired: the new param, the value in the old units converted.)
+        const ParamSpec* spec = named != specs.end() ? &*named : retiredTarget(specs, param);
+        if (!spec) continue;
+        const std::string& target = spec->name;
         auto fail = [&](const std::string& message) {
             const std::string what = node.op->typeName() + " param '" + param + "' " + message;
             throw GraphError(node.label.empty() ? what : "node '" + node.label + "': " + what);
@@ -819,11 +887,13 @@ void Graph::applyValueInputs(NodeId id, const EvalContext& ctx, Keys& keys, Tran
         } catch (const GraphError& e) {
             fail(std::string("is fed a value it cannot take: ") + e.what());
         }
+        if (target != param) set = retiredValue(set, spec->renamedValue);
         Node::Keyed& d = node.driven[param];
-        const ParamValue current = node.op->params().has(param) ? node.op->params().get(param) : spec->defaultValue;
+        if (target != param) d.target = target;
+        const ParamValue current = node.op->params().has(target) ? node.op->params().get(target) : spec->defaultValue;
         // Set since the last evaluation (loaded, edited): its own value.
         if (!d.hasApplied || !sameParam(current, d.applied)) d.own = current;
-        node.op->params().set(param, set);
+        node.op->params().set(target, set);
         d.applied = set;
         d.hasApplied = true;
         node.drivenVaries = node.drivenVaries || varies;
@@ -850,8 +920,11 @@ void Graph::applyControls(const EvalContext& ctx) {
             const ParamSpec* spec = nullptr;
             const ParamValue* kind = keyedKind(op, param, &spec);
             if (!kind) continue;
+            // (Under a name a converting rename retired: the new param, the controls' values converted.)
+            const std::string target = spec ? spec->name : param;
             Node::Keyed& keyed = node.keyed[param];
-            const ParamValue current = op.params().has(param) ? op.params().get(param) : *kind;
+            if (target != param) keyed.target = target;
+            const ParamValue current = op.params().has(target) ? op.params().get(target) : *kind;
             // Set since the last evaluation (loaded, edited, a compound's exposed value): its own value.
             if (!keyed.hasApplied || !sameParam(current, keyed.applied)) keyed.own = current;
             float values[3] = {0.0f, 0.0f, 0.0f};
@@ -875,8 +948,9 @@ void Graph::applyControls(const EvalContext& ctx) {
                 } else {
                     value = static_cast<double>(values[0]);
                 }
+                if (target != param) value = retiredValue(value, spec->renamedValue);
             }
-            op.params().set(param, value);
+            op.params().set(target, value);
             keyed.applied = value;
             keyed.hasApplied = true;
         }
@@ -968,6 +1042,7 @@ std::map<NodeId, Graph::Resolution> Graph::strandResolutions(bool viewport) cons
             if (src != kNoNode) readers[src].push_back(id);
         }
         if (node.op->typeName() != op::kResample || off(node, viewport)) continue;
+        if (node.op->params().getString("mode") == "subdivide") continue;  // (asks nothing: its points its own)
         if (!live.empty() && !live.count(id)) continue;
         PortType type = PortType::Curves;
         try {
@@ -1057,6 +1132,10 @@ std::string Graph::strandResolutionNote(NodeId id, bool viewport) const {
     } catch (const GraphError&) {
         return {};
     }
+    if (node.op->params().getString("mode") == "subdivide") {
+        return "Subdivides: it sets no Scatter's resolution (the strands grow with another Resample's segments), and only "
+               "what comes after it pays for its points";
+    }
     const std::set<NodeId> live = nodesReachingOutput();
     if (fedNothing(id) && !live.empty()) {
         return "Fed nothing: it sets no Scatter's resolution (connect it after the strands it should resample)";
@@ -1107,10 +1186,12 @@ std::string Graph::strandResolutionNote(NodeId id, bool viewport) const {
 }
 
 EvalContext Graph::nodeContext(NodeId id, const EvalContext& ctx, const Keys& keys) const {
-    if (keys.segments.empty()) return ctx;
     EvalContext out = ctx;
-    const auto it = keys.segments.find(id);
-    out.strandSegments = it == keys.segments.end() ? 0 : it->second.segments;
+    if (!keys.segments.empty()) {
+        const auto it = keys.segments.find(id);
+        out.strandSegments = it == keys.segments.end() ? 0 : it->second.segments;
+    }
+    if (const auto it = keys.externals.find(id); it != keys.externals.end()) out.externals = it->second;
     return out;
 }
 
@@ -1138,10 +1219,11 @@ std::uint64_t Graph::computeKey(NodeId id, const EvalContext& ctx, Keys& memo) c
     // A node kept at an older behaviour (Operator::nodeVersion) is another result.
     if (node.op->nodeVersion() != node.op->version()) key = hashCombine(key, 0x7E5000u + static_cast<unsigned>(node.op->nodeVersion()));
     key = hashCombine(key, node.op->cacheSalt());
-    key = hashCombine(key, node.op->contextSalt(nodeContext(id, ctx, memo)));
+    const EvalContext nodeCtx = nodeContext(id, ctx, memo);
+    key = hashCombine(key, node.op->contextSalt(nodeCtx));
     key = hashCombine(key, mapParamsKey(node.op->params(), ctx));
     for (const std::string& name : node.op->externalInputs()) {
-        const ExternalInputs::Entry* e = ctx.externals ? ctx.externals->find(name) : nullptr;
+        const ExternalInputs::Entry* e = nodeCtx.externals ? nodeCtx.externals->find(name) : nullptr;
         key = hashString(key, name);
         key = hashCombine(key, e ? node.op->externalKey(name, *e) : 0);
     }
@@ -1476,14 +1558,27 @@ std::vector<Value> Graph::evaluateWithKeys(NodeId id, const EvalContext& graphCt
         const auto ownSpecs = node.op->inputs();
         // Exposed params: plug the connected fields in for this evaluation only.
         ParamSet& params = node.op->params();
+        std::vector<ParamSpec> exposedSpecs;
         for (std::size_t k = 0; k < node.paramInputs.size(); ++k) {
-            if (FieldPtr field = valueAs<FieldPtr>(inputValues[own + k])) params.setField(node.paramInputs[k], field);
-            if (CurvePtr curve = valueAs<CurvePtr>(inputValues[own + k])) params.setCurve(node.paramInputs[k], curve);
+            // (Under a name a converting rename retired: the field plugged into the new param, read
+            // in its terms.)
+            std::string name = node.paramInputs[k];
+            const ParamSpec* retired = nullptr;
+            if (!params.has(name)) {
+                if (exposedSpecs.empty()) exposedSpecs = nodeParamSpecs(*node.op);
+                retired = retiredTarget(exposedSpecs, name);
+                if (retired) name = retired->name;
+            }
+            auto plug = [&](FieldPtr field) {
+                params.setField(name, retired ? FieldPtr(std::make_shared<RetiredField>(std::move(field), retired->renamedValue)) : std::move(field));
+            };
+            if (FieldPtr field = valueAs<FieldPtr>(inputValues[own + k])) plug(std::move(field));
+            if (CurvePtr curve = valueAs<CurvePtr>(inputValues[own + k])) params.setCurve(name, curve);
             // A Value in a Field slot: its number on every strand (one in a Value slot set the
             // param already: applyValueInputs).
             const UniformPtr uniform = valueAs<UniformPtr>(inputValues[own + k]);
             if (uniform && !node.driven.count(node.paramInputs[k])) {
-                if (const FieldPtr constant = uniformField(*uniform)) params.setField(node.paramInputs[k], constant);
+                if (const FieldPtr constant = uniformField(*uniform)) plug(constant);
             }
         }
         // Its affect (commonParamSpecs; a field plugged into it too): all (as ever), none (its input
@@ -1994,6 +2089,179 @@ Value Graph::evaluateOutput(NodeId id, std::size_t output, const EvalContext& ct
     return output < outs.size() ? std::move(outs[output]) : Value{};
 }
 
+std::vector<std::pair<NodeId, SoftPart>> Graph::softPartNodes(const std::set<NodeId>& live, const EvalContext& ctx, Keys& keys,
+                                                              Transient* transient) {
+    std::vector<std::pair<NodeId, SoftPart>> out;
+    std::set<NodeId> valuesSet;
+    for (const NodeId id : nodeIds()) {
+        Node& node = nodeRecord(id);
+        const std::string type = node.op->typeName();
+        if (type != op::kPart && type != op::kCompound) continue;
+        if (off(node, ctx.viewport) || affectOf(*node.op) == AffectKind::None || (!live.empty() && !live.count(id))) continue;
+        // Its params as they evaluate: what Value inputs set, and a field plugged into the strength.
+        // An input that cannot be read leaves them as they are (the node says so as it evaluates).
+        FieldPtr plugged;
+        std::uint64_t pluggedKey = 0;
+        const std::size_t own = node.op->inputs().size();
+        try {
+            for (std::size_t k = 0; k < node.paramInputs.size(); ++k) {
+                const std::size_t slot = own + k;
+                const NodeId src = slot < node.inputs.size() ? node.inputs[slot] : kNoNode;
+                const bool value = src != kNoNode && valueSlot(node, k);
+                if (src == kNoNode || (!value && (type != op::kPart || node.paramInputs[k] != "strength"))) continue;
+                applyValueInputs(src, ctx, keys, transient, valuesSet);
+                if (value) continue;
+                const std::vector<Value> outs = evaluateWithKeys(src, ctx, keys, transient);
+                const std::size_t output = node.inputOutputs[slot];
+                const Value v = output < outs.size() ? outs[output] : Value{};
+                plugged = valueAs<FieldPtr>(v);
+                if (const UniformPtr uniform = valueAs<UniformPtr>(v)) plugged = uniformField(*uniform);
+                pluggedKey = hashCombine(computeKey(src, ctx, keys), output);
+            }
+            driveParams(id, ctx, keys, transient);
+        } catch (const GraphError&) {
+        }
+        std::vector<SoftPart> parts;
+        node.op->softParts(ctx, &parts);
+        for (SoftPart& part : parts) {
+            if (plugged) {
+                part.strength.setField("strength", plugged);
+                part.key = pluggedKey;
+            }
+            out.emplace_back(id, std::move(part));
+        }
+    }
+    return out;
+}
+
+std::vector<SoftPart> Graph::softParts(NodeId output, const EvalContext& ctx) {
+    // The nodes making the output.
+    std::set<NodeId> live;
+    std::vector<NodeId> stack{output};
+    while (!stack.empty()) {
+        const NodeId n = stack.back();
+        stack.pop_back();
+        if (n == kNoNode || !live.insert(n).second) continue;
+        const Node& up = nodeRecord(n);
+        stack.insert(stack.end(), up.inputs.begin(), up.inputs.end());
+    }
+    applyControls(ctx);
+    Keys keys;
+    Transient transient;
+    std::vector<SoftPart> out;
+    for (auto& [id, part] : softPartNodes(live, ctx, keys, &transient)) out.push_back(std::move(part));
+    return out;
+}
+
+void Graph::softenParts(const EvalContext& ctx, Keys& keys) {
+    const PartsPtr base = valueAs<PartsPtr>(ctx.external("parts"));
+    if (!base || base->empty()) return;
+    // (Their params' own keys: nothing made here is keyed by the parts they soften.)
+    Keys own;
+    own.segments = keys.segments;
+    Transient transient;
+    const auto softs = softPartNodes(nodesReachingOutput(), ctx, own, cacheIntermediates_ ? nullptr : &transient);
+    keys.ran.insert(own.ran.begin(), own.ran.end());
+    if (softs.empty()) {
+        softParts_.clear();
+        return;
+    }
+    // The Part nodes after each node (through any input), by their place in `softs`.
+    std::map<NodeId, std::set<std::size_t>> after;
+    for (std::size_t i = 0; i < softs.size(); ++i) {
+        std::vector<NodeId> stack = nodeRecord(softs[i].first).inputs;
+        while (!stack.empty()) {
+            const NodeId n = stack.back();
+            stack.pop_back();
+            if (n == kNoNode || !after[n].insert(i).second) continue;
+            const Node& up = nodeRecord(n);
+            stack.insert(stack.end(), up.inputs.begin(), up.inputs.end());
+        }
+    }
+    std::map<std::uint64_t, PartsPtr> made;
+    std::map<std::set<std::size_t>, const ExternalInputs*> bySet;
+    for (const auto& [id, parts] : after) {
+        const ExternalInputs*& externals = bySet[parts];
+        if (!externals) {
+            std::vector<const SoftPart*> these;
+            for (const std::size_t i : parts) these.push_back(&softs[i].second);
+            const PartsPtr soft = softenedParts(base, these, ctx, &made);
+            keys.softened.emplace_back();
+            keys.softened.back().setParent(ctx.externals);
+            keys.softened.back().set("parts", soft, soft->contentHash());
+            externals = &keys.softened.back();
+        }
+        keys.externals[id] = externals;
+    }
+    softParts_ = std::move(made);
+}
+
+PartsPtr Graph::softenedParts(const PartsPtr& base, const std::vector<const SoftPart*>& softs, const EvalContext& ctx,
+                              std::map<std::uint64_t, PartsPtr>* made) const {
+    // Keyed by the parts, each node's strength and what a map or field of it reads, and the guides a
+    // guide layer blends from.
+    const ExternalInputs::Entry* partsEntry = ctx.externals ? ctx.externals->find("parts") : nullptr;
+    const ExternalInputs::Entry* guidesEntry = ctx.externals ? ctx.externals->find("guides") : nullptr;
+    std::uint64_t key = hashCombine(partsEntry ? partsEntry->hash : 0, 0x50F7u);
+    for (const SoftPart* soft : softs) {
+        const ParamValue& strength = soft->strength.get("strength");
+        key = hashString(hashParam(key, strength), soft->part);
+        key = hashCombine(hashCombine(key, mapParamsKey(soft->strength, ctx)), soft->key);
+        if (const MapRef* map = std::get_if<MapRef>(&strength); map && map->source == MapRef::Source::Guide) {
+            key = hashCombine(key, guidesEntry ? guidesEntry->hash : 0);
+        }
+    }
+    if (const auto it = made->find(key); it != made->end()) return it->second;
+    if (const auto it = softParts_.find(key); it != softParts_.end()) return (*made)[key] = it->second;
+    // Each strength as a field on the scalp (read at the rest point's nearest root), else its number.
+    const MeshPtr scalp = valueAs<MeshPtr>(ctx.external("scalp"));
+    const GuidesPtr guides = valueAs<GuidesPtr>(ctx.external("guides"));
+    struct Reader {
+        std::string only;
+        std::shared_ptr<const ScalarField> field;  // a map's or a plugged field's; null: `constant`
+        float constant = 1.0f;
+    };
+    std::vector<Reader> readers;
+    bool mapped = false;
+    for (const SoftPart* soft : softs) {
+        Reader r;
+        r.only = soft->part;
+        try {
+            auto field = std::make_shared<const ScalarField>(soft->strength, "strength", scalp.get(), guides.get());
+            if (field->isConstant()) {
+                r.constant = field->maximum();
+            } else if (scalp) {
+                r.field = std::move(field);
+                mapped = true;
+            }
+        } catch (const GraphError&) {  // (a map it cannot read: the Part node says so as it evaluates)
+        }
+        readers.push_back(std::move(r));
+    }
+    const MeshPtr rest = mapped && scalp ? (scalp->hasRest() ? std::make_shared<const ScalpMesh>(scalp->restPose()) : scalp) : nullptr;
+    // A part none of them names: as firm as it was; one several name, as firm as the firmest says.
+    PartLines::Firmness firmness = [readers, names = base->names(), rest, scalp, guides](int part, const Vec3f& q) {
+        const std::string& name = part >= 0 && static_cast<std::size_t>(part) < names.size() ? names[static_cast<std::size_t>(part)] : std::string();
+        float most = -1.0f;
+        bool rooted = false;
+        StrandRoot root;
+        for (const Reader& r : readers) {
+            if (!r.only.empty() && r.only != name) continue;
+            float v = r.constant;
+            if (r.field) {
+                if (!rooted) {
+                    root = rest ? rest->closestPoint(q).root : StrandRoot{};
+                    rooted = true;
+                }
+                v = root.face >= 0 ? r.field->atRoot(root) : 1.0f;
+            }
+            most = std::max(most, std::clamp(v, 0.0f, 1.0f));
+        }
+        return most;
+    };
+    return (*made)[key] = base->withFirmness(std::move(firmness), key);
+}
+
 std::vector<Value> Graph::evaluateOutputs(NodeId id, const EvalContext& ctx) {
     // Strand resolution is the Resample node's: Scatter only places roots and grows them with the
     // most segments any Resample downstream of it asks for (8 without), whichever node is being
@@ -2016,6 +2284,7 @@ std::vector<Value> Graph::evaluateOutputs(NodeId id, const EvalContext& ctx) {
             std::unordered_map<std::uint64_t, Adopted>& adopted;
             ~Release() { adopted.clear(); }
         } release{adopted_};
+        softenParts(ctx, keys);
         // Params a Value input drives take its value (so they key the cache too).
         applyValueInputs(id, ctx, keys, nullptr, valuesSet);
         std::vector<Value> result = evaluateWithKeys(id, ctx, keys, nullptr);
@@ -2040,6 +2309,7 @@ std::vector<Value> Graph::evaluateOutputs(NodeId id, const EvalContext& ctx) {
         return result;
     }
     adopted_.clear();
+    softenParts(ctx, keys);
     {
         Transient values;  // the values' own evaluations, kept for nothing after
         applyValueInputs(id, ctx, keys, &values, valuesSet);

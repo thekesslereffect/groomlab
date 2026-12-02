@@ -96,12 +96,31 @@ std::vector<float>* pointChannelOfLast(StrandSet& out, const std::string& name, 
 
 StrandsPtr EngineStage::run(const StrandsPtr& in, const std::vector<std::uint32_t>* which, StrandSet* out) const {
     gpu::StageParamReader reader(params, "");
+    reader.nodeVersion = nodeVersion;
     gpu::StageInputs inputs;
     if (direction) {
         reader.directions = true;
         auto ways = std::make_shared<std::vector<Vec3f>>(which ? which->size() : in->strandCount());
         parallelFor(0, ways->size(), [&](std::size_t k) { (*ways)[k] = direction(which ? (*which)[k] : k); }, 4096);
         inputs.directions = std::move(ways);
+    }
+    if (wetness) {
+        if (!which) {
+            inputs.wetness = wetness;
+        } else {
+            auto listed = std::make_shared<std::vector<float>>(which->size());
+            for (std::size_t k = 0; k < which->size(); ++k) (*listed)[k] = (*wetness)[(*which)[k]];
+            inputs.wetness = std::move(listed);
+        }
+    }
+    if (bendScales) {
+        if (!which) {
+            inputs.bendScales = bendScales;
+        } else {
+            auto listed = std::make_shared<std::vector<float>>(which->size());
+            for (std::size_t k = 0; k < which->size(); ++k) (*listed)[k] = (*bendScales)[(*which)[k]];
+            inputs.bendScales = std::move(listed);
+        }
     }
     if (!which) return gpu::runStage(kind, reader, in, scalp, std::move(inputs));
     gpu::runStageOnStrands(kind, reader, in, *which, scalp, *out, std::move(inputs));

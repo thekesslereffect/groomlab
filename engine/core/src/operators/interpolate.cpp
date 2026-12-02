@@ -44,7 +44,7 @@
 // Guides are resampled to a common count that is never below the strands'
 // own resolution, so detailed guides (curls) keep their shape. Blending
 // offsets of guides that point different ways shortens the result;
-// `preserveLength` scales it back to the guides' blended length.
+// it is scaled back to the guides' blended length (hair does not shrink).
 //
 // A shape carried rigidly from a guide's root to a strand's does not know the skin under the
 // strand: where that bulges more than the skin under the guide (an ear, a cheek, the neck, the
@@ -266,9 +266,43 @@ bool curlOf(const Vec3f* p, std::size_t n, float sigma, std::vector<Vec3f>& way,
     return true;
 }
 
+// How many turns a polyline's swing makes about its smoothing (curlOf's `way` and `low`): the
+// angles between successive swings across the smoothed way, each counted while both swing by more
+// than kSwingFloor (a straight strand's small wobble counts none), over a whole turn. A helix
+// counts a turn a wave, a planar wave one a wave (its swing flips twice a wave), a bend at most
+// half of one (its swing one way, then perhaps flipped once).
+constexpr float kSwingFloor = 0.05f;
+float swingTurns(const std::vector<Vec3f>& way, const std::vector<Vec3f>& low) {
+    float angle = 0.0f;
+    Vec3f before;
+    bool had = false;
+    for (std::size_t j = 0; j < way.size(); ++j) {
+        const float l = low[j].length();
+        const Vec3f axis = l > 1e-6f ? low[j] * (1.0f / l) : Vec3f{};
+        const Vec3f r = way[j] - low[j];
+        const Vec3f across = r - axis * r.dot(axis);
+        const float a = across.length();
+        if (!(a > kSwingFloor * std::max(l, 1e-3f))) {
+            had = false;
+            continue;
+        }
+        const Vec3f unit = across * (1.0f / a);
+        if (had) angle += std::acos(std::clamp(unit.dot(before), -1.0f, 1.0f));
+        before = unit;
+        had = true;
+    }
+    return angle / 6.2831853f;
+}
+// What share of a guide's swing is curl by its turns (Interpolate version 3): none under three
+// quarters of a turn (a bend, an S), all from a turn and a quarter.
+float curlShareOfTurns(float turns) { return std::clamp((turns - 0.75f) / 0.5f, 0.0f, 1.0f); }
+
 // A guide's curl envelope at `samples` samples (its rows: offsets from its root, `stride` floats a
-// row) into `to` (samples - 1 values; 0 where it has none), smoothed over curlLength.
-void guideCurlEnvelope(const float* rows, std::size_t stride, std::size_t samples, float length, float curlLength, float* to) {
+// row) into `to` (samples - 1 values; 0 where it has none), smoothed over curlLength. `byTurns`
+// (version 3): scaled by its share of curl by the turns its swing makes (curlShareOfTurns), so a
+// guide that only bends has none, however short it is against curlLength.
+void guideCurlEnvelope(const float* rows, std::size_t stride, std::size_t samples, float length, float curlLength, float* to,
+                       bool byTurns) {
     std::fill(to, to + (samples > 0 ? samples - 1 : 0), 0.0f);
     if (samples < 3 || !(length > 0.0f) || !(curlLength > 0.0f)) return;
     thread_local std::vector<Vec3f> points, way, low;
@@ -277,13 +311,16 @@ void guideCurlEnvelope(const float* rows, std::size_t stride, std::size_t sample
     for (std::size_t j = 0; j < samples; ++j) points[j] = Vec3f(rows[j], rows[stride + j], rows[2 * stride + j]);
     const float step = length / static_cast<float>(samples - 1);
     if (!curlOf(points.data(), samples, kCurlWaveToSigma * curlLength / step, way, low, envelope)) return;
-    std::copy(envelope.begin(), envelope.end(), to);
+    const float share = byTurns ? curlShareOfTurns(swingTurns(way, low)) : 1.0f;
+    for (std::size_t j = 0; j < envelope.size(); ++j) to[j] = envelope[j] * share;
 }
 
 // keepCurls on one strand: its points (n of them) made to curl as much as `due` says (the blended
-// guide envelope at arc fraction f: due(f)), `keep` of the way.
+// guide envelope at arc fraction f: due(f)), `keep` of the way. `onlyRaise` (version 3): a swing
+// only ever grown back toward its guides' (the blend loses curl, never adds it), so a strand's
+// own bends are never flattened where its guides curl less.
 template <typename Due>
-void keepStrandCurls(Vec3f* p, std::size_t n, float curlLength, float keep, const Due& due) {
+void keepStrandCurls(Vec3f* p, std::size_t n, float curlLength, float keep, bool onlyRaise, const Due& due) {
     if (n < 3 || !(keep > 0.0f)) return;
     thread_local std::vector<Vec3f> way, low;
     thread_local std::vector<float> envelope, lengths;
@@ -297,7 +334,8 @@ void keepStrandCurls(Vec3f* p, std::size_t n, float curlLength, float keep, cons
     for (std::size_t j = 0; j + 1 < n; ++j) {
         const float want = due((static_cast<float>(j) + 0.5f) / last);
         const float have = envelope[j];
-        const float gain = have > 1e-6f ? std::min(want / have, kCurlGain) : 1.0f;
+        float gain = have > 1e-6f ? std::min(want / have, kCurlGain) : 1.0f;
+        if (onlyRaise) gain = std::max(gain, 1.0f);
         const float g = 1.0f + keep * (gain - 1.0f);
         const Vec3f t = low[j] + (way[j] - low[j]) * g;
         const float len = t.length();
@@ -1199,7 +1237,9 @@ public:
     bool carriesChannels(std::size_t slot) const override { return slot <= 1; }
     std::string category() const override { return "grow"; }
     // 2: blend directions by default (nodes saved before keep offsets: ParamSpec::formerDefault).
-    int version() const override { return 2; }
+    // 3: keepCurls takes a guide's swing as curl by its turns (a bend none) and only grows a
+    // strand's swing back (version 2 nodes as they were).
+    int version() const override { return 3; }
     std::vector<PortSpec> inputs() const override {
         return {{"strands", PortType::Strands}, {"guides", PortType::Guides, true}, {"scalp", PortType::Mesh, true}};
     }
@@ -1224,14 +1264,14 @@ public:
                                           "no other guide reaches (2 neighbors or more)"}
                 .atLeast(0)
                 .soft(0, 1)
-                .when("neighbors", {"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"}),
+                .when("neighbors", {"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"}).adv(),
             ParamSpec{"blend", std::string("directions"), "How the guides' shapes combine: offsets: their points averaged (guides "
-                                                       "pointing different ways pull the strand in, preserveLength scales it "
-                                                       "back); directions: each segment along their segments' average way, "
+                                                       "pointing different ways pull the strand in, then it is scaled "
+                                                       "back to their length); directions: each segment along their segments' average way, "
                                                        "at their average length (no pulling in; a strand between two parted "
                                                        "guides keeps their length)", "", {"offsets", "directions"}}
                 .when("take", {"shape"})
-                .formerDefault(2, std::string("offsets")),
+                .formerDefault(2, std::string("offsets")).adv(),
             ParamSpec{"followBends", 0.0,
                       "How much each strand's place round its guides turns with them as they bend and curl (mappable): "
                       "0 each strand a copy of its guides moved over to its root (a lock bent over flattens into a "
@@ -1241,17 +1281,13 @@ public:
                       "fraction"}
                 .range(0, 1)
                 .when("take", {"shape"}),
-            ParamSpec{"preserveLength", true, "Scale each blended strand to its guides' blended length (blending guides that "
-                                              "point different ways would shorten it; take shape; blend directions "
-                                              "keeps it already)"}
-                .adv()
-                .when("blend", {"offsets"}),
             ParamSpec{"keepClearance", true, "Keep strands out of the skin: where the skin under a strand bulges more "
                                              "than under its guides (an ear, a cheek, the neck), the part that would "
                                              "sink in is lifted just onto the skin, its length kept, and past the bulge "
                                              "the strand eases back to its groomed path, so hair drapes over an ear "
                                              "instead of standing off it (take shape; needs the scalp input)"}
-                .when("take", {"shape"}),
+                .when("take", {"shape"})
+                .adv(),
             ParamSpec{"keepCurls", 0.0, "Keep the guides' curls where they blend: guides curling out of step cancel "
                                         "(two helices half a turn apart average to a straight strand), so the "
                                         "strands between curly guides come out straighter than any guide. With "
@@ -1267,8 +1303,15 @@ public:
                 .atLeast(0.01)
                 .soft(0.5, 20)
                 .in("Curls")
-                .when("take", {"shape"}),
+                .when("take", {"shape"}).adv(),
             ParamSpec{"respectParts", true, "Never blend guides from the other side of a part"}.adv(),
+            ParamSpec{"partsFrom", std::string("painted"),
+                      "Which parts: painted, the lines drawn with the Part tool; auto, found where the guides split "
+                      "(flowing away to both sides of a line, as the Part node's auto finds them), so a parting "
+                      "combed into the guides keeps the hair apart without drawing it",
+                      "", {"painted", "auto"}}
+                .when("respectParts", {"true"})
+                .adv(),
             ParamSpec{"followSurface", true, "Measure how far guides reach along the scalp (the scalp input), not in a "
                                               "straight line, so they do not reach across an ear, a fold or a thin shell "
                                               "(the same on a smooth scalp)"}
@@ -1281,14 +1324,18 @@ public:
                 .in("Limit"),
             ParamSpec{"falloff", Ramp::linear(1.0f, 0.0f), "With limitDistance above 0: the guides' influence over it, at "
                                                            "the guide to limitDistance away"}
-                .in("Limit"),
-            ParamSpec{"take", std::string("shape"), "shape: the guides' shape and length; length: each strand keeps its own "
-                                                    "shape and takes the guides' length", "", {"shape", "length"}}
-                .adv(),
+                .in("Limit")
+                .whenAbove("limitDistance", 0.0),
+            ParamSpec{"take", std::string("shape"), "shape: the guides' shape and length; length (saved Interpolates; new "
+                                                    "ones: the GuideLength node): each strand keeps its own shape and takes "
+                                                    "the guides' length", "", {"shape", "length"}}
+                .adv()
+                .retiredIn(3),
             ParamSpec{"influenceChannel", std::string("guideInfluence"), "With limitDistance above 0: per-strand channel "
                                                                        "receiving the guides' influence, 0-1 (empty: none)"}
                 .in("Limit")
                 .adv()
+                .whenAbove("limitDistance", 0.0)
                 .writesChannel(),
             ParamSpec{"regionMap", std::string(),
                       "Regions (empty: none): a strand blends only the guides of its own region, with a hard edge "
@@ -1329,14 +1376,14 @@ public:
     bool fillsTubes() const { return params().getBool("fillTubes") && params().getString("take") == "shape"; }
     std::vector<std::string> externalInputs() const override {
         std::vector<std::string> names;
-        if (params().getBool("respectParts")) names.push_back("parts");
+        if (params().getBool("respectParts") && params().getString("partsFrom") != "auto") names.push_back("parts");
         if (!params().getString("regionMap").empty()) {  // read on the scalp, found in the host's catalog
             names.push_back("scalp");
             names.push_back("maps");
         }
         return names;
     }
-    // A region map's source joins the key, as HairColor's map's does: a texture map's or an image's
+    // A region map's source joins the key: a texture map's or an image's
     // file stamp, a color set's hash (the scalp's key leaves color sets out).
     std::uint64_t contextSalt(const EvalContext& ctx) const override {
         // (A live stroke's dabs keep the strands' tubes: the release's key is another, so it fills anew.)
@@ -1418,6 +1465,10 @@ public:
         const auto* held = static_cast<const Binding*>(state->binding.get());
         if (!held || roots.size() != held->roots.size() || roots.empty() || guideRoots.size() != roots.size()) return false;
         if (!guideWeights.empty() && guideWeights.size() != roots.size()) return false;
+        // partsFrom auto: the parts are found on the guides' shapes, which a rebind (their roots
+        // alone) does not have: the guides moving, the parts found before would hold, so the run
+        // binds them in full (run(): autoPartsOf the guides as they are).
+        if (params().getBool("respectParts") && params().getString("partsFrom") == "auto") return false;
         BindParams b = bindParams(roots.size(), groomParts, held->fronts != nullptr);
         b.guideWeights = guideWeights.empty() ? nullptr : &guideWeights;
         const std::uint64_t key = weighedKey(hashPoints(held->baseKey, roots), guideWeights);
@@ -1810,7 +1861,9 @@ private:
         if (last && (attrNames != made.attrNames || layerNames != made.layerNames)) return false;
         // Parts: strands skip guides across a part.
         phase.next("interpolate.regions");
-        const PartsPtr parts = params().getBool("respectParts") ? valueAs<PartsPtr>(ctx.external("parts")) : nullptr;
+        const PartsPtr parts = !params().getBool("respectParts")            ? nullptr
+                               : params().getString("partsFrom") == "auto" ? autoPartsOf(*guides, scalp.get())
+                                                                           : valueAs<PartsPtr>(ctx.external("parts"));
         BindParams b = bindParams(roots.size(), parts.get(), align);
 
         // Where each strand looks for its guides: its root on the rest scalp when there is one.
@@ -2239,11 +2292,12 @@ private:
         const bool curls = !lengthOnly && !(keepCurlsField.isConstant() && !(keepCurlsField.maximum() > 0.0f));
         const float curlLength = static_cast<float>(params().getDouble("curlLength"));
         std::vector<float> guideCurls;
+        const bool byTurns = nodeVersion() >= 3;
         if (curls && samples >= 3) {
             guideCurls.resize(kept.size() * (samples - 1));
             parallelFor(0, kept.size(), [&](std::size_t g) {
                 guideCurlEnvelope(offsets.data() + g * 3 * stride, stride, samples, guideLengths[g], curlLength,
-                                  guideCurls.data() + g * (samples - 1));
+                                  guideCurls.data() + g * (samples - 1), byTurns);
             }, 8);
         }
         Vec3f* curlPoints = nullptr;  // the output's points, once the stage wrote them
@@ -2254,7 +2308,7 @@ private:
             const float keep = std::clamp(keepCurlsField.at(*strands, s), 0.0f, 1.0f) * influenceAt(record.nearest2);
             if (!(keep > 0.0f)) return;
             const std::size_t segments = samples - 1;
-            keepStrandCurls(curlPoints + out->strandBegin(s), out->strandPointCount(s), curlLength, keep, [&](float f) {
+            keepStrandCurls(curlPoints + out->strandBegin(s), out->strandPointCount(s), curlLength, keep, byTurns, [&](float f) {
                 const float x = std::clamp(f * static_cast<float>(segments) - 0.5f, 0.0f, static_cast<float>(segments - 1));
                 const std::size_t k = std::min(static_cast<std::size_t>(x), segments > 1 ? segments - 2 : 0);
                 const float t = segments > 1 ? x - static_cast<float>(k) : 0.0f;
@@ -3070,17 +3124,28 @@ private:
                 if (!sub.guides.empty()) {  // a region's: their indices among all the guides
                     for (std::size_t j = 0; j < found; ++j) idx[j] = sub.guides[idx[j]];
                 }
+                // How much each candidate counts across any part (a soft part's 1 - strength).
+                std::array<float, kMaxCandidates + 1> crossing;
+                bool soft = false;
                 if (parts) {
-                    // Keep the guides on this strand's side of any part.
+                    // Keep the guides on this strand's side of any hard part, those across a soft
+                    // one at its share (weighed after).
                     const PartLines::Side side = parts->sideOf(query);
                     std::size_t kept = 0;
                     for (std::size_t j = 0; j < found; ++j) {
-                        if (PartLines::separated(side, guideSides[idx[j]])) continue;
+                        const float share = parts->crossing(side, guideSides[idx[j]]);
+                        if (!(share > 0.0f)) continue;
                         idx[kept] = idx[j];
                         dist2[kept] = dist2[j];
+                        crossing[kept] = share;
+                        soft = soft || share < 1.0f;
                         ++kept;
                     }
-                    if (kept > 0) found = kept;  // every guide across: blend as before
+                    if (kept > 0) {
+                        found = kept;
+                    } else {
+                        soft = false;  // every guide across: blend as before
+                    }
                 }
                 if (found == 0) continue;
 
@@ -3152,6 +3217,27 @@ private:
                         }
                     } else if (fronts && !plain(0)) {
                         pathOf(0);
+                    }
+                    // Across a soft part: the nearest with each guide as far as it counts little
+                    // (its distance over its share), so a firmer part hands its strands over bit by
+                    // bit to the guide on their own side, the hard part's pick at a strength of 1.
+                    if (soft) {
+                        float best = std::numeric_limits<float>::infinity();
+                        for (std::size_t j = 0; j < found; ++j) {
+                            float d2 = dist2[j];
+                            if (b.followSurface && !plain(j)) {
+                                const SurfacePath& p = pathOf(j);
+                                if (p.kind == SurfacePath::Kind::Bent) d2 = p.distance * p.distance;
+                                if (p.kind == SurfacePath::Kind::Beyond) d2 = std::numeric_limits<float>::infinity();
+                            }
+                            const float apart = d2 / (crossing[j] * crossing[j]);
+                            if (apart < best) {
+                                best = apart;
+                                pick = j;
+                                nearest2 = d2;
+                            }
+                        }
+                        if (fronts && !plain(pick)) pathOf(pick);
                     }
                     idx[0] = idx[pick];
                     twist[0] = twistOf(pick);
@@ -3251,6 +3337,16 @@ private:
                     }
                     if (scaledSum > 0.0f) std::copy(scaled.begin(), scaled.begin() + static_cast<std::ptrdiff_t>(found), w.begin());
                 }
+                // Across a soft part: each guide's share scaled by how much it counts there.
+                if (soft && !nearestOnly) {
+                    std::array<float, kMaxCandidates + 1> scaled;
+                    float scaledSum = 0.0f;
+                    for (std::size_t j = 0; j < found; ++j) {
+                        scaled[j] = w[j] * crossing[j];
+                        scaledSum += scaled[j];
+                    }
+                    if (scaledSum > 0.0f) std::copy(scaled.begin(), scaled.begin() + static_cast<std::ptrdiff_t>(found), w.begin());
+                }
                 // The nearest guide's distance (the influence), then the guides with a share of
                 // the weights (kept in 16 bits: quantizeWeights): the others add nothing to any
                 // blend (a guide past its reach weighs 0). Every weight 0 (underflowed): left as it is.
@@ -3302,6 +3398,27 @@ private:
         if (memo_.size() > kBindingMemo) memo_.resize(kBindingMemo);
     }
 
+    // partsFrom auto: the parts found on the guides (findAutoParts, the Part node's defaults: a split
+    // of 90 degrees, 15% of the scalp's size at least), kept while the guides and scalp are.
+    PartsPtr autoPartsOf(const GuideSet& guides, const ScalpMesh* scalp) const {
+        if (!scalp || scalp->triangleCount() == 0 || guides.empty()) return nullptr;
+        const std::uint64_t key = hashCombine(guides.contentHash(), scalp->surfaceHash());
+        {
+            const std::lock_guard<std::mutex> lock(autoPartsMutex_);
+            if (autoPartsKey_ == key && autoPartsMade_) return autoParts_;
+        }
+        const PartSet found = findAutoParts(*guidesAsStrands(guides), *scalp, 90.0f, 0.15f);
+        PartsPtr made = found.empty() ? nullptr : std::make_shared<const PartLines>(found, *scalp);
+        const std::lock_guard<std::mutex> lock(autoPartsMutex_);
+        autoParts_ = made;
+        autoPartsKey_ = key;
+        autoPartsMade_ = true;
+        return made;
+    }
+    mutable std::mutex autoPartsMutex_;
+    mutable PartsPtr autoParts_;
+    mutable std::uint64_t autoPartsKey_ = 0;
+    mutable bool autoPartsMade_ = false;
     mutable std::mutex memoMutex_;
     mutable std::vector<std::pair<std::uint64_t, std::shared_ptr<const Binding>>> memo_;  // newest first
     mutable std::mutex madeMutex_;
@@ -3321,6 +3438,93 @@ private:
     // The binding as the CPU engine takes it (InterpolateState), kept while the binding is: its
     // records stay uploaded (look_engine.cpp compares them by address).
     mutable std::shared_ptr<const InterpolateState> engineState_;
+};
+
+// GuideLength: each strand keeps its own shape (from Flow, Bend, a Scatter's direction) and takes
+// its guides' blended length. Interpolate's take length as a node of its own: an inner Interpolate
+// of take length, its binding params the node's (the shape's alone left out), so a brush dab
+// blends again only the strands bound to the guides it moved, as Interpolate's does.
+class GuideLengthOp : public Operator {
+public:
+    std::string typeName() const override { return op::kGuideLength; }
+    std::string category() const override { return "grow"; }
+    std::vector<PortSpec> inputs() const override {
+        return {{"strands", PortType::Strands}, {"guides", PortType::Guides, true}, {"scalp", PortType::Mesh, true}};
+    }
+    bool carriesChannels(std::size_t slot) const override { return slot <= 1; }
+    // Interpolate's params but take and those of the shape alone (shown with take shape, and those
+    // shown with them).
+    std::vector<ParamSpec> paramSpecs() const override {
+        static const std::vector<ParamSpec> specs = [] {
+            std::vector<ParamSpec> all = InterpolateOp().paramSpecs(), kept;
+            std::set<std::string> dropped = {"take"};
+            for (const ParamSpec& s : all) {
+                if (dropped.count(s.name) || dropped.count(s.showWhen.param)) {
+                    dropped.insert(s.name);
+                    continue;
+                }
+                kept.push_back(s);
+            }
+            return kept;
+        }();
+        return specs;
+    }
+    std::vector<ChannelWrite> channelWrites() const override {
+        std::vector<ChannelWrite> out;
+        const std::string influence = params().getString("influenceChannel");
+        if (params().getDouble("limitDistance") > 0.0 && !influence.empty()) out.push_back({influence, "influenceChannel"});
+        const std::string region = params().getString("regionChannel");
+        if (!params().getString("regionMap").empty() && !region.empty()) out.push_back({region, "regionChannel"});
+        return out;
+    }
+    std::vector<std::string> externalInputs() const override {
+        std::vector<std::string> names;
+        if (params().getBool("respectParts") && params().getString("partsFrom") != "auto") names.push_back("parts");
+        if (!params().getString("regionMap").empty()) {
+            names.push_back("scalp");
+            names.push_back("maps");
+        }
+        return names;
+    }
+    std::uint64_t contextSalt(const EvalContext& ctx) const override {
+        return InterpolateOp::regionSalt(ctx, params().getString("regionMap"));
+    }
+
+    Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return synced().evaluate(ctx, inputs);
+    }
+    bool evaluateIncremental(const EvalContext& ctx, const std::vector<Value>& inputs, const IncrementalInputs& incremental,
+                             Value* out, StrandChanges* changed) const override {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return synced().evaluateIncremental(ctx, inputs, incremental, out, changed);
+    }
+    void adoptKeptWork(const Operator& previous) override {
+        const auto* from = dynamic_cast<const GuideLengthOp*>(&previous);
+        if (!from || from == this) return;
+        const std::lock_guard<std::mutex> lock(from->mutex_);
+        if (!from->interpolate_) return;
+        const std::lock_guard<std::mutex> mine(mutex_);
+        synced().adoptKeptWork(*from->interpolate_);
+    }
+
+private:
+    // The inner Interpolate, its params the node's and take length (under mutex_).
+    InterpolateOp& synced() const {
+        if (!interpolate_) {
+            interpolate_ = std::make_unique<InterpolateOp>();
+            interpolate_->applyDefaults();
+        }
+        ParamSet& p = interpolate_->params();
+        for (const ParamSpec& s : paramSpecs()) {
+            p.set(s.name, params().get(s.name));
+            p.setField(s.name, params().field(s.name));
+        }
+        p.set("take", std::string("length"));
+        return *interpolate_;
+    }
+    mutable std::mutex mutex_;
+    mutable std::unique_ptr<InterpolateOp> interpolate_;  // kept: its binding serves the next evaluation
 };
 
 }  // namespace
@@ -3588,6 +3792,14 @@ std::shared_ptr<const std::vector<std::uint32_t>> interpolateRestCursors(const I
 std::size_t interpolateBindCount() { return bindCount.load(); }
 std::size_t interpolateStrandBindCount() { return strandBindCount.load(); }
 void setInterpolateReferencePaths(bool reference) { referencePaths = reference; }
+
+void registerGuideLengthOperator(OperatorRegistry& registry) {
+    registry.registerType(op::kGuideLength,
+                          {"grow",
+                           "Each strand keeps its own shape (combed, bent, flowed) and takes its guides' length.",
+                           "guides length interpolate take keep shape flow comb"},
+                          [] { return std::make_unique<GuideLengthOp>(); });
+}
 
 void registerInterpolateOperator(OperatorRegistry& registry) {
     registry.registerType(op::kInterpolate,

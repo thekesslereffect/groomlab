@@ -105,7 +105,7 @@ TEST(GuideCache, ReadsTheFrameWithItsOffsetAndBlends) {
     g.graph.node(g.cache).params().set("frameOffset", 1.0);  // frame 1 shows the cache's frame 2
     EXPECT_NEAR(g.guide(g.eval(1.0), 1).points.back().x, 0.6f, 1e-4f);
     g.graph.node(g.cache).params().set("frameOffset", 0.0);
-    g.graph.node(g.cache).params().set("blend", 0.5);  // halfway between the guides and the cache
+    g.graph.node(g.cache).params().set("strength", 0.5);  // halfway between the guides and the cache
     EXPECT_NEAR(g.guide(g.eval(1.0), 1).points.back().x, 0.1f, 1e-4f);
     std::remove(path.c_str());
 }

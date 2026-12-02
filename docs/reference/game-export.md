@@ -100,7 +100,10 @@ Game cards as glTF, below).
   count), what the LOD presets set: over it, the clumps with the fewest strands per card give up
   sub-cards first, then neighbouring clumps merge to share wider cards. Merging many clumps of hair that
   turns (short fur combed by a flow) makes wide cards the hair runs across: keep one per clump
-  there, with **Bake Scalp** for the base.
+  there, with **Bake Scalp** for the base. `triangleBudget` (0: no limit) caps the triangles
+  instead: over it, the node makes its cards again with fewer segments along each (their textures
+  as they are: segments only add or remove edge loops), down to their least, then with fewer cards
+  (`maxCards` lowered), and a note says what it took.
 - **Cards lie the way the hair lies:** a card turns to its strands' principal direction across
   (a PCA of their offsets at each station, then one steady turn fitted through them up the card,
   at most 100 degrees; `fitTwist` 1, 0 keeps it facing out of the scalp), so a sheet of hair that
@@ -115,8 +118,8 @@ Game cards as glTF, below).
   width, never farther than their strands lie off it) and turns them a little the other way, so
   layered cards never share a plane (no z-fighting, more volume); a lone card is never ruffled.
 - **Separation** (its own section: `separation` for hair cards, off by default; `featherSeparation` for feather
-  cards, off by default since GroomLab 0.34, nodes saved before keeping 0.05; `separationIterations`,
-  8): cards closer than a gap to another card, or passing
+  cards, off by default since GroomLab 0.34, nodes saved before keeping 0.05; 8
+  passes): cards closer than a gap to another card, or passing
   through it, are pushed apart along their normals (`separateCards`, `engine/core/src/
   card_separation.cpp`). The gap is a share of the narrower card's width (between a hair and a
   feather card, the larger share), so it fits any scale. Each pass moves every card along its own
@@ -755,6 +758,9 @@ CLI and pipelines can use it too.
 - **Nodes:** one root node named after the groom, a mesh node under it per level of detail:
   `<name>_cards` (the cards as they are), or with `lods=["hero", "mid", "low"]` `<name>_hero` ...
   each baked from a copy of the graph with that preset (cards_preset); the groom is untouched.
+  `shared_atlas=True` (`-sharedAtlas`) puts every level on the first one's atlas: its cards take the
+  first level's cells by the strands they share, so all the levels use one material and one set of
+  maps (their occlusion the ORM's, not the per-mesh aoWorld).
   With `cap`, `<name>_scalpCap` (the scalp lifted just above the skin, with the scalp bake).
 - **Vertices:** POSITION (with its bounds), NORMAL (the cards' strand normals, `volumeNormals`), TANGENT (+U across
   the card, w so that the bitangent runs root to tip), TEXCOORD_0 (the atlas, V flipped to

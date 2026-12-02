@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "groomlab/graph_io.h"
 
+#include <map>
+#include <mutex>
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -22,25 +25,212 @@ namespace {
 using json = nlohmann::json;
 
 // Node types renamed after grooms were saved with them: {old name, new name}.
-constexpr std::pair<const char*, const char*> kRetiredTypes[] = {
+// A retired node type, the type its nodes load as, and (`mode`, else none) the mode of that type
+// that does its job: its nodes load at that type's newest version with the mode set, and without
+// the params it takes no more (`dropped`, else none).
+struct RetiredType {
+    const char* old;
+    const char* now;
+    const char* mode = nullptr;
+    const char* dropped = nullptr;
+};
+constexpr RetiredType kRetiredTypes[] = {
     {"Sculpt", "SculptGuides"},  // 0.52.0 (SculptStrands came in)
+    // 2026-12 (node review): Subdivide became Resample's subdivide mode (levels and viewportLevels
+    // the same; its affect, which nothing it added points to could mix, gone).
+    {"Subdivide", "Resample", "subdivide", "affect"},
 };
 
+// A choice of a node type's param saved under another name.
+struct RetiredChoice {
+    const char* type;
+    const char* param;
+    const char* old;
+    const char* now;
+};
+constexpr RetiredChoice kRetiredChoices[] = {
+    {"FieldCombine", "mode", "min", "darken"},  // 2026-12 (node review): Layers' names
+    {"FieldCombine", "mode", "max", "lighten"},
+};
+
+// A retired param name of a node type: its new name and how its value reads in the new terms.
+struct RetiredParam {
+    std::string old, now;
+    ParamSpec::Renamed how = ParamSpec::Renamed::Same;
+};
+// The params of `type` saved under an old name (ParamSpec::renamedFrom), each type's found once.
+const std::vector<RetiredParam>& retiredParamsOf(const std::string& type) {
+    static std::mutex mutex;
+    static std::map<std::string, std::vector<RetiredParam>> known;
+    const std::lock_guard<std::mutex> lock(mutex);
+    const auto at = known.find(type);
+    if (at != known.end()) return at->second;
+    std::vector<RetiredParam>& list = known[type];
+    const OperatorRegistry& registry = OperatorRegistry::instance();
+    if (registry.contains(type)) {
+        for (const ParamSpec& s : registry.create(type)->paramSpecs()) {
+            if (!s.renamedFrom.empty()) list.push_back({s.renamedFrom, s.name, s.renamedValue});
+        }
+    }
+    return list;
+}
+// A number of the old param read in the new one's terms.
+double renamedNumber(double v, ParamSpec::Renamed how) {
+    switch (how) {
+        case ParamSpec::Renamed::Complement90: return 90.0 - v;
+        case ParamSpec::Renamed::Reciprocal: return v != 0.0 ? 1.0 / v : 0.0;
+        default: return v;
+    }
+}
+// The old param's JSON value in the new one's terms: a number, or a map's range (min and max each:
+// exact for a complement, a map's two ends for a reciprocal).
+json renamedValue(const json& v, ParamSpec::Renamed how) {
+    if (how == ParamSpec::Renamed::Same) return v;
+    if (v.is_number()) return renamedNumber(v.get<double>(), how);
+    if (v.is_object() && !v.contains("keys")) {
+        json m = v;
+        m["min"] = renamedNumber(v.value("min", 0.0), how);
+        m["max"] = renamedNumber(v.value("max", 1.0), how);
+        return m;
+    }
+    return v;
+}
+// The renamed params of a node object (its params, paramInputs, paramControls); `renames` gets
+// {old, new} for the node's links and its compound's exposes. Returns whether any was.
+bool renameRetiredParams(json& node, std::vector<std::pair<std::string, std::string>>* renames) {
+    const auto type = node.find("type");
+    if (type == node.end() || !type->is_string()) return false;
+    const std::vector<RetiredParam>& retired = retiredParamsOf(type->get<std::string>());
+    bool renamed = false;
+    for (const RetiredParam& r : retired) {
+        // A value read in other terms (a reciprocal, a complement): its stored value converted below,
+        // but a keyed control or a wired input stays under the old name, its values in the old
+        // units, for the graph to convert as it applies them (Graph::applyControls,
+        // applyValueInputs: ParamSpec::renamedFrom).
+        const bool converts = r.how != ParamSpec::Renamed::Same;
+        if (!converts) renames->emplace_back(r.old, r.now);
+        if (node.contains("params") && node["params"].is_object()) {
+            json& params = node["params"];
+            if (params.contains(r.old)) {
+                if (!params.contains(r.now)) params[r.now] = renamedValue(params[r.old], r.how);
+                params.erase(r.old);
+                renamed = true;
+            }
+        }
+        if (!converts && node.contains("paramInputs") && node["paramInputs"].is_array()) {
+            for (json& p : node["paramInputs"]) {
+                if (p.is_string() && p.get<std::string>() == r.old) {
+                    p = r.now;
+                    renamed = true;
+                }
+            }
+        }
+        if (!converts && node.contains("paramControls") && node["paramControls"].is_object() && node["paramControls"].contains(r.old)) {
+            json& controls = node["paramControls"];
+            if (!controls.contains(r.now)) controls[r.now] = controls[r.old];
+            controls.erase(r.old);
+            renamed = true;
+        }
+    }
+    return renamed;
+}
+// In a graph object ({"nodes", "connections"}), the links into a node by a param's old name
+// (its param input), and with `expose` (a compound definition's) its exposes "node.param".
+bool renameRetiredLinks(json& graph, json* expose) {
+    if (!graph.contains("nodes") || !graph["nodes"].is_array()) return false;
+    std::map<std::string, std::vector<std::pair<std::string, std::string>>> byNode;
+    bool renamed = false;
+    for (json& n : graph["nodes"]) {
+        if (!n.is_object() || !n.contains("name") || !n["name"].is_string()) continue;
+        std::vector<std::pair<std::string, std::string>> renames;
+        renamed = renameRetiredParams(n, &renames) || renamed;
+        if (!renames.empty()) byNode[n["name"].get<std::string>()] = std::move(renames);
+    }
+    if (byNode.empty()) return renamed;
+    if (graph.contains("connections") && graph["connections"].is_array()) {
+        for (json& c : graph["connections"]) {
+            if (!c.is_object() || !c.contains("to") || !c["to"].is_string() || !c.contains("input") || !c["input"].is_string()) continue;
+            const auto at = byNode.find(c["to"].get<std::string>());
+            if (at == byNode.end()) continue;
+            for (const auto& [old, now] : at->second) {
+                if (c["input"].get<std::string>() == old) {
+                    c["input"] = now;
+                    renamed = true;
+                }
+            }
+        }
+    }
+    // A preset's (or a compound's inner graph's) own list of exposed params: {node, param, name}.
+    if (graph.contains("exposed") && graph["exposed"].is_array()) {
+        for (json& e : graph["exposed"]) {
+            if (!e.is_object() || !e.contains("node") || !e["node"].is_string() || !e.contains("param") || !e["param"].is_string()) continue;
+            const auto at = byNode.find(e["node"].get<std::string>());
+            if (at == byNode.end()) continue;
+            for (const auto& [old, now] : at->second) {
+                if (e["param"].get<std::string>() == old) {
+                    e["param"] = now;
+                    renamed = true;
+                }
+            }
+        }
+    }
+    if (!expose && graph.contains("exposed") && graph["exposed"].is_object()) expose = &graph["exposed"];
+    if (expose && expose->is_object()) {
+        for (auto item : expose->items()) {
+            if (!item.value().is_string()) continue;
+            const std::string spec = item.value().get<std::string>();
+            const auto dot = spec.find('.');
+            if (dot == std::string::npos) continue;
+            const auto at = byNode.find(spec.substr(0, dot));
+            if (at == byNode.end()) continue;
+            for (const auto& [old, now] : at->second) {
+                if (spec.substr(dot + 1) == old) {
+                    item.value() = spec.substr(0, dot + 1) + now;
+                    renamed = true;
+                }
+            }
+        }
+    }
+    return renamed;
+}
+
 // Renames the retired types of the nodes in `value` (a graph, or anything holding one: a compound's
-// definition, its graph). A node is an object with a name and a type. Returns whether any was.
+// definition, its graph), and their retired params (ParamSpec::renamedFrom). A node is an object
+// with a name and a type. Returns whether any was.
 bool renameRetired(json& value) {
     bool renamed = false;
     if (value.is_object()) {
         const auto type = value.find("type");
         if (type != value.end() && type->is_string() && value.contains("name")) {
-            for (const auto& [old, now] : kRetiredTypes) {
-                if (type->get_ref<const std::string&>() == old) {
-                    *type = now;
-                    renamed = true;
+            for (const RetiredType& retired : kRetiredTypes) {
+                if (type->get_ref<const std::string&>() != retired.old) continue;
+                *type = retired.now;
+                renamed = true;
+                if (retired.mode) {
+                    if (!value.contains("params") || !value["params"].is_object()) value["params"] = json::object();
+                    value["params"]["mode"] = retired.mode;
+                    if (retired.dropped) value["params"].erase(retired.dropped);
+                    value.erase("version");  // (the new type's newest)
                 }
+                break;
+            }
+            for (const RetiredChoice& retired : kRetiredChoices) {
+                if (type->get_ref<const std::string&>() != retired.type || !value.contains("params") || !value["params"].is_object()) continue;
+                json& params = value["params"];
+                const auto choice = params.find(retired.param);
+                if (choice == params.end() || !choice->is_string() || choice->get_ref<const std::string&>() != retired.old) continue;
+                *choice = retired.now;
+                renamed = true;
             }
         }
         for (auto item : value.items()) renamed = renameRetired(item.value()) || renamed;
+        // (after the types: a renamed type's params are its new type's)
+        if (value.contains("graph") && value["graph"].is_object()) {  // a compound's definition
+            json* expose = value.contains("expose") ? &value["expose"] : nullptr;
+            renamed = renameRetiredLinks(value["graph"], expose) || renamed;
+        } else if (value.contains("nodes") && value["nodes"].is_array()) {  // a graph
+            renamed = renameRetiredLinks(value, nullptr) || renamed;
+        }
     } else if (value.is_array()) {
         for (json& child : value) renamed = renameRetired(child) || renamed;
     }
@@ -544,16 +734,24 @@ std::string paramSpecJson(const ParamSpec& p) {
     if (p.max) param["max"] = *p.max;
     if (p.softMin || p.min) param["softMin"] = p.softMin ? *p.softMin : *p.min;
     if (p.softMax || p.max) param["softMax"] = p.softMax ? *p.softMax : *p.max;
-    if (!p.showWhen.empty()) param["showWhen"] = {{"param", p.showWhen.param}, {"in", p.showWhen.in}};
+    if (!p.showWhen.empty()) {
+        param["showWhen"] = p.showWhen.above ? json{{"param", p.showWhen.param}, {"above", *p.showWhen.above}}
+                                             : json{{"param", p.showWhen.param}, {"in", p.showWhen.in}};
+    }
     if (p.channelOptional) param["channelOptional"] = true;
     if (!p.label.empty()) param["label"] = p.label;
     if (!p.choiceLabels.empty()) param["choiceLabels"] = p.choiceLabels;
     if (!p.row.empty()) param["row"] = p.row;
     if (!p.unitWhen.param.empty()) param["unitWhen"] = {{"param", p.unitWhen.param}, {"in", p.unitWhen.in}};
+    if (p.unitWhenBefore > 0) {  // (ParamSpec::unitWhenBefore: fitting's, by a node's saved version)
+        param["unitWhenBefore"] = {{"before", p.unitWhenBefore}, {"param", p.unitWhenOld.param}, {"in", p.unitWhenOld.in}};
+    }
     // A changed default: nodes saved before version `since` take `before` (ParamSpec::since).
     if (p.since > 0) param["formerDefault"] = {{"since", p.since}, {"value", paramToJson(p.before)}};
     // Added by a later version of the operator (ParamSpec::added): a node older than it does not show it.
     if (p.added > 0) param["addedIn"] = p.added;
+    // Retired from a version of the operator on (ParamSpec::retired): a node that new does not show it.
+    if (p.retired > 0) param["retiredIn"] = p.retired;
     // The input port it takes when exposed (none: it cannot be an input).
     PortSpec port;
     if (paramPortSpec(p, &port)) {
@@ -672,7 +870,18 @@ std::string graphOrDefault(const std::string& text) { return blankGraph(text) ? 
 
 std::string renameRetiredNodeTypes(const std::string& text) {
     bool named = false;  // (most graphs name none: no parse then)
-    for (const auto& [old, now] : kRetiredTypes) named = named || text.find('"' + std::string(old) + '"') != std::string::npos;
+    for (const RetiredType& retired : kRetiredTypes) named = named || text.find('"' + std::string(retired.old) + '"') != std::string::npos;
+    for (const RetiredChoice& retired : kRetiredChoices) named = named || text.find('"' + std::string(retired.type) + '"') != std::string::npos;
+    // Or a retired param's old name (every registered type's, found once).
+    static const std::vector<std::string> oldParams = [] {
+        std::vector<std::string> names;
+        const OperatorRegistry& registry = OperatorRegistry::instance();
+        for (const std::string& type : registry.typeNames()) {
+            for (const RetiredParam& r : retiredParamsOf(type)) names.push_back('"' + r.old + '"');
+        }
+        return names;
+    }();
+    for (const std::string& old : oldParams) named = named || text.find(old) != std::string::npos;
     if (!named) return text;
     json root = json::parse(text, nullptr, false);
     if (root.is_discarded() || !renameRetired(root)) return text;

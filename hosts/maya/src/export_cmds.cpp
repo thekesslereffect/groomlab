@@ -958,6 +958,7 @@ MSyntax ExportGltfCmd::newSyntax() {
     s.makeFlagMultiUse("-lod");
     s.addFlag("-lg", "-lodGraph", MSyntax::kString);
     s.makeFlagMultiUse("-lg");
+    s.addFlag("-sha", "-sharedAtlas", MSyntax::kBoolean);
     s.setObjectType(MSyntax::kSelectionList, 1, 1);
     s.useSelectionAsDefault(true);
     s.enableQuery(false);
@@ -987,6 +988,7 @@ MStatus ExportGltfCmd::doIt(const MArgList& args) {
         if (db.isFlagSet("-cap")) db.getFlagArgument("-cap", 0, o.cap);
         if (db.isFlagSet("-rtt")) db.getFlagArgument("-rtt", 0, o.rootToTip);
         if (db.isFlagSet("-tan")) db.getFlagArgument("-tan", 0, o.tangents);
+        if (db.isFlagSet("-sha")) db.getFlagArgument("-sha", 0, o.sharedAtlas);
         o.scale = static_cast<float>(flagDouble(db, "-sca", 0.01));  // Maya's centimeters to glTF's meters
         o.alphaMode = flagString(db, "-am", "mask").asChar();
         o.alphaCutoff = static_cast<float>(flagDouble(db, "-ac", 0.5));

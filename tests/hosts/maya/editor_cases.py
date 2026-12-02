@@ -502,9 +502,9 @@ class GraphEditorTest(unittest.TestCase):
                       groomlab.get_graph(self.groom)["connections"])
         self.editor.hide()
 
-    def test_layers_count_dragged_and_typed_in_the_panel(self):
-        # A Layers stack on Length's keep: its count dragged and committed in the panel, as an
-        # artist does. The groom keeps evaluating, the stack's sections follow the count and the
+    def test_layers_count_follows_the_layer_panel(self):
+        # A Layers stack on Length's keep: layers added (+) and removed (-) in its layer panel, as
+        # an artist does. The groom keeps evaluating, the panel's rows follow the count and the
         # stored count is a whole number.
         from groomlab.ui.qt import QtWidgets
         name = self.editor.add_node("Layers")
@@ -513,33 +513,141 @@ class GraphEditorTest(unittest.TestCase):
         self.editor.changed()
         self.editor.resize(420, 900)
         self.editor.show()
-        self.editor.params.show_node(name)
+        self.editor.scene.clearSelection()
+        self.editor.items[name].setSelected(True)
         wait(150)
         self.assertEqual(groomlab.errors(self.groom), [])
         strands = cmds.getAttr(self.groom + ".outStrandCount")
 
-        def headers():
-            body = self.editor.params.widget()
-            return {h.objectName(): h.isVisible() for h in body.findChildren(QtWidgets.QPushButton)
-                    if h.objectName().startswith("paramSection_Layer")}
+        def rows():  # top first
+            return [r.objectName() for r in self.editor.params.widget().findChildren(QtWidgets.QFrame)
+                    if r.objectName().startswith("layerRow")]
 
-        self.assertFalse(headers().get("paramSection_Layer 3"))
+        def button(key):
+            return self.editor.params.widget().findChild(QtWidgets.QToolButton, "layer" + key)
+
+        self.assertEqual(rows(), ["layerRow2", "layerRow1"])
         for count in (3, 5, 2, 8, 1):
-            slider = self.editor.params.key_widgets["layers"]
-            slider.setSliderDown(True)
-            slider.scrub(count)
-            wait(120)
-            slider.setSliderDown(False)
-            slider.committed.emit(float(count))
-            wait(200)
+            while len(rows()) != count:
+                button("Add" if len(rows()) < count else "Remove").click()
+                wait(120)
             stored = next(n for n in groomlab.get_graph(self.groom)["nodes"] if n["name"] == name)["params"]
             self.assertEqual(stored.get("layers"), count, stored)
             self.assertIsInstance(stored.get("layers"), int, stored)
             self.assertEqual(groomlab.errors(self.groom), [], count)
             self.assertEqual(cmds.getAttr(self.groom + ".outStrandCount"), strands, count)
-            shown = headers()
-            for k in range(1, 9):
-                self.assertEqual(bool(shown.get("paramSection_Layer %d" % k)), k <= count, (count, k, shown))
+            self.assertEqual(rows(), ["layerRow%d" % k for k in range(count, 0, -1)])
+            self.assertEqual(button("Add").isEnabled(), count < 8, count)
+            self.assertEqual(button("Remove").isEnabled(), count > 1, count)
+        self.editor.hide()
+
+    def test_layer_panel_lists_adds_moves_and_removes_layers(self):
+        # A Layers node's panel is a layer panel: its layers top first (On, name, value), the
+        # selected layer's Mode and Opacity over them (the top one until another is picked). +
+        # adds a clear layer over the selected one and selects it (one undo step); up and down
+        # move the selected layer, its value with it, still selected; - removes it.
+        from groomlab.ui.qt import QtWidgets
+        panel = self.editor.params
+        name = self.editor.add_node("Layers")
+        self.editor.set_param(name, "layer1", 0.25)
+        self.editor.set_param(name, "layer2", 0.75)
+        self.editor.resize(420, 900)
+        self.editor.show()
+        wait(30)
+
+        def select():
+            self.editor.scene.clearSelection()
+            self.editor.items[name].setSelected(True)
+            wait(30)
+
+        def rows():  # top first
+            return [int(r.objectName()[len("layerRow"):]) for r in panel.widget().findChildren(QtWidgets.QFrame)
+                    if r.objectName().startswith("layerRow")]
+
+        def selected():
+            return [k for k in rows() if panel.widget().findChild(QtWidgets.QPushButton, "layerName%d" % k).isChecked()]
+
+        def heads():  # the layers whose Mode and Opacity show
+            return [k for k, head in panel.layer_heads.items() if not head.isHidden()]
+
+        def values():  # bottom first
+            return [self.editor.model.param(name, "layer%d" % k) for k in range(1, panel.layer_count(name) + 1)]
+
+        def button(key):
+            return panel.widget().findChild(QtWidgets.QToolButton, "layer" + key)
+
+        select()
+        self.assertEqual(rows(), [2, 1])
+        self.assertEqual(selected(), [2])
+        self.assertEqual(heads(), [2])
+        # The count and the per-layer sections are the layer panel now, not rows of their own.
+        listed = set(spec["name"] for _section, _header, entries in panel.sections for spec, _row in entries)
+        self.assertFalse({"layers", "layer1", "layer2Mode", "layer2Opacity"} & listed)
+        self.assertFalse([h for h in panel.widget().findChildren(QtWidgets.QPushButton)
+                          if h.objectName().startswith("paramSection_Layer")])
+        # The header: the selected layer's Mode dropdown and Opacity field; a row: its On box and value.
+        head = panel.layer_heads[2]
+        self.assertEqual([c.currentData() for c in head.findChildren(QtWidgets.QComboBox)], ["normal"])
+        self.assertTrue(head.isAncestorOf(panel.key_widgets["layer2Opacity"]))
+        for k in (1, 2):
+            row = panel.widget().findChild(QtWidgets.QFrame, "layerRow%d" % k)
+            self.assertTrue(row.isAncestorOf(panel.key_widgets["layer%dOn" % k]))
+            self.assertTrue(row.isAncestorOf(panel.key_widgets["layer%d" % k]))
+        self.assertAlmostEqual(panel.key_widgets["layer1"].value(), 0.25)
+        # A click on a layer's name selects it: its Mode and Opacity show, no edit.
+        before = groomlab.get_graph(self.groom)
+        panel.widget().findChild(QtWidgets.QPushButton, "layerName1").click()
+        self.assertEqual((selected(), heads()), ([1], [1]))
+        self.assertFalse(button("Down").isEnabled())
+        self.assertTrue(button("Up").isEnabled())
+        self.assertEqual(groomlab.get_graph(self.groom), before)
+        # +: a clear layer over layer 1 (the old layer 2 moves up to 3), selected; one undo step.
+        settle_undo()
+        button("Add").click()
+        wait(60)
+        self.assertEqual(rows(), [3, 2, 1])
+        self.assertEqual((selected(), heads()), ([2], [2]))
+        self.assertEqual(self.editor.model.param(name, "layer2Opacity"), 0.0)
+        self.assertEqual((values()[0], values()[2]), (0.25, 0.75))
+        stored = next(n for n in groomlab.get_graph(self.groom)["nodes"] if n["name"] == name)["params"]
+        self.assertEqual(stored["layers"], 3)
+        cmds.undo()
+        wait(30)
+        stored = next(n for n in groomlab.get_graph(self.groom)["nodes"] if n["name"] == name)["params"]
+        self.assertEqual(stored["layers"], 2)
+        cmds.redo()
+        wait(30)
+        self.editor.reload()
+        select()
+        self.assertEqual((rows(), selected()), ([3, 2, 1], [2]))  # the selection kept through the reload
+        self.editor.set_param(name, "layer2", 0.5)
+        # Up: the selected layer over the next, its value with it, still selected.
+        button("Up").click()
+        wait(60)
+        self.assertEqual(values(), [0.25, 0.75, 0.5])
+        self.assertEqual((selected(), heads()), ([3], [3]))
+        self.assertFalse(button("Up").isEnabled())
+        self.assertAlmostEqual(panel.key_widgets["layer3"].value(), 0.5)
+        # Down twice: to the bottom.
+        button("Down").click()
+        wait(60)
+        button("Down").click()
+        wait(60)
+        self.assertEqual(values(), [0.5, 0.25, 0.75])
+        self.assertEqual(selected(), [1])
+        self.assertAlmostEqual(panel.key_widgets["layer2"].value(), 0.25)
+        # -: the selected layer gone, the new bottom selected; the last layer can't go.
+        button("Remove").click()
+        wait(60)
+        self.assertEqual((rows(), values(), selected()), ([2, 1], [0.25, 0.75], [1]))
+        button("Up").click()
+        wait(60)
+        self.assertEqual(values(), [0.75, 0.25])
+        button("Remove").click()
+        wait(60)
+        self.assertEqual((rows(), values(), selected()), ([1], [0.75], [1]))
+        self.assertFalse(button("Remove").isEnabled())
+        self.assertEqual(groomlab.errors(self.groom), [])
         self.editor.hide()
 
     def test_a_map_nodes_panel_fits_a_narrow_editor(self):
@@ -1339,7 +1447,8 @@ class GraphEditorTest(unittest.TestCase):
 
         self.editor.scene.clearSelection()
         self.editor.items[name].setSelected(True)
-        self.assertTrue({"separate", "inflate", "flatness"} <= listed())
+        self.assertTrue({"inflate", "flatness"} <= listed())
+        self.assertNotIn("separate", listed())  # (retired at version 3: the sections always press)
         self.editor.model.nodes[name]["version"] = 1
         self.editor.scene.clearSelection()
         self.editor.items[name].setSelected(True)
@@ -1354,7 +1463,8 @@ class GraphEditorTest(unittest.TestCase):
         self.editor.scene.clearSelection()
         self.editor.items[name].setSelected(True)
         self.assertEqual(self.editor.model.node_version(name)[0], self.editor.model.node_version(name)[1])
-        self.assertTrue({"separate", "inflate"} <= listed())
+        self.assertIn("inflate", listed())
+        self.assertNotIn("separate", listed())
 
     def test_param_sections_show_when_units_and_upgrade(self):
         from groomlab.ui.qt import QtWidgets
@@ -1437,11 +1547,22 @@ class GraphEditorTest(unittest.TestCase):
             self.assertIsNotNone(upgrade)
             self.assertIn("version", upgrade.toolTip())
             upgrade.click()
-            self.assertEqual(self.editor.model.node_version("length"), (1, 1))
+            self.assertEqual(self.editor.model.node_version("length"), (2, 2))  # (Length's newest: 2)
             self.assertIsNone(panel.widget().findChild(QtWidgets.QToolButton, "upgradeNode"))
             stored = json.loads(cmds.getAttr(self.groom + ".graph"))
-            self.assertEqual(next(n for n in stored["nodes"] if n["name"] == "length").get("version"), 1)
+            self.assertEqual(next(n for n in stored["nodes"] if n["name"] == "length").get("version"), 2)
             self.assertTrue(widgets.alive(panel.widget()))
+            # Edit > Upgrade Nodes: every one at once.
+            for name in ("length", "resample"):
+                self.editor.model.nodes[name]["version"] = 0
+            self.assertEqual(sorted(self.editor.model.outdated_nodes()), ["length", "resample"])
+            self.assertEqual(sorted(self.editor.upgrade_nodes()), ["length", "resample"])
+            self.assertEqual(self.editor.model.outdated_nodes(), [])
+            stored = json.loads(cmds.getAttr(self.groom + ".graph"))
+            for name in ("length", "resample"):
+                newest = self.editor.model.node_version(name)[1]
+                self.assertEqual(next(n for n in stored["nodes"] if n["name"] == name).get("version"), newest)
+            self.assertEqual(self.editor.upgrade_nodes(), [])
         finally:
             self.ge.ParamPanel.folded.clear()
             self.editor.hide()
@@ -1482,7 +1603,7 @@ class GraphEditorTest(unittest.TestCase):
         self.assertTrue(self._shown("centersFrom"))
         self.assertFalse(self._shown("clumpBy"))  # not picking: hidden by the dropdown
         self.assertFalse(self._shown("count"))    # and with it what clumpBy shows
-        self.assertTrue(self._shown("clumpChannel"))
+        self.assertTrue(self._shown("strength"))  # (clumpChannel: advanced, folded)
         ramps = self.editor.params.findChildren(widgets.RampEditor)
         self.assertTrue(ramps)
         ramps[0].setValue([[0, 0], [0.5, 1], [1, 0.2]])
@@ -5272,15 +5393,12 @@ class DockableWindowsTest(unittest.TestCase):
         finally:
             QtWidgets.QColorDialog.getColor = getColor
             window.close()
-        # The Graph Editor offers the groom's maps, color ones first, for HairColor's map.
+        # The Graph Editor offers the groom's maps, color ones first, for Interpolate's regionMap; the
+        # region channel it then writes is offered to Clump.
         from groomlab.ui import graph_editor
         groomlab.add_map(self.groom, "gray", 0.0, kind="vertices")
         editor = graph_editor.GraphEditor(self.groom)
         try:
-            editor.model.add_node("HairColor", name="color")
-            names, _placeholder = editor.params.suggestions("color", "map")
-            self.assertEqual(names, ["mask", "tint", "gray"])
-            # And for Interpolate's regionMap; the region channel it then writes is offered to Clump.
             editor.model.add_node("Interpolate", name="regioned")
             names, _placeholder = editor.params.suggestions("regioned", "regionMap")
             self.assertEqual(names, ["mask", "tint", "gray"])

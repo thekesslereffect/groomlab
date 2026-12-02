@@ -1634,6 +1634,12 @@ struct PathTable {
     std::vector<float> blend;              // [point]: from the root into the braid (the gather)
 };
 
+// A path's tables (index `path`), one a reach step (Braider::reachStep; empty: worked out).
+struct PathTables {
+    int path = -1;
+    std::vector<PathTable> byStep;
+};
+
 // The braid's settings and paths: where each strand joins and where its points go.
 struct Braider {
     Style style = Style::Three;
@@ -1661,6 +1667,10 @@ struct Braider {
     float gatherSmoothness = 0.0f, tailSmoothness = 0.0f;
     static constexpr float kFadeSteps = 4.0f;
     bool feeds = false;  // feed: the braid starts at the path's root (no gather)
+    // keepLength (version 3, without feed): per path the longest of its core strands as they came (0:
+    // none). A strand runs along its path as far as its length is of that one's (reachOf), so short
+    // hairs end inside the braid as in a real one; empty: every strand the whole path.
+    std::vector<float> longest;
     std::uint64_t seed = 0;
     Sampling sampling;
     ScalpGather overScalp;
@@ -2137,8 +2147,19 @@ struct Braider {
         }
         return spot;
     }
-    // The stations of `path` for a strand of `count` points evenly along it (braidAlong's).
-    PathTable tableFor(const BraidPath& path, std::size_t count) const {
+    // The share of path `path` a strand of points `pts` runs along (keepLength: `longest`), in steps
+    // of 1 / kReachSteps (reachStep's): 1 at most, a step at least. In steps, so the strands of a step
+    // share their stations (a table a step: tableFor) as strands reaching the whole path do; each
+    // keeps its length to 1 / (2 kReachSteps) of the path's.
+    static constexpr int kReachSteps = 128;
+    int reachStep(std::size_t path, const Vec3f* pts, std::size_t n) const {
+        if (path >= longest.size() || !(longest[path] > 0.0f) || n < 2) return kReachSteps;
+        const float r = arcLength(pts, n) / longest[path];
+        return std::clamp(static_cast<int>(std::lround(r * static_cast<float>(kReachSteps))), 1, kReachSteps);
+    }
+    static float reachOfStep(int step) { return static_cast<float>(step) / static_cast<float>(kReachSteps); }
+    // The stations of `path` for a strand of `count` points evenly along its first `reach` (braidAlong's).
+    PathTable tableFor(const BraidPath& path, std::size_t count, float reach = 1.0f) const {
         PathTable table;
         table.count = count;
         table.stations.resize(count);
@@ -2146,7 +2167,7 @@ struct Braider {
         const std::size_t sections = static_cast<std::size_t>(weave.sections);
         table.sections.resize(sections * count);
         for (std::size_t i = 1; i < count; ++i) {
-            const float u = static_cast<float>(i) / static_cast<float>(count - 1);
+            const float u = reach * (static_cast<float>(i) / static_cast<float>(count - 1));
             table.stations[i] = stationAt(path, u * path.length);
             table.blend[i] = smoothstep(0.0f, gather, u);
             for (std::size_t k = 0; k < sections; ++k) {
@@ -2307,9 +2328,10 @@ struct Braider {
     // Without feed, the strand's points along its path from root to tip (pts[0], its root, stays);
     // `tails` (null: not asked) gets each point's braidTail, `woven` its braidWoven, `presses` its
     // braidPress. `table`: the path's stations for a strand of n points (tableFor), read in place of
-    // working each point's out; null: worked out.
+    // working each point's out (a table for the same `reach`); null: worked out. `reach`: the share
+    // of the path the strand runs along (keepLength: reachOfStep), its points spread over it.
     int braidAlong(Vec3f* pts, std::size_t n, const BraidPath& path, const StrandDraws& d, float* tails, float* woven = nullptr,
-                   const PathTable* table = nullptr, float* presses = nullptr, float* crosses = nullptr) const {
+                   const PathTable* table = nullptr, float* presses = nullptr, float* crosses = nullptr, float reach = 1.0f) const {
         // The section on its side where it comes in, halfway through the gather.
         const float in = 0.5f * gather * path.length;
         const int section = d.section >= 0 ? d.section : sectionOfRoot(pts[0] - path.root, path.frames.front(), path.weaveAt(in), d.lobe);
@@ -2328,7 +2350,7 @@ struct Braider {
                 blend = table->blend[i];
                 letGo = st.letGo;
             } else {
-                const float u = static_cast<float>(i) / static_cast<float>(n - 1);
+                const float u = reach * (static_cast<float>(i) / static_cast<float>(n - 1));
                 const PathStation st = stationAt(path, u * path.length);
                 braided = braidedFrom(st, sectionAt(section, st), section, d, spot, &press, crosses ? &cross : nullptr);
                 blend = smoothstep(0.0f, gather, u);
@@ -2637,30 +2659,32 @@ public:
                 .soft(0.25, 2)
                 .when("join", {"tube"}),
             {"widthProfile", Ramp::linear(1.0f, 0.55f), "Width along the braid, start to end"},
-            ParamSpec{"tightness", 1.0, "Frequency: how close the crossings are: 1 a natural braid, 2 twice as many "
-                                        "in the same length. A crossing is a share of the width long, so a tapering "
-                                        "braid's crossings shrink with it (mappable, per braid; saved as tightness)"}
+            ParamSpec{"frequency", 1.0, "How close the crossings are: 1 a natural braid, 2 twice as many in the same "
+                                        "length. A crossing is a share of the width long, so a tapering braid's "
+                                        "crossings shrink with it (mappable, per braid; saved before as tightness)"}
                 .atLeast(0.05)
                 .soft(0.25, 3)
-                .named("Frequency"),
+                .renamed("tightness"),
             {"frequencyProfile", Ramp::constant(0.5f),
              "How close the crossings are along the braid, start to end: 0.5 as Frequency says, 1 twice as many, 0 half as many"},
             ParamSpec{"flatness", 0.3, "0: round sections, 1: flat bands (a flatter braid; mappable, per braid)", "fraction"}
                 .range(0, 1),
             ParamSpec{"separate", 1.0, "Presses the sections against each other instead of letting them pass through "
                                        "each other: flat where two touch, round where they lie free. 0: plain "
-                                       "sections (as fat as inflate makes them) that overlap where they cross. A "
-                                       "node made before this stays as it was until you upgrade it (mappable, per braid)",
+                                       "sections (as fat as inflate makes them) that overlap where they cross. Braids "
+                                       "saved at version 2 alone: from version 3 the sections always press, as real "
+                                       "ones do (mappable, per braid)",
                       "fraction"}
                 .range(0, 1)
                 .formerDefault(2, 0.0)
                 .addedIn(2)
-                .in("Sections"),
-            ParamSpec{"inflate", 0.5, "How fat the sections are, whatever separate is: 0 their own size, 1 grown "
-                                      "until, pressed, they fill the braid, the grooves between them shallow; above 1 "
-                                      "(typed, up to 4) overdriven, pressed flatter against each other. Pressed "
-                                      "(separate 1) the braid stays as wide as its width says; with separate 0 the "
-                                      "fat sections overlap and reach farther (mappable, per braid)",
+                .retiredIn(3)
+                .in("Sections").adv(),
+            ParamSpec{"inflate", 0.5, "How fat the sections are: 0 their own size, 1 grown until, pressed, they fill "
+                                      "the braid, the grooves between them shallow; above 1 (typed, up to 4) "
+                                      "overdriven, pressed flatter against each other. Pressed, the braid stays as "
+                                      "wide as its width says (a Braid saved at version 2 with separate 0: the fat "
+                                      "sections overlap and reach farther) (mappable, per braid)",
                       "fraction"}
                 .atLeast(0)
                 .soft(0, 1)
@@ -2677,12 +2701,14 @@ public:
                                                "toward the end, below toward the root (0: between the crossings) "
                                                "(mappable, per braid)"}
                 .soft(-1, 1)
-                .in("Sections"),
+                .in("Sections")
+                .whenAbove("bulge", 0.0),
             ParamSpec{"bulgeOffsetOut", 0.0, "Pushes the bulge through the braid's thickness, square to its path and "
                                              "its width: out of the scalp (above 0) or toward it (below), times the "
                                              "section's size (mappable, per braid)"}
                 .soft(-1, 1)
-                .in("Sections"),
+                .in("Sections")
+                .whenAbove("bulge", 0.0),
             ParamSpec{"intersectionFalloff", 0.15, "How far from where the sections meet the braidIntersection mask "
                                                    "reaches, in braid widths: 1 at a seam, 0 this far from every other "
                                                    "section. It holds the bulge back, and nodes after the Braid read "
@@ -2708,28 +2734,6 @@ public:
                 .range(0, 1)
                 .addedIn(3)
                 .in("Along"),
-            ParamSpec{"widthLayer", std::string("braidWidth"), "A layer painted on the braid's guide: the braid's width "
-                                                               "along it, times the layer (white: as set). None of that "
-                                                               "name: no change"}
-                .in("Along")
-                .adv(),
-            ParamSpec{"frequencyLayer", std::string("braidFrequency"), "A layer painted on the braid's guide: its "
-                                                                       "crossings along it, times the layer (white: as set)"}
-                .in("Along")
-                .adv(),
-            ParamSpec{"twistLayer", std::string("braidTwist"), "A layer painted on the braid's guide: how much of twist "
-                                                               "it turns along it (white: all of it)"}
-                .in("Along")
-                .adv(),
-            ParamSpec{"thicknessLayer", std::string("braidThickness"), "A layer painted on the braid's guide: its "
-                                                                       "thickness out of the scalp along it, times the "
-                                                                       "layer (white: as set; darker, flatter)"}
-                .in("Along")
-                .adv(),
-            ParamSpec{"bulgeLayer", std::string("braidBulge"), "A layer painted on the braid's guide: its bulge along "
-                                                               "it, times the layer (white: as set)"}
-                .in("Along")
-                .adv(),
             ParamSpec{"join", std::string("region"),
                       "Which hair a braid takes: region (the strands rooted within region of its path's root, or with "
                       "feed of its path) or tube (the braids input's root tubes marked as braids, each braiding the "
@@ -2759,12 +2763,13 @@ public:
                       "that spot (as many as its share of the section's hair takes), so clumps made before braiding "
                       "show inside the sections. Empty, or with feed: each strand its own spot"}
                 .readsChannel(true)
-                .in("Strands"),
+                .in("Strands").adv(),
             ParamSpec{"gatherSmoothness", 0.0, "How gradually the weave starts where the hair has gathered: 0 at once; "
                                                "more, the sections begin as one round bundle and their crossings grow "
                                                "over up to four weave steps (mappable, per braid)", "fraction"}
                 .range(0, 1)
-                .in("Strands"),
+                .in("Strands")
+                .adv(),
             ParamSpec{"end", std::string("fan"),
                       "How the braid ends: fan (over the tail the sections let go and the ends spread), tuft (they "
                       "let go into a gathered tuft, as below a hair tie), bound (woven to the tip, narrowing: sealed "
@@ -2782,7 +2787,14 @@ public:
                                              "which then lets go as the end says (mappable, per braid)", "fraction"}
                 .range(0, 1)
                 .in("Ends")
+                .adv()
                 .when("end", {"fan", "tuft", "free"}),
+            ParamSpec{"keepLength", true, "Keep each hair's length (without feed): a strand runs along its braid as far as "
+                                          "its length is of the longest hair braided along it, so short hairs end inside the "
+                                          "braid as in a real one. Off: every strand spread over the whole braid, its end "
+                                          "at the braid's end"}
+                .in("Ends")
+                .formerDefault(3, false),
             ParamSpec{"release", 1.5, "End free: how long the letting go takes past the weave's end, in braid widths. 0: "
                                       "the weave stops at once, as under a hair tie; more: over that length the sections "
                                       "loosen (the weave flattens out, its crossings no tighter) into the one bundle. "
@@ -2796,16 +2808,16 @@ public:
                 .range(0, 32)
                 .soft(0, 8)
                 .in("Ties"),
-            ParamSpec{"tieLength", 0.5, "Each tie's length, in braid widths (mappable, per braid)"}.atLeast(0.05).soft(0.1, 2).in("Ties"),
+            ParamSpec{"tieLength", 0.5, "Each tie's length, in braid widths (mappable, per braid)"}.atLeast(0.05).soft(0.1, 2).in("Ties").adv(),
             ParamSpec{"tieSpacing", 0.0, "From one tie to the next, in braid widths (0: spread along the braid; mappable, per braid)"}
                 .atLeast(0)
                 .soft(0, 4)
-                .in("Ties"),
+                .in("Ties").adv(),
             ParamSpec{"cinch", 0.35, "How much the braid narrows inside a tie (mappable, per braid)", "fraction"}.range(0, 0.9).in("Ties"),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).in("Strands").adv(),
-            {"display", std::string("hair"), "hair: the braided strands; paths: each braid's path and its sections' "
+            ParamSpec{"display", std::string("hair"), "hair: the braided strands; paths: each braid's path and its sections' "
                                              "center curves in their place, to see the weave",
-             "", {"hair", "paths"}},
+             "", {"hair", "paths"}}.adv(),
         };
     }
 
@@ -2931,13 +2943,15 @@ private:
         br.seed = static_cast<std::uint64_t>(params().getInt("seed"));
         br.feeds = feed;
         if (feed) br.feedUntil = static_cast<float>(params().getDouble("feedUntil"));
+        // keepLength (version 3; without feed: a fed strand runs along by its own length already).
+        const bool keepsLength = nodeVersion() >= 3 && !feed && params().has("keepLength") && params().getBool("keepLength");
         // The settings its numbers give (`number`: a param's number, or its value at a path).
         const auto sectionCount = params().getInt("sections");
         const bool dutch = params().getBool("dutch");
         auto configure = [&](Braider& b, const auto& number) {
             b.weave = weaveFor(b.style, sectionCount, dutch, number("flatness"), pressing);
             b.width = number("width");
-            b.tightness = std::max(number("tightness"), 0.05f);
+            b.tightness = std::max(number("frequency"), 0.05f);
             b.roll = number("roll");
             b.twist = number("twist") * kPi / 180.0f;
             b.tubeFollow = nodeVersion() >= 3 ? std::clamp(number("tubeFollow"), 0.0f, 1.0f) : 0.0f;
@@ -2958,11 +2972,12 @@ private:
                 if (pressing) b.clearLift = -b.weave.lowest();
                 else if (feed) b.feedLift = -b.weave.lowest();
             }
-            if (pressing) b.press(number("inflate"), number("separate"));
+            // (Version 3: the sections always press, as real ones do; version 2 by separate.)
+            if (pressing) b.press(number("inflate"), nodeVersion() >= 3 ? 1.0f : number("separate"));
         };
         // Mapped params read per path, at its root (its guide's; a path of its own: its strand's):
         // each path braided with its own settings (Braider::perPath).
-        static constexpr const char* kPerPath[] = {"width", "tightness", "flatness", "separate", "inflate", "roll",
+        static constexpr const char* kPerPath[] = {"width", "frequency", "flatness", "separate", "inflate", "roll",
                                                    "gather", "gatherSmoothness", "tail", "tailSmoothness", "release",
                                                    "tieLength", "tieSpacing", "cinch", "tubeWidth", "twist", "tubeFollow",
                                                    "bulge", "intersectionFalloff", "bulgeOffsetAlong", "bulgeOffsetOut"};
@@ -2981,9 +2996,9 @@ private:
         const bool showPaths = params().getString("display") == "paths";
         const Ramp frequencyProfile = params().getRamp("frequencyProfile");
         const Ramp twistProfile = params().getRamp("twistProfile");
-        const LayerNames layerNames{params().getString("widthLayer"), params().getString("frequencyLayer"),
-                                    params().getString("twistLayer"), params().getString("thicknessLayer"),
-                                    params().getString("bulgeLayer")};
+        // The guide layers painted along a braid's guide (issue 148): braidWidth, braidFrequency,
+        // braidTwist, braidThickness and braidBulge, each times its setting (white: as set).
+        const LayerNames layerNames{"braidWidth", "braidFrequency", "braidTwist", "braidThickness", "braidBulge"};
 
         // The head's middle (the scalp's points' mean): a braid leaving along the scalp normal faces
         // away from it.
@@ -3301,6 +3316,13 @@ private:
         }
 
         phase.next("braid.incremental");
+        if (incremental && keepsLength && !feed) {
+            // keepLength: each strand's reach is by its path's longest strand; a change of that one
+            // re-braids every strand of the path (in full).
+            br.longest = longestOf(br, *in, nullptr);
+            const std::lock_guard<std::mutex> lock(longestMutex_);
+            if (br.longest != longest_) return false;
+        }
         if (incremental) {
             // Each changed strand braided again into as many points as it had (as the rest keep
             // theirs, their input as it was), else in full.
@@ -3360,6 +3382,11 @@ private:
         if (!feed) {
             joined.assign(count, -1);
             parallelFor(0, count, [&](std::size_t s) { counts[s] = br.pointsFor(*in, s, &joined[s]); });
+            if (keepsLength) {
+                br.longest = longestOf(br, *in, &joined);
+                const std::lock_guard<std::mutex> lock(longestMutex_);
+                longest_ = br.longest;
+            }
         }
         // The strands given the points they need (each evenly along itself, as Resample does).
         phase.next("braid.resample");
@@ -3420,16 +3447,34 @@ private:
                 const std::size_t strands = first[b + 1] - first[b];
                 if (!strands) return;
                 const BraidPath& path = br.paths[b];
-                PathTable table;
                 const std::size_t points = br.sampling.count(2, path.repeats, 1.0f);
-                if (strands > fewest && points > 2) table = br.of(b).tableFor(path, points);
-                const PathTable* stations = table.count ? &table : nullptr;
+                // A table a reach step (keepLength; else every strand the whole path's), for the steps
+                // more than `fewest` strands take.
+                PathTables stations;
+                stations.path = static_cast<int>(b);
+                stations.byStep.resize(static_cast<std::size_t>(Braider::kReachSteps) + 1);
+                if (points > 2) {
+                    std::vector<std::size_t> taking(stations.byStep.size(), 0);
+                    for (std::size_t k = 0; k < strands; ++k) {
+                        const std::size_t s = ofPath[first[b] + k];
+                        const std::size_t n = in->strandPointCount(s);
+                        ++taking[static_cast<std::size_t>(n >= 2 ? br.reachStep(b, in->strandPoints(s), n) : Braider::kReachSteps)];
+                    }
+                    std::vector<std::size_t> built;
+                    for (std::size_t step = 1; step < taking.size(); ++step) {
+                        if (taking[step] > fewest) built.push_back(step);
+                    }
+                    parallelFor(0, built.size(), [&](std::size_t j) {
+                        const std::size_t step = built[j];
+                        stations.byStep[step] = br.of(b).tableFor(path, points, Braider::reachOfStep(static_cast<int>(step)));
+                    }, 1);
+                }
                 // (the clumps coming in kept together: clumpChannel)
                 const ClumpPlaces places =
                     clumps ? br.of(b).clumpPlaces(path, *in, ofPath.data() + first[b], strands, *clumps) : ClumpPlaces{};
                 parallelFor(0, strands, [&](std::size_t k) {
                     const std::size_t s = ofPath[first[b] + k];
-                    braidOne(br, *in, joined[s], *out, s, channels, stations, static_cast<int>(b), clumps ? &places : nullptr, clumps);
+                    braidOne(br, *in, joined[s], *out, s, channels, &stations, clumps ? &places : nullptr, clumps);
                 }, 64);
             }, 1);
             // (A strand that joined none: braidOne looks again only if its root moved.)
@@ -3443,15 +3488,34 @@ private:
         return true;
     }
 
+    // keepLength: per path the longest of its core strands as they came (every preview holds them,
+    // the render too: the same in each), by `joined` (each strand's path; null: found here).
+    static std::vector<float> longestOf(const Braider& br, const StrandSet& in, const std::vector<int>* joined) {
+        std::vector<float> longest(br.paths.size(), 0.0f);
+        const PreviewCore core(in);
+        for (std::size_t s = 0; s < in.strandCount(); ++s) {
+            const std::size_t n = in.strandPointCount(s);
+            if (n < 2 || !core.core(s)) continue;
+            const int b = joined ? (*joined)[s] : br.pathOf(in.strandPoints(s)[0], s);
+            if (b < 0 || static_cast<std::size_t>(b) >= longest.size()) continue;
+            longest[static_cast<std::size_t>(b)] = std::max(longest[static_cast<std::size_t>(b)], arcLength(in.strandPoints(s), n));
+        }
+        return longest;
+    }
+    // The last full evaluation's (longestOf): a dab's strands keep their reach while it holds.
+    mutable std::mutex longestMutex_;
+    mutable std::vector<float> longest_;
+
     // Without feed: strand s of `out` braided along the path it joins, if any: `joined`, the path
     // found for its root in `in` as its points were counted (pointsFor), while its root is where
-    // it was then (as resampling leaves it; else found again). `table`: the stations of path
-    // `tablePath` (Braider::tableFor), read when the strand is braided along that path with the
+    // it was then (as resampling leaves it; else found again). `tables`: the stations of one path
+    // a reach step (Braider::tableFor), read when the strand is braided along that path with a
     // table's points.
-    // `places` (with `clumps`, the clump channel): the clumps of path `tablePath` kept together.
+    // `places` (with `clumps`, the clump channel): the clumps of that path kept together.
     static void braidOne(const Braider& br, const StrandSet& in, int joined, StrandSet& out, std::size_t s,
-                         const BraidChannels& channels, const PathTable* table = nullptr, int tablePath = -1,
+                         const BraidChannels& channels, const PathTables* tables = nullptr,
                          const ClumpPlaces* places = nullptr, const std::vector<float>* clumps = nullptr) {
+        const int tablePath = tables ? tables->path : -1;
         Vec3f* pts = out.strandPoints(s);
         const std::size_t n = out.strandPointCount(s);
         if (n < 2) return;
@@ -3464,12 +3528,16 @@ private:
             if (const auto it = places->find(key); it != places->end()) it->second.place(draws);
         }
         channels.set(s, best, br.style);
+        // (keepLength: as far along its path as its length, as it came, is of the path's longest.)
+        const int step = was ? br.reachStep(static_cast<std::size_t>(best), was, in.strandPointCount(s)) : Braider::kReachSteps;
+        const float reach = Braider::reachOfStep(step);
+        const PathTable* table = tables && best == tablePath ? &tables->byStep[static_cast<std::size_t>(step)] : nullptr;
         const int section = br.of(static_cast<std::size_t>(best)).braidAlong(pts, n, br.paths[static_cast<std::size_t>(best)], draws,
                                           channels.tail ? channels.tail->data() + out.strandBegin(s) : nullptr,
                                           channels.woven ? channels.woven->data() + out.strandBegin(s) : nullptr,
-                                          table && best == tablePath && n == table->count ? table : nullptr,
+                                          table && table->count && n == table->count ? table : nullptr,
                                           channels.press ? channels.press->data() + out.strandBegin(s) : nullptr,
-                                          channels.cross ? channels.cross->data() + out.strandBegin(s) : nullptr);
+                                          channels.cross ? channels.cross->data() + out.strandBegin(s) : nullptr, reach);
         if (channels.section) (*channels.section)[s] = static_cast<float>(section);
     }
 

@@ -38,9 +38,27 @@ float smooth01(float x) {
     return x * x * (3.0f - 2.0f * x);
 }
 
+// Where a bun's start angle 0 points across its `axis` (version 2): world forward (+z) turned by
+// the least rotation taking world up onto the axis (so a top knot's start faces forward), which
+// turns smoothly with the axis everywhere but straight down, where no bun points (anyPerpendicular,
+// version 1's, switches world axes where the axis's largest component changes: the start jumped
+// there).
+Vec3f bunStartWay(const Vec3f& axis) {
+    const Vec3f up{0.0f, 1.0f, 0.0f}, forward{0.0f, 0.0f, 1.0f};
+    const float c = up.dot(axis);
+    if (c < -0.999f) return anyPerpendicular(axis);  // (straight down: any way across it)
+    const Vec3f k = up.cross(axis);  // sin times the turn's axis
+    const Vec3f way = forward * c + k.cross(forward) + k * (k.dot(forward) / (1.0f + c));
+    const Vec3f across = way - axis * axis.dot(way);
+    return across.length() > 1e-6f ? across.normalized() : anyPerpendicular(axis);
+}
+
 class BunOp : public Operator {
 public:
     std::string typeName() const override { return op::kBun; }
+    // 2: its start angle from a frame that turns smoothly with its axis (bunStartWay; before:
+    // anyPerpendicular's, which jumps where the axis's largest world component changes).
+    int version() const override { return 2; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override { return {{"guides", PortType::Guides}}; }
     PortSpec output() const override { return {"paths", PortType::Guides}; }
@@ -75,9 +93,9 @@ public:
             ParamSpec{"startAngle", 0.0, "Where round the middle the hair starts winding, degrees (mappable, per bun)", "angle"}
                 .soft(-180, 180)
                 .adv(),
-            {"axis", std::string("guide"),
+            ParamSpec{"axis", std::string("guide"),
              "The bun's axis: guide, along each guide (root to tip); normal, out of the scalp at its root", "",
-             {"guide", "normal"}},
+             {"guide", "normal"}}.adv(),
         };
     }
 
@@ -111,7 +129,7 @@ public:
             const float lift = std::max(liftField.atRoot(g.root), 0.0f);
             const float start = angleField.atRoot(g.root) * kPi / 180.0f;
             // The bun's own frame: u, v across the axis (u turned to the start angle), w the axis.
-            const Vec3f p0 = anyPerpendicular(axis);
+            const Vec3f p0 = nodeVersion() >= 2 ? bunStartWay(axis) : anyPerpendicular(axis);
             const Vec3f q0 = axis.cross(p0);
             const Vec3f u = p0 * std::cos(start) + q0 * std::sin(start);
             const Vec3f v = axis.cross(u) * sign;

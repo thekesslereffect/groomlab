@@ -497,7 +497,7 @@ public:
             notAnimatable({"layout", std::string("random"),
                            "random: roots at random (randomness 0 spreads them evenly); uvGrid: one per cell of a grid "
                            "over the scalp's UVs (rows x columns; density maps thin it)", "",
-                           {"random", "uvGrid"}}),
+                           {"random", "uvGrid"}}).adv(),
             notAnimatable({"gridRows", std::int64_t{100}, "uvGrid: rows of the grid, along V"})
                 .range(1, 20000)
                 .soft(1, 1000)
@@ -533,12 +533,12 @@ public:
                 .in("Follicles"),
             ParamSpec{"follicleHairs", 2.5, "How many hairs a unit holds on average where follicles is 1", ""}
                 .range(1, 8)
-                .in("Follicles"),
+                .in("Follicles").adv(),
             ParamSpec{"follicleRadius", 0.03, "How far from its unit's root an extra hair sprouts, at most (scene units; "
                                               "mappable)", "length"}
                 .atLeast(0)
                 .soft(0, 0.2)
-                .in("Follicles"),
+                .in("Follicles").adv(),
         };
     }
 

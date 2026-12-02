@@ -253,6 +253,8 @@ private:
         bool branch = false;   // `made` names the strands of its centers' branch (centersFrom inputCurves)
         std::shared_ptr<const std::vector<StrandId>> ids;  // per center: its ID
         std::uint64_t seed = 0;                            // what `variation` was drawn for
+        float packing = 0.0f;                              // and the packing it holds
+        std::shared_ptr<const std::vector<float>> lockRadius;  // per center (ClumpState::lockRadius)
         std::shared_ptr<const std::vector<float>> variation;
     };
     struct CurlMemo {
@@ -332,7 +334,9 @@ private:
         StrandsPtr in;
         MeshPtr scalp;
         ScalpHistoryPtr history;
-        double nowFrame = 0.0, frequency = 0.0, damping = 0.0;
+        double nowFrame = 0.0, frequency = 0.0, damping = 0.0, stiffness = 1.0, hairScale = 1.0;
+        bool byLength = false;  // (a Jiggle's version 2)
+        bool byWidth = false;   // (its param)
         int frames = 0;  // the history param
         std::shared_ptr<const JiggleInputs> inputs;
     };
@@ -391,7 +395,7 @@ private:
 // A box around every point the chain can make from `base` with these params, values and inputs
 // (a viewport culls by its items' bounds: a drag that pushes hair past the CPU's last bounds must
 // not lose it), grown stage by stage: Interpolate's strands lie within twice its guides' longest
-// offset of their roots (blended offsets are no longer than the longest, preserveLength at most
+// offset of their roots (blended offsets are no longer than the longest, keepLength at most
 // doubles them; keeping clearance, twice the longest guide: lifted points keep their segments'
 // lengths); Clump's between where they were and their centers' (grown by its volume, the lock's
 // radius, and with pastTip extend by the longest strand it took);

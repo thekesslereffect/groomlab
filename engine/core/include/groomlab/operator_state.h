@@ -86,7 +86,20 @@ struct ClumpState {
     // how far its axis lies from that strand (the strand's root to the center's spot), the curve
     // being the strand moved by it. Empty otherwise (each axis its strand as it is).
     std::vector<Vec3f> offsets;
+    // Per center (in `curves` order): the radius its strands pack into at the most (clumpLockRadii;
+    // empty: packing off), what packing scales.
+    std::vector<float> lockRadius;
 };
+// Clump's packing: how much of a lock's cross-section its hair fills at the tightest (wet or
+// gathered hair, about 0.6).
+constexpr double kClumpHairPacking = 0.6;
+// Per center (of `centers`) the radius of the lock its strands (`assigned`: each strand's center)
+// pack into, (w / 2) sqrt(N / kClumpHairPacking): N its strands at full density (its core strands
+// over their core share: the same in every preview), w their mean width at the root (`hairWidth`
+// where they carry none: 70 microns at a head's scale). Strands in a tube (`tubeIds`, a Clump following tubes: 0 or more) are left
+// out, their tube shaping their lock.
+std::vector<float> clumpLockRadii(const StrandSet& in, const std::vector<std::uint32_t>& assigned, std::size_t centers,
+                                  double hairWidth, const std::vector<float>* tubeIds = nullptr);
 // False when `op` is not a Clump or kept nothing for `output`.
 // (`output`: the Clump's last result, or what the graph handed on of it with no strand hidden:
 // preview_core.h sameOrShown; the same for interpolateState.)
@@ -120,6 +133,9 @@ std::int64_t wetLevelCount(const ParamSet& wet);
 // Level j's (0 the largest) Clump profile of `levels` at `wetness`: all a change of the wetness
 // changes of the levels (their centers stay).
 Ramp wetLevelProfile(std::int64_t j, std::int64_t levels, float wetness);
+// The same for the level whose Clump params are `level` (WetState::params): a Wet's version 2 level
+// (its profileSpan set) over a real length along the hair, by its clumps' real spacing.
+Ramp wetLevelProfile(std::int64_t j, std::int64_t levels, float wetness, const ParamSet& level);
 
 // ---- Interpolate --------------------------------------------------------------------------------
 
@@ -319,8 +335,10 @@ struct WindPhase {
     float turnsPer = 0.0f;   // looped: radians of the circle per noise unit along the wind
     float angle = 0.0f;      // looped: radians of the circle the time has turned it
 };
+// `capped` (Wind version 2): the flutter no faster than a quarter of the frame rate, so it never
+// aliases into a slower flicker at film rates (version 1: twice the gusts' rate, uncapped).
 WindPhase windPhase(const Vec3f& direction, float frequency, double speed, double seconds, double framesPerSecond, bool loop,
-                    double loopStart, double loopEnd);
+                    double loopStart, double loopEnd, bool capped = true);
 // The looped noise's point for spot q (noise units; `direction` the wind's, unit): q across the
 // wind as its first two, the circle (by q along the wind) as its last two (the fourth into *w).
 inline Vec3f windLoopPoint(const WindPhase& phase, const Vec3f& direction, const Vec3f& q, float* w) {
@@ -457,13 +475,29 @@ bool jiggleState(const Operator& op, const StrandsPtr& output, JiggleState* stat
 // it (zero where none moved); per face its turn's drag (sum of weight x (R_k - I), row major) and
 // whether it turned. Only the faces `used` flags (and their vertices) are worked out, the rest left
 // zero (empty: every face).
+// `byLength` (a Jiggle's version 2): the same in `bands`, one per spring frequency of
+// kJiggleBandsHz (its damping), each strand ringing at its own (hairFrequencyHz) between two of them.
 struct JiggleLags {
     std::size_t frames = 0;
     std::vector<Vec3f> vertexLag;
     std::vector<std::array<double, 9>> faceTurn;
     std::vector<char> faceTurned;
+    struct Band {
+        double hz = 0.0;
+        std::vector<Vec3f> vertexLag;
+        std::vector<std::array<double, 9>> faceTurn;
+        std::vector<char> faceTurned;
+    };
+    std::vector<Band> bands;
 };
-void jiggleLags(const ParamSet& params, const JiggleState& state, const std::vector<char>& used, JiggleLags* out);
+void jiggleLags(const ParamSet& params, const JiggleState& state, const std::vector<char>& used, JiggleLags* out, bool byLength = false);
+// A Jiggle's version 2 bands: spring frequencies (Hz) an octave apart, from long hanging hair's to fur's.
+inline constexpr double kJiggleBandsHz[] = {0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0};
+// The first frequency (Hz) a hair `lengthCm` long rings at, `stiffness` times real hair's (EI): a
+// cantilever's under its own weight, 0.56 sqrt(g l^3) / L^2 (l hair's gravito-bending length,
+// 4.6 cm), and a hanging chain's, 0.19 sqrt(g / L), together (squares added): 1 cm fur about 170 Hz,
+// 5 cm hair 7 Hz, 30 cm hair 1 Hz.
+double hairFrequencyHz(double lengthCm, double stiffness);
 // How many frames of `state`'s history a Jiggle with `params` reads.
 std::size_t jiggleFramesRead(const ParamSet& params, const JiggleState& state);
 

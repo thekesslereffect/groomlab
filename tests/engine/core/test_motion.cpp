@@ -17,6 +17,7 @@
 #include "groomlab/graph.h"
 #include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
+#include "groomlab/operator_state.h"
 #include "groomlab/operators.h"
 #include "groomlab/scalp_history.h"
 #include "test_helpers.h"
@@ -72,11 +73,89 @@ struct Scene {
 // ---------------------------------------------------------------------------
 // Wind
 
+// A Wind on these strands, a centimetre long, read as 30 cm of hair (hairScale 30, unless the params
+// say one): real hair against the wind's push, they stream as long hair does.
+std::unique_ptr<Operator> makeWind(std::map<std::string, ParamValue> params) {
+    params.emplace("hairScale", 30.0);
+    return make(op::kWind, params);
+}
+
+TEST(Wind, ShortFurBarelyStirsWhereLongHairStreams) {
+    // The same strands as a centimetre of fur and as 30 cm of hair in the same breeze: the hair's
+    // tips go far downwind, the fur's hardly at all (the bend goes as the length cubed).
+    Scene scene;
+    scene.ctx.time = 0.5;
+    const StrandsPtr in = strandsOn(*scene.scalp);
+    auto push = [&](double hairScale) {
+        const auto wind = make(op::kWind, {{"direction", Vec3f{1, 0, 0}}, {"strength", 0.3}, {"gust", 0.0}, {"turbulence", 0.0},
+                                           {"hairScale", hairScale}});
+        const StrandsPtr out = valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {in}));
+        float sum = 0.0f;
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            const std::size_t tip = in->strandPointCount(s) - 1;
+            sum += out->strandPoints(s)[tip].x - in->strandPoints(s)[tip].x;
+        }
+        return sum / static_cast<float>(in->strandCount());
+    };
+    const float fur = push(1.0), hair = push(30.0);
+    EXPECT_GT(hair, 0.3f * static_cast<float>(in->extent().longestStrand));
+    EXPECT_LT(fur, 0.05f * hair);
+}
+
+TEST(Wind, ByWidthThickerHairStirsLess) {
+    // byWidth: the strands as 30 cm of hair, twice and half 70 microns thick (their widths in scene
+    // units over hairScale 30): the thick hair's tips go less far downwind, the thin's further, 70
+    // microns as without widths; off, the widths change nothing.
+    Scene scene;
+    scene.ctx.time = 0.5;
+    const StrandsPtr bare = strandsOn(*scene.scalp);
+    auto withWidth = [&](float cm) {
+        auto set = std::make_shared<StrandSet>(*bare);
+        std::vector<float>& w = set->mutableWidths();
+        std::fill(w.begin(), w.end(), cm / 30.0f);
+        return StrandsPtr(set);
+    };
+    auto push = [&](const StrandsPtr& in, bool byWidth) {
+        const auto wind = makeWind({{"direction", Vec3f{1, 0, 0}}, {"strength", 0.005}, {"gust", 0.0}, {"turbulence", 0.0},
+                                    {"byWidth", byWidth}});
+        const StrandsPtr out = valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {in}));
+        float sum = 0.0f;
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            const std::size_t tip = in->strandPointCount(s) - 1;
+            sum += out->strandPoints(s)[tip].x - in->strandPoints(s)[tip].x;
+        }
+        return sum / static_cast<float>(in->strandCount());
+    };
+    const float plain = push(bare, true), reference = push(withWidth(0.007f), true);
+    const float thick = push(withWidth(0.014f), true), thin = push(withWidth(0.0035f), true), off = push(withWidth(0.014f), false);
+    EXPECT_NEAR(reference, plain, 1e-3f * plain);
+    EXPECT_FLOAT_EQ(off, plain);
+    EXPECT_LT(thick, 0.8f * plain);
+    EXPECT_GT(thin, 1.2f * plain);
+}
+
+TEST(Wind, TheFlutterIsNoFasterThanAQuarterOfTheFrameRate) {
+    // Gusts at 10 Hz flutter at 20 Hz: at 24 fps that would alias into a slow flicker, so the
+    // flutter runs at 6 Hz; at 120 fps at its own 20 Hz. A node saved at version 1 keeps 20 Hz.
+    const Vec3f x{1.0f, 0.0f, 0.0f};
+    auto rate = [&](double fps, bool capped) {
+        const double t = 0.01;  // seconds: under a turn at any of these rates
+        const WindPhase p = windPhase(x, 1.0f, 10.0, t, fps, false, 0.0, 0.0, capped);
+        return static_cast<double>(p.flutterPhase) / (2.0 * 3.14159265358979 * t);
+    };
+    EXPECT_NEAR(rate(24.0, true), 6.0, 1e-3);
+    EXPECT_NEAR(rate(120.0, true), 20.0, 1e-3);
+    EXPECT_NEAR(rate(24.0, false), 20.0, 1e-3);
+    // A slow wind is left as it was: 0.05 x 60 = 3 Hz gusts, 6 Hz flutter.
+    EXPECT_NEAR(static_cast<double>(windPhase(x, 0.05f, 60.0, 0.01, 24.0, false, 0.0, 0.0).flutterPhase) / (2.0 * 3.14159265358979 * 0.01),
+                6.0, 1e-3);
+}
+
 TEST(Wind, StrengthZeroGivesTheInputBackToTheBit) {
     Scene scene;
     scene.ctx.time = 1.25;
     const StrandsPtr in = strandsOn(*scene.scalp);
-    const auto wind = make(op::kWind, {{"strength", 0.0}, {"turbulence", 1.0}, {"gust", 1.0}});
+    const auto wind = makeWind({{"strength", 0.0}, {"turbulence", 1.0}, {"gust", 1.0}});
     const StrandsPtr out = valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {in}));
     ASSERT_TRUE(out);
     EXPECT_EQ(out.get(), in.get()) << "no wind: the very same strands";
@@ -87,7 +166,7 @@ TEST(Wind, BendsDownwindKeepingLengthsAndRoots) {
     Scene scene;
     scene.ctx.time = 0.5;
     const StrandsPtr in = strandsOn(*scene.scalp);
-    const auto wind = make(op::kWind, {{"direction", Vec3f{1, 0, 0}}, {"strength", 0.6}});
+    const auto wind = makeWind({{"direction", Vec3f{1, 0, 0}}, {"strength", 0.6}});
     const StrandsPtr out = valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {in}));
     ASSERT_TRUE(out);
     expectLengthsAndRootsKept(*in, *out);
@@ -99,10 +178,77 @@ TEST(Wind, BendsDownwindKeepingLengthsAndRoots) {
     EXPECT_GT(push / static_cast<float>(in->strandCount()), 0.05f) << "tips go with the wind (+x)";
 }
 
+TEST(Wind, AWavyStrandTurnsAsAWholeInsteadOfFlattening) {
+    // Wavy strands in a steady wind (no gusts, no flutter, the same share all along): each turns
+    // as one, every point as far from its root as before, its wave turned with it. A node saved
+    // at version 1 turned each segment toward the wind on its own, flattening the wave.
+    Scene scene;
+    auto wavy = std::make_shared<StrandSet>();
+    for (int s = 0; s < 12; ++s) {
+        const StrandRoot root{(3 * s) % static_cast<int>(scene.scalp->triangleCount()), 0.3f, 0.3f};
+        const Vec3f at = scene.scalp->position(root);
+        std::vector<Vec3f> points;
+        for (int k = 0; k <= 16; ++k) {
+            points.push_back(at + Vec3f{0.06f * std::sin(0.9f * static_cast<float>(k) + static_cast<float>(s)), 0.08f * static_cast<float>(k),
+                                        0.03f * std::cos(1.3f * static_cast<float>(k))});
+        }
+        wavy->addStrand(static_cast<StrandId>(s + 1), points, {}, root);
+    }
+    const StrandsPtr in = wavy;
+    auto spread = [&](int version) {
+        // (A push far past the hair's weight: every segment's share at 1, so the strand turns as one
+        // at version 2; version 1 turns each segment all the way on its own.)
+        const auto wind = makeWind({{"direction", Vec3f{1, 0, 0}}, {"strength", 1.0e6}, {"gust", 0.0}, {"turbulence", 0.0},
+                                    {"profile", Ramp::constant(1.0f)}});
+        if (version) wind->setNodeVersion(version);
+        const StrandsPtr out = valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {in}));
+        float worst = 0.0f, moved = 0.0f;
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            const Vec3f *a = in->strandPoints(s), *b = out->strandPoints(s);
+            for (std::size_t i = 1; i < in->strandPointCount(s); ++i) {
+                worst = std::max(worst, std::abs((b[i] - b[0]).length() - (a[i] - a[0]).length()));
+                moved = std::max(moved, (b[i] - a[i]).length());
+            }
+        }
+        EXPECT_GT(moved, 0.1f) << "the wind turns the strands";
+        return worst;
+    };
+    EXPECT_LT(spread(0), 1e-4f);
+    EXPECT_GT(spread(1), 1e-2f);
+}
+
+TEST(Wind, ClumpCoherenceBlowsEachLockAsOne) {
+    // Four clumps scattered over the plane (clumpId: the strand's number mod 4): with coherence
+    // clump every strand of a clump meets the gusts and flutter at the clump's spot, so alike
+    // strands bend alike; each at its own root, they differ.
+    Scene scene;
+    const StrandsPtr plain = strandsOn(*scene.scalp);
+    auto in = std::make_shared<StrandSet>(*plain);
+    std::vector<float>& ids = in->addStrandChannel("clumpId", -1.0f);
+    for (std::size_t s = 0; s < in->strandCount(); ++s) ids[s] = static_cast<float>(s % 4);
+    auto spread = [&](const char* coherence) {
+        const auto wind = makeWind({{"strength", 0.5}, {"gust", 1.0}, {"gustSize", 0.3}, {"turbulence", 0.5},
+                                    {"coherence", std::string(coherence)}});
+        scene.ctx.time = 0.3;
+        const StrandsPtr out = valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {StrandsPtr(in)}));
+        expectLengthsAndRootsKept(*in, *out);
+        float most = 0.0f;  // the most two strands of a clump's tips differ from their roots
+        for (std::size_t s = 4; s < out->strandCount(); ++s) {
+            const std::size_t n = out->strandPointCount(s), o = s % 4;
+            const Vec3f a = out->strandPoints(s)[n - 1] - out->strandPoints(s)[0];
+            const Vec3f b = out->strandPoints(o)[n - 1] - out->strandPoints(o)[0];
+            most = std::max(most, (a - b).length());
+        }
+        return most;
+    };
+    EXPECT_LT(spread("clump"), 1e-5f);
+    EXPECT_GT(spread("strand"), 1e-2f);
+}
+
 TEST(Wind, VariesOverTimeAndIsTheSameEveryRun) {
     Scene scene;
     const StrandsPtr in = strandsOn(*scene.scalp);
-    const auto wind = make(op::kWind, {{"strength", 0.5}, {"gust", 1.0}, {"frequency", 1.0}, {"turbulence", 0.5}});
+    const auto wind = makeWind({{"strength", 0.5}, {"gust", 1.0}, {"frequency", 1.0}, {"turbulence", 0.5}});
     scene.ctx.time = 0.0;
     const StrandsPtr a = valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {in}));
     const StrandsPtr again = valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {in}));
@@ -118,7 +264,7 @@ TEST(Wind, ParallelMatchesSerial) {
     Scene scene;
     scene.ctx.time = 2.0;
     const StrandsPtr in = strandsOn(*scene.scalp, {0, 1, 0}, 600);
-    const auto wind = make(op::kWind, {{"strength", 0.7}, {"turbulence", 0.8}});
+    const auto wind = makeWind({{"strength", 0.7}, {"turbulence", 0.8}});
     const StrandsPtr many = valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {in}));
     StrandsPtr one;
     tbb::task_arena single(1);
@@ -208,7 +354,7 @@ TEST(Wind, IsCheapEnoughForPlayback) {
         const Vec3f p = sphere->position(root);
         strands->addStrand(static_cast<StrandId>(i + 1), test::straightCurve(p, sphere->normal(root) * 0.5f, 15), {}, root);
     }
-    const auto wind = make(op::kWind, {{"strength", 0.5}});
+    const auto wind = makeWind({{"strength", 0.5}});
     wind->evaluate(scene.ctx, {StrandsPtr(strands)});  // warm up
     const auto start = std::chrono::steady_clock::now();
     wind->evaluate(scene.ctx, {StrandsPtr(strands)});
@@ -238,10 +384,18 @@ struct Moving {
     }
 };
 
+// A Jiggle at version 1, every strand at `frequency` (these strands are a centimetre long: at
+// version 2 they ring as fur does, near 170 Hz; EachStrandSpringsAtItsOwnFrequencyByItsLength).
+std::unique_ptr<Operator> makeJiggle(const std::map<std::string, ParamValue>& params) {
+    auto op = make(op::kJiggle, params);
+    op->setNodeVersion(1);
+    return op;
+}
+
 TEST(Jiggle, WithoutHistoryItPassesThroughAndSaysWhy) {
     Scene scene;
     const StrandsPtr in = strandsOn(*scene.scalp);
-    const auto jiggle = make(op::kJiggle);
+    const auto jiggle = makeJiggle({});
     EXPECT_EQ(valueAs<StrandsPtr>(jiggle->evaluate(scene.ctx, {in})).get(), in.get());
     EXPECT_NE(jiggle->note(scene.ctx).find("no scalp motion history"), std::string::npos);
 }
@@ -249,7 +403,7 @@ TEST(Jiggle, WithoutHistoryItPassesThroughAndSaysWhy) {
 TEST(Jiggle, AStillScalpGivesTheInputBackToTheBit) {
     Moving still(12, [](int) { return Vec3f{0.3f, 0.0f, -0.2f}; });
     const StrandsPtr in = strandsOn(*still.scene.scalp);
-    const auto jiggle = make(op::kJiggle, {{"strength", 2.0}, {"frequency", 5.0}});
+    const auto jiggle = makeJiggle({{"strength", 2.0}, {"frequency", 5.0}});
     const StrandsPtr out = valueAs<StrandsPtr>(jiggle->evaluate(still.scene.ctx, {in}));
     EXPECT_EQ(out.get(), in.get());
     EXPECT_TRUE(jiggle->note(still.scene.ctx).empty());
@@ -265,7 +419,7 @@ Vec3f path(int f) {
 float tipLag(int f, int history, double damping = 0.3) {
     Moving m(history, [f](int k) { return path(f - k); });
     const StrandsPtr in = strandsOn(*m.scene.scalp);
-    const auto jiggle = make(op::kJiggle, {{"history", std::int64_t{history}}, {"damping", damping}});
+    const auto jiggle = makeJiggle({{"history", std::int64_t{history}}, {"damping", damping}});
     const StrandsPtr out = valueAs<StrandsPtr>(jiggle->evaluate(m.scene.ctx, {in}));
     expectLengthsAndRootsKept(*in, *out);
     float sum = 0.0f;
@@ -274,6 +428,58 @@ float tipLag(int f, int history, double damping = 0.3) {
         sum += out->strandPoints(s)[tip].x - in->strandPoints(s)[tip].x;
     }
     return sum / static_cast<float>(in->strandCount());
+}
+
+TEST(Jiggle, EachStrandSpringsAtItsOwnFrequencyByItsLength) {
+    // Real hair's first frequency by its length: a centimetre of fur about 170 Hz, 5 cm about 7 Hz,
+    // 30 cm about 1 Hz (hanging); stiffer, faster.
+    EXPECT_NEAR(hairFrequencyHz(1.0, 1.0), 173.0, 3.0);
+    EXPECT_NEAR(hairFrequencyHz(5.0, 1.0), 7.4, 0.4);
+    EXPECT_NEAR(hairFrequencyHz(30.0, 1.0), 1.1, 0.1);
+    EXPECT_GT(hairFrequencyHz(5.0, 4.0), 2.0 * hairFrequencyHz(5.0, 1.0) * 0.9);
+    // Mid-move, fur rides the skin while the same strands as 30 cm of hair trail far behind.
+    auto lagAt = [](double hairScale) {
+        Moving m(24, [](int k) { return path(4 - k); });
+        const StrandsPtr in = strandsOn(*m.scene.scalp);
+        const auto jiggle = make(op::kJiggle, {{"history", std::int64_t{24}}, {"hairScale", hairScale}});
+        const StrandsPtr out = valueAs<StrandsPtr>(jiggle->evaluate(m.scene.ctx, {in}));
+        float sum = 0.0f;
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            const std::size_t tip = in->strandPointCount(s) - 1;
+            sum += out->strandPoints(s)[tip].x - in->strandPoints(s)[tip].x;
+        }
+        return sum / static_cast<float>(in->strandCount());
+    };
+    const float fur = lagAt(1.0), hair = lagAt(30.0);
+    EXPECT_LT(hair, -0.02f) << "long hair trails (the scalp goes +x)";
+    EXPECT_LT(std::abs(fur), 0.1f * std::abs(hair)) << "fur rides the skin";
+}
+
+TEST(Jiggle, ByWidthThickHairRidesTheSkinMore) {
+    // byWidth: 30 cm of hair, eight times 70 microns thick, springs back as hair eight times as stiff
+    // (the width squared over its weight): it trails the move less than the same hair as 70 microns,
+    // which trails as without widths; off, the widths change nothing.
+    auto lagAt = [](float widthCm, bool byWidth) {
+        Moving m(24, [](int k) { return path(4 - k); });
+        auto in = std::make_shared<StrandSet>(*strandsOn(*m.scene.scalp));
+        if (widthCm > 0.0f) {
+            std::vector<float>& w = in->mutableWidths();
+            std::fill(w.begin(), w.end(), widthCm / 30.0f);
+        }
+        const auto jiggle = make(op::kJiggle, {{"history", std::int64_t{24}}, {"hairScale", 30.0}, {"byWidth", byWidth}});
+        const StrandsPtr out = valueAs<StrandsPtr>(jiggle->evaluate(m.scene.ctx, {StrandsPtr(in)}));
+        float sum = 0.0f;
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            const std::size_t tip = in->strandPointCount(s) - 1;
+            sum += out->strandPoints(s)[tip].x - in->strandPoints(s)[tip].x;
+        }
+        return sum / static_cast<float>(in->strandCount());
+    };
+    const float plain = lagAt(0.0f, true), reference = lagAt(0.007f, true), thick = lagAt(0.056f, true), off = lagAt(0.056f, false);
+    EXPECT_LT(plain, -0.02f);
+    EXPECT_NEAR(reference, plain, 0.02f * std::abs(plain));
+    EXPECT_FLOAT_EQ(off, plain);
+    EXPECT_LT(std::abs(thick), 0.8f * std::abs(plain)) << "thick hair trails less";
 }
 
 TEST(Jiggle, LagsBehindAMoveOvershootsAndSettles) {
@@ -290,7 +496,7 @@ TEST(Jiggle, LagsBehindAMoveOvershootsAndSettles) {
     // Once the move is older than the history, the scalp was still over it: the input as it was.
     Moving settled(history, [](int k) { return path(8 + history + 2 - k); });
     const StrandsPtr in = strandsOn(*settled.scene.scalp);
-    const auto jiggle = make(op::kJiggle, {{"history", std::int64_t{history}}});
+    const auto jiggle = makeJiggle({{"history", std::int64_t{history}}});
     EXPECT_EQ(valueAs<StrandsPtr>(jiggle->evaluate(settled.scene.ctx, {in})).get(), in.get());
 }
 
@@ -317,7 +523,7 @@ TEST(Jiggle, ATurningScalpDragsTheStrands) {
     const ScalpHistoryPtr history = ScalpHistory::make(kFrame, std::move(past));
     scene.ext.set("scalpHistory", history, history->hash);
     const StrandsPtr in = strandsOn(*scene.scalp);
-    const StrandsPtr out = valueAs<StrandsPtr>(make(op::kJiggle)->evaluate(scene.ctx, {in}));
+    const StrandsPtr out = valueAs<StrandsPtr>(makeJiggle({})->evaluate(scene.ctx, {in}));
     ASSERT_NE(out.get(), in.get());
     expectLengthsAndRootsKept(*in, *out);
     EXPECT_NE(out->positions(), in->positions());
@@ -326,7 +532,7 @@ TEST(Jiggle, ATurningScalpDragsTheStrands) {
 TEST(Jiggle, AmountZeroAndBypassGiveTheGroomAsItWas) {
     Moving m(12, [](int k) { return path(6 - k); });
     const StrandsPtr in = strandsOn(*m.scene.scalp);
-    const StrandsPtr none = valueAs<StrandsPtr>(make(op::kJiggle, {{"strength", 0.0}})->evaluate(m.scene.ctx, {in}));
+    const StrandsPtr none = valueAs<StrandsPtr>(makeJiggle({{"strength", 0.0}})->evaluate(m.scene.ctx, {in}));
     EXPECT_EQ(none->positions(), in->positions());
 
     Scene sphere(test::makeSphere(12, 24, 1.0f));
@@ -341,7 +547,7 @@ TEST(Jiggle, AmountZeroAndBypassGiveTheGroomAsItWas) {
     const ScalpHistoryPtr history = ScalpHistory::make(kFrame, std::move(past));
     sphere.ext.set("scalpHistory", history, history->hash);
     GraphDocument plain = loadGraphJson(chainGraph(""));
-    GraphDocument jiggly = loadGraphJson(chainGraph(R"({"name": "motion", "type": "Jiggle"})"));
+    GraphDocument jiggly = loadGraphJson(chainGraph(R"({"name": "motion", "type": "Jiggle", "version": 1})"));
     const StrandsPtr without = plain.graph.evaluateStrands(plain.output, sphere.ctx);
     const StrandsPtr with = jiggly.graph.evaluateStrands(jiggly.output, sphere.ctx);
     EXPECT_NE(with->positions(), without->positions());
@@ -354,7 +560,7 @@ TEST(Jiggle, AmountZeroAndBypassGiveTheGroomAsItWas) {
 
 TEST(Jiggle, TheHistoryIsPartOfItsCacheKey) {
     Scene scene(test::makeSphere(12, 24, 1.0f));
-    GraphDocument doc = loadGraphJson(chainGraph(R"({"name": "motion", "type": "Jiggle"})"));
+    GraphDocument doc = loadGraphJson(chainGraph(R"({"name": "motion", "type": "Jiggle", "version": 1})"));
     auto historyMovedBy = [&](float dx) {
         std::vector<std::vector<Vec3f>> past;
         for (int k = 1; k <= 12; ++k) {
@@ -391,7 +597,7 @@ TEST(Jiggle, ParallelMatchesSerial) {
 #if GROOMLAB_HAS_TBB
     Moving m(12, [](int k) { return path(5 - k); });
     const StrandsPtr in = strandsOn(*m.scene.scalp, {0.2f, 1.0f, 0.1f}, 700);
-    const auto jiggle = make(op::kJiggle, {{"strength", 1.5}});
+    const auto jiggle = makeJiggle({{"strength", 1.5}});
     const StrandsPtr many = valueAs<StrandsPtr>(jiggle->evaluate(m.scene.ctx, {in}));
     StrandsPtr one;
     tbb::task_arena single(1);
@@ -404,7 +610,7 @@ TEST(Jiggle, ParallelMatchesSerial) {
 }
 
 TEST(Jiggle, HostsSampleHistoryOnlyForActiveJiggleNodes) {
-    GraphDocument doc = loadGraphJson(chainGraph(R"({"name": "motion", "type": "Jiggle", "params": {"history": 7}})"));
+    GraphDocument doc = loadGraphJson(chainGraph(R"({"name": "motion", "type": "Jiggle", "version": 1, "params": {"history": 7}})"));
     EXPECT_EQ(scalpHistoryFrames(doc.graph, doc.output), 7);
     // Off where it evaluates by its evaluation mode: no history read there (an animator's
     // renderOnly Jiggle costs the viewport nothing; a viewportOnly one, a render).
@@ -421,7 +627,7 @@ TEST(Jiggle, HostsSampleHistoryOnlyForActiveJiggleNodes) {
     EXPECT_EQ(scalpHistoryFrames(doc.graph, doc.output), 0);
     GraphDocument plain = loadGraphJson(chainGraph(""));
     EXPECT_EQ(scalpHistoryFrames(plain.graph, plain.output), 0);
-    GraphDocument greedy = loadGraphJson(chainGraph(R"({"name": "motion", "type": "Jiggle", "params": {"history": 1000}})"));
+    GraphDocument greedy = loadGraphJson(chainGraph(R"({"name": "motion", "type": "Jiggle", "version": 1, "params": {"history": 1000}})"));
     EXPECT_EQ(scalpHistoryFrames(greedy.graph, greedy.output), kMaxScalpHistory);
 }
 
@@ -429,7 +635,7 @@ TEST(Jiggle, GroomPassesItsHistoryToTheGraph) {
     const MeshPtr sphere = test::makeSphere(12, 24, 1.0f);
     GroomData data;
     data.scalp = sphere;
-    data.graphJson = chainGraph(R"({"name": "motion", "type": "Jiggle"})");
+    data.graphJson = chainGraph(R"({"name": "motion", "type": "Jiggle", "version": 1})");
     Groom groom(data);
     EXPECT_EQ(groom.scalpHistoryFrames(), 12);
     const StrandsPtr still = groom.evaluate(1.0f, 0.0);
@@ -500,7 +706,7 @@ TEST(Wind, ALoopComesBackSeamlesslyAndRepeats) {
     looped["loop"] = true;
     looped["loopStart"] = std::int64_t{10};
     looped["loopEnd"] = std::int64_t{34};
-    const auto wind = make(op::kWind, looped);
+    const auto wind = makeWind(looped);
     auto at = [&](double frame) {
         scene.ctx.time = frameToSeconds(frame, scene.ctx.framesPerSecond);
         return valueAs<StrandsPtr>(wind->evaluate(scene.ctx, {in}));
@@ -521,15 +727,15 @@ TEST(Wind, ALoopComesBackSeamlesslyAndRepeats) {
     for (const double f : {32.0, 33.0, 34.0, 35.0}) EXPECT_LT(mostMoved(*at(f), *at(f + 1)), 1.5f * step) << "frame " << f;
     EXPECT_LT(std::abs(mostMoved(*at(33), *at(34)) - mostMoved(*at(34), *at(35))), 1.5f * bend + 1e-5f);
     // Off (or a range of no length): the wind as without a loop, to the bit.
-    const auto plain = make(op::kWind, windy);
+    const auto plain = makeWind(windy);
     auto off = looped;
     off["loop"] = false;
     auto empty = looped;
     empty["loopEnd"] = std::int64_t{10};
     scene.ctx.time = 1.3;
     const StrandsPtr want = valueAs<StrandsPtr>(plain->evaluate(scene.ctx, {in}));
-    EXPECT_EQ(valueAs<StrandsPtr>(make(op::kWind, off)->evaluate(scene.ctx, {in}))->positions(), want->positions());
-    EXPECT_EQ(valueAs<StrandsPtr>(make(op::kWind, empty)->evaluate(scene.ctx, {in}))->positions(), want->positions());
+    EXPECT_EQ(valueAs<StrandsPtr>(makeWind(off)->evaluate(scene.ctx, {in}))->positions(), want->positions());
+    EXPECT_EQ(valueAs<StrandsPtr>(makeWind(empty)->evaluate(scene.ctx, {in}))->positions(), want->positions());
 }
 
 TEST(Jiggle, ALoopingScalpJigglesTheSameAtBothEnds) {
@@ -549,7 +755,7 @@ TEST(Jiggle, ALoopingScalpJigglesTheSameAtBothEnds) {
     };
     auto run = [&](bool loop, double now) {
         const std::string params = std::string(R"({"loop": )") + (loop ? "true" : "false") + R"(, "loopStart": 100, "loopEnd": 180})";
-        GraphDocument doc = loadGraphJson(chainGraph(R"({"name": "motion", "type": "Jiggle", "params": )" + params + "}"));
+        GraphDocument doc = loadGraphJson(chainGraph(R"({"name": "motion", "type": "Jiggle", "version": 1, "params": )" + params + "}"));
         const MeshPtr scalp = std::make_shared<const ScalpMesh>(pose(now), rest->triangles());
         Scene scene(scalp);
         scene.ctx.time = frameToSeconds(now, scene.ctx.framesPerSecond);

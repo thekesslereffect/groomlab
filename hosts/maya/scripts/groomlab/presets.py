@@ -454,7 +454,7 @@ def parse_text(text, removed=None):
 
 def graph_files(graph):
     """[(label, path)] of every param of `graph` (a dict) naming a file: texture maps, ImportCurves'
-    and GuideCache's path, FeatherColor's images, HairColor's map and Interpolate's regionMap when
+    and GuideCache's path, FeatherColor's images and Interpolate's regionMap when
     an image's path, inside compounds too (compound/inner.param): the core's (asset_files.h
     graphFileParams), every host's."""
     return [tuple(p) for p in groomlab_core.graph_file_params(json.dumps(graph))]

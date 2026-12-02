@@ -627,8 +627,17 @@ TEST(Hierarchy, GuidesOperatorFlattensLevelsAndGroups) {
     EXPECT_EQ(valueAs<GuidesPtr>(g.evaluate(guides, ctx))->size(), 2u);
     g.node(guides).params().set("group", std::string("primary children, primary"));  // several: together, once each
     EXPECT_EQ(valueAs<GuidesPtr>(g.evaluate(guides, ctx))->size(), 12u);
+    // A name of no group (a typo): no guides from it, said in a note, the groom going on.
     g.node(guides).params().set("group", std::string("nope"));
-    EXPECT_THROW(g.evaluate(guides, ctx), GraphError);
+    EXPECT_EQ(valueAs<GuidesPtr>(g.evaluate(guides, ctx))->size(), 0u);
+    ASSERT_EQ(g.lastNotes().count(guides), 1u);
+    EXPECT_NE(g.lastNotes().at(guides).find("'nope'"), std::string::npos) << g.lastNotes().at(guides);
+    g.node(guides).params().set("group", std::string("primary, nope"));
+    EXPECT_EQ(valueAs<GuidesPtr>(g.evaluate(guides, ctx))->size(), 2u);
+    g.node(guides).params().set("group", std::string("primary"));
+    g.node(guides).params().set("exclude", std::string("gone"));
+    EXPECT_EQ(valueAs<GuidesPtr>(g.evaluate(guides, ctx))->size(), 2u);
+    EXPECT_NE(g.lastNotes().at(guides).find("'gone'"), std::string::npos);
 }
 
 TEST(Hierarchy, LevelMinusOneTakesEachFamilysDeepestGroups) {

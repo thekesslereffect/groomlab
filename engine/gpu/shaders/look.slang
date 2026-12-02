@@ -204,7 +204,7 @@ float rampAtOf(uint4 r, float t) {
     const float span = p1 - p0;
     if (span <= 0.0f) return v1;
     const float f = (t - p0) / span;
-    if (r.z != 0) return v0 + (v1 - v0) * f;
+    if ((r.z & 1u) != 0u) return v0 + (v1 - v0) * f;  // (bit 1: profileByArc's)
     const float m0 = rampKeyOf(r, 3, lo) * span, m1 = rampKeyOf(r, 2, hi) * span;  // out of lo, into hi
     const float w0 = rampKeyOf(r, 5, lo), w1 = rampKeyOf(r, 4, hi);
     if (w0 == kRampHandleLength && w1 == kRampHandleLength) return rampHermite(f, v0, m0, v1, m1);
@@ -225,6 +225,7 @@ float rampAlong2(uint i, uint n) {  // the second profile
     if (n == gRamp2.w) return asfloat(gRamps.Load((gTable2.x + i) * 4));
     return rampAtOf(gRamp2, paramAt(i, n));
 }
+
 
 // ---- Mapped params (field.h ScalarField) -----------------------------------------------------
 
@@ -289,7 +290,7 @@ float strandLength(uint begin, uint n) {
 // bends round a fold), a twist a record. A weight is (code + 1) / 65536, exactly the CPU's.
 // gAux1: per guide 8 words (normal xyz, turns, length) then its offsets (gFlag.x samples, xyz
 // each) at gAux.w + guide * samples * 3. gValue.x: the radius (0: none); gFlag.y:
-// preserveLength; the profile: the falloff. The strand's root normal (zero: none) is its
+// keepLength; the profile: the falloff. The strand's root normal (zero: none) is its
 // per-strand number. Keeping clearance (gFlag.w), ClearanceCS walks the strands after it with the
 // scalp's field in gAux2.
 
@@ -407,6 +408,92 @@ float sqrtExact(float x) {
     return s;
 }
 float lengthExact(float3 v) { return sqrtExact(exactDot(v, v)); }
+
+// Profiles by arc length (the profile's straight word, bit 1: a node of look_stage_params.cpp
+// profileByArcSince's version): the profile, and a share along the strand (a start, an end, a
+// span), at each point's share of its strand's arc length (as it came in) rather than its index,
+// so points bunched along a strand do not bunch its profile. Walked from the root as a kernel goes
+// along the strand (Along: each point asked no earlier than the last), or for a point alone from
+// its strand's root (shareOfPoint).
+bool profileByArc() { return (gRamp.z & 2u) != 0u; }
+// rampAtOf correctly rounded (no fused multiply-adds, the share by divExact): the GPU's value the
+// CPU's to the bit, as the table by point index it replaces was. (Keys with handles of their own
+// lengths: rampWeighted, as rampAtOf.)
+float rampAtExact(uint4 r, float t) {
+    const uint count = r.x;
+    if (count == 0) return 1.0f;
+    if (!(t > rampKeyOf(r, 0, 0))) return rampKeyOf(r, 1, 0);
+    if (t >= rampKeyOf(r, 0, count - 1)) return rampKeyOf(r, 1, count - 1);
+    uint hi = 1;
+    while (hi < count - 1 && !(t < rampKeyOf(r, 0, hi))) ++hi;
+    const uint lo = hi - 1;
+    const float p0 = rampKeyOf(r, 0, lo), p1 = rampKeyOf(r, 0, hi);
+    const float v0 = rampKeyOf(r, 1, lo), v1 = rampKeyOf(r, 1, hi);
+    PRECISE float span = p1 - p0;
+    if (span <= 0.0f) return v1;
+    PRECISE float into = t - p0;
+    const float f = divExact(into, span);
+    if ((r.z & 1u) != 0u) {
+        PRECISE float rise = v1 - v0;
+        PRECISE float straight = v0 + rise * f;
+        return straight;
+    }
+    PRECISE float m0 = rampKeyOf(r, 3, lo) * span;
+    PRECISE float m1 = rampKeyOf(r, 2, hi) * span;
+    const float w0 = rampKeyOf(r, 5, lo), w1 = rampKeyOf(r, 4, hi);
+    if (!(w0 == kRampHandleLength && w1 == kRampHandleLength)) return rampWeighted(f, v0, m0, w0, v1, m1, w1);
+    PRECISE float f2 = f * f;
+    PRECISE float f3 = f2 * f;
+    PRECISE float h00 = 2.0f * f3 - 3.0f * f2 + 1.0f;
+    PRECISE float h10 = f3 - 2.0f * f2 + f;
+    PRECISE float h01 = -2.0f * f3 + 3.0f * f2;
+    PRECISE float h11 = f3 - f2;
+    PRECISE float value = h00 * v0 + h10 * m0 + h01 * v1 + h11 * m1;
+    return value;
+}
+struct Along {
+    uint begin, n, at;
+    float total, arc;
+};
+// (In the exact helpers, each length and the share correctly rounded: the GPU's and the CPU's the
+// same bits, as the CPU's table by point index was, so a decision made on the profile (SelfCollide's
+// cells) goes the same way on both.)
+Along alongStart(uint begin, uint n) {
+    Along a;
+    a.begin = begin;
+    a.n = n;
+    a.at = 0u;
+    a.arc = 0.0f;
+    PRECISE float total = 0.0f;
+    if (profileByArc()) {
+        for (uint i = 1; i < n; ++i) total = total + lengthExact(loadPoint(begin + i) - loadPoint(begin + i - 1));
+    }
+    a.total = total;
+    return a;
+}
+// A profile over an absolute length (bit 2 of its straight word, with bit 1: a Wet's levels): read
+// at the arc length from the root over that length (its float bits in the profile's fourth word,
+// which holds no table then), 1 past it, whatever the strand's own length.
+bool profileAbsolute() { return (gRamp.z & 4u) != 0u; }
+// Point i's share along the strand: of its arc length, or (by index) paramAt.
+float alongShare(inout Along a, uint i) {
+    if (!profileByArc()) return paramAt(i, a.n);
+    while (a.at < i && a.at + 1u < a.n) {
+        PRECISE float arc = a.arc + lengthExact(loadPoint(a.begin + a.at + 1u) - loadPoint(a.begin + a.at));
+        a.arc = arc;
+        a.at += 1u;
+    }
+    if (profileAbsolute()) return min(divExact(a.arc, asfloat(gRamp.w)), 1.0f);
+    return a.total > 1e-12f ? min(divExact(a.arc, a.total), 1.0f) : paramAt(i, a.n);
+}
+float profileAlong(inout Along a, uint i) { return profileByArc() ? rampAtExact(gRamp, alongShare(a, i)) : rampAlong(i, a.n); }
+float profile2Along(inout Along a, uint i) { return profileByArc() ? rampAtExact(gRamp2, alongShare(a, i)) : rampAlong2(i, a.n); }
+float shareOfPoint(uint begin, uint i, uint n) {
+    if (!profileByArc()) return paramAt(i, n);
+    Along a = alongStart(begin, n);
+    return alongShare(a, i);
+}
+float profileOfPoint(uint begin, uint i, uint n) { return profileByArc() ? rampAtExact(gRamp, shareOfPoint(begin, i, n)) : rampAlong(i, n); }
 // Vec3f::normalized as the CPU rounds it: v / |v|, or zero.
 float3 normalizedExact(float3 v) {
     const float len = lengthExact(v);
@@ -982,7 +1069,7 @@ groupshared float4 sGuideA[INTERP_STRANDS * BIND_SLOTS];  // c0 (k), c1.x (c)
 groupshared float4 sGuideB[INTERP_STRANDS * BIND_SLOTS];  // c1.yz (1 / (1 + c)), c2.xy
 groupshared uint4 sGuideC[INTERP_STRANDS * BIND_SLOTS];   // c2.z, weight, guide, kind
 groupshared float sLength[INTERP_STRANDS * BIND_SLOTS];   // the guide's length times its weight
-groupshared float sScale[INTERP_STRANDS];  // preserveLength's scale (0: none)
+groupshared float sScale[INTERP_STRANDS];  // keepLength's scale (0: none)
 
 // The group's barrier (groupshared writes seen after it). GLSL: barrier() itself (Slang's own
 // asks for KHR_memory_scope_semantics, which OpenGL drivers lack).
@@ -2306,8 +2393,10 @@ void clearanceGroup(uint3 id, uint3 local, uint3 group) {
 // ---- Length --------------------------------------------------------------------------------------
 //
 // gValue: keep (mapped: field 0, per strand), fraction (field 1, per strand), the least and the
-// most a trimmed strand loses (0, randomness: field 2, per strand, clamped to 0-1). The strand's numbers: .x its trim's draw, .w its pick's (under the fraction:
-// trimmed).
+// most a trimmed strand loses (0, randomness: field 2, per strand, clamped to 0-1); gValue2: set's
+// length (field 3, per strand), the minimum, newGrowth, newGrowthLength; gFlag.x: set, .y: keep
+// above 1 extends (version 2). The strand's numbers: .x its trim's draw, .y its new growth's pick,
+// .z that one's length draw, .w its trim pick's (under the fraction: trimmed).
 
 [shader("compute")]
 [numthreads(GROUP_SIZE, 1, 1)]
@@ -2315,7 +2404,9 @@ void LengthCS(uint3 id : SV_DispatchThreadID) {
     const uint s = threadIndex(id, GROUP_SIZE);
     if (s >= gStrandCount) return;
     const uint begin = strandBegin(s), n = strandCountOf(s);
-    float keep = fieldAt(0, gValue.x, s, 0);
+    const bool set = gFlag.x != 0u;
+    // The random trim (under the fraction: trimmed), a share of the length kept.
+    float keep = set ? 1.0f : fieldAt(0, gValue.x, s, 0);
     if (gValue.w > 0.0f) {
         const float fraction = fieldAt(1, gValue.y, s, 0);
         const float most = clamp(fieldAt(2, gValue.w, s, 0), 0.0f, 1.0f);
@@ -2327,11 +2418,38 @@ void LengthCS(uint3 id : SV_DispatchThreadID) {
         copyStrand(begin, n);
         return;
     }
-    // Trimmed: the strand resampled over the kept fraction of its length.
-    const float total = strandLength(begin, n) * clamp(min(keep, 1.0f), 0.0f, 1.0f);
+    // Trimmed by a share of it (at most all of it: version 1, or a share up to 1), as ever: the
+    // strand resampled over the kept part of its length.
+    const bool more = gFlag.x != 0u || gFlag.y != 0u && keep > 1.0f || gValue2.y > 0.0f || gValue2.z > 0.0f;
+    if (!more) {
+        const float kept = strandLength(begin, n) * clamp(min(keep, 1.0f), 0.0f, 1.0f);
+        const float step = kept / float(n - 1);
+        ArcWalk w = arcWalkStart(begin);
+        for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, arcWalkAt(w, begin, n, step * float(i)));
+        return;
+    }
+    // Its new length: the kept share of it (above 1: extended), or set's, trimmed alike; never
+    // trimmed under the minimum (a strand shorter already as it is); new growth at most its own.
+    const float4 d = strandData(s);
+    const float length = strandLength(begin, n);
+    float total = set ? max(fieldAt(3, gValue2.x, s, 0), 0.0f) * keep : length * keep;
+    if (gValue2.y > 0.0f) total = max(total, min(gValue2.y, length));
+    if (gValue2.z > 0.0f && d.y < gValue2.z) total = min(total, gValue2.w * (0.1f + 0.9f * d.z));
     const float step = total / float(n - 1);
     ArcWalk w = arcWalkStart(begin);
-    for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, arcWalkAt(w, begin, n, step * float(i)));
+    if (!(total > length)) {
+        for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, arcWalkAt(w, begin, n, step * float(i)));
+        return;
+    }
+    // Extended: resampled over its length, then on along its last segment's way.
+    const float3 tip = loadPoint(begin + n - 1);
+    float3 way = tip - loadPoint(begin + n - 2);
+    if (!(len3(way) > 1e-12f)) way = tip - loadPoint(begin);
+    way = len3(way) > 1e-12f ? way / len3(way) : float3(0.0f, 1.0f, 0.0f);
+    for (uint i = 0; i < n; ++i) {
+        const float at = step * float(i);
+        storePoint(gOut, begin + i, at <= length ? arcWalkAt(w, begin, n, at) : tip + way * (at - length));
+    }
 }
 
 // ---- Clump's centers made from the strands (its own choice, its resampling) ----------------------
@@ -2462,12 +2580,13 @@ void ShareCS(uint3 id : SV_DispatchThreadID) {
 // flatness), their root normals after them (a float4 a center), and their variation at word
 // gAux.z (a float4 a center: its strength's draw, its volume's, its random flatten's turn).
 // gValue: strength (mapped: field 0), volumize (mapped: field 1, per strand: the lock's radius),
-// flatness (field 2);
+// flatness (field 2), keepLength (w 1: each segment the pull made rebuilt to its length from the
+// root, keepSegment);
 // gFlag.x: the repel radius' float bits (field 3), gFlag.y: pastTip: 1 extend (each point by its length from
 // the root; past the center's tip, on along its last way; 0: fit, each point by its share of the
 // strand's length, laid along the center's whole length; 2 nearest, the center's nearest point
 // walked along it), gFlag.z: flatten (0 surface, 1 random, 2 direction); gValue2: strengthRandom
-// (field 4), volumizeRandom (6), .w strandStrengthRandom (5) (fields 2-6 per strand, each strand's own); gFlag2.xyz: flatDirection's bits; the profile, and volumizeProfile (the lock's
+// (field 4), volumizeRandom (5) (fields 2-5 per strand, each strand's own); gFlag2.xyz: flatDirection's bits; the profile, and volumizeProfile (the lock's
 // radius along it) the second. The strand's numbers: unused, its spot in the lock (angle and radius as fractions). A
 // negative strength repels (look_ops.cpp repelled), off the skin where the root normals' block
 // says the root is on it (w 1).
@@ -2598,16 +2717,19 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
     const float4 variation = asfloat(gAux1.Load4((gAux.z + c * 4) * 4));
     // (Its numbers per strand, each in its param's range: a map's values too.)
     const float strengthRandom = clamp(fieldAt(4, gValue2.x, s, 0), 0.0f, 1.0f);
-    const float strandStrengthRandom = clamp(fieldAt(5, gValue2.w, s, 0), 0.0f, 1.0f);
-    const float volumizeRandom = clamp(fieldAt(6, gValue2.y, s, 0), 0.0f, 1.0f);
+    const float volumizeRandom = clamp(fieldAt(5, gValue2.y, s, 0), 0.0f, 1.0f);
     const float flatness = clamp(fieldAt(2, gValue.z, s, 0), 0.0f, 1.0f);
     float escape = strengthRandom > 0.0f ? 1.0f - strengthRandom * variation.x : 1.0f;
-    if (strandStrengthRandom > 0.0f) escape *= 1.0f - strandStrengthRandom * d.w;  // (its draw: strand data w)
     const float strandAmount = fieldAt(0, gValue.x, s, 0) * escape;
     // Its volume (volumize, read on the strand as it came): the radius of the lock it gathers into.
     const float radius = max(fieldAt(1, gValue.y, s, 0), 0.0f);
     const float angle = kTwoPi * d.y;
     const float r = (volumizeRandom > 0.0f ? radius * (1.0f + volumizeRandom * (2.0f * variation.y - 1.0f)) : radius) * d.z;
+    // Packing (version 3): no lock thinner than its hair packs, the clump's radius at the tightest
+    // (variation.w: packing times (w / 2) sqrt(N / 0.6), ClumpOp's clumpLockRadii; 0: none), each
+    // strand at its spot in it as in a volumized lock.
+    const float packed = variation.w;
+    const float lockRadius = max(radius, packed);
     // Flatness: the way each clump's ribbon is thin in.
     const bool shaped = flatness > 0.0f;
     float2 thin = float2(1.0f, 0.0f);  // (the root frame's normal)
@@ -2633,9 +2755,10 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
     const float repelRadius = max(fieldAt(3, asfloat(gFlag.x), s, 0), 0.0f);
     bool repelling = false;
     if (repelRadius > 0.0f) {
+        Along ahead = alongStart(begin, n);
         for (uint i = 1; i < n; ++i) {
             const float amount = fieldPerPoint(0) ? fieldAt(0, gValue.x, s, begin + i) * escape : strandAmount;
-            if (amount * rampAlong(i, n) < 0.0f) repelling = true;
+            if (amount * profileAlong(ahead, i) < 0.0f) repelling = true;
         }
     }
     float3 skin = float3(0.0f, 0.0f, 0.0f);
@@ -2655,7 +2778,10 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
     // which on a braid is the same spot along it, so a strand gathers across its section only.
     const uint samples = clumpSamples();
     const float centerLength = centerArc(c, samples - 1);
-    const bool extend = gFlag.y == 1u;
+    // keepLength (gValue.w): a strand keeping its own length lies along the axis as far as along
+    // itself, so fit is extend (fit's share would space the points closer than its own segments where
+    // the axis is shorter, and the walk back to their lengths would chase them).
+    const bool extend = gFlag.y == 1u || (gFlag.y == 0u && gValue.w != 0.0f);
     const bool nearest = gFlag.y == 2u;
     const bool byPoint = gFlag.y == 3u;
     float strandLength = 0.0f;  // (fit: the strand's length as it came)
@@ -2673,14 +2799,14 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
     // round apart); farther out the root's way alone, to a few ten-thousandths of a turn. Version 1:
     // the root's way (a strand rooted on its center its own).
     float2 lockWay = float2(cos(angle), sin(angle));
-    if (radius > 0.0f) {
+    if (lockRadius > 0.0f) {
         const Frame first = centerFrame(c, 0);
         const float2 inFrame = float2(dot(rootOffset, first.n), dot(rootOffset, first.b));
         const float l = sqrt(inFrame.x * inFrame.x + inFrame.y * inFrame.y);
         if (l > 1e-6f * (1.0f + len3(rootOffset)) && gFlag2.w == 0u) {
             lockWay = inFrame / l;
         } else if (l > 1e-6f * (1.0f + len3(rootOffset))) {
-            const float near = 0.01f * radius;
+            const float near = 0.01f * lockRadius;
             const float own = near * near / (l * l + near * near);
             const float2 blended = (inFrame / l) * (1.0f - own) + lockWay * own;
             const float b = sqrt(blended.x * blended.x + blended.y * blended.y);
@@ -2692,10 +2818,11 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
     float arc = 0.0f;  // the strand's length up to point i, as it came
     uint k = 0;        // the center's sample at or before it
     float3 previous = loadPoint(begin);
+    Along along = alongStart(begin, n);  // (the profiles by arc length: profileByArc)
     for (uint i = 1; i < n; ++i) {
         const float amount = fieldPerPoint(0) ? fieldAt(0, gValue.x, s, begin + i) * escape : strandAmount;
-        const float raw = amount * rampAlong(i, n);
-        const float t = paramAt(i, n);
+        const float raw = amount * profileAlong(along, i);
+        const float t = alongShare(along, i);
         const float3 p = loadPoint(begin + i);
         const float step = len3(p - loadPoint(begin + i - 1));
         arc += step;
@@ -2717,11 +2844,11 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
             }
             float3 at = centerPoint(c, k) * (1.0f - f) + centerPoint(c, k + 1) * f;
             if (extend && arc > centerLength) at = at + tipWay * (arc - centerLength);  // pastTip extend
-            if (radius > 0.0f) {
+            if (lockRadius > 0.0f) {
                 // A fixed spot in the lock's disk, in the center's frame there (between samples), the
-                // disk as wide there as volumizeProfile says.
+                // disk as wide there as volumizeProfile says (and no thinner than its hair packs).
                 const Frame fr = frameBetween(centerFrame(c, k), centerFrame(c, k + 1), f);
-                const float ri = r * rampAlong2(i, n);
+                const float ri = max(r * profile2Along(along, i), packed * d.z);
                 const float3 target = at + ((fr.n * (ri * lockWay.x) + fr.b * (ri * lockWay.y)) + fr.t * 0.0f);
                 moved = p + (target - p) * w;
                 if (shaped) moved = flattened(moved, at, fr, thin, w, flatness);
@@ -2740,6 +2867,9 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
         storePoint(gOut, begin + i, moved);
         previous = moved;
     }
+    // keepLength (gValue.w): the pulled strand rebuilt at the lengths it came with (a repelling
+    // one keeps its own walk above).
+    if (gValue.w != 0.0f && !repelling) keepLengthOf(begin, n);
 }
 
 // ---- Gradient noise (shared/groom_math.h latticeNoise: noise.cpp's lattice and gradients) -------
@@ -2779,10 +2909,57 @@ float3 vectorNoise(float3 p, float spacing) {
 // shared/groom_math.h latticeNoise4 at a float4.
 float3 latticeNoise4(float4 q, uint2 seed, uint channels) { return latticeNoise4(q.xyz, q.w, seed, channels); }
 
+// ---- Keep length (a stage's keepLength) ----------------------------------------------------------
+//
+// The strand at [begin, begin + n) as the stage wrote it to gOut, rebuilt from its root with each
+// segment the way the stage's segment runs and the length it came in with (gIn): the stage's
+// shape, the hair's length (Blender's Preserve Length). Each way is the stage's own segment, not
+// the way from the point rebuilt before to the stage's next (RestoreLength's walk), which chases
+// points closer together than the segments (a pull along a coiled axis) and turns on its
+// roundings. A segment the stage collapsed carries on along the one before (or the first as it
+// came). keepSegment is one step of it.
+float3 keepSegment(float3 rebuilt, float3 way, float length, float3 fallback) {
+    float l = len3(way);
+    if (l <= 1e-8f) {
+        way = fallback;
+        l = len3(way);
+    }
+    return l > 1e-8f ? rebuilt + way * (length / l) : rebuilt;
+}
+void keepLengthOf(uint begin, uint n) {
+    if (n < 2) return;
+    float3 rebuilt = loadPoint(begin), before = rebuilt, movedBefore = rebuilt;
+    for (uint i = 1; i < n; ++i) {
+        const float length = len3(loadPoint(begin + i) - loadPoint(begin + i - 1));
+        const float3 moved = loadOut(begin + i);
+        const float3 fallback = i > 1 ? rebuilt - before : loadPoint(begin + 1) - loadPoint(begin);
+        const float3 next = keepSegment(rebuilt, moved - movedBefore, length, fallback);
+        storePoint(gOut, begin + i, next);
+        before = rebuilt;
+        rebuilt = next;
+        movedBefore = moved;
+    }
+}
+
 // ---- Noise -------------------------------------------------------------------------------------
 //
-// gValue: amplitude (field 0, per point allowed), frequency (field 2, per strand), fraction (field 1, at the root);
-// gFlag: octaves, world space, kinky. The strand's numbers: its noise offset, its fraction draw.
+// gValue: amplitude (field 0, per point allowed), frequency (field 2, per strand), fraction (field 1, at the root),
+// per length (version 3: in strand space each point at its arc length times the frequency, the octaves
+// faded by the segments' length; before, at its share of the points times it, every strand the same
+// number of waves); gFlag: octaves, world space, kinky, keepLength (then keepLengthOf). The strand's
+// numbers: its noise offset, its fraction draw.
+bool noisePerLength() { return gValue.w != 0.0f; }
+// The arc length of a strand's points as they came, exactly (correctly rounded steps, summed from the
+// root: the same bits in every kernel and on the CPU): to point i, and all of it.
+float noiseArcTo(uint begin, uint i) {
+    PRECISE float arc = 0.0f;
+    for (uint k = 1; k <= i; ++k) arc = arc + lengthExact(loadPoint(begin + k) - loadPoint(begin + k - 1));
+    return arc;
+}
+// The same from a profile's walk along the strand: what it has summed already (a profile by arc
+// length; else summed here).
+float noiseArcAlong(Along a, uint i) { return profileByArc() ? a.arc : noiseArcTo(a.begin, i); }
+float noiseLengthAlong(Along a) { return profileByArc() ? a.total : noiseArcTo(a.begin, a.n - 1); }
 
 // Kinky: knot k's offset, and the offset at u knots along, straight between
 // the knots around it.
@@ -2817,11 +2994,12 @@ float3 kinkAlong(inout KinkKnots knots, float3 base, float u) {
 }
 
 // The noise's amplitude at point i of n of strand s (the set's point p); 0 where it has none.
-float noiseAmplitude(uint s, uint i, uint n, uint p) {
+// (`profile`: the profile at point i, its caller's: profileAlong or profileOfPoint.)
+float noiseAmplitude(uint s, uint i, uint n, uint p, float profile) {
     const float fraction = fieldAt(1, gValue.z, s, 0);  // read at the root (ScalarField::at)
     if (fraction < 1.0f && strandData(s).w >= fraction) return 0.0f;
     const float amplitude = fieldPerPoint(0) ? fieldAt(0, gValue.x, s, p) : fieldAt(0, gValue.x, s, 0);
-    return amplitude * rampAlong(i, n);
+    return amplitude * profile;
 }
 
 // The noise's frequency at strand s (mapped: field 2, per strand).
@@ -2835,14 +3013,16 @@ float noiseFrequency(uint s) { return fieldAt(2, gValue.y, s, 0); }
 // (The point spacing in the noise's space, in strand space `frequency` over
 // the segments, in world space the strand's length times that).
 float3 noiseAt(uint s, uint i, uint n, uint p, float3 v) {
-    const float a = noiseAmplitude(s, i, n, p);
+    const float a = noiseAmplitude(s, i, n, p, profileOfPoint(p - i, i, n));
     if (a == 0.0f) return v;
-    const float t = paramAt(i, n);
     const float f = noiseFrequency(s);
-    if (gFlag.z != 0u) return v + kinkAt(strandData(s).xyz, t * f) * a;
-    const float3 q = gFlag.y != 0 ? v * f : strandData(s).xyz + float3(0, 0, t * f);
+    const bool perLength = gFlag.y == 0u && noisePerLength();
+    const float u = perLength ? noiseArcTo(p - i, i) * f : paramAt(i, n) * f;  // (strand space: along it)
+    if (gFlag.z != 0u) return v + kinkAt(strandData(s).xyz, u) * a;
+    const float3 q = gFlag.y != 0 ? v * f : strandData(s).xyz + float3(0, 0, u);
     const float segments = float(n - 1);
-    const float spacing = gFlag.y != 0 ? strandLength(strandBegin(s), n) * f / segments : f / segments;
+    const float spacing = gFlag.y != 0 ? strandLength(strandBegin(s), n) * f / segments
+                        : perLength ? noiseArcTo(p - i, n - 1) * f / segments : f / segments;
     return v + vectorNoise(q, spacing) * a;
 }
 
@@ -2853,23 +3033,27 @@ void noiseStrand(uint s, uint begin, uint n) {
     const float length = gFlag.z == 0u && gFlag.y != 0u ? strandLength(begin, n) : 0.0f;
     const float3 base = strandData(s).xyz;
     const float f = noiseFrequency(s);
+    // Strand space per length (version 3): each point by its arc length (noiseArcTo's sums, the
+    // profile's walk's), the octaves faded by the strand's segments' mean length.
+    const bool perLength = gFlag.y == 0u && noisePerLength();
     KinkKnots knots;
     knots.k = 0.0f;
     knots.below = float3(0.0f, 0.0f, 0.0f);
     knots.above = float3(0.0f, 0.0f, 0.0f);
     knots.held = false;
+    Along along = alongStart(begin, n);
     for (uint i = 1; i < n; ++i) {
         const float3 v = loadPoint(begin + i);
-        const float a = noiseAmplitude(s, i, n, begin + i);
+        const float a = noiseAmplitude(s, i, n, begin + i, profileAlong(along, i));
         float3 moved = v;
         if (a != 0.0f) {
-            const float t = paramAt(i, n);
+            const float u = perLength ? noiseArcAlong(along, i) * f : paramAt(i, n) * f;
             if (gFlag.z != 0u) {
-                moved = v + kinkAlong(knots, base, t * f) * a;
+                moved = v + kinkAlong(knots, base, u) * a;
             } else {
-                const float3 q = gFlag.y != 0 ? v * f : base + float3(0, 0, t * f);
+                const float3 q = gFlag.y != 0 ? v * f : base + float3(0, 0, u);
                 const float segments = float(n - 1);
-                const float spacing = gFlag.y != 0 ? length * f / segments : f / segments;
+                const float spacing = gFlag.y != 0 ? length * f / segments : perLength ? noiseLengthAlong(along) * f / segments : f / segments;
                 moved = v + vectorNoise(q, spacing) * a;
             }
         }
@@ -2883,6 +3067,7 @@ void noiseKinkyWorld(uint s, uint begin, uint n) {
     const float f = noiseFrequency(s);
     const float3 base = previous * f;
     float arc = 0.0f;
+    Along along = alongStart(begin, n);
     KinkKnots knots;
     knots.k = 0.0f;
     knots.below = float3(0.0f, 0.0f, 0.0f);
@@ -2892,7 +3077,7 @@ void noiseKinkyWorld(uint s, uint begin, uint n) {
         const float3 v = loadPoint(begin + i);
         arc += len3(v - previous);
         previous = v;
-        const float a = noiseAmplitude(s, i, n, begin + i);
+        const float a = noiseAmplitude(s, i, n, begin + i, profileAlong(along, i));
         float3 moved = v;
         if (a != 0.0f) moved = v + kinkAlong(knots, base, arc * f) * a;
         storePoint(gOut, begin + i, moved);
@@ -2915,14 +3100,39 @@ float3 cachedNoise(inout NoiseCache c, float3 p) {
 }
 
 // The CPU's NoiseCS: smooth noise in strand space through the strand's cache.
+#define NOISE_ARCS 128
 void noiseStrandAlone(uint s, uint begin, uint n) {
     if (gFlag.z != 0u || gFlag.y != 0u || n < 2) {  // kinky or world space: as the GPU's
         noiseStrand(s, begin, n);
         return;
     }
-    // Each octave's seed and its weight at the strand's spacing (vectorNoise's: octaveWeights).
+    // Each octave's seed and its weight at the strand's spacing (vectorNoise's: octaveWeights); per
+    // length (version 3), each point by its arc length, as noiseStrand's.
     const float f = noiseFrequency(s);
-    const float spacing = f / float(n - 1);
+    const bool perLength = noisePerLength();
+    // (A strand of up to NOISE_ARCS points: its arcs summed once, for its length and at its points.)
+    const bool kept = perLength && profileByArc() && !profileAbsolute() && n <= uint(NOISE_ARCS);
+    float arcs[NOISE_ARCS] = {};
+    Along along;
+    if (kept) {
+        along.begin = begin;
+        along.n = n;
+        along.at = 0u;
+        along.arc = 0.0f;
+        PRECISE float arc = 0.0f;
+        arcs[0] = 0.0f;
+        float3 before = loadPoint(begin);
+        for (uint i = 1; i < n; ++i) {
+            const float3 v = loadPoint(begin + i);
+            arc = arc + lengthExact(v - before);
+            arcs[i] = arc;
+            before = v;
+        }
+        along.total = arc;
+    } else {
+        along = alongStart(begin, n);
+    }
+    const float spacing = (perLength ? noiseLengthAlong(along) * f : f) / float(n - 1);
     uint2 seeds[8];
     float weights[8];
     float cells = spacing;
@@ -2936,12 +3146,19 @@ void noiseStrandAlone(uint s, uint begin, uint n) {
     const float3 offset = strandData(s).xyz;
     for (uint i = 1; i < n; ++i) {
         const float3 v = loadPoint(begin + i);
-        const float a = noiseAmplitude(s, i, n, begin + i);
+        float profile;
+        if (kept) {
+            along.arc = arcs[i];
+            profile = rampAtExact(gRamp, along.total > 1e-12f ? min(divExact(along.arc, along.total), 1.0f) : paramAt(i, n));
+        } else {
+            profile = profileAlong(along, i);
+        }
+        const float a = noiseAmplitude(s, i, n, begin + i, profile);
         if (a == 0.0f) {
             storePoint(gOut, begin + i, v);
             continue;
         }
-        const float3 q = offset + float3(0, 0, paramAt(i, n) * f);
+        const float3 q = offset + float3(0, 0, perLength ? noiseArcAlong(along, i) * f : paramAt(i, n) * f);
         storePoint(gOut, begin + i, v + cachedNoise(cache, q) * a);
     }
 }
@@ -2956,14 +3173,15 @@ void NoiseCS(uint3 id : SV_DispatchThreadID) {
     [branch] if (n > 0) storePoint(gOut, begin, loadPoint(begin));
     if (gFlag.z != 0u && gFlag.y != 0u) {
         noiseKinkyWorld(s, begin, n);
-        return;
+    } else {
+        __target_switch {
+        case cpp:
+            noiseStrandAlone(s, begin, n);
+        default:
+            noiseStrand(s, begin, n);
+        }
     }
-    __target_switch {
-    case cpp:
-        noiseStrandAlone(s, begin, n);
-    default:
-        noiseStrand(s, begin, n);
-    }
+    if (gFlag.w != 0u) keepLengthOf(begin, n);
 }
 
 [shader("compute")]
@@ -3028,7 +3246,8 @@ void NoisePointsCS(uint3 id : SV_DispatchThreadID) {
 // shape (0 helix, 1 wave, 2 zigzag, 3 coil: a helix whose radius is coilWidths (gValue.x) strand
 // widths, its field the widths, or with gFlag.w the widths a Width before it made, in gAux0),
 // gFlag.y: the phase's randomness (a float's bits), gFlag.z: coherent by clump; the profile;
-// gValue2.x: spacingRandom; gFlag2.x: a frequencyProfile other than 1 everywhere, in gRamp2 (the
+// gValue2.x: spacingRandom; gValue2.z: keepLength (curlStrandKeepingLength); gFlag2.x: a
+// frequencyProfile other than 1 everywhere, in gRamp2 (the
 // angle by the profiled arc: curl_phase.h); weighted curls: gValue2.y the weight over
 // kWeightTurns (0: none), gFlag2.yzw the unit weightDirection's bits (the stretch at each axis
 // sample, from the hang and the unweighted turns below it, divides the profiled arc's weight and
@@ -3238,8 +3457,36 @@ float curlEase(float arc, float t, float frequency) {
 // spacingRandom) of key `key` (from the strand's or clump's four draws).
 uint curlSpacingKey(float4 r) { return curlSpacingKey(r.x, r.y, r.z, r.w); }
 bool curlProfiled() { return gFlag2.x != 0u; }
-// Weighted curls (gValue2.y: the weight over kWeightTurns, mapped its multiplier; 0: none).
+// A helix's or coil's flatness (gOctaveSeeds[0].x, 0 to 1: each turn an ellipse, at 1 a wave) and
+// the share of the strands, or clumps, winding the other way round (.y), picked by the key's hash.
+float curlFlatness() { return asfloat(gOctaveSeeds[0].x); }
+float curlHand(uint key) {
+    const float left = asfloat(gOctaveSeeds[0].y);
+    return left > 0.0f && float(curlHash(key ^ 0x1EF7A5Du) >> 8) * (1.0f / 16777216.0f) < left ? -1.0f : 1.0f;
+}
+// Weighted curls (gValue2.y: the weight's multiplier, mapped too; 0: none).
 bool curlWeighed() { return gValue2.y > 0.0f; }
+// The load per turn hanging below a point (curlStretchOf's weight) for a curl of radius `radius`
+// at `frequency` turns a unit of hair. Version 1: the weight over kWeightTurns (gValue2.y's).
+// Version 2 (gValue2.w 1), as real hair: a helix carrying the hair below it (L of it, the turns
+// below over f) stretches along its wire by e = 1.3 L R^2 / l^3 (its wire twisting under the load
+// times R, GJ about 0.77 EI; l hair's gravito-bending length, 4.6 cm: gValue2.y holds weight 1.3 /
+// l^3), its pitch's share of a turn's wire, sin a, growing by that: q = 1 + e / sin a. (A turn
+// 1 / f along the axis and 2 pi R around, as curlStretchedShare keeps its wire: sin a =
+// 1 / sqrt(1 + (2 pi f R)^2).) So tight coils hold and loose waves fall out, long hair below more
+// than short.
+float curlLoadScale(float weight, float radius, float frequency) {
+    if (gValue2.w == 0.0f) return weight;
+    if (!(frequency > 0.0f)) return 0.0f;
+    const float turn = kTwoPi * frequency * radius;
+    return weight * radius * radius * sqrt(1.0f + turn * turn) / frequency;
+}
+// A strand's curl radius at its root, as curlTurnOf reads it there (before its variation): a
+// coil's the width a Width before it made times coilWidths, else the field's.
+float curlRootRadius(uint s, uint begin, float strandRadius) {
+    if (gFlag.w != 0u) return asfloat(gAux0.Load(begin * 4)) * gValue.x;
+    return fieldPerPoint(0) ? fieldAt(0, gValue.x, s, begin) : strandRadius;
+}
 // Whether the profiled arc is other than the arc.
 bool curlSpaced() { return curlProfiled() || curlWeighed(); }
 // The share of its radius r a curl keeps where its pitch stretches
@@ -3503,8 +3750,12 @@ void curlAxisAlong<A : IAxisSamples>(uint c, A axis) {
         }
     }
     if (!weighed) return;
-    // The profiled arcs weighted by the stretch (Axis::weigh).
-    curlStretchOf(stretch, turns, CURL_SAMPLES, cn.weight);
+    // The profiled arcs weighted by the stretch (Axis::weigh); the radius the clump's first core
+    // strand's, varied by the clump's draw.
+    const uint first = gAux1.Load((c * 8 + 3) * 4);
+    const float clumpRadius = (fieldPerPoint(0) ? fieldAt(0, gValue.x, first, strandBegin(first)) : fieldAt(0, gValue.x, first, 0)) *
+                              (1.0f + cn.randomness * (-1.0f + 2.0f * draw.y));
+    curlStretchOf(stretch, turns, CURL_SAMPLES, curlLoadScale(cn.weight, abs(clumpRadius), frequency));
     parc = 0.0f;
     gOut.Store(parcs * 4, asuint(parc));
     gOut.Store(stretches * 4, asuint(stretch[0]));
@@ -3603,6 +3854,14 @@ float clumpAxisAt(uint c, float t, out Frame frame, out float parc, out float st
 // weighted, the axis's stretch there (0: none).
 float3 curlOffset(uint s, uint begin, uint i, uint n, Frame fr, float w, float phase, float vary, float frequency, float plane,
                   uint key, float strandRadius, float stretch, float spacing) {
+    return curlOffsetOf(fr, curlTurnOf(s, begin, i, n, w, phase, vary, frequency, key, strandRadius, stretch, spacing), plane, key);
+}
+// The curl's radius and angle at point i (curlOffset's, before the frame).
+struct CurlTurn {
+    float r, angle;
+}
+CurlTurn curlTurnOf(uint s, uint begin, uint i, uint n, float w, float phase, float vary, float frequency, uint key, float strandRadius,
+                    float stretch, float spacing) {
     const float t = paramAt(i, n);
     // Per point: the field's value there (as the CPU reads it before the point moves); a coil's:
     // the width there (gAux0 where a Width before it made them in the run) times coilWidths.
@@ -3614,20 +3873,239 @@ float3 curlOffset(uint s, uint begin, uint i, uint n, Frame fr, float w, float p
         const float local = curlLocalFrequency(frequency, curlProfiled() ? rampAtOf(gRamp2, t) : 1.0f, w, spacing, key);
         r *= curlStretchedShare(base * vary, stretch, local);
     }
-    const float angle = curlAngle(frequency, w, phase, spacing, key);
-    if (gFlag.x == 0u || gFlag.x == 3u) return fr.n * (r * cos(angle)) + fr.b * (r * sin(angle));
+    CurlTurn c;
+    c.r = r;
+    c.angle = curlAngle(frequency, w, phase, spacing, key);
+    return c;
+}
+float3 curlOffsetOf(Frame fr, CurlTurn c, float plane, uint key) {
+    if (gFlag.x == 0u || gFlag.x == 3u) {
+        const float flat = curlFlatness(), hand = curlHand(key);
+        if (flat == 0.0f && hand > 0.0f) return fr.n * (c.r * cos(c.angle)) + fr.b * (c.r * sin(c.angle));
+        // Flattened: each turn an ellipse, its long axis turned toward the strand's plane by the
+        // flatness (at 1 a wave in that plane, as a wave's); wound left: the other way round.
+        const float turn = plane * flat;
+        const float3 across = fr.n * cos(turn) + fr.b * sin(turn), side = fr.b * cos(turn) - fr.n * sin(turn);
+        return across * (c.r * cos(c.angle)) + side * (c.r * (1.0f - flat) * hand * sin(c.angle));
+    }
     // A wave or zigzag in the plane at the strand's angle about it.
     const float3 across = fr.n * cos(plane) + fr.b * sin(plane);
-    return across * (r * (gFlag.x == 1u ? sin(angle) : zigzagWave(angle)));
+    return across * (c.r * (gFlag.x == 1u ? sin(c.angle) : zigzagWave(c.angle)));
 }
 
-// Strand s curled (CurlCS: a strand a thread).
-void curlStrand(uint s) {
+// ---- Curl keeping the hair's length (keepLength: gValue2.z 1) ------------------------------------
+//
+// A fibre does not stretch: curling it pulls its reach in, as real curly hair hangs shorter than
+// straight hair of the same length. Each point keeps its radius and angle (curlTurnOf's, counted
+// along the hair: the strand's own arc, so `frequency` is turns per unit of hair), and is placed
+// on the strand's own curve not at its own arc s but at the reach a the curled hair covers by
+// then: da = ds sqrt(1 - k^2), k the share of the hair's run the curl's sideways turning takes
+// there (curlRunSquared: a helix's (r dθ)^2 + dr^2 per unit of hair, a wave's or zigzag's its
+// one way across), two-point Gauss along each segment, so a curl at any point count reaches
+// alike. A curl cannot be wider
+// than its hair allows: the radius is held to CURL_MOST_SLOPE over the local turning rate (a
+// helix whose turn is longer around than its hair would have to stretch), and its run to CURL_MOST_RUN.
+// The point and its frame are on the strand's own points (PointWalk) and the axis there, so what
+// shaped the strand before the Curl (a Noise, a Bend) stays in its reach.
+
+#define CURL_MOST_SLOPE 0.95f  // the most a curl's radius may turn of its hair's run
+#define CURL_MOST_RUN 0.99f    // the most its run may take, its radius changing too (the ease at the root)
+
+bool curlKeepsLength() { return gValue2.z != 0.0f; }
+
+// How much of a turn's run its sideways part takes per unit of its radius and angle (a zigzag's
+// sides run 2/π of a helix's).
+float curlSlopeShare() { return gFlag.x == 2u ? 0.636619772f : 1.0f; }
+
+// The angle's rate along the hair at share t (radians per unit of hair), at profiled arc w and
+// (weighted) the stretch there.
+float curlRateAt(float t, float w, float frequency, float spacing, uint key, float stretch) {
+    const float local = curlLocalFrequency(frequency, curlProfiled() ? rampAtOf(gRamp2, t) : 1.0f, w, spacing, key);
+    return kTwoPi * abs(local) / (stretch > 1.0f ? stretch : 1.0f);
+}
+
+// The square of the curl's sideways run per unit of hair at radius r and angle `angle`, the
+// radius changing by rp and the angle by `rate` per unit of hair: a helix's rp^2 + (r rate)^2; a
+// wave's or zigzag's (its one way across) the rate of r times its wave there.
+float curlRunSquared(float r, float rp, float rate, float angle) {
+    if (gFlag.x == 1u) {
+        const float o = rp * sin(angle) + r * rate * cos(angle);
+        return o * o;
+    }
+    if (gFlag.x == 2u) {
+        const float u = angle * (1.0f / kTwoPi) + 0.25f;
+        const float slope = u - floor(u) - 0.5f > 0.0f ? -0.636619772f : 0.636619772f;  // zigzagWave's, per radian
+        const float o = rp * zigzagWave(angle) + r * rate * slope;
+        return o * o;
+    }
+    const float q = 1.0f - curlFlatness();
+    if (q < 1.0f) {
+        // An ellipse's: its long way's and its short way's (q of it) parts.
+        const float a = rp * cos(angle) - r * rate * sin(angle), b = rp * sin(angle) + r * rate * cos(angle);
+        return a * a + q * q * (b * b);
+    }
+    return rp * rp + r * rate * (r * rate);
+}
+// The share of a segment's hair (ds) its reach keeps, the curl's radius and angle going from
+// (r0, a0) to (r1, a1) along it (each linear along the hair there): the mean of sqrt(1 - run^2),
+// two-point Gauss.
+float curlReachShare(float ds, float r0, float a0, float r1, float a1) {
+    if (!(ds > 0.0f)) return 1.0f;
+    const float rp = (r1 - r0) / ds, rate = (a1 - a0) / ds, floorShare = 1.0f - CURL_MOST_RUN * CURL_MOST_RUN;
+    const float g0 = curlRunSquared(r0 + (r1 - r0) * CURL_GAUSS0, rp, rate, a0 + (a1 - a0) * CURL_GAUSS0);
+    const float g1 = curlRunSquared(r0 + (r1 - r0) * CURL_GAUSS1, rp, rate, a0 + (a1 - a0) * CURL_GAUSS1);
+    return 0.5f * (sqrt(max(1.0f - g0, floorShare)) + sqrt(max(1.0f - g1, floorShare)));
+}
+// The radius r1 a segment (ds of hair, turning by `turned`) may reach from r0: the curl's radius
+// grows (eases in at the root) no faster than its hair allows, its run (a helix's, the most any
+// shape's is) at most CURL_MOST_RUN: where r1 would ask more, the radius on r0's side of it where
+// the run is that most, (m (r0 + r) )^2 + ((r - r0) / ds)^2 = most^2, m half the turning rate.
+float curlRadiusWithin(float r0, float r1, float ds, float turned) {
+    if (!(ds > 0.0f)) return r0;
+    const float m = 0.5f * abs(turned) / ds * curlSlopeShare(), e = 1.0f / ds, most = CURL_MOST_RUN * CURL_MOST_RUN;
+    const float sum = m * (r0 + r1), grow = (r1 - r0) * e;
+    if (sum * sum + grow * grow <= most) return r1;
+    const float a = m * m + e * e, b = 2.0f * r0 * (m * m - e * e), c = r0 * r0 * a - most;
+    const float disc = b * b - 4.0f * a * c;
+    if (disc < 0.0f) return r0;
+    const float root = sqrt(disc);
+    return r1 > r0 ? min(r1, (-b + root) / (2.0f * a)) : max(r1, (-b - root) / (2.0f * a));
+}
+
+// A walk along the strand's own points as a smooth curve (curvePointAt's), by its arc length.
+struct PointWalk {
+    uint j;
+    float arc, h, seg;
+    float3 p0, p1, d0, d1;
+}
+PointWalk pointWalkStart(uint begin, uint n) {
+    PointWalk p;
+    p.j = 0u;
+    p.arc = 0.0f;
+    p.p0 = loadPoint(begin);
+    p.p1 = loadPoint(begin + 1);
+    p.d0 = strandSlope(begin, n, 0u);
+    p.d1 = strandSlope(begin, n, 1u);
+    secantOf(p.p0, p.p1, p.h);
+    p.seg = segmentArc(p.p0, p.p1, p.d0, p.d1, p.h, 1.0f);
+    return p;
+}
+// The point at arc a (a no less than the last asked), the walk moved on to it; its share of the
+// strand's points into `share`.
+float3 pointWalkAt(inout PointWalk p, uint begin, uint n, float a, out float share) {
+    while (a > p.arc + p.seg && p.j + 2u < n) {
+        p.arc += p.seg;
+        p.j += 1u;
+        p.p0 = p.p1;
+        p.p1 = loadPoint(begin + p.j + 1u);
+        p.d0 = p.d1;
+        p.d1 = strandSlope(begin, n, p.j + 1u);
+        secantOf(p.p0, p.p1, p.h);
+        p.seg = segmentArc(p.p0, p.p1, p.d0, p.d1, p.h, 1.0f);
+    }
+    const float u = p.seg > 0.0f ? clamp((a - p.arc) / p.seg, 0.0f, 1.0f) : 0.0f;
+    share = (float(p.j) + u) / float(n - 1u);
+    return u > 0.0f ? hermiteAt(p.p0, p.p1, p.d0, p.d1, p.h, u) : p.p0;
+}
+
+// Strand s (n of 2 or more points, its root stored) curled keeping its length.
+void curlStrandKeepingLength(uint s, uint begin, uint n) {
+    const float strandRadius = fieldPerPoint(0) ? 0.0f : fieldAt(0, gValue.x, s, 0);
+    const uint clump = gFlag.z != 0u ? gAux0.Load(s * 4) : 0xffffffffu;
+    const bool byClump = clump != 0xffffffffu;
+    // Its draw and numbers: its clump's (at the clump's first core strand), or its own.
+    const float4 u = byClump ? asfloat(gAux2.Load4((clump * 8 + 4) * 4)) : strandData(s);
+    const CurlNumbers cn = curlNumbersAt(byClump ? gAux2.Load((clump * 8 + 3) * 4) : s);
+    const float phase = kTwoPi * (cn.phase + cn.phaseRandom * u.x);
+    const float vary = 1.0f + cn.randomness * (-1.0f + 2.0f * u.y);
+    const float frequency = cn.frequency * (1.0f + 0.5f * cn.randomness * (-1.0f + 2.0f * u.z));
+    const float plane = kTwoPi * u.w;
+    const uint key = curlSpacingKey(u);
+    // Alone: its own axis, walked for the profiled arc (w) and, weighted, its stretch (curlStrand's);
+    // and again (wa) behind it, to where the points are placed, for the frames there.
+    AxisWalk w = {}, wa = {};  // (by clump: unused)
+    const bool weighed = curlWeighed();
+    float stretch[CURL_SAMPLES] = {};
+    if (!byClump) {
+        const float4 root = asfloat(gStrandData.Load4((gTable.y + s) * 16));
+        w = ownAxisStart(begin, n, root.w != 0.0f ? root.xyz : float3(0.0f, 0.0f, 0.0f));
+        wa = w;
+        if (weighed) {
+            const float3 down = asfloat(gFlag2.yzw);
+            float turns[CURL_SAMPLES] = {};
+            AxisWalk v = w;
+            for (uint k = 0; k < v.samples; ++k) {
+                if (k > 0u) v = ownAxisStep(v, begin, n, kNoStretch);
+                stretch[k] = max(0.0f, exactDot(v.f.t, down));
+                turns[k] = curlTurns(frequency, curlProfiled() ? v.parc : v.arc, cn.spacing, key);
+            }
+            curlStretchOf(stretch, turns, v.samples, curlLoadScale(cn.weight, abs(curlRootRadius(s, begin, strandRadius) * vary), frequency));
+        }
+    }
+    PointWalk walk = pointWalkStart(begin, n);
+    float3 x0 = loadPoint(begin), d0 = strandSlope(begin, n, 0u);
+    float hair = 0.0f, reach = 0.0f, hairBefore = 0.0f, rBefore = 0.0f, angleBefore = phase;
+    for (uint i = 1; i < n; ++i) {
+        // The hair to point i, along the strand's own curve.
+        const float3 x1 = loadPoint(begin + i), d1 = strandSlope(begin, n, i);
+        float h;
+        secantOf(x0, x1, h);
+        hair += segmentArc(x0, x1, d0, d1, h, 1.0f);
+        x0 = x1;
+        d0 = d1;
+        // Its profiled arc and stretch on the axis, at its share (curlStrand's).
+        const float t = paramAt(i, n);
+        float parc, pointStretch = 0.0f;
+        Frame unused;
+        if (byClump) {
+            clumpAxisAt(clump, t, unused, parc, pointStretch);
+        } else {
+            const float xs = t * float(w.samples - 1u);
+            const uint k = min(uint(max(xs, 0.0f)), w.samples - 2u);
+            while (w.k < k) w = ownAxisStep(w, begin, n, weighed ? float2(stretch[w.k], stretch[w.k + 1u]) : kNoStretch);
+            axisWalkAt(w, xs - float(k), unused, parc, weighed ? float2(stretch[k], stretch[k + 1u]) : kNoStretch);
+            if (weighed) pointStretch = stretch[k] + (stretch[k + 1u] - stretch[k]) * (xs - float(k));
+        }
+        CurlTurn c = curlTurnOf(s, begin, i, n, parc, phase, vary, frequency, key, strandRadius, pointStretch, cn.spacing);
+        // No wider than its hair allows.
+        const float most = curlRateAt(t, parc, frequency, cn.spacing, key, pointStretch) * curlSlopeShare();
+        if (most > 0.0f) c.r = clamp(c.r, -CURL_MOST_SLOPE / most, CURL_MOST_SLOPE / most);
+        const float ds = hair - hairBefore;
+        c.r = curlRadiusWithin(rBefore, c.r, ds, c.angle - angleBefore);
+        // Its reach, and the point there on the strand's own curve, with the frame of the axis there.
+        reach += ds * curlReachShare(ds, rBefore, angleBefore, c.r, c.angle);
+        float share;
+        const float3 at = pointWalkAt(walk, begin, n, reach, share);
+        Frame fr;
+        if (byClump) {
+            float parcThere, stretchThere;
+            clumpAxisAt(clump, share, fr, parcThere, stretchThere);
+        } else {
+            const float xs = share * float(wa.samples - 1u);
+            const uint k = min(uint(max(xs, 0.0f)), wa.samples - 2u);
+            while (wa.k < k) wa = ownAxisStep(wa, begin, n, kNoStretch);
+            float parcThere;
+            axisWalkAt(wa, xs - float(k), fr, parcThere, kNoStretch);
+        }
+        storePoint(gOut, begin + i, at + curlOffsetOf(fr, c, plane, key));
+        hairBefore = hair;
+        rBefore = c.r;
+        angleBefore = c.angle;
+    }
+}
+
+// Strand s curled (CurlCS: a strand a thread); keeping its length or not as asked (the GPU's
+// CurlCS: never, a compile-time false; CurlKeepCS: always; the CPU's: as the node says).
+void curlStrandAs(uint s, bool keeping) {
     if (s >= gStrandCount) return;
     const uint begin = strandBegin(s), n = strandCountOf(s);
     if (n == 0) return;
     storePoint(gOut, begin, loadPoint(begin));  // the root stays
     if (n < 2) return;
+    if (keeping) {
+        curlStrandKeepingLength(s, begin, n);
+        return;
+    }
     const float strandRadius = fieldPerPoint(0) ? 0.0f : fieldAt(0, gValue.x, s, 0);
     const uint clump = gFlag.z != 0u ? gAux0.Load(s * 4) : 0xffffffffu;
     if (clump != 0xffffffffu) {
@@ -3675,7 +4153,7 @@ void curlStrand(uint s) {
             stretch[k] = max(0.0f, exactDot(v.f.t, down));
             turns[k] = curlTurns(frequency, curlProfiled() ? v.parc : v.arc, cn.spacing, key);
         }
-        curlStretchOf(stretch, turns, v.samples, cn.weight);
+        curlStretchOf(stretch, turns, v.samples, curlLoadScale(cn.weight, abs(curlRootRadius(s, begin, strandRadius) * vary), frequency));
     }
     for (uint i = 1; i < n; ++i) {
         Frame fr;
@@ -3856,9 +4334,187 @@ FrameLanes reflectLanes(FrameLanes f, Lanes3 v1, Lanes3 t1) {
     return o;
 }
 
+// The slopes at a polyline's points (strandSlope's, walkSlope's) from its secants and lengths, a
+// lane each: point k of n (3 or more).
+Lanes3 slopeAtLanes(Lanes3 s0, float4 h0, Lanes3 s1, float4 h1, uint k, uint n) {
+    return slopeLanes(s0, h0, s1, h1, k == 0u ? 0u : k + 1u == n ? 2u : 1u);
+}
+// segmentArc to u, a lane each.
+float4 arcLanes(Lanes3 p0, Lanes3 p1, Lanes3 d0, Lanes3 d1, float4 h, float u) {
+    const Lanes3 dd = subLanes(p1, p0), a = scaleLanes(d0, h), b = scaleLanes(d1, h);
+    return 0.5f * u * (hermiteSpeedLanes(dd, a, b, u * CURL_GAUSS0) + hermiteSpeedLanes(dd, a, b, u * CURL_GAUSS1));
+}
+// hermiteAt, a lane each.
+Lanes3 hermiteLanes(Lanes3 p0, Lanes3 p1, Lanes3 d0, Lanes3 d1, float4 h, float u) {
+    const Lanes3 dd = subLanes(p1, p0), a = scaleLanes(d0, h), b = scaleLanes(d1, h);
+    const float u2 = u * u;
+    return addLanes(addLanes(addLanes(p0, scaleLanes(dd, float4(u2 * (3.0f - 2.0f * u)))), scaleLanes(a, float4(u * (1.0f - u) * (1.0f - u)))),
+                    scaleLanes(b, float4(u2 * (u - 1.0f))));
+}
+
+// Strands first to first + 3 curled keeping their length (curlStrandKeepingLength), their own
+// curves and axes made side by side once, where each strand would walk them point by point (its
+// slopes, arcs and frames, again behind for where its points are placed): unspaced, 3 to
+// CURL_KEEP_POINTS points, all of one axis kind. False: left to curlStrand.
+#define CURL_KEEP_POINTS 128
+bool curlFourKeeping(uint first) {
+    if (first + 4u > gStrandCount || curlSpaced()) return false;
+    const uint n = strandCountOf(first);
+    if (n < 3u || n > uint(CURL_KEEP_POINTS)) return false;
+    const bool byClump = gFlag.z != 0u;
+    uint begin[4], clump[4];
+    for (uint l = 0; l < 4u; ++l) {
+        if (strandCountOf(first + l) != n) return false;
+        begin[l] = strandBegin(first + l);
+        clump[l] = byClump ? gAux0.Load((first + l) * 4) : 0xffffffffu;
+        if (byClump && clump[l] == 0xffffffffu) return false;
+    }
+    // The strands' own curves.
+    Lanes3 p[CURL_KEEP_POINTS], s[CURL_KEEP_POINTS], d[CURL_KEEP_POINTS];
+    float4 h[CURL_KEEP_POINTS], seg[CURL_KEEP_POINTS], arcs[CURL_KEEP_POINTS];
+    const Lanes3 none = lanes3(float3(0.0f), float3(0.0f), float3(0.0f), float3(0.0f));
+    for (uint k = 0; k < n; ++k) p[k] = lanes3(loadPoint(begin[0] + k), loadPoint(begin[1] + k), loadPoint(begin[2] + k), loadPoint(begin[3] + k));
+    for (uint k = 0; k + 1u < n; ++k) {
+        const Lanes3 v = subLanes(p[k + 1u], p[k]);
+        h[k] = sqrt(dotLanes(v, v));
+        s[k] = unitLanesOr(v, h[k], none);
+    }
+    for (uint k = 0; k < n; ++k) {
+        const uint a = k == 0u ? 0u : k + 1u == n ? n - 3u : k - 1u;
+        d[k] = slopeAtLanes(s[a], h[a], s[a + 1u], h[a + 1u], k, n);
+    }
+    arcs[0] = float4(0.0f);
+    for (uint k = 0; k + 1u < n; ++k) {
+        seg[k] = wholeArcLanes(p[k], p[k + 1u], d[k], d[k + 1u], h[k]);
+        arcs[k + 1u] = arcs[k] + seg[k];
+    }
+    // Their own axes: the frames at their samples (their points, or CURL_SAMPLES on their curves,
+    // those with their slopes and the arc at each point's share).
+    const uint m = min(n, uint(CURL_SAMPLES));
+    Lanes3 x[CURL_SAMPLES] = {}, sx[CURL_SAMPLES] = {}, dx[CURL_SAMPLES] = {};
+    float4 hx[CURL_SAMPLES] = {}, arcX[CURL_SAMPLES] = {}, parcs[CURL_KEEP_POINTS] = {};
+    FrameLanes frames[CURL_SAMPLES] = {};
+    if (!byClump) {
+        float3 t0[4], n0[4], b0[4];
+        for (uint l = 0; l < 4u; ++l) {
+            const float4 root = asfloat(gStrandData.Load4((gTable.y + first + l) * 16));
+            const Frame f = ownAxisStart(begin[l], n, root.w != 0.0f ? root.xyz : float3(0.0f, 0.0f, 0.0f)).f;
+            t0[l] = f.t;
+            n0[l] = f.n;
+            b0[l] = f.b;
+        }
+        FrameLanes f;
+        f.t = lanes3(t0);
+        f.n = lanes3(n0);
+        f.b = lanes3(b0);
+        frames[0] = f;
+        if (m == n) {
+            for (uint k = 0; k < n; ++k) {
+                x[k] = p[k];
+                dx[k] = d[k];
+                hx[k] = h[k];
+                arcX[k] = arcs[k];
+            }
+        } else {
+            for (uint k = 0; k < m; ++k) {
+                const float at = float(k) / float(m - 1u) * float(n - 1u);
+                const uint i = at <= 0.0f ? 0u : min(uint(at), n - 2u);
+                const float u = at - float(i);
+                if (u == 0.0f) {
+                    x[k] = p[i];
+                } else {
+                    x[k] = hermiteLanes(p[i], p[i + 1u], d[i], d[i + 1u], h[i], u);
+                }
+            }
+            for (uint k = 0; k + 1u < m; ++k) {
+                const Lanes3 v = subLanes(x[k + 1u], x[k]);
+                hx[k] = sqrt(dotLanes(v, v));
+                sx[k] = unitLanesOr(v, hx[k], none);
+            }
+            for (uint k = 0; k < m; ++k) {
+                const uint a = k == 0u ? 0u : k + 1u == m ? m - 3u : k - 1u;
+                dx[k] = slopeAtLanes(sx[a], hx[a], sx[a + 1u], hx[a + 1u], k, m);
+            }
+            arcX[0] = float4(0.0f);
+            for (uint k = 1; k < m; ++k) arcX[k] = arcX[k - 1u] + wholeArcLanes(x[k - 1u], x[k], dx[k - 1u], dx[k], hx[k - 1u]);
+        }
+        for (uint k = 1; k < m; ++k) {
+            f = reflectLanes(f, subLanes(x[k], x[k - 1u]), unitLanesOr(dx[k], sqrt(dotLanes(dx[k], dx[k])), f.t));
+            frames[k] = f;
+        }
+        for (uint i = 1; i < n; ++i) {
+            const float xs = paramAt(i, n) * float(m - 1u);
+            const uint k = min(uint(max(xs, 0.0f)), m - 2u);
+            const float u = xs - float(k);
+            parcs[i] = arcX[k];
+            if (u > 0.0f) parcs[i] = arcX[k] + arcLanes(x[k], x[k + 1u], dx[k], dx[k + 1u], hx[k], u);
+        }
+    }
+    // Each strand's points curled (curlStrandKeepingLength's).
+    for (uint l = 0; l < 4u; ++l) {
+        const uint strand = first + l;
+        const uint b = begin[l];
+        storePoint(gOut, b, loadPoint(b));  // the root stays
+        const float strandRadius = fieldPerPoint(0) ? 0.0f : fieldAt(0, gValue.x, strand, 0);
+        const float4 draw = byClump ? asfloat(gAux2.Load4((clump[l] * 8 + 4) * 4)) : strandData(strand);
+        const CurlNumbers cn = curlNumbersAt(byClump ? gAux2.Load((clump[l] * 8 + 3) * 4) : strand);
+        const float phase = kTwoPi * (cn.phase + cn.phaseRandom * draw.x);
+        const float vary = 1.0f + cn.randomness * (-1.0f + 2.0f * draw.y);
+        const float frequency = cn.frequency * (1.0f + 0.5f * cn.randomness * (-1.0f + 2.0f * draw.z));
+        const float plane = kTwoPi * draw.w;
+        const uint key = curlSpacingKey(draw);
+        float reach = 0.0f, hairBefore = 0.0f, rBefore = 0.0f, angleBefore = phase;
+        uint j = 0u;
+        for (uint i = 1; i < n; ++i) {
+            const float hair = arcs[i][l], t = paramAt(i, n);
+            float parc = parcs[i][l];
+            if (byClump) {
+                Frame unused;
+                float stretchThere;
+                clumpAxisAt(clump[l], t, unused, parc, stretchThere);
+            }
+            CurlTurn c = curlTurnOf(strand, b, i, n, parc, phase, vary, frequency, key, strandRadius, 0.0f, cn.spacing);
+            const float most = curlRateAt(t, parc, frequency, cn.spacing, key, 0.0f) * curlSlopeShare();
+            if (most > 0.0f) c.r = clamp(c.r, -CURL_MOST_SLOPE / most, CURL_MOST_SLOPE / most);
+            const float ds = hair - hairBefore;
+            c.r = curlRadiusWithin(rBefore, c.r, ds, c.angle - angleBefore);
+            reach += ds * curlReachShare(ds, rBefore, angleBefore, c.r, c.angle);
+            while (reach > arcs[j + 1u][l] && j + 2u < n) j += 1u;
+            const float run = seg[j][l];
+            const float u = run > 0.0f ? clamp((reach - arcs[j][l]) / run, 0.0f, 1.0f) : 0.0f;
+            const float3 p0 = laneOf(p[j], l), p1 = laneOf(p[j + 1u], l), d0 = laneOf(d[j], l), d1 = laneOf(d[j + 1u], l);
+            const float hj = h[j][l];
+            const float3 at = u > 0.0f ? hermiteAt(p0, p1, d0, d1, hj, u) : p0;
+            Frame fr;
+            const float share = (float(j) + u) / float(n - 1u);
+            if (byClump) {
+                float parcThere, stretchThere;
+                clumpAxisAt(clump[l], share, fr, parcThere, stretchThere);
+            } else {
+                const float xs = share * float(m - 1u);
+                const uint k = min(uint(max(xs, 0.0f)), m - 2u);
+                const float ux = xs - float(k);
+                fr.t = laneOf(frames[k].t, l);
+                fr.n = laneOf(frames[k].n, l);
+                fr.b = laneOf(frames[k].b, l);
+                if (ux > 0.0f) {
+                    const float3 x0 = laneOf(x[k], l), x1 = laneOf(x[k + 1u], l), e0 = laneOf(dx[k], l), e1 = laneOf(dx[k + 1u], l);
+                    const float hk = hx[k][l];
+                    fr = reflectFrameBy(fr, hermiteStep(x0, x1, e0, e1, hk, ux), tangentOf(hermiteDerivative(x0, x1, e0, e1, hk, ux), fr.t));
+                }
+            }
+            storePoint(gOut, b + i, at + curlOffsetOf(fr, c, plane, key));
+            hairBefore = hair;
+            rBefore = c.r;
+            angleBefore = c.angle;
+        }
+    }
+    return true;
+}
+
 // Strands first to first + 3 curled side by side, or false (left to curlStrand) where they can't be.
 bool curlFour(uint first) {
-    if (first + 4u > gStrandCount || gFlag.z != 0u || curlSpaced()) return false;
+    if (first + 4u > gStrandCount || gFlag.z != 0u || curlSpaced() || curlKeepsLength()) return false;
     const uint n = strandCountOf(first);
     if (n < 3u || n > uint(CURL_SAMPLES)) return false;
     uint begin[4];
@@ -3932,9 +4588,11 @@ bool curlFour(uint first) {
     }
     return true;
 }
+void curlStrand(uint s) { curlStrandAs(s, curlKeepsLength()); }
+
 // The CPU's CurlCS: strands 4t to 4t + 3.
 void curlFourOrEach(uint first) {
-    if (curlFour(first)) return;
+    if (curlKeepsLength() ? curlFourKeeping(first) : curlFour(first)) return;
     for (uint l = 0; l < 4u; ++l) curlStrand(first + l);
 }
 
@@ -3945,7 +4603,20 @@ void CurlCS(uint3 id : SV_DispatchThreadID) {
     case cpp:
         curlFourOrEach(threadIndex(id, GROUP_SIZE) * 4u);
     default:
-        curlStrand(threadIndex(id, GROUP_SIZE));
+        curlStrandAs(threadIndex(id, GROUP_SIZE), false);  // (keepLength: CurlKeepCS)
+    }
+}
+
+// A Curl keeping the hair's length on a GPU (look_engine: keepLength's runs): CurlCS's keeping
+// path alone, its own program, small enough for every driver's compiler. On the CPU, CurlCS's.
+[shader("compute")]
+[numthreads(GROUP_SIZE, 1, 1)]
+void CurlKeepCS(uint3 id : SV_DispatchThreadID) {
+    __target_switch {
+    case cpp:
+        curlFourOrEach(threadIndex(id, GROUP_SIZE) * 4u);
+    default:
+        curlStrandAs(threadIndex(id, GROUP_SIZE), true);
     }
 }
 
@@ -3953,6 +4624,12 @@ void CurlCS(uint3 id : SV_DispatchThreadID) {
 //
 // gValue.x: width (field 0, per point allowed), gValue.y: randomness (field 1, per strand); the profile by its keys. The
 // strand's number: its Rng's uniform(-1, 1). Writes the widths (gOut), the points stay as they came.
+
+// Width's tip (version 2): a strand not cut (its draw, strand data .y, at or past `cut`, gValue.w)
+// tapers to a point over its last gValue.z of length (0: none, version 1's), linearly, as an
+// uncut hair's tip does; `rest` the length left to the tip.
+bool widthTapers(uint s) { return gValue.z > 0.0f && !(strandData(s).y < gValue.w); }
+float widthTipTaper(float rest) { return clamp(rest / gValue.z, 0.0f, 1.0f); }
 
 [shader("compute")]
 [numthreads(GROUP_SIZE, 1, 1)]
@@ -3964,12 +4641,13 @@ void WidthCS(uint3 id : SV_DispatchThreadID) {
     const float total = strandLength(begin, n);
     const float randomness = clamp(fieldAt(1, gValue.y, s, 0), 0.0f, 1.0f);  // (its range: a map's values too)
     const float vary = randomness > 0.0f ? 1.0f + randomness * strandData(s).x : 1.0f;
+    const bool tapers = widthTapers(s);
     float along = 0.0f;
     for (uint k = 0; k < n; ++k) {
         if (k > 0) along += len3(loadPoint(begin + k) - loadPoint(begin + k - 1));
         const float t = total > 1e-12f ? along / total : (n > 1 ? float(k) / float(n - 1) : 0.0f);
         const float w = (fieldPerPoint(0) ? fieldAt(0, gValue.x, s, begin + k) : fieldAt(0, gValue.x, s, 0)) * vary;
-        gOut.Store((begin + k) * 4, asuint(w * rampAt(t)));
+        gOut.Store((begin + k) * 4, asuint(w * rampAt(t) * (tapers ? widthTipTaper(total - along) : 1.0f)));
     }
 }
 
@@ -3990,7 +4668,7 @@ void WidthPointsCS(uint3 id : SV_DispatchThreadID) {
     const float vary = randomness > 0.0f ? 1.0f + randomness * strandData(a.s).x : 1.0f;
     const float t = total > 1e-12f ? along / total : (a.n > 1 ? float(a.i) / float(a.n - 1) : 0.0f);
     const float w = (fieldPerPoint(0) ? fieldAt(0, gValue.x, a.s, p) : fieldAt(0, gValue.x, a.s, 0)) * vary;
-    gOut.Store(p * 4, asuint(w * rampAt(t)));
+    gOut.Store(p * 4, asuint(w * rampAt(t) * (widthTapers(a.s) ? widthTipTaper(total - along) : 1.0f)));
 }
 
 // ---- Part: each segment turned away from its part -------------------------------------------------
@@ -4016,12 +4694,20 @@ void PartCS(uint3 id : SV_DispatchThreadID) {
         amount = clamp(fieldAt(0, gValue.x, s, 0), 0.0f, 1.0f) * falloff;
     }
     const float3 away = side.xyz;
+    // A soft part (strength under 1: the away vector that long) opens that much; a hard part's is unit.
+    const float awayLength = len3(away);
+    if (awayLength < 0.999f) amount *= awayLength;
     if (amount <= 0.0f || len3(away) == 0.0f) {
         for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, loadPoint(begin + i));
         return;
     }
+    // Each segment turned as the strand's way turns toward away by its share: the strand's shape
+    // (a curl, a wave) turns with it. gFlag.x (Part saved at version 1): each segment turned toward
+    // away on its own, flattening curls.
+    const float3 way = strandWay(begin, n);
     float3 prevOriginal = loadPoint(begin), previous = prevOriginal;
     storePoint(gOut, begin, previous);
+    Along along = alongStart(begin, n);
     for (uint i = 1; i < n; ++i) {
         const float3 original = loadPoint(begin + i);
         const float3 seg = original - prevOriginal;
@@ -4029,8 +4715,9 @@ void PartCS(uint3 id : SV_DispatchThreadID) {
         const float len = len3(seg);
         float3 p = previous;
         if (len > 0.0f) {
-            const float w = clamp(amount * rampAlong(i, n), 0.0f, 1.0f);
-            p = previous + turnedToward(seg / len, normalized(away), w) * len;
+            const float w = clamp(amount * profileAlong(along, i), 0.0f, 1.0f);
+            p = gFlag.x != 0u ? previous + turnedToward(seg / len, normalized(away), w) * len
+                              : previous + turnApplied(turnTowardBy(way, normalized(away), w), seg);
         }
         storePoint(gOut, begin + i, p);
         previous = p;
@@ -4369,6 +5056,13 @@ void PointsTextureCS(uint3 id : SV_DispatchThreadID) {
 // direction by a share growing with the load past it and its softness, keeping its length.
 
 #define GRAVITY_BEND 8.0f  // how fast strands bend where they bend most: over a whole strand within about 2% of gravity's (exp(-8 x the mean load, 0.5))
+#define GRAVITY_WET_SHORTER 0.3f  // version 2: l at wetness 1 against dry (E 4 GPa to 2, mass x 1.3: (0.5 / 1.3)^(1/3))
+#define GRAVITY_LENGTH_CM 4.6f  // version 2: hair's gravito-bending length (EI / (rho g A))^(1/3), a 70 micron hair (E 4 GPa)
+// Version 2's turn a radian of bend makes, as a share of the angle to gravity: 2 / pi, so a strand
+// held level (a quarter turn from gravity) turns by its bend while that is small, as a cantilever.
+// (Not sin of the angle over it: a strand standing straight up would then never fall, where real
+// hair longer than about twice the bending length buckles and does.)
+#define GRAVITY_LEVEL_SHARE 0.63661977f
 
 float4 turnAboutAxis(float3 unitAxis, float angle) { return float4(unitAxis * sin(0.5f * angle), cos(0.5f * angle)); }
 float3 turnApplied(float4 q, float3 p) {  // p + 2w (v x p) + 2 v x (v x p)
@@ -4385,6 +5079,24 @@ float3 turnedToward(float3 dir, float3 target, float w) {
     axis = sine > 1e-6f ? axis / sine : anyPerpendicular(dir);
     const float angle = atan2(sine, c) * w;
     return angle > 0.0f ? turnApplied(turnAboutAxis(axis, angle), dir) : dir;
+}
+// The turn taking unit `from` toward unit `target` by the share w of the angle between them
+// (turnedToward's, as a quaternion).
+float4 turnTowardBy(float3 from, float3 target, float w) {
+    const float c = clamp(dot(from, target), -1.0f, 1.0f);
+    float3 axis = cross(from, target);
+    const float sine = len3(axis);
+    axis = sine > 1e-6f ? axis / sine : anyPerpendicular(from);
+    const float angle = atan2(sine, c) * w;
+    return angle > 0.0f ? turnAboutAxis(axis, angle) : float4(0.0f, 0.0f, 0.0f, 1.0f);
+}
+// The way a strand runs as a whole: root to tip (else its first segment's), unit. Part and Wind
+// turn it toward their direction and each segment with it, so a curl or wave turns as one instead
+// of each segment flattening toward the direction on its own.
+float3 strandWay(uint begin, uint n) {
+    float3 way = loadPoint(begin + n - 1u) - loadPoint(begin);
+    if (dot(way, way) <= 1e-20f) way = loadPoint(begin + 1u) - loadPoint(begin);
+    return normalized(way);
 }
 float4 turnThen(float4 a, float4 next) {  // a, then `next`, kept a unit quaternion
     float4 t;
@@ -4412,6 +5124,23 @@ void GravityCS(uint3 id : SV_DispatchThreadID) {
     float4 carried = float4(0.0f, 0.0f, 0.0f, 1.0f);  // the turns of the segments above
     float arc = 0.0f;
     const float stiffness = fieldAt(1, gValue.y, s, 0);
+    // Version 2 (gFlag.x): real hair. A segment ds long bends as a cantilever's does under the
+    // hair beyond it (L_b long, its weight's lever about the segment L_b / 2): by ds L_b^2 / (2 l^3)
+    // radians held level (GRAVITY_LEVEL_SHARE), l the gravito-bending length (EI over the
+    // weight a length, cubed: 4.6 cm for a 70 micron hair; times the stiffness and its profile, over
+    // the strength), so a strand held out level drops its tip by (L / l)^3 / 6 radians while that is
+    // small. Turned toward the direction by that share of the angle (1 - exp(-...), never past it),
+    // the turns above carried down as version 1's: short hair and fur stand, long hair hangs.
+    // gValue.z: the hair scale (real centimetres a scene unit); l in scene units 4.6 / it. Wet (the
+    // strand's numbers .x: its wetness, a Wet before it; 0 dry): l up to GRAVITY_WET_SHORTER shorter,
+    // the keratin half as stiff and the hair 30% heavier with the water it holds (l ~ (E / rho)^(1/3)),
+    // so wet hair hangs flatter.
+    const bool real = gFlag.x != 0u;
+    const float wet = clamp(strandData(s).x, 0.0f, 1.0f);
+    // (byWidth: the strand's bending length's scale by its width, strand data .y; 0: none.)
+    const float bendScale = strandData(s).y;
+    const float ell = GRAVITY_LENGTH_CM / max(gValue.z, 1e-4f) * (1.0f - GRAVITY_WET_SHORTER * wet) * (bendScale > 0.0f ? bendScale : 1.0f);
+    const float ell3 = ell * ell * ell;
     for (uint i = 1; i < n; ++i) {
         const float3 seg = loadPoint(begin + i) - loadPoint(begin + i - 1);
         const float len = len3(seg);
@@ -4420,16 +5149,25 @@ void GravityCS(uint3 id : SV_DispatchThreadID) {
             continue;
         }
         const float3 dir = turnApplied(carried, seg / len);
-        const float load = max(0.0f, total - (arc + 0.5f * len)) / total;
-        const float stiff = clamp(stiffness * rampAt(arc / total), 0.0f, 1.0f);
+        const float beyond = max(0.0f, total - (arc + 0.5f * len));
+        const float load = beyond / total;
+        const float profiled = stiffness * rampAt(arc / total);
+        const float stiff = clamp(profiled, 0.0f, 1.0f);
         arc += len;
-        const float share = 1.0f - exp(-amount * GRAVITY_BEND * (1.0f - stiff) * load * len / total);
         // The turn toward the direction (straight against it: about any way across).
         const float c = clamp(dot(dir, down), -1.0f, 1.0f);
         float3 axis = cross(dir, down);
         const float sine = len3(axis);
         axis = sine > 1e-6f ? axis / sine : anyPerpendicular(dir);
-        const float angle = atan2(sine, c) * share;
+        const float toward = atan2(sine, c);
+        float share;
+        if (real) {
+            const float bend = amount * len * beyond * beyond / (2.0f * ell3 * max(profiled, 1e-3f));
+            share = 1.0f - exp(-bend * GRAVITY_LEVEL_SHARE);
+        } else {
+            share = 1.0f - exp(-amount * GRAVITY_BEND * (1.0f - stiff) * load * len / total);
+        }
+        const float angle = toward * share;
         const float4 turn = angle > 0.0f ? turnAboutAxis(axis, angle) : float4(0.0f, 0.0f, 0.0f, 1.0f);
         previous = previous + turnApplied(turn, dir) * len;
         storePoint(gOut, begin + i, previous);
@@ -4471,10 +5209,11 @@ void FlyawayCS(uint3 id : SV_DispatchThreadID) {
     const float frequency = fieldAt(2, gValue.z, s, 0), start = clamp(fieldAt(3, gValue.w, s, 0), 0.0f, 0.99f);
     const float3 rootDir = normalized(loadPoint(begin + 1) - loadPoint(begin));
     storePoint(gOut, begin, loadPoint(begin));
+    Along along = alongStart(begin, n);  // (start: by the share of the hair's length, profileByArc)
     for (uint i = 1; i < n; ++i) {
         const float t = paramAt(i, n);
         const float3 p = pointAlongIn(begin, n, t * (1.0f + extra));
-        const float w = smoothstepStd(start, 1.0f, t);
+        const float w = smoothstepStd(start, 1.0f, alongShare(along, i));
         float3 wander = vectorNoise(d.xyz + float3(0.0f, 0.0f, t * frequency), 0.0f);
         wander = wander * (1.0f - lift) + rootDir * (lift * (0.5f + 0.5f * len3(wander)));
         storePoint(gOut, begin + i, p + wander * (amount * w));
@@ -4810,7 +5549,8 @@ void smoothStrand(uint begin, uint n, float softness) {
 // profile, keeping its length. Looped (gFlag.w, operator_state.h WindPhase): the
 // noises are the four-dimensional ones at the root's point on the loop's circle (gFlag.x its
 // angle, .y its turns per noise unit, gFlag2.xyz the first direction across the wind, .w its
-// radius, as float bits).
+// radius, as float bits). gFlag.w bit 2 (coherence clump): the gusts and flutter read at the
+// strand's clump's spot (strand data .yzw), its phase its clump's (each lock blows as one).
 
 // noise.cpp fractalNoise(q, seed, 2): the gusts.
 float windGust(float3 q) {
@@ -4848,9 +5588,14 @@ void WindCS(uint3 id : SV_DispatchThreadID) {
     // (gust and turbulence per strand, in their params' ranges: a map's values too.)
     const float gust = clamp(fieldAt(1, gValue.y, s, 0), 0.0f, 1.0f), frequency = gValue.z, turbulence = max(fieldAt(2, gValue.w, s, 0), 0.0f);
     const float3 root = loadPoint(begin);
-    const bool looped = gFlag.w != 0u;
-    const float3 q = looped ? float3(0.0f, 0.0f, 0.0f) : root * frequency - asfloat(gFlag.xyz);
-    const float4 q4 = looped ? windLoopPoint(root * frequency, dir) : float4(0.0f, 0.0f, 0.0f, 0.0f);
+    // Where it reads the gusts: its root, or (gFlag.w bit 2, coherence clump) its clump's spot.
+    const float3 spot = (gFlag.w & 4u) != 0u ? strandData(s).yzw : root;
+    const bool looped = (gFlag.w & 1u) != 0u;
+    // Each segment turned as the strand's way turns toward the wind there, so a curl or wave turns
+    // with the strand. gFlag.w bit 1 (Wind saved at version 1): each segment on its own, flattening.
+    const bool eachOnItsOwn = (gFlag.w & 2u) != 0u;
+    const float3 q = looped ? float3(0.0f, 0.0f, 0.0f) : spot * frequency - asfloat(gFlag.xyz);
+    const float4 q4 = looped ? windLoopPoint(spot * frequency, dir) : float4(0.0f, 0.0f, 0.0f, 0.0f);
     const float g = gust > 0.0f ? (looped ? windGust4(q4) : windGust(q)) : 0.0f;
     const float amount = base * max(0.0f, 1.0f + gust * 1.5f * g);
     if (!(amount > 0.0f)) {
@@ -4873,21 +5618,43 @@ void WindCS(uint3 id : SV_DispatchThreadID) {
                   turbulence;
         phase = strandData(s).x;
     }
+    const float3 way = strandWay(begin, n);
     float3 previous = root;
     storePoint(gOut, begin, root);
+    Along along = alongStart(begin, n);
+    // Version 2 (not eachOnItsOwn): real hair against the wind's push, as Gravity's against its
+    // weight (GravityCS): the strength the push on a length of hair over its weight (the hair scale
+    // cubed in it, the CPU's: look_stage_params.cpp), each segment bending by ds L_b^2 / (2 l^3)
+    // times it, summed from the root, the strand turned toward the wind by 1 - exp of that: short
+    // fur barely stirs, long hair streams. Version 1: the share strength x profile.
+    const bool real = !eachOnItsOwn;
+    const float total = real ? strandLength(begin, n) : 0.0f;
+    // (byWidth: the strand's bending length's scale by its width, the next block's .x; 0: none.)
+    const float bendScale = asfloat(gStrandData.Load((gDataBlock + gStrandCount + s) * 16));
+    const float bendCubed = bendScale > 0.0f ? bendScale * bendScale * bendScale : 1.0f;
+    const float ell3 = GRAVITY_LENGTH_CM * GRAVITY_LENGTH_CM * GRAVITY_LENGTH_CM * bendCubed;
+    float arc = 0.0f, bent = 0.0f;
     for (uint i = 1; i < n; ++i) {
-        const float t = paramAt(i, n);
+        const float t = alongShare(along, i);
         float3 target = windDir;
         if (turbulence > 0.0f) {
             const float wave = sin(kTwoPi * 1.5f * t - gValue2.w + phase);
             const float3 fluttered = windDir + flutter * (t * wave);
             if (len3(fluttered) > 1e-6f) target = normalized(fluttered);
         }
-        const float w = clamp(amount * rampAlong(i, n), 0.0f, 1.0f);
+        const float profiled = amount * profileAlong(along, i);
         const float3 seg = loadPoint(begin + i) - loadPoint(begin + i - 1);
         const float len = len3(seg);
+        float w = clamp(profiled, 0.0f, 1.0f);
+        if (real) {
+            const float beyond = max(0.0f, total - (arc + 0.5f * len));
+            arc += len;
+            bent += max(profiled, 0.0f) * len * beyond * beyond / (2.0f * ell3);
+            w = 1.0f - exp(-bent * GRAVITY_LEVEL_SHARE);
+        }
         if (len > 0.0f) {
-            previous = previous + turnedToward(seg / len, target, w) * len;
+            previous = eachOnItsOwn ? previous + turnedToward(seg / len, target, w) * len
+                                    : previous + turnApplied(turnTowardBy(way, target, w), seg);
         }
         storePoint(gOut, begin + i, previous);
     }
@@ -4901,9 +5668,10 @@ void WindCS(uint3 id : SV_DispatchThreadID) {
 // along the strand) times the profile. A thread a point (BlendPointsCS) or a strand (BlendCS).
 
 // Point i of n of strand s (the set's point p), blended.
-float3 blendAt(uint s, uint i, uint n, uint p) {
+// (`profile`: the profile at point i, its caller's: profileAlong or profileOfPoint.)
+float3 blendAt(uint s, uint i, uint n, uint p, float profile) {
     const float mix = fieldPerPoint(0) ? fieldAt(0, gValue.x, s, p) : fieldAt(0, gValue.x, s, 0);
-    const float f = clamp(mix, 0.0f, 1.0f) * rampAlong(i, n);
+    const float f = clamp(mix, 0.0f, 1.0f) * profile;
     const float3 a = loadPoint(p);
     const float3 b = asfloat(gAux0.Load3(p * 12));
     return a + (b - a) * f;
@@ -4916,18 +5684,27 @@ void BlendCS(uint3 id : SV_DispatchThreadID) {
     if (s >= gStrandCount) return;
     const uint begin = strandBegin(s), n = strandCountOf(s);
     if (gFlag.x == 0u || n < 2u) {
-        for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, blendAt(s, i, n, begin + i));
+        Along along = alongStart(begin, n);
+        for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, blendAt(s, i, n, begin + i, profileAlong(along, i)));
         return;
     }
     // keepLength: the root blended, then each segment's way and length blended (as much as the
     // point it ends at mixes), from the root: a strand midway between a curly look and a straight
     // one keeps its length instead of being pulled in.
-    float3 at = blendAt(s, 0u, n, begin);
+    Along along = alongStart(begin, n);
+    float3 at = blendAt(s, 0u, n, begin, profileAlong(along, 0u));
     storePoint(gOut, begin, at);
+    // A look given back to the bit while the strand so far is all a's (each point's weight 0) or
+    // all b's (1): a strand at 0 or 1 throughout is that look. Past the first point between, the
+    // walk goes on (a profile reaching 0 or 1 partway does not jump there). gFlag.y (Blend saved
+    // at version 1 or 2): each point at 0 or 1 snapped, wherever it is.
+    const float rootMix = fieldPerPoint(0) ? fieldAt(0, gValue.x, s, begin) : fieldAt(0, gValue.x, s, 0);
+    const float rootF = clamp(rootMix, 0.0f, 1.0f) * profileAlong(along, 0u);
+    bool allA = rootF == 0.0f, allB = rootF == 1.0f;
     for (uint i = 1; i < n; ++i) {
         const uint p = begin + i;
         const float mix = fieldPerPoint(0) ? fieldAt(0, gValue.x, s, p) : fieldAt(0, gValue.x, s, 0);
-        const float f = clamp(mix, 0.0f, 1.0f) * rampAlong(i, n);
+        const float f = clamp(mix, 0.0f, 1.0f) * profileAlong(along, i);
         const float3 segA = loadPoint(p) - loadPoint(p - 1u);
         const float3 segB = asfloat(gAux0.Load3(p * 12)) - asfloat(gAux0.Load3((p - 1u) * 12));
         PRECISE float3 way = segA + (segB - segA) * f;
@@ -4936,9 +5713,14 @@ void BlendCS(uint3 id : SV_DispatchThreadID) {
         const float l = len3(way);
         PRECISE float3 step = l > 1e-12f ? way * (length / l) : way;
         at = at + step;
-        // All a's, or all b's: that point to the bit (a mix of 0 or 1 gives back that look).
-        if (f == 0.0f) at = loadPoint(p);
-        else if (f == 1.0f) at = asfloat(gAux0.Load3(p * 12));
+        allA = allA && f == 0.0f;
+        allB = allB && f == 1.0f;
+        if (gFlag.y != 0u) {
+            allA = f == 0.0f;
+            allB = f == 1.0f;
+        }
+        if (allA) at = loadPoint(p);
+        else if (allB) at = asfloat(gAux0.Load3(p * 12));
         storePoint(gOut, p, at);
     }
 }
@@ -4949,7 +5731,7 @@ void BlendPointsCS(uint3 id : SV_DispatchThreadID) {
     const uint p = threadIndex(id, POINT_GROUP_SIZE);
     if (p >= gPointCount) return;
     const PointAt a = pointAt(p);
-    storePoint(gOut, p, blendAt(a.s, a.i, a.n, p));
+    storePoint(gOut, p, blendAt(a.s, a.i, a.n, p, profileOfPoint(a.begin, a.i, a.n)));
 }
 
 // ---- The hair grid (hair_grid.h): SelfCollide and Static ------------------------------------------
@@ -5550,8 +6332,9 @@ void GridSplatCS(uint3 id : SV_DispatchThreadID) {
     if (isStatic) {
         const float u = strandData(g.s).w;
         charge = max(0.0f, 1.0f + staticRandomness(g.s) * (3.0f * u * u - 1.0f));
-        q0 = max(rampAlong(g.i, g.n), 0.0f);
-        q1 = max(rampAlong(g.i + 1, g.n), 0.0f);
+        const uint gBegin = strandBegin(g.s);
+        q0 = max(profileOfPoint(gBegin, g.i, g.n), 0.0f);
+        q1 = max(profileOfPoint(gBegin, g.i + 1, g.n), 0.0f);
     }
     float w0 = 1.0f, w1 = 1.0f;
     const bool widths = !isStatic && (gFlag.x & GRID_WIDTHS) != 0u;
@@ -6072,8 +6855,8 @@ void GridWalkCS(uint3 id : SV_DispatchThreadID) {
 
 // SelfCollide's move of point i (of n) at p: the nodes' pressure gradient and slab spreads blended
 // trilinearly, times the strength and profile, at most a cell (C bound as gAux0).
-float3 collideMove(GridHead head, uint i, uint n, float3 p, float amount, float own) {
-    const float along = amount * clamp(rampAlong(i, n), 0.0f, 1.0f);
+float3 collideMove(GridHead head, uint i, uint n, float3 p, float amount, float own, float profile) {
+    const float along = amount * clamp(profile, 0.0f, 1.0f);
     if (!(along > 0.0f)) return float3(0.0f, 0.0f, 0.0f);
     float weights[8];
     const int3 c = cellWeights(p, head.origin, weights);
@@ -6126,8 +6909,9 @@ void SelfCollidePushCS(uint3 id : SV_DispatchThreadID) {
     }
     PRECISE float own = strandData(s).x * gValue.y;
     uint from = n;  // the first point moved
+    Along along = alongStart(begin, n);
     for (uint i = 1; i < n; ++i) {
-        const float3 move = collideMove(head, i, n, loadOut(begin + i), amount, own);
+        const float3 move = collideMove(head, i, n, loadOut(begin + i), amount, own, profileAlong(along, i));
         if (from == n && (move.x != 0.0f || move.y != 0.0f || move.z != 0.0f)) from = i;
         if (from != n) storePoint(gOut2, begin + i, move);  // (the walk reads them from there on)
     }
@@ -6578,8 +7362,9 @@ void StaticPushCS(uint3 id : SV_DispatchThreadID) {
     case cpp: {
         // Every push first, then the bend (staticBendD).
         uint moved = n;
+        Along along = alongStart(begin, n);
         for (uint i = 1; i < n; ++i) {
-            const float q = amount * max(rampAlong(i, n), 0.0f);
+            const float q = amount * max(profileAlong(along, i), 0.0f);
             float3 move = float3(0.0f, 0.0f, 0.0f);
             if (q > 0.0f) move = staticMove(head, loadPoint(begin + i), loadPoint(begin + i - 1), q, data.xyz, most);
             if (move.x != 0.0f || move.y != 0.0f || move.z != 0.0f) moved = min(moved, i);
@@ -6594,8 +7379,9 @@ void StaticPushCS(uint3 id : SV_DispatchThreadID) {
     const float3 root = loadPoint(begin);
     uint from = n;
     float3 totalF = float3(0.0f, 0.0f, 0.0f), totalT = totalF;
+    Along along = alongStart(begin, n);
     for (uint i = 1; i < n; ++i) {
-        const float q = amount * max(rampAlong(i, n), 0.0f);
+        const float q = amount * max(profileAlong(along, i), 0.0f);
         const float3 p = loadPoint(begin + i);
         float3 move = float3(0.0f, 0.0f, 0.0f);
         if (q > 0.0f) move = staticMove(head, p, loadPoint(begin + i - 1), q, data.xyz, most);
@@ -6781,21 +7567,23 @@ void BendCS(uint3 id : SV_DispatchThreadID) {
     }
     float3 previous = p0, bent = p0;
     storePoint(gOut, begin, p0);
+    Along along = alongStart(begin, n);  // (start and end: by the share of the hair's length, profileByArc)
     for (uint i = 1; i < n; ++i) {
         const float3 p = loadPoint(begin + i);
         const float3 segment = p - previous;
         previous = p;
-        const float turn = degrees * SHAPER_RADIANS * bendShare(paramAt(i, n), start, end);
+        const float turn = degrees * SHAPER_RADIANS * bendShare(alongShare(along, i), start, end);
         bent = bent + (turn == 0.0f ? segment : twistAbout(axis, segment, turn));
         storePoint(gOut, begin + i, bent);
     }
 }
 
-// Direction. gValue: inclination, roll, strength, inclinationRandom (each its number, or the field
+// Direction. gValue: lift (90 less the inclination off the normal), roll, strength, liftRandom (each its number, or the field
 // gFlag.y, .z, .w, gFlag2.x holds: the field's index, 12 none, look_stage_params.h
 // kDirectionNumber); gValue2.xyz: the direction roll 0 points along, .w: rollRandom (its field
-// gFlag2.y); gFlag.x: by the scalp's UVs; the strand's numbers .xy: its draws. Each strand rooted on
-// the scalp turned about its root toward its inclination and roll, by the strength's share.
+// gFlag2.y); gFlag.x: by the scalp's UVs; gFlag2.z: the inclination at most 90 degrees (version 3:
+// never into the skin); the strand's numbers .xy: its draws. Each strand rooted on the scalp turned
+// about its root toward its inclination and roll, by the strength's share.
 float directionParam(uint slot, float number, uint s) { return slot < 12u ? fieldAt(slot, number, s, 0) : number; }
 
 [shader("compute")]
@@ -6812,10 +7600,11 @@ void DirectionCS(uint3 id : SV_DispatchThreadID) {
         return;
     }
     const float4 d = strandData(s);
-    float incline = directionParam(gFlag.y, gValue.x, s), roll = directionParam(gFlag.z, gValue.y, s);
+    float incline = 90.0f - directionParam(gFlag.y, gValue.x, s), roll = directionParam(gFlag.z, gValue.y, s);
     const float inclineRandom = directionParam(gFlag2.x, gValue.w, s), rollRandom = directionParam(gFlag2.y, gValue2.w, s);
     if (inclineRandom > 0.0f) incline += inclineRandom * d.x;
     if (rollRandom > 0.0f) roll += rollRandom * d.y;
+    if (gFlag2.z != 0u) incline = min(incline, 90.0f);
     const RootAxes a = rootAxesOf(s, begin, n, gValue2.xyz, gFlag.x != 0u);
     const float i = incline * SHAPER_RADIANS, r = roll * SHAPER_RADIANS;
     const float3 target = a.n * cos(i) + (a.t * cos(r) + a.b * sin(r)) * sin(i);
@@ -6887,8 +7676,9 @@ void TransformCS(uint3 id : SV_DispatchThreadID) {
 }
 
 // Displace. gValue.x: distance (field 0, per strand or per point);
-// gFlag.x: along the scalp's normal at the root (where rooted); gValue2.xyz: the direction (unit);
-// the profile by point index. Each point but the root moved along the way by its distance there.
+// gFlag.x: along the scalp's normal at the root (where rooted), .y: keepLength (keepLengthOf after:
+// version 2); gValue2.xyz: the direction (unit); the profile by arc length. Each point but the root
+// moved along the way by its distance there.
 [shader("compute")]
 [numthreads(GROUP_SIZE, 1, 1)]
 void DisplaceCS(uint3 id : SV_DispatchThreadID) {
@@ -6910,10 +7700,13 @@ void DisplaceCS(uint3 id : SV_DispatchThreadID) {
         const float t = total > 1e-12f ? along / total : paramAt(i, n);
         storePoint(gOut, begin + i, loadPoint(begin + i) + way * (amount * rampAt(t)));
     }
+    if (gFlag.y != 0u) keepLengthOf(begin, n);  // keepLength
 }
 
-// Twist. gValue.x: turns (field 0, per strand); the profile by point index;
-// gFlag.x: around the axes input's curves (else the clumps' middles), .y: how many; gValue2.x: a
+// Twist. gValue.x: turns (field 0, per strand: around clumps, version 2, its clump's first core
+// strand's, gAux0's .y, so a lock twists as one); the profile by point index;
+// gFlag.x: around the axes input's curves (else the clumps' middles), .y: how many, .z: keepLength
+// (keepLengthOf after); gValue2.x: a
 // sample's share (1 / 31). gAux0: per strand its axis (0xffffffff: none) and the root's bits it was
 // found for (around axes: a root the run moved finds its nearest again); gAux1: the axes,
 // TWIST_SAMPLES points each, then each one's arc length. Each point turned about the axis's point at
@@ -6958,8 +7751,9 @@ void TwistCS(uint3 id : SV_DispatchThreadID) {
         const uint3 root = asuint(loadPoint(begin));
         if (root.x != w.y || root.y != w.z || root.z != w.w) a = nearestTwistAxis(loadPoint(begin));
     }
+    const uint reads = gFlag.x == 0u && gFlag.w == 0u ? w.y : s;
     const float rate = n >= 2u && a < gFlag.y
-                           ? 6.28318530718f * fieldAt(0, gValue.x, s, 0) * asfloat(gAux1.Load((gFlag.y * TWIST_AXIS_FLOATS + a) * 4))
+                           ? 6.28318530718f * fieldAt(0, gValue.x, reads, 0) * asfloat(gAux1.Load((gFlag.y * TWIST_AXIS_FLOATS + a) * 4))
                            : 0.0f;
     if (rate == 0.0f) {
         copyStrand(begin, n);
@@ -6967,9 +7761,21 @@ void TwistCS(uint3 id : SV_DispatchThreadID) {
     }
     const float dt = gValue2.x;
     storePoint(gOut, begin, loadPoint(begin));
+    // The angle: the rate times the profile added up along the strand (trapezoids between its
+    // points), so the profile says how fast it turns there and a profile falling toward the tip
+    // slows the turning without undoing it. (Added up as the profile's difference from 1, so a
+    // profile of 1, the default, turns by rate * t to the bit as before.) gFlag.w (saved at version
+    // 1): rate * t * profile(t), the angle reached scaled.
+    Along along = alongStart(begin, n);  // (t and the profile by the share of the hair's length, profileByArc)
+    float more = 0.0f, tBefore = 0.0f, profileBefore = profileAlong(along, 0u);
     for (uint i = 1; i < n; ++i) {
         const float3 p = loadPoint(begin + i);
-        const float t = paramAt(i, n);
+        const float t = alongShare(along, i);
+        const float profile = profileAlong(along, i);
+        more += (t - tBefore) * (0.5f * (profileBefore + profile) - 1.0f);
+        tBefore = t;
+        profileBefore = profile;
+        const float turned = gFlag.w != 0u ? rate * t * profile : rate * (t + more);
         const float3 center = twistAxisAt(a, t);
         float3 tangent = twistAxisAt(a, min(t + dt, 1.0f)) - twistAxisAt(a, max(t - dt, 0.0f));
         const float l = len3(tangent);
@@ -6978,7 +7784,83 @@ void TwistCS(uint3 id : SV_DispatchThreadID) {
             continue;
         }
         tangent = tangent / l;
-        storePoint(gOut, begin + i, center + twistAbout(tangent, p - center, rate * t * rampAlong(i, n)));
+        storePoint(gOut, begin + i, center + twistAbout(tangent, p - center, turned));
+    }
+    if (gFlag.z != 0u) keepLengthOf(begin, n);  // keepLength
+}
+
+// Roll (roll_op.cpp). gValue: length (field 0, per strand), radius (field 1, per strand),
+// randomness (field 2, per strand), tighten (0-0.95); gFlag.x: the way (0 under, toward the
+// scalp: against the root's normal; 1 out; 2 toward gValue2.xyz, the direction). The strand's
+// number: its draw (.x). The last `length` of the strand (at most all of it, each up to randomness
+// less, the radius too) rebuilt from where it starts, each segment turned about the axis across
+// the strand there (its way crossed with the roll's way laid across it) by the angle the roll has
+// reached at the middle of its part past the start: the integral of 1 / r, r shrinking linearly to
+// (1 - tighten) of the radius at the tip.
+float rollAngle(float a, float rolled, float radius, float tighten) {
+    a = clamp(a, 0.0f, rolled);
+    if (!(tighten > 0.0f)) return a / radius;
+    return -(rolled / (radius * tighten)) * log(1.0f - tighten * a / rolled);
+}
+
+[shader("compute")]
+[numthreads(GROUP_SIZE, 1, 1)]
+void RollCS(uint3 id : SV_DispatchThreadID) {
+    const uint s = threadIndex(id, GROUP_SIZE);
+    if (s >= gStrandCount) return;
+    const uint begin = strandBegin(s), n = strandCountOf(s);
+    if (n == 0u) return;
+    if (n < 2u) {
+        copyStrand(begin, n);
+        return;
+    }
+    const float total = strandLength(begin, n);
+    const float random = clamp(fieldAt(2, gValue.z, s, 0), 0.0f, 1.0f);
+    const float less = random > 0.0f ? 1.0f - random * strandData(s).x : 1.0f;
+    const float rolled = min(max(fieldAt(0, gValue.x, s, 0), 0.0f) * less, total);
+    const float radius = max(fieldAt(1, gValue.y, s, 0), 1e-6f) * less;
+    if (!(rolled > 0.0f) || !(total > 0.0f)) {
+        copyStrand(begin, n);
+        return;
+    }
+    const float start = total - rolled, tighten = clamp(gValue.w, 0.0f, 0.95f);
+    // The segment the roll starts in (j: its end), and the strand's way there.
+    uint j = 1u;
+    float arcJ = len3(loadPoint(begin + 1u) - loadPoint(begin));
+    while (j + 1u < n && arcJ <= start) {
+        ++j;
+        arcJ += len3(loadPoint(begin + j) - loadPoint(begin + j - 1u));
+    }
+    const float3 seg = loadPoint(begin + j) - loadPoint(begin + j - 1u);
+    const float segLength = len3(seg);
+    if (!(segLength > 0.0f)) {
+        copyStrand(begin, n);
+        return;
+    }
+    const float3 t = seg / segLength;
+    const float4 f0 = rootFrameOf(s, 0u);
+    const float3 normal = f0.w != 0.0f ? f0.xyz : float3(0.0f, 1.0f, 0.0f);
+    float3 toward = gFlag.x == 0u ? -normal : gFlag.x == 1u ? normal : gValue2.xyz;
+    toward = toward - t * dot(t, toward);
+    if (!(len3(toward) > 1e-6f)) {  // (along the strand: any way across it)
+        toward = abs(t.x) < 0.9f ? float3(1.0f, 0.0f, 0.0f) : float3(0.0f, 1.0f, 0.0f);
+        toward = toward - t * dot(t, toward);
+    }
+    const float3 axis = normalized(cross(t, normalized(toward)));
+    float3 previous = loadPoint(begin);
+    storePoint(gOut, begin, previous);
+    float arc = 0.0f;
+    for (uint i = 1; i < n; ++i) {
+        const float3 d = loadPoint(begin + i) - loadPoint(begin + i - 1u);
+        const float before = arc;
+        arc += len3(d);
+        if (i < j) {
+            previous = loadPoint(begin + i);
+        } else {
+            const float middle = 0.5f * (max(before, start) + arc) - start;
+            previous = previous + twistAbout(axis, d, rollAngle(middle, rolled, radius, tighten));
+        }
+        storePoint(gOut, begin + i, previous);
     }
 }
 
@@ -7116,6 +7998,7 @@ void smoothPoints<A : ISmoothCells>(uint begin, uint n, uint m, float cell, floa
     storePoint(gOut, begin, previous);
     float3 behind = cells.sum(0);
     float arc = 0.0f;
+    Along along = alongStart(begin, n);
     for (uint i = 1; i < n; ++i) {
         const float3 p = loadPoint(begin + i);
         const float3 old = p - loadPoint(begin + i - 1);
@@ -7129,7 +8012,7 @@ void smoothPoints<A : ISmoothCells>(uint begin, uint n, uint m, float cell, floa
         // A segment whose smoothed directions cancel (a loop straightened) keeps its own.
         const float3 unit = len3(d) > 1e-6f * segment ? normalized(d) : segment > 0.0f ? old / segment : float3(0.0f, 0.0f, 0.0f);
         const float3 target = targetBefore + unit * segment;
-        const float w = k * clamp(rampAlong(i, n), 0.0f, 1.0f);
+        const float w = k * clamp(profileAlong(along, i), 0.0f, 1.0f);
         const float3 blended = p + (target - p) * w;
         const float3 dd = blended - previous;
         const float l = len3(dd);
@@ -7266,6 +8149,7 @@ void smoothAlone(uint s) {
     double behindArc = 0.0;
     double3 behind = double3(0.0, 0.0, 0.0);
     if (shaped) behind = sums[0] + period[0] * 0.0;  // (upTo(0): as the operator sums it)
+    Along along = alongStart(begin, n);
     for (uint i = 1; i < n; ++i) {
         const float3 p = loadPoint(begin + i), old = p - loadPoint(begin + i - 1);
         const float own = len3(old);
@@ -7283,7 +8167,7 @@ void smoothAlone(uint s) {
             next = target + unit * segment;
         }
         behindArc = arc;
-        const float wgt = k * clamp(rampAlong(i, n), 0.0f, 1.0f);
+        const float wgt = k * clamp(profileAlong(along, i), 0.0f, 1.0f);
         const float3 blended = p + (next - p) * wgt;
         const float3 d = blended - previous;
         const float l = len3(d);
@@ -7438,14 +8322,14 @@ void RestoreLengthCS(uint3 id : SV_DispatchThreadID) {
 
 // ---- BlendNeighbors: a thread a strand ---------------------------------------------------------
 //
-// gValue.x: strength (field 0, per strand); gFlag.x: preserveLength; the profile by point index.
+// gValue.x: strength (field 0, per strand); gFlag.x: keepLength; the profile by point index.
 // Its operator's neighbours as it keeps them (operator_state.h BlendNeighborsState): gAux0 per
 // strand its first neighbour (count + 1 offsets), gAux1 the neighbours, gAux2 their shares; each
 // strand's root normal the root normals' (zero off the scalp, as the CPU's). The mean of
 // the neighbours' shapes (each resampled to the strand's count where it differs, turned from its
 // root's normal to the strand's) summed neighbour by neighbour as the CPU sums them (into gOut; on
 // the CPU into the thread's own array, strands of up to NEIGHBOUR_POINTS points); the strand blended
-// toward it and (preserveLength) scaled back to its own length about its root.
+// toward it and (keepLength) scaled back to its own length about its root.
 
 float3 neighbourNormal(uint s) {
     const float4 root = asfloat(gStrandData.Load4((gTable.y + s) * 16));
@@ -7511,11 +8395,12 @@ void blendTowardNeighbours<M : INeighbourMean>(inout M mean, uint s, uint begin,
     storePoint(gOut, begin, root);
     float target = 0.0f, blended = 0.0f;
     float3 before = root;
+    Along along = alongStart(begin, n);
     for (uint j = 1; j < n; ++j) {
         const float3 own = loadPoint(begin + j);
         target += len3(own - loadPoint(begin + j - 1));
         const float3 offset = own - root;
-        const float t = a * clamp(rampAlong(j, n), 0.0f, 1.0f);
+        const float t = a * clamp(profileAlong(along, j), 0.0f, 1.0f);
         const float3 dst = root + offset + (mean.get(j) - offset) * t;
         storePoint(gOut, begin + j, dst);
         blended += len3(dst - before);
@@ -7585,9 +8470,10 @@ void TangleCS(uint3 id : SV_DispatchThreadID) {
     const float strength = clamp(fieldAt(0, gValue.x, s, 0), 0.0f, 1.0f);
     const float reach = max(fieldAt(3, gValue.w, s, 0), 0.0f);
     bool moved = false;
+    Along along = alongStart(begin, n);  // (its window: by the share of the hair's length, profileByArc)
     for (uint i = 1; i < n; ++i) {
         const float t = paramAt(i, n);
-        const float x = (t - center) / half;
+        const float x = (alongShare(along, i) - center) / half;
         if (abs(x) >= 1.0f) continue;
         const float bump = (1.0f - x * x) * (1.0f - x * x);
         const float3 target = pointAlongIn(pb, pn, t);
@@ -8131,11 +9017,12 @@ void JiggleCS(uint3 id : SV_DispatchThreadID) {
     }
     storePoint(gOut, begin, first);
     float3 prevOriginal = first, prev = first;
+    Along along = alongStart(begin, n);
     for (uint i = 1; i < n; ++i) {
         const float3 original = loadPoint(begin + i);
         const float3 seg = original - prevOriginal;
         prevOriginal = original;
-        prev = prev + twistAbout(axis, seg, angle * rampAlong(i, n));
+        prev = prev + twistAbout(axis, seg, angle * profileAlong(along, i));
         storePoint(gOut, begin + i, prev);
     }
 }

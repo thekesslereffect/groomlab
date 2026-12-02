@@ -390,7 +390,7 @@ TEST(Udim, AMapWhoseScalpReachesAnotherTileBecomesATileSet) {
 }
 
 TEST(Udim, HairColorReadsAColorTileSet) {
-    // A color texture map over two tiles (1001 red, 1002 blue), read by HairColor's map by its
+    // A color texture map over two tiles (1001 red, 1002 blue), held by HairColor's color by its
     // plain path: each strand takes its root's tile's color.
     const fs::path dir = freshFolder("groomlab_udim_color");
     const auto scalp = twoTilePlane();
@@ -409,7 +409,7 @@ TEST(Udim, HairColorReadsAColorTileSet) {
     g.connect(scatter, color, 0);
     g.node(scatter).params().set("density", 200.0);
     g.node(color).params().set("mode", std::string("color"));
-    g.node(color).params().set("map", plain);
+    g.node(color).params().set("color", ParamValue(MapRef{MapRef::Source::Texture, plain}));
     g.node(color).params().set("valueRandom", 0.0);
     g.node(color).params().set("hueRandom", 0.0);
     g.node(color).params().set("saturationRandom", 0.0);

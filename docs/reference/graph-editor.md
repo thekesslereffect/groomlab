@@ -228,7 +228,8 @@ The **Graph Editor** is a dockable node editor for the selected groom:
   an edit of the Braid or of a node before it also while the hair is hidden or an earlier node is
   viewed. A param that a later version of a node's operator added (a Braid's `separate` and
   `inflate`, version 2) is left out of an older node's panel until **Upgrade**: it does nothing
-  there.
+  there. **Upgrade Nodes** (the **...** menu, Blender's and the app's **Edit** menu) upgrades every
+  outdated node at once, those in the graph's compounds too, in one undo step; the look may change.
 - **Color by Channel:** right-click a node giving strands or curves, **Color by Channel**, and
   pick one of the channels its last result carries (each marked per strand or per point: a
   Braid's `braidPress`, `braidTail`, `braidWoven`, a Clump's `clumpId`, HairColor's `colorR`...).

@@ -160,11 +160,29 @@ struct SimSettings {
     float currentSpeed = 0.0f; // the water's flow, scene units per second
     Vec3f currentDirection{1.0f, 0.0f, 0.0f};
     float dryTime = 10.0f;     // seconds a wet point takes to dry most of the way (to 1/e)
-    float wetWeight = 0.5f;    // how much heavier and limper wet hair is above the water, 0-1
+    float wetWeight = 1.0f;    // how much heavier and limper wet hair is above the water, 0-1
+    // How much heavier soaked hair is per unit of wetWeight: 0.3 (version 2: at wetWeight 1 the
+    // physics, 1.3 times the weight and half the bend stiffness); 1 (version 1: 1.5 times the
+    // weight and 0.75 the stiffness at its 0.5).
+    float wetHeavier = 0.3f;
     float rain = 0.0f;         // rain wetting the hair, 0-1 (1: soaked in about a second), no forces
     // Per guide and point (see the top of this file): these are the numbers where no map is set.
     float rootStiffness = 1.0f;       // rootStiffnessProfile scaled, 0 and up
     float mass = 1.0f;                // a point's weight against the air and other hair (1: as before mass)
+    // Real hair (off: as before): each joint as stiff as real hair's bending over its segment's
+    // length, EI / l, and each point as heavy as the hair beside it (half of each segment it ends),
+    // so a guide bends as real hair of its length does whatever its points (a level 2 cm guide
+    // droops about a degree, 40 cm hangs); its twist as stiff (GJ about 0.77 EI). EI over the
+    // weight a length is g l^3 with l 4.6 cm (a 70 micron hair; Gravity's), in scene units by
+    // hairScale (real cm a scene unit), times hairStiffness. bend and twist are then not read.
+    bool realHair = false;
+    float hairScale = 1.0f;
+    float hairStiffness = 1.0f;
+    // Plasticity (0: springs back, as before): at each frame's end a joint turned more than
+    // yieldAngle degrees off its rest takes `plasticity` of the excess a second into its rest turn,
+    // so hair bent and held keeps part of the bend after (gel, hair slept on).
+    float plasticity = 0.0f;
+    float yieldAngle = 20.0f;
     float strength = 1.0f;            // how much is simulated: 0 held to the input shape, 1 simulated
     // Hair volume (Yeti's density gradient), 0-1 (0: off), per 1/96 s; the grid's cell size.
     float volume = 0.0f;
@@ -175,11 +193,14 @@ struct SimSettings {
 
     // Whether points get wet (water or rain): the solver keeps a wetness then.
     bool wetting() const { return water || rain > 0.0f; }
+    // Real hair's bending stiffness over its weight a length (EI / rho A, scene units: g l^3).
+    float realBending() const;
     // Whether any of the per point settings is off its default (maps aside): mass, strength,
     // rootStiffness.
-    bool perPointSettings() const { return rootStiffness != 1.0f || mass != 1.0f || strength != 1.0f; }
+    bool perPointSettings() const { return rootStiffness != 1.0f || mass != 1.0f || strength != 1.0f || realHair; }
 
-    static SimSettings fromParams(const ParamSet& params);
+    // `nodeVersion`: the Simulate node's (Operator::nodeVersion; 0: the newest).
+    static SimSettings fromParams(const ParamSet& params, int nodeVersion = 0);
     // What the frames depend on (not `live`): stable across sessions and hosts (a bake's stamp).
     std::uint64_t hash() const;
 };

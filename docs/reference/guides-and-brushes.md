@@ -27,7 +27,8 @@ and adds a Guides node for a group. Every group, child groups too, is drawn in a
 swatch shows it and picks another (`set_guide_group_color`). A `Guides` node reads every group at a `level` (-1: each family's deepest groups, a group
 without children its own guides), or the
 groups named in `group` (one or several, their guides together), and leaves the groups in `exclude`
-out; in the Graph Editor both have a **+** menu of the groom's groups. Other text params offer what
+out; in the Graph Editor both have a **+** menu of the groom's groups. A name of no group (a typo, a
+group renamed) gives no guides and a note naming it; the rest of the groom still grows. Other text params offer what
 exists too: a dropdown for fixed values (Braid `style`, HairColor `mode`, Instance
 `orient`, ...) and suggestions for names (color sets, parts, meshes, controls). A param naming an
 attribute (a strand channel) says **Writes** or **Reads**: a writing one (Clump's `clumpChannel`,
@@ -139,15 +140,32 @@ groomlab.draw_part_tool(groom)                           # scalp made live, EP c
 names = groomlab.add_part(groom, curves, name="crown")    # stored on the groom, bound to the scalp
 groomlab.add_part_node(groom, width=0.25)                 # a Part node: opens the gap
 groomlab.list_parts(groom); groomlab.remove_part(groom, "crown"); groomlab.clear_parts(groom)
+groomlab.set_part_strength(groom, "crown", 0.5)           # a soft part (1: hard, the default)
 ```
+
+- **Softening a part with the Part node:** the Part node's `strength` (0-1, mappable) is how
+  strongly the hair parts where it reads it: the strands beside the line turn away that much, and
+  Interpolate, Clump and BlendNeighbors (before it in the graph) blend across the line the rest. 1,
+  the default, a hard part; 0 the part gone; paint a map on it to soften the part along its length.
+  (A Part node saved before 0.53 leaves drawn parts hard, as they were.)
+- **Soft parts:** a part's own `strength` (0-1; 1, a drawn part's, is hard; Houdini's Guide Partition
+  strength), times the Part node's where it has one, makes what lies across it count 1 - strength as much: Interpolate's guides and
+  BlendNeighbors' neighbours across it weigh that share, a Clump's centers across it are as many times
+  as far, and the Part node opens it that much. 0 is no part. Stored on the part (`strength` in its
+  JSON, only below 1), so saved parts stay hard (`groomLabParts -strength name 0.5` in Maya).
+- **Parts found in the guides:** Interpolate's `partsFrom` `auto` (advanced, with `respectParts`)
+  keeps the hair apart where its guides split (flowing away to both sides of a line, as the Part
+  node's `partsFrom` auto finds them), with no part drawn.
 
 - **No mixing:** `Interpolate` and `Clump` never take a guide or a clump center from the other
   side of a part. Their `respectParts` parameter is on by default. To keep whole areas apart
   rather than the two sides of a line, paint regions and name them in Interpolate's `regionMap`
   (see Interpolate keeps to painted regions in [Getting started](getting-started.md)).
 - **Opening the gap:** the `Part` node makes strands within `width` of a part lean away from it,
-  on their own side, keeping their lengths. Its `strength` and `width` parameters are mappable, `profile` sets
-  the lean root to tip, and `part` limits it to one part.
+  on their own side, keeping their lengths. Each strand leans as a whole, so its curls and waves lean
+  with it instead of flattening (Part nodes saved at version 1 turned each segment on its own). Its
+  `strength` and `width` parameters are mappable, `profile` sets the lean root to tip, and `part`
+  limits it to one part.
 - **Auto parts:** set the Part node's `partsFrom` to `auto` and it finds the parts
   itself, where the hair it takes flows away to both sides of a line (a parting combed into the
   guides), and opens them as it opens drawn ones (`width`, `strength`, `profile`). `splitAngle`

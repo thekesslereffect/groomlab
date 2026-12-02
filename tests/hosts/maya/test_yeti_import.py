@@ -219,6 +219,9 @@ class Import(unittest.TestCase):
         self.assertAlmostEqual(guides_clump["params"]["strength"], 0.5)
         self.assertIn({"from": "guides", "to": guides_clump["name"], "input": "centers"}, conns)
         noise = named(groom, "noise")["params"]
+        self.assertFalse(noise["keepLength"])  # Yeti's scraggle and clumps as they were: nothing added
+        self.assertFalse(clump["params"]["keepLength"])
+        self.assertEqual(clump["params"]["packing"], 0.0)
         self.assertAlmostEqual(noise["fraction"], 0.6)
         self.assertIn('map("frizzAmount")', noise["amplitude"]["expression"])
         self.assertGreater(noise["amplitude"]["max"], 0.0)
@@ -367,6 +370,12 @@ class Import(unittest.TestCase):
         self.assertEqual((v.const, [f.kind for f in v.factors]), (0.5, ["layer"]))
         self.assertEqual(r.text_value("2.5", None).const, 2.5)
         self.assertEqual(gy.attraction_profile(0.0, 1.0, 0.0, samples=3), [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)])
+        # A Twist's profile turns as fast as Yeti's share of the turn grows: its area is that share.
+        self.assertEqual(gy.turning_profile([(0.0, 1.0), (1.0, 1.0)]), [(0.0, 1.0), (1.0, 1.0)])
+        for keys in ([(0.0, 1.0), (1.0, 0.25)], [(0.0, 0.0), (0.4, 1.0), (1.0, 0.5)]):
+            rate = gy.turning_profile(keys)
+            area = sum(0.5 * (a[1] + b[1]) * (b[0] - a[0]) for a, b in zip(rate, rate[1:]))
+            self.assertAlmostEqual(area, keys[-1][1], delta=0.01)
 
 
 if __name__ == "__main__":

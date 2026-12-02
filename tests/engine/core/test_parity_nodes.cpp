@@ -255,14 +255,14 @@ TEST(Direction, InclinationFromTheNormalAndRollAroundIt) {
     Rig rig;
     const StrandsPtr before = rig.eval(rig.scatter);
     // Inclination 0: along the normal, as Scatter grows them (each point to the bit? within rounding).
-    const NodeId straight = rig.add(op::kDirection, rig.scatter, {{"inclination", 0.0}});
+    const NodeId straight = rig.add(op::kDirection, rig.scatter, {{"lift", 90.0}});
     const StrandsPtr up = rig.eval(straight);
     for (std::size_t s = 0; s < up->strandCount(); s += 5) EXPECT_NEAR(firstSegment(*up, s).y, 1.0f, 1e-5f);
     // Flat along the scalp's U (+x), then rolled a quarter turn to the bitangent (U x N = +z).
     const ParamValue tangent = std::string("tangent");  // (roll 0 along the scalp's U)
-    const NodeId flat = rig.add(op::kDirection, rig.scatter, {{"inclination", 90.0}, {"roll", 0.0}, {"along", tangent}});
-    const NodeId rolled = rig.add(op::kDirection, rig.scatter, {{"inclination", 90.0}, {"roll", 90.0}, {"along", tangent}});
-    const NodeId half = rig.add(op::kDirection, rig.scatter, {{"inclination", 90.0}, {"strength", 0.5}, {"along", tangent}});
+    const NodeId flat = rig.add(op::kDirection, rig.scatter, {{"lift", 0.0}, {"roll", 0.0}, {"along", tangent}});
+    const NodeId rolled = rig.add(op::kDirection, rig.scatter, {{"lift", 0.0}, {"roll", 90.0}, {"along", tangent}});
+    const NodeId half = rig.add(op::kDirection, rig.scatter, {{"lift", 0.0}, {"strength", 0.5}, {"along", tangent}});
     const StrandsPtr f = rig.eval(flat), r = rig.eval(rolled), h = rig.eval(half);
     for (std::size_t s = 0; s < f->strandCount(); ++s) {
         EXPECT_NEAR(angleBetween(firstSegment(*f, s), Vec3f(1, 0, 0)), 0.0f, 1e-3f);
@@ -274,13 +274,33 @@ TEST(Direction, InclinationFromTheNormalAndRollAroundIt) {
     // Without UVs roll 0 points along the direction laid onto the scalp.
     Rig noUV(test::makePlane(8));
     const NodeId byVector = noUV.add(op::kDirection, noUV.scatter,
-                                     {{"inclination", 90.0}, {"direction", Vec3f{0.0f, -1.0f, 1.0f}}});
+                                     {{"lift", 0.0}, {"direction", Vec3f{0.0f, -1.0f, 1.0f}}});
     const StrandsPtr v = noUV.eval(byVector);
     for (std::size_t s = 0; s < v->strandCount(); s += 3) EXPECT_NEAR(angleBetween(firstSegment(*v, s), Vec3f(0, 0, 1)), 0.0f, 1e-3f);
-    const NodeId random = rig.add(op::kDirection, rig.scatter, {{"rollRandom", 90.0}, {"inclinationRandom", 10.0}});
+    const NodeId random = rig.add(op::kDirection, rig.scatter, {{"rollRandom", 90.0}, {"liftRandom", 10.0}});
     expectThreadIndependent(rig, random, "Direction");
     rig.g.setBypass(random, true);
     EXPECT_EQ(rig.eval(random), rig.eval(rig.scatter));  // (the cache cleared above: the scatter made again)
+}
+
+TEST(Direction, ItsInclinationWithItsRandomNeverDipsIntoTheSkin) {
+    // Version 3: lift 10 with 30 more or less at random bottoms out at 0, flat along the scalp
+    // (the plane's normal +y): no strand starts below it. A node saved before version 3 dipped in.
+    Rig rig;
+    const NodeId tilted = rig.add(op::kDirection, rig.scatter, {{"lift", 10.0}, {"liftRandom", 30.0}});
+    const StrandsPtr out = rig.eval(tilted);
+    std::size_t flat = 0;
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        const float y = firstSegment(*out, s).y;
+        EXPECT_GE(y, -1e-5f) << "strand " << s;
+        if (std::abs(y) < 1e-4f) ++flat;
+    }
+    EXPECT_GT(flat, out->strandCount() / 5) << "the draws past 90: flat along the scalp";
+    rig.g.node(tilted).setNodeVersion(2);
+    const StrandsPtr old = rig.eval(tilted);
+    std::size_t under = 0;
+    for (std::size_t s = 0; s < old->strandCount(); ++s) under += firstSegment(*old, s).y < -1e-3f ? 1 : 0;
+    EXPECT_GT(under, 0u) << "version 2: unclamped";
 }
 
 // ---- MeshCut ---------------------------------------------------------------------------------
@@ -390,6 +410,25 @@ TEST(RenderData, OpacityFollowsItsProfileAndVariesPerStrand) {
     expectThreadIndependent(rig, data, "RenderData");
 }
 
+TEST(RenderData, EllipticityWritesEachStrandsWhenSet) {
+    // Off (0) no channel; set, each strand's ellipticity, up to ellipticityRandom less at random.
+    Rig rig;
+    EXPECT_FALSE(rig.eval(rig.add(op::kRenderData, rig.scatter))->strandChannel(kEllipticityChannel));
+    const NodeId flat = rig.add(op::kRenderData, rig.scatter, {{"ellipticity", 0.3}});
+    const std::vector<float>* e = rig.eval(flat)->strandChannel(kEllipticityChannel);
+    ASSERT_TRUE(e);
+    for (const float v : *e) EXPECT_FLOAT_EQ(v, 0.3f);
+    const NodeId varied = rig.add(op::kRenderData, rig.scatter, {{"ellipticity", 0.4}, {"ellipticityRandom", 0.5}});
+    const std::vector<float>& v = *rig.eval(varied)->strandChannel(kEllipticityChannel);
+    std::set<float> distinct(v.begin(), v.end());
+    for (const float x : v) {
+        EXPECT_GE(x, 0.2f - 1e-6f);
+        EXPECT_LE(x, 0.4f);
+    }
+    EXPECT_GT(distinct.size(), v.size() / 2);
+    expectThreadIndependent(rig, varied, "RenderData");
+}
+
 // ---- HairColor's highlight -------------------------------------------------------------------
 
 TEST(HairColorHighlight, DefaultsWriteNoChannels) {
@@ -476,15 +515,18 @@ TEST(ClumpVariation, ClumpNoiseAndCopyMoveEachClumpAsOne) {
     // before the Clump), still on one curve per clump.
     Clumped c;
     const std::map<std::string, ParamValue> full = {
-        {"strength", 1.0}, {"profile", Ramp::constant(1.0f)}, {"centersFrom", std::string("inputPoints")}};
+        {"strength", 1.0}, {"profile", Ramp::constant(1.0f)}, {"centersFrom", std::string("inputPoints")}, {"packing", 0.0}};
     auto with = full;
     with["copyAmount"] = 0.7;
     with["copyNeighbors"] = std::int64_t{2};
     const NodeId centers = c.rig.add(op::kToGuides, c.strands, {{"fraction", 0.02}});
     const NodeId plain = c.rig.add(op::kClump, c.strands, full);
+    c.rig.g.node(plain).params().set("keepLength", false);  // (as saved before keepLength)
     c.rig.g.connect(centers, plain, 1);
     const NodeId wave = c.rig.add(op::kNoise, centers, {{"amplitude", 0.2}, {"frequency", 3.0}, {"octaves", std::int64_t{1}}});
+    c.rig.g.node(wave).params().set("keepLength", false);  // (as saved before keepLength)
     const NodeId waved = c.rig.add(op::kClump, c.strands, with);
+    c.rig.g.node(waved).params().set("keepLength", false);  // (as saved before keepLength)
     c.rig.g.connect(wave, waved, 1);
     const StrandsPtr a = c.rig.eval(plain), b = c.rig.eval(waved);
     const std::vector<float>& ids = *b->strandChannel("clumpId");
@@ -535,7 +577,7 @@ TEST(ClumpVariation, VolumizeGivesEachClumpItsVolume) {
 // Clump took.
 TEST(ClumpVariation, RestoreLengthAfterAClumpKeepsEveryStrandsLength) {
     Clumped c;
-    const NodeId plain = c.clump({{"strength", 1.0}});
+    const NodeId plain = c.clump({{"strength", 1.0}, {"keepLength", false}});  // (as saved before keepLength: lengths changed)
     const NodeId keeping = c.rig.add(op::kRestoreLength, plain);
     c.rig.g.connect(c.strands, keeping, 1);
     const StrandsPtr in = c.rig.eval(c.strands), a = c.rig.eval(plain), b = c.rig.eval(keeping);

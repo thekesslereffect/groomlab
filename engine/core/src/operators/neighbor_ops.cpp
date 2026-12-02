@@ -47,7 +47,7 @@ constexpr std::size_t kMaxCandidates = kMaxNeighbors * 2 + 1;
 // are found by root (on the rest scalp when it has one, so a deforming scalp
 // keeps the same neighbours), their offsets turned from their root normal to
 // this strand's, and resampled to this strand's point count when theirs
-// differs. Roots never move; with preserveLength each strand keeps its own
+// differs. Roots never move; with keepLength each strand keeps its own
 // arc length. Every neighbour is read from the input set, so the result does
 // not depend on the order strands are processed in. Neighbours are never across a part
 // (respectParts) nor, with regions (the `regionChannel` an Interpolate's regionMap writes), in
@@ -55,6 +55,9 @@ constexpr std::size_t kMaxCandidates = kMaxNeighbors * 2 + 1;
 class BlendNeighborsOp : public Operator {
 public:
     std::string typeName() const override { return op::kBlendNeighbors; }
+    // 2: its profile by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
@@ -70,8 +73,10 @@ public:
                       "fraction"}
                 .range(0, 1),
             {"profile", Ramp::constant(1.0f), "Amount along the length, root to tip"},
-            ParamSpec{"preserveLength", true, "Scale the blended strand back to its own length"}.adv(),
-            {"respectParts", true, "Never blend with a strand across a part"},
+            ParamSpec{"keepLength", true, "Scale the blended strand back to its own length (saved before as preserveLength)"}
+                .adv()
+                .renamed("preserveLength"),
+            ParamSpec{"respectParts", true, "Never blend with a strand across a part"}.adv(),
             ParamSpec{"regionChannel", std::string("region"),
                       "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands blend "
                       "only with strands of their own region; empty, or a channel the strands lack: across regions"}
@@ -178,9 +183,10 @@ public:
             for (std::size_t i = 0; i < found && kept < k; ++i) {
                 const std::size_t g = group.strands[idx[i]];
                 if (g == s || in->strandPointCount(g) < 2) continue;
-                if (parts && PartLines::separated(sides[s], sides[g])) continue;
+                const float share = parts ? parts->crossing(sides[s], sides[g]) : 1.0f;  // (a soft part's 1 - strength)
+                if (!(share > 0.0f)) continue;
                 nearOf[s][kept] = static_cast<std::uint32_t>(g);
-                weight[kept] = 1.0f / std::max(std::sqrt(d2[i]), 1e-6f);
+                weight[kept] = share / std::max(std::sqrt(d2[i]), 1e-6f);
                 wsum += weight[kept];
                 ++kept;
             }
@@ -202,7 +208,9 @@ public:
         // look.slang's BlendNeighborsCS, the GPU preview's own (look_cpu.h), on the neighbours found here.
         gpu::StageInputs neighbours;
         neighbours.neighbors = state;
-        const StrandsPtr made = gpu::runStage(gpu::StageKind::BlendNeighbors, params(), in, scalp, std::move(neighbours));
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (version 2: its profile by arc length)
+        const StrandsPtr made = gpu::runStage(gpu::StageKind::BlendNeighbors, reader, in, scalp, std::move(neighbours));
         remember(made, std::move(state));
         return made;
     }
@@ -266,7 +274,7 @@ public:
 private:
     // In full, or (with `incremental`) only the strands the inputs changed in, into the last
     // result's copy; false when that cannot be done.
-    bool run(const EvalContext& /*ctx*/, const std::vector<Value>& inputs, const IncrementalInputs* incremental, Value* result,
+    bool run(const EvalContext& ctx, const std::vector<Value>& inputs, const IncrementalInputs* incremental, Value* result,
              StrandChanges* changed) const {
         const StrandsPtr in = requireStrands(inputs, 0, op::kRestoreLength);
         // The input handed on (nothing to restore): the graph passes its changes on.
@@ -306,7 +314,16 @@ private:
             if (!even) {
                 bool found = false;
                 ref.restore = gpu::restoreInputs(*in, refStrands.get(), refGuides.get(), nullptr, &found);
-                if (!found) return handOn();  // nothing to restore from
+                if (!found) {  // nothing to restore from: said, not silent
+                    if (!refStrands && !refGuides) {
+                        ctx.note("nothing on its reference input: connect the strands as they were before the nodes that "
+                                 "stretched them (or set mode even, which needs none); the strands pass through");
+                    } else {
+                        ctx.note("its reference holds none of these strands' IDs (it must be the same strands, before the "
+                                 "nodes that stretched them); the strands pass through");
+                    }
+                    return handOn();
+                }
             }
             *result = gpu::runStage(gpu::StageKind::RestoreLength, params(), in, nullptr, std::move(ref));
             return true;

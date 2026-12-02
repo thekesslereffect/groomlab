@@ -573,6 +573,7 @@ TEST(FillTubes, ACurlOnTheGuidesCoilsTheirTubes) {
     f.g.node(curl).params().set("frequency", 2.0);
     f.g.node(curl).params().set("radius", 0.15);
     f.g.node(curl).params().set("profile", Ramp::constant(1.0f));
+    f.g.node(curl).params().set("keepLength", false);  // (a curl this wide for its turns needs more hair)
     f.g.connect(guides, curl, 0);
     f.g.connect(curl, f.interp, 1);
 
@@ -728,7 +729,7 @@ TEST(FillTubes, ClumpingInsideTubesRunsAlikeTwice) {
     // A Clump following the tubes (each tube's centers its own) in two graphs of its own, bit for bit.
     auto run = [] {
         TubeGraph f;
-        f.g.node(f.clump).params().set("strandStrengthRandom", 0.4);
+        f.g.node(f.clump).params().set("strength", ParamValue(MapRef{MapRef::Source::Expression, "1 - 0.4 * rand"}));
         return f.eval(f.clump);
     };
     const StrandsPtr on = run(), off = run();

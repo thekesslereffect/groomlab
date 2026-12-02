@@ -26,6 +26,16 @@
 //   tight(t) = wetness (2 - wetness) * (kRootTight + (kTipTight - kRootTight) t)
 //                                                  wet clumps are tight: more so wetter, and toward the tip
 //   profile_k(t) = tight(t) * smoothstep((t - start_k) / width_k)
+// Version 2 (the owner's decision of 2026-11-30: physical lengths are absolute): where a level
+// engages is a length along the hair, not a share of it, as the elastocapillary length is: a
+// bundle of fibres d apart forms past L_c = sqrt(d L_ec) of free length, L_ec about 3 cm for hair
+// (EI 4.7e-9 N m2, surface tension 0.072 N/m), so neighbours join half a centimetre out and
+// bundles a few centimetres apart a few centimetres out, on short hair and long alike:
+//   start_k = sqrt(r_k L_ec) * lerp(kDampFactor, 1, wetness)   (r_k and the lengths in cm: the
+//                                                  scene's times hairScale), width_k as above
+//   tight(x) as above with t = x / kWetSpanCm      (x the arc length from the root, cm)
+// each level's profile over kWetSpanCm of hair from the root (its Clump's profileSpan: look.slang
+// profileAbsolute), so short wet hair barely bundles and long wet hair bundles close to the root.
 // At wetness 0 the strands pass through as they came (no channel either): drying out is
 // animating wetness from 1 to 0. Each point gets a `wetness` channel (the wetness) for a shader to
 // darken or shine wet hair. Each result keeps what its levels' Clumps made (operator_state.h
@@ -61,6 +71,11 @@ constexpr float kBlend = 0.6f;     // a level's blend from nothing to all, as a 
 constexpr float kRootTight = 0.6f; // how tight a clump is (its pull) at the root and at the tip, soaked
 constexpr float kTipTight = 0.92f;
 constexpr std::size_t kProfileKeys = 32;  // the profile's keys, evenly along it (with its start and end)
+// Version 2: hair's elastocapillary length (cm), how much farther out levels form barely damp than
+// soaked, and the length of hair from the root (cm) each level's profile runs over (1 past it).
+constexpr float kElastocapillaryCm = 3.0f;
+constexpr float kDampFactor = 3.0f;
+constexpr float kWetSpanCm = 30.0f;
 
 // The clump channels' base when clumpChannel is empty: the levels need them to nest, removed after.
 constexpr const char* kHiddenChannel = "__wetClump";
@@ -87,14 +102,42 @@ Ramp levelProfile(std::int64_t k, std::int64_t levels, float wetness) {
     return ramp;
 }
 
+// Version 2: a level of clumps `sizeCm` apart (real centimetres)'s profile at `wetness`, over
+// kWetSpanCm from the root (its position x / kWetSpanCm): engaging from sqrt(sizeCm L_ec), farther
+// out the less wet.
+Ramp levelProfileAbsolute(float sizeCm, float wetness) {
+    const float start = std::sqrt(std::max(sizeCm, 0.0f) * kElastocapillaryCm) * (kDampFactor + (1.0f - kDampFactor) * wetness);
+    const float width = kBlend * start;
+    const float tight = wetness * (2.0f - wetness);
+    auto at = [&](float x) {
+        const float t = std::min(x / kWetSpanCm, 1.0f);
+        return tight * (kRootTight + (kTipTight - kRootTight) * t) * (width > 0.0f ? smoothstep(0.0f, 1.0f, (x - start) / width) : 1.0f);
+    };
+    std::vector<float> xs;
+    for (std::size_t i = 0; i < kProfileKeys; ++i) xs.push_back(kWetSpanCm * static_cast<float>(i) / static_cast<float>(kProfileKeys - 1));
+    if (start < kWetSpanCm) xs.push_back(start);
+    if (start + width < kWetSpanCm) xs.push_back(start + width);
+    std::sort(xs.begin(), xs.end());
+    Ramp ramp;
+    for (const float x : xs) {
+        const float t = x / kWetSpanCm;
+        if (!ramp.keys.empty() && t - ramp.keys.back().first < 1e-4f) continue;
+        ramp.keys.emplace_back(t, at(x));
+    }
+    return ramp;
+}
+
 // A level's pull per point where the wetness is mapped: strand s's level profile at its own
 // wetness (levelProfile, as the Clump's profile would be at a wetness of the node's), read by the
 // level's Clump as its strength, its profile then 1. The wetness of each strand, read once on the
 // strands Wet takes: every level keeps their order.
 class WetLevelPull : public FieldValue {
 public:
-    WetLevelPull(std::shared_ptr<const std::vector<float>> wetness, std::int64_t k, std::int64_t levels, bool local)
-        : wetness_(std::move(wetness)), k_(k), levels_(levels), local_(local) {}
+    // (`sizeCm` > 0: version 2's, the level's clumps that far apart in real centimetres, a scene
+    // unit `hairScale` of them: its profile over the arc length from the root.)
+    WetLevelPull(std::shared_ptr<const std::vector<float>> wetness, std::int64_t k, std::int64_t levels, bool local, float sizeCm = 0.0f,
+                 float hairScale = 1.0f)
+        : wetness_(std::move(wetness)), k_(k), levels_(levels), local_(local), sizeCm_(sizeCm), hairScale_(hairScale) {}
     float atRoot(const StrandRoot&) const override { return 0.0f; }
     float at(const StrandSet& strands, std::size_t s) const override { return atPoint(strands, s, 0); }
     float atPoint(const StrandSet& strands, std::size_t s, std::size_t point) const override {
@@ -102,13 +145,20 @@ public:
         if (!(w > 0.0f)) return 0.0f;
         // (A strand's points are read one after another: its profile made once for them.)
         thread_local std::int64_t madeK = -1, madeLevels = -1;
-        thread_local float madeWetness = -1.0f;
+        thread_local float madeWetness = -1.0f, madeSize = -1.0f;
         thread_local Ramp profile;
-        if (madeK != k_ || madeLevels != levels_ || madeWetness != w) {
-            profile = levelProfile(k_, levels_, w);
+        if (madeK != k_ || madeLevels != levels_ || madeWetness != w || madeSize != sizeCm_) {
+            profile = sizeCm_ > 0.0f ? levelProfileAbsolute(sizeCm_, w) : levelProfile(k_, levels_, w);
             madeK = k_;
             madeLevels = levels_;
             madeWetness = w;
+            madeSize = sizeCm_;
+        }
+        if (sizeCm_ > 0.0f) {  // the arc length to the point, in real centimetres, over the profile's span
+            const Vec3f* p = strands.strandPoints(s);
+            float arc = 0.0f;
+            for (std::size_t i = 1; i <= point && i < strands.strandPointCount(s); ++i) arc += (p[i] - p[i - 1]).length();
+            return profile(std::min(arc * hairScale_ / kWetSpanCm, 1.0f));
         }
         return profile(paramAt(point, strands.strandPointCount(s)));
     }
@@ -121,6 +171,7 @@ private:
     std::shared_ptr<const std::vector<float>> wetness_;
     std::int64_t k_, levels_;
     bool local_;
+    float sizeCm_, hairScale_;
 };
 
 class WetOp : public Operator {
@@ -128,6 +179,10 @@ public:
     // The Clumps' rest scalp (where roots are for the nearest center) and parts.
     std::vector<std::string> externalInputs() const override { return {"scalp", "parts"}; }
     std::string typeName() const override { return op::kWet; }
+    // 2: where each level of clumps forms a length along the hair in centimetres (the elastocapillary
+    // length's), not a share of it (version 1): short wet hair barely bundles, long wet hair bundles
+    // close to the root. `hairScale`: real centimetres a scene unit holds.
+    int version() const override { return 2; }
     // clumpChannel's name for the biggest clumps, with each smaller level's halvings after it
     // (clumpId, clumpId1, clumpId2...), and the wetness per point.
     std::vector<ChannelWrite> channelWrites() const override {
@@ -158,12 +213,12 @@ public:
             notAnimatable({"levels", std::int64_t{3},
                            "How many sizes of clump nest inside one another, each half the size of the one above, "
                            "the smallest forming nearest the root"})
-                .range(1, kMaxLevels),
+                .range(1, kMaxLevels).adv(),
             notAnimatable({"randomness", 0.3,
                            "How random the clumps' centers are: 0 evenly spread, 1 at random (some side by side), "
                            "up to 2. As Clump's", "fraction"})
                 .range(0, 2)
-                .soft(0, 1),
+                .soft(0, 1).adv(),
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Per-strand channel receiving the biggest clumps' numbers (what a Cards, Twist or HairColor's "
                       "clumpShare after it follows); each smaller level writes it with the level's halvings after "
@@ -171,6 +226,11 @@ public:
                 .adv()
                 .writesChannel(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the clumps' centers"}).adv(),
+            notAnimatable({"hairScale", 1.0, "Real centimetres of hair a scene unit holds: 1 for a groom made in centimetres "
+                                             "(where the clumps form is a real length along the hair)"})
+                .range(1e-4, 1e4)
+                .soft(0.1, 10)
+                .adv(),
         };
     }
 
@@ -192,6 +252,7 @@ public:
         const std::int64_t levels = wetLevelCount(params());
         const double size = params().getDouble("clumpSize");
         const double randomness = params().getDouble("randomness");
+        const double hairScale = std::max(params().getDouble("hairScale"), 1e-4);
         const std::string named = params().getString("clumpChannel");
         const std::string base = named.empty() ? std::string(kHiddenChannel) : named;
         const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
@@ -213,18 +274,26 @@ public:
                 ParamSet& p = clump.params();
                 const std::int64_t k = levels - 1 - j;
                 p.set("strength", 1.0);
+                // Version 2: the level's clumps' spacing in real centimetres, its profile over a
+                // length of hair from the root (profileSpan, scene units).
+                const bool absolute = nodeVersion() >= 2;
+                const auto sizeCm = static_cast<float>(size * pm::pow(2.0, -static_cast<double>(j)) * hairScale);
+                p.set("profileSpan", 0.0);
                 if (wetnessOf) {
-                    p.setField("strength", std::make_shared<WetLevelPull>(wetnessOf, k, levels, wetnessField.strandLocal()));
+                    p.setField("strength", std::make_shared<WetLevelPull>(wetnessOf, k, levels, wetnessField.strandLocal(),
+                                                                          absolute ? sizeCm : 0.0f, static_cast<float>(hairScale)));
                     p.set("profile", Ramp::constant(1.0f));
                 } else {
                     p.setField("strength", nullptr);
-                    p.set("profile", levelProfile(k, levels, wetness));
+                    p.set("profile", absolute ? levelProfileAbsolute(sizeCm, wetness) : levelProfile(k, levels, wetness));
+                    if (absolute) p.set("profileSpan", static_cast<double>(kWetSpanCm) / hairScale);
                 }
                 p.set("centersFrom", std::string("pick"));
                 p.set("clumpBy", std::string("size"));
                 p.set("size", size * pm::pow(2.0, -static_cast<double>(j)));
                 p.set("randomness", randomness);
                 p.set("pastTip", std::string("extend"));  // long hair keeps its length past a shorter axis
+                p.set("keepLength", false);               // (Wet's look as it was made; a Clump's version 3 keeps length)
                 p.set("clumpChannel", channelOf(j));
                 // Within the clumps of the level above; the largest within the strands' own regions.
                 p.set("regionChannel", j == 0 ? std::string("region") : channelOf(j - 1));
@@ -311,6 +380,12 @@ bool wetState(const Operator& op, const StrandsPtr& output, std::shared_ptr<cons
 std::int64_t wetLevelCount(const ParamSet& wet) { return std::clamp<std::int64_t>(wet.getInt("levels"), 1, kMaxLevels); }
 
 Ramp wetLevelProfile(std::int64_t j, std::int64_t levels, float wetness) { return levelProfile(levels - 1 - j, levels, wetness); }
+Ramp wetLevelProfile(std::int64_t j, std::int64_t levels, float wetness, const ParamSet& level) {
+    const double span = level.has("profileSpan") ? level.getDouble("profileSpan") : 0.0;
+    if (!(span > 0.0)) return wetLevelProfile(j, levels, wetness);
+    // (profileSpan is kWetSpanCm over the hair scale: the level's size in real centimetres by it.)
+    return levelProfileAbsolute(static_cast<float>(level.getDouble("size") * kWetSpanCm / span), wetness);
+}
 
 void registerWetOperator(OperatorRegistry& registry) {
     registry.registerType(op::kWet,

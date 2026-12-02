@@ -26,6 +26,10 @@ namespace {
 class SimulateOp : public Operator {
 public:
     std::string typeName() const override { return op::kSimulate; }
+    // 2: wet hair as real hair's at wetWeight 1, the new default (1.3 times the weight and half the
+    // bend stiffness soaked: SimSettings::wetHeavier); version 1 nodes keep 1.5 times and 0.75 at
+    // their 0.5.
+    int version() const override { return 2; }
     std::string category() const override { return "motion"; }
     std::vector<PortSpec> inputs() const override {
         return {{"guides", PortType::Guides}, {"collider", PortType::Mesh, true}, {"water", PortType::Mesh, true}};
@@ -34,13 +38,32 @@ public:
     // Every setting changes every frame after the start: none may be keyed.
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            notAnimatable({"stretchStiffness", 1.0, "How strongly segments keep their length, 0-1 (1: hair does not stretch) "
-                                                    "(mappable, per point)"})
-                .range(0, 1),
+            notAnimatable(ParamSpec{"realHair", true, "Bend and weigh as real hair: each joint as stiff as real hair over its "
+                                                      "segment's length and each point as heavy as the hair beside it, so a guide "
+                                                      "bends as real hair of its length does whatever its points (2 cm stands, 40 cm "
+                                                      "hangs). Off: bend and twist below, the same at every length (Simulates "
+                                                      "saved before version 2: off)"}
+                              .formerDefault(2, false)),
+            notAnimatable(ParamSpec{"stiffness", 1.0, "Real hair: how stiff, times real hair's (more: gel, thick fur; "
+                                                      "Gravity's and Jiggle's stiffness; saved before as hairStiffness)"}
+                              .range(1e-4, 100)
+                              .soft(0.1, 10)
+                              .renamed("hairStiffness"))
+                .when("realHair", {"true"}),
+            notAnimatable(ParamSpec{"hairScale", 1.0, "Real hair: real centimetres a scene unit holds (1 for a groom made in "
+                                                      "centimetres)"}
+                              .range(1e-4, 1e4)
+                              .soft(0.1, 10))
+                .when("realHair", {"true"})
+                .adv(),
             notAnimatable({"bend", 0.5, "How strongly guides keep their groomed curves, 0-1 (0: a rope, 1: stiff) (mappable, "
                                         "per point)"})
-                .range(0, 1),
-            notAnimatable({"twist", 0.5, "How strongly guides keep their groomed twist, 0-1 (mappable, per point)"}).range(0, 1),
+                .range(0, 1)
+                .when("realHair", {"false"}),
+            notAnimatable({"twist", 0.5, "How strongly guides keep their groomed twist, 0-1 (mappable, per point)"})
+                .range(0, 1)
+                .when("realHair", {"false"})
+                .adv(),
             notAnimatable({"damping", 0.1, "How quickly swinging dies out, 0-1 (mappable, per point)"}).range(0, 1),
             notAnimatable({"drag", 0.05, "Air drag, 0-1: slows the hair against the air (and carries it with the wind) "
                                          "(mappable, per point)"})
@@ -49,14 +72,26 @@ public:
                                         "move heavier hair less, and along a guide its heavier points move less; gravity "
                                         "pulls all hair alike"})
                 .atLeast(0.001)
-                .soft(0.1, 4),
+                .soft(0.1, 4)
+                .adv(),
             notAnimatable({"strength", 1.0, "How much the hair is simulated, 0-1 (mappable, per point: paint which guides "
                                             "move): 0 holds it to its input shape, moving with its root; in between, that "
                                             "share of its simulated motion", "fraction"})
                 .range(0, 1),
             notAnimatable({"gravity", 980.0, "Gravity's pull, scene units per second squared (980 in centimeters)", "length"})
                 .soft(0, 2000),
-            notAnimatable({"gravityDirection", Vec3f{0.0f, -1.0f, 0.0f}, "Gravity's direction (world space)"}).world(),
+            notAnimatable({"gravityDirection", Vec3f{0.0f, -1.0f, 0.0f}, "Gravity's direction (world space)"}).world().adv(),
+            notAnimatable({"plasticity", 0.0, "How much of a bend past yieldAngle the hair keeps, 0-1 a second (0: it "
+                                              "springs back): hair bent and held keeps part of the bend after (gel, hair "
+                                              "slept on)",
+                           "fraction"})
+                .range(0, 1),
+            notAnimatable(ParamSpec{"yieldAngle", 20.0, "Plasticity: degrees a joint bends off its rest before it starts "
+                                                        "to keep the bend", "angle"}
+                              .range(0, 180)
+                              .soft(0, 90))
+                .whenAbove("plasticity", 0.0)
+                .adv(),
             notAnimatable({"groomedUnderGravity", std::string("preload"),
                            "The groomed shape is how the hair rests under gravity at the start frame, kept while still. "
                            "preload: the hair keeps its weight, its rest shape bent to carry it (soft hair that could not "
@@ -71,21 +106,28 @@ public:
             notAnimatable({"windDirection", Vec3f{1.0f, 0.0f, 0.0f}, "Where the wind blows to (world space)"}).world().in("Wind"),
             notAnimatable({"windGust", 0.5, "How much the wind varies over space and time, 0-1 (as Wind's gust)"})
                 .range(0, 1)
-                .in("Wind"),
-            notAnimatable({"windFrequency", 0.1, "Gust size: noise features per scene unit (smaller: broader gusts)", "perLength"})
-                .atLeast(0)
-                .soft(0, 1)
-                .in("Wind"),
-            notAnimatable({"rootStiffness", 1.0, "How firmly the hair is held to its groomed shape (moving with its root) each "
-                                                 "frame, times rootStiffnessProfile (mappable, per point): 0 frees it, 2 "
+                .in("Wind")
+                .adv(),
+            notAnimatable(ParamSpec{"windGustSize", 10.0, "How big the gusts are, scene units from one to the next (larger: "
+                                                          "broader gusts; Wind's gustSize; saved before as windFrequency, "
+                                                          "its reciprocal)", "length"}
+                              .atLeast(0)
+                              .soft(0, 50)
+                              .renamed("windFrequency", ParamSpec::Renamed::Reciprocal))
+                .in("Wind")
+                .adv(),
+            notAnimatable({"hold", 1.0, "How firmly the hair is held to its groomed shape (moving with its root) each "
+                                                 "frame, times holdProfile (mappable, per point): 0 frees it, 2 "
                                                  "holds it twice as firmly"})
                 .atLeast(0)
-                .soft(0, 2),
-            notAnimatable({"rootStiffnessProfile", Ramp{{0.0f, 1.0f}, {0.2f, 0.0f}},
-                           "rootStiffness along the length, root to tip: 1 attached, 0 free"}),
+                .soft(0, 2)
+                .renamed("rootStiffness"),
+            notAnimatable({"holdProfile", Ramp{{0.0f, 1.0f}, {0.2f, 0.0f}},
+                           "hold along the length, root to tip: 1 attached, 0 free"})
+                .renamed("rootStiffnessProfile"),
             notAnimatable({"inertia", 1.0, "How much of the head's motion the hair feels, 0-1 (0: carried rigidly by its "
                                            "root; lower: less floppy)", "fraction"})
-                .range(0, 1),
+                .range(0, 1).adv(),
             notAnimatable({"collideScalp", true, "Keep the guides out of the scalp"}).in("Collisions"),
             notAnimatable({"collisionOffset", 0.05, "Distance kept from the scalp and the collider (mappable, per point, "
                                                     "scene units: for braids, half the Braid's width, so a thick braid "
@@ -137,7 +179,7 @@ public:
                                                        "hold over the second, so a shot starting mid-motion or far from "
                                                        "the rest pose starts with the hair hanging as it would"})
                 .range(0, 10000)
-                .soft(0, 100),
+                .soft(0, 100).adv(),
             notAnimatable({"seed", std::int64_t{0}, "Another wind with the same settings"}).in("Wind").adv(),
             notAnimatable({"cacheMode", std::string("live"),
                            "live: playing or scrubbing past the cached frames simulates them; cached: only Simulate Range "
@@ -156,14 +198,14 @@ public:
                 .atLeast(0)
                 .soft(0, 2)
                 .when("water", {"true"})
-                .in("Water"),
+                .in("Water").when("water", {"true"}),
             notAnimatable({"waterDrag", 0.5, "Drag in the water, 0-1: far stronger than the air's, motion slows and "
                                              "follows the current"})
                 .range(0, 1)
                 .in("Water")
                 .when("water", {"true"}),
             notAnimatable({"currentSpeed", 0.0, "The water's flow, scene units per second (0: still water), with gentle "
-                                                "variation (gust size: windFrequency)", "length"})
+                                                "variation (gust size: windGustSize)", "length"})
                 .soft(0, 200)
                 .in("Water")
                 .when("water", {"true"}),
@@ -173,10 +215,14 @@ public:
             notAnimatable({"dryTime", 10.0, "Seconds wet hair takes to dry most of the way out of the water", "seconds"})
                 .atLeast(0.01)
                 .soft(0.1, 60)
-                .in("Water"),
-            notAnimatable({"wetWeight", 0.5, "How much heavier and limper wet hair is above the water, 0-1"})
-                .range(0, 1)
-                .in("Water"),
+                .in("Water").adv(),
+            notAnimatable(ParamSpec{"wetWeight", 1.0, "How much heavier and limper wet hair is above the water, 0-1: at 1, "
+                                                     "as real hair (soaked: 1.3 times the weight, half the stiffness). "
+                                                     "Simulates saved at version 1: 1.5 times the weight and 0.75 the "
+                                                     "stiffness at their 0.5"}
+                              .range(0, 1)
+                              .formerDefault(2, 0.5))
+                .in("Water").adv(),
             notAnimatable({"rain", 0.0, "Rain wetting the hair, 0-1 (1: soaked in about a second); no forces"})
                 .range(0, 1)
                 .in("Water"),

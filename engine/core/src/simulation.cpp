@@ -142,6 +142,16 @@ float stretchComplianceOf(float stiffness) {
     return (2.0f / 3.0f) * (1.0f - std::clamp(stiffness, 0.0f, 1.0f));
 }
 constexpr float kReferenceStep = 1.0f / 96.0f;
+// Real hair (SimSettings::realHair): its torsional stiffness against its bending, GJ / EI
+// (G about E / 2.6 for keratin, J = 2 I for a round fibre).
+constexpr float kRealTwistShare = 0.77f;
+// The length of hair point j (of n, from b) stands for: half of each segment it ends (the tip: half
+// its own); the root its first segment's half.
+float realPointLength(const std::vector<float>& lengths, std::size_t b, std::size_t n, std::size_t j) {
+    const float before = j > 0 ? lengths[b + j] : 0.0f;
+    const float after = j + 1 < n ? lengths[b + j + 1] : 0.0f;
+    return std::max(0.5f * (before + after), 1e-6f);
+}
 // The most a joint's rest turn is preloaded (radians, 14 degrees). Beyond, guides whose twist is
 // soft drift off their groom (on a skinned bust's bob at twist 0.6: 0.06 cm on average still at
 // 25 degrees, 0.006 at 14), and soft hair at a few substeps is not stable beyond 25.
@@ -823,10 +833,11 @@ Vec3f flowVelocity(const Vec3f& at, const Vec3f& dir, float speed, float gust, s
 
 // ---- Settings ---------------------------------------------------------------------------------
 
-SimSettings SimSettings::fromParams(const ParamSet& p) {
+SimSettings SimSettings::fromParams(const ParamSet& p, int nodeVersion) {
     SimSettings s;
+    s.wetHeavier = nodeVersion == 1 ? 1.0f : 0.3f;  // (version 2: wetWeight 1 the physics)
     auto f = [&](const char* name, float fallback) { return static_cast<float>(p.getDouble(name, fallback)); };
-    s.stiffness = f("stretchStiffness", s.stiffness);
+    // (Segments keep their length: stiffness 1, real hair does not stretch; tests set it themselves.)
     s.bend = f("bend", s.bend);
     s.twist = f("twist", s.twist);
     s.damping = f("damping", s.damping);
@@ -839,8 +850,9 @@ SimSettings SimSettings::fromParams(const ParamSet& p) {
     s.windSpeed = f("windSpeed", s.windSpeed);
     s.windDirection = p.getVec3("windDirection", s.windDirection);
     s.windGust = f("windGust", s.windGust);
-    s.windFrequency = f("windFrequency", s.windFrequency);
-    s.rootStiffnessProfile = p.getRamp("rootStiffnessProfile", s.rootStiffnessProfile);
+    const float gustSize = f("windGustSize", 1.0f / s.windFrequency);  // (Wind's gustSize: the gusts' features a unit)
+    s.windFrequency = gustSize > 0.0f ? 1.0f / gustSize : 0.0f;
+    s.rootStiffnessProfile = p.getRamp("holdProfile", s.rootStiffnessProfile);
     s.inertia = f("inertia", s.inertia);
     s.collideScalp = p.getBool("collideScalp", s.collideScalp);
     s.collisionOffset = f("collisionOffset", s.collisionOffset);
@@ -862,8 +874,13 @@ SimSettings SimSettings::fromParams(const ParamSet& p) {
     s.dryTime = f("dryTime", s.dryTime);
     s.wetWeight = f("wetWeight", s.wetWeight);
     s.rain = f("rain", s.rain);
-    s.rootStiffness = f("rootStiffness", s.rootStiffness);
+    s.rootStiffness = f("hold", s.rootStiffness);
     s.mass = f("mass", s.mass);
+    s.plasticity = std::clamp(f("plasticity", s.plasticity), 0.0f, 1.0f);
+    s.yieldAngle = std::clamp(f("yieldAngle", s.yieldAngle), 0.0f, 180.0f);
+    s.realHair = p.has("realHair") && p.getBool("realHair");
+    s.hairScale = std::max(f("hairScale", s.hairScale), 1e-4f);
+    s.hairStiffness = std::max(f("stiffness", s.hairStiffness), 1e-4f);
     s.strength = f("strength", s.strength);
     s.volume = f("volume", s.volume);
     s.volumeCellSize = f("volumeCellSize", s.volumeCellSize);
@@ -881,6 +898,13 @@ SimSettings SimSettings::fromParams(const ParamSet& p) {
     }
     s.mapsKey = maps;
     return s;
+}
+
+float SimSettings::realBending() const {
+    // g l^3 in cm (980 cm/s^2, l 4.6 cm), in scene units: g / s and l / s for s cm a unit.
+    constexpr float kRealBendingCm = 980.0f * 4.6f * 4.6f * 4.6f;
+    const float k = std::max(hairScale, 1e-4f);
+    return kRealBendingCm / (k * k * k * k) * std::max(hairStiffness, 1e-4f);
 }
 
 std::uint64_t SimSettings::hash() const {
@@ -902,9 +926,11 @@ std::uint64_t SimSettings::hash() const {
         for (const float v : {rootStiffness, mass, strength, volume, volume > 0.0f ? volumeCellSize : 0.0f}) {
             h = hashFloat(h, v);
         }
+        if (realHair) h = hashFloat(hashFloat(hashCombine(h, 0x4EA1), hairScale), hairStiffness);  // (only when on)
         h = hashCombine(h, mapsKey);
     }
     if (preroll > 0) h = hashCombine(hashCombine(h, 0x9E40), static_cast<std::uint64_t>(preroll));  // only when on
+    if (plasticity > 0.0f) h = hashFloat(hashFloat(hashCombine(h, 0x9A57), plasticity), yieldAngle);  // only when on
     // Only when on (else the hash made before it).
     if (groomedUnderGravity) h = hashCombine(h, 0x6A7E);
     if (groomedUnderGravity && preload) h = hashCombine(h, 0x9E10);
@@ -919,6 +945,7 @@ std::uint64_t SimSettings::hash() const {
                           currentDirection.z, dryTime, wetWeight, rain}) {
         h = hashFloat(h, v);
     }
+    if (wetHeavier != 1.0f) h = hashFloat(h, wetHeavier);  // (version 1's: the hash made before)
     return h;
 }
 
@@ -948,8 +975,8 @@ std::uint64_t parseSimulationStamp(const std::string& text) {
 // ---- Maps -------------------------------------------------------------------------------------
 
 const std::vector<std::string>& simulationMapParams() {
-    static const std::vector<std::string> kNames{"stretchStiffness", "bend", "twist", "damping",
-                                                 "drag", "rootStiffness", "mass", "strength", "collisionOffset"};
+    static const std::vector<std::string> kNames{"bend", "twist", "damping", "drag", "hold", "mass", "strength",
+                                                 "collisionOffset"};
     return kNames;
 }
 
@@ -981,8 +1008,8 @@ SimMapsPtr simulationMaps(const ParamSet& params, const GuideSet& guides, const 
     if (std::none_of(names.begin(), names.end(), mapped) || guides.empty()) return nullptr;
     const StrandsPtr strands = guidesAsStrands(guides);
     auto maps = std::make_shared<SimMaps>();
-    std::vector<float>* out[] = {&maps->stiffness, &maps->bend, &maps->twist, &maps->damping,
-                                 &maps->drag, &maps->rootStiffness, &maps->mass, &maps->strength, &maps->collisionOffset};
+    std::vector<float>* out[] = {&maps->bend, &maps->twist, &maps->damping, &maps->drag,
+                                 &maps->rootStiffness, &maps->mass, &maps->strength, &maps->collisionOffset};
     for (std::size_t k = 0; k < names.size(); ++k) {
         if (!mapped(names[k])) continue;
         // On the guides as strands: their layers are its channels (no guide set to blend from).
@@ -1054,6 +1081,7 @@ struct GuideSolver::Impl {
     std::vector<float> length;  // each guide's length as groomed at the start
     std::vector<Vec3f> restGravity;  // groomedUnderGravity: each guide's gravity in its root's frame at the start
     std::vector<Quat> preload;       // groomedUnderGravity with preload: each segment's turn on its rest turn
+    std::vector<Quat> plastic;       // plasticity: each segment's turn its rest turn has taken on (identity: none)
     float longest = 0.0f;
     // The scalp's rest pose (collisions through its field) and each root's frame on it.
     MeshPtr restScalp;
@@ -1155,7 +1183,11 @@ struct GuideSolver::Impl {
         restGravity.resize(guideCount());
         // The rest turn's turn (as a half-angle vector) for torque t, in the segment's frame, on a
         // segment l^2 long (rows of compliance 0 hold any torque: none on them).
-        auto turnFor = [&](const Vec3f& t, float l2) {
+        // Real hair: each segment's rows from EI over its length (bendC and twistC per segment,
+        // l^3 / EI: realSegmentC), each point's mass the hair beside it.
+        const float ei = s.realHair ? s.realBending() : 0.0f;
+        auto segmentC = [&](float l, float stiffnessShare) { return l * l * l / (ei * stiffnessShare); };
+        auto turnFor = [&](const Vec3f& t, float l2, float bendC, float twistC) {
             const Vec3f a{bendC / (4.0f * l2), bendC / (4.0f * l2), twistC / (4.0f * l2)};
             Vec3f r{};
             for (int k = 0; k < 4; ++k) {
@@ -1176,26 +1208,62 @@ struct GuideSolver::Impl {
             float weight = 0.0f, most = 0.0f, buckle = 0.0f;
             for (std::size_t j = n; j-- > 1;) {
                 const std::size_t i = b + j;
-                moment += x[i] * mass;
-                weight += mass;
+                const float pointMass = s.realHair ? mass * realPointLength(prev.lengths, b, n, j) : mass;
+                moment += x[i] * pointMass;
+                weight += pointMass;
                 const Vec3f arm = moment - x[i - 1] * weight;
                 torques[j] = rotate(conj(q[i]), arm.cross(g));  // in the segment's frame (z along it)
                 const float l2 = std::max(prev.lengths[i] * prev.lengths[i], 1e-8f);
-                most = std::max(most, 2.0f * turnFor(torques[j], l2).length());  // the turn's angle
-                buckle = std::max(buckle, -arm.dot(g) * bendC / l2);
+                const float bc = s.realHair ? segmentC(prev.lengths[i], 1.0f) : bendC;
+                const float tc = s.realHair ? segmentC(prev.lengths[i], kRealTwistShare) : twistC;
+                most = std::max(most, 2.0f * turnFor(torques[j], l2, bc, tc).length());  // the turn's angle
+                buckle = std::max(buckle, -arm.dot(g) * bc / l2);
             }
             float share = most > kMostPreload ? kMostPreload / most : 1.0f;
             if (buckle > kMostBuckle) share = std::min(share, kMostBuckle / buckle);
             for (std::size_t j = 1; j < n; ++j) {
                 const std::size_t i = b + j;
-                preload[i] = turnOfHalfAngle(turnFor(torques[j] * share, std::max(prev.lengths[i] * prev.lengths[i], 1e-8f)));
+                const float bc = s.realHair ? segmentC(prev.lengths[i], 1.0f) : bendC;
+                const float tc = s.realHair ? segmentC(prev.lengths[i], kRealTwistShare) : twistC;
+                preload[i] = turnOfHalfAngle(turnFor(torques[j] * share, std::max(prev.lengths[i] * prev.lengths[i], 1e-8f), bc, tc));
             }
             restGravity[gi] = rotate(conj(prev.roots[gi].rot), gravity) * (1.0f - share);
         });
     }
     void preloaded(Targets& t) const {
-        if (preload.empty()) return;
-        for (std::size_t i = 0; i < t.rest.size(); ++i) t.rest[i] = normalized(t.rest[i] * preload[i]);
+        if (!preload.empty()) {
+            for (std::size_t i = 0; i < t.rest.size(); ++i) t.rest[i] = normalized(t.rest[i] * preload[i]);
+        }
+        if (!plastic.empty()) {
+            for (std::size_t i = 0; i < t.rest.size() && i < plastic.size(); ++i) {
+                if (plastic[i].w != 1.0f) t.rest[i] = normalized(t.rest[i] * plastic[i]);  // (untouched: as it was)
+            }
+        }
+    }
+    // Plasticity, at a frame's end: each joint turned more than the yield off its rest turn (the
+    // targets' `t`, its turn now from the segment before, or the root's frame) takes `plasticity`
+    // of the excess a second into its rest turn (and the rest turns in `t`, for the frames' next).
+    void plasticize(Targets& t, float frameSeconds) {
+        const SimSettings& s = settings;
+        if (!(s.plasticity > 0.0f)) return;
+        if (plastic.size() != x.size()) plastic.assign(x.size(), Quat{});
+        const float yield = s.yieldAngle * 0.017453293f;
+        const float share = 1.0f - pm::exp(-s.plasticity * 10.0f * frameSeconds);
+        parallelFor(0, guideCount(), [&](std::size_t g) {
+            const std::size_t b = begin[g], n = begin[g + 1] - b;
+            for (std::size_t j = 1; j < n; ++j) {
+                const std::size_t i = b + j;
+                const Quat before = j == 1 ? t.roots[g].rot : q[i - 1];
+                const Quat now = normalized(conj(before) * q[i]);
+                Quat off = normalized(conj(t.rest[i]) * now);  // from the rest turn to the turn now
+                if (off.w < 0.0f) off = {-off.w, -off.x, -off.y, -off.z};
+                const float angle = 2.0f * pm::acos(std::min(1.0f, off.w));
+                if (!(angle > yield)) continue;
+                const Quat taken = slerp(Quat{}, off, share * (angle - yield) / angle);
+                plastic[i] = normalized(plastic[i] * taken);
+                t.rest[i] = normalized(t.rest[i] * taken);
+            }
+        }, 8);
     }
 
     // The segment frames of the targets in world space (start: the rods' first orientations).
@@ -1424,6 +1492,24 @@ void GuideSolver::Impl::solve(const SimInputs& in, int frames, const std::functi
             ps.perMass[i] = 1.0f / mass;
             ps.invMass[i] = weight > 0.0f ? ps.perMass[i] : 0.0f;
         }, 4096);
+        if (s.realHair) {
+            // Real hair: each point as heavy as the hair beside it (times its mass), each joint's
+            // rows from EI over its segment's length (l^3 / EI per unit of the orientation's
+            // inverse mass, at the substep: over h^2), its twist's from GJ.
+            const float ei = s.realBending();
+            parallelFor(0, guideCount(), [&](std::size_t gi) {
+                const std::size_t b = begin[gi], n = begin[gi + 1] - b;
+                for (std::size_t j = 0; j < n; ++j) {
+                    const std::size_t i = b + j;
+                    ps.perMass[i] /= realPointLength(next.lengths, b, n, j);
+                    ps.invMass[i] = ps.weight[i] > 0.0f ? ps.perMass[i] : 0.0f;
+                    if (j == 0) continue;
+                    const float l = std::max(next.lengths[i], 1e-6f);
+                    ps.bendCompliance[i] = l * l * l / ei / (h * h);
+                    ps.twistCompliance[i] = l * l * l / (ei * kRealTwistShare) / (h * h);
+                }
+            });
+        }
         ps.blends = std::any_of(ps.weight.begin(), ps.weight.end(), [](float w) { return w > 0.0f && w < 1.0f; });
     }
     if (ps.blends) {
@@ -1609,8 +1695,9 @@ void GuideSolver::Impl::solve(const SimInputs& in, int frames, const std::functi
                 // Gravity (heavier while wet above the water), buoyancy, and the water's drag toward its
                 // flow taking over from the air's as the point goes under.
                 const float u = under[j];
-                vel = restGravity.empty() ? v[i] + gravity * (h * (1.0f + s.wetWeight * wet[i] * (1.0f - u))) + lift * (h * u)
-                                          : v[i] + pull * h + gravity * (h * s.wetWeight * wet[i] * (1.0f - u)) + lift * (h * u);
+                const float heavier = s.wetHeavier * s.wetWeight;
+                vel = restGravity.empty() ? v[i] + gravity * (h * (1.0f + heavier * wet[i] * (1.0f - u))) + lift * (h * u)
+                                          : v[i] + pull * h + gravity * (h * heavier * wet[i] * (1.0f - u)) + lift * (h * u);
                 const Vec3f inAir = air + (vel - air) * dragHere;
                 const Vec3f inWater = flow + (vel - flow) * waterDragFactor;
                 vel = inAir + (inWater - inAir) * u;
@@ -1643,9 +1730,9 @@ void GuideSolver::Impl::solve(const SimInputs& in, int frames, const std::functi
             if (!bends) continue;
             const float bendHere = custom ? ps.bend[i] : s.bend;
             const float bendComplianceHere = custom ? ps.bendCompliance[i] : bendCompliance;
-            const float bc = wetting && bendComplianceHere >= 0.0f && wet[i] > 0.0f
-                                 ? complianceOf(bendHere * (1.0f - 0.5f * s.wetWeight * wet[i])) * scale
-                                 : bendComplianceHere;
+            const float bc = !(wetting && bendComplianceHere >= 0.0f && wet[i] > 0.0f) ? bendComplianceHere
+                             : s.realHair ? bendComplianceHere / std::max(1.0f - 0.5f * s.wetWeight * wet[i], 0.05f)
+                                          : complianceOf(bendHere * (1.0f - 0.5f * s.wetWeight * wet[i])) * scale;
             const float tc = custom ? ps.twistCompliance[i] : twistCompliance;
             seg.bend = bc >= 0.0f ? bc * next.invMassQ[i] : -1.0f;
             seg.twist = tc >= 0.0f ? tc * next.invMassQ[i] : -1.0f;
@@ -1985,6 +2072,7 @@ void GuideSolver::Impl::solve(const SimInputs& in, int frames, const std::functi
             }, 4096);
         }
         if (k % s.substeps == 0) {
+            plasticize(next, static_cast<float>(1.0 / fps));
             ++frame;
             if (frameDone) frameDone(k / s.substeps);
         }
@@ -2143,12 +2231,13 @@ std::string simulatePresetParamsJson(const std::string& name) {
     auto set = [&](const char* underGravity, double bend, double twist, double damping, double drag, double rootStiffness,
                    Ramp profile, double inertia, std::int64_t iterations) {
         params.set("groomedUnderGravity", std::string(underGravity));
+        params.set("realHair", std::string(name) == "default");  // (fur: tuned on bend and twist)
         params.set("bend", bend);
         params.set("twist", twist);
         params.set("damping", damping);
         params.set("drag", drag);
-        params.set("rootStiffness", rootStiffness);
-        params.set("rootStiffnessProfile", std::move(profile));
+        params.set("hold", rootStiffness);
+        params.set("holdProfile", std::move(profile));
         params.set("inertia", inertia);
         params.set("iterations", iterations);
     };

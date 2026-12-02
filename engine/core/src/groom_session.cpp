@@ -51,7 +51,10 @@ namespace groomlab {
 
 namespace {
 
-// The guides an Interpolate feeding `shown` takes, when a GuideCache, Simulate or DriveGuides node on
+// The nodes blending the guides at each strand (their shapes, or their lengths).
+bool blendsGuides(const std::string& type) { return type == "Interpolate" || type == "GuideLength"; }
+
+// The guides an Interpolate or GuideLength feeding `shown` takes, when a GuideCache, Simulate or DriveGuides node on
 // its guides input moved them this frame (its output not its input passed through): what the
 // viewport draws as the moving guides. Every value read is the evaluation's own (cached): no extra
 // work.
@@ -75,7 +78,7 @@ GuidesPtr movingGuidesOf(Graph& graph, NodeId shown, const EvalContext& ctx) {
         stack.pop_back();
         if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
         seen.push_back(id);
-        if (graph.node(id).typeName() == "Interpolate" && !graph.bypassed(id)) {
+        if (blendsGuides(graph.node(id).typeName()) && !graph.bypassed(id)) {
             const std::ptrdiff_t slot = guidesSlot(id);
             NodeId source = 0;
             std::size_t output = 0;
@@ -108,7 +111,7 @@ GuidesPtr movingGuidesOf(Graph& graph, NodeId shown, const EvalContext& ctx) {
     return nullptr;
 }
 
-// Issue 130: the guides each Interpolate feeding `shown` takes after nodes that shape them (a Curl,
+// Issue 130: the guides each Interpolate or GuideLength feeding `shown` takes after nodes that shape them (a Curl,
 // a Noise, a Sculpt... between it and the Guides node it reads: a Guides node set to one level's
 // group, piped into a Curl), each set once: what the viewport draws those guides as (their tubes
 // with them), so the guides and tubes of that level show the graph's shapes, and follow when a
@@ -131,7 +134,7 @@ std::vector<GuidesPtr> shapedGuidesOf(Graph& graph, NodeId shown, const EvalCont
         stack.pop_back();
         if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
         seen.push_back(id);
-        if (graph.node(id).typeName() == "Interpolate" && !graph.bypassed(id)) {
+        if (blendsGuides(graph.node(id).typeName()) && !graph.bypassed(id)) {
             const std::ptrdiff_t slot = guidesSlot(id);
             NodeId source = 0;
             std::size_t output = 0;
@@ -2783,6 +2786,7 @@ std::string GroomSession::hairLookJson() const {
                           {"specularRandom", look.specularRandom},
                           {"roughnessRandom", look.roughnessRandom},
                           {"tilt", look.tilt},
+                          {"coat", look.coat},
                           {"dye",{look.dye[0], look.dye[1], look.dye[2]}},
                           {"colorsByRgb", look.colorsByRgb},
                           {"colorBlends", look.colorBlends},
@@ -2882,6 +2886,7 @@ HairLook GroomSession::hairLook() const {
             look.specularRandom = number("specularRandom", 0.0f);
             look.roughnessRandom = number("roughnessRandom", 0.0f);
             look.tilt = number("tilt", kDefaultHairTilt);
+            look.coat = std::clamp(number("coat", 0.0f), 0.0f, 1.0f);
         }
         if (op.typeName() == "FeatherColor") {
             if (!look.iridescent && on(p, "iridescence")) {
@@ -3361,11 +3366,17 @@ GroomStats GroomSession::stats() const {
     return out;
 }
 
+bool GroomSession::subdivides(const Operator& op) {
+    return op.typeName() == op::kResample && op.params().getString("mode") == "subdivide";
+}
+
+bool GroomSession::refinesView(const Operator& op) { return subdivides(op) && op.params().getInt("viewportLevels") > 0; }
+
 bool GroomSession::viewRefinesStrands() const {
     if (!doc_) return false;
     bool refines = false;
     doc_->graph.forEachActiveUpstream(doc_->output, [&](const std::string&, const Operator& op) {
-        refines = refines || (op.typeName() == op::kSubdivide && op.params().getInt("viewportLevels") > 0);
+        refines = refines || refinesView(op);
         return !refines;
     });
     return refines;
@@ -3504,7 +3515,7 @@ std::vector<GroomSession::SimRef> GroomSession::simRefs(const std::string& viewN
     for (const auto& [name, id] : simulateNodeIds(viewNode)) {
         std::unique_ptr<SimNode>& node = sims_[name];
         if (!node) node = std::make_unique<SimNode>();
-        node->cache.configure(SimSettings::fromParams(doc_->graph.node(id).params()), fps_);
+        node->cache.configure(SimSettings::fromParams(doc_->graph.node(id).params(), doc_->graph.node(id).nodeVersion()), fps_);
         refs.push_back({name, id, node.get()});
     }
     // A node gone from the graph lets its frames go (a bake set for it stays).
@@ -3517,7 +3528,7 @@ std::vector<GroomSession::SimRef> GroomSession::simRefs(const std::string& viewN
 bool GroomSession::readsEarlierFrames(const std::string& viewNode, int firstFrame, int lastFrame) const {
     if (scalpHistoryFrames(viewNode) > 0) return true;
     for (const auto& [name, id] : simulateNodeIds(viewNode)) {
-        const SimSettings settings = SimSettings::fromParams(doc_->graph.node(id).params());
+        const SimSettings settings = SimSettings::fromParams(doc_->graph.node(id).params(), doc_->graph.node(id).nodeVersion());
         const int from = std::max(firstFrame, settings.startFrame);
         if (from > lastFrame) continue;  // it starts after them: the guides as groomed
         const auto it = sims_.find(name);
@@ -3899,7 +3910,7 @@ std::vector<SimStatus> GroomSession::simulationStatus() const {
     for (const auto& [name, id] : doc_->nodesByName) {
         const Operator& op = doc_->graph.node(id);
         if (op.typeName() != op::kSimulate) continue;
-        const SimSettings settings = SimSettings::fromParams(op.params());
+        const SimSettings settings = SimSettings::fromParams(op.params(), op.nodeVersion());
         SimStatus s;
         s.node = name;
         s.startFrame = settings.startFrame;
@@ -3943,7 +3954,7 @@ std::uint64_t GroomSession::simulationStamp(const std::string& node) const {
     if (!doc_) return 0;
     const auto it = doc_->nodesByName.find(node);
     if (it == doc_->nodesByName.end() || doc_->graph.node(it->second).typeName() != op::kSimulate) return 0;
-    return SimSettings::fromParams(doc_->graph.node(it->second).params()).hash();
+    return SimSettings::fromParams(doc_->graph.node(it->second).params(), doc_->graph.node(it->second).nodeVersion()).hash();
 }
 
 namespace {

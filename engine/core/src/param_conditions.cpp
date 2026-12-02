@@ -24,6 +24,12 @@ bool conditionHolds(const nlohmann::json& condition, const nlohmann::json& value
     if (!condition.is_object()) return true;
     const auto param = condition.find("param");
     if (param == condition.end() || !param->is_string() || param->get<std::string>().empty()) return true;
+    const auto above = condition.find("above");
+    if (above != condition.end() && above->is_number()) {
+        if (value.is_object()) return true;  // (a map: it varies, so what it shows for shows)
+        const double v = value.is_number() ? value.get<double>() : value.is_boolean() ? (value.get<bool>() ? 1.0 : 0.0) : 0.0;
+        return v > above->get<double>();
+    }
     const std::string text = conditionText(value);
     const auto in = condition.find("in");
     if (in == condition.end() || !in->is_array()) return false;
@@ -36,7 +42,9 @@ bool conditionHolds(const nlohmann::json& condition, const nlohmann::json& value
 bool paramInVersion(const nlohmann::json& spec, int nodeVersion) {
     if (!spec.is_object()) return true;
     const auto added = spec.find("addedIn");
-    return added == spec.end() || !added->is_number() || added->get<int>() <= nodeVersion;
+    if (added != spec.end() && added->is_number() && added->get<int>() > nodeVersion) return false;
+    const auto retired = spec.find("retiredIn");
+    return retired == spec.end() || !retired->is_number() || retired->get<int>() > nodeVersion;
 }
 
 std::vector<std::string> paramSections(const nlohmann::json& params) {

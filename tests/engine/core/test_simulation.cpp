@@ -289,6 +289,80 @@ std::vector<Vec3f> stepGuide(SimCache& cache, const SimSettings& s, const Guides
     return cache.frame(cache.lastFrame())->guides()[0].points;
 }
 
+TEST(Simulation, RealHairBendsByItsLengthWhateverItsPoints) {
+    // realHair: a level guide of 2, 10 and 40 cm (gravity 980 cm/s^2, free past its root), settled
+    // at 6 to 41 points. Real hair's cantilever: 2 cm stands (its tip about (L / 4.6)^3 / 6 radians
+    // down, under a degree), 40 cm hangs, 10 cm between; at any point count within a few degrees.
+    // (The same guides without it: 2 cm drooped 72 to 92 degrees and 40 cm 11 to 85 by its points.)
+    std::map<float, std::pair<float, float>> range;  // length: the least and most droop over the points
+    for (const float length : {2.0f, 10.0f, 40.0f}) {
+        range[length] = {1e9f, -1e9f};
+        for (const int segments : {5, 10, 20, 40}) {
+            auto guides = std::make_shared<GuideSet>();
+            guides->add(1, test::straightCurve({0.0f, 0.0f, 0.0f}, Vec3f{length, 0.0f, 0.0f}, segments));
+            SimSettings s = unitSettings();
+            s.gravity = 980.0f;
+            s.collisionOffset = 0.0f;
+            s.realHair = true;
+            SimCache cache;
+            const std::vector<Vec3f> out = stepGuide(cache, s, guides, 240);
+            const Vec3f tip = out.back() - out.front();
+            const float droop = std::atan2(-tip.y, tip.x) * 57.29578f;
+            range[length].first = std::min(range[length].first, droop);
+            range[length].second = std::max(range[length].second, droop);
+            for (std::size_t k = 1; k < out.size(); ++k) EXPECT_NEAR(segment(out, k), length / segments, 0.05f * length / segments);
+        }
+    }
+    EXPECT_LT(range[2.0f].second, 2.0f) << "2 cm stands";
+    EXPECT_GT(range[2.0f].first, 0.2f);
+    EXPECT_GT(range[10.0f].first, 30.0f);
+    EXPECT_LT(range[10.0f].second, 70.0f);
+    EXPECT_GT(range[40.0f].first, 75.0f) << "40 cm hangs";
+    for (const auto& [length, r] : range) EXPECT_LT(r.second - r.first, 10.0f) << length << " cm: by its points";
+    // Stiffer, and a scene in millimetres (hairScale 0.1: a unit 1 mm), as the same hair.
+    auto droopOf = [&](float stiffness, float hairScale, float units) {
+        auto guides = std::make_shared<GuideSet>();
+        guides->add(1, test::straightCurve({0.0f, 0.0f, 0.0f}, Vec3f{10.0f * units, 0.0f, 0.0f}, 20));
+        SimSettings s = unitSettings();
+        s.gravity = 980.0f * units;
+        s.collisionOffset = 0.0f;
+        s.realHair = true;
+        s.hairStiffness = stiffness;
+        s.hairScale = hairScale;
+        SimCache cache;
+        const std::vector<Vec3f> out = stepGuide(cache, s, guides, 240);
+        const Vec3f tip = out.back() - out.front();
+        return std::atan2(-tip.y, tip.x) * 57.29578f;
+    };
+    EXPECT_LT(droopOf(8.0f, 1.0f, 1.0f), 0.5f * droopOf(1.0f, 1.0f, 1.0f)) << "stiffer";
+    EXPECT_NEAR(droopOf(1.0f, 0.1f, 10.0f), droopOf(1.0f, 1.0f, 1.0f), 2.0f) << "the same hair in millimetres";
+}
+
+TEST(Simulation, PlasticHairKeepsTheBendItIsHeldIn) {
+    // A level guide sagging under its weight: with plasticity its joints bent past the yield take
+    // the bend into their rest, so held there it creeps down (its tip at 0.08 below level elastic,
+    // 0.22 after 12 frames plastic, 0.88 after 192); a yield past every bend keeps nothing, to the bit.
+    auto guides = std::make_shared<GuideSet>();
+    guides->add(1, test::straightCurve({0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 10));
+    auto run = [&](float plasticity, float yieldAngle) {
+        SimSettings s = unitSettings();
+        s.gravity = 98.0f;
+        s.bend = 0.85f;
+        s.rootStiffnessProfile = Ramp::constant(0.0f);
+        s.plasticity = plasticity;
+        s.yieldAngle = yieldAngle;
+        SimCache cache;
+        return stepGuide(cache, s, guides, 96);
+    };
+    const std::vector<Vec3f> elastic = run(0.0f, 20.0f), plastic = run(0.8f, 0.5f), unyielding = run(0.8f, 180.0f);
+    EXPECT_LT(plastic.back().y, elastic.back().y - 0.02f) << "it kept the bend";
+    EXPECT_EQ(unyielding, elastic);
+    for (std::size_t j = 1; j < plastic.size(); ++j) EXPECT_NEAR(segment(plastic, j), 0.1f, 2e-3f);  // lengths kept
+    SimSettings off = unitSettings(), on = off;
+    on.plasticity = 0.5f;
+    EXPECT_NE(on.hash(), off.hash());
+}
+
 TEST(Water, UnderwaterHairRisesWithBuoyancy) {
     // A guide hanging from its root, a little off the vertical: buoyancy above gravity's pull floats
     // it up past its root (slowly: the water drags), less than that leaves it hanging.
@@ -409,6 +483,36 @@ TEST(Water, WetHairOutOfTheWaterHangsHeavierAndLimper) {
     EXPECT_LT(sag(true), sag(false) - 0.005f);
 }
 
+TEST(Water, WetWeightIsRealHairsAtOneFromVersionTwo) {
+    // Version 2 (a new Simulate): wetWeight 1 by default, soaked hair 1.3 times as heavy (the
+    // physics); a Simulate saved at version 1 keeps its 0.5 and 1.5 times. The same guide soaked
+    // sags less at version 2's 1.3 than at version 1's 1.5 times, and bakes stamp them apart.
+    auto sim = OperatorRegistry::instance().create(op::kSimulate);
+    EXPECT_DOUBLE_EQ(sim->params().getDouble("wetWeight"), 1.0);
+    const SimSettings now = SimSettings::fromParams(sim->params(), 2), before = SimSettings::fromParams(ParamSet{}, 1);
+    EXPECT_FLOAT_EQ(now.wetHeavier * now.wetWeight, 0.3f);
+    EXPECT_FLOAT_EQ(before.wetHeavier, 1.0f);
+    auto guides = std::make_shared<GuideSet>();
+    guides->add(1, test::straightCurve({0.0f, 0.0f, 0.0f}, {0.3f, 0.0f, 0.0f}, 10));
+    auto sag = [&](float heavier, float wetWeight) {
+        SimSettings s = unitSettings();
+        s.bend = 0.9f;
+        s.rootStiffnessProfile = Ramp::constant(0.0f);
+        s.rain = 1.0f;
+        s.wetHeavier = heavier;
+        s.wetWeight = wetWeight;
+        SimCache cache;
+        return stepGuide(cache, s, guides, 72).back().y;
+    };
+    // (Bend: half the stiffness at version 2's wetWeight 1, 0.75 at version 1's 0.5.)
+    EXPECT_NE(sag(0.3f, 1.0f), sag(1.0f, 0.5f));
+    SimSettings wet = unitSettings();
+    wet.rain = 1.0f;
+    SimSettings old = wet;
+    old.wetHeavier = 1.0f;
+    EXPECT_NE(wet.hash(), old.hash());
+}
+
 TEST(Water, RunsAreBitIdenticalOnAnyThreadCountAndAWaterMeshWorksAsThePlane) {
     const auto sphere = test::makeSphere(16, 32);
     const GuidesPtr guides = guidesOnSphere(*sphere, 200, 12, 0.8f);
@@ -490,7 +594,13 @@ const char* kSimGraph = R"({
 std::string simGraph(const std::string& params) {
     std::string g = kSimGraph;
     const std::string was = R"({"gravity": 9.8, "collisionOffset": 0.02, "startFrame": 1})";
-    g.replace(g.find(was), was.size(), params);
+    // (These tests are tuned on bend and twist: realHair off unless a test sets it; on by default
+    // since Simulate 2.)
+    std::string own = params;
+    if (own.find("\"realHair\"") == std::string::npos && own.size() >= 2) {
+        own = own.size() > 2 ? "{\"realHair\": false, " + own.substr(1) : "{\"realHair\": false}";
+    }
+    g.replace(g.find(was), was.size(), own);
     return g;
 }
 

@@ -168,6 +168,14 @@ struct EngineStage {
     // Each strand's direction (StageInputs::directions) of strand s, where the node takes one per
     // strand (Bend's and Gravity's vector field; Direction's three mapped params); null: the params'.
     std::function<Vec3f(std::size_t)> direction = nullptr;
+    // The node's version (Operator::nodeVersion: StageParamReader::nodeVersion), for a stage that
+    // keeps an older version's behaviour; 0: none given.
+    int nodeVersion = 0;
+    // Each strand's wetness (Gravity's: StageInputs::wetness), one a strand of the set it runs on;
+    // null: none.
+    std::shared_ptr<const std::vector<float>> wetness;
+    // Each strand's bending length scale (Gravity's byWidth: StageInputs::bendScales); null: none.
+    std::shared_ptr<const std::vector<float>> bendScales;
     // Its stage for the strands `which` of `in`, into `out` (all of them: null, the result made).
     StrandsPtr run(const StrandsPtr& in, const std::vector<std::uint32_t>* which, StrandSet* out) const;
 };

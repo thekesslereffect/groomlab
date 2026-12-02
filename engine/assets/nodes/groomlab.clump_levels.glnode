@@ -1,0 +1,48 @@
+{
+  "glnode": 1,
+  "id": "groomlab.clump_levels",
+  "version": 1,
+  "label": "Clump Levels",
+  "category": "look",
+  "description": "Clumps in three levels, big to small, each inside the one before (big locks, their sub-locks, the fine clumps in those): three Clump nodes, which you can open and put a Noise between.",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [{"name": "strands", "type": "Strands"}],
+  "output": {"name": "out", "type": "Strands"},
+  "params": [
+    {"name": "bigSize", "target": "big.size", "label": "Big size", "default": 2.0, "min": 0, "softMax": 6,
+     "unit": "length", "description": "The big locks' size, scene units across"},
+    {"name": "bigStrength", "target": "big.strength", "label": "Big strength", "default": 0.5, "min": 0, "max": 1,
+     "unit": "fraction", "mappable": true, "description": "How tightly the big locks gather (0: that level off)"},
+    {"name": "midSize", "target": "mid.size", "label": "Middle size", "default": 0.8, "min": 0, "softMax": 3,
+     "unit": "length", "description": "The sub-locks' size, inside each big lock"},
+    {"name": "midStrength", "target": "mid.strength", "label": "Middle strength", "default": 0.6, "min": 0, "max": 1,
+     "unit": "fraction", "mappable": true, "description": "How tightly the sub-locks gather (0: that level off)"},
+    {"name": "smallSize", "target": "small.size", "label": "Small size", "default": 0.3, "min": 0, "softMax": 1,
+     "unit": "length", "description": "The fine clumps' size, inside each sub-lock"},
+    {"name": "smallStrength", "target": "small.strength", "label": "Small strength", "default": 0.7, "min": 0, "max": 1,
+     "unit": "fraction", "mappable": true, "description": "How tightly the fine clumps gather (0: that level off)"}
+  ],
+  "graph": {
+    "version": 1,
+    "nodes": [
+      {"name": "in", "type": "Input", "params": {"name": "strands", "type": "Strands"}, "ui": {"x": 0, "y": 0}},
+      {"name": "big", "type": "Clump", "ui": {"x": 240, "y": 0},
+       "params": {"clumpBy": "size", "size": 2.0, "strength": 0.5, "profile": [[0, 0], [0.5, 0.6], [1, 1]],
+                  "clumpChannel": "clumpId", "seed": 21}},
+      {"name": "mid", "type": "Clump", "ui": {"x": 480, "y": 0},
+       "params": {"clumpBy": "size", "size": 0.8, "strength": 0.6, "profile": [[0, 0], [0.4, 0.6], [1, 1]],
+                  "centersFrom": "upstreamClump", "upstreamChannel": "clumpId", "clumpChannel": "clumpId2", "seed": 22}},
+      {"name": "small", "type": "Clump", "ui": {"x": 720, "y": 0},
+       "params": {"clumpBy": "size", "size": 0.3, "strength": 0.7, "profile": [[0, 0], [0.3, 0.6], [1, 1]],
+                  "centersFrom": "upstreamClump", "upstreamChannel": "clumpId2", "clumpChannel": "clumpId3", "seed": 23}}
+    ],
+    "connections": [
+      {"from": "in", "to": "big", "input": "strands"},
+      {"from": "big", "to": "mid", "input": "strands"},
+      {"from": "mid", "to": "small", "input": "strands"}
+    ],
+    "output": "small"
+  }
+}

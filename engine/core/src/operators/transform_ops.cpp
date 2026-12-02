@@ -54,9 +54,9 @@ public:
                 .when("space", {"world"}),
             ParamSpec{"translateRandom", Vec3f{0.0f, 0.0f, 0.0f}, "Up to this much more or less move per strand, per axis, scene "
                                                          "units", "length"}
-                .in("Random"),
+                .in("Random").adv(),
             ParamSpec{"rotateRandom", Vec3f{0.0f, 0.0f, 0.0f}, "Up to this many degrees more or less turn per strand, per axis"}
-                .in("Random"),
+                .in("Random").adv(),
             ParamSpec{"scaleRandom", 0.0, "Each strand's scale up to this share more or less, at random (mappable)", "fraction"}
                 .range(0, 1)
                 .in("Random"),
@@ -110,6 +110,9 @@ private:
 class BendOp : public Operator {
 public:
     std::string typeName() const override { return op::kBend; }
+    // 2: its start and end by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
@@ -162,6 +165,7 @@ private:
         const bool identity = angle.isConstant() && angle.maximum() == 0.0f;
         // (A direction per strand: each strand's.)
         EngineStage engine{gpu::StageKind::Bend, params(), scalp};
+        engine.nodeVersion = nodeVersion();  // (version 2: start and end by arc length)
         if (!direction.isConstant()) engine.direction = [&](std::size_t s) { return direction.at(*in, s); };
         const bool local = angle.strandLocal() && direction.strandLocal() && paramsStrandLocal(params(), {"start", "end", "randomness"}, scalp, *in);
         return reshapeEach(in, identity, local, incremental, true, result, changed, engine);
@@ -178,14 +182,17 @@ public:
     std::string typeName() const override { return op::kDirection; }
     std::string category() const override { return "shape"; }
     // 2: along direction by default (nodes saved before keep tangent: ParamSpec::formerDefault).
-    int version() const override { return 2; }
+    // 3: a strand's inclination with its random draw no more than 90 degrees (flat along the scalp),
+    // never into the skin (before, unclamped: a strand at 80 drawn 20 more dipped under it).
+    int version() const override { return 3; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"inclination", 45.0, "Degrees from the scalp's normal at the root: 0 straight out, 90 flat along the "
-                                           "scalp (mappable)", "angle"}
+            ParamSpec{"lift", 45.0, "Degrees up off the scalp at the root: 90 straight out along its normal, 0 flat along "
+                                    "the scalp, never under it with its random draw (mappable)", "angle"}
+                .renamed("inclination", ParamSpec::Renamed::Complement90)
                 .soft(0, 90),
             ParamSpec{"roll", 0.0, "Degrees around the normal from where roll 0 points (along) (mappable)", "angle"}
                 .soft(-180, 180),
@@ -196,10 +203,12 @@ public:
                       "Where roll 0 points: direction: the direction below, laid onto the scalp (no seams); tangent: the "
                       "scalp's U direction (its UVs, so a UV seam draws a line through the hair; without UVs the "
                       "direction below)", "", {"tangent", "direction"}}
-                .formerDefault(2, std::string("tangent")),
+                .formerDefault(2, std::string("tangent"))
+                .adv(),
             ParamSpec{"direction", Vec3f{0.0f, -1.0f, 0.0f}, "Where roll 0 points (world space), laid onto the scalp at each root"}
                 .world(),
-            ParamSpec{"inclinationRandom", 0.0, "Up to this many degrees more or less inclination per strand (mappable)", "angle"}
+            ParamSpec{"liftRandom", 0.0, "Up to this many degrees more or less lift per strand (mappable)", "angle"}
+                .renamed("inclinationRandom")
                 .atLeast(0)
                 .soft(0, 45)
                 .in("Random"),
@@ -226,7 +235,7 @@ private:
              StrandChanges* changed) const {
         const StrandsPtr in = requireStrands(inputs, 0, op::kDirection);
         const ScalpMesh* scalp = scalpOf(ctx);
-        const ScalarField inclination(params(), "inclination", scalp);
+        const ScalarField inclination(params(), "lift", scalp);
         const ScalarField roll(params(), "roll", scalp);
         const ScalarField strength(params(), "strength", scalp);
         inclination.validate(*in);
@@ -234,9 +243,10 @@ private:
         strength.validate(*in);
         const bool identity = strength.isConstant() && strength.maximum() <= 0.0f;
 
-        const EngineStage engine{gpu::StageKind::Direction, params(), scalp};
+        EngineStage engine{gpu::StageKind::Direction, params(), scalp};
+        engine.nodeVersion = nodeVersion();  // (version 3: the inclination at most 90 degrees)
         const bool local = inclination.strandLocal() && roll.strandLocal() && strength.strandLocal() &&
-                           paramsStrandLocal(params(), {"inclinationRandom", "rollRandom"}, scalp, *in);
+                           paramsStrandLocal(params(), {"liftRandom", "rollRandom"}, scalp, *in);
         return reshapeEach(in, identity, local, incremental, true, result, changed, engine);
     }
 };
@@ -263,7 +273,7 @@ void registerDirectionOperator(OperatorRegistry& registry) {
     registry.registerType(op::kDirection,
                           {"shape",
                            "Points strands by inclination from the scalp and roll around its normal, at the root.",
-                           "inclination roll angle orient"},
+                           "lift inclination roll angle orient"},
                           [] { return std::make_unique<DirectionOp>(); });
 }
 

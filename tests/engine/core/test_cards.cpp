@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include "groomlab/groom_session.h"
 #include "groomlab/cards.h"
 #include "groomlab/operators.h"
 #include "groomlab/curve.h"
@@ -86,6 +87,46 @@ TEST(Cards, OneCardPerClumpWithAtlasUVs) {
     const CardMesh fallback = buildCards(*s, plane.get(), settings);
     EXPECT_GE(fallback.cards.size(), 10u);
     EXPECT_LE(fallback.cards.size(), 20u);
+}
+
+TEST(Cards, ATriangleBudgetTakesSegmentsThenCards) {
+    // The Cards node's cards over a budget: fewer segments first (each card's texture as it was),
+    // then fewer cards; within the budget, as they were; 0: no limit.
+    auto cardsAt = [](std::int64_t budget) {
+        GroomData d;
+        d.scalp = test::makePlane(16);
+        d.graphJson = std::string(R"j({"version": 1, "output": "out", "nodes": [
+            {"name": "scalp", "type": "Scalp"},
+            {"name": "scatter", "type": "Scatter", "params": {"density": 800.0}},
+            {"name": "clump", "type": "Clump", "params": {"count": 12, "strength": 0.8}},
+            {"name": "cards", "type": "Cards", "params": {"segments": 12, "widthSegments": 2, "crossStyle": "single",
+             "triangleBudget": )j") + std::to_string(budget) + R"j(}},
+            {"name": "out", "type": "Output"}],
+          "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},
+            {"from": "scatter", "to": "clump", "input": "strands"},
+            {"from": "clump", "to": "cards", "input": "strands"}, {"from": "cards", "to": "out", "input": "strands"}]})j";
+        GraphDocument doc = loadGraphJson(d.graphJson);
+        ExternalInputs externals;
+        setGroomExternals(externals, d.scalp, nullptr, nullptr);
+        EvalContext ctx;
+        ctx.externals = &externals;
+        ctx.buildCards = true;
+        const StrandsPtr strands = doc.graph.evaluateStrands(doc.output, ctx);
+        CardMesh laid = combineCardLayers(strands->cardLayers());
+        layoutCards(laid, laid.padding);  // (its mesh: the quads)
+        return laid;
+    };
+    const CardMesh full = cardsAt(0);
+    const std::size_t all = full.triangleCount();
+    ASSERT_GT(all, 100u);
+    EXPECT_EQ(cardsAt(static_cast<std::int64_t>(all)).triangleCount(), all) << "within the budget: as they were";
+    const CardMesh half = cardsAt(static_cast<std::int64_t>(all / 2));
+    EXPECT_LE(half.triangleCount(), all / 2);
+    EXPECT_GT(half.triangleCount(), all / 4);
+    EXPECT_EQ(half.cards.size(), full.cards.size()) << "segments first";
+    const CardMesh few = cardsAt(static_cast<std::int64_t>(all / 20));
+    EXPECT_LE(few.triangleCount(), all / 20);
+    EXPECT_LT(few.cards.size(), full.cards.size()) << "then cards";
 }
 
 TEST(Cards, ATipNeverFlaresBackOutToItsRootsWidth) {
@@ -2354,7 +2395,7 @@ TEST(Resample, ByCurvature) {
 }
 
 TEST(Subdivide, SmoothStrandsThroughTheirPointsAtTheRendersLevels) {
-    // A quarter circle of 5 points (radius 1, about the origin), its widths and a point channel going
+    // Resample's subdivide mode (the Subdivide node until 2026-12). A quarter circle of 5 points (radius 1, about the origin), its widths and a point channel going
     // down to the tip, and a strand of 2 points.
     auto s = std::make_shared<StrandSet>();
     std::vector<Vec3f> arc;
@@ -2369,7 +2410,8 @@ TEST(Subdivide, SmoothStrandsThroughTheirPointsAtTheRendersLevels) {
     std::vector<float>& opacity = s->addPointChannel("opacity", 1.0f);
     for (std::size_t k = 0; k < 5; ++k) opacity[k] = 1.0f - 0.25f * static_cast<float>(k);
     s->addStrandChannel("melanin", 0.0f)[0] = 0.4f;
-    auto op = OperatorRegistry::instance().create(op::kSubdivide);
+    auto op = OperatorRegistry::instance().create(op::kResample);
+    op->params().set("mode", std::string("subdivide"));
     EvalContext render;
     const StrandsPtr out = valueAs<StrandsPtr>(op->evaluate(render, {StrandsPtr(s)}));
     ASSERT_TRUE(out->validate());
@@ -2408,14 +2450,15 @@ TEST(Subdivide, SmoothStrandsThroughTheirPointsAtTheRendersLevels) {
 }
 
 TEST(Subdivide, LeavesTheGrowthResolutionToTheResample) {
-    // Resample asks the Scatter for its segments; a Subdivide after it adds points to the output only.
+    // Resample asks the Scatter for its segments; a subdividing one after it adds points to the
+    // output only.
     GroomData d;
     d.scalp = test::makePlane(4);
     d.graphJson = R"j({"version": 1, "output": "out", "nodes": [
         {"name": "scalp", "type": "Scalp"},
         {"name": "scatter", "type": "Scatter", "params": {"density": 50.0}},
         {"name": "resample", "type": "Resample", "params": {"segments": 4}},
-        {"name": "smooth", "type": "Subdivide", "params": {"levels": 2}},
+        {"name": "smooth", "type": "Resample", "params": {"mode": "subdivide", "levels": 2, "segments": 40}},
         {"name": "out", "type": "Output"}],
       "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "resample", "input": "strands"},
         {"from": "resample", "to": "smooth", "input": "strands"}, {"from": "smooth", "to": "out", "input": "strands"}]})j";
@@ -2426,7 +2469,36 @@ TEST(Subdivide, LeavesTheGrowthResolutionToTheResample) {
     ext.set("scalp", test::makePlane(4), 1);
     EvalContext ctx;
     ctx.externals = &ext;
+    EXPECT_EQ(doc.graph.evaluateStrands(doc.node("scatter"), ctx)->uniformPointCount(), 5u) << "its segments ask nothing";
+    EXPECT_NE(doc.graph.strandResolutionNote(doc.node("smooth"), false).find("Subdivides"), std::string::npos);
+}
+
+TEST(Subdivide, SavedSubdivideNodesLoadAsResamplesSubdividing) {
+    // The Subdivide node became Resample's subdivide mode: a saved one (its version, its affect)
+    // loads as a Resample of that mode at Resample's newest version, its levels kept, and smooths
+    // the strands as it did.
+    GraphDocument doc = loadGraphJson(R"j({"version": 1, "output": "out", "nodes": [
+        {"name": "scalp", "type": "Scalp"},
+        {"name": "scatter", "type": "Scatter", "params": {"density": 50.0, "segments": 4}},
+        {"name": "smooth", "type": "Subdivide", "version": 1, "params": {"levels": 1, "viewportLevels": 0, "affect": 1.0}},
+        {"name": "out", "type": "Output"}],
+      "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "smooth", "input": "strands"},
+        {"from": "smooth", "to": "out", "input": "strands"}]})j");
+    const Operator& smooth = doc.graph.node(doc.node("smooth"));
+    EXPECT_EQ(smooth.typeName(), op::kResample);
+    EXPECT_EQ(smooth.params().getString("mode"), "subdivide");
+    EXPECT_EQ(smooth.params().getInt("levels"), 1);
+    EXPECT_EQ(smooth.params().getInt("viewportLevels"), 0);
+    EXPECT_FALSE(smooth.params().has("affect"));
+    EXPECT_EQ(smooth.nodeVersion(), smooth.version());
+    ExternalInputs ext;
+    ext.set("scalp", test::makePlane(4), 1);
+    EvalContext ctx;
+    ctx.externals = &ext;
+    EXPECT_EQ(doc.graph.evaluateStrands(doc.node("smooth"), ctx)->uniformPointCount(), 9u);
     EXPECT_EQ(doc.graph.evaluateStrands(doc.node("scatter"), ctx)->uniformPointCount(), 5u);
+    EXPECT_TRUE(GroomSession::subdivides(smooth));
+    EXPECT_FALSE(GroomSession::refinesView(smooth));
 }
 
 TEST(Resample, OnlyEnabledOnesOnStrandsSetTheResolution) {

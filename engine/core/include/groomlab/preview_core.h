@@ -88,6 +88,11 @@ private:
     const std::vector<float>* roles_;
 };
 
+// The share of a render's strands each core strand of `in` stands for (`core`: its core strands,
+// coreStrands): 1 without roles; else the core share its Scatter took, the least power of two (down
+// to kCoreShare) above every core strand's hashed ID. The same in every preview, which holds the
+// same core.
+double coreShareOf(const StrandSet& in, const PreviewCore& roles, const std::vector<std::size_t>& core);
 // Whether some strand of the set is hidden (held for the aggregates only).
 bool hasHiddenStrands(const StrandSet& strands);
 // The core strands' indices, in order (every strand without roles).

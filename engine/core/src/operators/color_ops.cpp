@@ -23,6 +23,7 @@
 #include <limits>
 #include <memory>
 #include <unordered_map>
+#include <utility>
 
 #include "groomlab/color_patterns.h"
 #include "groomlab/curve.h"
@@ -90,6 +91,10 @@ private:
 class HairColorOp : public Operator {
 public:
     std::string typeName() const override { return op::kHairColor; }
+    // 2: melaninRandom scales each strand's melanin (a share of it, either way) instead of adding
+    // to it, so light hair varies as much lighter as darker (version 1: added, then clamped); and
+    // tipProfile by arc length, each point's share of its strand's length (version 1: by index).
+    int version() const override { return 2; }
     std::vector<ChannelWrite> channelWrites() const override {
         std::vector<ChannelWrite> out = {{kMelaninChannel, ""}, {kMelaninRednessChannel, ""}};
         for (const char* name : kColorChannels) out.push_back({name, ""});
@@ -134,17 +139,19 @@ public:
                 .colorMap()
                 .in("Base")
                 .when("mode", {"color"}),
-            ParamSpec{"map", std::string(),
-                      "A color read at each root (empty: none): a map painted in Groom Tools > Paint, by name, a color set "
-                      "of that name on the scalp, or an image file at the scalp's UVs. Mode color: it is the color; mode "
-                      "melanin: it dyes the pigment"}
-                .in("Base"),
             ParamSpec{"greys", 0.0, "Share of strands with almost no pigment: grey and white hairs (mappable)", "fraction"}
                 .range(0, 1)
                 .in("Base")
                 .when("mode", {"melanin"}),
+            ParamSpec{"greyTint", 0.0, "How yellow the grey and white hairs are, 0 neutral to 1: keratin's own color, which "
+                                       "shows in hair with no pigment (more in older and sunned grey hair)",
+                      "fraction"}
+                .range(0, 1)
+                .in("Base")
+                .adv()
+                .when("mode", {"melanin"}),
             // ---- Randomness, per strand; clumpShare of it per clump.
-            ParamSpec{"melaninRandom", 0.1, "Each strand's melanin up to this much more or less, at random (mappable)"}
+            ParamSpec{"melaninRandom", 0.1, "Each strand's melanin up to this share of it more or less, at random (mappable)"}
                 .range(0, 1)
                 .soft(0, 0.5)
                 .in("Random")
@@ -153,14 +160,16 @@ public:
                 .range(0, 1)
                 .in("Random")
                 .when("mode", {"color"}),
-            ParamSpec{"hueRandom", 0.0, "Each strand's hue turned at random, up to half a turn either way at 1 (mappable)", "fraction"}
+            ParamSpec{"hueRandom", 0.0, "Each strand's hue turned at random, up to half a turn either way at 1 (mappable; "
+                                        "color mode: in melanin mode the hue is redness's)", "fraction"}
                 .range(0, 1)
-                .in("Random"),
+                .in("Random")
+                .when("mode", {"color"}),
             ParamSpec{"saturationRandom", 0.0,
                       "Each strand's saturation up to this share more or less, at random (mappable; grey and white stay neutral)",
                       "fraction"}
                 .range(0, 1)
-                .in("Random"),
+                .in("Random").adv(),
             ParamSpec{"clumpShare", 0.5,
                       "How much of the randomness the strands of one clump share: 0 each strand its own, 1 the whole clump "
                       "alike (mappable; needs a Clump before HairColor: its clumpChannel)",
@@ -171,7 +180,7 @@ public:
                       "The channel naming each strand's clump, for clumpShare: a Clump's clumpChannel (clumpId by default; "
                       "with chained Clumps, the one whose clumps should share a color)"}
                 .in("Random")
-                .readsChannel(true, "clumpShare"),
+                .readsChannel(true, "clumpShare").adv(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).in("Advanced").adv(),
             // ---- The tips.
             ParamSpec{"tipColor", Vec3f(0.55f, 0.42f, 0.28f),
@@ -188,12 +197,27 @@ public:
                 .in("Tip"),
             ParamSpec{"tipProfile", Ramp::linear(0.0f, 1.0f), "Where along the strand the tip color shows, root to tip, times tipStrength"}
                 .in("Tip"),
+            ParamSpec{"sunBleach", 0.0, "How much the sun has bleached the oldest hair, 0-1: the pigment fading with the "
+                                        "hair's age, its distance from the root (hair grows about a centimetre a month), "
+                                        "the brown going first so bleached ends turn warmer (mode melanin)",
+                      "fraction"}
+                .range(0, 1)
+                .in("Tip")
+                .when("mode", {"melanin"}),
+            ParamSpec{"bleachLength", 20.0, "How far from the root the bleaching builds up to most of sunBleach, scene units "
+                                            "(about two thirds of it there; 20: 20 cm of hair, a year and a half of sun)",
+                      "length"}
+                .atLeast(1e-4)
+                .soft(1, 60)
+                .in("Tip")
+                .adv()
+                .when("mode", {"melanin"}),
             ParamSpec{"tipOffsetRandom", 0.0,
                       "Each strand's tip color starts up to this share of its length earlier or later, at random (mappable)",
                       "fraction"}
                 .range(0, 1)
                 .soft(0, 0.5)
-                .in("Tip"),
+                .in("Tip").adv(),
             // ---- The highlight (hair_color.h hairLobes: kDefaultHairSpecular, kDefaultHairRoughness
             // and kDefaultHairTilt, as doubles).
             ParamSpec{"specular", 0.3, "Highlight strength, 0 none to 1 bright (mappable; 0.3 is aiStandardHair's full specular tint)"}
@@ -208,6 +232,12 @@ public:
                 .range(0, 1)
                 .in("Highlight")
                 .adv(),
+            ParamSpec{"coat", 0.0, "Fur's coat, 0-1: the soft, brighter sheen of fur's thick medulla (Blender's Principled "
+                                   "Hair Coat; a host whose hair shader has none leaves it out)",
+                      "fraction"}
+                .range(0, 1)
+                .in("Highlight")
+                .adv(),
             ParamSpec{"tilt", 3.0,
                       "Cuticle tilt, degrees: how far the highlight and its colored second highlight move apart along "
                       "the strand (real hair: 2-4; mappable)",
@@ -218,23 +248,7 @@ public:
                 .adv(),
         };
     }
-    // A painted map is found through the host's map catalog ("maps"): it joins the cache key.
-    std::vector<std::string> externalInputs() const override {
-        if (params().getString("map").empty()) return {"scalp"};
-        return {"scalp", "maps"};
-    }
-    // What the map is read from joins the key: a texture map's or an image's file stamp (a
-    // rewritten file re-evaluates the node), a color set's hash (the scalp's key leaves color sets
-    // out).
-    std::uint64_t contextSalt(const EvalContext& ctx) const override {
-        const std::string name = params().getString("map");
-        if (name.empty()) return 0;
-        const MapInfo* info = catalogMap(ctx, name);
-        if (info && info->kind == "texture") return info->texture.empty() ? 0 : fileStamp(resolvePath(info->texture));
-        std::uint64_t salt = colorSetSalt(ctx, name);
-        if (!info && isImagePath(name)) salt = hashCombine(salt, fileStamp(resolvePath(name)));
-        return salt;
-    }
+    std::vector<std::string> externalInputs() const override { return {"scalp"}; }
 
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         Value out;
@@ -263,51 +277,12 @@ private:
         const ScalarField greysField(params(), "greys", scalp);
         for (const ScalarField* f : {&melaninField, &rednessField, &greysField}) f->validate(*in);
         // The colors, each a param's own times a color field plugged in (a Map's rgb output).
-        const ColorField dyeField(params(), "dye"), pickedField(params(), "color"), tipColorField(params(), "tipColor");
+        // A map the param holds itself (a texture, a color set, a guide layer) is read on the scalp:
+        // painted hair color is the color's (mode color) or the dye's (mode melanin) own map.
+        const ColorField dyeField(params(), "dye", scalp), pickedField(params(), "color", scalp),
+            tipColorField(params(), "tipColor", scalp);
         for (const ColorField* f : {&dyeField, &pickedField, &tipColorField}) f->validate(*in);
 
-        // The map by name: where it lives says how it is read (a texture map's file, a vertex map's
-        // color set on the scalp, a guide layer's strand channel after Interpolate: gray); a name the
-        // catalog does not hold is a color set on the scalp, a strand channel, or an image file.
-        const std::string mapName = params().getString("map");
-        TexturePtr mapTexture;
-        std::string mapColorSet;
-        const std::vector<float>* mapLayer = nullptr;
-        if (!mapName.empty()) {
-            const MapInfo* info = catalogMap(ctx, mapName);
-            std::string kind = info ? info->kind : "";
-            if (kind.empty()) {
-                kind = scalp && scalp->hasColorSet(mapName) ? "vertices"
-                       : in->strandChannel(mapName)        ? "guides"
-                       : isImagePath(mapName)              ? "image"
-                                                           : "";
-            }
-            const std::string about = where + "map '" + mapName + "': ";
-            if (kind == "texture" || kind == "image") {
-                const std::string file = kind == "image" ? mapName : info->texture;
-                if (file.empty()) throw GraphError(about + "the texture map has no image file yet");
-                if (!scalp || !scalp->hasUVs()) throw GraphError(about + "an image needs a scalp with UVs");
-                try {
-                    mapTexture = loadTexture(resolvePath(file));
-                } catch (const TextureError& e) {
-                    throw GraphError(about + e.what());
-                }
-            } else if (kind == "vertices") {
-                if (!scalp || !scalp->hasColorSet(mapName)) {
-                    throw GraphError(about + "the vertex map does not fit this scalp (paint it again, or convert it)");
-                }
-                mapColorSet = mapName;
-            } else if (kind == "guides") {
-                mapLayer = in->strandChannel(mapName);
-                if (!mapLayer) {
-                    throw GraphError(about + "a guide layer reaches the strands through Interpolate (put HairColor after "
-                                             "it); for painted color, convert the map to vertices or a texture");
-                }
-            } else {
-                throw GraphError(about + "no map, color set or image of that name (Groom Tools > Paint > New... makes a map)");
-            }
-        }
-        const bool hasMap = mapTexture || !mapColorSet.empty() || mapLayer;
 
         // The base color varies along each strand when the field plugged into it does (an
         // expression of t: mix([1, 0, 0], [0, 0, 1], $t)): written per point then, as a tip is.
@@ -316,7 +291,11 @@ private:
         const ScalarField tipField(params(), "tipStrength", scalp);
         tipField.validate(*in);
         const bool tipped = !tipField.isConstant() || tipField.at(*in, 0) > 0.0f;
-        const bool pointColors = tipped || baseAlong;
+        // Sun bleach (mode melanin): the pigment along each strand by the hair's age there.
+        const float sunBleach = colorMode ? 0.0f : std::clamp(static_cast<float>(params().getDouble("sunBleach")), 0.0f, 1.0f);
+        const float bleachLength = std::max(static_cast<float>(params().getDouble("bleachLength")), 1e-4f);
+        const bool bleached = sunBleach > 0.0f;
+        const bool pointColors = tipped || baseAlong || bleached;
         const bool tipPerPoint = tipField.perPoint();
         if (!tipped) {
             const ParamValue* fallback = params().defaultValue("tipColor");
@@ -447,6 +426,10 @@ private:
         };
         // A random share of strand s, kept to the param's range (a map can hold any value).
         auto share = [&](const ScalarField& f, std::size_t s) { return std::clamp(f.at(*out, s), 0.0f, 1.0f); };
+        const bool scaledRandom = nodeVersion() >= 2;  // (melaninRandom a share of the melanin)
+        // Keratin's color, dyeing the greys by greyTint (its absorption: blue most, red least).
+        const float greyTint = std::clamp(static_cast<float>(params().getDouble("greyTint")), 0.0f, 1.0f);
+        const Rgb keratin{1.0f - 0.04f * greyTint, 1.0f - 0.14f * greyTint, 1.0f - 0.42f * greyTint};
         auto color = [&](std::size_t s) {
             if (specularOut) (*specularOut)[s] = varied(specularField.at(*out, s), share(specularRandomField, s), s, 1);
             if (roughnessOut) (*roughnessOut)[s] = varied(roughnessField.at(*out, s), share(roughnessRandomField, s), s, 2);
@@ -476,36 +459,27 @@ private:
             // the dye, or the color picked; the map's at the root.
             float m = 0.0f, r = 0.0f;
             Rgb c = colorMode ? pickedField.at(*out, s) : Rgb{};
+            Rgb dye{1.0f, 1.0f, 1.0f}, dyeTint{1.0f, 1.0f, 1.0f};  // (a grey's keratin tint on its dye, along it too)
             if (!colorMode) {
-                m = melaninField.at(*out, s) + (melaninRandom > 0.0f ? melaninRandom * draw(1) : 0.0f);
+                // Melanin varies by a share of itself (concentrations vary in proportion), so pale
+                // hair varies both ways as dark hair does (version 1 added the draw, then clamped:
+                // pale hair could only darken).
+                m = melaninField.at(*out, s);
+                if (melaninRandom > 0.0f) m = scaledRandom ? m * (1.0f + melaninRandom * draw(1)) : m + melaninRandom * draw(1);
                 r = rednessField.at(*out, s);
+                dye = dyeField.at(*out, s);
                 if (unitFloat(hashCombine(own, 3)) < greysField.at(*out, s)) {
                     m *= 0.05f;
                     r = 0.0f;
+                    if (greyTint > 0.0f) dyeTint = keratin;
                 }
+                for (int k = 0; k < 3; ++k) dye[k] *= dyeTint[k];
                 m = std::clamp(m, 0.0f, 1.0f);
                 r = std::clamp(r, 0.0f, 1.0f);
-                c = melaninColor(m, r, dyeField.at(*out, s));
+                c = melaninColor(m, r, dye);
             }
             melanin[s] = m;
             redness[s] = r;
-            // The map's color at the root: the color itself (mode color), or a dye on the pigment.
-            bool mapped = false;
-            Rgb map{1.0f, 1.0f, 1.0f};
-            if (hasMap && scalp && s < roots.size() && scalp->contains(roots[s])) {
-                mapped = true;
-                if (mapTexture) {
-                    const ScalpMesh::UV uv = scalp->uvAt(roots[s]);
-                    const std::array<float, 4> t = mapTexture->sample(uv[0], uv[1]);
-                    for (int k = 0; k < 3; ++k) map[k] = t[k];
-                } else if (!mapColorSet.empty()) {
-                    const ScalpMesh::Color cs = scalp->colorAt(mapColorSet, roots[s]);
-                    for (int k = 0; k < 3; ++k) map[k] = cs[k];
-                } else if (mapLayer) {
-                    const float v = std::clamp((*mapLayer)[s], 0.0f, 1.0f);
-                    map = {v, v, v};
-                }
-            }
             // The strand's value, hue and saturation draws, on every color it takes (its tip's too).
             const float valueScale = valueRandom > 0.0f ? 1.0f + valueRandom * draw(4) : 1.0f;
             const float hueTurn = hueRandom > 0.0f ? 0.5f * hueRandom * draw(5) : 0.0f;
@@ -513,10 +487,8 @@ private:
             auto vary = [&](const Rgb& x) {
                 return varyHairColor(x, hueTurn, saturationScale, valueScale);
             };
-            // A base color as the strand shows it: the map's over it, then varied.
-            auto finish = [&](const Rgb& base) {
-                return vary(mapped ? (colorMode ? map : dyedHairColor(base, map)) : base);
-            };
+            // A base color as the strand shows it, varied.
+            auto finish = [&](const Rgb& base) { return vary(base); };
             c = finish(c);
             for (int k = 0; k < 3; ++k) (*strand[k])[s] = std::clamp(c[k], 0.0f, 1.0f);
 
@@ -529,17 +501,37 @@ private:
                 const Rgb tipColor = tipped ? vary(tipColorField.at(*out, s)) : c;
                 const float shift =
                     tipOffsetRandom > 0.0f ? tipOffsetRandom * (2.0f * unitFloat(hashCombine(own, 0x71B0)) - 1.0f) : 0.0f;
+                // (Version 2: the tip's profile by the share of the hair's length, arcSharesOf.)
+                std::vector<float> shares;
+                if (scaledRandom) arcSharesOf(*out, s, shares);
+                const Vec3f* pts = std::as_const(*out).strandPoints(s);  // (read: the points stay shared, not copied)
+                float age = 0.0f;  // (the hair's length from the root to point i: its age there)
                 for (std::size_t i = 0; i < n; ++i) {
-                    // The base color here: the strand's, or the plugged field's at this point.
+                    if (i > 0) age += (pts[i] - pts[i - 1]).length();
+                    // The base color here: the strand's, or the plugged field's at this point; sun
+                    // bleached, its melanin faded by the hair's age, the brown first (redness rising).
                     Rgb ci = c;
-                    if (baseAlong) {
-                        ci = finish(colorMode ? pickedField.atPoint(*out, s, i) : melaninColor(m, r, dyeField.atPoint(*out, s, i)));
+                    if (baseAlong || bleached) {
+                        Rgb dyeHere = dye;
+                        if (baseAlong && !colorMode) {
+                            dyeHere = dyeField.atPoint(*out, s, i);
+                            for (int k = 0; k < 3; ++k) dyeHere[k] *= dyeTint[k];
+                        }
+                        float mi = m, ri = r;
+                        if (bleached) {
+                            const float b = sunBleach * (1.0f - std::exp(-age / bleachLength));
+                            mi = m * (1.0f - b);
+                            ri = r + (1.0f - r) * 0.5f * b;
+                        }
+                        ci = finish(colorMode ? pickedField.atPoint(*out, s, i) : melaninColor(mi, ri, dyeHere));
                     }
                     const float amount = !tipped ? 0.0f : tipPerPoint ? tipField.atPoint(*out, s, i) : strandTip;
                     // Shifted, the profile still ends at the tip: t from the shifted start to 1.
+                    const float t = scaledRandom ? shares[i] : paramAt(i, n);
                     const float profile =
-                        shift != 0.0f ? tipProfile(std::clamp((paramAt(i, n) - shift) / std::max(1.0f - shift, 0.05f), 0.0f, 1.0f))
-                                      : along(i, n);
+                        shift != 0.0f ? tipProfile(std::clamp((t - shift) / std::max(1.0f - shift, 0.05f), 0.0f, 1.0f))
+                        : scaledRandom ? tipProfile(t)
+                                       : along(i, n);
                     const float w = std::clamp(amount * profile, 0.0f, 1.0f);
                     const Rgb tipHere = tipAlong ? vary(tipColorField.atPoint(*out, s, i)) : tipColor;
                     for (int k = 0; k < 3; ++k) ci[k] = ci[k] + (tipHere[k] - ci[k]) * w;
@@ -597,12 +589,14 @@ struct RecolorChannels {
 
 // Bands of another pigment along each hair, over the colors coming in (fur: agouti, ticked,
 // shaded), on the guard hairs alone when `guards` keeps some strands as a plain undercoat (which
-// takes no bands and no tip color, and its own tint). The band pigment takes a random offset per
-// strand (randomness), drawn as HairColor draws its own (so the same seed and amounts give the
-// same offsets).
+// takes no bands and no tip color, and its own tint). The band pigment varies per strand
+// (melaninRandom) as HairColor's does: its melanin by a share of itself, either way (version 1
+// nodes, saved before: an offset added to the melanin and the redness alike).
 class BandsOp : public Operator {
 public:
     std::string typeName() const override { return op::kBands; }
+    // 2: melaninRandom scales the band's melanin by a share of itself (HairColor's), the redness as set.
+    int version() const override { return 2; }
     std::vector<ChannelWrite> channelWrites() const override {
         std::vector<ChannelWrite> out;
         for (const char* name : kColorChannels) out.push_back({name, ""});
@@ -636,7 +630,9 @@ public:
                       "Tint over the undercoat's color, linear RGB (white: the hair's own)", "color"}
                 .colorMap()
                 .in("Guard hairs"),
-            ParamSpec{"melaninRandom", 0.1, "Random offset of each strand's band pigment (melanin and redness), +/- (mappable)"}
+            ParamSpec{"melaninRandom", 0.1, "Each strand's band melanin up to this share of it more or less, at random, as "
+                                            "HairColor's (mappable; Bands saved at version 1: an offset of its melanin and "
+                                            "redness, +/-)"}
                 .soft(0, 0.5)
                 .in("Random"),
             ParamSpec{"offsetRandom", 0.15,
@@ -677,7 +673,7 @@ private:
         const ScalarField widthRandom(params(), "widthRandom", scalp), guardsField(params(), "guards", scalp);
         const std::array<const ScalarField*, 6> fields = {&bandMelanin, &bandRedness, &randomness, &offsetRandom, &widthRandom, &guardsField};
         for (const ScalarField* f : fields) f->validate(*in);
-        const ColorField bandDye(params(), "dye");
+        const ColorField bandDye(params(), "dye", scalp);
         const Ramp profile = params().getRamp("profile");
         const int count = static_cast<int>(params().getInt("count"));
         const float guards = static_cast<float>(params().getDouble("guards"));
@@ -685,10 +681,11 @@ private:
         if (guardsBy != "random" && guardsBy != "longest") throw GraphError(where + "guardsBy must be random or longest");
         const bool undercoat = !guardsField.isConstant() || guards < 1.0f;
         const bool byLength = undercoat && guardsBy == "longest";
-        const ColorField undercoatDye(params(), "undercoatDye");
+        const ColorField undercoatDye(params(), "undercoatDye", scalp);
         bandDye.validate(*in);
         undercoatDye.validate(*in);
         const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
+        const bool scaledRandom = nodeVersion() >= 2;  // (melaninRandom a share of the melanin)
 
         const StrandChanges* changes = nullptr;
         StrandsPtr last;
@@ -768,13 +765,19 @@ private:
                 for (std::size_t i = 0; i < n; ++i) colors.setPoint(begin + i, incoming.point(s, i, own));
                 return;
             }
-            // The band's pigment, offset per strand as HairColor offsets the hair's.
+            // The band's pigment, varied per strand as HairColor varies the hair's: its melanin by a
+            // share of itself (version 1: an offset of the melanin and the redness).
             const std::uint64_t key = hashCombine(out->ids()[s], seed ^ 0xC0105);
             const float spread = randomness.at(*out, s);
-            const float melaninOffset = spread * (2.0f * unitFloat(hashCombine(key, 1)) - 1.0f);
-            const float rednessOffset = spread * (2.0f * unitFloat(hashCombine(key, 2)) - 1.0f);
-            const Rgb band = melaninColor(std::clamp(bandMelanin.at(*out, s) + melaninOffset, 0.0f, 1.0f),
-                                          std::clamp(bandRedness.at(*out, s) + rednessOffset, 0.0f, 1.0f), bandDye.at(*out, s));
+            const float melaninDraw = 2.0f * unitFloat(hashCombine(key, 1)) - 1.0f;
+            float melanin = bandMelanin.at(*out, s), redness = bandRedness.at(*out, s);
+            if (scaledRandom) {
+                melanin *= 1.0f + std::max(spread, 0.0f) * melaninDraw;
+            } else {
+                melanin += spread * melaninDraw;
+                redness += spread * (2.0f * unitFloat(hashCombine(key, 2)) - 1.0f);
+            }
+            const Rgb band = melaninColor(std::clamp(melanin, 0.0f, 1.0f), std::clamp(redness, 0.0f, 1.0f), bandDye.at(*out, s));
             const std::uint64_t h = hashCombine(out->ids()[s], seed ^ 0xBA4D5);
             const float phase = std::clamp(offsetRandom.at(*out, s), 0.0f, 1.0f) * (2.0f * unitFloat(hashCombine(h, 1)) - 1.0f);
             const float scale = 1.0f + std::clamp(widthRandom.at(*out, s), 0.0f, 0.9f) * (2.0f * unitFloat(hashCombine(h, 2)) - 1.0f);
@@ -994,7 +997,7 @@ private:
             f->validate(*in);
             perFeather = perFeather || !f->isConstant();
         }
-        const ColorField patternDye(params(), "dye"), downColorField(params(), "downColor");
+        const ColorField patternDye(params(), "dye", scalp), downColorField(params(), "downColor", scalp);
         patternDye.validate(*in);
         downColorField.validate(*in);
         pattern.count = static_cast<float>(params().getDouble("count"));

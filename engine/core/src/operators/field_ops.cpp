@@ -329,7 +329,7 @@ public:
                       {"field", "value"}}
                 .noInput(),
             {"expression", std::string("$length / $longest"),
-             "Per strand: length, longest, reach, straightness, lift, tipx/y/z, u, v, x, y, z, nx, ny, nz, rand, "
+             "Per strand: length, longest, reach, straightness, lift, tipx/y/z, u, v, x, y, z, nx, ny, nz, curvature, rand, "
              "index, any strand channel (e.g. clumpId, guideInfluence); per point: t (root 0 to tip 1 by arc "
              "length), pt (by point index), px/py/pz, pointIndex, any point channel; frame, time; vectors [x, y, z], "
              "P, N, tip, pointP, .x .y .z; + - * / ^, comparisons, c ? a : b; sin cos abs sqrt min max clamp mix "
@@ -633,16 +633,16 @@ public:
             ParamSpec{"inMin", 0.0, "Input value mapped to the curve's start (above inMax: the input flipped)"}.soft(0, 1),
             ParamSpec{"inMax", 1.0, "Input value mapped to the curve's end"}.soft(0, 1),
             {"curve", Ramp::linear(0.0f, 1.0f), "Response curve, 0 to 1"},
-            ParamSpec{"outMin", 0.0, "Output where the curve is 0"}.soft(0, 1),
-            ParamSpec{"outMax", 1.0, "Output where the curve is 1"}.soft(0, 1),
+            ParamSpec{"min", 0.0, "Output where the curve is 0 (saved before as outMin)"}.soft(0, 1).renamed("outMin"),
+            ParamSpec{"max", 1.0, "Output where the curve is 1 (saved before as outMax)"}.soft(0, 1).renamed("outMax"),
         };
     }
     Value evaluate(const EvalContext&, const std::vector<Value>& inputs) const override {
         return FieldPtr(std::make_shared<RemapFieldValue>(
             requireField(inputs, 0, op::kFieldRemap, "in"), static_cast<float>(params().getDouble("inMin")),
             static_cast<float>(params().getDouble("inMax")), params().getRamp("curve"),
-            static_cast<float>(params().getDouble("outMin")),
-            static_cast<float>(params().getDouble("outMax"))));
+            static_cast<float>(params().getDouble("min")),
+            static_cast<float>(params().getDouble("max"))));
     }
 };
 
@@ -719,8 +719,10 @@ public:
     PortSpec output() const override { return {"field", PortType::Field}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            {"mode", std::string("multiply"), "multiply, add, subtract, min, max or mix", "",
-             {"multiply", "add", "subtract", "min", "max", "mix"}},
+            {"mode", std::string("multiply"),
+             "multiply, add, subtract, darken (the lower), lighten (the higher) or mix: Layers' modes of those names "
+             "(saved before as min and max)", "",
+             {"multiply", "add", "subtract", "darken", "lighten", "mix"}},
             ParamSpec{"b", 1.0, "The second value, while nothing is connected to the b input (a field there replaces it)"}
                 .soft(0, 1),
             ParamSpec{"mix", 0.5, "mix: how much of b", "fraction"}.soft(0, 1).when("mode", {"mix"}),
@@ -730,8 +732,8 @@ public:
         const std::string mode = params().getString("mode");
         const Combine m = mode == "add" ? Combine::Add
                           : mode == "subtract" ? Combine::Subtract
-                          : mode == "min" ? Combine::Min
-                          : mode == "max" ? Combine::Max
+                          : mode == "darken" || mode == "min" ? Combine::Min  // (min, max: saved before)
+                          : mode == "lighten" || mode == "max" ? Combine::Max
                           : mode == "mix" ? Combine::Mix
                           : mode == "multiply" ? Combine::Multiply
                                                : throw GraphError("FieldCombine: unknown mode '" + mode + "'");
@@ -1168,14 +1170,15 @@ void registerFieldRemapOperator(OperatorRegistry& registry) {
 
 void registerFieldCombineOperator(OperatorRegistry& registry) {
     registry.registerType(op::kFieldCombine,
-                          {"field", "Two fields multiplied, added, mixed...", "multiply add mix"},
+                          // (hidden: Layers does all it does, on more layers; saved ones stay as they are)
+                          {"field", "Two fields multiplied, added, mixed... New ones: the Layers node.", "multiply add mix", "", true},
                           [] { return std::make_unique<FieldCombineOp>(); });
 }
 
 void registerLayersOperator(OperatorRegistry& registry) {
     registry.registerType(op::kLayers,
                           {"field", "A stack of layers (values, maps, masks), each by a blend mode and an opacity.",
-                           "layer stack blend mode opacity mask multiply screen overlay photoshop"},
+                           "layer stack blend mode opacity mask multiply screen overlay photoshop combine add mix"},
                           [] { return std::make_unique<LayersOp>(false); });
 }
 

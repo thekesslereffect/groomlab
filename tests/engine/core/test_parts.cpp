@@ -12,6 +12,7 @@
 #include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
 #include "groomlab/groom_file.h"
+#include "groomlab/groom_session.h"
 #include "groomlab/operator_state.h"
 #include "groomlab/operators.h"
 #include "groomlab/parts.h"
@@ -155,9 +156,203 @@ TEST(Parts, InterpolateDoesNotBlendAcrossAPart) {
     const float mixed = leftOfPartLean(*run(false, true));
     const float parted = leftOfPartLean(*run(true, true));
     const float ignored = leftOfPartLean(*run(true, false));
-    EXPECT_LT(parted, -0.4f);          // all from the left guides
+    EXPECT_LT(parted, -0.35f);         // all from the left guides (their -0.5, less the reach the
+                                       // default graph's Clump and Noise take keeping each hair's length)
     EXPECT_GT(mixed, parted + 0.1f);   // without the part, right guides pull back
     EXPECT_FLOAT_EQ(ignored, mixed);   // respectParts off: as if there were no part
+}
+
+TEST(Parts, ASoftPartBlendsAndOpensPartway) {
+    // A part of strength 0.5: the strands beside it lean between no part's blend and the hard
+    // part's; 0 as no part; its strength kept through JSON, a hard part's not written. The Part
+    // node opens it half as far.
+    Scene scene;
+    auto leanAt = [&](float strength, bool parts) {
+        GroomData d;
+        d.scalp = scene.plane;
+        d.guides = scene.guides;
+        if (parts) {
+            PartSet set = middlePart(*scene.plane);
+            EXPECT_TRUE(set.setStrength(set.parts[0].name, strength));
+            d.partsJson = set.toJson();
+        }
+        std::string graph = defaultGraphJson();
+        const std::string interp = "\"type\": \"Interpolate\"";
+        graph.replace(graph.find(interp), interp.size(), interp + ", \"params\": {\"neighbors\": 6}");
+        const std::string scatter = "\"type\": \"Scatter\"";
+        graph.replace(graph.find(scatter), scatter.size(), scatter + ", \"params\": {\"density\": 3000.0}");
+        d.graphJson = graph;
+        return leftOfPartLean(*Groom(d).evaluate(1.0f, 0.0));
+    };
+    const float mixed = leanAt(1.0f, false), hard = leanAt(1.0f, true), soft = leanAt(0.5f, true), none = leanAt(0.0f, true);
+    EXPECT_LT(soft, mixed - 0.02f);
+    EXPECT_GT(soft, hard + 0.02f);
+    EXPECT_NEAR(none, mixed, 1e-5f);
+    PartSet set = middlePart(*scene.plane);
+    EXPECT_EQ(set.toJson().find("strength"), std::string::npos) << "a hard part as before";
+    set.setStrength(set.parts[0].name, 0.25f);
+    EXPECT_FLOAT_EQ(PartSet::fromJson(set.toJson()).parts[0].strength, 0.25f);
+    EXPECT_NE(set.contentHash(), middlePart(*scene.plane).contentHash());
+    EXPECT_FALSE(set.setStrength("nothing", 0.5f));
+
+    // The Part node: a strand beside a half-strength part leans half as far.
+    const auto plane = test::makePlane(8);
+    auto strands = std::make_shared<StrandSet>();
+    const SurfacePoint sp = plane->closestPoint({0.45f, 0, 0.5f});
+    strands->addStrand(1, test::straightCurve(sp.position, {0, 1, 0}, 6), {}, sp.root);
+    auto opened = [&](float strength) {
+        PartSet parted = middlePart(*plane);
+        parted.setStrength(parted.parts[0].name, strength);
+        ExternalInputs ext;
+        ext.set("scalp", MeshPtr(plane), plane->contentHash());
+        const auto lines = std::make_shared<const PartLines>(parted, *plane);
+        ext.set("parts", PartsPtr(lines), lines->contentHash());
+        EvalContext ctx;
+        ctx.externals = &ext;
+        auto part = OperatorRegistry::instance().create(op::kPart);
+        part->params().set("width", 0.2);
+        const StrandsPtr out = valueAs<StrandsPtr>(part->evaluate(ctx, {StrandsPtr(strands)}));
+        return std::atan2(-(out->strandPoints(0)[6].x - out->strandPoints(0)[0].x), out->strandPoints(0)[6].y - out->strandPoints(0)[0].y);
+    };
+    const float full = opened(1.0f), half = opened(0.5f);
+    EXPECT_GT(full, 0.1f);
+    EXPECT_GT(half, 0.2f * full);
+    EXPECT_LT(half, 0.8f * full);
+    EXPECT_NEAR(opened(0.0f), 0.0f, 1e-6f);
+}
+
+TEST(Parts, APartNodesStrengthSoftensThePartForTheNodesBeforeIt) {
+    // A drawn (hard) part and a Part node of strength s after the Interpolate (its width too small to
+    // open anything): the Interpolate blends across the part as much as s leaves, 1 the hard part, 0
+    // as none; a Part node saved at version 1 or bypassed, or not on the way to the output, leaves
+    // the part hard; a map, field, Value or key sets it; a compound's Part nodes count as its own.
+    Scene scene;
+    struct Case {
+        std::string node, extra, links, neighbors = "6";
+        bool drawn = true, linked = true;
+        float firm = -1.0f;  // the control "firm" (negative: none)
+    };
+    auto graphOf = [&](const Case& c) {
+        std::string graph = defaultGraphJson();
+        auto replace = [&](const std::string& from, const std::string& to) { graph.replace(graph.find(from), from.size(), to); };
+        replace("\"type\": \"Interpolate\"", "\"type\": \"Interpolate\", \"params\": {\"neighbors\": " + c.neighbors + "}");
+        replace("\"type\": \"Scatter\"", "\"type\": \"Scatter\", \"params\": {\"density\": 3000.0}");
+        if (c.node.empty()) return graph;
+        replace("\"nodes\": [", "\"nodes\": [" + c.node + ", " + c.extra);
+        if (c.linked) {
+            replace("{\"from\": \"interpolate\", \"to\": \"length\"",
+                    "{\"from\": \"interpolate\", \"to\": \"opener\", \"input\": \"strands\"}, {\"from\": \"opener\", \"to\": \"length\"");
+        }
+        replace("\"connections\": [", "\"connections\": [" + c.links);
+        return graph;
+    };
+    auto lean = [&](const Case& c) {
+        GroomData d;
+        d.scalp = scene.plane;
+        d.guides = scene.guides;
+        if (c.drawn) d.partsJson = middlePart(*scene.plane).toJson();
+        if (c.firm >= 0.0f) d.controls["firm"] = c.firm;
+        d.graphJson = graphOf(c);
+        return leftOfPartLean(*Groom(d).evaluate(1.0f, 0.0));
+    };
+    auto part = [](const std::string& strength, const std::string& extra = "") {
+        return "{\"name\": \"opener\", \"type\": \"Part\"" + extra + ", \"params\": {\"width\": 1e-6, \"strength\": " + strength + "}}";
+    };
+    auto leanWith = [&](const std::string& node) {
+        Case c;
+        c.node = node;
+        return lean(c);
+    };
+    Case none;
+    none.drawn = false;
+    const float mixed = lean(none), hard = leanWith("");
+    EXPECT_GT(mixed, hard + 0.05f);
+    EXPECT_NEAR(leanWith(part("1.0")), hard, 1e-5f);
+    EXPECT_NEAR(leanWith(part("0.0")), mixed, 1e-5f) << "strength 0: as no part";
+    const float soft = leanWith(part("0.5"));
+    EXPECT_LT(soft, mixed - 0.02f);
+    EXPECT_GT(soft, hard + 0.02f);
+    EXPECT_NEAR(leanWith(part("0.0", ", \"version\": 1")), hard, 1e-5f) << "version 1: the part as drawn";
+    EXPECT_NEAR(leanWith(part("0.0", ", \"bypass\": true")), hard, 1e-5f) << "bypassed";
+    // A map: hard at the part's near end (z 0), fading to none at its far end (z 1).
+    const float mapped = leanWith(part("{\"expression\": \"1 - z\"}"));
+    EXPECT_LT(mapped, mixed - 0.01f);
+    EXPECT_GT(mapped, hard + 0.01f);
+
+    Case apart;
+    apart.node = part("0.0");
+    apart.linked = false;
+    EXPECT_NEAR(lean(apart), hard, 1e-5f) << "linked to nothing";
+
+    // A field plugged into the strength, a Value node's number there, and a key.
+    Case field;
+    field.node = part("1.0", ", \"paramInputs\": [\"strength\"]");
+    field.extra = "{\"name\": \"firmness\", \"type\": \"Expression\", \"params\": {\"expression\": \"1 - z\"}}, ";
+    field.links = "{\"from\": \"firmness\", \"to\": \"opener\", \"input\": \"strength\"}, ";
+    EXPECT_NEAR(lean(field), mapped, 1e-4f);
+    field.extra = "{\"name\": \"firmness\", \"type\": \"Value\", \"params\": {\"kind\": \"number\", \"number\": 0.5}}, ";
+    EXPECT_NEAR(lean(field), soft, 1e-4f);
+    Case keyed;
+    keyed.node = part("1.0", ", \"paramControls\": {\"strength\": \"firm\"}");
+    keyed.firm = 0.0f;
+    EXPECT_NEAR(lean(keyed), mixed, 1e-5f);
+    {
+        // The same groom as the key changes: each evaluation by its own value.
+        GroomData d;
+        d.scalp = scene.plane;
+        d.guides = scene.guides;
+        d.partsJson = middlePart(*scene.plane).toJson();
+        d.controls["firm"] = 0.0f;
+        d.graphJson = graphOf(keyed);
+        GroomSession session(d);
+        ViewRequest request;
+        EXPECT_NEAR(leftOfPartLean(*session.evaluate(request).strands), mixed, 1e-5f);
+        session.setControls({{"firm", 1.0f}});
+        EXPECT_NEAR(leftOfPartLean(*session.evaluate(request).strands), hard, 1e-5f) << "its first evaluation at 1";
+        session.setControls({{"firm", 0.5f}});
+        EXPECT_NEAR(leftOfPartLean(*session.evaluate(request).strands), soft, 1e-5f);
+    }
+
+    // Inside a compound after the Interpolate, its strength the compound's own param.
+    Case compound;
+    compound.node = R"({"name": "opener", "type": "Compound", "params": {"firmness": 0.5, "definition": {"graph": {"version": 1, "output": "p",
+        "nodes": [{"name": "hair", "type": "Input", "params": {"name": "strands", "type": "Strands"}},
+                  {"name": "p", "type": "Part", "params": {"width": 1e-6}}],
+        "connections": [{"from": "hair", "to": "p", "input": "strands"}]}, "expose": {"firmness": "p.strength"}}}})";
+    EXPECT_NEAR(lean(compound), soft, 1e-4f);
+
+    // One neighbor: the guide on the strand's own side sooner the firmer the part (a hard part's at 1).
+    auto nearest = [&](const std::string& strength) {
+        Case c;
+        c.node = part(strength);
+        c.neighbors = "1";
+        return lean(c);
+    };
+    EXPECT_NEAR(nearest("0.99"), nearest("1.0"), 1e-5f) << "no jump just under a hard part";
+}
+
+TEST(Parts, InterpolateFindsThePartingInItsGuides) {
+    // No part drawn: the guides lean apart either side of the middle (a parting combed into them).
+    // partsFrom auto finds it there and keeps the hair apart as the drawn part does; painted, the
+    // two sides blend.
+    Scene scene;
+    auto lean = [&](const char* from, bool drawn) {
+        GroomData d;
+        d.scalp = scene.plane;
+        d.guides = scene.guides;
+        if (drawn) d.partsJson = middlePart(*scene.plane).toJson();
+        std::string graph = defaultGraphJson();
+        const std::string interp = "\"type\": \"Interpolate\"";
+        graph.replace(graph.find(interp), interp.size(),
+                      interp + ", \"params\": {\"neighbors\": 6, \"partsFrom\": \"" + std::string(from) + "\"}");
+        const std::string scatter = "\"type\": \"Scatter\"";
+        graph.replace(graph.find(scatter), scatter.size(), scatter + ", \"params\": {\"density\": 3000.0}");
+        d.graphJson = graph;
+        return leftOfPartLean(*Groom(d).evaluate(1.0f, 0.0));
+    };
+    const float found = lean("auto", false), blended = lean("painted", false), drawn = lean("painted", true);
+    EXPECT_LT(found, blended - 0.1f) << "the parting found keeps the sides apart";
+    EXPECT_NEAR(found, drawn, 0.1f);
 }
 
 TEST(Parts, PartOperatorOpensTheGap) {

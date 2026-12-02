@@ -74,13 +74,13 @@ struct LookChain {
 // values (StageFields): a plugged field's own number (the CPU multiplies the field by it), 1 for a
 // map that is the param's own value.
 //   Interpolate: value[0] limitDistance, [1] followBends (mapped, per strand: BendsCS); flag[0]
-//                samples, [1] preserveLength; ramp: the falloff.
+//                samples, [1] keepLength; ramp: the falloff.
 //   Length: value[0] keep (mapped, per strand), [1] fraction (mapped, per strand), [2] the least
 //           a trimmed strand loses (0), [3] the most (randomness); seed.
 //   Clump: value[0] strength (mapped; negative repels), [1] volumize (mapped, per strand: the lock's
 //          radius), [2] flatness; flag[0] repelRadius's float bits, [1] pastTip extend, [2]
 //          flatten (0 surface, 1 random, 2 direction); value2[0] strengthRandom, [1]
-//          volumizeRandom, [2] copyAmount, [3] strandStrengthRandom; flag2[0-2] flatDirection's float bits; seed;
+//          volumizeRandom, [2] copyAmount; flag2[0-2] flatDirection's float bits; seed;
 //          ramp: the profile; ramp2: volumizeProfile (the lock's radius along it). A Wet's level the same, from its level's
 //          Clump params (WetState), its profile wetLevelProfile at the (dragged) wetness.
 //   Noise: value[0] amplitude (mapped), [1] frequency, [2] fraction (mapped, at the root); flag[0]
@@ -136,7 +136,7 @@ struct LookChain {
 //           ramp: the profile.
 //   RestoreLength: flag[0] mode (0 segments, 1 scale, 2 even), [1] 1 when a stage of the run makes
 //                  its reference (LookStage::from2).
-//   BlendNeighbors: value[0] strength (mapped, per strand); flag[0] preserveLength; ramp: the
+//   BlendNeighbors: value[0] strength (mapped, per strand); flag[0] keepLength; ramp: the
 //                   profile.
 //   Tangle: value[0] strength (mapped, per strand), [1] start, [2] span, [3] reach.
 //   Flow: value[0] lift (degrees; mapped, per strand), [1] bend, [2] rollRandom (radians); seed.
@@ -155,6 +155,13 @@ struct StageParams {
     std::uint64_t seed = 0;
     Ramp ramp;
     bool tabled = false;  // the ramp by point index (RampAlong; Width's and Interpolate's are not)
+    // Its profiles (and its start, end and span along the strand) by each point's share of its
+    // strand's arc length, not its index (profileByArcSince: the node's version reads them so).
+    bool rampByArc = false;
+    // With rampByArc, a length (scene units) its profiles are read over instead of the strand's own:
+    // each point's arc length from the root over it, 1 past it (a Wet's levels: look.slang
+    // profileAbsolute); 0: the strand's.
+    float rampSpan = 0.0f;
     Ramp ramp2;           // a second profile (Clump's volumizeProfile), by point index
     bool hasRamp2 = false;
     // Affect masks. Masked (its affect a map, a field plugged
@@ -478,6 +485,18 @@ struct StageInputs {
     // unit or zero, Displace's unit, Bend's as it is); null: the param's one for every strand.
     // Direction's: each strand's inclination, roll and strength (all three mapped).
     std::shared_ptr<const std::vector<Vec3f>> directions;
+    // Gravity (version 2): each strand's wetness, one a strand of the run's (strandWetness: a Wet
+    // before it); null: none, dry.
+    std::shared_ptr<const std::vector<float>> wetness;
+    // Gravity and Wind (byWidth): each strand's bending length over a 70 micron hair's, one a strand
+    // of the run's (widthBendScales); null: every strand's 1.
+    std::shared_ptr<const std::vector<float>> bendScales;
+    // Noise (coherence clump): the key each strand draws its noise by, one a strand of the run's
+    // (clumpDrawKeys: its clump's, so a clump's strands wave as one); null: each its own ID.
+    std::shared_ptr<const std::vector<std::uint64_t>> drawKeys;
+    // Wind (coherence clump): where each strand reads the gusts, its clump's spot (clumpSpots: its
+    // core strands' mean root), one a strand of the run's; null: its own root.
+    std::shared_ptr<const std::vector<Vec3f>> drawSpots;
     // Blend on the CPU engine: look b's strands (laid out as the run's, look a's), its points what
     // the stage mixes toward (a run's own Blend: its look b's stage).
     StrandsPtr blendWith;

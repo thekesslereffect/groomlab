@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -171,21 +172,50 @@ StrandsPtr resampleStrands(const StrandSet& source, const std::vector<std::size_
 
 namespace {
 
-// Trims strands: each keeps `keep` of its length from the root (mappable). A `fraction` of the
-// strands (mappable; picked by ID, so raising it only adds strands) are trimmed at random, each
-// losing a share of its kept length drawn up to `randomness` (its own draw: raising it scales the
-// trim smoothly): keep x (1 - trim). Lengthening is Transform's scale.
+// Sets strands' lengths: each keeps `keep` of its length from the root (mappable; above 1, version
+// 2: extended straight on from its tip), or (`mode` set) is made `length` long (mappable, scene
+// units). A `fraction` of the strands (mappable; picked by ID, so raising it only adds strands) are
+// trimmed at random, each losing a share of its length drawn up to `randomness` (its own draw:
+// raising it scales the trim smoothly). None is trimmed below `minLength` (one already shorter
+// stays as it is); then a `newGrowth` share of the strands, new hair growing in, are at most a
+// length drawn up to `newGrowthLength` (a tenth of it at the least): the halo of short hair on a head.
 class LengthOp : public Operator {
 public:
     std::string typeName() const override { return op::kLength; }
     std::string category() const override { return "shape"; }
+    // 2: the widths and point channels cut with the strand (withChannelsCut), not squeezed onto it;
+    // `keep` above 1 extends the strand (version 1: at most its length).
+    int version() const override { return 2; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"keep", 1.0, "Share of each strand's length kept from the root, 0-1 (mappable; to lengthen, "
-                                   "Transform's scale)", "fraction"}
-                .range(0, 1),
+            {"mode", std::string("keep"), "keep: each strand keeps `keep` of its length; set: each strand made `length` long", "",
+             {"keep", "set"}},
+            ParamSpec{"keep", 1.0, "Share of each strand's length kept from the root (mappable); above 1 the strand is "
+                                   "extended straight on from its tip", "fraction"}
+                .atLeast(0)
+                .soft(0, 1)
+                .when("mode", {"keep"}),
+            ParamSpec{"length", 10.0, "With set: each strand's length, scene units (mappable: paint where hair is long); "
+                                      "longer than a strand is, it is extended straight on from its tip", "length"}
+                .atLeast(0)
+                .soft(0, 50)
+                .when("mode", {"set"}),
+            ParamSpec{"minLength", 0.0, "No strand is trimmed shorter than this, scene units (one already shorter stays as "
+                                        "it is); 0: no minimum", "length"}
+                .atLeast(0)
+                .soft(0, 20)
+                .adv(),
+            ParamSpec{"newGrowth", 0.0, "Share of the strands that are new hair growing in, 0-1: each at most a length drawn "
+                                        "up to newGrowthLength (on a head about a tenth of the hair, under about 6 cm: the "
+                                        "short halo above the hair and its thinning ends)", "fraction"}
+                .range(0, 1)
+                .adv(),
+            ParamSpec{"newGrowthLength", 6.0, "The longest new hair, scene units (newGrowth's)", "length"}
+                .atLeast(0)
+                .soft(0, 20)
+                .adv(),
             ParamSpec{"fraction", 1.0, "Share of the strands trimmed at random, 0-1 (mappable)", "fraction"}.soft(0, 1),
             ParamSpec{"randomness", 0.0, "The most share of its kept length a strand trimmed at random loses, 0-1 (mappable): "
                                          "each loses up to this (0: no random trim)", "fraction"}
@@ -214,12 +244,64 @@ private:
         lengthField.validate(*in);
         const ScalarField fractionField(params(), "fraction", scalpOf(ctx));
         fractionField.validate(*in);
+        const ScalarField setField(params(), "length", scalpOf(ctx));
+        setField.validate(*in);
         // look.slang's LengthCS, the GPU preview's own (look_cpu.h): in full, or the strands the input
         // changed in, into the last result's copy.
-        const bool local = lengthField.strandLocal() && fractionField.strandLocal() &&
+        const bool local = lengthField.strandLocal() && fractionField.strandLocal() && setField.strandLocal() &&
                            paramsStrandLocal(params(), {"randomness"}, scalpOf(ctx), *in);
-        return rerunChanged(in, local, incremental, result, changed,
-                            EngineStage{gpu::StageKind::Length, params(), scalpOf(ctx)});
+        EngineStage engine{gpu::StageKind::Length, params(), scalpOf(ctx)};
+        engine.nodeVersion = nodeVersion();  // (version 1: at most its length)
+        if (!rerunChanged(in, local, incremental, result, changed, engine)) return false;
+        if (nodeVersion() >= 2) *result = withChannelsCut(in, valueAs<StrandsPtr>(*result));
+        return true;
+    }
+
+    // Version 2: the widths and point channels cut with the strand. Each point of `made` lies on
+    // its strand as it came (LengthCS walks the strand's polyline), at or past the one before: found
+    // there, walking on from the segment the one before was on, it takes the widths and channels
+    // of the strand as they came at that spot. So a taper or a painted channel is cut where the
+    // strand is (version 1 left each point its own: squeezed onto the shorter strand).
+    static StrandsPtr withChannelsCut(const StrandsPtr& in, const StrandsPtr& made) {
+        const bool widths = in->widthsSet() && in->widths().size() == in->pointCount();
+        const std::vector<std::string> names = in->pointChannelNames();
+        if (!widths && names.empty()) return made;
+        auto out = std::make_shared<StrandSet>(*made);  // (its arrays shared until written)
+        std::vector<float>* outWidths = widths ? &out->mutableWidths() : nullptr;
+        std::vector<std::pair<const std::vector<float>*, std::vector<float>*>> channels;
+        for (const std::string& name : names) {
+            const std::vector<float>* from = in->pointChannel(name);
+            std::vector<float>* to = out->mutablePointChannel(name);
+            if (from && to && from->size() == in->pointCount() && to->size() == from->size()) channels.push_back({from, to});
+        }
+        parallelFor(0, in->strandCount(), [&](std::size_t s) {
+            const std::size_t n = in->strandPointCount(s), begin = in->offsets()[s];
+            if (n < 2 || out->strandPointCount(s) != n) return;
+            const Vec3f* a = in->strandPoints(s);
+            const Vec3f* b = out->strandPoints(s);
+            std::size_t seg = 0;
+            for (std::size_t i = 0; i < n; ++i) {
+                // The spot on the polyline as it came: the first segment from `seg` on that holds
+                // the point (to a rounding of its coordinates), else the nearest.
+                std::size_t best = seg;
+                float bestT = 0.0f, bestD = std::numeric_limits<float>::max();
+                for (std::size_t j = seg; j + 1 < n; ++j) {
+                    const Vec3f d = a[j + 1] - a[j];
+                    const float ll = d.dot(d);
+                    const float t = ll > 0.0f ? std::clamp((b[i] - a[j]).dot(d) / ll, 0.0f, 1.0f) : 0.0f;
+                    const float dist = (a[j] + d * t - b[i]).length();
+                    if (dist < bestD) best = j, bestT = t, bestD = dist;
+                    const float scale = 1.0f + std::max({std::abs(a[j].x), std::abs(a[j].y), std::abs(a[j].z)});
+                    if (dist <= 1e-5f * scale) break;
+                }
+                seg = best;
+                const std::size_t k = begin + best;
+                auto at = [&](const std::vector<float>& v) { return v[k] + (v[k + 1] - v[k]) * bestT; };
+                if (outWidths) (*outWidths)[begin + i] = at(in->widths());
+                for (const auto& [from, to] : channels) (*to)[begin + i] = at(*from);
+            }
+        }, 256);
+        return out;
     }
 };
 
@@ -233,15 +315,29 @@ class WidthOp : public Operator {
 public:
     std::string typeName() const override { return op::kWidth; }
     std::string category() const override { return "shape"; }
+    // 2: as real hair, a shaft of one width tapering over its last `tipTaper` (a length, half a
+    // centimetre) unless it was `cut` blunt, varying a fifth from hair to hair (version 1's defaults:
+    // thinning to 0.3 over the whole strand, no variation: mid-lengths rendered a third too thin).
+    int version() const override { return 2; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"width", 0.007, "Width, scene units (mappable, per point: e.g. an expression of t or a point channel)",
                       "width"}
                 .soft(0, 0.05),
-            {"profile", Ramp::linear(1.0f, 0.3f), "Width along the length, root to tip, times width"},
-            ParamSpec{"randomness", 0.0, "Per-strand variation of the width, 0-1 (mappable): up to that share thinner or thicker",
+            ParamSpec{"profile", Ramp::constant(1.0f), "Width along the length, root to tip, times width"}.formerDefault(
+                2, Ramp::linear(1.0f, 0.3f)),
+            ParamSpec{"randomness", 0.2, "Per-strand variation of the width, 0-1 (mappable): up to that share thinner or thicker",
                       "fraction"}
+                .range(0, 1)
+                .formerDefault(2, 0.0),
+            ParamSpec{"tipTaper", 0.5, "How long each hair's tip tapers to a point, scene units (an uncut hair's: about half "
+                                       "a centimetre); 0: no taper", "length"}
+                .atLeast(0)
+                .soft(0, 3)
+                .formerDefault(2, 0.0),
+            ParamSpec{"cut", 0.0, "Share of the hairs cut blunt, 0-1: their tips keep the shaft's width (scalp hair is "
+                                  "mostly cut; fur and uncut hair taper)", "fraction"}
                 .range(0, 1),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv(),
         };
@@ -385,11 +481,22 @@ public:
                                                         "the way to the Output, asks for). 0: keep each strand's. Braided strands keep "
                                                         "the points their weave is drawn with (Braid's resolution)"})
                 .range(0, 1024)
-                .soft(0, 64),
+                .soft(0, 64)
+                .when("mode", {"even", "curvature", "length"}),
             {"mode", std::string("even"), "even: segments for every strand; curvature: fewer points for render and export, "
                                           "fewer for straighter strands, placed where they bend; length: fewer for "
-                                          "shorter strands",
-             "", {"even", "curvature", "length"}},
+                                          "shorter strands; subdivide: smooth strands from few points, each level "
+                                          "doubling the segments along a smooth curve through them (asking the Scatters "
+                                          "for nothing: put it last)",
+             "", {"even", "curvature", "length", "subdivide"}},
+            notAnimatable({"levels", std::int64_t{2}, "With subdivide, renders and exports: each level doubles the segments, a "
+                                                      "smooth curve through the points (0: as they come)"})
+                .range(0, kMaxSubdivideLevels)
+                .when("mode", {"subdivide"}),
+            notAnimatable({"viewportLevels", std::int64_t{1}, "With subdivide, the viewport's levels (fewer draws faster; while a "
+                                                              "param is dragged none, so the GPU previews the nodes before it)"})
+                .range(0, kMaxSubdivideLevels)
+                .when("mode", {"subdivide"}),
             notAnimatable({"minSegments", std::int64_t{3}, "With length or curvature: the fewest segments a strand gets"})
                 .atLeast(1)
                 .soft(1, 16)
@@ -400,11 +507,13 @@ public:
                 .soft(1, 45)
                 .when("mode", {"curvature"}),
             // Braided strands (a Braid's woven hair): a mode and controls of their own (BraidPoints).
-            {"braidMode", std::string("keep"), "Braided strands (a Braid's woven hair), whatever the others' mode: keep: the "
+            ParamSpec{"braidMode", std::string("keep"), "Braided strands (a Braid's woven hair), whatever the others' mode: keep: the "
                                                "points the Braid weaves them with (its resolution); even: braidSegments each; "
                                                "curvature: fewer on their straight runs, placed where they bend; length: "
                                                "fewer for shorter braided strands",
-             "", {"keep", "even", "curvature", "length"}},
+             "", {"keep", "even", "curvature", "length"}}
+                .adv()
+                .when("mode", {"even", "curvature", "length"}),
             notAnimatable({"braidSegments", std::int64_t{0}, "Segments per braided strand: even, that many; curvature, at "
                                                              "most that many; length, the longest braided strand's. 0: as "
                                                              "many as each has"})
@@ -573,12 +682,19 @@ public:
         return true;
     }
 
+    // Subdivided: the levels of this evaluation (the viewport's, the render's, none while dragged).
+    std::uint64_t contextSalt(const EvalContext& ctx) const override {
+        if (params().getString("mode") != "subdivide") return 0;
+        return hash64(0x5DB0u + static_cast<std::uint64_t>(subdivideLevels(params(), ctx)));
+    }
+
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         const StrandsPtr in = requireStrands(inputs, op::kResample);
         const auto segments = static_cast<int>(params().getInt("segments"));
         const std::string mode = params().getString("mode");
+        if (mode == "subdivide") return subdivideStrands(in, subdivideLevels(params(), ctx));
         if (mode != "even" && mode != "length" && mode != "curvature") {
-            throw GraphError("Resample: mode must be even, length or curvature");
+            throw GraphError("Resample: mode must be even, length, curvature or subdivide");
         }
         const bool adaptive = mode != "even";
         const bool byLength = mode == "length";
@@ -699,7 +815,8 @@ void registerWidthOperator(OperatorRegistry& registry) {
 
 void registerResampleOperator(OperatorRegistry& registry) {
     registry.registerType(op::kResample,
-                          {"shape", "Evens out the points along each strand.", "points segments cvs even"},
+                          {"shape", "Evens out the points along each strand, or smooths few points into many (subdivide).",
+                           "points segments cvs even subdivide smooth curves catmull subdivision render resolution"},
                           [] { return std::make_unique<ResampleOp>(); });
 }
 

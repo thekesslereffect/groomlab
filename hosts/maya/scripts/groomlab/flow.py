@@ -33,6 +33,13 @@ def remove_part(groom, name):
     cmds.groomLabParts(groom, remove=name)
 
 
+def set_part_strength(groom, name, strength):
+    """How firmly part `name` parts, 0-1 (1, a drawn part's: hard; 0: none): what lies across it
+    counts 1 - strength as much (Interpolate's guides, BlendNeighbors' neighbours, a Clump's centers)
+    and the Part node opens it that much. One undo step."""
+    cmds.groomLabParts(groom, strength=(name, float(strength)))
+
+
 def clear_parts(groom):
     cmds.groomLabParts(groom, clear=True)
 

@@ -37,7 +37,9 @@ HAIR_ATTRIBUTES = {"color": (COLOR, "FLOAT_COLOR"), "pointColor": (POINT_COLOR, 
                    "rootNormal": (ROOT_NORMAL, "FLOAT_VECTOR"), "rootUV": (ROOT_UV, "FLOAT2"),
                    # RenderData's opacity and HairColor's highlight (shading.py)
                    "opacity": ("opacity", "FLOAT"), "roughness": ("roughness", "FLOAT"),
-                   "specular": ("specular", "FLOAT")}
+                   "specular": ("specular", "FLOAT"),
+                   # RenderData's ellipticity: the Huang model's aspect ratio (shading.py)
+                   "ellipticity": ("ellipticity", "FLOAT")}
 ATTRIBUTES = list(HAIR_ATTRIBUTES)
 OWN_ATTRIBUTES = {STRAND_ID} | {name for name, _ in HAIR_ATTRIBUTES.values()}
 # Graph nodes Blender cannot feed yet (they need the scalp's earlier frames): the panel says so; the

@@ -47,7 +47,9 @@ class FlyawayOp : public Operator {
 public:
     std::string typeName() const override { return op::kFlyaway; }
     // 2: fraction 0.01 by default (nodes saved before keep 0.03: ParamSpec::formerDefault).
-    int version() const override { return 2; }
+    // 3: where strays leave (start) by arc length, not point index; standOut 0.2 for new nodes (the
+    // presets' 0 to 0.35; before 0.5).
+    int version() const override { return 3; }
     // Its strays flagged, on top of an earlier Flyaway's.
     std::vector<ChannelWrite> channelWrites() const override { return {{"flyaway", "", true}}; }
     std::string category() const override { return "look"; }
@@ -55,12 +57,15 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"fraction", 0.01, "Fraction of strands that stray (mappable)", "fraction"}.soft(0, 1).formerDefault(2, 0.03),
-            ParamSpec{"stray", 0.75, "How far strays wander from the flow at the tip, scene units (mappable)", "length"}
+            ParamSpec{"distance", 0.75, "How far strays wander from the flow at the tip, scene units (mappable)", "length"}
+                .renamed("stray")
                 .soft(0, 3),
-            ParamSpec{"frequency", 1.5, "Arcs per strand length (mappable)"}.soft(0, 5),
+            ParamSpec{"frequency", 1.5, "Arcs per strand length (mappable)"}.soft(0, 5).adv(),
             ParamSpec{"start", 0.25, "Where along the length strays leave the flow, 0 root to 1 tip (mappable)"}.range(0, 0.99),
-            ParamSpec{"standOut", 0.5, "How much strays stand out along their root direction, 0-1 (mappable)", "fraction"}.range(0, 1),
-            ParamSpec{"lengthen", 0.15, "Extra length of strays, a fraction of their length (up to; mappable)"}.atLeast(0).soft(0, 1),
+            ParamSpec{"standOut", 0.2, "How much strays stand out along their root direction, 0-1 (mappable)", "fraction"}
+                .range(0, 1)
+                .formerDefault(3, 0.5),
+            ParamSpec{"lengthen", 0.15, "Extra length of strays, a fraction of their length (up to; mappable)"}.atLeast(0).soft(0, 1).adv(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv(),
         };
     }
@@ -85,7 +90,7 @@ private:
         const StrandsPtr in = requireStrands(inputs, op::kFlyaway);
         const ScalpMesh* scalp = scalpOf(ctx);
         const ScalarField fractionField(params(), "fraction", scalp);
-        const ScalarField strayField(params(), "stray", scalp);
+        const ScalarField strayField(params(), "distance", scalp);
         fractionField.validate(*in);
         strayField.validate(*in);
         const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
@@ -125,16 +130,18 @@ private:
         auto strayed = [&](std::size_t s) {
             return unitFloat(hashCombine(out->ids()[s], seed ^ 0xF1A7)) < fractionField.at(*out, s) && out->strandPointCount(s) >= 2;
         };
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (version 3: where strays leave by arc length)
         if (!last) {
             std::vector<std::uint8_t> strays(out->strandCount(), 0);
             parallelFor(0, out->strandCount(), [&](std::size_t s) { strays[s] = strayed(s); });
-            gpu::runStageInto(gpu::StageKind::Flyaway, params(), in, scalp, *out);
+            gpu::runStageInto(gpu::StageKind::Flyaway, reader, in, scalp, *out);
             for (std::size_t s = 0; s < strays.size(); ++s) {
                 if (strays[s]) flag[s] = 1.0f;
             }
         } else {
             positionsOfLast(*out, last, *incremental);  // the strands left alone, as they were made
-            gpu::runStageOnStrands(gpu::StageKind::Flyaway, params(), in, changes->strands, scalp, *out);
+            gpu::runStageOnStrands(gpu::StageKind::Flyaway, reader, in, changes->strands, scalp, *out);
             for (const std::uint32_t s : changes->strands) flag[s] = strayed(s) ? 1.0f : had ? (*had)[s] : 0.0f;
             *changed = *changes;
         }
@@ -161,6 +168,9 @@ private:
 class TangleOp : public Operator {
 public:
     std::string typeName() const override { return op::kTangle; }
+    // 2: its window (start, span) by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
     std::vector<ParamSpec> paramSpecs() const override {
@@ -177,7 +187,7 @@ public:
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Strands stick only to strands of their own clump (this channel, which a Clump writes), never "
                       "across the gap to the next clump; empty, or a channel the strands lack: across clumps"}
-                .readsChannel(true),
+                .readsChannel(true).adv(),
             ParamSpec{"regionChannel", std::string("region"),
                       "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands stick "
                       "only to strands of their own region; empty, or a channel the strands lack: across regions"}
@@ -186,7 +196,8 @@ public:
             ParamSpec{"reach", 0.25, "How far a strand is pulled to its partner at most, scene units (mappable): farther "
                                      "apart there, they do not stick (0: no limit)", "length"}
                 .atLeast(0)
-                .soft(0, 1),
+                .soft(0, 1)
+                .adv(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv(),
         };
     }
@@ -280,7 +291,9 @@ public:
         // here.
         gpu::StageInputs partners;
         partners.tangle = gpu::tangleInputs(*in, *state);
-        const StrandsPtr made = gpu::runStage(gpu::StageKind::Tangle, params(), in, scalpOf(ctx), std::move(partners));
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (version 2: its window by arc length)
+        const StrandsPtr made = gpu::runStage(gpu::StageKind::Tangle, reader, in, scalpOf(ctx), std::move(partners));
         remember(made, std::move(state));
         return made;
     }
@@ -522,6 +535,12 @@ public:
                                                          "strands group into as many as it allows"})
                 .range(0, 100000)
                 .soft(0, 5000),
+            notAnimatable(ParamSpec{"triangleBudget", std::int64_t{0},
+                                    "The most triangles the cards may make (0: no limit): over it, fewer segments along "
+                                    "each card (its texture as it is: segments only add or remove edge loops), then "
+                                    "fewer cards; a note says what it took"}
+                              .range(0, 100000000)
+                              .soft(0, 200000)),
             notAnimatable({"variations", std::int64_t{16}, "Textures the cards share: alike cards (length, width, how their strands "
                                                            "lie, color) use one, for sharper textures in the same atlas (0: every "
                                                            "card its own)"})
@@ -539,16 +558,15 @@ public:
                                                           "an X, 3 a star, up to 6"})
                 .range(2, 6)
                 .adv(),
-            notAnimatable({"braids", true, "Braided strands (a Braid node's braidId channel) make one card set per braid "
-                                           "(braidCards); off, they are carded by their clumps"})
-                .when("featherMode", {"auto", "perVane", "off"})
-                .adv(),
             ParamSpec{"braidCards", std::string("sections"), "What a braid becomes: sections (a tube along each of its "
                                                              "sections, winding over and under the others: the weave in "
                                                              "the mesh), tube (one tube around the braid, its texture the "
                                                              "braid unrolled; a cornrow the top of one, open to the scalp) "
-                                                             "or cross (crossCount flat cards crossed along it, a cornrow "
-                                                             "one lying on the scalp)", "", {"sections", "tube", "cross"}}
+                                                             "cross (crossCount flat cards crossed along it, a cornrow "
+                                                             "one lying on the scalp) or clumps (no card set of its own: "
+                                                             "carded by its clumps, as the other hair). Braided strands are "
+                                                             "a Braid node's braidId channel", "",
+                                                             {"sections", "tube", "cross", "clumps"}}
                 .when("featherMode", {"auto", "perVane", "off"})
                 .adv(),
             notAnimatable({"braidSides", std::int64_t{6}, "Quads around a braid's tubes (braidCards sections or tube; a "
@@ -557,11 +575,12 @@ public:
                 .when("braidCards", {"sections", "tube"})
                 .adv(),
             notAnimatable({"segmentsByLength", true, "Segments in proportion to each card's length: `segments` for the longest, "
-                                                      "fewer for short ones (the UVs don't change)"})
+                                                      "fewer for short ones (the UVs don't change); feathers' cards too, "
+                                                      "featherSegments for the longest feather"})
                 .in("Shape")
-                .when("featherMode", {"auto", "perVane", "off"})
                 .adv(),
-            notAnimatable({"minSegments", std::int64_t{2}, "With segmentsByLength: the fewest segments a card gets"})
+            notAnimatable({"minSegments", std::int64_t{2}, "With segmentsByLength: the fewest segments a card (a feather's "
+                                                           "too) gets"})
                 .range(1, 256)
                 .soft(1, 16)
                 .in("Shape")
@@ -587,15 +606,6 @@ public:
                 .soft(1, 16)
                 .in("Feathers")
                 .when("featherMode", {"auto", "perFeather"}),
-            notAnimatable({"featherSegmentsByLength", true, "Segments in proportion to each feather's length: Feather Segments "
-                                                                 "for the longest, fewer for short feathers"})
-                .in("Feathers")
-                .when("featherMode", {"auto", "perFeather"}),
-            notAnimatable({"featherMinSegments", std::int64_t{2}, "With Feather Segments by Length: the fewest segments a feather gets"})
-                .range(1, 256)
-                .soft(1, 16)
-                .in("Feathers")
-                .when("featherSegmentsByLength", {"true"}),
             notAnimatable({"featherMinLength", 0.0, "Feathers shorter than this share of the longest make no card (drop small down "
                                                     "feathers at low LODs)", "fraction"})
                 .range(0, 1)
@@ -639,34 +649,25 @@ public:
                 .in("Separation")
                 .when("featherMode", {"auto", "perFeather"})
                 .formerDefault(2, 0.05),
-            notAnimatable({"separationIterations", std::int64_t{8}, "Passes of the cards' separation (separation, "
-                                                                    "featherSeparation): more settle crowded cards further"})
-                .range(1, 64)
-                .soft(1, 16)
-                .in("Separation")
-                .adv(),
             notAnimatable({"atlasSize", std::int64_t{2048}, "Atlas resolution to bake (pixels); several Cards nodes share one "
                                                             "atlas and bake, at the largest of theirs", "pixels"})
                 .range(16, 16384)
                 .soft(256, 8192)
-                .in("Texture"),
-            notAnimatable({"padding", std::string("Full"),
-                           "How baked values spread outside strand coverage: Full fills all empty texels from the nearest "
-                           "strand for mip-safe textures; None leaves them undilated. Coverage is never padded", "",
-                           {"Full", "None"}})
                 .in("Texture"),
             notAnimatable({"strandsRootFade", 0.06, "Share of each strands card, from its root, over which coverage fades in so "
                                                       "hair cards blend into the scalp and each other (0: none)", "fraction"})
                 .range(0, 1)
                 .soft(0, 0.2)
                 .in("Texture")
-                .when("featherMode", {"auto", "perVane", "off"}),
+                .when("featherMode", {"auto", "perVane", "off"})
+                .adv(),
             notAnimatable({"featherRootFade", 0.0, "Share of each feather card, from its shaft root, over which coverage fades in "
                                                       "(0 keeps the feather texture planted at the scalp)", "fraction"})
                 .range(0, 1)
                 .soft(0, 0.2)
                 .in("Texture")
-                .when("featherMode", {"auto", "perFeather"}),
+                .when("featherMode", {"auto", "perFeather"})
+                .adv(),
             notAnimatable({"thinnestStrand", 0.0, "Minimum solid strand width in atlas pixels. 0 preserves the upstream Width node "
                                                   "and its root-to-tip profile with antialiased fractional coverage; raise it only for "
                                                   "alpha-tested cards that need minimum solid pixels. Several Cards nodes share one "
@@ -728,8 +729,8 @@ public:
                        : style == "cross" ? CardSettings::CrossStyle::Cross
                                           : CardSettings::CrossStyle::Auto;
         s.crossCount = static_cast<int>(params().getInt("crossCount"));
-        s.braids = params().getBool("braids");
         const std::string braidCards = params().getString("braidCards");
+        s.braids = braidCards != "clumps";  // (clumps: braided strands carded by their clumps)
         s.braidCards = braidCards == "cross"  ? CardSettings::BraidCards::Cross
                        : braidCards == "tube" ? CardSettings::BraidCards::Tube
                                               : CardSettings::BraidCards::Sections;
@@ -742,15 +743,15 @@ public:
                         : featherMode == "off"      ? CardSettings::FeatherMode::Off
                                                     : CardSettings::FeatherMode::Auto;
         s.featherSegments = static_cast<int>(params().getInt("featherSegments"));
-        s.featherSegmentsByLength = params().getBool("featherSegmentsByLength");
-        s.featherMinSegments = static_cast<int>(params().getInt("featherMinSegments"));
+        s.featherSegmentsByLength = s.segmentsByLength;  // (one setting for hair's and feathers' cards)
+        s.featherMinSegments = s.minSegments;
         s.featherFollowBarbs = static_cast<float>(params().getDouble("followBarbs"));
         s.featherMinLength = static_cast<float>(params().getDouble("featherMinLength"));
         s.featherSpine = params().getBool("featherSpine");
         s.featherFlatten = static_cast<float>(params().getDouble("featherFlatten"));
         s.separation = static_cast<float>(params().getDouble("separation"));
         s.featherSeparation = static_cast<float>(params().getDouble("featherSeparation"));
-        s.separationIterations = static_cast<int>(params().getInt("separationIterations"));
+        s.separationIterations = 8;  // (the separation's passes: enough to settle crowded cards)
         // Only the feathers (perFeather) or only the hair (off): the cards are made from those
         // strands alone, so what the others do never makes this node's bake stale.
         StrandsPtr source = in;
@@ -766,6 +767,43 @@ public:
         auto layer = std::make_shared<CardMesh>();
         layer->nodes = {nodePath()};  // every card: node 0
         layer->cards = makeCards(*source, scalpOf(ctx), s);
+        // A triangle budget: over it, the segments along each card scaled down by the share over
+        // (to their least), then the cards' most, made again until within it (a few tries).
+        const auto budget = static_cast<std::size_t>(std::max<std::int64_t>(0, params().getInt("triangleBudget")));
+        if (budget > 0) {
+            auto triangles = [](const std::vector<CardMesh::Card>& cards) {
+                std::size_t t = 0;
+                for (const CardMesh::Card& c : cards) {
+                    t += 2 * static_cast<std::size_t>(std::max(c.stations - 1, 0)) * static_cast<std::size_t>(std::max(c.across, 1));
+                }
+                return t;
+            };
+            const int segmentsWere = s.segments, featherSegmentsWere = s.featherSegments;
+            std::size_t made = triangles(layer->cards);
+            for (int tries = 0; tries < 6 && made > budget && !layer->cards.empty(); ++tries) {
+                const double share = static_cast<double>(budget) / static_cast<double>(made);
+                const int least = std::max(1, s.segmentsByLength ? s.minSegments : 1);
+                const int featherLeast = std::max(1, s.featherSegmentsByLength ? s.featherMinSegments : 1);
+                const int segments = std::max(least, static_cast<int>(std::floor(s.segments * share)));
+                const int featherSegments = std::max(featherLeast, static_cast<int>(std::floor(s.featherSegments * share)));
+                if (segments < s.segments || featherSegments < s.featherSegments) {
+                    s.segments = segments;
+                    s.featherSegments = featherSegments;
+                } else {
+                    // (At their least: fewer cards.)
+                    const int cards = static_cast<int>(layer->cards.size());
+                    s.maxCards = std::max(1, std::min(s.maxCards > 0 ? s.maxCards : cards, static_cast<int>(std::floor(cards * share))));
+                }
+                layer->cards = makeCards(*source, scalpOf(ctx), s);
+                made = triangles(layer->cards);
+            }
+            if (s.segments != segmentsWere || s.featherSegments != featherSegmentsWere || s.maxCards != params().getInt("maxCards")) {
+                ctx.note("triangleBudget " + std::to_string(budget) + ": " + std::to_string(made) + " triangles at " +
+                         std::to_string(s.segments) + " segments" +
+                         (s.maxCards != params().getInt("maxCards") ? ", at most " + std::to_string(s.maxCards) + " cards" : "") +
+                         (made > budget ? " (still over: fewer clumps or a larger budget)" : ""));
+            }
+        }
         const float strandsRootFade = static_cast<float>(params().getDouble("strandsRootFade"));
         const float featherRootFade = static_cast<float>(params().getDouble("featherRootFade"));
         for (CardMesh::Card& card : layer->cards) {
@@ -775,7 +813,7 @@ public:
         }
         layer->atlasSize = static_cast<int>(params().getInt("atlasSize"));
         layer->thinnestStrand = static_cast<float>(params().getDouble("thinnestStrand"));
-        layer->dilate = params().getString("padding") != "None";
+        layer->dilate = true;  // (every empty texel filled from the nearest strand: mip-safe textures)
         auto out = std::make_shared<StrandSet>(*in);
         out->addCardLayer(std::move(layer));
         return StrandsPtr(out);

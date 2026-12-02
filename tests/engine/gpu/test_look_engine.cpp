@@ -321,6 +321,12 @@ struct LookGraph {
         if (params.find("\"count\"") == std::string::npos) params.insert(params.find('{') + 1, R"("count": 60, )");
         return params;
     }
+    // The Clump's params letting it stretch its strands (unless they say keepLength): the uneven
+    // graph's lengths, and so its point counts after a Resample by length, come from the Clump.
+    static std::string unevenLengths(std::string params) {
+        if (params.find("\"keepLength\"") == std::string::npos) params.insert(params.find('{') + 1, R"("keepLength": false, )");
+        return params;
+    }
     // A Curl's params adding no points (tolerance 0, unless they say one): the GPU runs a Curl at
     // the points it is given (one that added points is the CPU's: CurlAddingPointsIsTheCpus), so a
     // drag whose curls would want more a turn compares with the CPU's at the same points.
@@ -336,7 +342,7 @@ struct LookGraph {
         std::string j = R"({"nodes": [
         {"name": "scalp", "type": "Scalp"},
         {"name": "scatter", "type": "Scatter", )" + scatter + R"(},
-        {"name": "clump", "type": "Clump", )" + ownCenters(clump) + "},\n";
+        {"name": "clump", "type": "Clump", )" + ownCenters(uneven ? unevenLengths(clump) : clump) + "},\n";
         if (guides) {
             j += R"({"name": "guides", "type": "Guides"}, {"name": "interpolate", "type": "Interpolate", )" + interpolate +
                  "},\n";
@@ -1191,10 +1197,11 @@ TEST_P(LookEngineTest, WeightedCurlAsTheCpuDoes) {
     }
 
     // Overstretched (a weight far past what the curls' turns can take): the curls hanging below
-    // the most turns go straight, on the GPU as on the CPU.
+    // the most turns go straight, on the GPU as on the CPU. (Version 1's weight, by the turns below:
+    // as real hair's, version 2's, these small curls on short strands barely stretch.)
     {
         LookGraph g;
-        g.curl = R"("params": {"radius": 0.1, "frequency": 0.8, "weight": 6.0})";
+        g.curl = R"("version": 1, "params": {"radius": 0.1, "frequency": 0.8, "weight": 6.0})";
         GroomSession session(groom(g.json()));
         ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
         const GraphDocument& doc = *session.viewDocument();
@@ -1214,8 +1221,8 @@ TEST_P(LookEngineTest, WeightedCurlAsTheCpuDoes) {
     // the CPU exactly and on the GPU within its rounding; the hanging ones change.
     {
         LookGraph g, plain;
-        g.curl = R"("params": {"radius": 0.2, "frequency": 1.0, "weight": 2.0})";
-        plain.curl = R"("params": {"radius": 0.2, "frequency": 1.0})";
+        g.curl = R"("version": 1, "params": {"radius": 0.2, "frequency": 1.0, "weight": 2.0})";  // (version 1: as above)
+        plain.curl = R"("version": 1, "params": {"radius": 0.2, "frequency": 1.0})";
         GroomSession session(groom(g.json())), unweighted(groom(plain.json()));
         ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
         ASSERT_TRUE(unweighted.evaluate(ViewRequest{}).strands);
@@ -1319,8 +1326,8 @@ TEST_P(LookEngineTest, MappedParamsPerStrandAndPerPoint) {
 }
 
 TEST_P(LookEngineTest, MoreMappedParamsPerStrand) {
-    // Each by an expression per strand (reading no positions): the Clump's flatness, strengthRandom
-    // and strandStrengthRandom, Length's randomness, Noise's frequency, Curl's frequency, randomness,
+    // Each by an expression per strand (reading no positions): the Clump's flatness and
+    // strengthRandom, Length's randomness, Noise's frequency, Curl's frequency, randomness,
     // phase, phaseRandom and spacingRandom, Width's randomness; then a weighted Curl's weight and a
     // Curl coherent by clump (its numbers at each clump's first core strand). From the Clump (the
     // first stage the GPU changes): the graph's own values.
@@ -1329,8 +1336,7 @@ TEST_P(LookEngineTest, MoreMappedParamsPerStrand) {
     // (A ribbon turned at random per clump: one lying along the scalp on strands straight out of it is
     // the CPU's, ClumpVariesItsClumpsAsTheCpuDoes.)
     g.clump = R"("params": {"strength": 0.8, "flatAlong": "random", "flatness": {"expression": "rand", "min": 0.0, "max": 0.9},
-                            "strengthRandom": {"expression": "rand", "min": 0.0, "max": 0.6},
-                            "strandStrengthRandom": {"expression": "rand", "min": 0.0, "max": 0.5}})";
+                            "strengthRandom": {"expression": "rand", "min": 0.0, "max": 0.6}})";
     g.lengthNode = R"("params": {"keep": 0.9, "fraction": 0.7, "randomness": {"expression": "rand", "min": 0.1, "max": 0.6}})";
     g.noise = R"("params": {"amplitude": 0.3, "frequency": {"expression": "rand", "min": 0.5, "max": 2.5}, "octaves": 2})";
     g.curl = R"("params": {"radius": 0.1, "frequency": {"expression": "rand", "min": 0.4, "max": 1.2},
@@ -1568,6 +1574,7 @@ TEST_P(LookEngineTest, AMillionRootGridTakesWidthDrags) {
             n["params"]["gridRows"] = 1000;
             n["params"]["gridColumns"] = 1000;
         }
+        if (n["type"] == "Width") n["params"]["randomness"] = 0.0;  // (each width the dragged one at the root)
     }
     for (const float density : {0.1f, 1.0f}) {
         SCOPED_TRACE(density);
@@ -1737,6 +1744,9 @@ TEST_P(LookEngineTest, ANegativeClumpRepelsAsTheCpuDoes) {
     // way its rounding decides, the GPU's and the CPU's apart by up to 1e-3 there.)
     LookGraph g;
     g.clump = R"("version": 1, "params": {"strength": -0.7, "repelRadius": 0.6})";
+    // (A wave of Noise over the 3-unit strands, as it was per strand length: its frequency per unit
+    // along the hair.)
+    g.noise = R"("params": {"amplitude": 0.3, "frequency": 0.33, "octaves": 2})";
     EXPECT_GPU_MATCHES(g.json(), gpu::Overrides{}, g.json());
     LookGraph pull = g;
     pull.clump = R"("version": 1, "params": {"strength": 0.8, "repelRadius": 0.6})";
@@ -1882,7 +1892,7 @@ TEST_P(LookEngineTest, InterpolateGivesWhatTheCpuBlends) {
     reach.interpolate = R"("params": {"limitDistance": 0.9})";
     EXPECT_GPU_MATCHES(g.json(), (gpu::Overrides{{"interpolate", {{"limitDistance", 0.9}}}}), reach.json());
     LookGraph flat = g;
-    flat.interpolate = R"("params": {"preserveLength": false, "smoothGuides": false})";
+    flat.interpolate = R"("params": {"keepLength": false, "smoothGuides": false})";
     EXPECT_GPU_MATCHES(flat.json(), gpu::Overrides{}, flat.json());
     LookGraph directions = g;
     directions.interpolate = R"("params": {"blend": "directions"})";
@@ -1990,13 +2000,13 @@ TEST(GpuPreview, AScriptNodeRunsOnTheCpu) {
 }
 
 TEST(GpuPreview, ASubdivideOfNoViewportLevelsHandsOn) {
-    // A Subdivide at the end: of no viewport levels it hands its input on in the viewport, so the
+    // A subdividing Resample at the end: of no viewport levels it hands its input on in the viewport, so the
     // nodes before it run on the GPU; of some, its smooth points are the CPU's.
     const auto doc = [](int viewportLevels) {
         return loadGraphJson(R"({"version": 1, "output": "out",
           "nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "scatter", "type": "Scatter"},
                     {"name": "clump", "type": "Clump"},
-                    {"name": "smooth", "type": "Subdivide", "params": {"viewportLevels": )" + std::to_string(viewportLevels) + R"(}},
+                    {"name": "smooth", "type": "Resample", "params": {"mode": "subdivide", "viewportLevels": )" + std::to_string(viewportLevels) + R"(}},
                     {"name": "out", "type": "Output"}],
           "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "clump", "input": "strands"},
                           {"from": "clump", "to": "smooth", "input": "strands"}, {"from": "smooth", "to": "out", "input": "strands"}]})");
@@ -2010,26 +2020,20 @@ TEST(GpuPreview, ASubdivideOfNoViewportLevelsHandsOn) {
 }
 
 TEST(GpuPreview, AClumpVaryingEachStrandsPullRunsOnTheGpu) {
-    // strandStrengthRandom: ClumpCS scales each strand's pull by its draw (the strand data's w), so a
-    // Clump using it keeps the GPU, its share in value2[3].
-    const auto doc = [](double random) {
-        return loadGraphJson(R"({"version": 1, "output": "out",
+    // A strength of rand (each strand's pull its own share): the Clump keeps the GPU, its strength a
+    // field read at each strand.
+    const GraphDocument d = loadGraphJson(R"({"version": 1, "output": "out",
           "nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "scatter", "type": "Scatter"},
-                    {"name": "clump", "type": "Clump", "params": {"strandStrengthRandom": )" + std::to_string(random) + R"(}},
+                    {"name": "clump", "type": "Clump", "params": {"strength": {"expression": "1 - 0.5 * rand"}}},
                     {"name": "out", "type": "Output"}],
           "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "clump", "input": "strands"},
                           {"from": "clump", "to": "out", "input": "strands"}]})");
-    };
-    for (const double random : {0.0, 0.5}) {
-        const GraphDocument d = doc(random);
-        gpu::LookChain chain;
-        std::string why;
-        ASSERT_TRUE(gpu::findLookChain(d, &chain, &why)) << why;
-        gpu::LookParams params;
-        ASSERT_TRUE(gpu::readLookParams(d, chain, {}, &params, &why)) << why;
-        ASSERT_FALSE(params.stages.empty());
-        EXPECT_FLOAT_EQ(params.stages.back().value2[3], static_cast<float>(random));
-    }
+    gpu::LookChain chain;
+    std::string why;
+    ASSERT_TRUE(gpu::findLookChain(d, &chain, &why)) << why;
+    gpu::LookParams params;
+    ASSERT_TRUE(gpu::readLookParams(d, chain, {}, &params, &why)) << why;
+    ASSERT_FALSE(params.stages.empty());
 }
 
 TEST(GpuPreview, StageTableNamesRealTypesAndParams) {
@@ -2961,7 +2965,21 @@ TEST_P(LookEngineTest, PartLeansAwayAsTheCpuDoes) {
         EXPECT_LT(alone.positions.mean, kMeanTolerance);
         expectClose(runAndCompare(session, {}, session, guides ? "interpolate" : "clump"));
     }
-    const std::pair<const char*, double> drags[] = {{"strength", 0.4}, {"width", 0.8}};
+    {
+        // Its strength softens the drawn parts the Clump before it reads (Graph::softenedParts):
+        // a drag of it is the CPU's, which makes the Clump again.
+        LookGraph g;
+        g.after = "Part";
+        GroomData data = groom(g.json());
+        data.partsJson = meridianParts(*data.scalp);
+        GroomSession session(data);
+        ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+        std::string why;
+        EXPECT_FALSE(gpu::previewableOverrides(*session.viewDocument(), {{"after", {{"strength", 0.4}}}}, &why));
+        EXPECT_NE(why.find("softens"), std::string::npos) << why;
+        EXPECT_TRUE(gpu::previewableOverrides(*session.viewDocument(), {{"after", {{"width", 0.8}}}}, &why)) << why;
+    }
+    const std::pair<const char*, double> drags[] = {{"width", 0.8}};
     for (const auto& [param, value] : drags) {
         LookGraph g;
         g.after = "Part";
@@ -3206,12 +3224,53 @@ TEST_P(LookEngineTest, GravityHangsAsTheCpuDoes) {
                        withParam(graph, "after", "stiffnessProfile", nlohmann::json::parse("[[0, 1], [0.5, 0.1], [1, 0]]")));
 }
 
+TEST_P(LookEngineTest, WetHairHangsAsTheCpuDoes) {
+    // A wetness channel (a Wet's; here an Attribute's, varying per strand) before Gravity: each
+    // strand hangs by its own wetness on the GPU as on the CPU, from Gravity and from a Noise
+    // before it in the run.
+    const std::string graph = withoutClearance(chainGraph(
+        {{"Attribute", R"("params": {"name": "wetness", "value": {"expression": "rand", "min": 0.0, "max": 1.0}})"},
+         {"Noise", R"("params": {"amplitude": 0.1, "frequency": 0.3})"},
+         {"Gravity", R"("params": {"hairScale": 10.0})"}}));
+    GroomSession session(groom(graph));
+    ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+    {
+        const Prepared p = prepare(session, {}, "n2");
+        ASSERT_EQ(p.chain.stages.front().kind, gpu::StageKind::Gravity);
+        ASSERT_TRUE(p.run.inputs.front().wetness) << "the strands' wetness handed to the run";
+    }
+    expectClose(runAndCompare(session, {}, session, "n2"));
+    expectClose(runAndCompare(session, {}, session, "n1"));
+}
+
+TEST_P(LookEngineTest, ByWidthHangsAndBlowsAsTheCpuDoes) {
+    // byWidth on Gravity and Wind, each strand's width varying (a Width before them in the run,
+    // its randomness): each bends by its own width on the GPU as on the CPU, from each node and from
+    // the Width (the widths it makes in the run handed on as the strands take them).
+    const std::pair<std::string, std::string> nodes[] = {
+        {"Gravity", R"("params": {"hairScale": 10.0, "byWidth": true})"},
+        {"Wind", R"("params": {"hairScale": 10.0, "byWidth": true, "strength": 0.3, "gust": 0.0, "turbulence": 0.0})"}};
+    for (const auto& [type, params] : nodes) {
+        SCOPED_TRACE(type);
+        const std::string graph = withoutClearance(chainGraph(
+            {{"Width", R"("params": {"width": 0.004, "randomness": 0.5, "tipTaper": 0.0})"}, {type, params}}));
+        GroomSession session(groom(graph));
+        ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+        {
+            const Prepared p = prepare(session, {}, "n1");
+            ASSERT_TRUE(p.run.inputs.front().bendScales) << "the strands' bending lengths handed to the run";
+        }
+        expectClose(runAndCompare(session, {}, session, "n1"));
+        expectClose(runAndCompare(session, {}, session, "n0"));
+    }
+}
+
 TEST_P(LookEngineTest, FlyawaysStrayAsTheCpuDoes) {
     // Strays (a fraction by ID, then by a map per strand) wandering, standing out and lengthened,
     // from Flyaway and from Interpolate; a dab; drags of each of its numbers and its seed.
     const std::string params[] = {
-        R"("params": {"fraction": 0.3, "stray": 0.9, "standOut": 0.4, "lengthen": 0.3, "start": 0.2, "seed": 5})",
-        R"("params": {"fraction": {"expression": "0.5 * rand", "min": 0.0, "max": 1.0}, "stray": {"expression": "0.5 + rand", "min": 0.0, "max": 2.0},
+        R"("params": {"fraction": 0.3, "distance": 0.9, "standOut": 0.4, "lengthen": 0.3, "start": 0.2, "seed": 5})",
+        R"("params": {"fraction": {"expression": "0.5 * rand", "min": 0.0, "max": 1.0}, "distance": {"expression": "0.5 + rand", "min": 0.0, "max": 2.0},
                       "frequency": 2.5})"};
     for (const std::string& p : params) {
         SCOPED_TRACE(p);
@@ -3233,7 +3292,7 @@ TEST_P(LookEngineTest, FlyawaysStrayAsTheCpuDoes) {
     g.after = "Flyaway";
     g.afterParams = params[0];
     const std::string graph = g.json();
-    const std::pair<const char*, double> drags[] = {{"stray", 1.6},   {"standOut", 0.8}, {"lengthen", 0.6}, {"start", 0.5},
+    const std::pair<const char*, double> drags[] = {{"distance", 1.6},   {"standOut", 0.8}, {"lengthen", 0.6}, {"start", 0.5},
                                                     {"frequency", 3.0}, {"fraction", 0.5}, {"seed", 9.0}};
     for (const auto& [param, value] : drags) {
         SCOPED_TRACE(param);
@@ -3253,7 +3312,7 @@ TEST_P(LookEngineTest, CollideKeepsStrandsOutAsTheCpuDoes) {
         bool collider;
     };
     const std::string shallow = R"("params": {"offset": 0.12, "maxDepth": 0.6})", deep = R"("params": {"offset": 0.12, "maxDepth": 3.0})";
-    const std::string hang = R"("params": {"strength": 1.6, "stiffness": 0.2})";
+    const std::string hang = R"("version": 1, "params": {"strength": 1.6, "stiffness": 0.2})";  // (version 1: hung into the scalp at any length)
     const Case cases[] = {{"through a ball", {{"Collide", shallow}}, true},
                           {"hung into the scalp", {{"Gravity", hang}, {"Collide", deep}}, false},
                           {"hung into the scalp and through a ball", {{"Gravity", hang}, {"Collide", shallow}}, true}};
@@ -3387,7 +3446,9 @@ TEST_P(LookEngineTest, CollideKeepsStrandsOutAsTheCpuDoes) {
                 EXPECT_LE(c.positions.mean, std::max(kMeanTolerance, 2.0 * sensitive.mean));
                 EXPECT_LE(c.over, sensitiveOver);
             }
-            EXPECT_LT(c.widthMax, 1e-5);
+            // (Width's tip taper is by the length left to the tip: points rounded otherwise taper a
+            // little otherwise, within a few hundredths of the width.)
+            EXPECT_LT(c.widthMax, afterRounding ? 2e-4 : 1e-5);
         };
         expectCollided(runAndCompare(session, {}, session, collideNode), false);
         expectCollided(runAndCompare(session, {}, session, "interpolate"), rounded);
@@ -3433,7 +3494,7 @@ TEST_P(LookEngineTest, CollideSoftensAsTheCpuDoes) {
     const char* const params[] = {R"("params": {"offset": 0.12, "maxDepth": 0.6, "softness": 0.3})",
                                   R"("params": {"offset": 0.12, "maxDepth": 0.6, "softness": 1.5})",
                                   R"("params": {"offset": 0.12, "maxDepth": 3.0, "softness": 1.0})"};
-    const std::string hang = R"("params": {"strength": 1.6, "stiffness": 0.2})";
+    const std::string hang = R"("version": 1, "params": {"strength": 1.6, "stiffness": 0.2})";  // (version 1: hung into the scalp at any length)
     for (const char* p : params) {
         for (const bool hung : {false, true}) {
             SCOPED_TRACE(std::string(p) + (hung ? ", hung into the scalp" : ", through a ball"));
@@ -3570,11 +3631,11 @@ TEST_P(LookEngineTest, CurlCoilsByTheStrandsWidthsAsTheCpuDoes) {
 TEST_P(LookEngineTest, GravityFlyawaysAndCollideStayInTheBounds) {
     // lookBounds grown by Gravity, Flyaway and Collide, at values far past the graph's.
     const std::string graph = chainGraph({{"Gravity", R"("params": {"strength": 0.5})"},
-                                          {"Flyaway", R"("params": {"fraction": 0.4, "stray": 0.8, "lengthen": 0.3})"},
+                                          {"Flyaway", R"("params": {"fraction": 0.4, "distance": 0.8, "lengthen": 0.3})"},
                                           {"Collide", R"("params": {"offset": 0.2})"}});
     GroomSession session(groom(graph));
     ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
-    const gpu::Overrides drag{{"n0", {{"strength", 2.0}}}, {"n1", {{"stray", 2.5}, {"lengthen", 0.9}, {"standOut", 1.0}}}};
+    const gpu::Overrides drag{{"n0", {{"strength", 2.0}}}, {"n1", {{"distance", 2.5}, {"lengthen", 0.9}, {"standOut", 1.0}}}};
     const Prepared p = prepare(session, drag, "interpolate");
     auto engine = backend_->engine();
     engine->setBase(p.base, session.last().scalp.get());
@@ -3645,11 +3706,11 @@ TEST_P(LookEngineTest, WindBlowsAsTheCpuDoes) {
     ViewRequest late;
     late.time = 2.7;
     const std::string params[] = {
-        R"("params": {"strength": 0.6, "gust": 0.7, "frequency": 0.4, "speed": 20.0, "turbulence": 0.5, "direction": [1.0, 0.2, 0.3], "seed": 3})",
+        R"("params": {"strength": 0.6, "gust": 0.7, "gustSize": 2.5, "speed": 20.0, "turbulence": 0.5, "direction": [1.0, 0.2, 0.3], "seed": 3})",
         R"("params": {"strength": {"expression": "0.2 + 0.6 * rand", "min": 0.0, "max": 2.0}, "gust": 0.0, "turbulence": 0.0,
                       "direction": [0.0, -1.0, 1.0]})",
         // Looped (the time 2.7 s past the range, repeating it): the noises on the loop's circle.
-        R"("params": {"strength": 0.6, "gust": 0.7, "frequency": 0.4, "speed": 20.0, "turbulence": 0.5, "direction": [1.0, 0.2, 0.3],
+        R"("params": {"strength": 0.6, "gust": 0.7, "gustSize": 2.5, "speed": 20.0, "turbulence": 0.5, "direction": [1.0, 0.2, 0.3],
                       "loop": true, "loopStart": 1, "loopEnd": 37})"};
     for (const std::string& p : params) {
         SCOPED_TRACE(p);
@@ -3658,7 +3719,9 @@ TEST_P(LookEngineTest, WindBlowsAsTheCpuDoes) {
         // (Clumps at 0.85: at 0.8, with pastTip fit, one tip's frame lands just past the tangents' check.)
         g.clump = R"("params": {"strength": 0.85})";
         g.after = "Wind";
+        // (The strands, 3 units long, read as 30 cm of hair: real hair against the wind's push, they stream.)
         g.afterParams = p;
+        g.afterParams.insert(g.afterParams.find('{') + 1, R"("hairScale": 10.0, )");
         GroomData data = groom(withoutClearance(g.json()));
         GroomSession session(data);
         ASSERT_TRUE(session.evaluate(late).strands);
@@ -3682,7 +3745,7 @@ TEST_P(LookEngineTest, WindBlowsAsTheCpuDoes) {
         ASSERT_TRUE(committed.evaluate(late).strands);
         expectPointsClose(runAndCompare(dragged, overrides, committed));
     };
-    const std::pair<const char*, double> drags[] = {{"strength", 0.9}, {"gust", 0.3},       {"frequency", 0.8},
+    const std::pair<const char*, double> drags[] = {{"strength", 0.9}, {"gust", 0.3},       {"gustSize", 1.25},
                                                     {"speed", 45.0},   {"turbulence", 0.1}, {"seed", 7.0}};
     for (const auto& [param, value] : drags) {
         SCOPED_TRACE(param);
@@ -3694,7 +3757,7 @@ TEST_P(LookEngineTest, WindBlowsAsTheCpuDoes) {
     // Looped: drags of the numbers its circle comes from.
     LookGraph looped = g;
     looped.afterParams = params[2];
-    for (const auto& [param, value] : {std::pair<const char*, double>{"speed", 45.0}, {"frequency", 0.8}}) {
+    for (const auto& [param, value] : {std::pair<const char*, double>{"speed", 45.0}, {"gustSize", 1.25}}) {
         SCOPED_TRACE(std::string("looped ") + param);
         GroomSession dragged(groom(looped.json()));
         ASSERT_TRUE(dragged.evaluate(late).strands);
@@ -3824,6 +3887,7 @@ std::string presetGraph(const std::string& name) {
 
 gpu::PointError cpuShake(GroomSession& session, const std::string& name, float by);
 void expectFlowClose(const Compared& c, const gpu::PointError& shake);
+void expectGridShakenClose(const Compared& c, const gpu::PointError& shake, bool widths);
 
 TEST_P(LookEngineTest, TheLookPresetsRunOnTheGpu) {
     // The shipped looks whose clumps vary, curl by clump, read fields after Interpolate or part:
@@ -3860,9 +3924,30 @@ TEST_P(LookEngineTest, TheLookPresetsRunOnTheGpu) {
             const bool widths = p.run.params.find(gpu::StageKind::Width) != nullptr;
             auto expectRun = [&](const Compared& c) { widths ? expectClose(c) : expectPointsClose(c); };
             const NodeId flow = p.chain.node(gpu::StageKind::Flow);
+            const NodeId collide = p.chain.node(gpu::StageKind::Collide);
             if (flow) {
                 const Compared c = runAndCompare(session, {}, session);
                 expectFlowClose(c, cpuShake(session, session.viewDocument()->nameOf(flow), 1e-5f));
+            } else if (collide) {
+                // (Collide's walk decides at each point whether it is pushed out: a point a rounding
+                // from a decision goes either way, as the CPU's own does for what it takes shaken.
+                // OpenGL's driver also rounds the walk's own steps otherwise (2e-6 a step:
+                // CollideKeepsStrandsOutAsTheCpuDoes), which no shake of its input shows: a point at a
+                // decision goes the other way by up to its push (cinematic_hair's packed locks put one
+                // there: 6e-3), a handful of points at most.)
+                const Compared c = runAndCompare(session, {}, session);
+                gpu::PointError shake = cpuShake(session, session.viewDocument()->nameOf(collide), 1e-5f);
+                if (GetParam() == "OpenGL") {
+                    EXPECT_LT(c.over, 50u);
+                    shake.max = std::max(shake.max, 5e-3);
+                }
+                expectGridShakenClose(c, shake, widths);
+            } else if (std::string(name) == "curly") {
+                // (Its Clump hands Curl strands 4e-6 from the CPU's, and Curl turns the whole of a lock
+                // by what it makes of them: the CPU's own moves 1e-3 for strands shaken by 1e-6. Within
+                // twice that.)
+                const Compared c = runAndCompare(session, {}, session);
+                expectGridShakenClose(c, cpuShake(session, "curl", 1e-6f), widths);
             } else {
                 expectRun(runAndCompare(session, {}, session));
             }
@@ -4166,8 +4251,11 @@ gpu::PointError cpuShake(GroomSession& session, const std::string& name, float b
     }
     EvalContext ctx;
     ctx.externals = &ext;
-    const StrandsPtr a = valueAs<StrandsPtr>(node->evaluate(ctx, {Value(in)}));
-    const StrandsPtr b = valueAs<StrandsPtr>(node->evaluate(ctx, {Value(StrandsPtr(shaken))}));
+    std::vector<Value> inputs(node->inputs().size());  // (its other inputs plugged to nothing)
+    inputs[0] = Value(in);
+    const StrandsPtr a = valueAs<StrandsPtr>(node->evaluate(ctx, inputs));
+    inputs[0] = Value(StrandsPtr(shaken));
+    const StrandsPtr b = valueAs<StrandsPtr>(node->evaluate(ctx, inputs));
     return a && b ? gpu::compareVectors(a->positions(), b->positions()) : e;
 }
 
@@ -4248,6 +4336,9 @@ TEST_P(LookEngineTest, SelfCollidePushesAsTheCpuDoes) {
         // was tuned on (pastTip fit). Its push is decided cell by cell and slab by slab, so a run from Interpolate
         // can flip a decision the CPU's shaken run does not; on version 2's clumps one does.)
         g.clump = R"("version": 1, "params": {"strength": 0.85})";
+        // (Noise's version 2, its profile by point index, keeping length: the strands as tuned; by
+        // arc length, a run from Interpolate flips a decision the shaken run does not, as above.)
+        g.noise = R"("version": 2, "params": {"amplitude": 0.3, "frequency": 1.0, "octaves": 2, "keepLength": true})";
         g.guides = true;
         g.width = R"("params": {"width": 0.08})";
         g.after = "SelfCollide";
@@ -4281,7 +4372,10 @@ TEST_P(LookEngineTest, SelfCollideDragsAsTheCpuDoes) {
     // CPU evaluation of the graph holding them; then after a Clump, a Noise and a Width after it (the
     // GPU's too), from it and from Interpolate, and a dab.
     LookGraph g;
-    g.width = R"("params": {"width": 0.08})";
+    // (No tip taper: the cross-sections it splats one width to the tip, none tapering by a length the
+    // GPU rounds otherwise, which the grid's threshold would flip.)
+    g.width = R"("params": {"width": 0.08, "tipTaper": 0.0})";
+    g.noise = R"("params": {"amplitude": 0.3, "frequency": 0.33, "octaves": 2})";  // (a wave over the 3-unit strands)
     g.after = "SelfCollide";
     const std::string graph = g.json();
     EXPECT_GPU_POINTS_MATCH(graph, (gpu::Overrides{{"after", {{"strength", 0.5}}}}), withParam(graph, "after", "strength", 0.5));
@@ -4290,7 +4384,7 @@ TEST_P(LookEngineTest, SelfCollideDragsAsTheCpuDoes) {
                             withParam(graph, "after", "profile", nlohmann::json::parse("[[0, 0], [0.4, 0.5], [1, 1]]")));
     const std::string clumped = R"("params": {"strength": 0.9})";
     GroomData data = groom(withoutClearance(chainGraph({{"Clump", LookGraph::ownCenters(clumped)}, {"SelfCollide", ""},
-                                                        {"Noise", R"("params": {"amplitude": 0.1})"}})));
+                                                        {"Noise", R"("params": {"amplitude": 0.1, "frequency": 1.0})"}})));
     GroomSession session(data);
     ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
     {
@@ -4358,7 +4452,7 @@ TEST_P(LookEngineTest, TheHairGridsRunHiddenCoreStrandsAndAHundredThousand) {
         SCOPED_TRACE(type);
         const bool collide = std::string(type) == "SelfCollide";
         LookGraph g;
-        g.width = collide ? R"("params": {"width": 0.08})" : g.width;
+        g.width = collide ? R"("params": {"width": 0.08, "tipTaper": 0.0})" : g.width;  // (as SelfCollideDragsAsTheCpuDoes)
         g.after = type;
         g.afterParams = collide ? R"("params": {"packing": 0.2})" : R"("params": {})";
         {
@@ -4372,7 +4466,7 @@ TEST_P(LookEngineTest, TheHairGridsRunHiddenCoreStrandsAndAHundredThousand) {
             expectGridClose(runAndCompare(session, {}, session, "after"), false);
         }
         g.scatter = R"("params": {"density": 500.0, "length": 3.0})";
-        g.width = collide ? R"("params": {"width": 0.03})" : g.width;
+        g.width = collide ? R"("params": {"width": 0.03, "tipTaper": 0.0})" : g.width;
         GroomSession session(groom(withoutClearance(g.json())));
         ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
         EXPECT_GT(session.last().strands->strandCount(), 90000u);
@@ -4696,12 +4790,12 @@ TEST_P(LookEngineTest, ACompoundsNodesRunOnTheGpu) {
 }
 
 TEST_P(LookEngineTest, ASubdivideAtTheEndHandsTheStrandsOnForADrag) {
-    // A Subdivide refining the output for the viewport ends the GPU's run: a drag of the Noise
+    // A subdividing Resample refining the output for the viewport ends the GPU's run: a drag of the Noise
     // before it is the CPU's. During a live drag (GroomSession::setLiveDrag) the view hands the
     // strands on unrefined and the GPU runs the Noise, as the CPU evaluates the graph holding the
     // value under the same drag.
     nlohmann::json g = nlohmann::json::parse(withoutClearance(chainGraph({{"Noise", R"("params": {"amplitude": 0.1, "frequency": 2.0})"}})));
-    g["nodes"].push_back(nlohmann::json::parse(R"({"name": "subdivide", "type": "Subdivide", "params": {"viewportLevels": 1}})"));
+    g["nodes"].push_back(nlohmann::json::parse(R"({"name": "subdivide", "type": "Resample", "params": {"mode": "subdivide", "viewportLevels": 1}})"));
     for (auto& c : g["connections"]) {
         if (c["to"] == "output") c["to"] = "subdivide";
     }
@@ -4804,9 +4898,10 @@ std::size_t movedBy(GroomSession& session, const std::string& name, float by = 1
 
 // ---- Wet -----------------------------------------------------------------------------------------
 
-// A Wet's params (its levels and wetness, a clumpSize clumping the test's strands at every level).
+// A Wet's params (its levels and wetness, a clumpSize clumping the test's strands at every level; their hair
+// five times as long in real centimetres, so every level forms on them at any wetness).
 std::string wetParams(int levels, double wetness) {
-    return R"("params": {"levels": )" + std::to_string(levels) + R"(, "wetness": )" + std::to_string(wetness) + R"(, "clumpSize": 2.0})";
+    return R"("params": {"levels": )" + std::to_string(levels) + R"(, "wetness": )" + std::to_string(wetness) + R"(, "clumpSize": 2.0, "hairScale": 5.0})";
 }
 
 TEST_P(LookEngineTest, WetClumpsItsLevelsAsTheCpuDoes) {
@@ -5195,18 +5290,18 @@ TEST_P(LookEngineTest, BendBendsAsTheCpuDoes) {
 }
 
 TEST_P(LookEngineTest, DirectionTurnsAsTheCpuDoes) {
-    // Its inclination and roll with random spreads (roll 0 along a direction laid on the scalp, then
+    // Its lift and roll with random spreads (roll 0 along a direction laid on the scalp, then
     // along the scalp's U), part of the way, two of its params by maps per strand; from Direction and
     // from Interpolate; a dab; drags.
     const std::pair<std::string, bool> cases[] = {
-        {R"("params": {"inclination": 60.0, "roll": 30.0, "rollRandom": 20.0, "inclinationRandom": 5.0, "seed": 2, "along": "direction"})", false},
-        {R"("params": {"inclination": {"expression": "rand", "min": 20.0, "max": 80.0}, "strength": {"expression": "rand", "min": 0.2, "max": 1.0},
+        {R"("params": {"lift": 30.0, "roll": 30.0, "rollRandom": 20.0, "liftRandom": 5.0, "seed": 2, "along": "direction"})", false},
+        {R"("params": {"lift": {"expression": "rand", "min": 70.0, "max": 10.0}, "strength": {"expression": "rand", "min": 0.2, "max": 1.0},
                        "roll": 45.0, "along": "direction", "direction": [1.0, 0.0, 0.0]})",
          false},
-        {R"("params": {"inclination": 70.0, "roll": {"expression": "rand", "min": -90.0, "max": 90.0}, "strength": 0.6})", true},
+        {R"("params": {"lift": 20.0, "roll": {"expression": "rand", "min": -90.0, "max": 90.0}, "strength": 0.6})", true},
         // All five mapped (each its own field).
-        {R"("params": {"inclination": {"expression": "rand", "min": 20.0, "max": 80.0}, "roll": {"expression": "rand", "min": -60.0, "max": 60.0},
-                       "strength": {"expression": "rand", "min": 0.3, "max": 1.0}, "inclinationRandom": {"expression": "rand", "min": 0.0, "max": 15.0},
+        {R"("params": {"lift": {"expression": "rand", "min": 70.0, "max": 10.0}, "roll": {"expression": "rand", "min": -60.0, "max": 60.0},
+                       "strength": {"expression": "rand", "min": 0.3, "max": 1.0}, "liftRandom": {"expression": "rand", "min": 0.0, "max": 15.0},
                        "rollRandom": {"expression": "rand", "min": 0.0, "max": 40.0}, "along": "direction", "seed": 3})",
          false}};
     for (const auto& [params, uvs] : cases) {
@@ -5215,11 +5310,11 @@ TEST_P(LookEngineTest, DirectionTurnsAsTheCpuDoes) {
         GroomData data = uvs ? paintedGroom(graph) : groom(graph);
         EXPECT_SHAPER_MATCHES(data, "n0");
     }
-    const std::string graph = shaperGraph("Direction", R"("params": {"inclination": 50.0, "roll": 20.0, "along": "direction", "rollRandom": 10.0})");
-    EXPECT_SHAPER_DRAG(graph, "n0", "inclination", 75.0, 75.0);
+    const std::string graph = shaperGraph("Direction", R"("params": {"lift": 40.0, "roll": 20.0, "along": "direction", "rollRandom": 10.0})");
+    EXPECT_SHAPER_DRAG(graph, "n0", "lift", 15.0, 15.0);
     EXPECT_SHAPER_DRAG(graph, "n0", "roll", -40.0, -40.0);
     EXPECT_SHAPER_DRAG(graph, "n0", "strength", 0.5, 0.5);
-    EXPECT_SHAPER_DRAG(graph, "n0", "inclinationRandom", 12.0, 12.0);
+    EXPECT_SHAPER_DRAG(graph, "n0", "liftRandom", 12.0, 12.0);
     EXPECT_SHAPER_DRAG(graph, "n0", "rollRandom", 60.0, 60.0);
     EXPECT_SHAPER_DRAG(graph, "n0", "seed", 4.0, 4);
     EXPECT_SHAPER_DRAG(graph, "n0", "direction", Vec3f(0.0f, 0.0f, 1.0f), nlohmann::json::array({0.0, 0.0, 1.0}));
@@ -5336,6 +5431,26 @@ TEST_P(LookEngineTest, TwistTurnsAsTheCpuDoes) {
                        withParam(graph, "n1", "profile", nlohmann::json::parse("[[0, 0.2], [1, 1]]")));
 }
 
+TEST_P(LookEngineTest, RollRollsAsTheCpuDoes) {
+    // Under, out and toward a direction, tightening or a circle, its length and radius by maps per
+    // strand, randomness; from Roll and from Interpolate; a dab; drags of its numbers, seed and
+    // direction.
+    for (const std::string& params :
+         {std::string(R"("params": {"length": 0.5, "radius": 0.08, "tighten": 0.4, "randomness": 0.3, "seed": 3})"),
+          std::string(R"("params": {"length": 0.6, "radius": 0.1, "tighten": 0.0, "way": "out"})"),
+          std::string(R"("params": {"length": {"expression": "rand", "min": 0.2, "max": 0.8}, "radius": {"expression": "rand", "min": 0.05, "max": 0.15}, "way": "direction", "direction": [1.0, 0.0, 0.5]})")}) {
+        SCOPED_TRACE(params);
+        EXPECT_SHAPER_MATCHES(groom(shaperGraph("Roll", params)), "n0");
+    }
+    const std::string graph = shaperGraph("Roll", R"("params": {"length": 0.5, "radius": 0.08, "randomness": 0.2, "way": "direction", "direction": [0.0, 0.0, 1.0]})");
+    EXPECT_SHAPER_DRAG(graph, "n0", "length", 0.7, 0.7);
+    EXPECT_SHAPER_DRAG(graph, "n0", "radius", 0.05, 0.05);
+    EXPECT_SHAPER_DRAG(graph, "n0", "tighten", 0.6, 0.6);
+    EXPECT_SHAPER_DRAG(graph, "n0", "randomness", 0.5, 0.5);
+    EXPECT_SHAPER_DRAG(graph, "n0", "seed", 7.0, 7);
+    EXPECT_SHAPER_DRAG(graph, "n0", "direction", Vec3f(1.0f, 0.0f, 0.0f), nlohmann::json::array({1.0, 0.0, 0.0}));
+}
+
 TEST_P(LookEngineTest, ShapersStayInTheBounds) {
     // Every point a run of the shapers makes (dragged further than their params) inside lookBounds.
     const std::pair<std::string, std::string> nodes[] = {
@@ -5344,7 +5459,8 @@ TEST_P(LookEngineTest, ShapersStayInTheBounds) {
         {"Transform", R"("params": {"scale": 1.5, "translate": [0.2, 0.3, 0.0], "rotate": [30.0, 0.0, 0.0]})"},
         {"Transform", R"("params": {"space": "world", "scale": 1.3, "pivot": [2.0, 5.0, 0.0], "rotate": [0.0, 0.0, 40.0]})"},
         {"Displace", R"("params": {"distance": 0.6})"},
-        {"Twist", R"("params": {"turns": 3.0})"}};
+        {"Twist", R"("params": {"turns": 3.0})"},
+        {"Roll", R"("params": {"length": 0.8, "radius": 0.05})"}};
     for (const auto& [type, params] : nodes) {
         SCOPED_TRACE(type + " " + params);
         GroomSession session(groom(shaperGraph(type, params, type == "Twist")));
@@ -5405,7 +5521,7 @@ TEST(GpuPreview, ShapersAreTheGpusAndMirrorStartsARun) {
     // again on the scalp): a run's first stage, its result the base (the nodes up its input a run of
     // their own: CullSplitAndMirrorRunADragUpTheirInputAsTheCpuDoes).
     std::string why;
-    for (const char* type : {"Bend", "Direction", "Transform", "Displace", "Twist"}) {
+    for (const char* type : {"Bend", "Direction", "Transform", "Displace", "Twist", "Roll"}) {
         SCOPED_TRACE(type);
         GroomSession session(groom(shaperGraph(type, "", std::string(type) == "Twist")));
         ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
@@ -5449,8 +5565,10 @@ TEST(GpuPreview, ShapersAreTheGpusAndMirrorStartsARun) {
 
 // Tangle ---------------------------------------------------------------------------------------------
 
-// Noise's params kinking the strands before a shaper (the GPU's Noise ahead of it in a run).
-const std::string kKinks = R"("params": {"amplitude": 0.25, "frequency": 2.5})";
+// Noise's params kinking the strands before a shaper (the GPU's Noise ahead of it in a run),
+// stretching them as it goes (keepLength off), so a RestoreLength after it has lengths to restore.
+// (Per unit along the hair: 2.5 kinks over the fixture's 3-unit strands.)
+const std::string kKinks = R"("params": {"amplitude": 0.25, "frequency": 0.83, "keepLength": false})";
 
 // The shaper `type` (its JSON past the type) after a Noise, then Gravity: its run from itself, from
 // the Noise before it and from Interpolate (a dab's), and a dab on the guides, against the CPU's.
@@ -5539,11 +5657,11 @@ TEST_P(LookEngineTest, RestoreLengthRestoresAsTheCpuDoes) {
 
 TEST_P(LookEngineTest, BlendNeighborsBlendsAsTheCpuDoes) {
     // BlendNeighbors after kinks: its neighbours the CPU's (by root), their shapes the run's; its
-    // strength by a map, a profile, preserveLength off, masked; from itself, from the Noise, from
+    // strength by a map, a profile, keepLength off, masked; from itself, from the Noise, from
     // Interpolate, a dab; drags of its strength and profile.
     const std::string params[] = {R"("params": {"strength": 0.8, "neighbors": 6})",
                                   R"("params": {"strength": {"expression": "0.2 + 0.8 * rand", "min": 0.0, "max": 1.0}, "neighbors": 3,
-                                                "profile": [[0, 0], [1, 1]], "preserveLength": false})",
+                                                "profile": [[0, 0], [1, 1]], "keepLength": false})",
                                   R"("params": {"strength": 1.0, "affect": {"expression": "z < 0 ? 1 : 0"}})"};
     for (const std::string& p : params) {
         SCOPED_TRACE(p);
@@ -5733,6 +5851,14 @@ TEST_P(LookEngineTest, TheShapersAtAHundredThousandStrands) {
         g.scatter = R"("params": {"density": 500.0, "length": 3.0})";
         g.after = type;
         g.afterParams = params;
+        // (Flow: its clumps gathered onto their axes, a wave of Noise over its 3-unit strands. Where
+        // a strand lies a rounding from one of Flow's decisions its lay is the GPU's own
+        // (expectFlowClose); packed locks, or more waves, put one of these 100k strands at such a
+        // place, 5e-2 apart.)
+        if (std::string(type) == "Flow") {
+            g.clump = R"("params": {"strength": 0.8, "packing": 0.0})";
+            g.noise = R"("params": {"amplitude": 0.3, "frequency": 0.33, "octaves": 2})";
+        }
         GroomSession session(std::string(type) == "Flow" ? flowGroom(g.json(), true, true, 800.0) : groom(g.json()));
         ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
         EXPECT_GT(session.last().strands->strandCount(), 90000u);
@@ -5893,7 +6019,9 @@ GroomData jiggleGroom(const std::string& graphJson, int frame, int frames = 12) 
     d.scalpHistory = ScalpHistory::make(1.0 / 24.0, std::move(past));
     return d;
 }
-std::string jiggleGraph(const std::string& params = R"("params": {"strength": 1.0, "frequency": 2.0, "damping": 0.3})") {
+// (Version 2: each strand springs at its own frequency by its length; the test's strands read as 30 cm
+// of hair, about 1 Hz, by the hair scale.)
+std::string jiggleGraph(const std::string& params = R"("params": {"strength": 1.0, "damping": 0.3, "hairScale": 30.0})") {
     return withoutClearance(chainGraph({{"Jiggle", params}}));
 }
 #define EXPECT_GPU_JIGGLES(graphJson, frame, overrides, committedJson)                  \
@@ -5911,8 +6039,8 @@ TEST_P(LookEngineTest, JiggleSwingsAsTheCpuDoes) {
     // vertices' and turn's), turned about its root on the GPU: from Jiggle and from Interpolate, its
     // strength a number and by a map per strand, and masked.
     const std::string graphs[] = {jiggleGraph(),
-                                  jiggleGraph(R"("params": {"strength": {"expression": "x > 2 ? 1.5 : 0.5"}, "frequency": 3.0, "damping": 0.1})"),
-                                  jiggleGraph(R"("params": {"frequency": 1.5, "affect": {"expression": "z > 0 ? 1 : 0.3"}})")};
+                                  jiggleGraph(R"("params": {"strength": {"expression": "x > 2 ? 1.5 : 0.5"}, "stiffness": 3.0, "damping": 0.1, "hairScale": 30.0})"),
+                                  jiggleGraph(R"("params": {"hairScale": 20.0, "affect": {"expression": "z > 0 ? 1 : 0.3"}})")};
     for (const std::string& graph : graphs) {
         for (const int frame : {4, 9, 13}) {
             SCOPED_TRACE("frame " + std::to_string(frame) + ": " + graph.substr(graph.find("Jiggle"), 120));
@@ -6275,8 +6403,8 @@ TEST(CpuEngine, BitsAgainstTheOperatorsStageByStage) {
     }
     graphs.push_back({"Collide", withoutClearance(chainGraph({{"Collide", R"("params": {"offset": 0.12, "softness": 0.1})"}}, true, true)), ""});
     graphs.push_back({"SelfCollide", withoutClearance(chainGraph({{"Clump", R"("params": {"count": 60, "strength": 0.6})"}, {"SelfCollide", ""}})), ""});
-    graphs.push_back({"Clump strandStrengthRandom",
-                      withoutClearance(chainGraph({{"Clump", R"("params": {"count": 60, "strength": 0.8, "strandStrengthRandom": 0.6, "strengthRandom": 0.3})"}})), ""});
+    graphs.push_back({"Clump strength of rand",
+                      withoutClearance(chainGraph({{"Clump", R"("params": {"count": 60, "strength": {"expression": "1 - 0.6 * rand", "min": 0.0, "max": 0.8}, "strengthRandom": 0.3})"}})), ""});
     graphs.push_back({"Static", withoutClearance(chainGraph({{"Static", ""}, {"Noise", R"("params": {"amplitude": 0.1})"}})), ""});
     graphs.push_back({"Wet", withoutClearance(chainGraph({{"Wet", wetParams(3, 0.6)}})), ""});
     graphs.push_back({"Blend", blendGraph(R"("params": {"mix": 0.6, "profile": [[0, 0.2], [1, 1]]})"), ""});
@@ -6564,14 +6692,14 @@ TEST(CpuEngine, TheOperatorsGiveTheirStagesBits) {
         {"Displace", R"("params": {"distance": 0.08, "along": "direction", "direction": {"expression": "[y, 1, 0]"}})", false, true},
         {"Part", R"("params": {"strength": 0.8, "width": 0.3})"},
         {"Part", R"("params": {"strength": {"expression": "0.4 + 0.6 * rand", "min": 0.0, "max": 1.0}, "width": 0.5, "profile": [[0, 0], [1, 1]]})"},
-        {"Flyaway", R"("params": {"stray": 0.1, "fraction": 0.3, "frequency": 3.0, "start": 0.2, "standOut": 0.3, "lengthen": 0.2, "seed": 5})"},
-        {"Flyaway", R"("params": {"stray": {"expression": "0.05 + 0.1 * rand", "min": 0.0, "max": 1.0}, "fraction": {"expression": "rand", "min": 0.0, "max": 0.6}})"},
+        {"Flyaway", R"("params": {"distance": 0.1, "fraction": 0.3, "frequency": 3.0, "start": 0.2, "standOut": 0.3, "lengthen": 0.2, "seed": 5})"},
+        {"Flyaway", R"("params": {"distance": {"expression": "0.05 + 0.1 * rand", "min": 0.0, "max": 1.0}, "fraction": {"expression": "rand", "min": 0.0, "max": 0.6}})"},
         {"Twist", R"("params": {"turns": 0.6})"},
         {"Twist", R"("params": {"turns": {"expression": "0.3 + rand", "min": -2.0, "max": 2.0}, "profile": [[0, 0], [1, 1]]})"},
         {"Tangle", R"("params": {"strength": 0.6, "fraction": 0.5})"},
         {"Tangle", R"("params": {"strength": {"expression": "rand", "min": 0.0, "max": 1.0}, "fraction": 0.7, "clumpChannel": "", "reach": 0.0})"},
         {"BlendNeighbors", R"("params": {"strength": 0.6})"},
-        {"BlendNeighbors", R"("params": {"strength": {"expression": "rand", "min": 0.0, "max": 1.0}, "preserveLength": true, "neighbors": 5})"},
+        {"BlendNeighbors", R"("params": {"strength": {"expression": "rand", "min": 0.0, "max": 1.0}, "keepLength": true, "neighbors": 5})"},
         {"Length", R"("params": {"keep": 0.8, "fraction": 0.5, "randomness": 0.4, "seed": 2})"},
         {"Length", R"("params": {"keep": {"expression": "0.5 + 0.5 * rand", "min": 0.0, "max": 1.0}})"},
         {"Wind", R"("params": {"strength": 0.5, "gust": 0.6, "turbulence": 0.3, "direction": [1.0, 0.0, 0.3]})"},
@@ -6591,7 +6719,7 @@ TEST(CpuEngine, TheOperatorsGiveTheirStagesBits) {
                                 "volumizeRandom": 0.3, "strengthRandom": 0.4, "copyAmount": 0.3, "pastTip": "extend", "seed": 6})"},
         {"Clump", R"("params": {"count": 40, "strength": -0.3, "repelRadius": 0.2, "flatAlong": "random", "flatness": 0.7})"},
         {"Interpolate", R"("params": {"keepClearance": true})", false, true},
-        {"Interpolate", R"("params": {"keepClearance": false, "limitDistance": 0.6, "preserveLength": true})", false, true},
+        {"Interpolate", R"("params": {"keepClearance": false, "limitDistance": 0.6, "keepLength": true})", false, true},
         {"Interpolate", R"("params": {"keepClearance": true, "limitDistance": 1.5, "smoothGuides": true})", true, true},
         {"Smooth", R"("params": {"strength": 0.8, "scale": 0.3})"},
         {"Smooth", R"("params": {"strength": {"expression": "0.3 + 0.7 * rand", "min": 0.0, "max": 1.0}, "scale": 0.1, "profile": [[0, 0], [1, 1]]})"},
@@ -6675,8 +6803,11 @@ TEST(CpuEngine, TheOperatorsGiveTheirStagesBits) {
                 const Value cpu = op.evaluate(ctx, inputs);
                 ClumpState state;
             ASSERT_TRUE(clumpState(op, valueAs<StrandsPtr>(cpu), &state));
-            auto clump = gpu::clumpInputs(state.assigned, state.curves, state.centerNormals, state.centerIds,
-                                          static_cast<std::uint64_t>(op.params().getInt("seed")));
+            // (packing, version 3: each lock's packed radius as ClumpOp found it)
+            const float packing = op.nodeVersion() >= 3 ? static_cast<float>(op.params().getDouble("packing")) : 0.0f;
+            auto clump = gpu::clumpInputs(state.assigned, std::make_shared<const std::vector<Vec3f>>(state.curves),
+                                          std::make_shared<const std::vector<Vec3f>>(state.centerNormals), state.centerIds,
+                                          static_cast<std::uint64_t>(op.params().getInt("seed")), &state.lockRadius, packing);
             clump->spots = !state.offsets.empty();  // centers on the scalp (version 2), as ClumpOp says
             clump->samples = state.samples;
             stageInputs.clump = std::move(clump);
@@ -6748,6 +6879,7 @@ TEST(CpuEngine, TheOperatorsGiveTheirStagesBits) {
         gpu::StageParamReader reader(op.params(), "");
         reader.time = ctx.time;
         reader.framesPerSecond = ctx.framesPerSecond;
+        reader.nodeVersion = op.nodeVersion();  // (as the operator reads its params: its profiles by arc length)
         if (!c.adds && !c.cpus) made[1] = gpu::runStage(kind, reader, valueAs<StrandsPtr>(inputs[0]), session.last().scalp.get(), stageInputs);
         made[2] = valueAs<StrandsPtr>(op.evaluate(ctx, inputs));
         for (int m = 1; m < 3; ++m) {
@@ -6777,3 +6909,4 @@ TEST(CpuEngine, TheOperatorsGiveTheirStagesBits) {
 
 }  // namespace
 }  // namespace groomlab
+

@@ -1745,7 +1745,7 @@ TEST(Budget, LookOperatorsHalfMillion) {
     const double widthMs = best([&] { run(*width, curled); });
     auto worldNoise = reg.create(op::kNoise);
     worldNoise->params().set("amplitude", 0.5);
-    worldNoise->params().set("space", std::string("world"));
+    worldNoise->params().set("coherence", std::string("world"));
     const double worldMs = best([&] { run(*worldNoise, strands); });
     // Curl at its default tolerance: points added to every strand (each segment cut in two or more),
     // reported only.

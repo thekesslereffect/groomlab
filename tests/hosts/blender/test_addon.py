@@ -192,10 +192,10 @@ class AddonTest(unittest.TestCase):
         self.assertAlmostEqual({p.name: p for p in g.params}["length"].value_length, 0.25, 6)
         # A choice.
         g.node_index = [n.name for n in g.nodes].index("noise")
-        space = {p.name: p for p in g.params}["space"]
-        self.assertEqual(space.widget, "enum")
-        space.value_enum = "world"
-        self.assertEqual(self.param("noise", "space"), "world")
+        coherence = {p.name: p for p in g.params}["coherence"]
+        self.assertEqual(coherence.widget, "enum")
+        coherence.value_enum = "world"
+        self.assertEqual(self.param("noise", "coherence"), "world")
         groom.flush()
         self.assert_hair_is_the_helpers(head)
 
@@ -239,8 +239,9 @@ class AddonTest(unittest.TestCase):
         after = bu.hair_arrays(head.groomlab.hair)
         # The same strands; the guides sent again are rooted again (float rounding: a few microns at
         # the tips of curly strands, a little more with blend directions, which turns a segment where
-        # offsets would shorten it).
-        np.testing.assert_allclose(after[0], before[0], atol=4e-6)
+        # offsets would shorten it; and the Noise's and Clump's length-keeping walks carry a root's
+        # rounding down the strand, up to about 8 microns at a few tips).
+        np.testing.assert_allclose(after[0], before[0], atol=1e-5)
         np.testing.assert_allclose(after[2], before[2], rtol=1e-4)
         np.testing.assert_array_equal(after[1], before[1])
         np.testing.assert_array_equal(after[3], before[3])

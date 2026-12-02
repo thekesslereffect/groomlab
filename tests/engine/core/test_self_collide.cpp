@@ -544,6 +544,27 @@ TEST(SelfCollideLocks, CrossingLocksArePressedApart) {
     }
 }
 
+TEST(PressLocks, PressesTheLocksAsSelfCollidesLocksModeDid) {
+    // The PressLocks node: SelfCollide's locks mode as a node of its own, the same locks to the bit.
+    const StrandsPtr in = locks::crossingLocks();
+    auto press = OperatorRegistry::instance().create(op::kPressLocks);
+    for (const auto& [name, value] : locks::lockParams(1.0, 0.5, 1.0)) {
+        if (name != "mode") press->params().set(name, value);
+    }
+    EvalContext ctx;
+    ExternalInputs ext;
+    ctx.externals = &ext;
+    const StrandsPtr out = valueAs<StrandsPtr>(press->evaluate(ctx, {Value(in)}));
+    const StrandsPtr old = selfCollide(in, nullptr, locks::lockParams(1.0, 0.5, 1.0));
+    ASSERT_TRUE(out && old);
+    EXPECT_EQ(out->positions(), old->positions());
+    const auto [top, bottom] = locks::facing(*out);
+    EXPECT_LT(top - bottom, 0.03f);
+    // No lock channel of its name: the strands as they came.
+    press->params().set("lockChannel", std::string("nothing"));
+    EXPECT_EQ(valueAs<StrandsPtr>(press->evaluate(ctx, {Value(in)})), in);
+}
+
 TEST(SelfCollideLocks, LocksApartAndHairInNoLockStay) {
     auto s = std::make_shared<StrandSet>();
     locks::addLock(*s, 0, {-2.0f, 0.0f, -2.0f}, {-2.0f, 0.0f, 2.0f}, 0.5f);

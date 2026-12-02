@@ -95,9 +95,9 @@ cmds.setAttr(groom + ".previewDensity", 1.0)
   gives every strand its nearest guide alone, with hard edges. Guides are sampled at least as
   finely as the strands, so curly guides keep their detail. Each guide is followed as the smooth
   curve the viewport draws through its points (a centripetal Catmull-Rom spline), so a bend drawn
-  with few points stays round in the hair instead of turning at each point. `preserveLength` (on) scales
-  each blended strand to its guides' blended length, up to 2x, since blending guides that point
-  different ways shortens the result. `blend` `directions` (the default for new Interpolate
+  with few points stays round in the hair instead of turning at each point. Each blended strand is scaled
+  to its guides' blended length, up to 2x, since blending guides that point different ways
+  shortens the result. `blend` `directions` (the default for new Interpolate
   nodes) builds each strand segment by segment along its guides' average direction at their
   average length instead, so strands between guides pointing apart keep their length without
   being scaled. `smoothness` (50%) is the one weighting control most grooms need: lower for
@@ -166,7 +166,9 @@ cmds.setAttr(groom + ".previewDensity", 1.0)
   mappable, so a mask keeps them only where it says) brings each strand's curl back to its guides'
   blended amount, in its own phase, its length kept: a curl is a swing of the hair's direction
   `curlLength` long or shorter (4 by default; longer swings are the strand's sweep, blended as
-  ever). Guides curling in step blend as before. Brush dabs reblend only the strands they reach;
+  ever), and (Interpolate version 3) only where the guide's swing turns round at least about once:
+  a guide that only bends has no curl to keep, and a strand's curl is only ever grown back, never
+  flattened. Guides curling in step blend as before. Brush dabs reblend only the strands they reach;
   the GPU preview leaves an Interpolate keeping curls to the CPU.
 - **Hair grows out of the skin in renders:** `Output.rootDepth` (0, off, by default; a length)
   adds one point under each strand's root after every node, inside the skin, so a render shows hair

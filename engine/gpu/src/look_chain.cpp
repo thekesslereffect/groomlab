@@ -243,6 +243,11 @@ bool evenResample(const Graph& graph, NodeId id) {
     return p.getString("mode") == "even";
 }
 
+// A Resample subdividing (its subdivide mode).
+bool subdividing(const Graph& graph, NodeId id) {
+    return graph.node(id).typeName() == op::kResample && graph.node(id).params().getString("mode") == "subdivide";
+}
+
 // A Wet at a wetness of 0: dry, it hands its input on as it came (WetOp) and runs no level.
 bool dryWet(const Graph& graph, NodeId id) {
     return graph.node(id).typeName() == op::kWet && !(graph.node(id).params().getDouble("wetness") > 0.0);
@@ -316,6 +321,22 @@ bool previewableOverrides(const GraphDocument& doc, const Overrides& overrides, 
                 *why = node + "." + param + " is the CPU's";
                 return false;
             }
+            // A Part's strength (version 2, painted parts) softens the drawn parts for every node
+            // reading them (Graph::softenedParts): with one (Interpolate, Clump, BlendNeighbors), the
+            // CPU's, which evaluates them again.
+            if (type == op::kPart && param == "strength" && doc.graph.node(it->second).nodeVersion() >= 2 &&
+                doc.graph.node(it->second).params().getString("partsFrom") != "auto") {
+                bool read = false;
+                for (const NodeId other : doc.graph.nodeIds()) {
+                    if (doc.graph.node(other).typeName() == op::kPart) continue;
+                    const std::vector<std::string> ext = doc.graph.node(other).externalInputs();
+                    read = read || std::find(ext.begin(), ext.end(), "parts") != ext.end();
+                }
+                if (read) {
+                    *why = node + ".strength softens the drawn parts the nodes before it read (the CPU's)";
+                    return false;
+                }
+            }
             // A Value input sets it: a number dragged over it does nothing (as on the CPU).
             if (doc.graph.paramDriven(it->second, param)) {
                 *why = node + "." + param + " is set by a Value input (the CPU's)";
@@ -377,9 +398,10 @@ Role roleOf(const GraphDocument& doc, NodeId id, StageKind* kind, std::string* w
     }
     if (type == op::kOutput || off || (affect == AffectKind::None && !affectPlugged) || type == op::kSwitch ||
         (type == op::kResample && evenResample(graph, id)) || channelsOnly(type) ||
-        // A Subdivide of no viewport levels hands its input on in the viewport (SubdivideOp), as one
-        // does while a host drags a param (EvalContext::liveDrag: its strands handed on as they came).
-        (type == op::kSubdivide && (graph.node(id).params().getInt("viewportLevels") == 0 || jiggleHandsOn(graph, id))) ||
+        // A Resample subdividing by no viewport levels hands its input on in the viewport
+        // (subdivideLevels), as one does while a host drags a param (EvalContext::liveDrag: its
+        // strands handed on as they came).
+        (subdividing(graph, id) && (graph.node(id).params().getInt("viewportLevels") == 0 || jiggleHandsOn(graph, id))) ||
         ((type == op::kJiggle || type == op::kMeshCut) && jiggleHandsOn(graph, id)) ||
         dryWet(graph, id)) {
         return Role::PassOn;
@@ -389,7 +411,9 @@ Role roleOf(const GraphDocument& doc, NodeId id, StageKind* kind, std::string* w
         const StrandsPtr out = cachedStrands(graph, id), a = inputStrands(graph, id, 0);
         if (out && a && out == a) return Role::PassOn;
         const ParamSet& p = graph.node(id).params();
-        if (p.getDouble("blend") > 0.0 && p.getDouble("strength") > 0.0) return Role::End;
+        if (p.getDouble("seamWidth") > 0.0 && p.getDouble("strength") > 0.0) return Role::End;
+        // More sides on c or d: the CPU's (the run goes up a, b's strands following).
+        if (upstream(graph, id, 2) || upstream(graph, id, 3)) return Role::End;
     }
     if (type == op::kCull || type == op::kSplit || type == op::kMirror) {
         // Every strand kept, none added: its input handed on as it came. Strands kept by what the run
@@ -822,7 +846,8 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
         StageParams s;
         s.stage = stage;
         if (stage.prefix) s.strands = mergedA;
-        const PreviewParamReader reader(doc, overrides, id, params);
+        PreviewParamReader reader(doc, overrides, id, params);
+        reader.nodeVersion = graph.node(id).nodeVersion();  // (a stage keeping an older version's behaviour)
         auto number = [&](const std::string& name) { return reader.number(name); };
         auto ramp = [&](const std::string& name) { return reader.ramp(name); };
         auto mappable = [&](const std::string& name, float* value) { return reader.mappable(name, value, why); };
@@ -843,7 +868,17 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
         }
         switch (stage.kind) {
             // (look_stage_params.h: the operators' own reading.)
-            case StageKind::Length:
+            case StageKind::Length: {
+                // Version 2 cuts the widths with the strand (LengthOp's withChannelsCut), which the run
+                // does not: on strands that carry widths, the CPU's. (The run carries no point channels.)
+                const StrandsPtr in = graph.node(id).nodeVersion() >= 2 ? inputStrands(graph, id) : nullptr;
+                if (in && in->widthsSet()) {
+                    *why = doc.nameOf(id) + " cuts the widths the strands carry (the CPU's)";
+                    return false;
+                }
+                if (!readStageParams(stage.kind, reader, &s, why)) return false;
+                break;
+            }
             case StageKind::Collide:
             case StageKind::Noise:
             case StageKind::Gravity:
@@ -852,6 +887,7 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
             case StageKind::Direction:
             case StageKind::Displace:
             case StageKind::Transform:
+            case StageKind::Roll:
             case StageKind::Twist:
             case StageKind::Smooth:
             case StageKind::BlendNeighbors:
@@ -908,7 +944,7 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
                     s.value[1] = static_cast<float>(get("volumize"));
                     shape(level, get);
                     s.seed = static_cast<std::uint64_t>(level.getInt("seed"));
-                    s.ramp = wetLevelProfile(stage.level, levels, static_cast<float>(number("wetness")));
+                    s.ramp = wetLevelProfile(stage.level, levels, static_cast<float>(number("wetness")), level);
                     s.ramp2 = level.getRamp("volumizeProfile");
                     break;
                 }
@@ -986,6 +1022,10 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
                 s.value[2] = static_cast<float>(damping);
                 std::memcpy(&s.more[0], &frequency, sizeof frequency);
                 std::memcpy(&s.more[2], &damping, sizeof damping);
+                // (Version 2: each strand's frequency by its length, at the stiffness and hair scale: more[4-7].)
+                const double stiffness = number("stiffness"), hairScale = number("hairScale");
+                std::memcpy(&s.more[4], &stiffness, sizeof stiffness);
+                std::memcpy(&s.more[6], &hairScale, sizeof hairScale);
                 const std::int64_t own = graph.node(id).params().getInt("history");
                 std::int64_t history = own;
                 if (const double* v = overriddenNumber(doc, overrides, id, "history")) {
@@ -1027,6 +1067,13 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
                 break;
             }
         }
+        // Its profiles by arc length from its node's version on (readStageParams' rule, for the
+        // stages read here by hand too: Jiggle's); a Wet's levels as its Clumps make them (version
+        // 1: by index; version 2, an absolute length: clumpShape's rampSpan).
+        if (stage.level < 0) {
+            s.rampByArc = profileByArcSince(stage.kind) > 0 && reader.nodeVersion >= profileByArcSince(stage.kind);
+        }
+        if (s.rampSpan > 0.0f) s.rampByArc = true;
         // ---- Affect masks ----
         // Restricted by its affect (or one dragged): its result mixed back by it after its last stage.
         if (maskedNode(graph, id) || params.field(kAffectParam) != nullptr || overridden(doc, overrides, id, kAffectParam)) {
@@ -2068,6 +2115,7 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
                     fixed->neighbors = std::move(neighbors);
                 }
                 memo.ids = std::make_shared<const std::vector<StrandId>>(state.centerIds);
+                memo.lockRadius = std::make_shared<const std::vector<float>>(state.lockRadius);
                 if (clumpParams.getString("pastTip") == "extend") {
                     // How far past an axis's tip a point can go: the longest strand it takes (a
                     // Wet's level: the longest the Wet takes).
@@ -2231,14 +2279,70 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
                 }
             }
             // The per-clump variation: drawn from the centers' IDs and the seed (a seed dragged
-            // draws again).
-            if (memo.seed != seed || !memo.variation) {
-                memo.variation = clumpVariation(*memo.ids, seed);
+            // draws again), with each lock's packed radius (version 3's packing, ClumpOp's; a
+            // dragged packing scales it again; a Wet's levels none).
+            const float packing = !wet && graph.node(id).nodeVersion() >= 3 && clumpParams.has("packing")
+                                      ? static_cast<float>(std::clamp(clumpParams.getDouble("packing"), 0.0, 1.0))
+                                      : 0.0f;
+            if (memo.seed != seed || memo.packing != packing || !memo.variation) {
+                memo.variation = clumpVariation(*memo.ids, seed, memo.lockRadius.get(), packing);
                 memo.seed = seed;
+                memo.packing = packing;
             }
             auto with = std::make_shared<ClumpInputs>(*out[k].clump);
             with->variation = memo.variation;
             out[k].clump = std::move(with);
+        } else if (stage.kind == StageKind::Gravity && graph.node(id).nodeVersion() >= 2) {
+            // Wet hair hangs flatter (GravityCS): each strand's wetness, as a Wet before it wrote it
+            // on the strands it takes (strandWetness; none: dry). The channel names the strands as
+            // they come to it: the run's, while nothing before it gathers or splits them.
+            const StrandsPtr in = inputStrands(graph, id);
+            if (in) {
+                auto wet = strandWetness(*in);
+                if (wet) {
+                    const StrandsPtr base = baseStrands(graph, chain);
+                    if (!base || base->strandCount() != in->strandCount()) {
+                        *why = name + " reads the wetness of strands the run gathers or splits before it (the CPU's)";
+                        return false;
+                    }
+                    out[k].wetness = std::move(wet);
+                }
+            }
+        } else if (stage.kind == StageKind::Noise && graph.node(id).params().getString("coherence") == "clump") {
+            // Coherent by clump: each strand's draw key, its clump's on the strands it takes
+            // (clumpDrawKeys), the run's strands while nothing before it gathers or splits them.
+            const StrandsPtr in = inputStrands(graph, id);
+            if (!in) {
+                *why = "not evaluated";
+                return false;
+            }
+            auto keys = clumpDrawKeys(*in, graph.node(id).params().getString("clumpChannel"));
+            if (keys) {
+                const StrandsPtr base = baseStrands(graph, chain);
+                if (!base || base->strandCount() != in->strandCount()) {
+                    *why = name + " waves by the clumps of strands the run gathers or splits before it (the CPU's)";
+                    return false;
+                }
+                out[k].drawKeys = std::move(keys);
+            }
+        } else if (stage.kind == StageKind::Wind && graph.node(id).params().has("coherence") &&
+                   graph.node(id).params().getString("coherence") == "clump") {
+            // Coherent by clump: each strand's clump's key and spot (clumpDrawKeys, clumpSpots), as
+            // WindOp finds them on the strands it takes, while nothing before it gathers or splits them.
+            const StrandsPtr in = inputStrands(graph, id);
+            if (!in) {
+                *why = "not evaluated";
+                return false;
+            }
+            auto keys = clumpDrawKeys(*in, graph.node(id).params().getString("clumpChannel"));
+            if (!keys) keys = std::make_shared<std::vector<std::uint64_t>>(in->ids().begin(), in->ids().end());
+            const StrandsPtr base = baseStrands(graph, chain);
+            if (!base || base->strandCount() != in->strandCount()) {
+                *why = name + " blows by the clumps of strands the run gathers or splits before it (the CPU's)";
+                return false;
+            }
+            out[k].drawSpots = clumpSpots(*in, *keys);
+            out[k].drawKeys = std::move(keys);
         } else if (stage.kind == StageKind::Curl && k < params.stages.size() && params.stages[k].flag[2] != 0) {
             // Coherent by clump: the clumps found on the strands it takes, as the CPU finds them.
             const StrandsPtr in = inputStrands(graph, id);
@@ -2294,7 +2398,7 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
         }
         if (stage.kind == StageKind::Gravity || stage.kind == StageKind::Flyaway || stage.kind == StageKind::Collide ||
             stage.kind == StageKind::Wind || stage.kind == StageKind::SelfCollide || stage.kind == StageKind::Static ||
-            stage.kind == StageKind::Bend || stage.kind == StageKind::Direction ||
+            stage.kind == StageKind::Bend || stage.kind == StageKind::Direction || stage.kind == StageKind::Roll ||
             stage.kind == StageKind::Transform || stage.kind == StageKind::Jiggle || stage.kind == StageKind::SculptStrands ||
             readsNeighbours(stage.kind)) {
             // How far from its root a point the node moves can go: the longest strand it took.
@@ -2423,9 +2527,28 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
             }
             out[k].collide = memo.inputs;
         }
+        // byWidth (Gravity's and Wind's version 2): each strand's bending length by its width on the
+        // strands it takes (widthBendScales), the run's while nothing before it gathers or splits them.
+        if ((stage.kind == StageKind::Gravity || stage.kind == StageKind::Wind) && graph.node(id).nodeVersion() != 1 &&
+            graph.node(id).params().has("byWidth") && graph.node(id).params().getBool("byWidth")) {
+            const StrandsPtr in = inputStrands(graph, id);
+            if (!in) {
+                *why = "not evaluated";
+                return false;
+            }
+            auto scales = widthBendScales(*in, graph.node(id).params().getDouble("hairScale"));
+            if (scales) {
+                const StrandsPtr base = baseStrands(graph, chain);
+                if (!base || base->strandCount() != in->strandCount()) {
+                    *why = name + " reads the widths of strands the run gathers or splits before it (the CPU's)";
+                    return false;
+                }
+                out[k].bendScales = std::move(scales);
+            }
+        }
         // ---- The shapers working on each strand alone ----
         if (stage.kind == StageKind::Bend || stage.kind == StageKind::Direction || stage.kind == StageKind::Transform ||
-            stage.kind == StageKind::Displace) {
+            stage.kind == StageKind::Displace || stage.kind == StageKind::Roll) {
             if (!shaperRoots(doc, id, groomScalp, &out[k], why)) return false;
         }
         if (stage.kind == StageKind::Twist) {
@@ -2654,12 +2777,18 @@ bool LookInputs::readJiggle(const GraphDocument& doc, NodeId id, const StagePara
         *why = name + " keeps no scalp motion for its result";
         return false;
     }
-    double frequency = 0.0, damping = 0.0;
+    double frequency = 0.0, damping = 0.0, stiffness = 1.0, hairScale = 1.0;
     std::memcpy(&frequency, &p.more[0], sizeof frequency);
     std::memcpy(&damping, &p.more[2], sizeof damping);
+    std::memcpy(&stiffness, &p.more[4], sizeof stiffness);
+    std::memcpy(&hairScale, &p.more[6], sizeof hairScale);
+    const bool byLength = doc.graph.node(id).nodeVersion() >= 2;  // (JiggleOp's: each strand at its own frequency)
+    const ParamSet& own = doc.graph.node(id).params();
+    const bool byWidth = own.has("byWidth") && own.getBool("byWidth");
     JiggleMemo& memo = jiggle_[id];
     if (memo.in != in || memo.scalp != state.scalp || memo.history != state.history || memo.nowFrame != state.nowFrame ||
-        memo.frequency != frequency || memo.damping != damping || memo.frames != p.flag[0] || !memo.inputs) {
+        memo.frequency != frequency || memo.damping != damping || memo.frames != p.flag[0] || memo.stiffness != stiffness ||
+        memo.hairScale != hairScale || memo.byLength != byLength || memo.byWidth != byWidth || !memo.inputs) {
         // The lags at these params (JiggleOp's: the frames read, the springs' weights, each vertex's
         // and face's drag), for the faces the strands grow from.
         ParamSet params = evaluatedParams(graph, id);
@@ -2673,13 +2802,18 @@ bool LookInputs::readJiggle(const GraphDocument& doc, NodeId id, const StagePara
             if (scalp.contains(root)) used[static_cast<std::size_t>(root.face)] = 1;
         }
         JiggleLags lags;
-        jiggleLags(params, state, used, &lags);
-        auto made = jiggleInputs(*in, scalp, lags);
+        jiggleLags(params, state, used, &lags, byLength);
+        const auto bend = byLength && byWidth ? widthBendScales(*in, hairScale) : nullptr;  // (JiggleOp's byWidth)
+        auto made = jiggleInputs(*in, scalp, lags, nullptr, stiffness, hairScale, bend.get());
         memo.in = in;
         memo.scalp = state.scalp;
         memo.history = state.history;
         memo.nowFrame = state.nowFrame;
         memo.frequency = frequency;
+        memo.stiffness = stiffness;
+        memo.hairScale = hairScale;
+        memo.byLength = byLength;
+        memo.byWidth = byWidth;
         memo.damping = damping;
         memo.frames = p.flag[0];
         memo.inputs = std::move(made);
@@ -3185,6 +3319,7 @@ LookBounds lookBounds(const LookParams& p, const LookFields& fields, const std::
                 break;
             }
             case StageKind::Bend:
+            case StageKind::Roll:
             case StageKind::Direction:
             case StageKind::Part:
             case StageKind::Gravity:

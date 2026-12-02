@@ -38,35 +38,46 @@ def _loop(loop, start, end):
 
 
 @undoable("add wind")
-def add_wind(groom, direction=(1.0, 0.0, 0.0), strength=0.3, gust=None, frequency=None, speed=None,
-             turbulence=None, profile=None, seed=None, loop=None, loop_start=None, loop_end=None):
+def add_wind(groom, direction=(1.0, 0.0, 0.0), strength=None, gust=None, frequency=None, speed=None,
+             turbulence=None, profile=None, seed=None, loop=None, loop_start=None, loop_end=None, gust_size=None,
+             hair_scale=None):
     """Add a Wind node: strands bend along a wind that varies over space and time (play the timeline
     to see it). It goes just before the output (before a Collide or Cards ending the chain:
     motion_anchor), so collisions, cards, exports and renders all see it. `direction` is where the
-    wind blows to (world space); `strength` 0-1 how far strands bend; `gust` 0-1 how much it
-    varies; `frequency` the gusts' size (features per scene unit); `speed` how fast they travel
-    (scene units per second); `turbulence` a fast flutter toward the tips; `profile` a ramp of how
-    much each part bends, root to tip; `loop` repeats the wind every `loop_end` - `loop_start`
-    frames, seamlessly (a looping animation). Params left None keep the node's defaults. Bypass or
-    delete the node and the groom is exactly as it was. Returns the node's name."""
+    wind blows to (world space); `strength` how hard it pushes, times the hair's own weight (a breeze
+    about 0.05, the node's default; a gale 1); `gust` 0-1 how much it varies; `gust_size` how big
+    the gusts are, scene units from one to the next; `speed` how fast they travel (scene units per
+    second); `turbulence` a fast flutter toward the tips; `profile` a ramp of how hard it pushes
+    along the length, root to tip; `hair_scale` the real centimetres of hair a scene unit holds;
+    `loop` repeats the wind every `loop_end` - `loop_start` frames, seamlessly (a looping
+    animation). `frequency`, the gusts' features per scene unit (before gust_size), is taken as
+    gust_size 1 / frequency. Params left None keep the node's defaults. Bypass or delete the node
+    and the groom is exactly as it was. Returns the node's name."""
     direction = [float(v) for v in direction]
+    if gust_size is None and frequency is not None:
+        gust_size = 1.0 / float(frequency) if float(frequency) != 0.0 else 0.0
     return _add_motion_node(groom, "Wind", {"direction": direction, "strength": strength, "gust": gust,
-                                            "frequency": frequency, "speed": speed, "turbulence": turbulence,
-                                            "profile": profile, "seed": seed, **_loop(loop, loop_start, loop_end)})
+                                            "gustSize": gust_size, "speed": speed, "turbulence": turbulence,
+                                            "profile": profile, "seed": seed, "hairScale": hair_scale,
+                                            **_loop(loop, loop_start, loop_end)})
 
 
 @undoable("add jiggle")
 def add_jiggle(groom, strength=1.0, frequency=None, damping=None, history=None, profile=None, loop=None,
-               loop_start=None, loop_end=None):
+               loop_start=None, loop_end=None, stiffness=None, hair_scale=None):
     """Add a Jiggle node: strands lag behind the scalp's motion, overshoot when it stops and
     settle, worked out on each frame from the scalp's last `history` frames (no simulation
     cache: it scrubs, and renders on a farm the same). It goes where add_wind puts Wind.
-    `strength` scales the motion (mappable); `frequency` is the swing's frequency in cycles per
-    second; `damping` 0 swings on, 1 settles without overshoot; `profile` how much each part lags,
-    root to tip; `loop` reads the frames before `loop_start` from the end of the range, so a scalp
-    animation looping from `loop_start` to `loop_end` jiggles seamlessly. On a scalp that does not
-    move it changes nothing, and bypassed or deleted the groom is exactly as it was. Returns the
-    node's name."""
-    return _add_motion_node(groom, "Jiggle", {"strength": strength, "frequency": frequency, "damping": damping,
+    `strength` scales the motion (mappable); `stiffness` how stiff the hair is, times real hair's
+    (each strand springs back at its own frequency by its length: 1 real hair); `hair_scale` the
+    real centimetres of hair a scene unit holds; `damping` 0 swings on, 1 settles without
+    overshoot; `profile` how much each part lags, root to tip; `loop` reads the frames before
+    `loop_start` from the end of the range, so a scalp animation looping from `loop_start` to
+    `loop_end` jiggles seamlessly. `frequency` (one swing frequency in Hz for every strand) is read
+    only by Jiggles saved at version 1: a new node takes each strand's from its length. On a scalp
+    that does not move it changes nothing, and bypassed or deleted the groom is exactly as it was.
+    Returns the node's name."""
+    return _add_motion_node(groom, "Jiggle", {"strength": strength, "stiffness": stiffness, "frequency": frequency,
+                                              "damping": damping, "hairScale": hair_scale,
                                               "history": None if history is None else int(history),
                                               "profile": profile, **_loop(loop, loop_start, loop_end)})

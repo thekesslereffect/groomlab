@@ -224,6 +224,8 @@ def refresh_params(scalp):
         for ps in spec.get("params", []):
             if ps.get("addedIn", 0) > spec.get("nodeVersion", ps.get("addedIn", 0)):
                 continue  # added by a later version of the operator: nothing here until Upgrade (the core's paramInVersion)
+            if 0 < ps.get("retiredIn", 0) <= spec.get("nodeVersion", 1 << 30):
+                continue  # retired at the node's version: its job is another's there (the core's paramInVersion)
             p = g.params.add()
             p.name = ps["name"]
             p.kind = ps.get("kind", "")

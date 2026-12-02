@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -320,6 +321,9 @@ private:
 struct ParamCondition {
     std::string param;
     std::vector<std::string> in;
+    // Numeric (in its place): holds while the param's value is above this (Interpolate's falloff
+    // while limitDistance is above 0). JSON {"param", "above"}.
+    std::optional<double> above;
 
     bool empty() const { return param.empty(); }
 };
@@ -388,12 +392,17 @@ struct ParamSpec {
     // field.h): a Map's rgb output colors it per strand, times the param's own color.
     bool colorField = false;
     // When `unit` holds: while another param of the node holds one of `in` (ParamCondition's
-    // `param` and `in`; empty: always). Noise's frequency is per scene unit in world space and
-    // per strand length in strand space. Fitting and UIs showing units both read it.
+    // `param` and `in`; empty: always). Fitting and UIs showing units both read it.
     // A field node plugged into a param needs no unit: the param's own number times the field's
     // value is what it takes (field.h), so field nodes' ranges are factors (masks, 0-1) and fitting
     // the param fits it.
     ParamCondition unitWhen = {};
+    // A unit's condition for nodes saved before a version alone (`unitWhenBefore`, 0: none): from that
+    // version on the unit always holds (Noise's frequency per scene unit in strand space too from
+    // version 3; before, per strand length there). Fitting and scaling with the scalp read it, by the
+    // node's saved version; UIs show the unit as the newest nodes take it.
+    int unitWhenBefore = 0;
+    ParamCondition unitWhenOld = {};
     // A text param naming a strand channel: whether the node writes or reads it (ChannelUse).
     ChannelUse channel = ChannelUse::None;
     // A reading param whose default channel may well be missing, the node then doing without it by
@@ -422,6 +431,22 @@ struct ParamSpec {
     // older version does nothing with it until it is upgraded, so no panel lists it there
     // (param_conditions.h paramInVersion; the spec JSON's "addedIn").
     int added = 0;
+    // The version of its operator from which the param is retired (0: never): a node of that version
+    // or later does not show it (its job went to another node or another param: Jiggle's frequency to
+    // stiffness, Interpolate's take=length to GuideLength), while an older node keeps showing and
+    // using it (param_conditions.h paramInVersion; the spec JSON's "retiredIn"). It still loads,
+    // saves and evaluates on every version, so a script or a node inside another (Repel's Clump)
+    // can still set it. Retired in 1: never shown, a setting fitting still scales (Clump's
+    // hairWidth: real hair's width in scene units).
+    int retired = 0;
+    // The name the param was saved under before it was renamed (empty: never), and how its value
+    // reads in the new name's terms: a graph's JSON holding the old name loads into the new one
+    // (graph_io renameRetired: its params, paramInputs, paramControls, links to it, a compound's
+    // exposes), so saved grooms and presets keep working (a script setting the old name by hand
+    // takes the new one).
+    enum class Renamed { Same, Complement90, Reciprocal };
+    std::string renamedFrom = {};
+    Renamed renamedValue = Renamed::Same;
 
     // The spec with hard limits (and the slider's range, unless one is set).
     ParamSpec range(double lo, double hi) const {
@@ -451,6 +476,12 @@ struct ParamSpec {
     ParamSpec addedIn(int version) const {
         ParamSpec s = *this;
         s.added = version;
+        return s;
+    }
+    // Not shown from version `version` of its operator on (retired).
+    ParamSpec retiredIn(int version) const {
+        ParamSpec s = *this;
+        s.retired = version;
         return s;
     }
     // The default this param had before version `version` of its operator (since, before).
@@ -486,9 +517,33 @@ struct ParamSpec {
         s.showWhen.in = std::move(values);
         return s;
     }
+    // Shown while number param `param` is above `value` (a numeric ParamCondition).
+    ParamSpec whenAbove(std::string param, double value) const {
+        ParamSpec s = *this;
+        s.showWhen.param = std::move(param);
+        s.showWhen.in.clear();
+        s.showWhen.above = value;
+        return s;
+    }
     ParamSpec units(std::string u) const {
         ParamSpec s = *this;
         s.unit = std::move(u);
+        return s;
+    }
+    // Saved before under `old` (renamedFrom), its value `how` read in this param's terms.
+    ParamSpec renamed(std::string old, Renamed how = Renamed::Same) const {
+        ParamSpec s = *this;
+        s.renamedFrom = std::move(old);
+        s.renamedValue = how;
+        return s;
+    }
+    // `unit` only while `param` holds one of `values`, for nodes saved before `version` (from it on,
+    // always: unitWhenBefore).
+    ParamSpec unitsWhenBefore(int version, std::string param, std::vector<std::string> values) const {
+        ParamSpec s = *this;
+        s.unitWhenBefore = version;
+        s.unitWhenOld.param = std::move(param);
+        s.unitWhenOld.in = std::move(values);
         return s;
     }
     // `unit` only while `param` holds one of `values` (unitWhen).
@@ -628,6 +683,13 @@ private:
     const ExternalInputs* parent_ = nullptr;
 };
 
+// A Part node's say on how firm the painted parts are (Operator::softParts).
+struct SoftPart {
+    std::string part;       // only this part; empty: every part
+    ParamSet strength;      // "strength": a number or map, and the field plugged into it
+    std::uint64_t key = 0;  // the plugged field's key
+};
+
 struct EvalContext {
     float previewDensity = 1.0f;  // PG-4: 1.0 for render, < 1.0 for interactive preview
     double time = 0.0;
@@ -638,7 +700,7 @@ struct EvalContext {
     // the other way round (EvaluationMode).
     bool viewport = false;
     // A host's live param drag (GroomSession::setLiveDrag), in the viewport: the nodes that only
-    // refine the look for it (Subdivide) hand their input on, so the GPU's preview runs the nodes
+    // refine the look for it (a subdividing Resample) hand their input on, so the GPU's preview runs the nodes
     // before them; the release evaluates them again. The nodes reading it salt their keys with it.
     bool liveDrag = false;
     // A brush stroke is live in the viewport (GroomSession::hasPreview: the tool's guides stand in
@@ -884,6 +946,9 @@ public:
     virtual bool forEachActiveInner(const std::string& /*prefix*/, const ActiveNodeVisitor& /*visit*/) const {
         return true;
     }
+    // The painted parts it softens for the nodes before it (a Part; a Compound's Part nodes), with
+    // its params as they are now. Adds to `out`.
+    virtual void softParts(const EvalContext& /*ctx*/, std::vector<SoftPart>* /*out*/) const {}
 
     // The strand channels (attributes) this node writes as set: each param marked writesChannel
     // holding a name (the default), and whatever an operator writes under fixed names or only in
@@ -1136,6 +1201,8 @@ public:
     // the kept work of the node of its name and type there (adoptKeptWork), so
     // what it keeps for the results it reuses (Interpolate's binding) stays.
     void adoptCache(const Graph& previous);
+    // The painted parts softened by the nodes making `output` (a compound's inner graph: Operator::softParts).
+    std::vector<SoftPart> softParts(NodeId output, const EvalContext& ctx);
     // Another graph's cached results offered to this graph's next evaluation by their keys alone:
     // a node keyed as one of them (the same operator, params, inputs and external data) takes its
     // result instead of running, as with adoptCache; a node whose own result is keyed as asked
@@ -1228,6 +1295,7 @@ private:
             ParamValue own;      // the param's own value (what it was before the controls set it)
             ParamValue applied;  // what the last evaluation set it to
             bool hasApplied = false;
+            std::string target;  // the param it sets, when linked under a name a rename retired (else the key's)
         };
         std::map<std::string, Keyed> keyed;  // per linked param
         std::map<std::string, Keyed> driven;  // per param a Value input sets (applyValueInputs)
@@ -1284,6 +1352,21 @@ private:
     bool reaches(NodeId from, NodeId target) const;  // is target upstream of or equal to from
     // Sets every linked param from its controls in ctx's externals (its own value without them).
     void applyControls(const EvalContext& ctx);
+    struct Keys;
+    struct Transient;  // per-evaluation results when not caching
+    // The Part nodes (and compounds holding some) softening painted parts in this evaluation, their
+    // params as they evaluate in it: those on, of `live` (empty: all), in the nodes' order.
+    std::vector<std::pair<NodeId, SoftPart>> softPartNodes(const std::set<NodeId>& live, const EvalContext& ctx, Keys& keys,
+                                                           Transient* transient);
+    // Gives each node the painted parts (the "parts" external) as firm as the Part nodes after it
+    // make them where they read their strength (a number, map or field: PartLines::withFirmness), to
+    // blend across (Interpolate, Clump, BlendNeighbors): in keys.externals, the nodes before no such
+    // Part node the parts as they are. With an Output node, only the Part nodes on the way to it count.
+    void softenParts(const EvalContext& ctx, Keys& keys);
+    // `base` as firm as `softs` make it, found by its key in `made` or the last evaluation's.
+    PartsPtr softenedParts(const PartsPtr& base, const std::vector<const SoftPart*>& softs, const EvalContext& ctx,
+                           std::map<std::uint64_t, PartsPtr>* made) const;
+    std::map<std::uint64_t, PartsPtr> softParts_;  // the last evaluation's, by key
     // Puts back the own value of each param no Value input sets any more (its link cut).
     void releaseDriven(Node& node);
     // Whether the node's param slot `slot` (after its operator's inputs) takes a Value port.
@@ -1296,15 +1379,19 @@ private:
         std::map<NodeId, Resolution> segments;
         // The nodes whose operators ran in this evaluation (their times are this evaluation's).
         std::set<NodeId> ran;
+        // The externals of the nodes before a Part node softening the painted parts (softenParts);
+        // the others read the context's.
+        std::list<ExternalInputs> softened;
+        std::map<NodeId, const ExternalInputs*> externals;
     };
-    // The context node `id` is evaluated (and keyed) with: its own strand segments.
+    // The context node `id` is evaluated (and keyed) with: its own strand segments and painted parts.
     EvalContext nodeContext(NodeId id, const EvalContext& ctx, const Keys& keys) const;
     std::uint64_t computeKey(NodeId id, const EvalContext& ctx, Keys& memo) const;
-    struct Transient;  // per-evaluation results when not caching
     // Sets the params of `id` and every node upstream of it that a Value input drives, from those
     // inputs' values (evaluated here, upstream first, so every node's key is made from its params
     // as they evaluate). `done`: the nodes already set in this evaluation.
     void applyValueInputs(NodeId id, const EvalContext& ctx, Keys& keys, Transient* transient, std::set<NodeId>& done);
+    void driveParams(NodeId id, const EvalContext& ctx, Keys& keys, Transient* transient);  // node `id`'s alone
     // How input `slot` of `node` (reading output `output` of `source`) changed since the value
     // the node's last result was made from (null: unknown).
     ChangesPtr inputChanges(const Node& node, std::size_t slot, const Node& source) const;

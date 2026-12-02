@@ -16,7 +16,7 @@
     {"name": "scatter", "type": "Scatter", "params": {"density": 4.0, "length": 1.5, "previewAll": true}, "ui": {"x": 240, "y": 0}},
     {"name": "combDown", "type": "Bend", "params": {"angle": 180.0, "start": 0.0, "end": 0.0, "along": "direction", "direction": [0.0, -1.0, 0.0]}, "ui": {"x": 480, "y": 0}},
     {"name": "biggerOnTheBack", "type": "Transform", "params": {"scale": {"expression": "smoothstep($ny, -0.6, 0.8)", "min": 0.55, "max": 1.0}, "scaleRandom": 0.1}, "ui": {"x": 720, "y": 0}},
-    {"name": "breadth", "type": "Width", "params": {"width": {"expression": "smoothstep($ny, -0.6, 0.8)", "min": 0.7, "max": 1.0}, "profile": [[0, 1], [1, 1]]}, "ui": {"x": 960, "y": 0}},
+    {"name": "breadth", "type": "Width", "params": {"width": {"expression": "smoothstep($ny, -0.6, 0.8)", "min": 0.7, "max": 1.0}, "profile": [[0, 1], [1, 1]], "randomness": 0.0, "tipTaper": 0.0}, "ui": {"x": 960, "y": 0}},
     {"name": "color", "type": "HairColor", "params": {"mode": "color", "color": [0.143, 0.154, 0.08], "tipColor": [0.02, 0.04, 0.02], "tipProfile": [[0, 0], [0.55, 0.1], [1, 1]], "hueRandom": 0.03, "valueRandom": 0.28, "tipStrength": 0.6}, "ui": {"x": 1200, "y": 0}},
     {"name": "scales", "type": "Scales", "params": {"prototype": "groomlab:scale groomlab:scaleShield", "variantBy": "map", "variant": {"expression": "1 - smoothstep($ny, -0.55, -0.35)", "min": 0.0, "max": 1.0}, "size": 1.0, "scaleRandom": 0.1, "spinRandom": 0.03, "offset": 0.01, "lift": 3.0, "tile": 1.0, "stack": 0.02, "conform": true, "preview": "auto"}, "ui": {"x": 1440, "y": 0}},
     {"name": "output", "type": "Output", "ui": {"x": 1680, "y": 0}}

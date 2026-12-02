@@ -33,11 +33,12 @@ GROOMLAB_OPERATOR(Input)                 // a compound input inside its subgraph
 // [grow]
 GROOMLAB_OPERATOR(Scatter)               // Mesh -> Strands
 GROOMLAB_OPERATOR(Interpolate)           // Strands + Guides -> Strands
+GROOMLAB_OPERATOR(GuideLength)           // Strands + Guides -> Strands (each strand's own shape at its guides' length)
 GROOMLAB_OPERATOR(Cull)                  // Strands -> Strands (thinned by a map)
 // [shape]
 GROOMLAB_OPERATOR(Length)                // Strands -> Strands
 GROOMLAB_OPERATOR(Width)                 // Strands -> Strands
-GROOMLAB_OPERATOR(Resample)              // Curves -> Curves (segments per strand)
+GROOMLAB_OPERATOR(Resample)              // Curves -> Curves (segments per strand; subdivide: doubled per level along a smooth curve)
 GROOMLAB_OPERATOR(Direction)             // Curves -> Curves (turned about the root to an inclination and roll)
 GROOMLAB_OPERATOR(Flow)                  // Strands -> Strands (laid along the flow arrows on the scalp)
 GROOMLAB_OPERATOR(Part)                  // Strands -> Strands (opens the parts)
@@ -45,8 +46,8 @@ GROOMLAB_OPERATOR(Smooth)                // Curves -> Curves (bumps up to a size
 GROOMLAB_OPERATOR(Mirror)                // Curves -> Curves (mirrored across a plane, rooted again on the scalp)
 GROOMLAB_OPERATOR(RestoreLength)         // Curves (+ Curves reference) -> Curves (segment lengths restored)
 GROOMLAB_OPERATOR(SculptGuides)          // Guides (+ Mesh scalp) -> Guides (brush strokes kept in the node: sculpt.h)
-GROOMLAB_OPERATOR(Subdivide)             // Curves -> Curves (segments doubled per level along a smooth curve; viewport/render levels)
 GROOMLAB_OPERATOR(SculptStrands)         // Strands -> Strands (brushed on the strands themselves; edits kept by strand ID, filled into new ones)
+GROOMLAB_OPERATOR(Lay)                   // Curves (+ Mesh) -> Curves (the hair laid onto the scalp or the mesh)
 // [deform]
 GROOMLAB_OPERATOR(Bend)                  // Curves -> Curves (bent toward a direction between a start and an end)
 GROOMLAB_OPERATOR(Transform)             // Curves -> Curves (moved, turned, scaled about each root or a pivot)
@@ -57,9 +58,11 @@ GROOMLAB_OPERATOR(FollowGuides)          // Strands + Guides rest + Guides now -
 // [collide]
 GROOMLAB_OPERATOR(Collide)               // Strands + Mesh (+ Mesh collider) -> Strands (push out of the meshes)
 GROOMLAB_OPERATOR(SelfCollide)           // Strands -> Strands (overpacked hair pushed apart: no strand through another)
+GROOMLAB_OPERATOR(PressLocks)            // Strands -> Strands (locks pressed flat against each other where they meet)
 GROOMLAB_OPERATOR(MeshCut)               // Curves (+ Mesh) -> Curves (cut where they cross the mesh)
 // [look]
 GROOMLAB_OPERATOR(Clump)                 // Strands + Guides (centers) -> Strands
+GROOMLAB_OPERATOR(Repel)                 // Strands + Guides (centers) -> Strands (parts the hair around its centers: whiskers, horns, eyes)
 GROOMLAB_OPERATOR(Twist)                 // Strands (+ Guides axes) -> Strands (turned around an axis)
 GROOMLAB_OPERATOR(Braid)                 // Strands + Guides (braid paths) -> Strands
 GROOMLAB_OPERATOR(Bun)                   // Guides (bun places) -> Guides (coiled paths a Braid winds the hair along: buns)
@@ -72,6 +75,7 @@ GROOMLAB_OPERATOR(Wet)                   // Strands -> Strands (small clumps nea
 GROOMLAB_OPERATOR(Instance)              // Strands -> Strands (geometry instanced on them)
 GROOMLAB_OPERATOR(Scales)                // Strands -> Strands (a scale at each root, on the skin)
 GROOMLAB_OPERATOR(Spectrum)              // Curves -> Curves (the shape as bands of bending by wavelength, each scaled)
+GROOMLAB_OPERATOR(Roll)                  // Curves -> Curves (each strand's end rolled into a flat curl)
 // [motion]
 GROOMLAB_OPERATOR(Wind)                  // Curves -> Curves (bent by a wind moving through space and time)
 GROOMLAB_OPERATOR(Jiggle)                // Curves -> Curves (lag and overshoot from the scalp's recent motion)
@@ -97,10 +101,11 @@ GROOMLAB_OPERATOR(Expression)            // -> Field (a per-strand expression)
 GROOMLAB_OPERATOR(Control)               // -> Field (a host value by name: a keyable slider in Maya)
 GROOMLAB_OPERATOR(FieldNoise)            // -> Field (3D noise over the scalp)
 GROOMLAB_OPERATOR(FieldRemap)            // Field -> Field (range and curve)
-GROOMLAB_OPERATOR(FieldCombine)          // Field + Field -> Field
+GROOMLAB_OPERATOR(FieldCombine)          // Field + Field -> Field (saved grooms'; hidden: new ones use Layers)
 GROOMLAB_OPERATOR(Layers)                // -> Field (a stack of layers: values, maps or masks, each by a mode and an opacity)
 GROOMLAB_OPERATOR(ColorLayers)           // -> Field (the same for colors: color maps and colors)
 GROOMLAB_OPERATOR(Curve)                 // -> Curve (a reusable ramp for ramp params)
+GROOMLAB_OPERATOR(MeshDistance)          // Mesh -> Field (how near the mesh is, at each root or point)
 // [utility]
 GROOMLAB_OPERATOR(Value)                 // -> Value (one value for a whole node: number, integer, switch, vector, text)
 GROOMLAB_OPERATOR(Group)                 // Curves -> Curves (a named 0-1 strand channel: a region, map or guide groups)

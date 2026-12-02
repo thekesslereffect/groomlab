@@ -180,7 +180,7 @@ TEST(AppOutput, AddMenuNodesGoBeforeTheOutput) {
     ASSERT_FALSE(wind.empty()) << window.lastReport().toStdString();
     EXPECT_EQ(chainToOutput(*doc).front(), "Wind");
     EXPECT_EQ(chainToOutput(*doc).size(), chain.size() + 1);
-    EXPECT_EQ(doc->param(wind, "strength"), json(0.3));
+    EXPECT_EQ(doc->param(wind, "strength"), json(0.05));
     EXPECT_EQ(doc->undoText(), "Undo add Wind");
     EXPECT_TRUE(doc->nodeErrors().empty());
     EXPECT_EQ(doc->undo(), "");

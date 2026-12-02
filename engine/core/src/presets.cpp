@@ -320,6 +320,13 @@ std::string unitOf(const json& node, const std::string& param, int depth = 0) {
     }
     const json* spec = paramSpec(type, param);
     if (!spec || !nodeConditionHolds(node, spec->value("unitWhen", json()))) return {};
+    // A node saved before unitWhenBefore's version: the unit only while its old condition holds (a
+    // node without a version is the newest).
+    const json before = spec->value("unitWhenBefore", json());
+    if (before.is_object() && node.contains("version") && node["version"].is_number_integer() &&
+        node["version"].get<int>() < before.value("before", 0) && !nodeConditionHolds(node, before)) {
+        return {};
+    }
     return spec->value("unit", std::string());
 }
 
@@ -523,7 +530,7 @@ json fitted(json graph, std::optional<double> size) {
 }  // namespace
 
 std::string fitPresetJson(const std::string& presetJson, std::optional<double> size) {
-    return fitted(parsePreset(presetJson), size).dump();
+    return fitted(parsePreset(renameRetiredNodeTypes(presetJson)), size).dump();  // (a preset saved under old names)
 }
 
 std::string fitNewNodeParamsJson(const std::string& type, const std::string& paramsJson, std::optional<double> size) {
@@ -965,7 +972,7 @@ json graphObject(const std::string& graphJson) {
 
 std::string scaleGraphJson(const std::string& graphJson, double k) {
     if (!scales(k)) return graphJson;
-    json graph = graphObject(graphJson);
+    json graph = graphObject(renameRetiredNodeTypes(graphJson));  // (params saved under old names read as the new)
     if (graph.is_null()) return graphJson;  // loadGraphJson says what is wrong with it
     fitNodes(graph, factorsFor(k));
     return graph.dump();
@@ -1231,7 +1238,7 @@ std::string presetFromText(const std::string& text) {
     }
     json data;
     try {
-        data = json::parse(body);
+        data = json::parse(renameRetiredNodeTypes(body));  // (a graph copied under old names: the new)
     } catch (const json::exception&) {
         throw std::invalid_argument(none + " (it is not JSON text; copy one with Copy Graph)");
     }
@@ -1398,7 +1405,9 @@ std::string valueProblem(const json& value, const json& spec) {
     const std::string kind = spec.value("kind", std::string());
     if (isMapValue(value)) {
         const bool plain = kind == "bool" || kind == "int" || kind == "float" || kind == "string" || kind == "vec3";
-        return plain && !spec.value("mappable", false) ? "a map on a param that takes none" : std::string();
+        // (A color holds a map itself as a mappable number does: its r g b, colorField.)
+        return plain && !spec.value("mappable", false) && !spec.value("colorField", false) ? "a map on a param that takes none"
+                                                                                           : std::string();
     }
     if (kind == "bool") return value.is_boolean() ? std::string() : "wants true or false, has " + shown(value);
     if (kind == "int") {
@@ -1515,7 +1524,7 @@ void paramProblems(const json& graph, const std::string& where, std::vector<std:
 
 std::vector<std::string> presetParamProblems(const std::string& graphJson) {
     std::vector<std::string> problems;
-    paramProblems(json::parse(graphJson, nullptr, false), "", problems, 0);
+    paramProblems(json::parse(renameRetiredNodeTypes(graphJson), nullptr, false), "", problems, 0);  // (old names read as new)
     return problems;
 }
 

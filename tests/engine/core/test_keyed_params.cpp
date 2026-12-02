@@ -297,5 +297,55 @@ TEST(KeyedParams, ASwitchFollowsItsKeyedIndexWhenWalked) {
     EXPECT_EQ(std::find(second.begin(), second.end(), "a"), second.end());
 }
 
+// A param renamed with its value read in other terms (ParamSpec::renamed, Reciprocal): "size"
+// saved before as "rate", one over it. Its strand's x spells "size".
+class RenamedOp : public Operator {
+public:
+    std::string typeName() const override { return "TestRenamed"; }
+    std::vector<PortSpec> inputs() const override { return {}; }
+    std::vector<ParamSpec> paramSpecs() const override {
+        return {ParamSpec{"size", 10.0, "a size"}.renamed("rate", ParamSpec::Renamed::Reciprocal)};
+    }
+    Value evaluate(const EvalContext&, const std::vector<Value>&) const override {
+        auto out = std::make_shared<StrandSet>();
+        out->addStrand(1, {Vec3f(static_cast<float>(params().getDouble("size")), 0.0f, 0.0f), Vec3f(0.0f, 1.0f, 0.0f)});
+        return StrandsPtr(out);
+    }
+};
+
+TEST(KeyedParams, AControlKeyedUnderARetiredNameSetsTheNewParamInItsTerms) {
+    // Keyed before the rename, its control's values are the old param's (a rate): the new param
+    // (a size) takes one over them; unkeyed, and stored, its own value.
+    Graph g;
+    const NodeId n = g.addNode(std::make_unique<RenamedOp>());
+    g.node(n).params().set("size", 4.0);
+    g.setParamControls(n, {{"rate", {"r"}}});
+    ExternalInputs frame;
+    StrandsPtr s = g.evaluateStrands(n, withControls(frame, {{"r", 0.05f}}));
+    EXPECT_NEAR(s->strandPoints(0)[0].x, 20.0f, 1e-3f);
+    EXPECT_DOUBLE_EQ(g.storedParams(n).getDouble("size"), 4.0);
+    ExternalInputs none;
+    s = g.evaluateStrands(n, withControls(none, {}));
+    EXPECT_FLOAT_EQ(s->strandPoints(0)[0].x, 4.0f);
+}
+
+TEST(KeyedParams, ARenameThatConvertsKeepsItsControlsUnderTheOldName) {
+    // A Wind saved with `frequency` (now gustSize, one over it) keyed: its stored value converted,
+    // its control left under the old name for the graph to convert as it applies it; a rename
+    // that keeps the value (Flyaway's stray, now distance) moves its control with it.
+    const std::string saved = R"({"version": 1, "output": "w", "nodes": [
+        {"name": "w", "type": "Wind", "version": 1, "params": {"frequency": 0.05}, "paramControls": {"frequency": "wf"}},
+        {"name": "f", "type": "Flyaway", "version": 2, "params": {"stray": 0.5}, "paramControls": {"stray": "fs"}}],
+        "connections": []})";
+    const nlohmann::json g = nlohmann::json::parse(renameRetiredNodeTypes(saved));
+    const nlohmann::json& wind = g["nodes"][0];
+    EXPECT_NEAR(wind["params"]["gustSize"].get<double>(), 20.0, 1e-9);
+    EXPECT_FALSE(wind["params"].contains("frequency"));
+    EXPECT_EQ(wind["paramControls"], nlohmann::json({{"frequency", "wf"}}));
+    const nlohmann::json& flyaway = g["nodes"][1];
+    EXPECT_DOUBLE_EQ(flyaway["params"]["distance"].get<double>(), 0.5);
+    EXPECT_EQ(flyaway["paramControls"], nlohmann::json({{"distance", "fs"}}));
+}
+
 }  // namespace
 }  // namespace groomlab

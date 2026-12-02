@@ -25,7 +25,11 @@ namespace {
 class RenderDataOp : public Operator {
 public:
     std::string typeName() const override { return op::kRenderData; }
-    std::vector<ChannelWrite> channelWrites() const override { return {{kOpacityChannel, ""}}; }
+    std::vector<ChannelWrite> channelWrites() const override {
+        std::vector<ChannelWrite> out = {{kOpacityChannel, ""}};
+        if (ellipticitySet()) out.push_back({kEllipticityChannel, ""});
+        return out;
+    }
     std::string category() const override { return "color"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
@@ -38,8 +42,22 @@ public:
             ParamSpec{"opacityRandom", 0.0, "Each strand up to this share less opaque, at random (mappable)", "fraction"}
                 .range(0, 1)
                 .in("Opacity"),
+            ParamSpec{"ellipticity", 0.0, "How flat the hair's cross section is, 0 round .. 0.9 (mappable): straight Asian "
+                                          "hair about 0.1, wavy European 0.3, tightly curled 0.5; written as each strand's "
+                                          "ellipticity (Blender's hair shader then uses its Huang model)",
+                      "fraction"}
+                .range(0, 0.9)
+                .in("Shape"),
+            ParamSpec{"ellipticityRandom", 0.0, "Each strand's ellipticity up to this share less, at random (mappable)", "fraction"}
+                .range(0, 1)
+                .in("Shape")
+                .adv(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv(),
         };
+    }
+    // Whether it writes the ellipticity (set off 0: a number, a map or a randomness).
+    bool ellipticitySet() const {
+        return paramMapped(params(), "ellipticity") || params().getDouble("ellipticity") > 0.0;
     }
 
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
@@ -66,6 +84,10 @@ private:
         const bool local = opacity.strandLocal() && opacityRandom.strandLocal();
         const bool readsPoints = opacity.readsPositions() || opacityRandom.readsPositions();
         const Ramp profile = params().getRamp("opacityProfile");
+        const ScalarField ellipticity(params(), "ellipticity", scalp), ellipticityRandom(params(), "ellipticityRandom", scalp);
+        ellipticity.validate(*in);
+        ellipticityRandom.validate(*in);
+        const bool elliptic = ellipticitySet();
         const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
 
         const StrandChanges* changes = nullptr;
@@ -73,7 +95,7 @@ private:
         if (incremental) {
             changes = someStrandsChanged(*incremental, 0);
             last = changes ? previousStrandsFor(*incremental, *in) : nullptr;
-            if (!last || !local) return false;
+            if (!last || !local || (elliptic && (!ellipticity.strandLocal() || !ellipticityRandom.strandLocal()))) return false;
             if (changes->none()) {  // the same strands in: the same result
                 *result = last;
                 *changed = *changes;
@@ -88,6 +110,11 @@ private:
         } else {
             opacities = &out->addPointChannel(kOpacityChannel, 1.0f);
         }
+        std::vector<float>* ellipticities = nullptr;
+        if (elliptic) {
+            ellipticities = last ? out->copyStrandChannelFrom(kEllipticityChannel, *last) : &out->addStrandChannel(kEllipticityChannel, 0.0f);
+            if (!ellipticities) return false;
+        }
         const RampAlong along(profile, *out);
 
         const bool perPoint = opacity.perPoint();  // (a field per point read at each point, as Bands reads it)
@@ -95,6 +122,12 @@ private:
             float strand = perPoint ? 1.0f : std::clamp(opacity.at(*out, s), 0.0f, 1.0f);
             const float random = std::clamp(opacityRandom.at(*out, s), 0.0f, 1.0f);
             if (random > 0.0f) strand *= 1.0f - random * unitFloat(hashCombine(out->ids()[s], seed ^ 0x0BAC17ull));
+            if (ellipticities) {
+                float e = std::clamp(ellipticity.at(*out, s), 0.0f, 0.9f);
+                const float r = std::clamp(ellipticityRandom.at(*out, s), 0.0f, 1.0f);
+                if (r > 0.0f) e *= 1.0f - r * unitFloat(hashCombine(out->ids()[s], seed ^ 0xE111Bull));
+                (*ellipticities)[s] = e;
+            }
             const std::size_t begin = out->strandBegin(s), n = out->strandPointCount(s);
             for (std::size_t i = 0; i < n; ++i) {
                 const float here = perPoint ? std::clamp(opacity.atPoint(*out, s, i), 0.0f, 1.0f) : 1.0f;
@@ -102,7 +135,9 @@ private:
             }
         };
         if (last) {
-            if (readsPoints) forEachListed(changes->strands, write);  // else every value stays
+            if (readsPoints || (elliptic && (ellipticity.readsPositions() || ellipticityRandom.readsPositions()))) {
+                forEachListed(changes->strands, write);  // else every value stays
+            }
             *changed = *changes;
         } else {
             parallelFor(0, out->strandCount(), write);

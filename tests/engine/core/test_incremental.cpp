@@ -708,8 +708,18 @@ TEST(Incremental, SwitchMergeBlendCullAndBraidFollowDabs) {
     // its picked input's changes, Braid braids again the changed strands along the same paths;
     // Tangle (its neighbors) evaluates in full and says which strands its result changed in.
     const Verified verified;
-    auto chain = makeUtilityChain();
-    auto fresh = [](const StrandsPtr& strands, const ChainEdit& edit = {}) { return makeUtilityChain(edit)->run(strands)->contentHash(); };
+    // (Braid's keepLength off: each strand's reach is by its path's longest strand, so a dab that
+    // changes that one re-braids every strand of the path, in full; below, on.)
+    const ChainEdit unkept = [](Chain& c) { c.node(op::kBraid).params().set("keepLength", false); };
+    auto chain = makeUtilityChain(unkept);
+    auto fresh = [&](const StrandsPtr& strands, const ChainEdit& edit = {}) {
+        return makeUtilityChain([&](Chain& c) {
+                   unkept(c);
+                   if (edit) edit(c);
+               })
+            ->run(strands)
+            ->contentHash();
+    };
     StrandsPtr strands = someStrands(400, 21);
     ASSERT_EQ(chain->run(strands)->contentHash(), fresh(strands));
     Rng rng(8);
@@ -719,6 +729,17 @@ TEST(Incremental, SwitchMergeBlendCullAndBraidFollowDabs) {
         EXPECT_EQ(chain->run(strands)->contentHash(), fresh(strands)) << "dab " << dab;
         // TestDiff, Noise, Curl, Length, Blend, Merge, Cull, Switch, Braid.
         EXPECT_EQ(chain->graph.incrementalCount() - before, 9u) << "dab " << dab;
+    }
+    {
+        // keepLength on: the dabs' results as a fresh evaluation's, incremental or in full.
+        auto kept = makeUtilityChain();
+        StrandsPtr k = someStrands(400, 21);
+        ASSERT_EQ(kept->run(k)->contentHash(), makeUtilityChain()->run(k)->contentHash());
+        Rng again(8);
+        for (int dab = 0; dab < 6; ++dab) {
+            k = dabbed(*k, 2 + static_cast<std::size_t>(dab) * 6, again);
+            EXPECT_EQ(kept->run(k)->contentHash(), makeUtilityChain()->run(k)->contentHash()) << "kept, dab " << dab;
+        }
     }
     // A keep read from the mask a dab changes: a kept strand may go (Cull in full, then the nodes
     // after it), results as ever.
@@ -737,7 +758,7 @@ TEST(Incremental, SwitchMergeBlendCullAndBraidFollowDabs) {
     const ChainEdit seam = [&](Chain& c) {
         masked(c);
         c.node(op::kSwitch).params().set("index", std::int64_t{1});
-        c.node(op::kMerge).params().set("blend", 0.2);
+        c.node(op::kMerge).params().set("seamWidth", 0.2);
     };
     seam(*chain);
     for (int dab = 0; dab < 3; ++dab) {

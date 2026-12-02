@@ -1320,6 +1320,17 @@ void bindGraph(py::module_& m) {
         .def("node_version", &GraphEdit::nodeVersion, py::arg("name"))
         .def("upgrade_node", &GraphEdit::upgradeNode, py::arg("name"),
              "Raises an outdated node to its operator's newest behaviour; False when it is the newest.")
+        .def("outdated_nodes", &GraphEdit::outdatedNodes,
+             "Every outdated node, compounds' inner ones too, by path (\"locks/clump\").")
+        .def("upgrade_nodes", &GraphEdit::upgradeNodes,
+             "Raises every outdated node (outdated_nodes) to its operator's newest behaviour; the ones raised.")
+        .def("layer_count", &GraphEdit::layerCount, py::arg("node"), "A Layers or ColorLayers node's layers (1-8).")
+        .def("add_layer", &GraphEdit::addLayer, py::arg("node"), py::arg("above") = 0,
+             "A new, clear layer above layer `above` (0: on top); returns its number (graph_edit.h addLayer).")
+        .def("remove_layer", &GraphEdit::removeLayer, py::arg("node"), py::arg("layer"),
+             "Removes a layer, its links and exposes with it; the layers above move down.")
+        .def("move_layer", &GraphEdit::moveLayer, py::arg("node"), py::arg("layer"), py::arg("to"),
+             "Moves a layer to `to` (1 the bottom), with everything it has.")
         .def("update_library_node", [](GraphEdit& e, const std::string& name, py::object size, const std::string& id) {
                  return e.updateLibraryNode(name, size.is_none() ? std::nullopt : std::optional<double>(size.cast<double>()), id);
              }, py::arg("name"), py::arg("groom_size") = py::none(), py::arg("id") = std::string(),

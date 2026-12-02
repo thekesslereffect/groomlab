@@ -32,7 +32,7 @@ namespace {
 // when none.
 PartsPtr autoPartLines(const ParamSet& params, const StrandSet& strands, const ScalpMesh& scalp) {
     const PartSet found = findAutoParts(strands, scalp, static_cast<float>(params.getDouble("splitAngle")),
-                                        static_cast<float>(params.getDouble("minLength")));
+                                        static_cast<float>(params.getDouble("minPartLength")));
     return found.empty() ? nullptr : std::make_shared<const PartLines>(found, scalp);
 }
 
@@ -71,6 +71,9 @@ bool collideBeyondBound(const CollideRestState& state, const Vec3f& p, float sea
 class CollideOp : public Operator {
 public:
     std::string typeName() const override { return op::kCollide; }
+    // 2: its profile by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override {
         return {{"strands", PortType::Curves}, {"scalp", PortType::Mesh, true}, {"collider", PortType::Mesh, true}};
@@ -79,7 +82,7 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"offset", 0.05, "Distance kept between strands and the surfaces", "length"}.soft(0, 0.5),
-            ParamSpec{"maxDepth", 3.0, "Points deeper under a surface than this are not pushed", "length"}.soft(0, 10),
+            ParamSpec{"maxDepth", 3.0, "Points deeper under a surface than this are not pushed", "length"}.soft(0, 10).adv(),
             ParamSpec{"softness", 0.0, "Length along the strand, before it meets the collider, over which it curves onto "
                                        "it and then slides along it, its segments' lengths kept, instead of folding flat "
                                        "where it touches (0: a hard push; the scalp's always is)", "length"}
@@ -168,6 +171,7 @@ private:
         const bool exact = params().getString("method") == "exact";
         gpu::StageParamReader reader(params(), "");
         reader.exactHost = exact;
+        reader.nodeVersion = nodeVersion();  // (version 2: its profile by arc length)
         std::uint32_t colliderBits = 0;
         for (std::size_t m = 0; m < colliders.size(); ++m) colliderBits |= colliders[m] ? 1u << m : 0u;
         std::string whyNot;
@@ -214,6 +218,13 @@ private:
 class PartOp : public Operator {
 public:
     std::string typeName() const override { return op::kPart; }
+    // 2: each strand turns away from its part as a whole (its way, root to tip, turned and each
+    // segment with it), so its curls and waves turn with it (version 1 turned each segment on its
+    // own toward the way away, flattening them); its profile by arc length (version 1: by point
+    // index); and, with painted parts, its strength sets how firm they are where it reads it
+    // (Graph::softenedParts: Interpolate, Clump and BlendNeighbors before it blend across a part
+    // that much; version 1 left every drawn part hard).
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
     std::vector<ParamSpec> paramSpecs() const override {
@@ -226,22 +237,35 @@ public:
             ParamSpec{"width", 1.5, "Distance from the part over which strands lean away (scene units; mappable)", "length"}
                 .atLeast(1e-6)
                 .soft(0.1, 5),
-            ParamSpec{"strength", 1.0, "How far strands at the part turn away from it, 0-1 (mappable)", "fraction"}.range(0, 1),
+            ParamSpec{"strength", 1.0, "How strongly the hair parts, 0-1 (mappable: paint where the part is soft): the "
+                                     "strands beside a part turn away from it that much, and with painted parts the "
+                                     "hair blends across it the rest (Interpolate, Clump and BlendNeighbors before it): "
+                                     "1 a hard part, 0 none", "fraction"}
+                .range(0, 1),
             {"profile", Ramp::linear(0.0f, 1.0f), "Turn along the length, root to tip"},
-            ParamSpec{"part", std::string(), "Only this part (empty: every part)"}.when("partsFrom", {"painted"}),
+            ParamSpec{"part", std::string(), "Only this part (empty: every part)"}.when("partsFrom", {"painted"}).adv(),
             ParamSpec{"splitAngle", 90.0, "How sharply the hair must split to make a part: the angle between its flow "
                                           "on the two sides of the line, degrees (lower finds softer partings)", "angle"}
                 .range(1, 180)
                 .when("partsFrom", {"auto"}),
-            ParamSpec{"minLength", 0.15, "The shortest part kept, as a share of the scalp's size (the square root of its "
-                                         "area): shorter splits, like a whorl's center, are left alone", "fraction"}
+            ParamSpec{"minPartLength", 0.15, "The shortest part kept, as a share of the scalp's size (the square root of "
+                                             "its area): shorter splits, like a whorl's center, are left alone (saved "
+                                             "before as minLength)", "fraction"}
                 .range(0, 1)
+                .renamed("minLength")
                 .when("partsFrom", {"auto"}),
         };
     }
     std::vector<std::string> externalInputs() const override {
         if (params().getString("partsFrom") == "auto") return {"scalp"};
         return {"scalp", "parts"};
+    }
+    void softParts(const EvalContext&, std::vector<SoftPart>* out) const override {
+        if (nodeVersion() < 2 || params().getString("partsFrom") == "auto") return;
+        SoftPart soft;
+        soft.part = params().getString("part");
+        soft.strength.set("strength", params().get("strength"));
+        out->push_back(std::move(soft));
     }
 
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
@@ -330,16 +354,18 @@ private:
         // look.slang's PartCS, the GPU preview's own (look_cpu.h), on each strand's side of the parts:
         // in full, or the strands the input changed in, into the last result's copy.
         gpu::StageInputs sides;
+        gpu::StageParamReader reader(params(), "");
+        reader.nodeVersion = nodeVersion();  // (version 1: each segment turned on its own)
         if (!last) {
             sides.part = gpu::partInputs(*in, parts.get(), scalp, only, width);
-            *result = gpu::runStage(gpu::StageKind::Part, params(), in, scalp, std::move(sides));
+            *result = gpu::runStage(gpu::StageKind::Part, reader, in, scalp, std::move(sides));
             remember(*result, flow, parts);
             return true;
         }
         auto out = std::make_shared<StrandSet>(*in);
         positionsOfLast(*out, last, *incremental);  // the strands left alone, as they were made
         sides.part = gpu::partInputs(*in, parts.get(), scalp, only, width, &changes->strands);
-        gpu::runStageOnStrands(gpu::StageKind::Part, params(), in, changes->strands, scalp, *out, std::move(sides));
+        gpu::runStageOnStrands(gpu::StageKind::Part, reader, in, changes->strands, scalp, *out, std::move(sides));
         *changed = *changes;
         *result = StrandsPtr(out);
         remember(*result, flow, parts);
@@ -352,32 +378,52 @@ private:
 // Strands bend from the root under their weight, toward `direction` (world -Y, or painted per
 // root in a color set). Walking from the root, each segment keeps its own shape relative to the
 // one before and turns further toward gravity by a share that grows with the hair hanging beyond
-// it (the load: the share of the length past the segment) and with how soft the strand is there
-// (1 - stiffness x stiffnessProfile, by arc length); the turns made above carry down the strand,
-// so a curl or a wave hangs as a whole. The rate is per unit of the strand's length, so the shape
-// does not depend on the point count. Fully stiff at the root (the profile's 1 there), strands
-// leave the scalp in their own direction. Strands bent into the scalp: a Collide after it.
+// it and with how soft the strand is there (1 - stiffness x stiffnessProfile, by arc length); the
+// turns made above carry down the strand, so a curl or a wave hangs as a whole, and the shape does
+// not depend on the point count. Version 2 (look.slang GRAVITY_*): the load is the real length
+// past the segment over hair's bending length (4.6 cm over `hairScale`, shorter wet, by the root's
+// width with `byWidth`), so short fur stands and long hair hangs, as real hair does; version 1's
+// load is the share of the strand's own length past the segment, the same droop at any length.
+// Fully stiff at the root (the profile's 1 there), strands leave the scalp in their own direction.
+// Strands bent into the scalp: a Collide after it.
 // Implemented from the behaviour artists know from Ornatrix's Gravity and Yeti's Bend;
 // nothing of theirs is used.
 class GravityOp : public Operator {
 public:
     std::string typeName() const override { return op::kGravity; }
     std::string category() const override { return "shape"; }
+    // 2: real hair's weight against its stiffness, by its length in centimetres (look.slang
+    // GravityCS): each segment bends as a cantilever does under the hair beyond it, so short hair
+    // and fur stand and long hair hangs (the gravito-bending length 4.6 cm of a 70 micron hair);
+    // `stiffness` 1 is real hair, `hairScale` the real length of a scene unit's. Version 1: the same
+    // droop at any length, `stiffness` 0-1 how much a strand resisted it.
+    int version() const override { return 2; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"strength", 1.0, "How far strands bend under their weight (mappable): 0 none, 1 hanging, more heavier"}
+            ParamSpec{"strength", 1.0, "How heavy the hair is, times real hair's (mappable): 0 none, 1 real hair, more heavier"}
                 .soft(0, 2),
             ParamSpec{"direction", Vec3f{0.0f, -1.0f, 0.0f}, "Gravity's direction (world space; or an expression "
                                                              "giving a vector per strand: a painted one, vmap(\"name\") * 2 - 1)"}
                 .world()
                 .vectorExpr(),
-            ParamSpec{"stiffness", 1.0, "Bend stiffness: how much strands resist bending, 0-1 (mappable), times "
-                                        "stiffnessProfile (1 there: not at all)", "fraction"}
-                .range(0, 1),
-            {"stiffnessProfile", Ramp{{0.0f, 1.0f}, {0.25f, 0.5f}, {1.0f, 0.5f}},
-             "Stiffness along the length, root to tip (1 at the root: strands leave the scalp in their own direction)"},
+            ParamSpec{"stiffness", 1.0, "How stiff strands are, times real hair's (mappable): 1 real hair, more stands up "
+                                        "more (gel, thick fur), times stiffnessProfile. Nodes saved at version 1: 0-1, how "
+                                        "much strands resist the bend"}
+                .range(0, 100)
+                .soft(0, 4),
+            ParamSpec{"stiffnessProfile", Ramp::constant(1.0f), "Stiffness along the length, root to tip"}.formerDefault(
+                2, Ramp{{0.0f, 1.0f}, {0.25f, 0.5f}, {1.0f, 0.5f}}),
+            ParamSpec{"byWidth", false, "Thicker hair stiffer: each strand's bending length by its width at the root (a Width "
+                                        "before it), as a real fibre's (the width to the two thirds: a hair twice as thick bends "
+                                        "as one 1.6 times as stiff). Off, or strands without widths: every strand a 70 micron hair"},
+            ParamSpec{"hairScale", 1.0, "Real centimetres of hair a scene unit holds: 1 for a groom made in centimetres; "
+                                        "10 for one made ten times too small (its hair as heavy and as stiff as real hair "
+                                        "ten times longer)"}
+                .range(1e-4, 1e4)
+                .soft(0.1, 10)
+                .adv(),
         };
     }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
@@ -409,6 +455,9 @@ private:
         // (its field's: unit, or zero); in full, or the strands the input changed in, into the last
         // result's copy.
         EngineStage engine{gpu::StageKind::Gravity, params(), scalp};
+        engine.nodeVersion = nodeVersion();  // (version 2: real hair's weight and stiffness by its length)
+        if (nodeVersion() >= 2) engine.wetness = gpu::strandWetness(*in);  // (wet hair hangs flatter)
+        if (nodeVersion() >= 2 && params().getBool("byWidth")) engine.bendScales = gpu::widthBendScales(*in, params().getDouble("hairScale"));
         if (!worldDirection.isConstant()) {
             engine.direction = [&](std::size_t s) {
                 const Vec3f down = worldDirection.at(*in, s);
@@ -422,10 +471,13 @@ private:
 
 // Offsets strands along the scalp's normal at their root (or a world direction) by `distance`
 // (mappable, per point) times `profile` along the length; the root stays. Lifts hair off the
-// scalp for volume, or pushes a region in.
+// scalp for volume, or pushes a region in. Version 2: keepLength on for new nodes (each segment
+// rebuilt at its length along the way the displacement turned it); version 1 nodes keep the points
+// moved alone, lengthening the hair.
 class DisplaceOp : public Operator {
 public:
     std::string typeName() const override { return op::kDisplace; }
+    int version() const override { return 2; }
     std::string category() const override { return "shape"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
@@ -441,6 +493,10 @@ public:
                                                             "expression giving a vector per strand)"}
                 .world()
                 .vectorExpr(),
+            ParamSpec{"keepLength", true, "Keep each hair's length: the strand rebuilt from its root, each segment the length it "
+                                          "came with along the way the displacement turned it, so lifting hair pulls its "
+                                          "tips in. Off: the points moved alone, lengthening the hair"}
+                .formerDefault(2, false),
         };
     }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }

@@ -310,16 +310,20 @@ TEST(AssetFiles, FindMissingFilesEveryHostsWay) {
     // The graph's file params by label (inside compounds too), pointed elsewhere by label.
     const std::string graph = R"({"version": 1, "output": "out", "nodes": [
         {"name": "curves", "type": "ImportCurves", "params": {"path": "a/curves.abc"}},
-        {"name": "tint", "type": "HairColor", "params": {"map": "maps/tint.png"}},
-        {"name": "byname", "type": "HairColor", "params": {"map": "density"}},
+        {"name": "tint", "type": "HairColor", "params": {"color": {"texture": "maps/tint.png"}}},
+        {"name": "byname", "type": "Interpolate", "params": {"regionMap": "density"}},
         {"name": "len", "type": "Length", "params": {"keep": {"texture": "maps/keep.<UDIM>.png", "min": 0.0}}},
         {"name": "grp", "type": "Compound", "params": {"definition": {"graph": {"version": 1, "output": "x", "nodes": [
             {"name": "x", "type": "ImportCurves", "params": {"path": "b/inner.abc"}}], "connections": []}}}}],
         "connections": []})";
     const auto params = graphFileParams(graph);
     ASSERT_EQ(params.size(), 4u);
+    const auto regions = graphFileParams(R"({"version": 1, "output": "i", "nodes": [
+        {"name": "i", "type": "GuideLength", "params": {"regionMap": "maps/regions.png"}}], "connections": []})");
+    ASSERT_EQ(regions.size(), 1u);
+    EXPECT_EQ(regions[0], std::make_pair(std::string("i.regionMap"), std::string("maps/regions.png")));
     EXPECT_EQ(params[0], std::make_pair(std::string("curves.path"), std::string("a/curves.abc")));
-    EXPECT_EQ(params[1].first, "tint.map");
+    EXPECT_EQ(params[1].first, "tint.color");
     EXPECT_EQ(params[2], std::make_pair(std::string("len.keep"), std::string("maps/keep.<UDIM>.png")));
     EXPECT_EQ(params[3].first, "grp/x.path");
     bool changed = false;

@@ -40,6 +40,9 @@ public:
     // the preview's the one its cached result was made at).
     double time = 0.0;
     double framesPerSecond = 24.0;
+    // The node's version (Operator::nodeVersion) where a stage keeps an older one's behaviour
+    // (Wind's flutter); 0: the operator's newest.
+    int nodeVersion = 0;
     // Interpolate's guide samples (interpolateSamples of the strands it takes).
     std::size_t samples = 0;
     // Interpolate filling tubes: the caller hands their spines in (InterpolateInputs::tubes, the CPU
@@ -69,13 +72,22 @@ private:
 // False with *why where the kernel does not run it so (the CPU's). (Width's feathers' shafts with a
 // rachis, an auto Part's lines: the caller's to refuse.)
 bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, std::string* why);
+// The first version of a node of `kind` reading its profiles (and its start, end and span along
+// the strand) by arc length (StageParams::rampByArc); 0: none does.
+int profileByArcSince(StageKind kind);
 
 // A Clump's (or a Wet's level's) numbers and choices but its strength, volumize and profiles into
 // *s, `get` reading a number of `clump` (the preview's: a drag's).
 template <class Get>
 void clumpShape(const ParamSet& clump, const Get& get, StageParams* s) {
     s->value[2] = static_cast<float>(get("flatness"));
-    s->value[3] = 0.0f;  // (the volume: value 1, mapped)
+    // keepLength (look.slang ClumpCS; a Wet's levels and saved version 1-2 nodes: off).
+    s->value[3] = clump.has("keepLength") && clump.getBool("keepLength") ? 1.0f : 0.0f;
+    // A Wet's level (version 2): its profiles over an absolute length (StageParams::rampSpan).
+    if (clump.has("profileSpan") && clump.getDouble("profileSpan") > 0.0) {
+        s->rampByArc = true;
+        s->rampSpan = static_cast<float>(clump.getDouble("profileSpan"));
+    }
     const float repelRadius = static_cast<float>(get("repelRadius"));
     std::memcpy(&s->flag[0], &repelRadius, sizeof(float));  // the kernel reads its bits as a float
     const std::string pastTip = clump.getString("pastTip");
@@ -98,11 +110,35 @@ void clumpShape(const ParamSet& clump, const Get& get, StageParams* s) {
 // and `seed` (clumpVariation: the strength's, the volume's and a random flatten's draws).
 std::shared_ptr<ClumpInputs> clumpInputs(std::shared_ptr<const std::vector<std::uint32_t>> assigned, std::vector<Vec3f> curves,
                                          std::vector<Vec3f> normals, const std::vector<StrandId>& ids, std::uint64_t seed);
-// The same of curves and normals already shared (a Clump's kept ones: no copies).
+// The same of curves and normals already shared (a Clump's kept ones: no copies); with each
+// center's `lockRadius` (ClumpState::lockRadius) and the packing scaling it.
 std::shared_ptr<ClumpInputs> clumpInputs(std::shared_ptr<const std::vector<std::uint32_t>> assigned,
                                          std::shared_ptr<const std::vector<Vec3f>> curves, std::shared_ptr<const std::vector<Vec3f>> normals,
-                                         const std::vector<StrandId>& ids, std::uint64_t seed);
-std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<StrandId>& ids, std::uint64_t seed);
+                                         const std::vector<StrandId>& ids, std::uint64_t seed,
+                                         const std::vector<float>* lockRadius = nullptr, float packing = 0.0f);
+// Per center 4 floats: the strength's draw, the volume's, a random flatten's turn, and the radius its
+// lock packs to at the tightest (packing times its lockRadius; 0: none).
+std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<StrandId>& ids, std::uint64_t seed,
+                                                         const std::vector<float>* lockRadius = nullptr, float packing = 0.0f);
+
+// Each strand's wetness (0-1) as a Wet before it wrote it (its `wetness` channel, per strand or at
+// the root per point); null without the channel: the hair dry.
+std::shared_ptr<const std::vector<float>> strandWetness(const StrandSet& in);
+
+// Each strand's draw key by its clump (Noise's coherence clump, StageInputs::drawKeys): the clump
+// number in the strand channel `channel` (a Clump's clumpId) made a key apart from every strand ID's
+// draws, so the strands of a clump draw alike; a strand in no clump (below 0) its own ID. Null
+// without the channel.
+std::shared_ptr<const std::vector<std::uint64_t>> clumpDrawKeys(const StrandSet& in, const std::string& channel);
+// Each strand's clump's spot (Wind's coherence clump, StageInputs::drawSpots): the mean root of the
+// strands of its key (`keys`, clumpDrawKeys'), of its core strands where it has any (the same at
+// every preview density).
+std::shared_ptr<const std::vector<Vec3f>> clumpSpots(const StrandSet& in, const std::vector<std::uint64_t>& keys);
+// Each strand's bending length over a 70 micron hair's, by its width at its root (Gravity's, Wind's
+// and Jiggle's byWidth; StageInputs::bendScales): a round fibre's (EI / rho A g)^(1/3) goes as its
+// width to the two thirds; its width in real centimetres (times hairScale) over 0.007, the scale
+// held to 0.1-10. Null when the strands carry no widths of their own (every one a 70 micron hair).
+std::shared_ptr<const std::vector<float>> widthBendScales(const StrandSet& in, double hairScale);
 
 // A param holding a map of its own, or that or a field plugged in (as its node's evaluation reads it).
 bool ownMap(const ParamSet& params, const std::string& name);
@@ -184,8 +220,14 @@ std::shared_ptr<FlowInputs> flowInputs(const StrandSet& in, const ScalpMesh* sca
                                        const std::vector<std::uint32_t>* which = nullptr);  // which: those strands alone, in that order
 // Jiggle's lags as the kernel takes them (JiggleInputs) from its operator's (operator_state.h
 // jiggleLags, over `scalp`) for the strands `in`.
+// With `lags`' bands (a Jiggle's version 2): each strand's lag and turn at its own frequency
+// (hairFrequencyHz of its length times `hairScale` in centimetres, at `stiffness`), between the two
+// bands it falls between; its turn a record of its own, after the faces'.
+// `bendScales` (null: none): each strand's of `in` (widthBendScales), its stiffness times its cube.
 std::shared_ptr<JiggleInputs> jiggleInputs(const StrandSet& in, const ScalpMesh& scalp, const JiggleLags& lags,
-                                           const std::vector<std::uint32_t>* which = nullptr);  // which: those strands alone, in that order
+                                           const std::vector<std::uint32_t>* which = nullptr,  // which: those strands alone, in that order
+                                           double stiffness = 1.0, double hairScale = 1.0,
+                                           const std::vector<float>* bendScales = nullptr);
 // Curl's clumps as the kernel takes them (CurlInputs, coherence clump), found on the strands `in` by
 // the channel `channel` as CurlOp finds them, their frames from `scalp`'s normals (null: none), their
 // draws by `seed`; null without the channel.

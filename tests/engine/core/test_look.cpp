@@ -526,7 +526,7 @@ TEST(Noise, OctavesFinerThanTheStrandsPointsFadeOut) {
                 noise->params().set("frequency", static_cast<double>(frequency));
                 noise->params().set("octaves", std::int64_t{kOctaves});
                 noise->params().set("profile", Ramp::constant(1.0f));
-                noise->params().set("space", std::string(space));
+                noise->params().set("coherence", std::string(space));
                 noise->params().set("seed", std::int64_t{kSeed});
                 EvalContext ctx;
                 return valueAs<StrandsPtr>(noise->evaluate(ctx, {Value(StrandsPtr(in))}));
@@ -615,9 +615,11 @@ TEST(Clump, PullsTipsOntoTheirCenter) {
     const NodeId src = lg.g.addNode(op::kGuides);
     lg.g.node(src).params().set("input", std::string("centers"));
     const NodeId clump = lg.add(op::kClump, lg.scatter);
+    lg.g.node(clump).params().set("keepLength", false);  // (as saved before keepLength)
     lg.g.connect(src, clump, 1);
     lg.g.node(clump).params().set("centersFrom", std::string("inputCurves"));  // onto the center curves themselves
     lg.g.node(clump).params().set("strength", 1.0);  // all the way onto the center at the tip
+    lg.g.node(clump).params().set("packing", 0.0);   // (onto the axis itself: no lock's thickness)
 
     const StrandsPtr before = lg.eval(lg.scatter);
     const StrandsPtr out = lg.eval(clump);
@@ -644,6 +646,57 @@ TEST(Clump, PullsTipsOntoTheirCenter) {
     // Every strand free: nothing moves.
     lg.g.node(clump).params().set("strength", ParamValue(MapRef{MapRef::Source::Expression, "rand(1) < 2 ? 0 : 1"}));
     EXPECT_NEAR(maxDisplacement(*lg.eval(clump), *before), 0.0f, 1e-6f);
+}
+
+TEST(Clump, PackingKeepsALockAsThickAsItsHair) {
+    // At strength 1 a lock of N hairs of width w is no thinner than they pack: radius
+    // (w / 2) sqrt(N / 0.6) (70 microns without a Width), its strands filling the disk; packing scales
+    // it, 0 onto the axis.
+    LookGraph lg;
+    auto centers = std::make_shared<GuideSet>();
+    centers->add(1, test::straightCurve({0.25f, 0, 0.5f}, {0, 1, 0}, 8));
+    centers->add(2, test::straightCurve({0.75f, 0, 0.5f}, {0.3f, 1, 0}, 8));
+    lg.ext.set("centers", GuidesPtr(centers), 7);
+    const NodeId src = lg.g.addNode(op::kGuides);
+    lg.g.node(src).params().set("input", std::string("centers"));
+    const NodeId clump = lg.add(op::kClump, lg.scatter);
+    lg.g.connect(src, clump, 1);
+    lg.g.node(clump).params().set("centersFrom", std::string("inputCurves"));
+    lg.g.node(clump).params().set("strength", 1.0);
+    lg.g.node(clump).params().set("keepLength", false);  // (the tips where the pull lays them)
+    for (const double packing : {1.0, 0.5, 0.0}) {
+        lg.g.node(clump).params().set("packing", packing);
+        const StrandsPtr out = lg.eval(clump);
+        const std::vector<int> centerOf = centerIndices(lg, clump, out);
+        std::map<int, int> count;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) ++count[centerOf[s]];
+        std::map<int, double> sum, most;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            const int c = centerOf[s];
+            const Vec3f* p = out->strandPoints(s);
+            const double r = (p[out->strandPointCount(s) - 1] - centers->guides()[c].points.back()).length();
+            sum[c] += r;
+            most[c] = std::max(most[c], r);
+        }
+        for (const auto& [c, n] : count) {
+            ASSERT_GT(n, 4) << c;
+            const double radius = packing * 0.5 * 0.007 * std::sqrt(n / 0.6);
+            EXPECT_LE(most[c], radius * 1.001 + 1e-5) << packing << " " << c;
+            if (packing > 0.0) {
+                // Filling the disk (a spot drawn uniform over its area: on average 2/3 of the radius out).
+                EXPECT_NEAR(sum[c] / n, radius * 2.0 / 3.0, radius * 0.25) << packing << " " << c;
+            }
+        }
+    }
+    // A Clump saved before version 3 gathers onto the axis.
+    lg.g.node(clump).setNodeVersion(2);
+    lg.g.node(clump).params().set("packing", 1.0);
+    const StrandsPtr old = lg.eval(clump);
+    const std::vector<int> centerOf = centerIndices(lg, clump, old);
+    for (std::size_t s = 0; s < old->strandCount(); ++s) {
+        const Vec3f* p = old->strandPoints(s);
+        EXPECT_NEAR((p[old->strandPointCount(s) - 1] - centers->guides()[centerOf[s]].points.back()).length(), 0.0f, 1e-4f);
+    }
 }
 
 TEST(Clump, SaysWhereAcrossItsClumpEachStrandGrowsSoALengthCanShapeFeathers) {
@@ -729,9 +782,9 @@ TEST(Clump, SaysWhereAcrossItsClumpEachStrandGrowsSoALengthCanShapeFeathers) {
     EXPECT_EQ(bare->strandChannel("clumpSide"), nullptr);
 }
 
-TEST(Clump, StrandStrengthRandomLetsEachStrandHangLooseItsOwnWay) {
-    // One center; at strength 1 every tip lands on it. With strandStrengthRandom each strand's pull
-    // is scaled down by its own random share: tips spread off the center, each strand the same
+TEST(Clump, AStrengthOfRandLetsEachStrandHangLooseItsOwnWay) {
+    // One center; at strength 1 every tip lands on it. With a strength of 1 - 0.6 rand each strand's
+    // pull is scaled down by its own random share: tips spread off the center, each strand the same
     // every evaluation, and the strands of one clump differ (unlike strengthRandom, per clump).
     LookGraph lg;
     auto centers = std::make_shared<GuideSet>();
@@ -740,6 +793,8 @@ TEST(Clump, StrandStrengthRandomLetsEachStrandHangLooseItsOwnWay) {
     const NodeId src = lg.g.addNode(op::kGuides);
     lg.g.node(src).params().set("input", std::string("centers"));
     const NodeId clump = lg.add(op::kClump, lg.scatter);
+    lg.g.node(clump).params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
+    lg.g.node(clump).params().set("keepLength", false);  // (as saved before keepLength)
     lg.g.connect(src, clump, 1);
     lg.g.node(clump).params().set("centersFrom", std::string("inputCurves"));
     lg.g.node(clump).params().set("strength", 1.0);
@@ -751,7 +806,8 @@ TEST(Clump, StrandStrengthRandomLetsEachStrandHangLooseItsOwnWay) {
     const StrandsPtr tight = lg.eval(clump);
     for (std::size_t k = 0; k < tight->strandCount(); ++k) EXPECT_LT(tipOff(*tight, k), 1e-4f);
 
-    lg.g.node(clump).params().set("strandStrengthRandom", 0.6);
+    const ParamValue random(MapRef{MapRef::Source::Expression, "1 - 0.6 * rand"});
+    lg.g.node(clump).params().set("strength", random);
     const StrandsPtr loose = lg.eval(clump);
     std::vector<float> share;  // how much of its root's distance each tip keeps
     for (std::size_t k = 0; k < loose->strandCount(); ++k) {
@@ -763,9 +819,9 @@ TEST(Clump, StrandStrengthRandomLetsEachStrandHangLooseItsOwnWay) {
     const auto [lo, hi] = std::minmax_element(share.begin(), share.end());
     EXPECT_LE(*hi, 0.6f + 1e-3f);   // at most 60% left loose
     EXPECT_GT(*hi - *lo, 0.2f);     // and each strand its own way
-    lg.g.node(clump).params().set("strandStrengthRandom", 0.0);
+    lg.g.node(clump).params().set("strength", 1.0);
     EXPECT_NEAR(maxDisplacement(*lg.eval(clump), *tight), 0.0f, 1e-6f);
-    lg.g.node(clump).params().set("strandStrengthRandom", 0.6);
+    lg.g.node(clump).params().set("strength", random);
     EXPECT_NEAR(maxDisplacement(*lg.eval(clump), *loose), 0.0f, 1e-6f);  // the same every time (by each strand's ID)
 }
 
@@ -781,6 +837,8 @@ TEST(Clump, VolumizeProfileShapesTheLockAlongItsLength) {
         strands->addStrand(static_cast<StrandId>(k + 1), test::straightCurve({r * std::cos(a), 0, r * std::sin(a)}, {0, 1, 0}, 8));
     }
     auto clump = OperatorRegistry::instance().create(op::kClump);
+    clump->params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
+    clump->params().set("keepLength", false);  // (as saved before keepLength)
     clump->params().set("strength", 1.0);
     clump->params().set("profile", Ramp::constant(1.0f));
     clump->params().set("centersFrom", std::string("inputCurves"));
@@ -831,6 +889,8 @@ TEST(Clump, StrandsFollowCoiledCentersTurnByTurn) {
                            test::straightCurve({0.12f * std::cos(a), 0, 0.12f * std::sin(a)}, {0, kHeight, 0}, 300));
     }
     auto clump = OperatorRegistry::instance().create(op::kClump);
+    clump->params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
+    clump->params().set("keepLength", false);  // (as saved before keepLength)
     clump->params().set("strength", 1.0);
     clump->params().set("profile", Ramp::constant(1.0f));
     clump->params().set("centersFrom", std::string("inputCurves"));
@@ -878,6 +938,8 @@ TEST(Clump, FitLaysEachStrandAlongItsCenterTipToTipAndExtendByItsOwnLength) {
     strands->addStrand(2, test::straightCurve({-0.1f, 0, 0.05f}, {0, 0.4f, 0}, 8));
     strands->addStrand(3, test::straightCurve({0, 0, -0.1f}, {0.2f, 1.5f, 0}, 8));
     auto clump = OperatorRegistry::instance().create(op::kClump);
+    clump->params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
+    clump->params().set("keepLength", false);  // (as saved before keepLength)
     clump->params().set("strength", 1.0);
     clump->params().set("profile", Ramp::constant(1.0f));
     clump->params().set("centersFrom", std::string("inputCurves"));
@@ -944,6 +1006,83 @@ TEST(Clump, OwnCentersAreKeptAcrossAStrengthTweakAndTheSameOnOneThread) {
         EXPECT_EQ(*serial->strandChannel("clumpId"), ids);
 #endif
     }
+}
+
+TEST(Noise, ClumpCoherenceWavesEachClumpAsOne) {
+    // coherence clump: the strands of a clump (their clumpId) draw one noise, so straight strands
+    // alike in length move alike point by point; another clump waves its own way; a strand in no
+    // clump (-1) its own. Without the channel: each strand its own noise, and a note.
+    auto s = std::make_shared<StrandSet>();
+    std::vector<float>* clumps = nullptr;
+    for (int k = 0; k < 6; ++k) {
+        s->addStrand(static_cast<StrandId>(100 + k), test::straightCurve({0.1f * static_cast<float>(k), 0, 0}, {0, 1, 0}, 17));
+    }
+    clumps = &s->addStrandChannel("clumpId", -1.0f);
+    *clumps = {3, 3, 3, 8, 8, -1};
+    auto noise = OperatorRegistry::instance().create(op::kNoise);
+    noise->params().set("amplitude", 0.1);
+    noise->params().set("frequency", 3.0);
+    noise->params().set("keepLength", false);
+    noise->params().set("coherence", std::string("clump"));
+    EvalContext ctx;
+    const StrandsPtr out = valueAs<StrandsPtr>(noise->evaluate(ctx, {Value(StrandsPtr(s))}));
+    auto moved = [&](std::size_t strand, std::size_t i) { return out->strandPoints(strand)[i] - s->strandPoints(strand)[i]; };
+    float within = 0.0f, across = 0.0f, alone = 0.0f;
+    for (std::size_t i = 1; i < 17; ++i) {
+        within = std::max({within, (moved(0, i) - moved(1, i)).length(), (moved(0, i) - moved(2, i)).length(),
+                           (moved(3, i) - moved(4, i)).length()});
+        across = std::max(across, (moved(0, i) - moved(3, i)).length());
+        alone = std::max(alone, (moved(5, i) - moved(0, i)).length());
+    }
+    EXPECT_LT(within, 1e-6f) << "a clump's strands wave as one";
+    EXPECT_GT(across, 0.01f) << "another clump waves its own way";
+    EXPECT_GT(alone, 0.01f) << "a strand in no clump has its own noise";
+    // No such channel: each strand its own.
+    noise->params().set("clumpChannel", std::string("none"));
+    const StrandsPtr own = valueAs<StrandsPtr>(noise->evaluate(ctx, {Value(StrandsPtr(s))}));
+    noise->params().set("coherence", std::string("strand"));
+    EXPECT_EQ(own->positions(), valueAs<StrandsPtr>(noise->evaluate(ctx, {Value(StrandsPtr(s))}))->positions());
+}
+
+TEST(Repel, PartsTheHairAsANegativeClumpDid) {
+    // The Repel node: the strands near its centers (whiskers) pushed out, as a Clump of that
+    // strength negated pushes them, to the bit; a mapped strength too (its range negated). The
+    // strands far from every center stay as they came.
+    LookGraph lg(3000.0);
+    const StrandsPtr before = lg.eval(lg.scatter);
+    auto centers = std::make_shared<GuideSet>();
+    centers->add(1, test::straightCurve({0.5f, 0, 0.5f}, {0, 2, 0}, 8));
+    centers->add(2, test::straightCurve({0.1f, 0, 0.15f}, {0.8f, 0.15f, 0}, 8));
+    lg.ext.set("centers", GuidesPtr(centers), 7);
+    const NodeId src = lg.g.addNode(op::kGuides);
+    lg.g.node(src).params().set("input", std::string("centers"));
+    const NodeId repel = lg.add(op::kRepel, lg.scatter);
+    lg.g.connect(src, repel, 1);
+    lg.g.node(repel).params().set("strength", 0.8);
+    lg.g.node(repel).params().set("radius", 0.12);
+    const NodeId clump = lg.add(op::kClump, lg.scatter);
+    lg.g.connect(src, clump, 1);
+    lg.g.node(clump).params().set("centersFrom", std::string("inputCurves"));
+    lg.g.node(clump).params().set("strength", -0.8);
+    lg.g.node(clump).params().set("profile", Ramp::constant(1.0f));
+    lg.g.node(clump).params().set("repelRadius", 0.12);
+    lg.g.node(clump).params().set("packing", 0.0);
+    const StrandsPtr parted = lg.eval(repel), negative = lg.eval(clump);
+    ASSERT_EQ(parted->pointCount(), negative->pointCount());
+    EXPECT_EQ(parted->positions(), negative->positions());
+    EXPECT_GT(maxDisplacement(*parted, *before), 0.01f) << "some strands parted";
+    // Mapped: a range of 0.2 to 0.8, as a Clump's of -0.2 to -0.8.
+    MapRef map;
+    map.source = MapRef::Source::Expression;
+    map.name = "rand";
+    map.min = 0.2f;
+    map.max = 0.8f;
+    lg.g.node(repel).params().set("strength", map);
+    MapRef negated = map;
+    negated.min = -0.2f;
+    negated.max = -0.8f;
+    lg.g.node(clump).params().set("strength", negated);
+    EXPECT_EQ(lg.eval(repel)->positions(), lg.eval(clump)->positions());
 }
 
 TEST(Clump, NegativeStrengthPartsTheStrandsAroundTheirCenters) {
@@ -1042,6 +1181,7 @@ TEST(Clump, ScatteredPointsAsCentersPlaceClumpsTheStrandsShape) {
     lg.g.node(spots).params().set("density", 25.0);
     lg.g.node(spots).params().set("seed", std::int64_t{4});
     const NodeId clump = lg.add(op::kClump, interp);
+    lg.g.node(clump).params().set("keepLength", false);  // (as saved before keepLength)
     lg.g.connect(spots, clump, 1);
     lg.g.node(clump).params().set("centersFrom", std::string("inputPoints"));
     lg.g.node(clump).params().set("strength", 0.8);
@@ -1378,7 +1518,7 @@ TEST(NoiseOp, WorldIsCoherentStrandIsIndependent) {
     LookGraph lg;
     const NodeId noise = lg.add(op::kNoise, lg.scatter);
     lg.g.node(noise).params().set("amplitude", 0.1);
-    lg.g.node(noise).params().set("space", std::string("world"));
+    lg.g.node(noise).params().set("coherence", std::string("world"));
     const StrandsPtr before = lg.eval(lg.scatter);
     const StrandsPtr world = lg.eval(noise);
     EXPECT_GT(maxDisplacement(*world, *before), 0.01f);
@@ -1404,7 +1544,7 @@ TEST(NoiseOp, WorldIsCoherentStrandIsIndependent) {
         return pairs ? spread / pairs : 0.0f;
     };
     const float worldSpread = neighbourSpread(*world);
-    lg.g.node(noise).params().set("space", std::string("strand"));
+    lg.g.node(noise).params().set("coherence", std::string("strand"));
     const float strandSpread = neighbourSpread(*lg.eval(noise));
     EXPECT_LT(worldSpread * 3.0f, strandSpread);
 }
@@ -1415,6 +1555,8 @@ TEST(Curl, WrapsAtTheGivenRadius) {
     lg.g.node(curl).params().set("radius", 0.05);
     lg.g.node(curl).params().set("randomness", 0.0);
     lg.g.node(curl).params().set("profile", Ramp::constant(1.0f));
+    lg.g.node(curl).params().set("keepLength", false);  // (about the strand where it lies, as version 1 curls)
+    lg.g.node(curl).params().set("frequency", 0.4);
     const StrandsPtr before = lg.eval(lg.scatter);
     const StrandsPtr out = lg.eval(curl);
     // The radius everywhere past the first quarter turn (the root stays: the curl eases in from it).
@@ -1462,6 +1604,8 @@ TEST(Curl, CurlsTurnWithTheScalp) {
         curl->params().set("randomness", 0.0);
         curl->params().set("phaseRandom", 0.0);
         curl->params().set("profile", Ramp::constant(1.0f));
+        curl->params().set("keepLength", false);  // (its offsets from the strand where it lies)
+        curl->params().set("frequency", 0.4);
         ExternalInputs ext;
         ext.set("scalp", s.mesh, s.mesh->contentHash());
         EvalContext ctx;
@@ -1609,12 +1753,14 @@ TEST(Blend, MixesTwoLooksOfTheSameStrands) {
         lg.g.node(blend).params().set("mix", mix);
         EXPECT_EQ(lg.eval(blend)->positions(), (mix == 0.0 ? dry : wet)->positions()) << mix;
     }
-    // Off: the points blended.
+    // Off: the points blended (at 1, dry + (wet - dry): wet to a rounding, a curl that keeps its
+    // length being no offset of the dry points).
     lg.g.node(blend).params().set("keepLength", false);
     lg.g.node(blend).params().set("mix", 0.0);
     EXPECT_EQ(lg.eval(blend)->positions(), dry->positions());
     lg.g.node(blend).params().set("mix", 1.0);
-    EXPECT_EQ(lg.eval(blend)->positions(), wet->positions());
+    const StrandsPtr all = lg.eval(blend);
+    for (std::size_t i = 0; i < all->pointCount(); ++i) EXPECT_LT((all->positions()[i] - wet->positions()[i]).length(), 1e-5f) << i;
     lg.g.node(blend).params().set("mix", 0.5);
     const StrandsPtr half = lg.eval(blend);
     for (std::size_t i = 0; i < half->pointCount(); i += 7) {
@@ -1635,6 +1781,67 @@ TEST(Blend, MixesTwoLooksOfTheSameStrands) {
     lg.g.connect(lg.scatter, merge, 1);
     lg.g.connect(merge, blend, 1);
     EXPECT_THROW(lg.eval(blend), GraphError);
+}
+
+TEST(Length, CutsTheWidthsAndPointChannelsWithTheStrand) {
+    // A taper (1 at the root to 0 at the tip) cut at half the length: the cut strand ends as wide
+    // as the strand was halfway, and a point channel running 0 to 1 ends at 0.5. A node saved at
+    // version 1 squeezed both onto the shorter strand: its tip as thin as the uncut tip.
+    LookGraph lg;
+    const NodeId width = lg.add(op::kWidth, lg.scatter);
+    lg.g.node(width).params().set("width", 0.01);
+    lg.g.node(width).params().set("randomness", 0.0);
+    lg.g.node(width).params().set("profile", Ramp::linear(1.0f, 0.0f));
+    auto full = std::make_shared<StrandSet>(*lg.eval(width));
+    std::vector<float>& along = full->addPointChannel("along");
+    for (std::size_t s = 0; s < full->strandCount(); ++s) {
+        const std::size_t n = full->strandPointCount(s);
+        for (std::size_t i = 0; i < n; ++i) along[full->offsets()[s] + i] = n > 1 ? static_cast<float>(i) / static_cast<float>(n - 1) : 0.0f;
+    }
+    auto length = OperatorRegistry::instance().create(op::kLength);
+    length->params().set("keep", 0.5);
+    const EvalContext ctx;
+    const StrandsPtr cut = valueAs<StrandsPtr>(length->evaluate(ctx, {Value(StrandsPtr(full))}));
+    const std::vector<float>* channel = cut->pointChannel("along");
+    ASSERT_NE(channel, nullptr);
+    for (std::size_t s = 0; s < cut->strandCount(); s += 11) {
+        const std::size_t n = cut->strandPointCount(s), tip = cut->offsets()[s] + n - 1;
+        EXPECT_FLOAT_EQ(cut->widths()[cut->offsets()[s]], full->widths()[full->offsets()[s]]) << s;
+        EXPECT_NEAR(cut->widths()[tip], 0.005f, 3e-4f) << s;
+        EXPECT_NEAR((*channel)[tip], 0.5f, 0.03f) << s;
+    }
+    length->setNodeVersion(1);
+    const StrandsPtr squeezed = valueAs<StrandsPtr>(length->evaluate(ctx, {Value(StrandsPtr(full))}));
+    const std::size_t tip = squeezed->offsets()[0] + squeezed->strandPointCount(0) - 1;
+    EXPECT_NEAR(squeezed->widths()[tip], full->widths()[tip], 1e-6f);
+}
+
+TEST(Blend, KeepingLengthAProfileReachingZeroPartwayDoesNotJump) {
+    // keepLength, b curled, the profile all b at the root and all a from halfway: past halfway the
+    // strand goes on a's way from where the walk got to, each segment its own length (a node
+    // saved at version 2 jumped onto a's own points there, a segment as long as the gap).
+    LookGraph lg;
+    const NodeId curl = lg.add(op::kCurl, lg.scatter);
+    const NodeId blend = lg.add(op::kBlend, lg.scatter);
+    lg.g.connect(curl, blend, 1);
+    lg.g.node(curl).params().set("radius", 0.2);
+    const Ramp half{{0.0f, 1.0f}, {0.5f, 0.0f}, {1.0f, 0.0f}};
+    lg.g.node(blend).params().set("profile", half);
+    const StrandsPtr dry = lg.eval(lg.scatter), wet = lg.eval(curl);
+    auto worstStretch = [&](const StrandsPtr& s) {
+        float worst = 0.0f;
+        for (std::size_t i = 0; i < s->strandCount(); ++i) {
+            const Vec3f *p = s->strandPoints(i), *a = dry->strandPoints(i), *b = wet->strandPoints(i);
+            for (std::size_t k = 1; k < s->strandPointCount(i); ++k) {
+                const float longest = std::max((a[k] - a[k - 1]).length(), (b[k] - b[k - 1]).length());
+                worst = std::max(worst, (p[k] - p[k - 1]).length() / longest);
+            }
+        }
+        return worst;
+    };
+    EXPECT_LT(worstStretch(lg.eval(blend)), 1.0f + 1e-4f);
+    lg.g.node(blend).setNodeVersion(2);
+    EXPECT_GT(worstStretch(lg.eval(blend)), 1.5f);
 }
 
 TEST(Blend, MixesASideWhoseCurlAddedPoints) {
@@ -1761,6 +1968,172 @@ TEST(ToGuides, StrandsBecomeGuidesForClumping) {
     const StrandsPtr clumped = lg.eval(clump);
     EXPECT_EQ(clumped->strandCount(), strands->strandCount());
     EXPECT_GT(maxDisplacement(*lg.eval(lg.scatter), *clumped), 0.0f);
+}
+
+TEST(ToGuides, AFractionIsSpreadEvenlyOverTheScalp) {
+    // Version 2: a fraction's guides spread over the scalp, each about as far from its nearest as
+    // the spacing allows; version 1 picked by ID hash, clustered and gapped.
+    LookGraph lg(400.0);
+    const NodeId toGuides = lg.add(op::kToGuides, lg.scatter);
+    lg.g.node(toGuides).params().set("fraction", 0.1);
+    const std::size_t strands = lg.eval(lg.scatter)->strandCount();
+    auto closest = [&](int version) {
+        lg.g.node(toGuides).setNodeVersion(version);
+        lg.g.node(toGuides).params().set("seed", std::int64_t{version});  // (a new evaluation each)
+        const GuidesPtr guides = std::get<GuidesPtr>(lg.evalValue(toGuides));
+        EXPECT_GT(guides->size(), strands / 20) << "version " << version;
+        EXPECT_LT(guides->size(), strands / 5) << "version " << version;
+        double sum = 0.0;  // each guide's nearest other's distance, on average
+        for (std::size_t a = 0; a < guides->size(); ++a) {
+            float nearest = 1e30f;
+            for (std::size_t b = 0; b < guides->size(); ++b) {
+                if (b != a) nearest = std::min(nearest, (guides->guides()[a].points[0] - guides->guides()[b].points[0]).length());
+            }
+            sum += nearest;
+        }
+        return static_cast<float>(sum / static_cast<double>(guides->size()));
+    };
+    const float even = closest(2), hashed = closest(1);
+    // (Picked at random they lie nearer each other, the Scatter's roots below them near-even
+    // already: about 1.3 times as near here.)
+    EXPECT_GT(even, 1.2f * hashed) << "even " << even << ", by ID " << hashed;
+}
+
+TEST(MeshDistance, OneNearTheMeshZeroFarFromItAtRootsOrPoints) {
+    // A ball of radius 0.2 over the plane at (0.2, 0.4, 0.2): 1 within near (0.3) of it, 0 past far
+    // (0.6), between them in between; min 1 and max 0 the other way round (a version 1 node, by
+    // invert, alike); from points, the hair passing
+    // the ball reads near it where its root is not.
+    LookGraph lg(400.0);
+    const auto unit = test::makeSphere(12, 24, 0.2f);
+    std::vector<Vec3f> points = unit->points();
+    for (Vec3f& q : points) q += Vec3f{0.2f, 0.4f, 0.2f};
+    const MeshPtr ballMesh = std::make_shared<const ScalpMesh>(std::move(points), unit->triangles());
+    setMeshExternals(lg.ext, {{"ball", ballMesh}});
+    const NodeId ball = lg.g.addNode(op::kColliderMesh);
+    lg.g.node(ball).params().set("name", std::string("ball"));
+    const NodeId near = lg.g.addNode(op::kMeshDistance);
+    lg.g.connect(ball, near, 0);
+    ParamSet& p = lg.g.node(near).params();
+    p.set("near", 0.3);
+    p.set("far", 0.6);
+    const StrandsPtr strands = lg.eval(lg.scatter);
+    auto fieldNow = [&] { return std::get<FieldPtr>(lg.evalValue(near)); };
+    const FieldPtr byRoot = fieldNow();
+    EXPECT_FALSE(byRoot->perPoint());
+    std::size_t ones = 0, zeros = 0;
+    std::vector<float> rootValues(strands->strandCount());
+    for (std::size_t s = 0; s < strands->strandCount(); ++s) {
+        const float d = (strands->strandPoints(s)[0] - Vec3f{0.2f, 0.4f, 0.2f}).length() - 0.2f;  // (the ball's facets: a little nearer)
+        const float v = byRoot->at(*strands, s);
+        rootValues[s] = v;
+        EXPECT_GE(v, 0.0f);
+        EXPECT_LE(v, 1.0f);
+        if (d < 0.28f) EXPECT_EQ(v, 1.0f) << "strand " << s << " at " << d;
+        if (d > 0.62f) EXPECT_EQ(v, 0.0f) << "strand " << s << " at " << d;
+        ones += v == 1.0f;
+        zeros += v == 0.0f;
+    }
+    EXPECT_GT(ones, 0u);
+    EXPECT_GT(zeros, 0u);
+    p.set("min", 1.0);
+    p.set("max", 0.0);
+    const FieldPtr inverted = fieldNow();
+    for (std::size_t s = 0; s < strands->strandCount(); s += 7) EXPECT_FLOAT_EQ(inverted->at(*strands, s), 1.0f - rootValues[s]);
+    p.set("min", 0.0);
+    p.set("max", 1.0);
+    lg.g.node(near).setNodeVersion(1);  // (saved before: invert)
+    p.set("invert", true);
+    const FieldPtr saved = fieldNow();
+    for (std::size_t s = 0; s < strands->strandCount(); s += 7) EXPECT_FLOAT_EQ(saved->at(*strands, s), 1.0f - rootValues[s]);
+    p.set("invert", false);
+    lg.g.node(near).setNodeVersion(2);
+    p.set("from", std::string("point"));
+    const FieldPtr byPoint = fieldNow();
+    EXPECT_TRUE(byPoint->perPoint());
+    float most = 0.0f;  // the most a strand's nearest point reads above its root
+    for (std::size_t s = 0; s < strands->strandCount(); ++s) {
+        for (std::size_t i = 0; i < strands->strandPointCount(s); ++i) most = std::max(most, byPoint->atPoint(*strands, s, i) - rootValues[s]);
+    }
+    EXPECT_GT(most, 0.5f);
+    // Group by mesh: a Group by map, MeshDistance on its value: the strands near the ball in it.
+    p.set("from", std::string("root"));
+    const NodeId group = lg.add(op::kGroup, lg.scatter);
+    lg.g.node(group).params().set("by", std::string("map"));
+    lg.g.setParamInputs(group, {"value"});
+    lg.g.connect(near, group, 1);
+    const StrandsPtr grouped = lg.eval(group);
+    const std::vector<float>* members = grouped->strandChannel("group1");
+    ASSERT_TRUE(members);
+    for (std::size_t s = 0; s < grouped->strandCount(); ++s) {
+        EXPECT_EQ((*members)[s], rootValues[s] >= 0.5f ? 1.0f : 0.0f) << "strand " << s;
+    }
+    // Its outputs nx, ny, nz: the ball's normal at its point nearest each root (under the ball,
+    // facing down), at any distance.
+    const auto distance = OperatorRegistry::instance().create(op::kMeshDistance);
+    EvalContext ctx;
+    ctx.externals = &lg.ext;
+    const std::vector<Value> outputs = distance->evaluateOutputs(ctx, {Value(ballMesh)});
+    ASSERT_EQ(outputs.size(), 4u);
+    std::size_t under = 0;
+    for (std::size_t s = 0; s < strands->strandCount(); ++s) {
+        const Vec3f root = strands->strandPoints(s)[0];
+        const Vec3f n{std::get<FieldPtr>(outputs[1])->at(*strands, s), std::get<FieldPtr>(outputs[2])->at(*strands, s),
+                      std::get<FieldPtr>(outputs[3])->at(*strands, s)};
+        EXPECT_NEAR(n.length(), 1.0f, 1e-3f);
+        const Vec3f out = (root - Vec3f{0.2f, 0.4f, 0.2f}).normalized();  // (a ball's normal points out from its center)
+        EXPECT_GT(n.dot(out), 0.97f) << "strand " << s;
+        under += std::fabs(root.x - 0.2f) < 0.05f && std::fabs(root.z - 0.2f) < 0.05f ? 1 : 0;
+    }
+    EXPECT_GT(under, 0u);
+}
+
+TEST(ToGuides, SpreadByShapePicksMostWhereShapesDiffer) {
+    // A tenth of the strands bent over (at random over the plane): spread by shape, many more of the
+    // guides are bent ones than their tenth, each guide the strand least like those before it;
+    // spread over the scalp, about their tenth. Either way exactly the count.
+    LookGraph lg(1000.0);
+    const NodeId bend = lg.add(op::kBend, lg.scatter);
+    ParamSet& b = lg.g.node(bend).params();
+    b.set("angle", ParamValue(MapRef{MapRef::Source::Expression, "rand < 0.1 ? 90 : 0"}));
+    b.set("along", std::string("direction"));
+    b.set("direction", Vec3f{1.0f, 0.0f, 0.0f});
+    const NodeId toGuides = lg.add(op::kToGuides, bend);
+    ParamSet& p = lg.g.node(toGuides).params();
+    p.set("by", std::string("count"));
+    p.set("count", std::int64_t{30});
+    auto bentShare = [&](const char* spread) {
+        p.set("spread", std::string(spread));
+        const GuidesPtr guides = std::get<GuidesPtr>(lg.evalValue(toGuides));
+        EXPECT_EQ(guides->size(), 30u) << spread;
+        std::size_t bent = 0;
+        for (const Guide& g : guides->guides()) {
+            const Vec3f span = g.points.back() - g.points.front();
+            bent += std::fabs(span.x) > 0.3f * span.length() ? 1 : 0;
+        }
+        return static_cast<float>(bent) / static_cast<float>(guides->size());
+    };
+    const float byShape = bentShare("shape"), byScalp = bentShare("scalp");
+    EXPECT_GT(byShape, 0.25f);
+    EXPECT_GT(byShape, 2.0f * byScalp) << "shape " << byShape << ", scalp " << byScalp;
+}
+
+TEST(ToGuides, ACountMakesThatManyGuides) {
+    // by count: exactly that many guides (spread as a fraction's are), all of them where there are fewer.
+    LookGraph lg(400.0);
+    const NodeId toGuides = lg.add(op::kToGuides, lg.scatter);
+    ParamSet& p = lg.g.node(toGuides).params();
+    p.set("by", std::string("count"));
+    p.set("count", std::int64_t{37});
+    EXPECT_EQ(std::get<GuidesPtr>(lg.evalValue(toGuides))->size(), 37u);
+    p.set("count", std::int64_t{120});
+    EXPECT_EQ(std::get<GuidesPtr>(lg.evalValue(toGuides))->size(), 120u);
+    // (All of them: every strand a preview holds, as fraction 1 takes.)
+    p.set("by", std::string("fraction"));
+    const std::size_t all = std::get<GuidesPtr>(lg.evalValue(toGuides))->size();
+    p.set("by", std::string("count"));
+    p.set("count", static_cast<std::int64_t>(all + 50));
+    EXPECT_EQ(std::get<GuidesPtr>(lg.evalValue(toGuides))->size(), all);
 }
 
 }  // namespace
@@ -1979,7 +2352,6 @@ TEST(Instances, NodeSizeModeFitStrand) {
     lg.g.node(inst).params().set("exposure", std::string("both"));
     lg.g.node(inst).params().set("spinRandom", 0.0);  // (+Y kept: no tumble)
     lg.g.node(inst).params().set("scaleRandom", 0.0);
-    lg.g.node(inst).params().set("pinToRest", false);  // (pinned ones need the rest pose too)
     lg.g.node(inst).params().set("aspect", 0.3);
     lg.g.node(inst).params().set("fitScale", 0.5);
     const StrandsPtr fixed = lg.eval(inst);
@@ -1987,7 +2359,7 @@ TEST(Instances, NodeSizeModeFitStrand) {
         EXPECT_FALSE(i.fitStrand);  // fixed by default: aspect and fitScale unused
         EXPECT_FLOAT_EQ(i.scale, 0.02f);
     }
-    EXPECT_FALSE(fixed->instances()->needsRestPose());
+    EXPECT_TRUE(fixed->instances()->needsRestPose());  // (pinned to the rest pose, Instance 2 on)
     lg.g.node(inst).params().set("sizeMode", std::string("fitStrand"));
     const StrandsPtr fitted = lg.eval(inst);
     EXPECT_NE(fitted->instances()->contentHash(), fixed->instances()->contentHash());
@@ -2018,22 +2390,15 @@ TEST(Instances, NodeSetsScaleByWidthAndPinToRest) {
     ASSERT_TRUE(defaults->instances() && !defaults->instances()->empty());
     for (const auto& i : defaults->instances()->instances) {
         EXPECT_TRUE(i.scaleByWidth);  // on by default
-        EXPECT_TRUE(i.pinToRest);     // on by default (Instance 2)
+        EXPECT_TRUE(i.pinToRest);     // pinned to the rest pose (Instance 2 on: no param)
     }
     lg.g.node(inst).params().set("scaleByWidth", false);
-    lg.g.node(inst).params().set("pinToRest", false);
     const StrandsPtr set = lg.eval(inst);
     EXPECT_NE(set->instances()->contentHash(), defaults->instances()->contentHash());
-    for (const auto& i : set->instances()->instances) {
-        EXPECT_FALSE(i.scaleByWidth);
-        EXPECT_FALSE(i.pinToRest);
-    }
-    // A node saved before Instance 2 that leaves it out keeps it off.
+    for (const auto& i : set->instances()->instances) EXPECT_FALSE(i.scaleByWidth);
     GraphDocument doc = loadGraphJson(
         R"({"nodes": [{"name": "old", "type": "Instance", "version": 1, "params": {}},
                       {"name": "new", "type": "Instance", "params": {}}], "output": "old"})");
-    EXPECT_FALSE(doc.graph.node(doc.node("old")).params().getBool("pinToRest"));
-    EXPECT_TRUE(doc.graph.node(doc.node("new")).params().getBool("pinToRest"));
     // Instance 3: placed externally by default; nodes saved before keep both.
     for (const char* name : {"old", "new"}) {
         const ParamSet& p = doc.graph.node(doc.node(name)).params();
@@ -2086,7 +2451,6 @@ struct CubeOfHair {
         p.set("count", std::int64_t{8});
         p.set("tMin", 0.0);
         p.set("tMax", 1.0);
-        p.set("pinToRest", false);
         p.set("exposure", std::string("both"));  // (external by default)
     }
     // Where each instance sits.
@@ -2239,6 +2603,42 @@ TEST(Braid, GathersTheRegionIntoLobesAroundThePath) {
         EXPECT_LT(std::hypot(mid.x - 0.5f, mid.z - 0.5f), 0.16f);  // within the braid (0.25 wide)
     }
     EXPECT_GT(braided, 200u);
+}
+
+TEST(Braid, KeepLengthEndsShortHairInsideTheBraid) {
+    // keepLength (on for new nodes): a strand runs along its braid as far as its length is of the
+    // longest hair braided along it, its tip there (the path stands straight up, 1 long): short hairs
+    // end inside the braid. Off (nodes saved before version 3): every tip at the braid's end.
+    BraidScene scene("three");
+    const NodeId trim = scene.lg.add(op::kLength, scene.lg.scatter);
+    scene.lg.g.node(trim).params().set("fraction", 1.0);
+    scene.lg.g.node(trim).params().set("randomness", 0.6);
+    scene.lg.g.connect(trim, scene.braid, 0);
+    const StrandsPtr in = scene.lg.eval(trim);
+    for (const bool keep : {true, false}) {
+        SCOPED_TRACE(keep);
+        scene.setParam("keepLength", keep);
+        const StrandsPtr out = scene.lg.eval(scene.braid);
+        const std::vector<float>* ids = out->strandChannel("braidId");
+        ASSERT_TRUE(ids);
+        ASSERT_EQ(out->strandCount(), in->strandCount());
+        float longest = 0.0f;
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            if ((*ids)[s] >= 0.0f) longest = std::max(longest, arcLength(in->strandPoints(s), in->strandPointCount(s)));
+        }
+        ASSERT_GT(longest, 0.9f);
+        std::size_t braided = 0, shortOnes = 0;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            if ((*ids)[s] < 0.0f) continue;
+            ++braided;
+            const float reach = arcLength(in->strandPoints(s), in->strandPointCount(s)) / longest;
+            if (reach < 0.8f) ++shortOnes;
+            const Vec3f tip = out->strandPoints(s)[out->strandPointCount(s) - 1];
+            EXPECT_NEAR(tip.y, keep ? reach : 1.0f, 0.06f) << "strand " << s << " of reach " << reach;
+        }
+        EXPECT_GT(braided, 200u);
+        EXPECT_GT(shortOnes, 50u);
+    }
 }
 
 TEST(Braid, EveryStyleAndCornrowsStayAboveTheScalp) {
@@ -2400,7 +2800,7 @@ TEST(Braid, FlatnessTightnessRollAndSectionsShapeTheWeave) {
     const std::uint64_t plain = hashWith("seed", std::int64_t{0});
     EXPECT_NE(hashWith("style", std::string("four")), plain);
     EXPECT_NE(hashWith("style", std::string("five")), plain);
-    EXPECT_NE(hashWith("tightness", 1.5), plain);
+    EXPECT_NE(hashWith("frequency", 1.5), plain);
     EXPECT_NE(hashWith("roll", 90.0), plain);
     EXPECT_NE(hashWith("dutch", true), plain);
     EXPECT_EQ(hashWith("sections", std::int64_t{5}), plain);  // a three-strand braid has three
@@ -3238,6 +3638,39 @@ TEST(Bun, EachGuideBecomesAPathWindingRoundItsStem) {
     EXPECT_NEAR(std::hypot(flat->guides()[0].points.back().x, flat->guides()[0].points.back().z), 0.5f, 1e-3f);
 }
 
+TEST(Bun, ItsStartTurnsSmoothlyWithItsAxis) {
+    // Version 2: a guide's axis swept round (across the axes' diagonals, where version 1's frame
+    // switched world axes) and up to straight up: where the winding starts turns a little each step,
+    // never jumps. Version 1's jumped.
+    auto startOf = [](const Vec3f& axis, int version) {
+        auto guides = std::make_shared<GuideSet>();
+        guides->add(1, {{0.0f, 0.0f, 0.0f}, axis});
+        auto bun = OperatorRegistry::instance().create(op::kBun);
+        if (version) bun->setNodeVersion(version);
+        bun->params().set("lift", 0.0);
+        EvalContext ctx;
+        const GuidesPtr paths = valueAs<GuidesPtr>(bun->evaluate(ctx, {Value(GuidesPtr(guides))}));
+        const Vec3f at = paths->guides()[0].points[20];  // a little way into the winding
+        return (at - axis.normalized() * at.dot(axis.normalized())).normalized();
+    };
+    auto worstStep = [&](int version) {
+        float worst = 0.0f;
+        Vec3f before;
+        for (int k = 0; k <= 200; ++k) {
+            const float t = static_cast<float>(k) / 200.0f;
+            // Round from +x to +z through the diagonal, rising to nearly straight up.
+            const float around = 1.5707963f * t, up = 1.5f * t;
+            const Vec3f axis{std::cos(around) * std::cos(up), std::sin(up), std::sin(around) * std::cos(up)};
+            const Vec3f start = startOf(axis, version);
+            if (k > 0) worst = std::max(worst, std::acos(std::clamp(start.dot(before), -1.0f, 1.0f)));
+            before = start;
+        }
+        return worst;
+    };
+    EXPECT_LT(worstStep(0), 0.1f) << "version 2: no jump";
+    EXPECT_GT(worstStep(1), 0.5f) << "version 1: jumps where its frame switched axes";
+}
+
 TEST(Bun, ABraidGathersTheHairIntoTheBun) {
     // On a head: a bun at its top, the hair from all round gathered up into its stem and braided
     // round the coil; none passes through the head.
@@ -3346,6 +3779,7 @@ TEST(Braid, BraidPressMarksTheHairLyingAgainstAnotherSection) {
                 std::printf("  %s%s: %zu pressed, %zu free; to another section %.4f vs %.4f\n", style, feed ? " fed" : "", pressed, free,
                             nearPressed / pressed, nearFree / free);
             }
+            scene.lg.g.node(scene.braid).setNodeVersion(2);  // (separate: version 2's; 3 always presses)
             scene.setParam("separate", 0.0);
             const StrandsPtr plain = scene.lg.eval(scene.braid);
             const std::vector<float>* none = plain->pointChannel("braidPress");
@@ -3694,6 +4128,9 @@ TEST(Braid, NoiseHeldAtBraidSeamsMovesTheLobesMore) {
     BraidScene scene("three");
     const NodeId noise = scene.lg.add(op::kNoise, scene.braid);
     scene.lg.g.node(noise).params().set("amplitude", 0.05);
+    // (Each point moved by its own noise alone: keeping length, a point at a seam moves with the
+    // hair above it however quiet its own noise.)
+    scene.lg.g.node(noise).params().set("keepLength", false);
     const StrandsPtr braided = scene.lg.eval(scene.braid);
     const StrandsPtr loud = scene.lg.eval(noise);
     scene.lg.g.node(noise).params().set("holdAtBraidSeams", true);
@@ -3748,7 +4185,7 @@ TEST(Braid, SmoothChannelSoftensBraidPressAlongEachStrand) {
     EXPECT_EQ(after->positions(), before->positions());  // the shape untouched
 
     for (const auto& [name, value] : std::vector<std::pair<const char*, ParamValue>>{
-             {"strength", 0.0}, {"length", 0.0}, {"channel", std::string("braidSection")}, {"channel", std::string("noSuch")}}) {
+             {"affect", 0.0}, {"length", 0.0}, {"channel", std::string("braidSection")}, {"channel", std::string("noSuch")}}) {
         BraidScene same("three");
         const NodeId node = same.lg.add(op::kSmoothChannel, same.braid);
         same.lg.g.node(node).params().set(name, value);
@@ -3872,7 +4309,7 @@ TEST(Braid, AddsPointsSoEveryWeaveRepeatIsDrawn) {
     }
     EXPECT_GT(braided, 200u);
     // Tighter, more points.
-    scene.setParam("tightness", 2.0);
+    scene.setParam("frequency", 2.0);
     const StrandsPtr tighter = scene.lg.eval(scene.braid);
     for (std::size_t s = 0; s < tighter->strandCount(); ++s) {
         if ((*tighter->strandChannel("braidId"))[s] >= 0.0f) EXPECT_GE(tighter->strandPointCount(s), 70u) << s;
@@ -3904,7 +4341,7 @@ TEST(Braid, SectionsArePartedByTheSideTheHairLiesOn) {
     // A path along x over the plane: hair rooted to one side of it (z) goes into the section on that
     // side, so the sections leave the scalp without crossing each other.
     BraidScene scene("three", {{0.5f, 0.01f, 0.5f}, {1.5f, 0.01f, 0.5f}});
-    scene.setParam("tightness", 0.3);
+    scene.setParam("frequency", 0.3);
     const StrandsPtr before = scene.lg.eval(scene.lg.scatter);
     const StrandsPtr after = scene.lg.eval(scene.braid);
     const std::vector<float>* ids = after->strandChannel("braidId");
@@ -4257,7 +4694,7 @@ TEST(Braid, NoHairPassesThroughABeadOnACurvingBraid) {
     if (bound) {
         scene.setParam("end", std::string("bound"));
         scene.setParam("tieSpacing", 2.0);
-        scene.setParam("tightness", 2.5);
+        scene.setParam("frequency", 2.5);
         scene.setParam("cinch", 0.3);
     }
     const NodeId beads = scene.lg.add(op::kInstance, scene.braid);
@@ -4386,6 +4823,31 @@ TEST(Braid, SeparateAndInflateCameWithVersionTwo) {
     EXPECT_TRUE(paramInVersion(nlohmann::json{{"name", "width"}}, 1));
 }
 
+TEST(ParamVersions, ARetiredParamShowsOnOlderNodesAlone) {
+    // A param whose job went elsewhere (retiredIn: Jiggle's frequency to stiffness at version 2,
+    // Interpolate's take=length to GuideLength at 3, Clump's repelRadius to Repel at 3) is left out
+    // of the panels of a node that new, and shown on one saved before, which still uses it
+    // (param_conditions.h paramInVersion, the spec JSON's "retiredIn").
+    const nlohmann::json frequency{{"name", "frequency"}, {"retiredIn", 2}};
+    EXPECT_TRUE(paramInVersion(frequency, 1));
+    EXPECT_FALSE(paramInVersion(frequency, 2));
+    EXPECT_FALSE(paramInVersion(frequency, 3));
+    const nlohmann::json both{{"name", "x"}, {"addedIn", 2}, {"retiredIn", 3}};
+    EXPECT_FALSE(paramInVersion(both, 1));
+    EXPECT_TRUE(paramInVersion(both, 2));
+    EXPECT_FALSE(paramInVersion(both, 3));
+    // The catalog says so, for every host's panel.
+    std::map<std::string, std::map<std::string, int>> retired;  // type -> param -> retiredIn
+    for (const nlohmann::json& s : nlohmann::json::parse(operatorSpecsJson())) {
+        for (const nlohmann::json& p : s["params"]) {
+            if (p.contains("retiredIn")) retired[s["type"]][p["name"]] = p["retiredIn"].get<int>();
+        }
+    }
+    EXPECT_EQ(retired["Jiggle"]["frequency"], 2);
+    EXPECT_EQ(retired["Interpolate"]["take"], 3);
+    EXPECT_EQ(retired["Clump"]["repelRadius"], 3);
+}
+
 TEST(Braid, AVersionOneNodeBraidsAsBeforeWhateverSeparateAndInflateHold) {
     // Version 2 presses the sections against each other. A node saved before (version 1) braids as
     // it did, to the bit, whatever separate and inflate hold; a new node (version 2) differs.
@@ -4430,10 +4892,17 @@ TEST(Braid, AVersionOneNodeBraidsAsBeforeWhateverSeparateAndInflateHold) {
             EXPECT_EQ(*out->strandChannel("braidSection"), *was->strandChannel("braidSection")) << style;
         }
         // separate 0 on a version 2 node: its sections plain ellipses again (not version 1's points:
-        // its hair is laid in the braid's cross-section), another braid than pressed.
+        // its hair is laid in the braid's cross-section), another braid than pressed. Version 3
+        // always presses: there separate changes nothing.
         BraidScene off(style);
+        off.lg.g.node(off.braid).setNodeVersion(2);
         off.setParam("separate", 0.0);
-        EXPECT_NE(off.lg.eval(off.braid)->contentHash(), out->contentHash()) << style;
+        BraidScene pressedTwo(style);
+        pressedTwo.lg.g.node(pressedTwo.braid).setNodeVersion(2);
+        EXPECT_NE(off.lg.eval(off.braid)->contentHash(), pressedTwo.lg.eval(pressedTwo.braid)->contentHash()) << style;
+        BraidScene ignored(style);
+        ignored.setParam("separate", 0.0);
+        EXPECT_EQ(ignored.lg.eval(ignored.braid)->contentHash(), out->contentHash()) << style;
     }
 }
 
@@ -4744,6 +5213,7 @@ TEST(Braid, APressedBraidIsAsWideAndDeepAsVersionOnes) {
         }
     }
     BraidScene scene("three");
+    scene.lg.g.node(scene.braid).setNodeVersion(2);  // (separate: version 2's; 3 always presses)
     scene.setParam("widthProfile", Ramp::constant(1.0f));
     scene.setParam("separate", 0.0);
     EvalContext ctx;
@@ -5051,6 +5521,7 @@ TEST(Twist, TurnsStrandsAroundTheirAxis) {
     // Half a turn around an upright axis over its unit length: tips end up across it.
     BraidScene scene("three");
     const NodeId twist = scene.lg.add(op::kTwist, scene.lg.scatter);
+    scene.lg.g.node(twist).params().set("keepLength", false);  // (as saved before keepLength)
     scene.lg.g.connect(scene.guides, twist, 1);
     scene.lg.g.node(twist).params().set("turns", 0.5);
     const StrandsPtr before = scene.lg.eval(scene.lg.scatter);
@@ -5065,7 +5536,31 @@ TEST(Twist, TurnsStrandsAroundTheirAxis) {
     }
     // No axes and no clumps to turn around: a clear error.
     const NodeId alone = scene.lg.add(op::kTwist, scene.lg.scatter);
+    scene.lg.g.node(alone).params().set("keepLength", false);  // (as saved before keepLength)
     EXPECT_THROW(scene.lg.eval(alone), GraphError);
+}
+
+TEST(Twist, AProfileFallingToTheTipSlowsTheTurningWithoutUndoingIt) {
+    // One turn a unit, its profile falling from 1 at the root to 0 at the tip: the turning slows
+    // to nothing at the tip, having added up to half a turn, so tips end across the axis. A node
+    // saved at version 1 scaled the angle reached by the profile: its tips came back untwisted.
+    BraidScene scene("three");
+    const NodeId twist = scene.lg.add(op::kTwist, scene.lg.scatter);
+    scene.lg.g.node(twist).params().set("keepLength", false);  // (around the axis alone)
+    scene.lg.g.connect(scene.guides, twist, 1);
+    scene.lg.g.node(twist).params().set("turns", 1.0);
+    scene.lg.g.node(twist).params().set("profile", Ramp::linear(1.0f, 0.0f));
+    const StrandsPtr before = scene.lg.eval(scene.lg.scatter);
+    const StrandsPtr after = scene.lg.eval(twist);
+    scene.lg.g.node(twist).setNodeVersion(1);
+    const StrandsPtr saved = scene.lg.eval(twist);
+    for (std::size_t s = 0; s < after->strandCount(); s += 37) {
+        const std::size_t n = after->strandPointCount(s);
+        const Vec3f b = before->strandPoints(s)[n - 1], a = after->strandPoints(s)[n - 1], v1 = saved->strandPoints(s)[n - 1];
+        EXPECT_NEAR(a.x - 0.5f, -(b.x - 0.5f), 2e-3f) << s;
+        EXPECT_NEAR(a.z - 0.5f, -(b.z - 0.5f), 2e-3f) << s;
+        EXPECT_LT((v1 - b).length(), 1e-4f) << s;
+    }
 }
 
 TEST(Twist, WithoutAxesTurnsEachClumpAroundItsMiddle) {
@@ -5081,6 +5576,62 @@ TEST(Twist, WithoutAxesTurnsEachClumpAroundItsMiddle) {
     const StrandsPtr clumped = lg.eval(clump), twisted = lg.eval(twist);
     EXPECT_GT(maxDisplacement(*clumped, *twisted), 0.01f);
     for (std::size_t s = 0; s < twisted->strandCount(); ++s) EXPECT_EQ(twisted->strandPoints(s)[0], clumped->strandPoints(s)[0]);
+}
+
+TEST(Twist, AroundClumpsAPaintedTurnsTwistsEachLockAsOne) {
+    // turns differing strand by strand: version 2 reads each clump's at its first core strand, so
+    // every strand of a lock turns its tip by the same angle about the lock's middle; version 1 read
+    // each strand's own, tearing the lock.
+    LookGraph lg(2000.0);
+    const NodeId clump = lg.add(op::kClump, lg.scatter);
+    const NodeId centers = lg.add(op::kToGuides, lg.scatter);
+    lg.g.node(centers).params().set("fraction", 0.02);
+    lg.g.connect(centers, clump, 1);
+    lg.g.node(clump).params().set("centersFrom", std::string("inputPoints"));
+    lg.g.node(clump).params().set("strength", 0.5);
+    const NodeId twist = lg.add(op::kTwist, clump);
+    ParamSet& p = lg.g.node(twist).params();
+    p.set("turns", ParamValue(MapRef{MapRef::Source::Expression, "fract($rand * 7) * 0.4"}));
+    p.set("keepLength", false);
+    const StrandsPtr clumped = lg.eval(clump);
+    const std::vector<float>& ids = *clumped->strandChannel("clumpId");
+    // Each clump's members, its tips' and roots' means (the middle's tip and way, near enough).
+    std::map<long long, std::vector<std::size_t>> members;
+    for (std::size_t s = 0; s < clumped->strandCount(); ++s) members[std::llround(ids[s])].push_back(s);
+    // The most two strands of one lock differ in the angle their tips turned (radians).
+    auto tear = [&](const StrandSet& twisted) {
+        float most = 0.0f;
+        for (const auto& [id, list] : members) {
+            if (list.size() < 6) continue;
+            Vec3f tip, root;
+            for (const std::size_t s : list) {
+                const std::size_t n = clumped->strandPointCount(s);
+                tip += clumped->strandPoints(s)[n - 1] * (1.0f / static_cast<float>(list.size()));
+                root += clumped->strandPoints(s)[0] * (1.0f / static_cast<float>(list.size()));
+            }
+            const Vec3f way = (tip - root).normalized();
+            std::vector<float> angles;
+            for (const std::size_t s : list) {
+                const std::size_t n = clumped->strandPointCount(s);
+                Vec3f a = clumped->strandPoints(s)[n - 1] - tip, b = twisted.strandPoints(s)[n - 1] - tip;
+                a = a - way * a.dot(way);
+                b = b - way * b.dot(way);
+                if (a.length() < 0.01f || b.length() < 0.01f) continue;
+                angles.push_back(std::atan2(a.cross(b).dot(way), a.dot(b)));
+            }
+            for (std::size_t i = 1; i < angles.size(); ++i) {
+                float d = std::fabs(angles[i] - angles[0]);
+                d = std::min(d, 6.2831853f - d);
+                most = std::max(most, d);
+            }
+        }
+        return most;
+    };
+    const float whole = tear(*lg.eval(twist));
+    lg.g.node(twist).setNodeVersion(1);
+    const float torn = tear(*lg.eval(twist));
+    EXPECT_LT(whole, 0.15f);
+    EXPECT_GT(torn, 0.5f);
 }
 
 TEST(Smooth, TakesOutKinksAndKeepsLengths) {
@@ -5127,8 +5678,10 @@ StrandsPtr strandOf(const std::vector<Vec3f>& pts) {
     return set;
 }
 
-StrandsPtr smoothed(const std::vector<Vec3f>& pts, double scale, double strength = 1.0, const Ramp& profile = Ramp::constant(1.0f)) {
+StrandsPtr smoothed(const std::vector<Vec3f>& pts, double scale, double strength = 1.0, const Ramp& profile = Ramp::constant(1.0f),
+                    int version = 0) {
     auto smooth = OperatorRegistry::instance().create(op::kSmooth);
+    if (version) smooth->setNodeVersion(version);
     smooth->params().set("scale", scale);
     smooth->params().set("strength", strength);
     smooth->params().set("profile", profile);
@@ -5205,12 +5758,40 @@ TEST(Smooth, ScaleOneStraightensAsStraightenDid) {
         EXPECT_NEAR((d - dir * d.dot(dir)).length(), 0.0f, 1e-5f * length) << i;
     }
     EXPECT_LT(largestGap(straight->strandPoints(0), oldStraighten(in, 1.0f, Ramp::constant(1.0f))), 1e-5f * length);
-    // Partly, growing toward the tip: Straighten's strength and profile, the same.
+    // Partly, growing toward the tip: Straighten's strength and profile, the same (its profile by
+    // point index, as a Smooth saved at version 1 reads it).
     const Ramp toTheTip = Ramp::linear(0.0f, 1.0f);
-    const StrandsPtr half = smoothed(in, 1.0, 0.5, toTheTip);
+    const StrandsPtr half = smoothed(in, 1.0, 0.5, toTheTip, 1);
     expectRootAndLengthsKept(*half, in, 1e-5f * length);
     EXPECT_LT(largestGap(half->strandPoints(0), oldStraighten(in, 0.5f, toTheTip)), 1e-5f * length);
     EXPECT_GT(largestGap(half->strandPoints(0), in), 0.02f * length);
+}
+
+TEST(Profiles, AreReadByTheShareOfTheHairsLengthNotItsPoints) {
+    // A strand whose points crowd its first tenth (21 there, 5 over the rest), bent from halfway
+    // up: its lower half stays as it was, wherever its points are. A Bend saved at version 1 read
+    // `start` by point index, so it bent from the 13th point, a twentieth of the way up.
+    std::vector<Vec3f> pts;
+    for (int i = 0; i <= 20; ++i) pts.push_back({0.0f, 0.1f * static_cast<float>(i) / 20.0f, 0.0f});
+    for (int k = 1; k <= 5; ++k) pts.push_back({0.0f, 0.1f + 0.9f * static_cast<float>(k) / 5.0f, 0.0f});
+    auto bent = [&](int version) {
+        auto bend = OperatorRegistry::instance().create(op::kBend);
+        if (version) bend->setNodeVersion(version);
+        bend->params().set("angle", 60.0);
+        bend->params().set("start", 0.5);
+        bend->params().set("along", std::string("direction"));  // (sideways: +x)
+        bend->params().set("direction", Vec3f{1.0f, 0.0f, 0.0f});
+        EvalContext ctx;
+        return valueAs<StrandsPtr>(bend->evaluate(ctx, {strandOf(pts)}));
+    };
+    auto lowestMoved = [&](const StrandsPtr& s) {
+        for (std::size_t i = 0; i < pts.size(); ++i) {
+            if ((s->strandPoints(0)[i] - pts[i]).length() > 1e-5f) return pts[i].y;
+        }
+        return 2.0f;
+    };
+    EXPECT_GT(lowestMoved(bent(0)), 0.5f);
+    EXPECT_LT(lowestMoved(bent(1)), 0.1f);
 }
 
 TEST(Smooth, SameShapeAtAnyResolution) {
@@ -5390,6 +5971,34 @@ TEST(Interpolate, TakingLengthKeepsTheFlowShape) {
     }
     f.lg.g.node(f.interp).params().set("take", std::string("sideways"));
     EXPECT_THROW(f.lg.eval(f.interp), GraphError);
+}
+
+TEST(GuideLength, TakesTheGuidesLengthAsInterpolatesTakeLengthDid) {
+    // The GuideLength node: Interpolate's take length as a node of its own, the same strands to the
+    // bit (its binding params passed on: the limit's influence channel too); a mapped smoothness as
+    // well. It shows none of the shape's params.
+    GuidedFlow f;
+    f.lg.g.node(f.interp).params().set("take", std::string("length"));
+    const NodeId guides = f.lg.g.addNode(op::kGuides);
+    const NodeId length = f.lg.add(op::kGuideLength, f.comb);
+    f.lg.g.connect(guides, length, 1);
+    f.lg.g.node(length).params().set("limitDistance", 0.2);
+    const StrandsPtr taken = f.lg.eval(f.interp), own = f.lg.eval(length);
+    ASSERT_EQ(own->pointCount(), taken->pointCount());
+    EXPECT_EQ(own->positions(), taken->positions());
+    ASSERT_TRUE(own->strandChannel("guideInfluence"));
+    EXPECT_EQ(*own->strandChannel("guideInfluence"), *taken->strandChannel("guideInfluence"));
+    MapRef map;
+    map.source = MapRef::Source::Expression;
+    map.name = "rand";
+    f.lg.g.node(f.interp).params().set("smoothness", map);
+    f.lg.g.node(length).params().set("smoothness", map);
+    EXPECT_EQ(f.lg.eval(length)->positions(), f.lg.eval(f.interp)->positions());
+    for (const ParamSpec& s : f.lg.g.node(length).paramSpecs()) {
+        for (const char* shapes : {"take", "blend", "followBends", "keepClearance", "keepCurls", "fillTubes", "tubeBlend"}) {
+            EXPECT_NE(s.name, shapes);
+        }
+    }
 }
 
 TEST(Interpolate, StrandsFollowTheSmoothCurveThroughAGuidesPoints) {
@@ -5738,7 +6347,7 @@ TEST(Merge, BlendMeetsTheShapesAtTheSeam) {
     ASSERT_EQ(plain->strandCount(), 100u);
     EXPECT_NEAR(plain->strandPoints(49)[2].y, 1.0f, 1e-6f);  // no blending by default
 
-    merge->params().set("blend", 0.2);
+    merge->params().set("seamWidth", 0.2);
     const auto blended = valueAs<StrandsPtr>(merge->evaluate(ctx, {a, b}));
     ASSERT_EQ(blended->strandCount(), 100u);
     const Vec3f seamA = blended->strandPoints(49)[2] - blended->strandPoints(49)[0];  // a's last, at the seam
@@ -5751,6 +6360,61 @@ TEST(Merge, BlendMeetsTheShapesAtTheSeam) {
     for (std::size_t s = 0; s < 100; ++s) {  // roots never move
         EXPECT_EQ(blended->strandPoints(s)[0], plain->strandPoints(s)[0]);
     }
+}
+
+TEST(Merge, AStrandMeetingLongerHairAtTheSeamKeepsItsLength) {
+    // b's strands twice as long as a's: at the seam a takes on b's shape at its own length (version
+    // 2), not b's length (version 1 stretched it).
+    const StrandsPtr a = strandRow(0.0f, 0.5f, 50, {0, 1, 0}, 0);
+    auto longB = std::make_shared<StrandSet>(*strandRow(0.5f, 1.0f, 50, {1, 0, 0}, 1000));
+    for (std::size_t s = 0; s < longB->strandCount(); ++s) {
+        Vec3f* q = longB->strandPoints(s);
+        for (std::size_t i = 1; i < longB->strandPointCount(s); ++i) q[i] = q[0] + (q[i] - q[0]) * 2.0f;
+    }
+    const StrandsPtr b = longB;
+    for (const int version : {2, 1}) {
+        auto merge = OperatorRegistry::instance().create(op::kMerge);
+        merge->setNodeVersion(version);
+        merge->params().set("seamWidth", 0.2);
+        EvalContext ctx;
+        const auto blended = valueAs<StrandsPtr>(merge->evaluate(ctx, {a, b}));
+        const float was = arcLength(a->strandPoints(49), a->strandPointCount(49));
+        const float now = arcLength(blended->strandPoints(49), blended->strandPointCount(49));
+        if (version == 2) {
+            EXPECT_NEAR(now, was, 1e-4f * was) << "its own length";
+            const float bWas = arcLength(b->strandPoints(0), b->strandPointCount(0));
+            EXPECT_NEAR(arcLength(blended->strandPoints(50), blended->strandPointCount(50)), bWas, 1e-4f * bWas);
+        } else {
+            EXPECT_GT(now, 1.1f * was) << "version 1: stretched toward b's length";
+        }
+    }
+}
+
+TEST(Merge, AStrandFromAnotherScalpMatchesWhereItGrows) {
+    // a grows on the scalp; b on another one (an add_scalp piece's): its roots name faces of that
+    // mesh, here faces of this scalp far from where b grows. Read on this scalp they would match
+    // b's strands at the wrong places; the seam is matched by where the roots are, as without one.
+    auto rested = std::make_shared<ScalpMesh>(*test::makePlane(4, 1.0f));
+    rested->setRestPoints(rested->points());  // (a rest pose: Merge 2 matches its own scalp's strands there)
+    const std::shared_ptr<const ScalpMesh> scalp = rested;
+    auto a = std::make_shared<StrandSet>(*strandRow(0.0f, 0.5f, 50, {0, 1, 0}, 0));
+    auto b = std::make_shared<StrandSet>(*strandRow(0.5f, 1.0f, 50, {1, 0, 0}, 1000));
+    for (std::size_t s = 0; s < a->strandCount(); ++s) a->mutableRoots()[s] = scalp->closestPoint(a->strandPoints(s)[0]).root;
+    for (std::size_t s = 0; s < b->strandCount(); ++s) {
+        const Vec3f p = b->strandPoints(s)[0];
+        b->mutableRoots()[s] = scalp->closestPoint({1.0f - p.x, 0.0f, 0.9f}).root;  // (another mesh's face)
+    }
+    auto merge = OperatorRegistry::instance().create(op::kMerge);
+    merge->params().set("seamWidth", 0.2);
+    EvalContext plain;
+    const auto without = valueAs<StrandsPtr>(merge->evaluate(plain, {StrandsPtr(a), StrandsPtr(b)}));
+    ExternalInputs ext;
+    ext.set("scalp", MeshPtr(scalp), 1);
+    EvalContext withScalp;
+    withScalp.externals = &ext;
+    const auto with = valueAs<StrandsPtr>(merge->evaluate(withScalp, {StrandsPtr(a), StrandsPtr(b)}));
+    ASSERT_EQ(with->pointCount(), without->pointCount());
+    EXPECT_EQ(with->positions(), without->positions());
 }
 
 // ---------------------------------------------------------------------------
@@ -5873,6 +6537,8 @@ TEST(Interpolate, CarriesPerPointGuideLayersIntoPointChannels) {
     map.max = 0.1f;
     lg.g.node(width).params().set("width", map);
     lg.g.node(width).params().set("profile", Ramp::constant(1.0f));
+    lg.g.node(width).params().set("randomness", 0.0);  // (the band alone)
+    lg.g.node(width).params().set("tipTaper", 0.0);
     const StrandsPtr wide = lg.eval(width);
     for (std::size_t s = 0; s < wide->strandCount(); ++s) {
         const std::size_t begin = wide->strandBegin(s);
@@ -6116,6 +6782,26 @@ TEST(Merge, KeepsBothSidesChannels) {
     ASSERT_EQ(band.size(), out->pointCount());
     EXPECT_FLOAT_EQ(band[a->pointCount() - 1], 0.5f);
     EXPECT_FLOAT_EQ(band[a->pointCount()], 0.0f);
+}
+
+TEST(Merge, MoreSidesOnCAndDMergeOnInTurn) {
+    // c and d merged on after a and b, as chained Merges would: the strands in order, every ID
+    // unique, each side's channels kept; nothing on c with d set: d merged on all the same.
+    auto a = uprights({0.1f, 0.2f}), b = uprights({0.3f}), c = uprights({0.5f, 0.6f}), d = uprights({0.8f});
+    c->addStrandChannel("colorR") = {0.4f, 0.6f};
+    const StrandsPtr four = valueAs<StrandsPtr>(applyOp(op::kMerge, {StrandsPtr(a), StrandsPtr(b), StrandsPtr(c), StrandsPtr(d)}));
+    ASSERT_EQ(four->strandCount(), 6u);
+    EXPECT_TRUE(four->validate());
+    const StrandsPtr chained = valueAs<StrandsPtr>(applyOp(
+        op::kMerge, {valueAs<StrandsPtr>(applyOp(op::kMerge, {valueAs<StrandsPtr>(applyOp(op::kMerge, {StrandsPtr(a), StrandsPtr(b)})), StrandsPtr(c)})),
+                     StrandsPtr(d)}));
+    EXPECT_EQ(four->positions(), chained->positions());
+    EXPECT_EQ(four->ids(), chained->ids());
+    std::set<StrandId> ids(four->ids().begin(), four->ids().end());
+    EXPECT_EQ(ids.size(), 6u);
+    EXPECT_FLOAT_EQ((*four->strandChannel("colorR"))[3], 0.4f);
+    const StrandsPtr skipping = valueAs<StrandsPtr>(applyOp(op::kMerge, {StrandsPtr(a), StrandsPtr(b), Value{}, StrandsPtr(d)}));
+    EXPECT_EQ(skipping->strandCount(), 4u);
 }
 
 StrandsPtr merged(const StrandsPtr& a, const StrandsPtr& b) {
@@ -6749,7 +7435,7 @@ TEST(Width, LeavesThePointsShared) {
     auto in = uprights({0.1f, 0.2f});
     const StrandsPtr out = valueAs<StrandsPtr>(applyOp(op::kWidth, {StrandsPtr(in)}));
     EXPECT_EQ(out->positions().data(), in->positions().data());  // widths written, points not cloned
-    EXPECT_NEAR(out->widths()[0], 0.007f, 1e-6f);
+    EXPECT_NEAR(out->widths()[0], 0.007f, 0.2f * 0.007f + 1e-6f);  // (the default width, varied up to a fifth)
 }
 
 TEST(Bend, AlongTheNormalNegativeAnglesStopAtTheScalp) {
@@ -6800,6 +7486,7 @@ TEST(Clump, WithoutCentersPicksItsOwn) {
     // clumpId written either way (-1 for every strand with count 0).
     LookGraph lg;
     const NodeId clump = lg.add(op::kClump, lg.scatter);
+    lg.g.node(clump).params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
     lg.g.node(clump).params().set("count", std::int64_t{12});
     const StrandsPtr before = lg.eval(lg.scatter);
     const StrandsPtr out = lg.eval(clump);
@@ -6833,6 +7520,7 @@ TEST(Clump, WithoutCentersPicksItsOwn) {
     lg.ext.set("guides", picked, picked->contentHash());
     const NodeId guides = lg.g.addNode(op::kGuides);
     const NodeId fed = lg.add(op::kClump, lg.scatter);
+    lg.g.node(fed).params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
     lg.g.connect(guides, fed, 1);
     lg.g.node(fed).params().set("centersFrom", std::string("inputPoints"));
     const StrandsPtr same = lg.eval(fed);
@@ -7041,6 +7729,7 @@ TEST(Clump, PastTipNearestKeepsAStrandWithTheStretchOfItsCenterItWindsWith) {
     auto strands = std::make_shared<StrandSet>();
     strands->addStrand(1, strand);
     auto clump = OperatorRegistry::instance().create(op::kClump);
+    clump->params().set("keepLength", false);  // (as saved before keepLength)
     clump->params().set("strength", 1.0);
     clump->params().set("profile", Ramp::constant(1.0f));
     clump->params().set("centersFrom", std::string("inputCurves"));

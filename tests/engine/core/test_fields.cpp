@@ -374,17 +374,17 @@ FieldPtr fieldOf(const char* type, const std::vector<Value>& inputs, const std::
 }
 
 TEST(FieldNodes, MaximumFollowsTheOutputRangeAndTheSign) {
-    // A curve reaching only 0.5 of the way to outMax: the largest output is half of it.
+    // A curve reaching only 0.5 of the way to max: the largest output is half of it.
     const FieldPtr low = fieldOf(op::kFieldRemap, {constantField(0.5f)}, [](ParamSet& p) {
         p.set("curve", Ramp::linear(0.0f, 0.5f));
-        p.set("outMax", 4.0);
+        p.set("max", 4.0);
     });
     EXPECT_NEAR(low->maximum(), 2.0f, 1e-6f);
-    // outMin above outMax, a curve reaching only 0.5: the largest is outMin.
+    // min above max, a curve reaching only 0.5: the largest is min.
     const FieldPtr reversed = fieldOf(op::kFieldRemap, {constantField(0.5f)}, [](ParamSet& p) {
         p.set("curve", Ramp::linear(0.0f, 0.5f));
-        p.set("outMin", 3.0);
-        p.set("outMax", 1.0);
+        p.set("min", 3.0);
+        p.set("max", 1.0);
     });
     EXPECT_NEAR(reversed->maximum(), 3.0f, 1e-6f);
     // Subtracting a negative number adds.
@@ -394,6 +394,16 @@ TEST(FieldNodes, MaximumFollowsTheOutputRangeAndTheSign) {
     });
     EXPECT_NEAR(minus->maximum(), 3.0f, 1e-6f);
     EXPECT_NEAR(minus->atRoot({}), 3.0f, 1e-6f);
+    // darken and lighten keep the lower and the higher, as Layers' modes of those names; min and
+    // max, FieldCombine's names before, still read so.
+    for (const auto& [mode, want] : std::vector<std::pair<std::string, float>>{
+             {"darken", 0.3f}, {"min", 0.3f}, {"lighten", 0.8f}, {"max", 0.8f}}) {
+        const FieldPtr f = fieldOf(op::kFieldCombine, {constantField(0.8f), Value{}}, [&](ParamSet& p) {
+            p.set("mode", mode);
+            p.set("b", 0.3);
+        });
+        EXPECT_NEAR(f->atRoot({}), want, 1e-6f) << mode;
+    }
 }
 
 TEST(FieldNodes, LayersCompositeByModeAndOpacity) {

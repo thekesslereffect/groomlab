@@ -107,10 +107,9 @@ a swatch and **R G B A** toggles, and the brush paints only the enabled channels
   port per channel (`luminance`, `r`, `g`, `b`, `a`, and `rgb` for the color), so R can drive Clump strength, G Noise
   fraction and B Length from one node. For an engine, that is one RGBA PNG instead of three
   grayscale ones.
-- **Painted hair color:** a HairColor node's `map` names a color map (or a color set on the scalp,
-  or an image file). Or link a Map node's `rgb` output to HairColor's `color`, `dye` or `tipColor`
-  (expose the param as an input first): the map's color, times the param's, colors each strand at
-  its root. Either way the color reaches the viewport, Arnold, RenderMan, the cards and every
+- **Painted hair color:** link a Map node's `rgb` output to HairColor's `color`, `dye` or
+  `tipColor` (expose the param as an input first): the map's color, times the param's, colors each
+  strand at its root. Either way the color reaches the viewport, Arnold, RenderMan, the cards and every
   export.
 - **Painted regions:** an Interpolate node's `regionMap` names a color map painted in one color per
   region. Each strand only uses the guides rooted in its own region, and Clump, BlendNeighbors and

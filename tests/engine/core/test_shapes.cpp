@@ -28,6 +28,15 @@ namespace {
 
 constexpr float kTwoPi = 6.28318530718f;
 
+// A Curl's params as a node saved before version 2 has them where a test leaves them out: the
+// curl wound about the strand where it lies (keepLength off) at 0.4 turns a unit of reach, which
+// these tests measure against the strands they curl. The tests of keepLength set it.
+std::map<std::string, ParamValue> curlAsBefore(std::map<std::string, ParamValue> params) {
+    params.emplace("keepLength", false);
+    params.emplace("frequency", 0.4);
+    return params;
+}
+
 // Straight strands grown up from a plane scalp (+Y), and nodes after them.
 struct ShapeGraph {
     Graph g;
@@ -46,7 +55,7 @@ struct ShapeGraph {
     NodeId add(const char* type, NodeId input, const std::map<std::string, ParamValue>& params = {}) {
         const NodeId id = g.addNode(type);
         g.connect(input, id, 0);
-        for (const auto& [k, v] : params) g.node(id).params().set(k, v);
+        for (const auto& [k, v] : std::string(type) == op::kCurl ? curlAsBefore(params) : params) g.node(id).params().set(k, v);
         return id;
     }
     StrandsPtr eval(NodeId id) {
@@ -87,7 +96,7 @@ std::shared_ptr<StrandSet> bends(std::size_t n) {
 }
 StrandsPtr curledBends(std::size_t n, const std::map<std::string, ParamValue>& params) {
     auto curl = OperatorRegistry::instance().create(op::kCurl);
-    for (const auto& [k, v] : params) curl->params().set(k, v);
+    for (const auto& [k, v] : curlAsBefore(params)) curl->params().set(k, v);
     EvalContext ctx;
     return valueAs<StrandsPtr>(curl->evaluate(ctx, {Value(StrandsPtr(bends(n)))}));
 }
@@ -621,15 +630,201 @@ std::shared_ptr<StrandSet> hanging(std::size_t n, float length, float sway = 0.0
                            (sway + lean) * (1.0f - std::cos(2.0f * t * t)));
         }
         strands->addStrand(static_cast<StrandId>(k + 1), pts);
-        ids.push_back(static_cast<float>(k / 3));
+        ids.back() = static_cast<float>(k / 3);
     }
     return strands;
 }
-StrandsPtr curled(const StrandsPtr& in, const std::map<std::string, ParamValue>& params) {
+StrandsPtr curled(const StrandsPtr& in, const std::map<std::string, ParamValue>& params, int version = 0) {
     auto curl = OperatorRegistry::instance().create(op::kCurl);
-    for (const auto& [k, v] : params) curl->params().set(k, v);
+    if (version > 0) curl->setNodeVersion(version);  // (0: the newest)
+    for (const auto& [k, v] : curlAsBefore(params)) curl->params().set(k, v);
     EvalContext ctx;
     return valueAs<StrandsPtr>(curl->evaluate(ctx, {Value(in)}));
+}
+
+// Strand s's length along its points, and its reach (root to tip).
+float lengthOf(const StrandSet& c, std::size_t s) {
+    const Vec3f* p = c.strandPoints(s);
+    float total = 0.0f;
+    for (std::size_t i = 1; i < c.strandPointCount(s); ++i) total += (p[i] - p[i - 1]).length();
+    return total;
+}
+float reachOf(const StrandSet& c, std::size_t s) {
+    const Vec3f* p = c.strandPoints(s);
+    return (p[c.strandPointCount(s) - 1] - p[0]).length();
+}
+
+TEST(Curl, KeepLengthKeepsEachHairsLengthAndPullsItsReachIn) {
+    // Hair 10 long, hanging straight or swaying, sampled densely (its chords short of the curve by
+    // a thousandth): with keepLength (a new node's default) each curl keeps the hair's length, by
+    // strand and by clump, for each shape, and pulls its reach in; a helix of radius 0.5 at 0.25
+    // turns a unit of hair to sqrt(1 - (2 pi r f)^2) = 0.62 of it, a little more where it eases in
+    // at the root. Off, as before: the hair grows, the reach stays.
+    const float length = 10.0f;
+    for (const float sway : {0.0f, 1.0f}) {
+        const StrandsPtr in = hanging(401, length, sway);
+        for (const char* coherence : {"strand", "clump"}) {
+            for (const char* shape : {"helix", "wave", "zigzag"}) {
+                SCOPED_TRACE(std::string(coherence) + " " + shape + (sway > 0.0f ? " swaying" : " straight"));
+                const std::map<std::string, ParamValue> params{{"radius", 0.5},         {"frequency", 0.25},
+                                                               {"randomness", 0.0},     {"tolerance", 0.0},
+                                                               {"keepLength", true},
+                                                               {"shape", std::string(shape)}, {"coherence", std::string(coherence)}};
+                const StrandsPtr out = curled(in, params);
+                for (std::size_t s = 0; s < out->strandCount(); ++s) {
+                    EXPECT_NEAR(lengthOf(*out, s) / lengthOf(*in, s), 1.0f, 0.01f) << "strand " << s;
+                    const float pulled = reachOf(*out, s) / reachOf(*in, s);
+                    EXPECT_LT(pulled, 0.92f) << "strand " << s;
+                    if (std::string(shape) == "helix" && sway == 0.0f) EXPECT_NEAR(pulled, 0.65f, 0.04f) << "strand " << s;
+                }
+                if (std::string(shape) == "helix" && std::string(coherence) == "strand") {
+                    auto off = params;
+                    off["keepLength"] = false;
+                    off["frequency"] = 0.4;  // (the same curl, 0.4 turns a unit of reach)
+                    const StrandsPtr before = curled(in, off);
+                    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+                        EXPECT_GT(lengthOf(*before, s) / lengthOf(*in, s), 1.45f) << "strand " << s;
+                        if (sway == 0.0f) EXPECT_NEAR(reachOf(*before, s), reachOf(*in, s), 0.02f) << "strand " << s;
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST(Curl, KeepLengthHoldsACurlNoWiderThanItsHairAllows) {
+    // Radius 2 at 0.25 turns a unit of hair would need a turn 12.6 around from 4 of hair: the
+    // radius is held to what the hair allows (0.95 / (2 pi f) = 0.60), the length kept.
+    const StrandsPtr in = hanging(401, 10.0f);
+    const StrandsPtr out = curled(in, {{"radius", 2.0}, {"frequency", 0.25}, {"randomness", 0.0}, {"tolerance", 0.0}, {"keepLength", true}});
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        EXPECT_NEAR(lengthOf(*out, s) / lengthOf(*in, s), 1.0f, 0.01f) << "strand " << s;
+        float widest = 0.0f;
+        const Vec3f* p = out->strandPoints(s);
+        for (std::size_t i = 0; i < out->strandPointCount(s); ++i) {
+            widest = std::max(widest, Vec3f(p[i].x - p[0].x, 0.0f, p[i].z - p[0].z).length());
+        }
+        EXPECT_LT(widest, 0.95f / (kTwoPi * 0.25f) + 0.02f) << "strand " << s;
+        EXPECT_GT(widest, 0.5f) << "strand " << s;
+    }
+}
+
+TEST(Curl, KeepLengthReachesAlikeAtAnyPointCount) {
+    // The same hair at 33 to 257 points reaches alike (each segment's reach integrated along the
+    // curl, not from its chords): its tip within a hundredth of the hair's length of the densest.
+    for (const char* shape : {"helix", "wave", "zigzag"}) {
+        const std::map<std::string, ParamValue> params{{"radius", 0.3}, {"frequency", 0.5}, {"shape", std::string(shape)}, {"keepLength", true}};
+        const StrandsPtr dense = curled(hanging(257, 10.0f, 0.5f), params);
+        for (const std::size_t n : {33u, 65u, 129u}) {
+            const StrandsPtr coarse = curled(hanging(n, 10.0f, 0.5f), params);
+            for (std::size_t s = 0; s < coarse->strandCount(); ++s) {
+                EXPECT_NEAR(reachOf(*coarse, s), reachOf(*dense, s), 0.1f) << shape << " at " << n << " points, strand " << s;
+            }
+        }
+    }
+}
+
+TEST(Curl, KeepLengthFourSideBySideIsEachAlone) {
+    // The CPU's four strands side by side (look.slang curlFourKeeping): what a strand gets alone
+    // (curlStrandKeepingLength), to the bit, on its own points as the axis, on more points than
+    // the axis has samples, and past the points it takes. By clump: strands 4 to 6 are 0 to 2
+    // again, left over from the first four.
+    for (const std::size_t n : {3u, 17u, 32u, 33u, 90u, 140u}) {
+        for (const char* shape : {"helix", "wave", "zigzag"}) {
+            SCOPED_TRACE(std::string(shape) + " at " + std::to_string(n) + " points");
+            std::map<std::string, ParamValue> params{{"radius", 0.5}, {"frequency", 0.4}, {"randomness", 0.5}, {"tolerance", 0.0},
+                                                     {"keepLength", true}, {"shape", std::string(shape)}};
+            const StrandsPtr sway = hanging(n, 10.0f, 1.0f);
+            auto four = std::make_shared<StrandSet>();
+            for (std::size_t s = 0; s < 4; ++s) four->addStrand(static_cast<StrandId>(s + 1), {sway->strandPoints(s), sway->strandPoints(s) + n});
+            const StrandsPtr together = curled(four, params);
+            for (std::size_t s = 0; s < 4; ++s) {
+                auto one = std::make_shared<StrandSet>();
+                one->addStrand(static_cast<StrandId>(s + 1), {sway->strandPoints(s), sway->strandPoints(s) + n});
+                const StrandsPtr alone = curled(one, params);
+                for (std::size_t i = 0; i < n; ++i) ASSERT_EQ(together->strandPoints(s)[i], alone->strandPoints(0)[i]) << s << " at " << i;
+            }
+            auto clump = std::make_shared<StrandSet>();
+            std::vector<float>& ids = clump->addStrandChannel("clumpId", -1.0f);
+            for (std::size_t k = 0; k < 7; ++k) {
+                clump->addStrand(static_cast<StrandId>(k + 1), {sway->strandPoints(k % 4), sway->strandPoints(k % 4) + n});
+                ids.back() = 0.0f;
+            }
+            params["coherence"] = std::string("clump");
+            const StrandsPtr locks = curled(clump, params);
+            for (std::size_t k = 0; k < 3; ++k) {
+                for (std::size_t i = 0; i < n; ++i) ASSERT_EQ(locks->strandPoints(k)[i], locks->strandPoints(k + 4)[i]) << k << " at " << i;
+            }
+        }
+    }
+}
+
+TEST(Curl, SavedNodesKeepTheCurlTheyMade) {
+    // A Curl saved before version 2 keeps its curl: keepLength off and 0.4 turns a unit of reach
+    // by default (ParamSpec::formerDefault), as a new node with those set makes it.
+    GraphDocument doc = loadGraphJson(R"({"nodes": [{"name": "old", "type": "Curl", "version": 1, "params": {}},
+                                                    {"name": "new", "type": "Curl", "params": {}}], "output": "old"})");
+    const ParamSet& old = doc.graph.node(doc.node("old")).params();
+    const ParamSet& fresh = doc.graph.node(doc.node("new")).params();
+    EXPECT_FALSE(old.getBool("keepLength"));
+    EXPECT_DOUBLE_EQ(old.getDouble("frequency"), 0.4);
+    EXPECT_TRUE(fresh.getBool("keepLength"));
+    EXPECT_DOUBLE_EQ(fresh.getDouble("frequency"), 0.25);
+    // Off, the curl exactly as version 1 made it (its own code path, curlStrand).
+    const StrandsPtr in = hanging(129, 6.0f, 0.4f);
+    auto saved = OperatorRegistry::instance().create(op::kCurl);
+    saved->params() = old;
+    EvalContext ctx;
+    const StrandsPtr made = valueAs<StrandsPtr>(saved->evaluate(ctx, {Value(in)}));
+    EXPECT_EQ(made->positions(), curled(in, {{"keepLength", false}, {"frequency", 0.4}})->positions());
+    EXPECT_NE(curled(in, {{"keepLength", true}, {"frequency", 0.25}})->positions(), made->positions());
+}
+
+TEST(KeepLength, NoiseTwistAndClumpKeepEachHairsLength) {
+    // Straight strands frizzed, clumped tight and twisted: with keepLength (new nodes' default)
+    // every strand keeps the length it grew with, each segment its own; off, as before, the noise
+    // and the twist lengthen the hair and the clump pulls it to its center's length.
+    ShapeGraph sg;
+    const StrandsPtr grown = sg.eval(sg.scatter);
+    auto check = [&](const char* what, NodeId node, bool kept) {
+        const StrandsPtr out = sg.eval(node);
+        ASSERT_EQ(out->strandCount(), grown->strandCount()) << what;
+        float worst = 0.0f, most = 0.0f;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            const float ratio = lengthOf(*out, s) / lengthOf(*grown, s);
+            worst = std::max(worst, std::fabs(ratio - 1.0f));
+            most = std::max(most, ratio);
+        }
+        if (kept) {
+            EXPECT_LT(worst, 1e-4f) << what;
+        } else {
+            EXPECT_GT(worst, 0.01f) << what << ": as before, the hair's length changed";
+        }
+    };
+    for (const bool keep : {true, false}) {
+        SCOPED_TRACE(keep ? "keepLength" : "off");
+        const NodeId noise = sg.add(op::kNoise, sg.scatter, {{"amplitude", 0.15}, {"frequency", 6.0}, {"keepLength", keep}});
+        check("Noise", noise, keep);
+        const NodeId clump = sg.add(op::kClump, sg.scatter, {{"strength", 1.0}, {"clumpBy", std::string("size")}, {"size", 1.0},
+                                                             {"profile", Ramp::constant(1.0f)}, {"keepLength", keep}});
+        check("Clump", clump, keep);
+        const NodeId twist = sg.add(op::kTwist, sg.add(op::kClump, sg.scatter, {{"strength", 0.6}, {"keepLength", true}}),
+                                    {{"turns", 2.0}, {"keepLength", keep}});
+        check("Twist", twist, keep);
+    }
+}
+
+TEST(KeepLength, SavedNodesKeepWhatTheyMade) {
+    // Noise, Twist and Clump saved before keepLength (Noise 2, Twist 1, Clump 2) keep it off, so a
+    // saved groom looks as it did; new ones have it on.
+    GraphDocument doc = loadGraphJson(R"({"nodes": [{"name": "noise", "type": "Noise", "version": 2, "params": {}},
+                                                    {"name": "twist", "type": "Twist", "version": 1, "params": {}},
+                                                    {"name": "clump", "type": "Clump", "version": 2, "params": {}},
+                                                    {"name": "newNoise", "type": "Noise", "params": {}},
+                                                    {"name": "newTwist", "type": "Twist", "params": {}},
+                                                    {"name": "newClump", "type": "Clump", "params": {}}], "output": "noise"})");
+    for (const char* name : {"noise", "twist", "clump"}) EXPECT_FALSE(doc.graph.node(doc.node(name)).params().getBool("keepLength")) << name;
+    for (const char* name : {"newNoise", "newTwist", "newClump"}) EXPECT_TRUE(doc.graph.node(doc.node(name)).params().getBool("keepLength")) << name;
 }
 
 TEST(Curl, WeightZeroIsTheCurlAsBefore) {
@@ -661,7 +856,9 @@ TEST(Curl, WeightZeroIsTheCurlAsBefore) {
     }
 }
 
-TEST(Curl, WeightSpreadsTheTurnsWhereHairHangsBelowThem) {
+TEST(Curl, Version1WeightSpreadsTheTurnsWhereHairHangsBelowThem) {
+    // (Curl's version 1 weight: the turns below, scale-invariant.)
+    auto curled1 = [](const StrandsPtr& in, const std::map<std::string, ParamValue>& params) { return curled(in, params, 1); };
     // Straight strands hanging down (length L, f turns a unit): with weight w the local pitch at
     // arc s is (1 + (w / 10) f (L - s)) times the plain one (all the turns below it hang straight
     // down), so the angle is 2 pi f W(s), W = ln((1 + k f L) / (1 + k f (L - s))) / (k f) with k =
@@ -675,7 +872,7 @@ TEST(Curl, WeightSpreadsTheTurnsWhereHairHangsBelowThem) {
                                                    {"tolerance", 0.0}};
     auto weighted = common;
     weighted["weight"] = double(w);
-    const StrandsPtr out = curled(in, weighted), plain = curled(in, common);
+    const StrandsPtr out = curled1(in, weighted), plain = curled1(in, common);
     for (std::size_t s = 0; s < out->strandCount(); ++s) {
         const std::size_t n = out->strandPointCount(s);
         auto angleAt = [&](const StrandSet& c, std::size_t i) {
@@ -715,11 +912,11 @@ TEST(Curl, WeightSpreadsTheTurnsWhereHairHangsBelowThem) {
     // a turn's wire length): straight there.
     auto heavy = common;
     heavy["weight"] = 5.0;
-    const StrandsPtr taut = curled(in, heavy);
+    const StrandsPtr taut = curled1(in, heavy);
     for (std::size_t s = 0; s < taut->strandCount(); ++s) EXPECT_EQ(taut->strandPoints(s)[64], in->strandPoints(s)[64]) << "strand " << s;
     // Long ringlets stretch more than short curls: twice the length carries twice the turns.
     const StrandsPtr shortIn = hanging(129, 0.5f * length);
-    const StrandsPtr shortOut = curled(shortIn, weighted);
+    const StrandsPtr shortOut = curled1(shortIn, weighted);
     auto rootRadius = [&](const StrandSet& c, const StrandSet& before, std::size_t i) { return (c.strandPoints(0)[i] - before.strandPoints(0)[i]).length(); };
     EXPECT_LT(rootRadius(*out, *in, 77), rootRadius(*shortOut, *shortIn, 39));  // both at 30% of their length
     // Every shape, by clump too, with randomness and phases at random: fewer turns near the root
@@ -736,9 +933,9 @@ TEST(Curl, WeightSpreadsTheTurnsWhereHairHangsBelowThem) {
                                                      {"tolerance", 0.0},
                                                      {"spacingRandom", 0.4}};
             const StrandsPtr loose = hanging(65, length, 0.4f);
-            const StrandsPtr a = curled(loose, params);
+            const StrandsPtr a = curled1(loose, params);
             params["weight"] = 1.0;
-            const StrandsPtr b = curled(loose, params);
+            const StrandsPtr b = curled1(loose, params);
             // How far the curl wanders over the strand's first third: its path's length less the
             // axis's (tighter turns, more path).
             auto path = [&](const StrandSet& c, std::size_t s) {
@@ -752,6 +949,70 @@ TEST(Curl, WeightSpreadsTheTurnsWhereHairHangsBelowThem) {
             }
         }
     }
+}
+
+TEST(Curl, WeightStretchesAsRealHairTightCoilsHoldLooseWavesFallOut) {
+    // Version 2: a helix of radius R at f turns a unit of hair carrying the hair below it (L - s of
+    // it, hanging straight down) stretches along its wire by e = 1.3 (L - s) R^2 / l^3 (l 4.6 cm),
+    // its pitch's share of the wire, sin a = 1 / sqrt(1 + (2 pi f R)^2), growing by that: the local
+    // pitch q = 1 + K (L - s) times the plain one, K = w 1.3 R^2 / (l^3 sin a). So the angle is
+    // 2 pi f W(s), W = ln((1 + K L) / (1 + K (L - s))) / K, as version 1's with K for its k f.
+    const float length = 30.0f, f = 0.2f, r = 0.5f, w = 1.0f;
+    const float ell = 4.6f, rise = 1.0f / std::sqrt(1.0f + (kTwoPi * f * r) * (kTwoPi * f * r));
+    const float K = w * 1.3f * r * r / (ell * ell * ell * rise);
+    const StrandsPtr in = hanging(513, length);
+    const std::map<std::string, ParamValue> common{{"radius", double(r)},  {"frequency", double(f)}, {"randomness", 0.0},
+                                                   {"phaseRandom", 0.0},   {"profile", Ramp::constant(1.0f)},
+                                                   {"tolerance", 0.0},     {"keepLength", false}};
+    auto weighted = common;
+    weighted["weight"] = double(w);
+    const StrandsPtr out = curled(in, weighted);
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        const std::size_t n = out->strandPointCount(s);
+        auto angleAt = [&](std::size_t i) {
+            const Vec3f d = out->strandPoints(s)[i] - in->strandPoints(s)[i];
+            return std::atan2(d.z, d.x);
+        };
+        auto expected = [&](float arc) { return kTwoPi * f / K * std::log((1.0f + K * length) / (1.0f + K * (length - arc))); };
+        const std::size_t from = (n - 1) / 10;
+        float unwrapped = 0.0f, previous = angleAt(from);
+        for (std::size_t i = from + 1; i < n; ++i) {
+            const float arc = static_cast<float>(i) / static_cast<float>(n - 1) * length;
+            float turn = angleAt(i) - previous;
+            while (turn <= -kTwoPi / 2.0f) turn += kTwoPi;
+            while (turn > kTwoPi / 2.0f) turn -= kTwoPi;
+            unwrapped += turn;
+            previous = angleAt(i);
+            EXPECT_NEAR(std::fabs(unwrapped), expected(arc) - expected(static_cast<float>(from) / static_cast<float>(n - 1) * length), 5e-3f)
+                << "strand " << s << " point " << i;
+        }
+    }
+    // The same curl a tenth the size (a tight coil, R 0.5 mm, 2 turns a centimetre) under the same hair
+    // stretches a hundred times less: its turns near the root as the plain curl's.
+    auto turnsNearRoot = [&](const StrandsPtr& c, std::size_t to) {
+        float sum = 0.0f, previous = 0.0f;
+        for (std::size_t i = 1; i <= to; ++i) {
+            const Vec3f d = c->strandPoints(0)[i] - in->strandPoints(0)[i];
+            const float angle = std::atan2(d.z, d.x);
+            float turn = i > 1 ? angle - previous : 0.0f;
+            while (turn <= -kTwoPi / 2.0f) turn += kTwoPi;
+            while (turn > kTwoPi / 2.0f) turn -= kTwoPi;
+            sum += turn;
+            previous = angle;
+        }
+        return std::fabs(sum) / kTwoPi;
+    };
+    auto tight = weighted;
+    tight["radius"] = double(r) / 10.0;
+    tight["frequency"] = double(f) * 10.0;
+    auto tightPlain = common;
+    tightPlain["radius"] = double(r) / 10.0;
+    tightPlain["frequency"] = double(f) * 10.0;
+    const float loose = turnsNearRoot(out, 128), loosePlain = turnsNearRoot(curled(in, common), 128);
+    const float coil = turnsNearRoot(curled(in, tight), 128), coilPlain = turnsNearRoot(curled(in, tightPlain), 128);
+    EXPECT_LT(loose, 0.93f * loosePlain);          // the loose wave opens near the root
+    EXPECT_GT(coil, 0.99f * coilPlain);            // the coil holds
+    EXPECT_LT(coil, coilPlain + 0.02f);
 }
 
 TEST(Curl, WeightLeavesStrandsPointingUpOrAcross) {
@@ -771,7 +1032,9 @@ TEST(Curl, WeightLeavesStrandsPointingUpOrAcross) {
     for (std::size_t p = 0; p < c->pointCount(); ++p) EXPECT_NEAR((c->positions()[p] - d->positions()[p]).length(), 0.0f, 1e-6f);
 }
 
-TEST(Curl, WeightIsScaleInvariantAndDeterministic) {
+TEST(Curl, Version1WeightIsScaleInvariantAndDeterministic) {
+    // (Curl's version 1 weight: the turns below, scale-invariant.)
+    auto curled1 = [](const StrandsPtr& in, const std::map<std::string, ParamValue>& params) { return curled(in, params, 1); };
     // The load counts turns, not length: strands 100 times larger, with 100 times the radius and a
     // hundredth of the frequency, curl 100 times larger. Two evaluations make the same strands.
     const float k = 100.0f;
@@ -784,13 +1047,13 @@ TEST(Curl, WeightIsScaleInvariantAndDeterministic) {
                                                  {"coherence", std::string(coherence)},
                                                  {"frequencyProfile", Ramp{{0.0f, 0.5f}, {1.0f, 1.0f}}}};
         const std::shared_ptr<StrandSet> small = hanging(33, 4.0f, 0.5f);
-        const StrandsPtr base = curled(small, params);
-        EXPECT_EQ(curled(small, params)->positions(), base->positions());
+        const StrandsPtr base = curled1(small, params);
+        EXPECT_EQ(curled1(small, params)->positions(), base->positions());
         auto large = std::make_shared<StrandSet>(*small);
         for (Vec3f& p : large->mutablePositions()) p = p * k;
         params["radius"] = 0.2 * k;
         params["frequency"] = 1.5 / k;
-        const StrandsPtr scaled = curled(large, params);
+        const StrandsPtr scaled = curled1(large, params);
         ASSERT_EQ(scaled->offsets(), base->offsets());
         float worst = 0.0f;
         for (std::size_t p = 0; p < base->pointCount(); ++p) worst = std::max(worst, (scaled->positions()[p] - base->positions()[p] * k).length());
@@ -855,6 +1118,122 @@ TEST(Curl, WavesAndZigzagsLieInAPlane) {
     EXPECT_GT(turned, out->strandCount() / 2);
 }
 
+TEST(Curl, FlatnessFlattensEachTurnAndLeftHandedWindsTheOtherWay) {
+    // Straight strands, every helix starting at the same phase, the strands' own points.
+    ShapeGraph sg;
+    const StrandsPtr before = sg.eval(sg.scatter);
+    auto curl = [&](double flatness, double left) {
+        return sg.eval(sg.add(op::kCurl, sg.scatter,
+                              {{"radius", 0.05}, {"randomness", 0.0}, {"phaseRandom", 0.0}, {"frequency", 3.0},
+                               {"profile", Ramp::constant(1.0f)}, {"tolerance", 0.0}, {"keepLength", false},
+                               {"flatness", flatness}, {"leftHanded", left}}));
+    };
+    // Which way strand s winds about its own line: +1 or -1 (most of its turns), 0 if flat.
+    auto winding = [&](const StrandSet& out, std::size_t s) {
+        const std::size_t n = out.strandPointCount(s);
+        const Vec3f way = (before->strandPoints(s)[n - 1] - before->strandPoints(s)[0]).normalized();
+        float sum = 0.0f;
+        for (std::size_t i = 2; i < n; ++i) sum += moved(out, *before, s, i - 1).cross(moved(out, *before, s, i)).dot(way);
+        return sum > 1e-6f ? 1 : sum < -1e-6f ? -1 : 0;
+    };
+    const StrandsPtr round = curl(0.0, 0.0), flat = curl(1.0, 0.0), half = curl(0.5, 0.0);
+    const StrandsPtr left = curl(0.0, 1.0), mixed = curl(0.0, 0.5);
+    std::size_t lefts = 0;
+    for (std::size_t s = 0; s < round->strandCount(); ++s) {
+        const int hand = winding(*round, s);
+        ASSERT_NE(hand, 0);
+        EXPECT_EQ(winding(*left, s), -hand) << "strand " << s;
+        EXPECT_EQ(winding(*flat, s), 0) << "flat: a wave in one plane";
+        lefts += winding(*mixed, s) == -hand ? 1 : 0;
+        Vec3f across;
+        float shortest = 1.0f, longest = 0.0f;
+        for (std::size_t i = 1; i < round->strandPointCount(s); ++i) {
+            // Wound left: the same distance from the line, the mirror image of the helix.
+            EXPECT_NEAR(moved(*left, *before, s, i).length(), moved(*round, *before, s, i).length(), 1e-5f);
+            const Vec3f d = moved(*flat, *before, s, i);
+            if (d.length() > 1e-3f) {
+                if (across.length() == 0.0f) across = d.normalized();
+                EXPECT_GT(std::fabs(d.normalized().dot(across)), 0.9999f) << "flat: out of its plane";
+            }
+            if (i > round->strandPointCount(s) / 2) {  // (past the ease)
+                const float r = moved(*half, *before, s, i).length();
+                shortest = std::min(shortest, r);
+                longest = std::max(longest, r);
+            }
+        }
+        EXPECT_NEAR(longest, 0.05f, 3e-3f);
+        EXPECT_NEAR(shortest, 0.025f, 3e-3f) << "half flat: an ellipse half as wide as long";
+    }
+    const float share = static_cast<float>(lefts) / static_cast<float>(round->strandCount());
+    EXPECT_NEAR(share, 0.5f, 0.2f) << lefts << " of " << round->strandCount();
+    // None of either: the helix as it was.
+    EXPECT_EQ(round->positions(), sg.eval(sg.add(op::kCurl, sg.scatter,
+                                                 {{"radius", 0.05}, {"randomness", 0.0}, {"phaseRandom", 0.0}, {"frequency", 3.0},
+                                                  {"profile", Ramp::constant(1.0f)}, {"tolerance", 0.0}, {"keepLength", false}}))
+                                       ->positions());
+}
+
+TEST(Lay, LaysCombedHairFlatOntoTheScalpKeepingItsLength) {
+    // Strands combed over toward +x (a Bend), then laid onto the plane: every point over it at the
+    // offset, each segment its length, the roots where they were, the hair lying on toward +x.
+    // Strength 0: as they came.
+    ShapeGraph sg;
+    const NodeId bend = sg.add(op::kBend, sg.scatter,
+                               {{"angle", 60.0}, {"along", std::string("direction")}, {"direction", Vec3f{1.0f, 0.0f, 0.0f}}});
+    const StrandsPtr combed = sg.eval(bend);
+    const NodeId lay = sg.add(op::kLay, bend, {{"reach", 5.0}, {"softness", 0.0}, {"offset", 0.01}});
+    const StrandsPtr laid = sg.eval(lay);
+    for (std::size_t s = 0; s < laid->strandCount(); ++s) {
+        const Vec3f* a = combed->strandPoints(s);
+        const Vec3f* b = laid->strandPoints(s);
+        const std::size_t n = laid->strandPointCount(s);
+        EXPECT_EQ(b[0], a[0]);
+        for (std::size_t i = 1; i < n; ++i) {
+            EXPECT_NEAR((b[i] - b[i - 1]).length(), (a[i] - a[i - 1]).length(), 1e-4f) << "strand " << s << " segment " << i;
+            // (Over the plane: past its edge the hair lies on the edge's plane as far as it reaches.)
+            if (i > 2 && b[i].x < 0.98f) EXPECT_NEAR(b[i].y, 0.01f, 0.005f) << "strand " << s << " point " << i << ": on the plane";
+            if (b[i].x < 0.98f) EXPECT_GT(b[i].x, b[i - 1].x) << "lying toward +x";
+        }
+    }
+    sg.g.node(lay).params().set("strength", 0.0);
+    EXPECT_EQ(sg.eval(lay)->positions(), combed->positions());
+}
+
+TEST(Roll, RollsTheEndIntoAFlatCurlKeepingTheHair) {
+    // Straight strands up from the plane: the last half rolled toward +z, one turn (length 2 pi
+    // radius, no tightening): the strand below it as it was, every segment its length, the roll in
+    // the plane of the strand and z, starting toward +z, and its tip back near where it started.
+    ShapeGraph sg;
+    const StrandsPtr before = sg.eval(sg.scatter);
+    const std::size_t n = before->strandPointCount(0);
+    const float length = (before->strandPoints(0)[n - 1] - before->strandPoints(0)[0]).length();
+    const float rolled = 0.5f * length, radius = rolled / 6.2831853f;
+    const NodeId roll = sg.add(op::kRoll, sg.scatter,
+                               {{"length", static_cast<double>(rolled)}, {"radius", static_cast<double>(radius)}, {"tighten", 0.0},
+                                {"way", std::string("direction")}, {"direction", Vec3f{0.0f, 0.0f, 1.0f}}});
+    const StrandsPtr out = sg.eval(roll);
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        const Vec3f* a = before->strandPoints(s);
+        const Vec3f* b = out->strandPoints(s);
+        const std::size_t half = n / 2;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (i < half) EXPECT_EQ(b[i], a[i]) << "strand " << s << " point " << i << ": below the roll";
+            if (i > 0) EXPECT_NEAR((b[i] - b[i - 1]).length(), (a[i] - a[i - 1]).length(), 1e-5f);
+            EXPECT_NEAR(b[i].x, a[i].x, 1e-5f) << "in the strand's plane with z";
+        }
+        EXPECT_GT(b[half + 2].z, a[half + 2].z) << "toward +z";
+        const Vec3f start = (a[half - 1] + a[half]) * 0.5f;  // (where the roll starts: half the length)
+        EXPECT_LT((b[n - 1] - start).length(), 0.15f * rolled) << "one turn: back near its start";
+        float most = 0.0f;  // the roll's height above its start
+        for (std::size_t i = half; i < n; ++i) most = std::max(most, b[i].y - start.y);
+        EXPECT_NEAR(most, radius, 0.2f * radius) << "a circle's top is a radius above where it starts turning";
+    }
+    // Under, on a plane whose normal is the strands' own way: rolled some way across them still.
+    const NodeId under = sg.add(op::kRoll, sg.scatter, {{"length", static_cast<double>(rolled)}, {"radius", static_cast<double>(radius)}});
+    const StrandsPtr rolledUnder = sg.eval(under);
+    EXPECT_GT((rolledUnder->strandPoints(0)[n - 1] - before->strandPoints(0)[n - 1]).length(), radius);
+}
+
 TEST(Curl, PhaseStartsEveryCurlAtTheSamePlace) {
     // No randomness of phase: every strand starts its helix at `phase`; half a turn further,
     // each offset is the opposite one.
@@ -877,7 +1256,8 @@ TEST(Curl, PhaseStartsEveryCurlAtTheSamePlace) {
 
 TEST(Curl, CoilsAFewStrandWidthsAcross) {
     ShapeGraph sg;
-    const NodeId width = sg.add(op::kWidth, sg.scatter, {{"width", 0.01}, {"profile", Ramp::constant(1.0f)}});
+    const NodeId width = sg.add(op::kWidth, sg.scatter,
+                                {{"width", 0.01}, {"profile", Ramp::constant(1.0f)}, {"randomness", 0.0}, {"tipTaper", 0.0}});
     const NodeId coil = sg.add(op::kCurl, width,
                                {{"shape", std::string("coil")}, {"coilWidths", 4.0}, {"randomness", 0.0}, {"frequency", 20.0},
                                 {"profile", Ramp::constant(1.0f)}, {"radius", 5.0}, {"tolerance", 0.0}});  // the radius is not a coil's
@@ -976,7 +1356,9 @@ TEST(Clump, DefaultsDoNotFlatten) {
 
 TEST(Clump, FlatnessSquashesClumpsIntoRibbons) {
     // Upright locks flattened with their width along x: no thickness left along z, the width kept.
-    Locks round({}), ribbon({{"flatness", 1.0}, {"flatAlong", std::string("direction")}, {"flatDirection", Vec3f{1, 0, 0}}});
+    // (As saved before keepLength: the ribbon exactly flat, no segment walked back to its length.)
+    Locks round({{"keepLength", false}}),
+        ribbon({{"flatness", 1.0}, {"flatAlong", std::string("direction")}, {"flatDirection", Vec3f{1, 0, 0}}, {"keepLength", false}});
     const StrandsPtr a = round.sg.eval(round.clump), b = ribbon.sg.eval(ribbon.clump);
     const std::size_t tip = a->strandPointCount(0) - 1;
     const std::vector<Vec3f> oa = round.offsets(*a, tip), ob = ribbon.offsets(*b, tip);
@@ -989,7 +1371,7 @@ TEST(Clump, FlatnessSquashesClumpsIntoRibbons) {
     EXPECT_LT(thick, 1e-4f);
     EXPECT_NEAR(wide, wideBefore, 0.02f);
     // Half flat: half the thickness.
-    Locks half({{"flatness", 0.5}, {"flatAlong", std::string("direction")}, {"flatDirection", Vec3f{1, 0, 0}}});
+    Locks half({{"flatness", 0.5}, {"flatAlong", std::string("direction")}, {"flatDirection", Vec3f{1, 0, 0}}, {"keepLength", false}});
     const std::vector<Vec3f> oh = half.offsets(*half.sg.eval(half.clump), tip);
     for (std::size_t s = 0; s < b->strandCount(); ++s) EXPECT_NEAR(oh[s].z, 0.5f * oa[s].z, 2e-3f);
 }
@@ -1040,6 +1422,9 @@ TEST(Gravity, StrandsHangFromTheRootKeepingTheirLengths) {
         return drop / static_cast<double>(out.strandCount());
     };
     const NodeId gravity = sg.add(op::kGravity, combed);
+    // (Version 1: the same droop at any length, stiff at the root by its profile's default then.)
+    sg.g.node(gravity).setNodeVersion(1);
+    sg.g.node(gravity).params().set("stiffnessProfile", Ramp{{0.0f, 1.0f}, {0.25f, 0.5f}, {1.0f, 0.5f}});
     const StrandsPtr out = sg.eval(gravity);
     for (std::size_t s = 0; s < out->strandCount(); ++s) {
         const std::size_t n = out->strandPointCount(s);
@@ -1060,6 +1445,100 @@ TEST(Gravity, StrandsHangFromTheRootKeepingTheirLengths) {
     EXPECT_EQ(sg.eval(gravity)->positions(), before->positions());
 }
 
+// The level strands' tips, each less its root, over the longest strand's length.
+std::vector<Vec3f> tipsOverLength(const StrandSet& out) {
+    std::vector<Vec3f> tips;
+    const float length = out.extent().longestStrand;
+    for (std::size_t s = 0; s < out.strandCount(); ++s) {
+        tips.push_back((out.strandPoints(s)[out.strandPointCount(s) - 1] - out.strandPoints(s)[0]) * (1.0f / length));
+    }
+    return tips;
+}
+
+TEST(Gravity, RealHairStandsShortAndHangsLong) {
+    // Strands combed out level (+x), a centimetre long: real fur barely droops, its tip about L G / 8
+    // below level (a cantilever under its own weight, G = (L / 4.6 cm)^3); the same strands at
+    // 30 cm (hairScale 30) hang, their tips most of their length below the root; and strands 10 cm
+    // long in the scene take, scaled, the shape these take at hairScale 10.
+    auto levelTips = [](double length, double hairScale) {
+        ShapeGraph sg;
+        sg.g.node(sg.scatter).params().set("length", length);
+        const NodeId combed = sg.add(op::kBend, sg.scatter, {{"angle", 180.0}, {"end", 0.0}, {"along", std::string("direction")},
+                                                              {"direction", Vec3f{1, 0, 0}}});
+        const StrandsPtr level = sg.eval(combed);
+        const StrandsPtr out = sg.eval(sg.add(op::kGravity, combed, {{"hairScale", hairScale}}));
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            for (std::size_t i = 1; i < out->strandPointCount(s); ++i) EXPECT_NEAR(segment(*out, s, i), segment(*level, s, i), 1e-5f * length);
+        }
+        return std::make_pair(tipsOverLength(*level), tipsOverLength(*out));
+    };
+    const auto [level, fur] = levelTips(1.0, 1.0);
+    const double g = std::pow(1.0 / 4.6, 3.0);
+    for (std::size_t s = 0; s < fur.size(); ++s) {
+        const double drop = level[s].y - fur[s].y;
+        EXPECT_GT(drop, 0.5 * g / 8.0) << s;
+        EXPECT_LT(drop, 1.5 * g / 8.0) << s;
+    }
+    const auto hanging = levelTips(1.0, 30.0).second;
+    for (std::size_t s = 0; s < hanging.size(); ++s) EXPECT_GT(level[s].y - hanging[s].y, 0.6) << s;
+    const auto scaled = levelTips(1.0, 10.0).second, tall = levelTips(10.0, 1.0).second;
+    ASSERT_EQ(scaled.size(), tall.size());
+    for (std::size_t s = 0; s < scaled.size(); ++s) EXPECT_LT((scaled[s] - tall[s]).length(), 1e-3f) << s;
+}
+
+TEST(Gravity, WetHairHangsFlatter) {
+    // A Wet before it writes each strand's wetness: at 1 the gravito-bending length is 30% shorter
+    // (keratin half as stiff, the hair 30% heavier), so a level strand of fur droops (1 / 0.7)^3,
+    // about 2.9 times as far; at 0, or with no wetness channel, as dry.
+    auto drops = [](double wetness, bool channel) {
+        ShapeGraph sg;
+        sg.g.node(sg.scatter).params().set("length", 1.0);
+        NodeId combed = sg.add(op::kBend, sg.scatter, {{"angle", 180.0}, {"end", 0.0}, {"along", std::string("direction")},
+                                                         {"direction", Vec3f{1, 0, 0}}});
+        if (channel) combed = sg.add(op::kAttribute, combed, {{"name", std::string("wetness")}, {"value", wetness}});
+        const StrandsPtr level = sg.eval(combed);
+        const StrandsPtr out = sg.eval(sg.add(op::kGravity, combed, {}));
+        std::vector<double> d;
+        const auto a = tipsOverLength(*level), b = tipsOverLength(*out);
+        for (std::size_t s = 0; s < a.size(); ++s) d.push_back(a[s].y - b[s].y);
+        return d;
+    };
+    const auto dry = drops(0.0, false), dryChannel = drops(0.0, true), wet = drops(1.0, true);
+    ASSERT_EQ(dry.size(), wet.size());
+    for (std::size_t s = 0; s < dry.size(); ++s) {
+        EXPECT_NEAR(dryChannel[s], dry[s], 1e-6) << s;
+        EXPECT_NEAR(wet[s] / dry[s], std::pow(1.0 / 0.7, 3.0), 0.25) << s;
+    }
+}
+
+TEST(Gravity, ByWidthThickerHairDroopsLess) {
+    // byWidth: a level strand of fur droops (l0 / l)^3, l going as the width to the two thirds: a
+    // hair twice the 70 microns (0.014 cm, hairScale 1) droops a quarter as far (2^-2), one half as
+    // thick four times as far; 70 microns as without it; off, the widths change nothing.
+    auto drops = [](double width, bool byWidth) {
+        ShapeGraph sg;
+        sg.g.node(sg.scatter).params().set("length", 1.0);
+        NodeId combed = sg.add(op::kBend, sg.scatter, {{"angle", 180.0}, {"end", 0.0}, {"along", std::string("direction")},
+                                                         {"direction", Vec3f{1, 0, 0}}});
+        if (width > 0.0) combed = sg.add(op::kWidth, combed, {{"width", width}, {"randomness", 0.0}, {"tipTaper", 0.0}});
+        const StrandsPtr level = sg.eval(combed);
+        const StrandsPtr out = sg.eval(sg.add(op::kGravity, combed, {{"byWidth", byWidth}}));
+        std::vector<double> d;
+        const auto a = tipsOverLength(*level), b = tipsOverLength(*out);
+        for (std::size_t s = 0; s < a.size(); ++s) d.push_back(a[s].y - b[s].y);
+        return d;
+    };
+    const auto plain = drops(0.0, true), reference = drops(0.007, true), thick = drops(0.014, true), thin = drops(0.0035, true),
+               off = drops(0.014, false);
+    ASSERT_EQ(plain.size(), thick.size());
+    for (std::size_t s = 0; s < plain.size(); ++s) {
+        EXPECT_NEAR(reference[s], plain[s], 1e-4 * std::max(plain[s], 1e-3)) << s;
+        EXPECT_NEAR(off[s], plain[s], 1e-6) << s;
+        EXPECT_NEAR(thick[s] / plain[s], 0.25, 0.05) << s;
+        EXPECT_NEAR(thin[s] / plain[s], 4.0, 0.8) << s;
+    }
+}
+
 TEST(Gravity, TheShapeDoesNotDependOnThePointCount) {
     // The same strands at 16 and 64 points: their tips hang to within a few percent of the length.
     auto tips = [](std::int64_t segments) {
@@ -1067,7 +1546,7 @@ TEST(Gravity, TheShapeDoesNotDependOnThePointCount) {
         sg.g.node(sg.segmentsNode).params().set("segments", segments);
         const NodeId combed = sg.add(op::kBend, sg.scatter, {{"angle", 180.0}, {"end", 0.0}, {"along", std::string("direction")},
                                                               {"direction", Vec3f{1, 0, 0}}});
-        const StrandsPtr out = sg.eval(sg.add(op::kGravity, combed));
+        const StrandsPtr out = sg.eval(sg.add(op::kGravity, combed, {{"hairScale", 30.0}}));  // (30 cm: hanging)
         std::vector<Vec3f> result;
         for (std::size_t s = 0; s < out->strandCount(); ++s) result.push_back(out->strandPoints(s)[out->strandPointCount(s) - 1]);
         return std::make_pair(result, out->extent().longestStrand);
@@ -1079,13 +1558,16 @@ TEST(Gravity, TheShapeDoesNotDependOnThePointCount) {
 }
 
 TEST(Displace, MovesStrandsAlongTheNormalOrADirection) {
+    // keepLength off (version 1's way): each point moved alone.
     ShapeGraph sg;
     const StrandsPtr before = sg.eval(sg.scatter);
-    const NodeId lift = sg.add(op::kDisplace, sg.scatter, {{"distance", 0.1}, {"profile", Ramp::constant(1.0f)}});
+    const NodeId lift =
+        sg.add(op::kDisplace, sg.scatter, {{"distance", 0.1}, {"profile", Ramp::constant(1.0f)}, {"keepLength", false}});
     const NodeId side = sg.add(op::kDisplace, sg.scatter, {{"distance", 0.1}, {"profile", Ramp::constant(1.0f)},
-                                                           {"along", std::string("direction")}, {"direction", Vec3f{2, 0, 0}}});
+                                                           {"along", std::string("direction")}, {"direction", Vec3f{2, 0, 0}},
+                                                           {"keepLength", false}});
     const NodeId ramped = sg.add(op::kDisplace, sg.scatter,
-                                 {{"distance", expressionMap("0.2 * t")}, {"profile", Ramp::constant(1.0f)}});
+                                 {{"distance", expressionMap("0.2 * t")}, {"profile", Ramp::constant(1.0f)}, {"keepLength", false}});
     const StrandsPtr up = sg.eval(lift), across = sg.eval(side), byT = sg.eval(ramped);
     for (std::size_t s = 0; s < before->strandCount(); ++s) {
         const std::size_t n = before->strandPointCount(s);
@@ -1097,6 +1579,32 @@ TEST(Displace, MovesStrandsAlongTheNormalOrADirection) {
             EXPECT_NEAR(moved(*byT, *before, s, i).y, 0.2f * t, 1e-3f);  // per point: t by arc length
         }
     }
+}
+
+TEST(Displace, KeepsEachHairsLengthByDefault) {
+    // keepLength (version 2, on for new nodes): the displaced strand rebuilt from its root at the
+    // lengths it came with, so a sideways push turns the hair over instead of stretching it; a
+    // version 1 node keeps the points moved alone.
+    ShapeGraph sg;
+    const StrandsPtr before = sg.eval(sg.scatter);
+    const std::map<std::string, ParamValue> push = {{"distance", 0.3}, {"along", std::string("direction")}, {"direction", Vec3f{1, 0, 0}}};
+    const NodeId kept = sg.add(op::kDisplace, sg.scatter, push);
+    const StrandsPtr out = sg.eval(kept);
+    float most = 0.0f;
+    for (std::size_t s = 0; s < before->strandCount(); ++s) {
+        const std::size_t n = before->strandPointCount(s);
+        EXPECT_EQ(out->strandPoints(s)[0], before->strandPoints(s)[0]);
+        for (std::size_t i = 1; i < n; ++i) {
+            const float was = (before->strandPoints(s)[i] - before->strandPoints(s)[i - 1]).length();
+            const float now = (out->strandPoints(s)[i] - out->strandPoints(s)[i - 1]).length();
+            EXPECT_NEAR(now, was, 1e-4f * (1.0f + was)) << s << " " << i;
+        }
+        most = std::max(most, out->strandPoints(s)[n - 1].x - before->strandPoints(s)[n - 1].x);
+    }
+    EXPECT_GT(most, 0.1f) << "the tips still move the push's way";
+    // Saved at version 1: the former default, off (points moved alone, the hair longer).
+    const GraphDocument old = loadGraphJson(R"({"version": 1, "output": "d", "nodes": [{"name": "d", "type": "Displace", "version": 1}]})");
+    EXPECT_FALSE(old.graph.node(old.node("d")).params().getBool("keepLength"));
 }
 
 
@@ -1198,6 +1706,37 @@ TEST(Mirror, GuidesInGuidesOut) {
     EXPECT_GE(made.root.face, 0);
 }
 
+TEST(Noise, ANoteSaysWhenTheFrequencyOutrunsTheSegments) {
+    // Frequency per scene unit (Noise 3): a strand L long at frequency f spans f L cells, and its
+    // 31 segments draw the noise in full up to half a cell each. Past that it fades and the hair
+    // straightens: the node says so, and how many segments draw it (2 f L), on the strands' own
+    // lengths, not as if each were one unit long (the note's check before).
+    ShapeGraph sg;
+    const StrandsPtr strands = sg.eval(sg.scatter);
+    float longest = 0.0f;
+    for (std::size_t s = 0; s < strands->strandCount(); ++s) {
+        float arc = 0.0f;
+        for (std::size_t i = 1; i < strands->strandPointCount(s); ++i) arc += (strands->strandPoints(s)[i] - strands->strandPoints(s)[i - 1]).length();
+        longest = std::max(longest, arc);
+    }
+    ASSERT_GT(longest, 0.0f);
+    ASSERT_EQ(strands->uniformPointCount(), 32u);
+    const NodeId drawn = sg.add(op::kNoise, sg.scatter, {{"frequency", 10.0 / longest}});
+    EXPECT_TRUE(sg.note(drawn).empty()) << sg.note(drawn);  // 10 cells: a third of a cell a segment
+    const NodeId faded = sg.add(op::kNoise, sg.scatter, {{"frequency", 40.0 / longest}});
+    const std::string note = sg.note(faded);  // 40 cells: more than one a segment
+    EXPECT_NE(note.find("the hair straightens"), std::string::npos) << note;
+    unsigned segments = 0;
+    const std::size_t at = note.find("give Resample ");
+    ASSERT_NE(at, std::string::npos) << note;
+    ASSERT_EQ(std::sscanf(note.c_str() + at, "give Resample %u", &segments), 1) << note;
+    EXPECT_GE(segments, 80u);
+    EXPECT_LE(segments, 81u);
+    // Kinky noise draws its own knots: nothing fades, no note.
+    const NodeId kinky = sg.add(op::kNoise, sg.scatter, {{"frequency", 40.0 / longest}, {"mode", std::string("kinky")}});
+    EXPECT_TRUE(sg.note(kinky).empty()) << sg.note(kinky);
+}
+
 TEST(Noise, KinkyIsStraightBetweenRandomKnots) {
     // Strands of 33 points, kinks 4 to the length: between knots (every 8 points) each point's
     // offset is the straight blend of the knots' (no bend), at the knots the strand kinks.
@@ -1205,9 +1744,11 @@ TEST(Noise, KinkyIsStraightBetweenRandomKnots) {
     sg.g.node(sg.segmentsNode).params().set("segments", std::int64_t{32});
     const StrandsPtr before = sg.eval(sg.scatter);
     const NodeId smooth = sg.add(op::kNoise, sg.scatter);
+    sg.g.node(smooth).params().set("keepLength", false);  // (as saved before keepLength)
     const NodeId spelled = sg.add(op::kNoise, sg.scatter, {{"mode", std::string("smooth")}});
+    sg.g.node(spelled).params().set("keepLength", false);  // (as saved before keepLength)
     EXPECT_EQ(sg.eval(smooth)->positions(), sg.eval(spelled)->positions());  // the default: as before
-    const NodeId kinky = sg.add(op::kNoise, sg.scatter, {{"mode", std::string("kinky")}, {"frequency", 4.0}, {"amplitude", 0.1},
+    const NodeId kinky = sg.add(op::kNoise, sg.scatter, {{"keepLength", false}, {"mode", std::string("kinky")}, {"frequency", 4.0}, {"amplitude", 0.1},
                                                          {"profile", Ramp::constant(1.0f)}, {"octaves", std::int64_t{1}}});
     const StrandsPtr out = sg.eval(kinky);
     std::size_t kinks = 0;
@@ -1226,7 +1767,7 @@ TEST(Noise, KinkyIsStraightBetweenRandomKnots) {
     // World space: neighbours kink alike (their knots from the noise at their roots); strand
     // space: each its own.
     auto spread = [&](const std::string& space) {
-        const NodeId n = sg.add(op::kNoise, sg.scatter, {{"mode", std::string("kinky")}, {"space", space}, {"frequency", 2.0},
+        const NodeId n = sg.add(op::kNoise, sg.scatter, {{"keepLength", false}, {"mode", std::string("kinky")}, {"coherence", space}, {"frequency", 2.0},
                                                          {"amplitude", 0.1}, {"profile", Ramp::constant(1.0f)}});
         const StrandsPtr k = sg.eval(n);
         double sum = 0.0;
@@ -1243,7 +1784,7 @@ TEST(Width, RandomnessVariesEachStrandsWidth) {
     // Each strand's widths times one factor of its own, within the randomness either way; none
     // without it (the widths as before), others with another seed.
     ShapeGraph sg;
-    const NodeId plain = sg.add(op::kWidth, sg.scatter, {{"width", 0.01}});
+    const NodeId plain = sg.add(op::kWidth, sg.scatter, {{"width", 0.01}, {"randomness", 0.0}});
     const NodeId none = sg.add(op::kWidth, sg.scatter, {{"width", 0.01}, {"randomness", 0.0}, {"seed", std::int64_t{4}}});
     EXPECT_EQ(sg.eval(plain)->widths(), sg.eval(none)->widths());
     const NodeId varied = sg.add(op::kWidth, sg.scatter, {{"width", 0.01}, {"randomness", 0.4}});

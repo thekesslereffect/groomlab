@@ -22,6 +22,9 @@ GROOMLAB_KERNEL(Clump)
 GROOMLAB_KERNEL(Noise)
 GROOMLAB_KERNEL(NoisePoints)
 GROOMLAB_KERNEL(Curl)
+// A Curl keeping the hair's length on a GPU: its own program, as CurlCS with it went past what
+// NVIDIA's OpenGL compiler takes in Maya's context (too many instructions).
+GROOMLAB_KERNEL(CurlKeep)
 GROOMLAB_KERNEL(Width)
 GROOMLAB_KERNEL(Lines)
 GROOMLAB_KERNEL(LinesPoints)
@@ -70,6 +73,7 @@ GROOMLAB_KERNEL(Transform)
 GROOMLAB_KERNEL(Displace)
 GROOMLAB_KERNEL(Twist)
 GROOMLAB_KERNEL(TwistAxes)
+GROOMLAB_KERNEL(Roll)
 // The shapers reading their neighbours or a reference.
 GROOMLAB_KERNEL(Smooth)
 GROOMLAB_KERNEL(RestoreLength)

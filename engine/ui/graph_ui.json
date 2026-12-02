@@ -121,6 +121,7 @@
       "graph.ungroup",
       "graph.delete",
       "-",
+      "graph.upgrade",
       "graph.copy",
       "graph.paste",
       "-",

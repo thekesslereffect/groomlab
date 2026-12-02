@@ -6,6 +6,7 @@ end, so these read its helpers; import groomlab.ui.graph_editor, not this module
 import json
 import math
 import os
+import re
 import sys
 from groomlab.base import no_undo
 from groomlab.ui import qt
@@ -22,6 +23,15 @@ from groomlab.ui.graph_editor import (ADVANCED, ATTRIBUTE_TIPS, CATEGORY_COLORS,
     key_state, later, library_category, names_editor, paint_key_state, param_sections, pretty,
     readable_on, show, show_value, shown_when, suggest_box, unit_of)
 
+LAYER_TYPES = ("Layers", "ColorLayers")  # the stacks the panel lists as a paint program's layers
+
+
+def layer_part(param):
+    """(k, part) for a layer stack's per-layer param: layer3Opacity is (3, "Opacity"), layer3 (3, "")
+    (field_ops.cpp layerSpecs); None for any other."""
+    match = re.match(r"^layer(\d+)(On|Mode|Opacity)?$", param)
+    return (int(match.group(1)), match.group(2) or "") if match else None
+
 
 class ParamPanel(QtWidgets.QScrollArea):
     """Widgets for the selected node's parameters, generated from its spec."""
@@ -33,6 +43,7 @@ class ParamPanel(QtWidgets.QScrollArea):
         self.setMinimumWidth(theme.px(300))
         # The params shrink to the panel's width (shrinkable()); a scroll bar only if something can't.
         self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
+        self.selected_layers = {}  # Layers / ColorLayers node -> the layer its layer panel selects (unset: the top)
         self.show_node(None)
 
     # Folded sections by (operator type, section) for the session: a section folded on one Clump
@@ -61,6 +72,7 @@ class ParamPanel(QtWidgets.QScrollArea):
         self.inside_labels = {}  # param -> (name, tip) its fill field shows (a number's row)
         self.inside_fields = {}  # param -> the fill field showing its name
         self.built_units = {}  # param -> the unit its row shows, for a param whose unit depends on another
+        self.layer_heads, self.layer_rows, self.layer_buttons = {}, {}, {}  # a layer stack's (add_layer_panel)
         body = QtWidgets.QWidget()
         form = QtWidgets.QFormLayout(body)
         form.setLabelAlignment(QtCore.Qt.AlignRight)
@@ -117,9 +129,14 @@ class ParamPanel(QtWidgets.QScrollArea):
                 form.addRow(scene)
             rows = []  # (spec, label, widget), laid out by section below
             saved_version = model.node_version(name)[0]
+            # A layer stack: its layers in a layer panel (add_layer_panel), not a section each.
+            count = self.layer_count(name) if op_type in LAYER_TYPES else 0
             for spec in model.node_spec(name)["params"]:
-                if spec.get("addedIn", 0) > saved_version:
-                    continue  # added by a later version of the operator: nothing here until Upgrade (the core's paramInVersion)
+                if spec.get("addedIn", 0) > saved_version or 0 < spec.get("retiredIn", 0) <= saved_version:
+                    continue  # added by a later version (nothing here until Upgrade), or retired at this one (the core's paramInVersion)
+                part = layer_part(spec["name"]) if count else None
+                if count and (spec["name"] == "layers" or (part and part[0] > count)):
+                    continue  # the count is the panel's list (+ and − change it); a layer past it isn't in the stack
                 if op_type in ("Compound", "Script") and spec["name"] == "definition":
                     continue  # edited by grouping and expose() (a script node: Edit Node...), not as text
                 if op_type == "Expression" and spec["name"] in ("expression", "variables"):
@@ -130,7 +147,12 @@ class ParamPanel(QtWidgets.QScrollArea):
                 if driver and len(model.output_names(driver)) > 1:  # which output: "mask.r"
                     driver = "%s.%s" % (driver, model.output_of(name, spec["name"]))
                 text, tip = self.param_label_and_tip(name, spec)
-                field_driven = driver and (spec.get("mappable") or spec.get("colorField")) and not gm.value_port(spec)
+                if part:
+                    # The header names the selected layer's Mode and Opacity; a value goes by its
+                    # row's layer name, so its field holds none.
+                    exposed = u" ◆" if text.endswith(u" ◆") else ""
+                    text = part[1] + exposed if part[1] in ("Mode", "Opacity") else ""
+                field_driven =driver and (spec.get("mappable") or spec.get("colorField")) and not gm.value_port(spec)
                 if spec["kind"] in ("int", "float") and (field_driven or not driver):
                     # A number: a fill field with the name inside it (plain_editor), no label column.
                     self.inside_labels[spec["name"]] = (text, tip)
@@ -185,7 +207,11 @@ class ParamPanel(QtWidgets.QScrollArea):
                 if self.label_inside(spec["name"]):
                     label.hide()
                 rows.append((spec, label, widget))
-            self.add_sections(form, op_type, rows)
+            in_stack = [bool(count and layer_part(spec["name"])) for spec, _, _ in rows]
+            layer_rows = [r for r, layer in zip(rows, in_stack) if layer]
+            self.add_sections(form, op_type, [r for r, layer in zip(rows, in_stack) if not layer])
+            if layer_rows:
+                self.add_layer_panel(form, name, count, layer_rows)
             if not model.node_spec(name)["params"]:
                 form.addRow(QtWidgets.QLabel("No parameters."))
         # The old panel may hold the button or menu whose click got us here:
@@ -376,6 +402,184 @@ class ParamPanel(QtWidgets.QScrollArea):
                     row.setVisible(shown and open_)
             if header is not None and widgets.alive(header):
                 header.setVisible(any_shown)
+
+    # -- A layer stack's layer panel (Layers, ColorLayers) -----------------------------------------
+
+    def layer_count(self, name):
+        """How many layers the stack holds (its `layers`, in its range)."""
+        model = self.editor.model
+        top = model.param_spec(name, "layers").get("max") or 8
+        try:
+            return max(1, min(int(model.param(name, "layers")), int(top)))
+        except (TypeError, ValueError, gm.GraphError):
+            return 1
+
+    def selected_layer(self, name, count=None):
+        """The layer the panel selects on this node: the one picked last (kept through rebuilds and
+        clamped to the count), else the top."""
+        count = self.layer_count(name) if count is None else count
+        return max(1, min(self.selected_layers.get(name, count), count))
+
+    def add_layer_panel(self, form, name, count, rows):
+        """The stack's layers as a paint program lists them: the selected layer's Mode and Opacity,
+        then a row per layer, the top first (its On box, its name, a click selects it, its value),
+        then + − ▲ ▼. Each field is the row the generic panel makes for that param (maps, the Paint
+        chip, a field driving it, keys), only placed here."""
+        by_name = {spec["name"]: (spec, label, widget) for spec, label, widget in rows}
+        t = theme.current()
+        box = QtWidgets.QWidget()
+        box.setObjectName("layerPanel")
+        column = QtWidgets.QVBoxLayout(box)
+        column.setContentsMargins(0, theme.px(4), 0, 0)
+        column.setSpacing(theme.px(6))
+        form.addRow(box)
+        # Every layer's Mode and Opacity, the selected layer's shown: picking another is no rebuild.
+        self.layer_heads = {}
+        for k in range(1, count + 1):
+            head = QtWidgets.QWidget()
+            head.setObjectName("layerHead%d" % k)
+            lines = QtWidgets.QVBoxLayout(head)
+            lines.setContentsMargins(0, 0, 0, 0)
+            lines.setSpacing(form.verticalSpacing())
+            for part in ("Mode", "Opacity"):
+                entry = by_name.get("layer%d%s" % (k, part))
+                if entry is None:
+                    continue
+                _, label, widget = entry
+                line = QtWidgets.QHBoxLayout()
+                line.setSpacing(theme.px(6))
+                label.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+                label.setMinimumHeight(min(widget.sizeHint().height(), theme.px(26)))
+                line.addWidget(label, 0, QtCore.Qt.AlignTop)
+                line.addWidget(widget, 1)
+                lines.addLayout(line)
+                self.row_labels.append(label)
+            column.addWidget(head)
+            self.layer_heads[k] = head
+        listing = QtWidgets.QFrame()
+        listing.setObjectName("layerList")
+        listing.setStyleSheet("QFrame#layerList { background: %s; border-radius: %dpx; }"
+                              % (t.token("sunken"), theme.px(6)))
+        rows_box = QtWidgets.QVBoxLayout(listing)
+        rows_box.setContentsMargins(theme.px(3), theme.px(3), theme.px(3), theme.px(3))
+        rows_box.setSpacing(theme.px(2))
+        self.layer_rows = {}
+        for k in range(count, 0, -1):  # the top layer first
+            row = QtWidgets.QFrame()
+            row.setObjectName("layerRow%d" % k)
+            line = QtWidgets.QHBoxLayout(row)
+            line.setContentsMargins(theme.px(4), theme.px(2), theme.px(4), theme.px(2))
+            line.setSpacing(theme.px(6))
+            on = by_name.get("layer%dOn" % k)
+            if on is not None:
+                line.addWidget(on[2], 0, QtCore.Qt.AlignTop)
+            value = by_name.get("layer%d" % k)
+            param = "layer%d" % k
+            pick = QtWidgets.QPushButton("Layer %d" % k + (u" ◆" if param in self.editor.model.param_inputs(name) else ""))
+            pick.setObjectName("layerName%d" % k)
+            pick.setFlat(True)
+            pick.setCheckable(True)
+            pick.setToolTip("Select layer %d: its mode and opacity above, + adds a layer over it, − removes it, "
+                            "▲ ▼ move it\n%s" % (k, value[2].toolTip() if value is not None else ""))
+            pick.setProperty("glParam", param)  # S over it keys its value
+            pick.clicked.connect(lambda _=False, k=k: self.select_layer(name, k))
+            pick.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+            pick.customContextMenuRequested.connect(
+                lambda pos, p=param, b=pick: self.param_menu(name, p, b.mapToGlobal(pos)))
+            line.addWidget(pick, 0, QtCore.Qt.AlignTop)
+            if value is not None:
+                line.addWidget(value[2], 1)
+            rows_box.addWidget(row)
+            self.layer_rows[k] = row
+        column.addWidget(listing)
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.setSpacing(theme.px(4))
+        self.layer_buttons = {}
+        for key, text, tip, act in (
+                ("Add", "+", "A new, clear layer over the selected one (opacity 0: give it an opacity or a mask). "
+                 "One undo step.", lambda: self.add_layer(name)),
+                ("Remove", u"−", "Remove the selected layer, with its links and maps; the layers over it "
+                 "move down. One undo step.", lambda: self.remove_layer(name)),
+                ("Up", u"▲", "Move the selected layer up, over the next one. One undo step.",
+                 lambda: self.move_layer(name, 1)),
+                ("Down", u"▼", "Move the selected layer down, under the next one. One undo step.",
+                 lambda: self.move_layer(name, -1))):
+            button = QtWidgets.QToolButton()
+            button.setObjectName("layer" + key)
+            button.setText(text)
+            button.setToolTip(tip)
+            button.setMinimumWidth(theme.px(28))
+            button.clicked.connect(lambda _=False, act=act: act())
+            buttons.addWidget(button)
+            self.layer_buttons[key] = button
+        buttons.addStretch(1)
+        column.addLayout(buttons)
+        self.show_layer_selection(name, count)
+
+    def show_layer_selection(self, name, count):
+        """The selected layer's row lit and its Mode and Opacity shown; the buttons that can act on it."""
+        selected = self.selected_layer(name, count)
+        lit = theme.current().token("accentSoft")
+        for k, row in self.layer_rows.items():
+            if not widgets.alive(row):
+                continue
+            row.setStyleSheet("QFrame#layerRow%d { background: %s; border-radius: %dpx; }"
+                              % (k, lit, theme.px(4)) if k == selected else "")
+            pick = row.findChild(QtWidgets.QPushButton, "layerName%d" % k)
+            if pick is not None:
+                pick.setChecked(k == selected)
+        for k, head in self.layer_heads.items():
+            if widgets.alive(head):
+                head.setVisible(k == selected)
+        top = self.editor.model.param_spec(name, "layers").get("max") or 8
+        enabled = {"Add": count < top, "Remove": count > 1, "Up": selected < count, "Down": selected > 1}
+        for key, button in self.layer_buttons.items():
+            if widgets.alive(button):
+                button.setEnabled(enabled[key])
+
+    def select_layer(self, name, k):
+        """A click on a layer's name: it is the selected one (UI state only, no edit)."""
+        self.selected_layers[name] = k
+        if self.node == name:
+            self.show_layer_selection(name, self.layer_count(name))
+            self.align_labels()
+
+    def layer_edit(self, name, edit):
+        """A layer added, removed or moved: the model's edit (`edit` gives the layer selected after it),
+        then the graph rebuilt and applied, one undo step when Live, as Upgrade's."""
+        try:
+            selected = edit()
+        except gm.GraphError as e:
+            self.editor.report(str(e))
+            return
+        self.selected_layers[name] = selected
+        self.editor.rebuild()  # the panel again, with the new stack
+        self.editor.changed()
+
+    def add_layer(self, name):
+        """+: a clear layer over the selected one, selected."""
+        self.layer_edit(name, lambda: self.editor.model.add_layer(name, above=self.selected_layer(name)))
+
+    def remove_layer(self, name):
+        """−: the selected layer gone; the one under it selected (the bottom one removed: the new bottom)."""
+        selected = self.selected_layer(name)
+
+        def edit():
+            self.editor.model.remove_layer(name, selected)
+            return max(selected - 1, 1)
+        self.layer_edit(name, edit)
+
+    def move_layer(self, name, step):
+        """▲ ▼: the selected layer one up (+1) or down (-1), still selected."""
+        selected = self.selected_layer(name)
+        to = selected + step
+        if not 1 <= to <= self.layer_count(name):
+            return
+
+        def edit():
+            self.editor.model.move_layer(name, selected, to)
+            return to
+        self.layer_edit(name, edit)
 
     def show_script_editor(self, name):
         """A script node's editor in the panel (script_editor.ScriptNodePanel): kept while the node is
@@ -1579,18 +1783,16 @@ class ParamPanel(QtWidgets.QScrollArea):
                 return (groomlab.list_parts(groom) if groom else []), "every part"
             except RuntimeError:
                 return [], "every part"
-        if (op_type == "Map" and param == "name") or (op_type == "HairColor" and param == "map") or \
-                (op_type == "Interpolate" and param == "regionMap"):
-            if op_type in ("HairColor", "Interpolate"):
+        if (op_type == "Map" and param == "name") or \
+                (op_type in ("Interpolate", "GuideLength") and param == "regionMap"):
+            if op_type != "Map":
                 try:
                     # Color maps first: they paint hair color and regions (a gray map reads as gray).
                     entries = groomlab.maps(groom) if groom else []
                 except RuntimeError:
                     entries = []
-                if op_type == "HairColor":  # (guide layers lie on the guides, not at the scalp's UVs)
-                    entries = [m for m in entries if m.get("kind") != "guides"]
                 # Regions: guide maps first (each value a region, each strand its nearest guide's).
-                guide_maps = [m["name"] for m in entries if m.get("kind") == "guides"] if op_type == "Interpolate" else []
+                guide_maps = [m["name"] for m in entries if m.get("kind") == "guides"]
                 names = guide_maps + [m["name"] for m in entries if m.get("channels") == 4 and m["name"] not in guide_maps] + \
                     [m["name"] for m in entries if m.get("channels") != 4 and m["name"] not in guide_maps]
                 # Then the scalp's own color sets (an image file's path can be typed in).

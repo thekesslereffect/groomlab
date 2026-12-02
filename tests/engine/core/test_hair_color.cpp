@@ -135,6 +135,23 @@ std::array<float, 2> hueSaturation(const Rgb& c) {
 
 // A melanin's color is the hair color whose absorption (Chiang's mapping: Arnold's base color, the
 // viewport's hairColorSigma) is the pigment's: so the RGB renders as aiStandardHair's melanin.
+TEST(HairColor, EveryColorNodeReadsAMapOnItsColors) {
+    // A map a color param holds itself (the check of presets lets it, ParamSpec::colorField), read on
+    // the scalp by every node with one, not HairColor alone.
+    for (const auto& [type, params] : std::vector<std::pair<std::string, json>>{
+             {"Bands", {{"dye", {{"colorSet", "tint"}}}, {"undercoatDye", {{"colorSet", "tint"}}}, {"guards", 0.5}}},
+             {"FeatherColor", {{"dye", {{"colorSet", "tint"}}}, {"downColor", {{"colorSet", "tint"}}}}},
+             {"Debug", {{"show", "color"}, {"color", {{"colorSet", "tint"}}}}}}) {
+        GroomData d = colorGroom(json::object());
+        json graph = json::parse(d.graphJson);
+        for (json& n : graph["nodes"]) {
+            if (n["name"] == "color") n = {{"name", "color"}, {"type", type}, {"params", params}};
+        }
+        d.graphJson = graph.dump();
+        EXPECT_NO_THROW(Groom(d).evaluate(1.0f, 0.0)) << type;
+    }
+}
+
 TEST(HairColorModel, AMelaninsColorAbsorbsAsThePigment) {
     for (const float m : {0.0f, 0.1f, 0.35f, 0.6f, 0.9f, 1.0f}) {
         for (const float r : {0.0f, 0.3f, 1.0f}) {
@@ -243,9 +260,10 @@ TEST(HairColor, EveryParamChangesWhatItWrites) {
         {"redness", melanin, 0.8},
         {"dye", melanin, {1.0, 0.5, 0.4}},
         {"color", color, {0.2, 0.5, 0.9}},
-        {"map", melanin, "tint"},
-        {"map", color, "tint"},
         {"greys", melanin, 0.5},
+        {"greyTint", {{"melaninRandom", 0.0}, {"greys", 1.0}}, 1.0},
+        {"sunBleach", melanin, 0.8},
+        {"bleachLength", {{"melaninRandom", 0.0}, {"sunBleach", 0.8}}, 0.5},
         {"melaninRandom", melanin, 0.3},
         {"valueRandom", color, 0.5},
         {"hueRandom", melanin, 0.5},
@@ -274,6 +292,8 @@ TEST(HairColor, EveryParamChangesWhatItWrites) {
         EXPECT_GT(change(*before, *after), 0.01f) << c.param << " " << c.value.dump() << " on " << c.base.dump();
         covered.insert(c.param);
     }
+    // (coat: the render look alone, GroomSession::hairLook: TheHostsLookFollowsItsParams.)
+    covered.insert("coat");
     // No param left out (Groom Tools' panels and the Attribute Editor show every one).
     for (const ParamSpec& spec : OperatorRegistry::instance().create("HairColor")->paramSpecs()) {
         EXPECT_TRUE(covered.count(spec.name)) << spec.name;
@@ -292,7 +312,8 @@ TEST(HairColor, TheHostsLookFollowsItsParams) {
     EXPECT_TRUE(plain["colorsByRgb"].get<bool>());
     EXPECT_EQ(plain["node"], "color");
     for (const auto& [param, value] : std::map<std::string, double>{
-             {"specular", 0.8}, {"specularRandom", 0.4}, {"roughness", 0.2}, {"roughnessRandom", 0.4}, {"tilt", 7.0}}) {
+             {"specular", 0.8}, {"specularRandom", 0.4}, {"roughness", 0.2}, {"roughnessRandom", 0.4}, {"tilt", 7.0},
+             {"coat", 0.6}}) {
         const json changed = look({{param, value}});
         EXPECT_NEAR(changed[param].get<double>(), value, 1e-6) << param;
         EXPECT_NE(changed[param], plain[param]) << param;

@@ -350,30 +350,35 @@ std::string insertCards(GraphEdit& edit, const std::string& paramsJson, std::opt
 
 std::string insertSimulate(GraphEdit& edit, const std::string& paramsJson, std::optional<double> groomSize) {
     const json g = graphOf(edit);
-    auto interpolates = [&](const std::string& source) {
+    auto fed = [&](const std::string& source, const std::string& type) {
         std::vector<Link> out;
         for (const Link& l : linksFrom(g, source)) {
-            if (typeOf(g, l.to) == "Interpolate") out.push_back(l);
+            if (typeOf(g, l.to) == type && (type == "Interpolate" || l.input == "guides")) out.push_back(l);
         }
         return out;
     };
     // The Guides node, or the DriveGuides or GuideCache nodes after it (posing the guides): the last
-    // of them, feeding an Interpolate, so the simulation plays on top of the posed guides.
+    // of them, feeding an Interpolate (none: a GuideLength), so the simulation plays on top of the
+    // posed guides.
     std::string source;
-    for (const std::string& n : ofType(g, "Guides")) {
-        std::string at = n;
-        for (int steps = 0; interpolates(at).empty() && steps < 8; ++steps) {
-            const std::vector<Link> next = linksFrom(g, at);
-            if (next.size() != 1 || (typeOf(g, next[0].to) != "DriveGuides" && typeOf(g, next[0].to) != "GuideCache")) break;
-            at = next[0].to;
+    for (const char* type : {"Interpolate", "GuideLength"}) {
+        for (const std::string& n : ofType(g, "Guides")) {
+            std::string at = n;
+            for (int steps = 0; fed(at, type).empty() && steps < 8; ++steps) {
+                const std::vector<Link> next = linksFrom(g, at);
+                if (next.size() != 1 || (typeOf(g, next[0].to) != "DriveGuides" && typeOf(g, next[0].to) != "GuideCache")) break;
+                at = next[0].to;
+            }
+            if (!fed(at, type).empty()) {
+                source = at;
+                break;
+            }
         }
-        if (!interpolates(at).empty()) {
-            source = at;
-            break;
-        }
+        if (!source.empty()) break;
     }
-    if (source.empty()) throw GraphError("the groom's graph has no Guides node feeding an Interpolate");
-    const std::vector<Link> consumers = interpolates(source);
+    if (source.empty()) throw GraphError("the groom's graph has no Guides node feeding an Interpolate or GuideLength");
+    std::vector<Link> consumers = fed(source, "Interpolate");
+    for (Link& l : fed(source, "GuideLength")) consumers.push_back(std::move(l));
     const auto at = placeBy(edit, source, kInsertColumn / 2.0, kInsertRow);
     const std::string node = edit.addNode("Simulate", {}, paramsJson, at ? std::optional<double>(at->first) : std::nullopt,
                                           at ? std::optional<double>(at->second) : std::nullopt, groomSize);

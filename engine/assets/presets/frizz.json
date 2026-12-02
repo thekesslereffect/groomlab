@@ -12,7 +12,7 @@
     {"name": "guides", "type": "Guides", "ui": {"x": 0, "y": 180}},
     {"name": "scatter", "type": "Scatter", "params": {"density": 80.0, "length": 15.0}, "ui": {"x": 240, "y": 0}},
     {"name": "interpolate", "type": "Interpolate", "ui": {"x": 480, "y": 0}},
-    {"name": "frizzNoise", "type": "Noise", "params": {"fraction": 0.2, "amplitude": 0.12, "frequency": 10.0, "octaves": 1, "mode": "kinky", "profile": [[0, 0], [0.4, 0.2], [1, 1]], "seed": 5}, "ui": {"x": 720, "y": 0}},
+    {"name": "frizzNoise", "type": "Noise", "params": {"fraction": 0.2, "amplitude": 0.12, "frequency": 0.891, "octaves": 1, "mode": "kinky", "profile": [[0, 0], [0.4, 0.2], [1, 1]], "seed": 5}, "ui": {"x": 720, "y": 0}},
     {"name": "output", "type": "Output", "ui": {"x": 960, "y": 0}}
   ],
   "connections": [

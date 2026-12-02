@@ -3121,6 +3121,7 @@ class GraphEditor(QtWidgets.QWidget):
         "graph.group": "collapse_selected",
         "graph.ungroup": "expand_selected",
         "graph.delete": "delete_selected",
+        "graph.upgrade": "upgrade_nodes",
         "graph.copy": "copy_graph",
         "graph.paste": lambda self: self.paste_graph(),
         "graph.gpuPreview": "set_gpu_preview",
@@ -4226,6 +4227,22 @@ class GraphEditor(QtWidgets.QWidget):
         if done:
             self.rebuild()  # the panel's header drops the badge
             self.changed()
+        return done
+
+    def upgrade_nodes(self):
+        """Edit > Upgrade Nodes: every outdated node of the graph, compounds' inner ones too, takes its
+        operator's newest behaviour (applied as one undo step when Live). The paths of those raised."""
+        try:
+            done = self.model.upgrade_nodes()
+        except gm.GraphError as e:
+            self.report(str(e))
+            return []
+        if done:
+            self.rebuild()
+            self.changed()
+            self.report("upgraded %s" % ", ".join(done))
+        else:
+            self.report("every node is at its newest version")
         return done
 
     def copy_selected(self):

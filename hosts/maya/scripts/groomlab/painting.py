@@ -93,7 +93,7 @@ def freeze_tool(value=1.0, **brush_options):
 # groom in the scene) or an image at the scalp's UVs ("texture": a PNG in the scene's
 # masks folder, masks/<asset name>/<map>.png, editable elsewhere, exportable). A Map node reads one by name into any
 # mappable param (use_map, paint_param); the param's own value multiplies it. Vertex and texture
-# maps are gray or color (r g b a: painted hair color through HairColor's map, or masks packed in
+# maps are gray or color (r g b a: painted hair color through a Map node's rgb, or masks packed in
 # channels, each read from its own output of the map's Map node); guide layers are gray.
 
 MAP_KINDS = ("guides", "vertices", "texture")
@@ -316,7 +316,7 @@ def map_nodes(groom, name):
 
 def map_users(groom, name):
     """(node, param) pairs the map `name` feeds: through its Map nodes, and the params naming it (a
-    map param's source, HairColor's map, Interpolate's regionMap). The core's (scalp_maps.h
+    map param's source, Interpolate's regionMap). The core's (scalp_maps.h
     mapReaders), every host's "Read by"."""
     readers = groomlab_core.map_readers(json.dumps(get_graph(groom, expand_default=True)), name)
     return [tuple(pair) for pair in readers["users"]]

@@ -40,6 +40,7 @@ VARIABLES = [
     ("rand", "A stable random number per strand, 0 to 1"),
     ("id", "The strand's ID (its low 24 bits): a whole number, stable as strands come and go"),
     ("faceId", "The scalp triangle the root sits on"),
+    ("curvature", "The skin's curvature at the root, 1 / scene units: above 0 on a bulge (the crown), below 0 in a hollow"),
     ("index", "The strand's place in the set, 0 to 1"),
     ("t", "Along the strand: 0 at the root to 1 at the tip, by length (per point)"),
     ("pt", "Along the strand: 0 at the root to 1 at the tip, by point (per point)"),

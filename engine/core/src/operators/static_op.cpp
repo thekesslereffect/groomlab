@@ -25,6 +25,9 @@ class StaticOp : public Operator {
 
 public:
     std::string typeName() const override { return op::kStatic; }
+    // 2: its profile by arc length, each point's share of its strand's length (version 1: by point index,
+    // so points bunched along a strand bunched it).
+    int version() const override { return 2; }
     std::string category() const override { return "look"; }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
@@ -49,7 +52,7 @@ public:
         strength.validate(*in);
         if (in->empty() || (strength.isConstant() && !(strength.maximum() > 0.0f))) return in;
         // look.slang's hair grid, the GPU preview's own (hair_grid.h onEngine).
-        return onEngine(gpu::StageKind::Static, op::kStatic, params(), ctx, in, scalp, walls_);
+        return onEngine(gpu::StageKind::Static, op::kStatic, params(), ctx, in, scalp, walls_, nodeVersion());
     }
 };
 

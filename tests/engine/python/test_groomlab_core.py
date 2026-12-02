@@ -724,7 +724,9 @@ class GraphTest(SceneMixin, unittest.TestCase):
                                  (kind, source))
         self.assertEqual(params["Clump"]["flatness"]["default"], 0.0)
         self.assertEqual(params["Noise"]["mode"]["default"], "smooth")
-        self.assertEqual(params["Width"]["randomness"]["default"], 0.0)
+        self.assertEqual(params["Width"]["randomness"]["default"], 0.2)  # (version 2: hair varies a fifth)
+        self.assertEqual(params["Width"]["tipTaper"]["default"], 0.5)
+        self.assertEqual(params["Clump"]["packing"]["default"], 1.0)
         self.assertEqual(params["Collide"]["method"]["default"], "field")
         self.assertEqual(params["Mirror"]["mode"]["choices"], ["replace", "add"])
         self.assertTrue(params["Gravity"]["strength"]["mappable"])
@@ -1590,15 +1592,15 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
         data["nodes"].append({"name": "mask", "type": "Map", "params": {"name": "crown"}})
         for n in data["nodes"]:
             if n["name"] == "color":
-                n["params"] = {"map": "crown"}
+                n["params"] = {"dye": {"guide": "crown"}}
             if n["name"] == "scatter":
                 n["paramInputs"] = ["density"]
         data["connections"].append({"from": "mask", "to": "scatter", "input": "density"})
         text = json.dumps(data)
-        self.assertEqual(gl.map_readers(text, "crown"), {"nodes": ["mask"], "users": [("scatter", "density"), ("color", "map")]})
+        self.assertEqual(gl.map_readers(text, "crown"), {"nodes": ["mask"], "users": [("scatter", "density"), ("color", "dye")]})
         after, changed, unlinked = gl.unlink_map_readers(text, "crown")
         self.assertTrue(changed)
-        self.assertEqual(unlinked, [("scatter", "density"), ("color", "map")])
+        self.assertEqual(unlinked, [("scatter", "density"), ("color", "dye")])
         self.assertEqual(gl.map_readers(after, "crown"), {"nodes": [], "users": []})
         self.assertEqual(gl.unlink_map_readers(text, "other"), (text, False, []))
 

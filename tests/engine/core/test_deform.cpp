@@ -360,12 +360,12 @@ TEST(BlendNeighbors, PullsNoisyStrandsTogetherKeepingRootsAndLengths) {
     EXPECT_NE(out->positions(), in->positions());
     // Zero amount: untouched. A tip-only profile keeps the lower half where it was.
     EXPECT_EQ(h.run(op::kBlendNeighbors, {in}, {{"strength", 0.0}})->positions(), in->positions());
-    const StrandsPtr tips = h.run(op::kBlendNeighbors, {in}, {{"strength", 1.0}, {"preserveLength", false},
+    const StrandsPtr tips = h.run(op::kBlendNeighbors, {in}, {{"strength", 1.0}, {"keepLength", false},
                                                               {"profile", Ramp::linear(0.0f, 1.0f)}});
     EXPECT_NEAR((tips->strandPoints(0)[1] - in->strandPoints(0)[1]).length(), 0.0f, 0.03f);
     EXPECT_GT((tips->strandPoints(0)[8] - in->strandPoints(0)[8]).length(), 0.05f);
-    // Without preserveLength, blending tilted strands shortens them a little.
-    const StrandsPtr loose = h.run(op::kBlendNeighbors, {in}, {{"strength", 1.0}, {"preserveLength", false}});
+    // Without keepLength, blending tilted strands shortens them a little.
+    const StrandsPtr loose = h.run(op::kBlendNeighbors, {in}, {{"strength", 1.0}, {"keepLength", false}});
     float shortened = 0;
     for (std::size_t s = 0; s < loose->strandCount(); ++s) shortened += arcLength(loose->strandPoints(s), 9) < arcLength(in->strandPoints(s), 9) - 1e-4f;
     EXPECT_GT(shortened, 0);

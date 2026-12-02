@@ -405,24 +405,32 @@ TEST(Presets, FittingScalesVectorsConditionalUnitsAndExpressionVariables) {
     fitted = json::parse(fitPresetJson(graph.dump(), 3.0));
     EXPECT_EQ(nodeNamed(fitted, "t")["params"]["translate"], json({{"expression", "N * 2"}}));
 
-    // Noise's frequency is per scene unit in world space only: there it scales, per strand length not.
+    // Noise's frequency is per scene unit in both spaces from version 3: it scales; a node saved
+    // before keeps its conditional unit (unitWhenBefore), per scene unit in world space only, per
+    // strand length in strand space (not scaled).
     const json* frequency = operatorParamSpecForTest("Noise", "frequency");
     ASSERT_TRUE(frequency);
     EXPECT_EQ((*frequency)["unit"], "perLength");
-    EXPECT_EQ((*frequency)["unitWhen"], json({{"param", "space"}, {"in", {"world"}}}));
+    EXPECT_FALSE(frequency->contains("unitWhen"));
+    EXPECT_EQ((*frequency)["unitWhenBefore"], json({{"before", 3}, {"param", "coherence"}, {"in", {"world"}}}));
     json noise = {{"size", 1.0},
                   {"nodes", json::array({{{"name", "w"}, {"type", "Noise"}, {"params", {{"space", "world"}, {"frequency", 4.0}}}},
-                                         {{"name", "s"}, {"type", "Noise"}, {"params", {{"frequency", 4.0}}}}})}};
+                                         {{"name", "s"}, {"type", "Noise"}, {"params", {{"frequency", 4.0}}}},
+                                         {{"name", "old"}, {"type", "Noise"}, {"version", 2}, {"params", {{"frequency", 4.0}}}},
+                                         {{"name", "oldWorld"}, {"type", "Noise"}, {"version", 2},
+                                          {"params", {{"space", "world"}, {"frequency", 4.0}}}}})}};
     fitted = json::parse(fitPresetJson(noise.dump(), 2.0));
     EXPECT_DOUBLE_EQ(nodeNamed(fitted, "w")["params"]["frequency"].get<double>(), 2.0);
-    EXPECT_DOUBLE_EQ(nodeNamed(fitted, "s")["params"]["frequency"].get<double>(), 4.0) << "strand space: per strand length";
+    EXPECT_DOUBLE_EQ(nodeNamed(fitted, "s")["params"]["frequency"].get<double>(), 2.0) << "strand space: per scene unit along the hair";
+    EXPECT_DOUBLE_EQ(nodeNamed(fitted, "old")["params"]["frequency"].get<double>(), 4.0) << "version 2: per strand length";
+    EXPECT_DOUBLE_EQ(nodeNamed(fitted, "oldWorld")["params"]["frequency"].get<double>(), 2.0);
     EXPECT_DOUBLE_EQ(nodeNamed(fitted, "s")["params"]["amplitude"].get<double>(), 0.4) << "the default amplitude, fitted";
-    // The default space (strand) leaves the default frequency as it is on a new node too.
+    // A new node's default frequency is fitted in either space.
     const json added = json::parse(fitNewNodeParamsJson("Noise", "", kDefaultsScalpSize * 10.0));
-    EXPECT_FALSE(added.contains("frequency"));
+    EXPECT_DOUBLE_EQ(added["frequency"].get<double>(), 0.05);
     EXPECT_DOUBLE_EQ(added["amplitude"].get<double>(), 2.0);
-    const json addedWorld = json::parse(fitNewNodeParamsJson("Noise", R"({"space": "world"})", kDefaultsScalpSize * 10.0));
-    EXPECT_DOUBLE_EQ(addedWorld["frequency"].get<double>(), 0.3);
+    const json addedWorld = json::parse(fitNewNodeParamsJson("Noise", R"({"coherence": "world"})", kDefaultsScalpSize * 10.0));
+    EXPECT_DOUBLE_EQ(addedWorld["frequency"].get<double>(), 0.05);
 
     // A field plugged into a param is a factor of the param's own number (field.h): its range stays.
     json masked = {{"size", 1.0},
@@ -1035,6 +1043,18 @@ TEST(Presets, EditingAnExposedParamEqualsEditingTheInnerNode) {
     }
     EXPECT_GE(compared, 20u);
     EXPECT_GE(changed, compared / 2) << "most presets' edits change the groom";
+}
+
+TEST(Presets, ChoicesSavedUnderOldNamesAreReadAsTheNewOnes) {
+    // FieldCombine's min and max, darken and lighten now: checked, pasted and loaded so.
+    for (const auto& [old, now] : {std::pair<const char*, const char*>{"min", "darken"}, {"max", "lighten"}}) {
+        const std::string graph = std::string(R"({"version": 1, "output": "c", "nodes": [
+            {"name": "c", "type": "FieldCombine", "params": {"mode": ")") + old + R"("}}], "connections": []})";
+        EXPECT_TRUE(presetParamProblems(graph).empty()) << old;
+        EXPECT_EQ(nlohmann::json::parse(renameRetiredNodeTypes(graph))["nodes"][0]["params"]["mode"], now);
+        const GraphDocument doc = loadGraphJson(graph);
+        EXPECT_EQ(doc.graph.node(doc.node("c")).params().getString("mode"), now);
+    }
 }
 
 TEST(Presets, ParamsAreCheckedAgainstTheirSpecsInEveryHost) {

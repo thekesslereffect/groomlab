@@ -75,10 +75,10 @@ void insertNodesOnLink(GraphEdit& edit, const std::string& src, const std::strin
                        const std::vector<std::string>& nodes, const std::string& output = {});
 
 // Add > Simulate: a Simulate node (its params from `paramsJson`, an object; "" none) between the
-// first Guides node feeding an Interpolate and every Interpolate it feeds, so the strands follow
-// the simulated guides; bypassed or deleted, the groom is as it was. Placed half a column right of
-// and a row below the Guides node. GraphError when no Guides node feeds an Interpolate. Returns the
-// node's name.
+// first Guides node feeding an Interpolate (none: a GuideLength) and every Interpolate and
+// GuideLength it feeds, so the strands follow the simulated guides; bypassed or deleted, the groom
+// is as it was. Placed half a column right of and a row below the Guides node. GraphError when no
+// Guides node feeds either. Returns the node's name.
 // (After a DriveGuides or GuideCache node posing the guides, when the Guides node feeds one.)
 // A Part node so drawn parts open the hair (every host's part tools: Maya's add_part_node, the
 // Blender add-on's and the app's Part brush): the graph's first Part node, or with none one with

@@ -198,18 +198,17 @@ colors; onto the guides it keeps its luminance (the command warns). Two uses:
   ship to an engine instead of three gray ones (`groomlab.export_map(groom, "packed", path)`
   writes any map as a PNG). `use_map(groom, "clump", "strength", "packed", channel="r")` and
   `paint_param(..., kind="texture", name="packed", channel="g")` set it up.
-- **Painted hair color.** A HairColor node's `map` names a color map: its color at each root
-  replaces the pigment's color (or multiplies it, `mode`), so painted color reaches the
-  viewport, the cards' Color bake, Unreal's `groom_color`, USD `displayColor`, Alembic `Cd` and
-  Arnold's `hair_color`. A name that is no painted map reads the scalp's color set of that name,
-  else an image file at the scalp's UVs. The Graph Editor offers the groom's color maps and the
-  scalp's color sets there.
+- **Painted hair color.** A Map node's `rgb` output linked to HairColor's `color` (mode color),
+  `dye` (mode melanin) or `tipColor`, or the param holding the map itself (a texture, a color set
+  on the scalp, a guide layer): its color at each root, times the param's, so painted color
+  reaches the viewport, the cards' Color bake, Unreal's `groom_color`, USD `displayColor`,
+  Alembic `Cd` and Arnold's `hair_color`. (HairColor's `map`, before 0.53, is gone.)
 - **Painted regions.** An Interpolate node's `regionMap` names a map painted in a color per
   region (red, green, blue...): each strand takes only the guides rooted in its own region, with
   a hard edge between regions, and Clump, BlendNeighbors and Tangle after it stay within regions
   too (see Interpolate keeps to painted regions in [Getting started](getting-started.md)). Soft paint needs no care: the regions are the
   colors at the guides' roots. The Graph Editor offers the groom's color maps and the scalp's
-  color sets for it, as for HairColor's map.
+  color sets for it.
 
 The scalp shows a color map in color; **Show on Scalp**'s channel list (`scalpMapChannel`,
 `show_map_on_scalp(groom, name, channel="g")`) shows one channel black to white. Scenes and
@@ -266,7 +265,7 @@ map keeps its channels: a gray map reads the image's luminance, a color map its 
 relink is one undo step, and undo removes the copy. `reload_map` (**Reload Image**) makes the
 groom read its images again after an edit in another program; files that did not change stay
 cached. `missing_files` lists what a groom names that is not there: texture maps, graph params
-naming files (texture maps, a HairColor `map` or Map `name` naming an image, FeatherColor's
+naming files (texture maps, a Map `name` or Interpolate `regionMap` naming an image, FeatherColor's
 images, ImportCurves' Alembic file) and the guide cache
 and groom file. `find_missing_files` (GroomLab > Utilities > **Find Missing Files...**) relinks
 them to files of the same name in a folder and its subfolders, in one undo step: names compare
@@ -340,7 +339,7 @@ and any `attribute_map` of that name then reads the strands per point (see below
 
 - **Mappable parameters** include `Scatter.density`, `Clump.strength`, `Noise.amplitude`,
   `Curl.radius`, `Noise.fraction`, `Length.keep`, `Width.width`, `Blend.mix`,
-  `HairColor.tipStrength`, `Flyaway.fraction` and `stray`, `Tangle.fraction` and `strength`,
+  `HairColor.tipStrength`, `Flyaway.fraction` and `distance`, `Tangle.fraction` and `strength`,
   `HairColor.melanin`, `redness`, `greys`, `specular` and `roughness`, `Bands.strength`,
   `FeatherColor.iridescence`, `RenderData.opacity`, `Attribute.value`.
 - **Per-point maps:** a map varies along each strand when it is an `attribute_map` naming a
@@ -360,7 +359,8 @@ and any `attribute_map` of that name then reads the strands per point (see below
   updates the groom.
 - **Expressions:** they compile once and run per strand, or per point when they use a point
   variable or point channel.
-  - **Variables:** `u v` (root UV), `x y z` (root position), `nx ny nz` (root normal), `rand`
+  - **Variables:** `u v` (root UV), `x y z` (root position), `nx ny nz` (root normal), `curvature`
+    (the skin's at the root, 1 / scene units: above 0 on a bulge, below 0 in a hollow), `rand`
     (stable per strand), `index`, and any strand channel. The strand's shape: `length`,
     `longest` (the set's longest strand, of its core strands: the same at every preview density;
     `index` is the one variable a thinned preview changes), `reach` (root to tip), `straightness` (reach / length),
@@ -452,7 +452,7 @@ light's intensity times their color, so the hair is drawn at pi times the render
 with them. `displayHairShading` Maya draws them as before with Maya's hair tube shading: Lambert
 diffuse plus highlights along the strand, with screen-space ambient occlusion when it is on. With
 `useMaterialColor` on (the default) and no material, or the `aiStandardHair` `create_hair_shader`
-made from the groom, each strand shows its own color, as the render does: HairColor's map (a
+made from the groom, each strand shows its own color, as the render does: HairColor's painted color (a
 painted map, a color set or an image), randomness and tip color, and Bands' and FeatherColor's
 colors, per point along the strands where they vary (strands without color channels: `displayColor`). Another assigned material colors
 every strand alike (an `aiStandardHair`'s `melanin` and `melaninRedness` approximated, or a

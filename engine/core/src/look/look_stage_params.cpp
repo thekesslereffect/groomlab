@@ -39,7 +39,34 @@ bool StageParamReader::mappable(const std::string& param, float* value, std::str
     return true;
 }
 
+// The first version of a node of `kind` reading its profiles (and its start, end and span along the
+// strand) by arc length, each point's share of its strand's length; 0: none does. Before it, by
+// point index: strands with points bunched along them took the profile where the points are, not
+// where along the hair. (Gravity's stiffness, Width's and Displace's profiles always were by arc.)
+int profileByArcSince(StageKind kind) {
+    switch (kind) {
+        case StageKind::Clump:
+        case StageKind::Noise:
+        case StageKind::Blend:
+        case StageKind::Flyaway: return 3;
+        case StageKind::Part:
+        case StageKind::Wind:
+        case StageKind::Twist:
+        case StageKind::BlendNeighbors:
+        case StageKind::Collide:
+        case StageKind::Tangle:
+        case StageKind::Jiggle:
+        case StageKind::Smooth:
+        case StageKind::SelfCollide:
+        case StageKind::Static:
+        case StageKind::Bend: return 2;
+        default: return 0;
+    }
+}
+
 bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, std::string* why) {
+    // (A reader without the node's version: an older one's, by point index.)
+    s->rampByArc = profileByArcSince(kind) > 0 && r.nodeVersion >= profileByArcSince(kind);
     const ParamSet& params = r.params();
     auto number = [&](const char* name) { return r.number(name); };
     auto mappable = [&](const char* name, float* value) { return r.mappable(name, value, why); };
@@ -49,6 +76,14 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             s->value[2] = 0.0f;  // (the least a trimmed strand loses)
             // (randomness, field 2: clamped to 0-1 by the kernel.)
             if (!mappable("randomness", &s->value[3])) return false;
+            // set (flag 0): `length` (field 3); the minimum, the new growth's share and longest; and
+            // flag 1: extending past the strand's length (version 2).
+            if (!mappable("length", &s->value2[0])) return false;
+            s->value2[1] = static_cast<float>(std::max(params.has("minLength") ? number("minLength") : 0.0, 0.0));
+            s->value2[2] = static_cast<float>(std::clamp(params.has("newGrowth") ? number("newGrowth") : 0.0, 0.0, 1.0));
+            s->value2[3] = static_cast<float>(std::max(params.has("newGrowthLength") ? number("newGrowthLength") : 0.0, 0.0));
+            s->flag[0] = params.has("mode") && params.getString("mode") == "set" ? 1 : 0;
+            s->flag[1] = r.nodeVersion == 1 ? 0 : 1;
             return true;
         }
         case StageKind::Interpolate:
@@ -73,7 +108,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             if (params.has("followBends") && params.getString("take") == "shape" && !mappable("followBends", &s->value[1])) return false;
             s->value[0] = static_cast<float>(number("limitDistance"));
             s->flag[0] = static_cast<int>(r.samples);
-            s->flag[1] = params.getBool("preserveLength") ? 1 : 0;
+            s->flag[1] = 1;  // (each blended strand its guides' blended length: blending guides that point apart never shortens it)
             s->flag2[1] = params.getString("take") == "length" ? 1 : 0;
             s->value2[2] = params.getString("blend") == "directions" ? 1.0f : 0.0f;  // (look.slang blendsDirections)
             s->value2[3] = 1.0f;  // (the clearance walk asks every point)
@@ -81,7 +116,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             return true;
         case StageKind::Clump: {
             // Its strength and volumize mapped, and (fields 2-6, read at each strand) its flatness,
-            // repelRadius, strengthRandom, strandStrengthRandom and volumizeRandom; the rest numbers
+            // repelRadius, strengthRandom and volumizeRandom; the rest numbers
             // and choices (clumpShape).
             if (!mappable("strength", &s->value[0]) || !mappable("volumize", &s->value[1])) return false;
             clumpShape(params, [&](const char* name) { return number(name); }, s);
@@ -91,9 +126,6 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                 return false;
             }
             std::memcpy(&s->flag[0], &repelRadius, sizeof(float));  // the kernel reads its bits as a float
-            // Per strand, on top: how far it follows its clump's pull (a Wet's levels: none).
-            s->value2[3] = 0.0f;
-            if (params.has("strandStrengthRandom") && !mappable("strandStrengthRandom", &s->value2[3])) return false;
             s->ramp = r.ramp("profile");
             s->ramp2 = r.ramp("volumizeProfile");
             return true;
@@ -103,19 +135,26 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                 return false;
             }
             s->flag[0] = static_cast<int>(std::floor(number("octaves")));
-            s->flag[1] = params.getString("space") == "world" ? 1 : 0;
+            s->flag[1] = params.getString("coherence") == "world" ? 1 : 0;
             s->flag[2] = params.getString("mode") == "kinky" ? 1 : 0;
+            s->flag[3] = params.getBool("keepLength") ? 1 : 0;  // (look.slang keepLengthOf; saved version 2 nodes: off)
+            // Strand space by arc length, per scene unit (version 3: look.slang noisePerLength).
+            s->value[3] = r.nodeVersion == 1 || r.nodeVersion == 2 ? 0.0f : 1.0f;
             s->ramp = r.ramp("profile");  // a plugged curve too
             s->tabled = true;
             return true;
         }
         case StageKind::Width: {
             if (!mappable("width", &s->value[0]) || !mappable("randomness", &s->value[1])) return false;
+            // The tip's taper (a length; 0: none, as nodes saved at version 1) and the share cut blunt.
+            s->value[2] = static_cast<float>(std::max(params.has("tipTaper") ? number("tipTaper") : 0.0, 0.0));
+            s->value[3] = static_cast<float>(std::clamp(params.has("cut") ? number("cut") : 0.0, 0.0, 1.0));
             s->ramp = r.ramp("profile");
             return true;
         }
         case StageKind::Part: {
             if (!mappable("strength", &s->value[0]) || !mappable("width", &s->value[1])) return false;
+            s->flag[0] = r.nodeVersion == 1 ? 1 : 0;  // (look.slang PartCS: each segment turned on its own)
             s->ramp = r.ramp("profile");
             s->tabled = true;
             return true;
@@ -138,6 +177,10 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             }
             if (r.directions) down = Vec3f{};  // (each strand's: StageInputs::directions)
             if (!mappable("strength", &s->value[0]) || !mappable("stiffness", &s->value[1])) return false;
+            // Version 2 (look.slang GravityCS: by real lengths): its hair scale. (A reader without
+            // the node's version: version 1's.)
+            s->flag[0] = r.nodeVersion >= 2 ? 1 : 0;
+            s->value[2] = static_cast<float>(std::max(number("hairScale"), 1e-4));
             if (!(down.length() < 1e-6f)) {
                 const Vec3f unit = down.normalized();
                 s->value2[0] = unit.x;
@@ -148,7 +191,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             return true;
         }
         case StageKind::Flyaway: {
-            if (!mappable("stray", &s->value[0]) || !mappable("fraction", &s->value[1])) return false;
+            if (!mappable("distance", &s->value[0]) || !mappable("fraction", &s->value[1])) return false;
             if (!mappable("frequency", &s->value[2]) || !mappable("start", &s->value[3]) || !mappable("standOut", &s->value2[0]) ||
                 !mappable("lengthen", &s->value2[1])) {
                 return false;
@@ -175,14 +218,22 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             // direction and the flutter's phase (in double, as the CPU's, then rounded to floats as
             // it rounds them).
             if (!mappable("strength", &s->value[0])) return false;
-            const auto frequency = static_cast<float>(number("frequency"));
+            // Version 2 (look.slang WindCS: real hair against the push): the hair scale cubed in the
+            // strength (the bend goes as the lengths cubed over hair's bending length's).
+            if (r.nodeVersion != 1) {
+                const double hairScale = std::max(number("hairScale"), 1e-4);
+                s->value[0] *= static_cast<float>(hairScale * hairScale * hairScale);
+            }
+            const double gustSize = number("gustSize");
+            const auto frequency = static_cast<float>(gustSize > 0.0 ? 1.0 / gustSize : 0.0);  // (the gusts' noise features a unit)
             const double speed = number("speed");
             if (!mappable("gust", &s->value[1]) || !mappable("turbulence", &s->value[3])) return false;
             s->value[2] = frequency;
             const Vec3f direction = params.getVec3("direction");
             const Vec3f dir = direction.length() < 1e-6f ? Vec3f{} : direction.normalized();
             const WindPhase phase = windPhase(dir, frequency, speed, r.time, r.framesPerSecond, params.getBool("loop"),
-                                              static_cast<double>(params.getInt("loopStart")), static_cast<double>(params.getInt("loopEnd")));
+                                              static_cast<double>(params.getInt("loopStart")), static_cast<double>(params.getInt("loopEnd")),
+                                              r.nodeVersion == 0 || r.nodeVersion >= 2);
             auto bits = [](int* to, float v) { std::memcpy(to, &v, sizeof(float)); };  // the kernel reads them as floats
             if (!(direction.length() < 1e-6f)) {
                 s->value2[0] = dir.x;
@@ -201,6 +252,9 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                     bits(&s->flag[1], phase.shift.y);
                     bits(&s->flag[2], phase.shift.z);
                 }
+                if (r.nodeVersion == 1) s->flag[3] |= 2;  // (look.slang WindCS: each segment turned on its own)
+                // Coherent by clump: the gusts read at each strand's clump's spot (its strand data).
+                if (params.has("coherence") && params.getString("coherence") == "clump") s->flag[3] |= 4;
             }
             s->value2[3] = phase.flutterPhase;
             s->ramp = r.ramp("profile");
@@ -218,6 +272,21 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             s->ramp = r.ramp("profile");
             s->tabled = true;
             s->flag[0] = params.getBool("keepLength") ? 1 : 0;
+            s->flag[1] = r.nodeVersion == 1 || r.nodeVersion == 2 ? 1 : 0;  // (look.slang BlendCS: each point snapped)
+            return true;
+        }
+        case StageKind::Roll: {
+            // (look.slang RollCS.)
+            if (!mappable("length", &s->value[0]) || !mappable("radius", &s->value[1]) || !mappable("randomness", &s->value[2])) {
+                return false;
+            }
+            s->value[3] = std::clamp(static_cast<float>(number("tighten")), 0.0f, 0.95f);
+            const std::string way = params.getString("way");
+            s->flag[0] = way == "under" ? 0 : way == "out" ? 1 : 2;
+            const Vec3f direction = r.vector("direction");
+            s->value2[0] = direction.x;
+            s->value2[1] = direction.y;
+            s->value2[2] = direction.z;
             return true;
         }
         case StageKind::Bend:
@@ -250,7 +319,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                 // Its mapped params' fields, in directionMapped's order: each param's field, or
                 // kDirectionNumber (look.slang directionParam's slots: flag 1-3, flag2 0-1).
                 const std::vector<std::string> fields = directionMapped(params);
-                const char* const names[5] = {"inclination", "roll", "strength", "inclinationRandom", "rollRandom"};
+                const char* const names[5] = {"lift", "roll", "strength", "liftRandom", "rollRandom"};
                 float* const values[5] = {&s->value[0], &s->value[1], &s->value[2], &s->value[3], &s->value2[3]};
                 int* const slots[5] = {&s->flag[1], &s->flag[2], &s->flag[3], &s->flag2[0], &s->flag2[1]};
                 for (int i = 0; i < 5; ++i) {
@@ -262,9 +331,11 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                 s->value2[1] = direction.y;
                 s->value2[2] = direction.z;
                 s->flag[0] = params.getString("along") == "tangent" ? 1 : 0;
+                s->flag2[2] = r.nodeVersion == 1 || r.nodeVersion == 2 ? 0 : 1;  // (version 3: at most 90 degrees)
             } else {
                 if (!mappable("distance", &s->value[0])) return false;
                 s->flag[0] = params.getString("along") != "direction" ? 1 : 0;
+                s->flag[1] = params.getBool("keepLength") ? 1 : 0;
                 const Vec3f unit = direction.length() > 1e-6f ? direction.normalized() : Vec3f{};  // (DisplaceOp's `unit`)
                 s->value2[0] = unit.x;
                 s->value2[1] = unit.y;
@@ -302,6 +373,8 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
         }
         case StageKind::Twist: {
             if (!mappable("turns", &s->value[0])) return false;
+            s->flag[2] = params.getBool("keepLength") ? 1 : 0;  // (look.slang keepLengthOf; saved version 1 nodes: off)
+            s->flag[3] = r.nodeVersion == 1 ? 1 : 0;  // (look.slang TwistCS: the profile scales the angle reached)
             s->ramp = r.ramp("profile");
             s->tabled = true;
             return true;
@@ -319,7 +392,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
         }
         case StageKind::BlendNeighbors:
             if (!mappable("strength", &s->value[0])) return false;
-            s->flag[0] = params.getBool("preserveLength") ? 1 : 0;
+            s->flag[0] = params.getBool("keepLength") ? 1 : 0;
             s->ramp = r.ramp("profile");
             s->tabled = true;
             return true;
@@ -381,18 +454,30 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             // by the profiled arc: CurlOp's `profiled`).
             // (spacingRandom clamped to 0-1 by the kernel.)
             if (!mappable("spacingRandom", &s->value2[0])) return false;
+            // Keeping the hair's length (look.slang curlStrandKeepingLength; saved version 1 nodes: off).
+            s->value2[2] = params.getBool("keepLength") ? 1.0f : 0.0f;
+            // A helix's or coil's flatness and the share winding left (look.slang curlFlatness,
+            // curlHand; a wave and a zigzag read neither).
+            if (shape == "helix" || shape == "coil") {
+                s->more[0] = std::clamp(static_cast<float>(number("flatness")), 0.0f, 1.0f);
+                s->more[1] = std::clamp(static_cast<float>(number("leftHanded")), 0.0f, 1.0f);
+            }
             s->ramp2 = r.ramp("frequencyProfile");
             s->flag2[0] = std::any_of(s->ramp2.keys.begin(), s->ramp2.keys.end(), [](const auto& k) { return k.second != 1.0f; }) ? 1 : 0;
             s->hasRamp2 = s->flag2[0] != 0;
-            // Weighted curls (CurlOp's weight: the turns spread where hair hangs below them): the
-            // weight over kWeightTurns and the unit weightDirection, as CurlOp::run takes them (none
-            // without a direction).
+            // Weighted curls (CurlOp's weight: the turns spread where hair hangs below them) and the
+            // unit weightDirection (none without a direction). Version 2, as real hair (look.slang
+            // curlLoadScale, value2[3] 1): weight 1.3 / l^3, l hair's gravito-bending length in cm;
+            // version 1: the weight over kWeightTurns (10). Mapped: those its values' multiplier.
+            s->value2[3] = r.nodeVersion == 1 ? 0.0f : 1.0f;
             const Vec3f weightDirection = r.vector("weightDirection");
             if (weightDirection.length() > 0.0f) {
                 const Vec3f down = weightDirection.normalized();
                 float weight = 0.0f;
                 if (!mappable("weight", &weight)) return false;
-                s->value2[1] = std::max(0.0f, weight) / 10.0f;  // (curl_op.cpp kWeightTurns; mapped: 1 / 10 its values' multiplier)
+                constexpr double kLength = 4.6;  // (look.slang GRAVITY_LENGTH_CM)
+                const double scale = r.nodeVersion == 1 ? 0.1 : 1.3 / (kLength * kLength * kLength);
+                s->value2[1] = static_cast<float>(std::max(0.0, static_cast<double>(weight)) * scale);
                 std::memcpy(&s->flag2[1], &down.x, sizeof(float));  // the kernel reads their bits as floats
                 std::memcpy(&s->flag2[2], &down.y, sizeof(float));
                 std::memcpy(&s->flag2[3], &down.z, sizeof(float));
@@ -441,25 +526,87 @@ std::shared_ptr<ClumpInputs> clumpInputs(std::shared_ptr<const std::vector<std::
 
 std::shared_ptr<ClumpInputs> clumpInputs(std::shared_ptr<const std::vector<std::uint32_t>> assigned,
                                          std::shared_ptr<const std::vector<Vec3f>> curves, std::shared_ptr<const std::vector<Vec3f>> normals,
-                                         const std::vector<StrandId>& ids, std::uint64_t seed) {
+                                         const std::vector<StrandId>& ids, std::uint64_t seed, const std::vector<float>* lockRadius,
+                                         float packing) {
     auto made = std::make_shared<ClumpInputs>();
     made->assigned = std::move(assigned);
     made->centers = ids.size();
     made->curves = std::move(curves);
     made->normals = std::move(normals);
-    made->variation = clumpVariation(ids, seed);
+    made->variation = clumpVariation(ids, seed, lockRadius, packing);
     return made;
 }
 
-std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<StrandId>& ids, std::uint64_t seed) {
+std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<StrandId>& ids, std::uint64_t seed,
+                                                         const std::vector<float>* lockRadius, float packing) {
+    const bool packs = packing > 0.0f && lockRadius && lockRadius->size() == ids.size();
     auto variation = std::make_shared<std::vector<float>>(ids.size() * 4, 0.0f);
     for (std::size_t c = 0; c < ids.size(); ++c) {
         float* v = variation->data() + c * 4;
         v[0] = unitFloat(hashCombine(ids[c], seed ^ 0x57E4Aull));
         v[1] = unitFloat(hashCombine(ids[c], seed ^ 0x2AD1Bull));
         v[2] = unitFloat(hashCombine(ids[c], seed ^ 0xF1A7));
+        v[3] = packs ? packing * (*lockRadius)[c] : 0.0f;
     }
     return variation;
+}
+
+std::shared_ptr<const std::vector<float>> strandWetness(const StrandSet& in) {
+    const std::vector<float>* perStrand = in.strandChannel("wetness");
+    const std::vector<float>* perPoint = perStrand ? nullptr : in.pointChannel("wetness");
+    if (!perStrand && !perPoint) return nullptr;
+    auto wet = std::make_shared<std::vector<float>>(in.strandCount(), 0.0f);
+    for (std::size_t s = 0; s < in.strandCount(); ++s) {
+        const float w = perStrand ? (*perStrand)[s] : in.strandPointCount(s) ? (*perPoint)[in.strandBegin(s)] : 0.0f;
+        (*wet)[s] = std::clamp(std::isfinite(w) ? w : 0.0f, 0.0f, 1.0f);
+    }
+    return wet;
+}
+
+std::shared_ptr<const std::vector<std::uint64_t>> clumpDrawKeys(const StrandSet& in, const std::string& channel) {
+    const std::vector<float>* clumps = in.strandChannel(channel);
+    if (!clumps || clumps->size() != in.strandCount()) return nullptr;
+    auto keys = std::make_shared<std::vector<std::uint64_t>>(in.strandCount());
+    for (std::size_t s = 0; s < in.strandCount(); ++s) {
+        const float c = (*clumps)[s];
+        (*keys)[s] = std::isfinite(c) && c >= 0.0f ? hashCombine(static_cast<std::uint64_t>(std::llround(c)), 0xC1A3D5EEull)
+                                                   : static_cast<std::uint64_t>(in.ids()[s]);
+    }
+    return keys;
+}
+
+std::shared_ptr<const std::vector<Vec3f>> clumpSpots(const StrandSet& in, const std::vector<std::uint64_t>& keys) {
+    const std::size_t count = in.strandCount();
+    auto spots = std::make_shared<std::vector<Vec3f>>(count);
+    if (keys.size() != count) return spots;
+    const PreviewCore core(in);
+    struct Sum {
+        double x = 0.0, y = 0.0, z = 0.0, n = 0.0, cx = 0.0, cy = 0.0, cz = 0.0, cn = 0.0;
+    };
+    std::unordered_map<std::uint64_t, Sum> sums;
+    for (std::size_t s = 0; s < count; ++s) {
+        if (in.strandPointCount(s) == 0) continue;
+        const Vec3f p = in.strandPoints(s)[0];
+        Sum& a = sums[keys[s]];
+        a.x += p.x;
+        a.y += p.y;
+        a.z += p.z;
+        a.n += 1.0;
+        if (core.core(s)) {
+            a.cx += p.x;
+            a.cy += p.y;
+            a.cz += p.z;
+            a.cn += 1.0;
+        }
+    }
+    for (std::size_t s = 0; s < count; ++s) {
+        const auto it = sums.find(keys[s]);
+        if (it == sums.end()) continue;
+        const Sum& a = it->second;
+        (*spots)[s] = a.cn > 0.0 ? Vec3f{static_cast<float>(a.cx / a.cn), static_cast<float>(a.cy / a.cn), static_cast<float>(a.cz / a.cn)}
+                                 : Vec3f{static_cast<float>(a.x / a.n), static_cast<float>(a.y / a.n), static_cast<float>(a.z / a.n)};
+    }
+    return spots;
 }
 
 bool ownMap(const ParamSet& params, const std::string& name) {
@@ -470,7 +617,7 @@ bool mappedParam(const ParamSet& params, const std::string& name) { return ownMa
 
 std::vector<std::string> directionMapped(const ParamSet& params) {
     std::vector<std::string> names;
-    for (const char* name : {"inclination", "roll", "strength", "inclinationRandom", "rollRandom"}) {
+    for (const char* name : {"lift", "roll", "strength", "liftRandom", "rollRandom"}) {
         if (mappedParam(params, name)) names.push_back(name);
     }
     return names;
@@ -652,8 +799,12 @@ std::shared_ptr<TwistInputs> twistInputs(const StrandSet& in, const GuideSet* ax
         for (std::size_t s = 0; s < strands; ++s) {
             if (cores[s]) (*list)[clumps + 1 + next[slotOf[s]]++] = static_cast<std::uint32_t>(s);
         }
+        // Each strand's clump (no core strand: it does not turn) and the clump's first core strand,
+        // where TwistCS reads its turns (version 2: a lock twists as one).
         parallelFor(0, strands, [&](std::size_t s) {
-            (*words)[s * 4] = counts[slotOf[s]] ? slotOf[s] : 0xffffffffu;  // no core strand: it does not turn
+            const std::uint32_t c = slotOf[s];
+            (*words)[s * 4] = counts[c] ? c : 0xffffffffu;
+            (*words)[s * 4 + 1] = counts[c] ? (*list)[clumps + 1 + (*list)[c]] : static_cast<std::uint32_t>(s);
         }, 4096);
         made->members = std::move(list);
         made->count = clumps;
@@ -970,39 +1121,86 @@ std::shared_ptr<CurlInputs> curlInputs(const StrandSet& in, const ScalpMesh* sca
     return made;
 }
 
+std::shared_ptr<const std::vector<float>> widthBendScales(const StrandSet& in, double hairScale) {
+    const std::vector<float>& w = in.widths();
+    if (!in.widthsSet() || w.size() != in.pointCount()) return nullptr;
+    auto scales = std::make_shared<std::vector<float>>(in.strandCount(), 1.0f);
+    const double scale = std::max(hairScale, 1e-4) / 0.007;  // (a width in scene units over 70 microns)
+    for (std::size_t s = 0; s < in.strandCount(); ++s) {
+        if (in.strandPointCount(s) == 0) continue;
+        const double d = static_cast<double>(w[in.strandBegin(s)]) * scale;
+        (*scales)[s] = d > 0.0 && std::isfinite(d) ? static_cast<float>(std::clamp(std::cbrt(d * d), 0.1, 10.0)) : 1.0f;
+    }
+    return scales;
+}
+
 std::shared_ptr<JiggleInputs> jiggleInputs(const StrandSet& in, const ScalpMesh& scalp, const JiggleLags& lags,
-                                           const std::vector<std::uint32_t>* which) {
+                                           const std::vector<std::uint32_t>* which, double stiffness, double hairScale,
+                                           const std::vector<float>* bendScales) {
     const auto& tris = scalp.triangles();
     const std::size_t count = which ? which->size() : in.strandCount();
+    const std::size_t faceCount = std::max<std::size_t>(tris.size(), 1);
+    const bool byLength = !lags.bands.empty();
+    // By length: each strand's turn a record of its own after the faces' (its two bands' blended).
+    const std::size_t records = faceCount + (byLength ? count : 0);
     auto strands = std::make_shared<std::vector<float>>(count * 4, 0.0f);
+    auto faces = std::make_shared<std::vector<float>>(records * 12, 0.0f);
+    auto turns = std::make_shared<std::vector<double>>(records * 9, 0.0);
+    auto putTurn = [&](std::size_t at, const std::array<double, 9>& turn) {
+        float* to = faces->data() + at * 12;
+        for (int r = 0; r < 3; ++r) {
+            for (int col = 0; col < 3; ++col) to[r * 4 + col] = static_cast<float>(turn[static_cast<std::size_t>(r * 3 + col)]);
+        }
+        to[3] = 1.0f;
+        std::copy(turn.begin(), turn.end(), turns->begin() + static_cast<std::ptrdiff_t>(at * 9));
+    };
     parallelFor(0, count, [&](std::size_t k) {
         const std::size_t s = which ? static_cast<std::size_t>((*which)[k]) : k;
         float* to = strands->data() + k * 4;
         std::uint32_t face = 0xFFFFFFFFu;
         const StrandRoot& root = in.roots()[s];
-        if (in.strandPointCount(s) >= 2 && scalp.contains(root) && !lags.vertexLag.empty()) {
+        const bool lagged = byLength || !lags.vertexLag.empty();
+        if (in.strandPointCount(s) >= 2 && scalp.contains(root) && lagged) {
             const auto& t = tris[static_cast<std::size_t>(root.face)];
             const float wa = 1.0f - root.u - root.v;
             const auto a = static_cast<std::size_t>(t[0]), b = static_cast<std::size_t>(t[1]), c = static_cast<std::size_t>(t[2]);
-            const Vec3f lag = lags.vertexLag[a] * wa + lags.vertexLag[b] * root.u + lags.vertexLag[c] * root.v;  // (as JiggleOp blends it)
+            auto lagOf = [&](const std::vector<Vec3f>& v) { return v[a] * wa + v[b] * root.u + v[c] * root.v; };  // (as JiggleOp blends it)
+            Vec3f lag;
+            if (!byLength) {
+                lag = lagOf(lags.vertexLag);
+                face = static_cast<std::uint32_t>(root.face);
+            } else {
+                // Its frequency by its length in real centimetres, between the two bands an octave
+                // apart it falls between (log2: bands are octaves).
+                const double length = static_cast<double>(arcLength(in.strandPoints(s), in.strandPointCount(s))) * hairScale;
+                // (byWidth: its stiffness times its bending length's scale cubed, EI / rho A.)
+                const double thick = bendScales && s < bendScales->size() ? static_cast<double>((*bendScales)[s]) : 1.0;
+                const double hz = hairFrequencyHz(length, stiffness * thick * thick * thick);
+                const double last = static_cast<double>(lags.bands.size() - 1);
+                const double x = std::clamp(std::log2(hz / lags.bands.front().hz), 0.0, last);
+                const auto b0 = static_cast<std::size_t>(std::floor(x));
+                const std::size_t b1 = std::min(b0 + 1, lags.bands.size() - 1);
+                const double share = x - static_cast<double>(b0);
+                const JiggleLags::Band &lo = lags.bands[b0], &hi = lags.bands[b1];
+                lag = lagOf(lo.vertexLag) * static_cast<float>(1.0 - share) + lagOf(hi.vertexLag) * static_cast<float>(share);
+                const auto f = static_cast<std::size_t>(root.face);
+                face = static_cast<std::uint32_t>(faceCount + k);
+                if (lo.faceTurned[f] || hi.faceTurned[f]) {
+                    std::array<double, 9> turn{};
+                    for (std::size_t i = 0; i < 9; ++i) turn[i] = lo.faceTurn[f][i] * (1.0 - share) + hi.faceTurn[f][i] * share;
+                    putTurn(faceCount + k, turn);
+                }
+            }
             to[0] = lag.x;
             to[1] = lag.y;
             to[2] = lag.z;
-            face = static_cast<std::uint32_t>(root.face);
         }
         std::memcpy(&to[3], &face, sizeof face);
     }, 4096);
-    const std::size_t faceCount = std::max<std::size_t>(tris.size(), 1);
-    auto faces = std::make_shared<std::vector<float>>(faceCount * 12, 0.0f);
-    auto turns = std::make_shared<std::vector<double>>(faceCount * 9, 0.0);
-    for (std::size_t f = 0; f < tris.size() && f < lags.faceTurned.size(); ++f) {
-        if (!lags.faceTurned[f]) continue;
-        float* to = faces->data() + f * 12;
-        for (int r = 0; r < 3; ++r) {
-            for (int col = 0; col < 3; ++col) to[r * 4 + col] = static_cast<float>(lags.faceTurn[f][static_cast<std::size_t>(r * 3 + col)]);
+    if (!byLength) {
+        for (std::size_t f = 0; f < tris.size() && f < lags.faceTurned.size(); ++f) {
+            if (lags.faceTurned[f]) putTurn(f, lags.faceTurn[f]);
         }
-        to[3] = 1.0f;
-        std::copy(lags.faceTurn[f].begin(), lags.faceTurn[f].end(), turns->begin() + static_cast<std::ptrdiff_t>(f * 9));
     }
     auto made = std::make_shared<JiggleInputs>();
     made->strands = std::move(strands);
@@ -1030,7 +1228,9 @@ std::shared_ptr<PartInputs> partInputs(const StrandSet& in, const PartLines* lin
         if (!open || in.strandPointCount(s) < 2 || !scalp->contains(root)) return;
         const PartLines::Side side = lines->sideOf(scalp->restPositionOr(root, in.strandPoints(s)[0]), only);
         if (side.side == 0 || side.distance >= within) return;
-        const Vec3f away = lines->awayFrom(side, scalp->normal(root));
+        // (A soft part: the away vector as long as its strength, PartCS opening it that much.)
+        const float strength = lines->strengthOf(side.part);
+        const Vec3f away = lines->awayFrom(side, scalp->normal(root)) * (strength < 1.0f ? strength : 1.0f);
         to[0] = away.x;
         to[1] = away.y;
         to[2] = away.z;

@@ -176,9 +176,9 @@ void excludeGroups(const GuideHierarchy& hierarchy, const std::string& names, Gu
     for (const char c : names + " ") {
         if (c == ' ' || c == ',') {
             if (!name.empty()) {
+                // (A name of no group leaves nothing out: GuidesOp notes it.)
                 const GroupId id = hierarchy.findGroup(name);
-                if (id == kNoGroup) throw GraphError("Guides: no guide group named '" + name + "' to exclude");
-                excluded.push_back(id);
+                if (id != kNoGroup) excluded.push_back(id);
             }
             name.clear();
         } else {
@@ -296,6 +296,15 @@ public:
             return flat;
         }
         const std::shared_ptr<const GuideSet> fromHierarchy = picked(*hierarchy);
+        // Group names of no group (a typo, a group renamed or deleted): said, not an error, so the
+        // rest of the groom still grows.
+        std::string missing;
+        for (const char* param : {"group", "exclude"}) {
+            for (const std::string& name : splitNames(params().getString(param))) {
+                if (hierarchy->findGroup(name) == kNoGroup) missing += (missing.empty() ? "'" : ", '") + name + "'";
+            }
+        }
+        if (!missing.empty()) ctx.note("no guide group named " + missing + ": it gives no guides (check the name in its group list)");
         if (!flat) return GuidesPtr(fromHierarchy);
         GuideSet set = *fromHierarchy;
         for (const Guide& g : flat->guides()) {
@@ -329,8 +338,9 @@ private:
         if (!groupNames.empty()) {
             std::set<std::uint64_t> seen;  // a group listed twice counts once
             for (const std::string& groupName : groupNames) {
+                // (A name of no group gives no guides: evaluate notes it, the groom goes on.)
                 const GroupId id = hierarchy.findGroup(groupName);
-                if (id == kNoGroup) throw GraphError("Guides: no guide group named '" + groupName + "'");
+                if (id == kNoGroup) continue;
                 const GuideSet one = hierarchy.flattenGroup(id);  // kept alive for the loop
                 for (const Guide& g : one.guides()) {
                     if (seen.insert(g.id).second) set.guides().push_back(g);
