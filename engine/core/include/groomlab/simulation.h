@@ -178,6 +178,11 @@ struct SimSettings {
     bool realHair = false;
     float hairScale = 1.0f;
     float hairStiffness = 1.0f;
+    // Plasticity (0: springs back, as before): at each frame's end a joint turned more than
+    // yieldAngle degrees off its rest takes `plasticity` of the excess a second into its rest turn,
+    // so hair bent and held keeps part of the bend after (gel, hair slept on).
+    float plasticity = 0.0f;
+    float yieldAngle = 20.0f;
     float strength = 1.0f;            // how much is simulated: 0 held to the input shape, 1 simulated
     // Hair volume (Yeti's density gradient), 0-1 (0: off), per 1/96 s; the grid's cell size.
     float volume = 0.0f;

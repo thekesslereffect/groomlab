@@ -338,6 +338,31 @@ TEST(Simulation, RealHairBendsByItsLengthWhateverItsPoints) {
     EXPECT_NEAR(droopOf(1.0f, 0.1f, 10.0f), droopOf(1.0f, 1.0f, 1.0f), 2.0f) << "the same hair in millimetres";
 }
 
+TEST(Simulation, PlasticHairKeepsTheBendItIsHeldIn) {
+    // A level guide sagging under its weight: with plasticity its joints bent past the yield take
+    // the bend into their rest, so held there it creeps down (its tip at 0.08 below level elastic,
+    // 0.22 after 12 frames plastic, 0.88 after 192); a yield past every bend keeps nothing, to the bit.
+    auto guides = std::make_shared<GuideSet>();
+    guides->add(1, test::straightCurve({0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 10));
+    auto run = [&](float plasticity, float yieldAngle) {
+        SimSettings s = unitSettings();
+        s.gravity = 98.0f;
+        s.bend = 0.85f;
+        s.rootStiffnessProfile = Ramp::constant(0.0f);
+        s.plasticity = plasticity;
+        s.yieldAngle = yieldAngle;
+        SimCache cache;
+        return stepGuide(cache, s, guides, 96);
+    };
+    const std::vector<Vec3f> elastic = run(0.0f, 20.0f), plastic = run(0.8f, 0.5f), unyielding = run(0.8f, 180.0f);
+    EXPECT_LT(plastic.back().y, elastic.back().y - 0.02f) << "it kept the bend";
+    EXPECT_EQ(unyielding, elastic);
+    for (std::size_t j = 1; j < plastic.size(); ++j) EXPECT_NEAR(segment(plastic, j), 0.1f, 2e-3f);  // lengths kept
+    SimSettings off = unitSettings(), on = off;
+    on.plasticity = 0.5f;
+    EXPECT_NE(on.hash(), off.hash());
+}
+
 TEST(Water, UnderwaterHairRisesWithBuoyancy) {
     // A guide hanging from its root, a little off the vertical: buoyancy above gravity's pull floats
     // it up past its root (slowly: the water drags), less than that leaves it hanging.

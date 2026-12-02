@@ -875,6 +875,8 @@ SimSettings SimSettings::fromParams(const ParamSet& p, int nodeVersion) {
     s.rain = f("rain", s.rain);
     s.rootStiffness = f("hold", s.rootStiffness);
     s.mass = f("mass", s.mass);
+    s.plasticity = std::clamp(f("plasticity", s.plasticity), 0.0f, 1.0f);
+    s.yieldAngle = std::clamp(f("yieldAngle", s.yieldAngle), 0.0f, 180.0f);
     s.realHair = p.has("realHair") && p.getBool("realHair");
     s.hairScale = std::max(f("hairScale", s.hairScale), 1e-4f);
     s.hairStiffness = std::max(f("hairStiffness", s.hairStiffness), 1e-4f);
@@ -927,6 +929,7 @@ std::uint64_t SimSettings::hash() const {
         h = hashCombine(h, mapsKey);
     }
     if (preroll > 0) h = hashCombine(hashCombine(h, 0x9E40), static_cast<std::uint64_t>(preroll));  // only when on
+    if (plasticity > 0.0f) h = hashFloat(hashFloat(hashCombine(h, 0x9A57), plasticity), yieldAngle);  // only when on
     // Only when on (else the hash made before it).
     if (groomedUnderGravity) h = hashCombine(h, 0x6A7E);
     if (groomedUnderGravity && preload) h = hashCombine(h, 0x9E10);
@@ -1077,6 +1080,7 @@ struct GuideSolver::Impl {
     std::vector<float> length;  // each guide's length as groomed at the start
     std::vector<Vec3f> restGravity;  // groomedUnderGravity: each guide's gravity in its root's frame at the start
     std::vector<Quat> preload;       // groomedUnderGravity with preload: each segment's turn on its rest turn
+    std::vector<Quat> plastic;       // plasticity: each segment's turn its rest turn has taken on (identity: none)
     float longest = 0.0f;
     // The scalp's rest pose (collisions through its field) and each root's frame on it.
     MeshPtr restScalp;
@@ -1226,8 +1230,39 @@ struct GuideSolver::Impl {
         });
     }
     void preloaded(Targets& t) const {
-        if (preload.empty()) return;
-        for (std::size_t i = 0; i < t.rest.size(); ++i) t.rest[i] = normalized(t.rest[i] * preload[i]);
+        if (!preload.empty()) {
+            for (std::size_t i = 0; i < t.rest.size(); ++i) t.rest[i] = normalized(t.rest[i] * preload[i]);
+        }
+        if (!plastic.empty()) {
+            for (std::size_t i = 0; i < t.rest.size() && i < plastic.size(); ++i) {
+                if (plastic[i].w != 1.0f) t.rest[i] = normalized(t.rest[i] * plastic[i]);  // (untouched: as it was)
+            }
+        }
+    }
+    // Plasticity, at a frame's end: each joint turned more than the yield off its rest turn (the
+    // targets' `t`, its turn now from the segment before, or the root's frame) takes `plasticity`
+    // of the excess a second into its rest turn (and the rest turns in `t`, for the frames' next).
+    void plasticize(Targets& t, float frameSeconds) {
+        const SimSettings& s = settings;
+        if (!(s.plasticity > 0.0f)) return;
+        if (plastic.size() != x.size()) plastic.assign(x.size(), Quat{});
+        const float yield = s.yieldAngle * 0.017453293f;
+        const float share = 1.0f - pm::exp(-s.plasticity * 10.0f * frameSeconds);
+        parallelFor(0, guideCount(), [&](std::size_t g) {
+            const std::size_t b = begin[g], n = begin[g + 1] - b;
+            for (std::size_t j = 1; j < n; ++j) {
+                const std::size_t i = b + j;
+                const Quat before = j == 1 ? t.roots[g].rot : q[i - 1];
+                const Quat now = normalized(conj(before) * q[i]);
+                Quat off = normalized(conj(t.rest[i]) * now);  // from the rest turn to the turn now
+                if (off.w < 0.0f) off = {-off.w, -off.x, -off.y, -off.z};
+                const float angle = 2.0f * pm::acos(std::min(1.0f, off.w));
+                if (!(angle > yield)) continue;
+                const Quat taken = slerp(Quat{}, off, share * (angle - yield) / angle);
+                plastic[i] = normalized(plastic[i] * taken);
+                t.rest[i] = normalized(t.rest[i] * taken);
+            }
+        }, 8);
     }
 
     // The segment frames of the targets in world space (start: the rods' first orientations).
@@ -2036,6 +2071,7 @@ void GuideSolver::Impl::solve(const SimInputs& in, int frames, const std::functi
             }, 4096);
         }
         if (k % s.substeps == 0) {
+            plasticize(next, static_cast<float>(1.0 / fps));
             ++frame;
             if (frameDone) frameDone(k / s.substeps);
         }

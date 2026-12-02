@@ -107,6 +107,7 @@ the standalone app, groom files and on the farm, with the same results.
 | --- | --- |
 | `stretchStiffness` | How strongly segments keep their length (1: no stretch). |
 | `bend`, `twist` | How strongly the guides keep their groomed bends and twist (0: a rope). |
+| `plasticity`, `yieldAngle` | Hair that keeps a bend it is held in: past `yieldAngle` degrees a joint takes `plasticity` of the excess a second into its rest shape (gel, hair slept on). 0, the default, springs back. |
 | `realHair`, `hairStiffness` | Bend and weigh as real hair instead: short guides stand, long ones hang, whatever their point count (`hairStiffness` 1 is real hair; `hairScale`, advanced, the real centimetres a scene unit holds). |
 | `rootStiffness`, `rootStiffnessProfile` | How firmly each part of a guide is held to its groomed shape (`rootStiffness`, mappable, can be painted per guide), multiplied by the root-to-tip profile: stiff roots, free tips. |
 | `damping`, `drag` | How quickly motion dies out; air drag (also the coupling to the wind). |

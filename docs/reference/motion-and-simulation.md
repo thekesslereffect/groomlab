@@ -94,7 +94,9 @@ length (`stretchStiffness`), the groomed curves and twist pull back (`bend`, `tw
 real hair's: each joint as stiff as real hair's bending over its segment's length, EI / l, each point
 as heavy as the hair beside it, so a guide bends as real hair of its length does whatever its point
 count: a level 2 cm guide droops under a degree, 10 cm about 50, 40 cm hangs; `hairStiffness` 1 real
-hair, `hairScale` real centimetres a scene unit; its twist from GJ, about 0.77 EI), points are held to
+hair, `hairScale` real centimetres a scene unit; its twist from GJ, about 0.77 EI; with `plasticity`, 0 by
+default, a joint bent more than `yieldAngle` degrees off its rest takes that share of the excess a second
+into its rest turn, so hair bent and held keeps part of the bend: gel, hair slept on), points are held to
 the groomed shape moving with the root by `hold` (mappable) times `holdProfile` along the length (saved before as `rootStiffness` and `rootStiffnessProfile`), roots ride the scalp;
 gravity, air `drag` toward a gusting wind (`windSpeed`, `windDirection`, `windGust`,
 `windFrequency`), `damping` of the motion relative to the root, `inertia` (the share of the head's

@@ -79,6 +79,17 @@ public:
             notAnimatable({"gravity", 980.0, "Gravity's pull, scene units per second squared (980 in centimeters)", "length"})
                 .soft(0, 2000),
             notAnimatable({"gravityDirection", Vec3f{0.0f, -1.0f, 0.0f}, "Gravity's direction (world space)"}).world(),
+            notAnimatable({"plasticity", 0.0, "How much of a bend past yieldAngle the hair keeps, 0-1 a second (0: it "
+                                              "springs back): hair bent and held keeps part of the bend after (gel, hair "
+                                              "slept on)",
+                           "fraction"})
+                .range(0, 1),
+            notAnimatable(ParamSpec{"yieldAngle", 20.0, "Plasticity: degrees a joint bends off its rest before it starts "
+                                                        "to keep the bend", "angle"}
+                              .range(0, 180)
+                              .soft(0, 90))
+                .whenAbove("plasticity", 0.0)
+                .adv(),
             notAnimatable({"groomedUnderGravity", std::string("preload"),
                            "The groomed shape is how the hair rests under gravity at the start frame, kept while still. "
                            "preload: the hair keeps its weight, its rest shape bent to carry it (soft hair that could not "
