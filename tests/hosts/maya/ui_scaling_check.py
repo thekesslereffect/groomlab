@@ -315,6 +315,8 @@ def main():
                  ids("lists/groups/bar", "lists/groups/context", "lists/groups/edits/items")),
                 ("PaintTab.ACTIONS", tool_tabs.PaintTab.ACTIONS, tools.paint_tab,
                  ids("lists/maps/bar", "lists/maps/context")),
+                # The Paint tab's header toggle binds in ToolPalette's tool card (card_paint, issue #145).
+                ("ToolPalette.card_paint", {"map.paint": None}, None, ids("lists/maps/header")),
                 ("CorrectivesBox.ACTIONS", tool_tabs.CorrectivesBox.ACTIONS, tools.correctives,
                  ids("lists/correctives/bar", "lists/correctives/context", "lists/correctives/nodeContext",
                      "lists/correctives/row")),

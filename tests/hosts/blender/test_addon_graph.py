@@ -127,7 +127,7 @@ class GraphEditorTest(unittest.TestCase):
         self.assertTrue(interp.use_custom_color)
         clump = node_of(tree, "clump")
         rna = clump.bl_rna.properties
-        self.assertEqual(rna["p_strength"].soft_min, -1.0)
+        self.assertEqual(rna["p_strength"].soft_min, 0.0)  # repelling is the Repel node's
         self.assertEqual(rna["p_strength"].soft_max, 1.0)
         # A fraction as a percentage, as Maya and the app show it: 0.25 stored reads 25 %.
         self.assertEqual(rna["p_strengthRandom"].subtype, "PERCENTAGE")
@@ -276,8 +276,8 @@ class GraphEditorTest(unittest.TestCase):
         gt.values_changed(head, "noise")
         self.assertAlmostEqual(noise.p_amplitude, 0.005, 6)
         # A choice, an int, a bool, a color.
-        noise.p_space = "world"
-        self.assertEqual(self.param("noise", "space"), "world")
+        noise.p_coherence = "world"
+        self.assertEqual(self.param("noise", "coherence"), "world")
         noise.p_octaves = 3
         self.assertEqual(self.param("noise", "octaves"), 3)
         # Numbers with a soft range draw as fill sliders (the name inside); a seed (no range) as a field.

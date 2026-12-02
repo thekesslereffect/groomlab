@@ -1,6 +1,6 @@
 # Node review: GroomLab against XGen, Yeti, Blender, Houdini and real hair
 
-Research note, 2026-11-30. Nothing here is built yet. It reviews every node family against Maya
+Research note, 2026-11-30; the plan carried out by 2026-12-01 (see [After the work](#after-the-work)). It reviews every node family against Maya
 XGen, Yeti, Blender and Houdini (with Ornatrix and Unreal where they matter) and against measured
 facts about real hair, on three axes: **usability** (how fast an artist gets a good result),
 **simplicity** (how few nodes and params a look needs) and **physical accuracy** (how much the
@@ -19,6 +19,7 @@ parts with firsthand data and measurements. The second pass's full reports are t
 - [Principles](#principles)
 - [How the research was done](#how-the-research-was-done)
 - [Summary](#summary)
+- [After the work](#after-the-work)
 - [Scorecard](#scorecard)
 - [Two rules we break](#two-rules-we-break)
 - [The plan](#the-plan)
@@ -87,9 +88,107 @@ the stale doc names.
   looks use, and keep what we lead on. Nobody on the market gets curl shrinkage or length-aware
   droop right in a procedural node, so both are leads, not catch-ups.
 
+## After the work
+
+Checked 2026-12-01 against the `node-review` branch once every plan item was closed: two
+independent read-only passes (one for XGen and Yeti, one for Blender, Houdini and the physics),
+each against the code, not only the plan's "Done" notes, with the same per-tool reports as the
+evidence for the other tools. The scorecard below replaces the one under [Scorecard](#scorecard),
+which is kept as it was before the work.
+
+**In one line:** GroomLab now leads all four on usability in every family and on physical accuracy
+in nearly every family; Yeti still wins on simplicity (Clump, Simulate, Braid and the node count),
+Blender on generality, and Houdini on a realistic simulation out of the box.
+
+Most physical fixes are on for **new nodes** (saved ones keep their look); several stay **opt-in**
+by the owner's choice (`realHair`, `byWidth`, `plasticity`, `newGrowth`, Curl's `weight` and
+`leftHanded`, Interpolate's `keepCurls`), and no shipped preset turns those on.
+
+### Scorecard after the work
+
+Each cell names who wins: "GL" is GroomLab; "even" is a tie.
+
+| Family | Usability | Simplicity | Physical accuracy |
+| --- | --- | --- | --- |
+| Growth | GL against all four | GL against XGen and Houdini; even with Yeti; Blender (one node) | GL; tie with Houdini (its relaxed roots; our Scatter keeps random roots, the owner's choice) |
+| Clumping | GL against all four | Yeti (Clump shows 11, the plan's target was 6); even with XGen and Blender; Houdini slightly (fractal clumping in one node, ours a compound) | GL against all four: `packing` (Houdini's Accurate Bundling) and `keepLength` on new nodes; but Wet's levels still gather to a line |
+| Curl, noise, frizz, flyaway, twist | GL against all four | GL against XGen and Houdini; even with Yeti; Blender slightly | GL against all four (was mixed): Curl shortens its reach and keeps the hair's length, Noise per unit length |
+| Length, width, resample, smooth | GL against all four (Houdini's length modes matched) | Even | GL against all four; Yeti keeps a Minimum Width |
+| Direction, gravity, collide, motion, simulate | GL against all four | GL against XGen and Houdini; even with Blender; Yeti (Simulate shows 23 settings, Yeti about 14) | Static nodes: GL against all four (Gravity, Wind and Jiggle by real length). Simulate: Houdini by default, since `realHair` is opt-in |
+| Braids, wet, color, cards | GL against all four | GL against XGen and Blender; Yeti per node (Braid shows 24); Houdini on cards | GL (Houdini's medulla in its fiber shader aside) |
+| Brushes and guide tools | GL against all four | Blender; even with the rest | n/a |
+
+### The two rules and the physics
+
+| Finding | Now |
+| --- | --- |
+| Hair keeps its length | Met for new nodes: Curl, Noise, Clump, Twist, Displace and Braid. Wet's levels turn it off |
+| Physics on absolute lengths | Met for new Gravity, Wind, Jiggle, Wet and Noise; Simulate opt-in (`realHair`). Still by share of the strand: Flyaway's arcs and Curl's radius profile |
+| Width in the physics | Opt-in (`byWidth` on Gravity, Wind and Jiggle) |
+| Jiggle's frequency per strand | Met; still a rigid turn about the root, so no wave travels down long hair |
+| Clump thickness from width | Met (`packing` 1 for new nodes), except Wet's levels |
+| Width: a constant shaft and a tip taper | Met; `cut` 0 (the physics proposed 1 for scalp hair) |
+| Simulate in physical units | Opt-in, and partly: no width term in `realHair`, damping a plain factor, drag not tied to width, no hair-to-hair friction |
+| Curl | Coils' default 0.42 mm across (`coilWidths` 3) against 2 to 5 mm measured; `leftHanded` and `weight` opt-in |
+| Scatter roots | Random (randomness 1, follicles off), the owner's choice |
+
+### Done, but weaker than planned
+
+- **Panels:** Interpolate (7 shown), Wet (2), Scatter (4) and HairColor met their targets; Clump (11
+  shown of 30, target about 6), Simulate (23 shown of 44, target 10 to 14; `realHair` and
+  `plasticity` added to it), Braid (24 shown, target 19) and Cards (21 basic of 45, target about 25
+  in all) did not.
+- **Node count:** 85 operators, 5 more than before (Repel, PressLocks, GuideLength, Lay, Roll and
+  MeshDistance added; Subdivide folded into Resample), against Yeti's 27 nodes and 6 samplers. Each
+  is a single job, as the [principles](#principles) want, but the list is longer.
+- **Item 45, vector displacement:** Displace takes a world vector or a `vmap()` expression, not
+  XGen's tangent-space displacement maps (Mudbox or Maya, with `base` and `offset`).
+- **Item 38, brushes:** Attract and painted maps stand in for XGen's Clump brush and Blender's
+  Density brush, but neither adds, removes or clumps strands directly.
+- **`hairScale`:** the physics leads depend on it, and it is advanced and set per node (Gravity,
+  Wind, Jiggle, Wet, Simulate), not once per groom: a groom built at the wrong scale hangs wrong
+  until it is set on each.
+
+### Still open, by what it costs an artist
+
+1. **High: a realistic simulation is opt-in.** A default Simulate still droops 2 cm guides 72 to 92
+   degrees and depends on point count (item 43's probe); Houdini scales mass by length and width
+   unasked. Its panel shows 23 settings against Yeti's 14.
+2. **Medium-high:** live XGen import, as Yeti has (we read XGen's descriptions, not its Interactive
+   Grooms live); Houdini's Guide Deform (shape-matched capture with Preserve Shape); Blender's
+   general Geometry Nodes.
+3. **Medium:** Clump's `clumpBy` default (`count`, where 20 of 23 preset Clumps set `size`); Wet's
+   levels without packing; camera-adaptive pruning; breaking in the simulation (plasticity is
+   there); width-driven simulation stiffness; Relax and Deintersect brushes, and strand-level
+   Density and Clump brushes; Houdini's feather toolset; XGen's clump bulge and clump cut.
+4. **Low:** tangent-space vector displacement and XGen archive primitives with LODs; Yeti's
+   Minimum Width, paint Randomize and Sample, and Export Direction to a texture; guide advection
+   through velocity fields; Blender's parting by mesh islands; Maya's and Blender's force fields
+   in the simulation (not taken).
+
+### Where GroomLab now leads that it did not
+
+- **Hair keeps its length by default** on Curl, Noise, Clump, Twist, Displace and Braid (Yeti on
+  Curl, Scraggle and Clumping only; XGen by a 0-100 rescale; Blender and Houdini not by default).
+- **Curl shortens its reach as curly hair does**, its `weight` by the length below and the radius
+  squared; `flatness`, left-handed curls and the Roll node (Blender's Roll, Yeti's U/V Scale).
+  Nobody else on the market does curl shrinkage in a procedural node.
+- **Length-aware droop in a static node**, tied to wetness: short fur stands and long hair hangs
+  from one Gravity. Houdini gets this only from a simulation; XGen, Yeti and Blender not at all.
+- **Jiggle's frequency per strand and Wind by the hair's weight.**
+- **Clump thickness from strand width** (level with Houdini's Accurate Bundling) and wet clumps at
+  real lengths.
+- **Noise per unit length with octaves faded by the segments** (XGen's absolute wavelength, beyond
+  Blender's point-count dependence, near Houdini's Limit Frequency To Representable Values).
+- **Catch-ups:** Length's set, extend, minimum and new-growth modes (Houdini, XGen, Yeti); soft
+  parts and parts found in the guides (Houdini's partition strength); the Lay node (Blender's
+  Shrinkwrap); MeshDistance and the `curvature` variable (Yeti's Geometry sampler, Houdini's Guide
+  Mask); ToGuides by shape (Guide Reduce); ellipticity for Blender's Huang model; plasticity; the
+  Clump Levels and Clumps with Strays compounds; a cards triangle budget and LODs on one atlas.
+
 ## Scorecard
 
-"GL" is GroomLab. Each cell is the verdict of the four tool passes taken together.
+Before the work (2026-11-30). "GL" is GroomLab. Each cell is the verdict of the four tool passes taken together.
 
 | Family | Usability | Simplicity | Physical accuracy |
 | --- | --- | --- | --- |
@@ -144,7 +243,7 @@ Physics, from the second pass (how many of its parts asked in brackets):
 
 | # | Change | Evidence |
 | --- | --- | --- |
-| 1 | Done (phase 5, Gravity version 2, `hairScale`): each segment bends by ds L_b^2 / (2 l^3) times sin of its angle, turned toward gravity by 1 - exp of that, the turns carried; l 4.6 cm over the hair scale; `stiffness` 1 real hair. Since: l from the strand's width (`byWidth`, opt-in) and wetness (Gravity version 2) done. **Gravity knows length** (4 of 5): droop scales as (L/ℓ)³, ℓ a fitted length (4.6 cm by default), optionally from the strand's width (ℓ ∝ d^(2/3)). `strength` 1 then means real hair. Node version 2 | `look.slang:4423-4426` |
+| 1 | Done (phase 5, Gravity version 2, `hairScale`): each segment bends by ds L_b^2 / (2 l^3) times 2 / pi (a level strand bends as a cantilever; not sin of its angle, so hair standing straight up still falls), turned toward gravity by 1 - exp of that, the turns carried; l 4.6 cm over the hair scale; `stiffness` 1 real hair. Since: l from the strand's width (`byWidth`, opt-in) and wetness (Gravity version 2) done. **Gravity knows length** (4 of 5): droop scales as (L/ℓ)³, ℓ a fitted length (4.6 cm by default), optionally from the strand's width (ℓ ∝ d^(2/3)). `strength` 1 then means real hair. Node version 2 | `look.slang:4423-4426` |
 | 2 | Done (phase 2, Curl version 2): **Curl keeps the hair's length** (4 of 5): the curl shortens the reach instead of lengthening the hair. On for new nodes; `frequency` counts turns per unit of hair | Measured +45 to 53%; only `weight` keeps wire length today |
 | 3 | Done for Noise (version 3), Clump (version 3) and Twist (version 2) (phase 3): **`keepLength` on Noise and Clump** (4 of 5), and Twist and Displace: one switch, one walk, one name. The walk is Blender's Preserve Length (each segment the moved strand's own direction at its length before); a Clump keeping length lies along its center as `extend` does. Displace too (version 2, 2026-12-01), and `preserveLength` renamed `keepLength` on BlendNeighbors and Interpolate (old name still loading). (A walk written inside ClumpCS's pull loop made NVIDIA's OpenGL driver build a kernel that now and then never finished, even with keepLength off, and gave the GPU results of its own run to run; the walk runs after the loop as Noise's and Twist's does) | NoiseCS, ClumpCS above |
 | 4 | Done (Clump version 3, `packing` 0-1, 1 for new nodes): each lock packs no tighter than radius (w/2)√(N/0.6), N its strands at full density (its core strands over their core share: coreShareOf, the same in every preview), w their mean root width (`hairWidth`, 70 µm at a head's scale and fitted with the groom, without one); ClumpCS gathers into that disk as into a volumized lock (`clumpLockRadii`, variation.w). A Wet's levels and a braid's sections none. **Clump thickness from strand width** (2 of 5): a lock never packs tighter than radius (w/2)·√(N/φ), so strength 1 no longer collapses it to a line | Houdini's Accurate Bundling |

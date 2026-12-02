@@ -4068,14 +4068,15 @@ void curlStrandKeepingLength(uint s, uint begin, uint n) {
     }
 }
 
-// Strand s curled (CurlCS: a strand a thread).
-void curlStrand(uint s) {
+// Strand s curled (CurlCS: a strand a thread); keeping its length or not as asked (the GPU's
+// CurlCS: never, a compile-time false; CurlKeepCS: always; the CPU's: as the node says).
+void curlStrandAs(uint s, bool keeping) {
     if (s >= gStrandCount) return;
     const uint begin = strandBegin(s), n = strandCountOf(s);
     if (n == 0) return;
     storePoint(gOut, begin, loadPoint(begin));  // the root stays
     if (n < 2) return;
-    if (curlKeepsLength()) {
+    if (keeping) {
         curlStrandKeepingLength(s, begin, n);
         return;
     }
@@ -4383,6 +4384,8 @@ bool curlFour(uint first) {
     }
     return true;
 }
+void curlStrand(uint s) { curlStrandAs(s, curlKeepsLength()); }
+
 // The CPU's CurlCS: strands 4t to 4t + 3.
 void curlFourOrEach(uint first) {
     if (curlFour(first)) return;
@@ -4396,7 +4399,20 @@ void CurlCS(uint3 id : SV_DispatchThreadID) {
     case cpp:
         curlFourOrEach(threadIndex(id, GROUP_SIZE) * 4u);
     default:
-        curlStrand(threadIndex(id, GROUP_SIZE));
+        curlStrandAs(threadIndex(id, GROUP_SIZE), false);  // (keepLength: CurlKeepCS)
+    }
+}
+
+// A Curl keeping the hair's length on a GPU (look_engine: keepLength's runs): CurlCS's keeping
+// path alone, its own program, small enough for every driver's compiler. On the CPU, CurlCS's.
+[shader("compute")]
+[numthreads(GROUP_SIZE, 1, 1)]
+void CurlKeepCS(uint3 id : SV_DispatchThreadID) {
+    __target_switch {
+    case cpp:
+        curlFourOrEach(threadIndex(id, GROUP_SIZE) * 4u);
+    default:
+        curlStrandAs(threadIndex(id, GROUP_SIZE), true);
     }
 }
 

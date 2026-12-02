@@ -192,10 +192,10 @@ class AddonTest(unittest.TestCase):
         self.assertAlmostEqual({p.name: p for p in g.params}["length"].value_length, 0.25, 6)
         # A choice.
         g.node_index = [n.name for n in g.nodes].index("noise")
-        space = {p.name: p for p in g.params}["space"]
-        self.assertEqual(space.widget, "enum")
-        space.value_enum = "world"
-        self.assertEqual(self.param("noise", "space"), "world")
+        coherence = {p.name: p for p in g.params}["coherence"]
+        self.assertEqual(coherence.widget, "enum")
+        coherence.value_enum = "world"
+        self.assertEqual(self.param("noise", "coherence"), "world")
         groom.flush()
         self.assert_hair_is_the_helpers(head)
 

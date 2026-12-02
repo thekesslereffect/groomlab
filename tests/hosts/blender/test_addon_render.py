@@ -279,7 +279,8 @@ class RenderTest(unittest.TestCase):
     def test_the_strands_render_as_wide_as_they_are(self):
         width = 0.007  # cm: 70 microns, 0.08 px at 600 px over 50 cm
         head = new_groom(params=(("scatter", "density", 1.0), ("clump", "strength", 0.0), ("noise", "amplitude", 0.0),
-                                 ("width", "width", width), ("width", "profile", [[0, 1], [1, 1]])))
+                                 ("width", "width", width), ("width", "profile", [[0, 1], [1, 1]]),
+                                 ("width", "randomness", 0.0), ("width", "tipTaper", 0.0)))  # (Width 2's defaults)
         scene = bpy.context.scene
         groom.sync(head, force_eval=True, mode="render")
         pos, counts, radius, _ = bu.hair_arrays(head.groomlab.hair)
@@ -325,7 +326,8 @@ class RenderTest(unittest.TestCase):
         # (A dye renders lighter than it was measured, by design: Arnold now takes it through
         # ARNOLD_BASE_COLOR_GAMMA, as the viewport shades it; blue the most, about 13%.)
         self.assert_arnold_color("dyed", (("scatter", "density", 200.0), ("color", "melanin", 0.0), ("color", "redness", 0.0),
-                                          ("color", "dye", [0.6, 0.3, 0.15])), rtol=0.15)
+                                          ("color", "dye", [0.6, 0.3, 0.15]), ("width", "profile", [[0, 1], [1, 0.3]])),
+                                 rtol=0.15)  # (the width Arnold was measured with: Width 1's default taper)
 
 
 if __name__ == "__main__":

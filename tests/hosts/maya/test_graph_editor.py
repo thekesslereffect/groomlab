@@ -181,11 +181,11 @@ class GraphApiTest(unittest.TestCase):
         self.assertEqual(self.catalog.param_spec("Clump", "centersFrom")["choices"],
                          ["pick", "inputPoints", "inputCurves", "upstreamClump", "upstreamClumpCurves"])  # (issue #115)
         self.assertIsNone(self.catalog.param_spec("Clump", "shapeFrom"))
-        self.assertTrue(ge.shown_when(self.catalog.param_spec("Merge", "blend"), {}.get))
+        self.assertTrue(ge.shown_when(self.catalog.param_spec("Merge", "seamWidth"), {}.get))
         # Noise's frequency per scene unit in either space (version 3: along the hair in strand space).
         frequency = self.catalog.param_spec("Noise", "frequency")
-        self.assertEqual(ge.unit_of(frequency, {"space": "world"}.get), "perLength")
-        self.assertEqual(ge.unit_of(frequency, {"space": "strand"}.get), "perLength")
+        self.assertEqual(ge.unit_of(frequency, {"coherence": "world"}.get), "perLength")
+        self.assertEqual(ge.unit_of(frequency, {"coherence": "strand"}.get), "perLength")
         self.assertEqual(ge.unit_of(self.catalog.param_spec("Transform", "translate"), {}.get), "length")
         self.assertEqual(self.catalog.param_spec("Width", "randomness")["default"], 0.2)
         self.assertTrue(self.catalog.param_spec("Gravity", "strength")["mappable"])
@@ -1641,7 +1641,7 @@ class PresetsTest(unittest.TestCase):
         presets.apply_preset(groom, "curly")
         nodes = {n["name"]: n for n in groomlab.get_graph(groom)["nodes"]}
         self.assertAlmostEqual(nodes["curl"]["params"]["radius"], 0.045, places=5)
-        self.assertAlmostEqual(nodes["curl"]["params"]["frequency"], 4.0, places=4)
+        self.assertAlmostEqual(nodes["curl"]["params"]["frequency"], 2.65, places=4)  # 0.265 turns a unit of hair
 
         # Blend: the keyable ctl_curls takes the strands from sleek to curly.
         presets.apply_preset(groom, "blend_two_looks")

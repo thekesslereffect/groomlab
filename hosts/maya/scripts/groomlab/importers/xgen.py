@@ -367,7 +367,7 @@ def read_core(palette, desc, base_resolver, report):
         elif kind == "NoiseFXModule":
             op = _noise_op(get(module, "magnitude"), get(module, "frequency"), get(module, "correlation"),
                            seexpr.ramp(get(module, "magnitudeScale")), get(module, "mask"), what, mod_resolver,
-                           file_names, report, guide_length)
+                           file_names, report, guide_length, get(module, "preserveLength"))
         elif kind == "CoilFXModule":
             op = _coil_op(module, get, mod_resolver, file_names, report, what, guide_length)
         elif kind == "CutFXModule":
@@ -382,6 +382,17 @@ def read_core(palette, desc, base_resolver, report):
     if color:
         foreign.ops.append(color)
     return foreign
+
+
+def _keeps_length(preserve):
+    """XGen's `preserveLength` (0-100, 0 by default: a blend of the curve toward its old length) as
+    GroomLab's keepLength switch: on from half way. New Clump, Noise and Curl nodes keep length by
+    default, which XGen's modifiers do not, so the importer always says which."""
+    return _float(preserve, 0.0) >= 50.0
+
+
+def _igs_attr(node, attr, default):
+    return cmds.getAttr(node + "." + attr) if cmds.attributeQuery(attr, node=node, exists=True) else default
 
 
 def _core_clump(module, get, resolver, file_names, report, what, desc_path, guide_count):
@@ -428,6 +439,8 @@ def _core_clump(module, get, resolver, file_names, report, what, desc_path, guid
     if variance:
         params["strengthRandom"] = max(0.0, min(1.0, variance))
         report.approximated(what, "clumpVariance as Clump's strengthRandom")
+    # XGen lays clumped hairs tip to tip on the guide and gathers them to a line (no packing).
+    params.update(keepLength=_keeps_length(get(module, "preserveLength")), packing=0.0)
     op = ForeignOp("clump", params, source=what, inputs=inputs)
     if strength_map is not None:
         op.maps["strength"] = strength_map
@@ -456,14 +469,15 @@ def _mask(op, value, what, resolver, file_names, report):
         report.mapped(what + " mask", "the node's affect %g" % c)
 
 
-def _noise_op(magnitude, frequency, correlation, ramp, mask, what, resolver, file_names, report, guide_length):
+def _noise_op(magnitude, frequency, correlation, ramp, mask, what, resolver, file_names, report, guide_length,
+              preserve=0.0):
     mag, mag_map = _value_source(magnitude, what + " magnitude", resolver, file_names, report, "noise")
     freq = _float(seexpr.simplify(frequency)[1] if seexpr.simplify(frequency)[0] == "const" else None, 1.0)
     # XGen counts features per strand length; GroomLab's Noise (version 3) per scene unit, along the
     # hair (coherence strand) or through space (world): over the guides' median length either way.
     params = {"amplitude": mag * NOISE_AMPLITUDE_PER_MAGNITUDE * max(guide_length, 1e-6),
               "frequency": max(0.01, freq) * NOISE_FREQUENCY_PER_FREQUENCY / max(guide_length, 1e-6),
-              "coherence": "strand", "octaves": 1}
+              "coherence": "strand", "octaves": 1, "keepLength": _keeps_length(preserve)}
     if ramp:
         params["profile"] = ramp_keys(ramp[0], linear=ramp[1])
     corr_kind = seexpr.simplify(correlation) if correlation is not None else ("const", 0.0)
@@ -488,7 +502,7 @@ def _coil_op(module, get, resolver, file_names, report, what, guide_length):
     count, _ = _value_source(get(module, "count"), what + " count", resolver, file_names, report, "count")
     radius, radius_map = _value_source(get(module, "radius"), what + " radius", resolver, file_names, report, "radius")
     params = {"shape": "helix", "radius": radius, "frequency": count / max(guide_length, 1e-6), "randomness": 0.0,
-              "phaseRandom": 1.0}
+              "phaseRandom": 1.0, "keepLength": False}  # XGen's coil winds about the strand, adding length
     rr = seexpr.ramp(get(module, "radiusScale"))
     if rr:
         params["profile"] = ramp_keys(rr[0], linear=rr[1])
@@ -730,7 +744,8 @@ def read_igs(shape, base_resolver, report, work, max_guides=None):
         elif kind == "xgmModifierNoise":
             freq = cmds.getAttr(node + ".frequency")
             op = _noise_op(cmds.getAttr(node + ".magnitude"), freq, cmds.getAttr(node + ".correlation"),
-                           _ramp_attr(node, "magnitudeScale"), None, what, resolver, [], report, guide_length)
+                           _ramp_attr(node, "magnitudeScale"), None, what, resolver, [], report, guide_length,
+                           _igs_attr(node, "preserveLength", 0.0))
             _igs_mask(op, node, what, resolver, report, work, scalp)
             m = _attr_source(node, "magnitude", what + " magnitude", resolver, report, work, scalp, "noise")[1]
             if m is not None:
@@ -791,6 +806,7 @@ def _igs_clump(node, what, resolver, report, work, scalp, area):
     if variance:
         params["strengthRandom"] = max(0.0, min(1.0, variance))
         report.approximated(what, "clumpVariance as Clump's strengthRandom")
+    params.update(keepLength=_keeps_length(_igs_attr(node, "preserveLength", 0.0)), packing=0.0)
     op = ForeignOp("clump", params, source=what)
     if strength_map is not None:
         op.maps["strength"] = strength_map

@@ -71,7 +71,9 @@ KernelSet kernelsOf(const LookParams& params, const std::vector<StageInputs>& in
                 }
                 break;
             case StageKind::Noise: set |= bit(K::Noise) | bit(K::NoisePoints); break;
-            case StageKind::Curl: set |= bit(K::Curl) | bit(K::CurlAxes); break;
+            case StageKind::Curl:
+                set |= bit(stages[k].value2[2] != 0.0f ? K::CurlKeep : K::Curl) | bit(K::CurlAxes);  // (keepLength)
+                break;
             case StageKind::Width: break;  // (always)
             case StageKind::Part: set |= bit(K::Part); break;
             case StageKind::Gravity: set |= bit(K::Gravity); break;
@@ -2429,7 +2431,7 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
                 break;
             }
             case StageKind::Curl: {
-                kernel = Kernel::Curl;
+                kernel = p.value2[2] != 0.0f ? Kernel::CurlKeep : Kernel::Curl;  // (keepLength: look.slang CurlKeepCS)
                 if (sharesBase()) groups = (n + 255) / 256;  // (the CPU's: four strands a thread, look.slang curlFour)
                 const CurlInputs* in = p.flag[2] != 0 && k < r.inputs.size() ? r.inputs[k].curl.get() : nullptr;
                 if (p.flag[2] != 0 && !in) throw std::runtime_error("GPU preview: Curl's clumps missing");

@@ -569,7 +569,9 @@ COVERAGE_GRAPH = {
     "version": 1, "output": "output",
     "nodes": [{"name": "scalp", "type": "Scalp"},
               {"name": "scatter", "type": "Scatter", "params": {"density": 12.0, "length": 3.0}},
-              {"name": "width", "type": "Width", "params": {"width": 0.006, "profile": {"keys": [[0.0, 1.0], [1.0, 0.0]]}}},
+              # (randomness and tipTaper 0: the widths these checks set, alone; Width 2's defaults vary them.)
+              {"name": "width", "type": "Width", "params": {"width": 0.006, "profile": {"keys": [[0.0, 1.0], [1.0, 0.0]]},
+                                                            "randomness": 0.0, "tipTaper": 0.0}},
               {"name": "output", "type": "Output"}],
     "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},
                     {"from": "scatter", "to": "width", "input": "strands"},

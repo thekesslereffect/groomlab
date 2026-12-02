@@ -171,7 +171,10 @@ def comb_graph(length, spacing, colliders=()):
             "direction": {"expression": "normalize([%s * (1 + 2 * smoothstep(0.3, 0.9, $nz)), -0.5 + 1.2 * smoothstep(0.35, 0.9, $nz), -0.6 - 1.4 * smoothstep(0.3, 0.85, $nz)])" % side},
             "angle": 60.0, "start": 0.0, "end": 0.2, "along": "direction"}},
         {"name": "lift", "type": "Bend", "params": {"angle": 8.0, "end": 0.0}},
-        {"name": "hang", "type": "Gravity", "params": {"strength": 1.3, "stiffness": 0.2}},
+        # Gravity version 1 (by share of each guide): the guides combed down at any length, as the
+        # sheets have always had them. Version 2 hangs by real length, so short scale guides would
+        # stand, a change of the guides rather than of the presets the sheets compare.
+        {"name": "hang", "type": "Gravity", "version": 1, "params": {"strength": 1.3, "stiffness": 0.2}},
     ]
     chain = ["roots", "lengths", "part", "lift", "hang"]
     for i, name in enumerate(colliders):

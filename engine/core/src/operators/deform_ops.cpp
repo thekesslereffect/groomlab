@@ -363,11 +363,14 @@ private:
 // Strands bend from the root under their weight, toward `direction` (world -Y, or painted per
 // root in a color set). Walking from the root, each segment keeps its own shape relative to the
 // one before and turns further toward gravity by a share that grows with the hair hanging beyond
-// it (the load: the share of the length past the segment) and with how soft the strand is there
-// (1 - stiffness x stiffnessProfile, by arc length); the turns made above carry down the strand,
-// so a curl or a wave hangs as a whole. The rate is per unit of the strand's length, so the shape
-// does not depend on the point count. Fully stiff at the root (the profile's 1 there), strands
-// leave the scalp in their own direction. Strands bent into the scalp: a Collide after it.
+// it and with how soft the strand is there (1 - stiffness x stiffnessProfile, by arc length); the
+// turns made above carry down the strand, so a curl or a wave hangs as a whole, and the shape does
+// not depend on the point count. Version 2 (look.slang GRAVITY_*): the load is the real length
+// past the segment over hair's bending length (4.6 cm over `hairScale`, shorter wet, by the root's
+// width with `byWidth`), so short fur stands and long hair hangs, as real hair does; version 1's
+// load is the share of the strand's own length past the segment, the same droop at any length.
+// Fully stiff at the root (the profile's 1 there), strands leave the scalp in their own direction.
+// Strands bent into the scalp: a Collide after it.
 // Implemented from the behaviour artists know from Ornatrix's Gravity and Yeti's Bend;
 // nothing of theirs is used.
 class GravityOp : public Operator {
