@@ -24,6 +24,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QVector4D>
+#include <qpa/qwindowsysteminterface.h>
 #include <rhi/qrhi.h>
 
 #include <gtest/gtest.h>
@@ -5059,6 +5060,20 @@ QString testSettingsFolder() {
 
 }  // namespace groomlab::app
 
+namespace {
+// Each test starts with no key held. Qt keeps the last input event's modifiers as the keyboard's
+// (QGuiApplication::keyboardModifiers), so a test that sends a Shift+click would leave Shift "down"
+// for the next, and a button that reads Shift (the Roots card's Select root: Shift+click selects
+// every root shown) would act differently there.
+class NoKeysHeld : public ::testing::EmptyTestEventListener {
+    void OnTestStart(const ::testing::TestInfo&) override {
+        // (Through the window system, as a real key: an event sent to a widget leaves them as they are.)
+        QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+            nullptr, QEvent::KeyRelease, Qt::Key_Shift, Qt::NoModifier);
+    }
+};
+}  // namespace
+
 int main(int argc, char** argv) {
     // No window: the offscreen platform (ctest sets it too; a run by hand gets it here). A
     // QApplication, not a QGuiApplication: the panel tests make widgets.
@@ -5075,6 +5090,7 @@ int main(int argc, char** argv) {
     // The ImportCurves node (Alembic guides), as the app's main() registers it.
     groomlab::registerAlembicOperators(groomlab::OperatorRegistry::instance());
     ::testing::InitGoogleTest(&argc, argv);
+    ::testing::UnitTest::GetInstance()->listeners().Append(new NoKeysHeld);
     return RUN_ALL_TESTS();
 }
 

@@ -274,6 +274,16 @@ elseif(_tool_python)
         COMMAND "${_tool_python}" "${CMAKE_CURRENT_SOURCE_DIR}/engine/ui/check_ui_definitions.py")
     set_tests_properties(ui.definitions PROPERTIES LABELS "quick;core")
 endif()
+# The radial menu's profiles and the Radial Editor's server (engine/ui/radial_profiles.py: Maya's).
+if(GROOMLAB_PYTHON_EXECUTABLE)
+    set(_radial_python "${GROOMLAB_PYTHON_EXECUTABLE}")
+elseif(_tool_python)
+    set(_radial_python "${_tool_python}")
+endif()
+if(_radial_python)
+    add_test(NAME ui.radial_profiles COMMAND "${_radial_python}" "${CMAKE_CURRENT_SOURCE_DIR}/engine/ui/check_radial_profiles.py")
+    set_tests_properties(ui.radial_profiles PROPERTIES LABELS "quick;core")
+endif()
 
 # groomlab-cli's MCP server (engine/cli/mcp_server.h) played a scripted agent session as a client
 # would: a subprocess on stdin/stdout, files in a folder of its own as the server's root.

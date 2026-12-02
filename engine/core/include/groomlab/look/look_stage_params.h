@@ -120,6 +120,14 @@ std::array<std::string, kMappedFields> mappedParams(StageKind kind, const ParamS
 std::vector<std::string> stageMappedNames(StageKind kind);
 // Whether field `i`'s values may vary along the strands (read per point where they do).
 bool mappedPerPoint(StageKind kind, int i);
+// Noise's Hold at Braid Seams (holdAtBraidSeams on: seamHold, seamFalloff; issue 148): its
+// amplitude's values as read (field 0; a plain number: none) times
+// 1 - seamHold * smoothstep(braidIntersection, 0, seamFalloff) at each point of `in` (the strands
+// `which` alone, a view's: by the whole set's points), the channel a Braid before it writes, per
+// point. Any other stage, the hold off, or no such channel: as read. Every engine takes the field
+// so (the CPU's run, the GPU preview's chain): the kernels see one more mapped amplitude.
+void holdAtBraidSeams(StageKind kind, const ParamSet& params, const StrandSet& in, const std::vector<std::uint32_t>* which,
+                      FieldValues* amplitude);
 
 // The frames Bend, Direction, Transform and Displace take (RootInputs): each strand's scalp normal
 // and U direction at its root (none off the scalp), 8 floats a strand into `to` (every one written).

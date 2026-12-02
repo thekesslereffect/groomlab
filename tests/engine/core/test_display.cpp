@@ -437,18 +437,24 @@ TEST(Display, MovingGuidesDrawOverTheGroomedOnesDimmed) {
 }
 
 TEST(Display, TheTubeBrushsTubesShowAsWiresAndShadedSurfaces) {
-    // The tubes (every host's, as Maya's draw override shows them): shown while the Tube or Roots
-    // tool is up (toolTubes) or with every tool (tubes, the Tubes switch), drawn as the look says:
-    // wires (tubeWires; the selected ones apart) and/or shaded surfaces (tubeShaded); neither while
-    // not shown, whatever the look.
+    // The tubes (every host's, as Maya's draw override shows them): shown as the Tubes switch says
+    // (tubes), with every tool, the Tube and Roots tools too (issue #145: the switch hides them
+    // there as well; the tools turn it on as they start), drawn as the look says: wires (tubeWires;
+    // the selected ones apart) and/or shaded surfaces (tubeShaded); neither while not shown,
+    // whatever the look.
     const Scenario s = scenarios()[0];
     const DisplayInputs in = inputsFor(s);
     DisplayBuilder off;
     const DisplayFrame& none = off.update(in, s.settings);
     EXPECT_EQ(none.item(DisplayItemId::TubeWires).geometry->vertexCount(), 0u);
     EXPECT_EQ(none.item(DisplayItemId::TubeSurfaces).geometry->vertexCount(), 0u);
+    DisplaySettings tool = s.settings;
+    tool.toolTubes = true;  // the Tube tool up, the switch off: none
+    tool.tubeWires = true;
+    DisplayBuilder t;
+    EXPECT_EQ(t.update(in, tool).item(DisplayItemId::TubeWires).geometry->vertexCount(), 0u);
     DisplaySettings wires = s.settings;
-    wires.toolTubes = true;
+    wires.toolTubes = wires.tubes = true;
     wires.tubeWires = true;
     DisplayBuilder a;
     const DisplayFrame& w = a.update(in, wires);

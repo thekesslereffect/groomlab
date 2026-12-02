@@ -208,8 +208,8 @@ big clump (`upstreamChannel`, the channel that Clump numbers its clumps in), so 
 their shape and split into smaller ones. Give the second Clump's `clumpChannel` its own name
 (`subClumpId`) to keep both numbers. Linking a Clump to another Clump's `centers`, or adding a Clump
 after one, sets it up. After a **Braid**, `upstreamChannel` `braidSection` gathers small locks along
-each section of each braid, inside its tube: the braid keeps its shape and thickness, and the locks
-show from low strengths on. `upstreamClumpCurves` does the same with the `centers` input's curves.
+each section of each braid, inside its tube: the braid keeps its shape, thickness and outline (its
+flatness and bulges, all the way round each section), and the locks show from low strengths on. `upstreamClumpCurves` does the same with the `centers` input's curves.
 
 **Custom clump centers.** Connect strands or guides to Clump's `centers` input: a low-density
 Scatter, a guide group or a ToGuides node. Connecting `centers` sets `centersFrom` to
@@ -249,7 +249,7 @@ To keep strand lengths after clumping, add a **RestoreLength** after the Clump w
 | **Part** | Opens the hair at parting lines: hair near a part turns away to its side. `partsFrom` `painted` uses lines drawn with the Part tool; `auto` detects parts where the hair splits to both sides of a line (a parting combed into the guides). `splitAngle` sets the minimum split angle; `minLength` discards short ones, such as a whorl's center. | `partsFrom`, `width`, `strength` |
 | **MeshCut** | Trims strands where they intersect a mesh (a ColliderMesh): `outside` for an obstacle, `inside` for a haircut hull. | `keep`, `offset` |
 | **Curl** | Helical curls, planar waves, zigzags (kinky hair) or tight coils. `frequencyProfile` varies the curl frequency along the strand, `spacingRandom` varies the spacing between turns, and `coherence` `clump` curls each clump as one (ringlets). `weight` simulates curls stretching under their own weight: turns spread apart near the root, where more hair hangs below, and stay tight at the tip. Only hair hanging along `weightDirection` (down by default) stretches. | `shape`, `radius`, `frequency`, `weight` |
-| **Noise** | Random displacement. Applied to a `fraction` of the strands at high frequency, it gives frizz (`mode` `kinky` for sharp kinks). | `amplitude`, `frequency`, `fraction` |
+| **Noise** | Random displacement. Applied to a `fraction` of the strands at high frequency, it gives frizz (`mode` `kinky` for sharp kinks). After a Braid, **Hold at Braid Seams** keeps the noise down where the braid's sections cross (`seamHold` how much, `seamFalloff` how far from the seam), so the weave stays crisp while the lobes stay loose. | `amplitude`, `frequency`, `fraction`, `holdAtBraidSeams` |
 | **Wet** | Wet hair in one node: small clumps near the root merge into larger clumps toward the tip, each small clump nested inside one large clump. `wetness` sets the amount (animate it to dry the hair); `clumpSize` is the spacing of the largest clumps, `levels` the number of nested clump sizes. It also writes a `wetness` attribute that darkens the shading and raises the gloss in the viewport, the app and Arnold. | `wetness`, `clumpSize`, `levels` |
 | **Smooth** | Removes bends from strands, keeping roots and lengths. `scale` is the wavelength it removes, as a fraction of strand length: small values remove kinks, 1 straightens the whole strand. The result does not depend on point count. | `strength`, `scale` |
 | **Scatter** | Generates roots on the scalp. `density` is in strands per unit area (shown per cm²), and an input on the node from the start: a map or field linked there scales it (white: the slider's density). `layout` `uvGrid` places one root per cell of a UV grid (rows of fur, scale tracts). `previewAll` keeps every root in the viewport regardless of preview density, for a small number of large elements. `length` is the length of the straight strands it grows; an **Interpolate** after it gives them the guides' shapes and lengths, so with guides it only shows where no guide reaches (trim with the **Length** node). Past 2M strands the node notes it is heavy (a human head has about 100-150k hairs); past 50M it stops with an error. | `density`, `randomness`, `layout` |
@@ -476,7 +476,7 @@ have no Affect parameter.
 
 ## Blending two looks
 
-Branch after Interpolate into two looks and join them with a **Blend** node. Its `mix` (0: input
+Split the graph after Interpolate into two looks and join them with a **Blend** node. Its `mix` (0: input
 a, 1: input b) multiplied by its root-to-tip `profile` blends the shape and, with a **HairColor**
 in each branch, the color. Set `include` to `shape` to blend only the shape. Drive `mix` with a
 slider or a painted map to animate or paint it (the `blend_two_looks` preset). A plugged map is

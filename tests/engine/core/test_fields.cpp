@@ -170,6 +170,31 @@ TEST(Fields, AMapNamedByAnImageReadsItAtTheScalpsUvs) {
     std::filesystem::remove(path);
 }
 
+TEST(Fields, AGuideMapPaintedAlongTheGuidesIsReadPerPoint) {
+    // A guide map painted along the guides (the Paint tool's guide maps: a layer, which Interpolate
+    // writes along the strands as a point channel) reads per point; one never painted reads its min.
+    StrandSet strands;
+    strands.addStrand(1, {{0, 0, 0}, {0, 1, 0}, {0, 2, 0}});
+    strands.addPointChannel("mask", 0.0f) = {0.0f, 0.5f, 1.0f};
+    MapRef map{MapRef::Source::Guide, "mask"};
+    map.min = 0.0f;
+    map.max = 2.0f;
+    ParamSet params;
+    params.set("amount", ParamValue(map));
+    const ScalarField painted(params, "amount", nullptr);
+    painted.validate(strands);
+    EXPECT_TRUE(painted.perPoint());
+    EXPECT_FLOAT_EQ(painted.atPoint(strands, 0, 1), 1.0f);
+    EXPECT_FLOAT_EQ(painted.atPoint(strands, 0, 2), 2.0f);
+    MapRef blank{MapRef::Source::Guide, "unpainted"};
+    blank.min = 0.25f;
+    blank.max = 1.0f;
+    params.set("amount", ParamValue(blank));
+    const ScalarField none(params, "amount", nullptr);
+    EXPECT_NO_THROW(none.validate(strands));
+    EXPECT_FLOAT_EQ(none.at(strands, 0), 0.25f);
+}
+
 TEST(Fields, AFieldNodeDrivesScatterDensityWithItsMaximum) {
     // An expression map as a node, 1 on the left half and 0 on the right: Scatter's own density
     // (400) multiplies it, so the left half scatters at 400 and the right not at all.

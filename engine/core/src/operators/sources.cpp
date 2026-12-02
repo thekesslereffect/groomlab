@@ -351,6 +351,7 @@ private:
             out.hasTube = true;
             out.tube = g.tube;
             out.tube.scaleWidth(scale);
+            out.tubeScale = scale;  // (as flatten() hands it on: Scatter's guideRadius reads it)
             out.frameUp = g.frameUp;
             // Where its root lies, as flatten() hands it on: its root loop above all, without which
             // a Scatter's guideRadius took a big root's footprint through the head (no depth limit

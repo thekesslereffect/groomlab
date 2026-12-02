@@ -67,7 +67,7 @@ public:
     // The radial menu's Visibility > Select: a pick of any group or level decides which guides show
     // (the rest hidden, kHiddenLayer), the selection left alone.
     bool hideOthers = false;
-    // The radial menu's Selects (Masking, Quick Select): a pick takes any guide shown, whatever
+    // The radial menu's Selects (its Select tool item): a pick takes any guide shown, whatever
     // group or level the tool is set to (groomlab.select_tool sets it back).
     bool anyGroup = false;
     // Symmetry ("none", "x" or "topology", as the brushes name it): a pick takes each picked

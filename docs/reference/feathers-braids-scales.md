@@ -247,6 +247,37 @@ groomlab.add_braid(groom, ["braidCurve1"], style="three", width=0.25, tightness=
   section's hair only. The contacts fade in and out over a short stretch, so the clumping changes
   quickly there: a **SmoothChannel** between the Braid and the Clump (`channel` braidPress,
   `length` about a crossing's length) spreads the change along the hair, without kinks.
+- **Seams and bulge** (`braidIntersection`, `bulge`, issue 148): the node writes a per-point
+  channel, 1 where a strand lies at or inside another section (the seams where the sections meet
+  and run into each other), falling to 0 `intersectionFalloff` braid widths from every other
+  section (the free bulk of each lobe), none on the way in or down a tail. `bulge` swells the
+  sections where that mask is low: round, puffed lobes between tight seams, as a sculpted braid
+  (the section tubes too); it is a factor on the section's size with no upper limit (1: twice as
+  big at the most). `bulgeOffsetAlong` moves the bulge's center along the braid, in crossings
+  (above 0 toward the end, below toward the root); `bulgeOffsetOut` pushes it through the braid's
+  thickness, out of the scalp (below 0: toward it), times the section's size. Noise after the Braid: its **Hold at Braid
+  Seams** switch, with `seamHold` (how much less at a seam, 1: none) and `seamFalloff` (how far
+  from the seams, on the mask), holds its amplitude back at the seams, so a big noise lifts the
+  lobes and leaves the seams tight (the same on the GPU preview: its amplitude's per-point values
+  held back). Any node reads the mask as `$braidIntersection`.
+- **Maps on the braid's guides** (issue 148): a guide map painted on a braid's guide (the
+  braids input's, which Interpolate does not blend the hair from) reaches the hair braided along it:
+  each braided point takes the map's value where it lies along the braid (a point channel of the
+  map's name; its value at the root as a strand channel), so a Noise, Clump or any node reading
+  that map works on the braid's hair. Hair in no braid keeps what it had.
+- **Along the braid** (issue 148): `frequencyProfile` sets how close the crossings are from start
+  to end (0.5 as `tightness` says, 1 twice as many, 0 half); `twist` (degrees) turns the braid
+  about its path, spread by `twistProfile`. Layers painted on a braid's guide scale it along its
+  length: `braidWidth`, `braidFrequency`, `braidTwist` (a share of `twist`), `braidThickness`
+  (darker: flatter) and `braidBulge` (the `...Layer` params rename them); white leaves it as set.
+  The braid follows its tube's own width, flatness and twist along it, as the Tube brush painted
+  them, against the tube's root, on top of its settings (`tubeFollow`; a Braid made before
+  version 3 doesn't until it is upgraded): joined by tube, the marked tube's; joined by region,
+  its guide's tube, against an untouched tube (the default width, round, no twist): Fill and the
+  Tube brush scale the braid's own width, flatness and twist, and the node's sliders still work on
+  top. A guide a region braid grows along draws its tube as the braid is (the
+  braid's width, flatness and turn along it: GroomSession::braidParentTubes), so with the Tube
+  tool its tube shows the braid, and brushing it reshapes the braid.
 
 
 ## Buns

@@ -30,9 +30,9 @@ constexpr qreal kMargin = 8.0;  // from the host's edges
 // A held drag opens a submenu once it is this far toward its pill (a share of the pill's distance).
 constexpr qreal kOpenShare = 0.8;
 
-// A compass point's direction (y down): N up, then clockwise.
-QPointF direction(int position) {
-    const qreal a = position * kPi / 4.0;
+// A slot's direction (y down) in a ring of `slots`: 0 up, then clockwise (8: the compass points).
+QPointF direction(int position, int slotCount = 8) {
+    const qreal a = position * 2.0 * kPi / slotCount;
     return {std::sin(a), -std::cos(a)};
 }
 
@@ -73,6 +73,11 @@ MarkingMenu::MarkingMenu(QWidget* host) : QWidget(host) {
     hide();
 }
 
+void MarkingMenu::setRootSlots(int slotCount) {
+    rootSlots_ = std::clamp(slotCount, kMinSlots, kMaxSlots);
+    for (Level& level : levels_) layoutLevel(level);
+}
+
 void MarkingMenu::setItems(std::vector<Item> items) {
     items_ = std::move(items);
     const QPointF at = levels_.empty() ? QPointF() : levels_.front().center;
@@ -105,7 +110,7 @@ void MarkingMenu::layoutLevel(Level& level) {
     for (std::size_t i = 0; i < items.size(); ++i) {
         const Item& item = items[i];
         if (item.position < 0) continue;
-        const QPointF d = direction(item.position);
+        const QPointF d = direction(item.position, slotsOf(level));
         const QPointF anchor(d.x() * kReachX, d.y() * kReachY);
         const qreal w = pillWidth(item);
         qreal left = anchor.x() - w / 2.0;
@@ -145,10 +150,11 @@ int MarkingMenu::itemAt(QPointF at) const {
     if (length < deadZone()) return -1;
     // The item whose direction is closest (within the eighth around it).
     int best = -1;
-    qreal bestDot = std::cos(kPi / 8.0) - 1e-6;
+    const int slotCount = slotsOf(level);
+    qreal bestDot = std::cos(kPi / slotCount) - 1e-6;
     for (std::size_t i = 0; i < items.size(); ++i) {
         if (items[i].position < 0) continue;
-        const QPointF dir = direction(items[i].position);
+        const QPointF dir = direction(items[i].position, slotCount);
         const qreal dot = (d.x() * dir.x() + d.y() * dir.y()) / length;
         if (dot > bestDot) {
             bestDot = dot;

@@ -33,6 +33,7 @@ struct Guide {
     // tubes themselves (and the levelTubes alike).
     bool hasTube = false;
     TubeProfile tube;
+    float tubeScale = 1.0f;  // the scale its tube's widths were taken at (a guide hierarchy's: flatten)
     Vec3f frameUp{1, 0, 0};
     // A drawn root's tube or a slice of one: the direction across the scalp its footprint is laid
     // along (GuideHierarchy: its root's, a slice its parent's, so the slices of a root lie as one).

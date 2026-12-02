@@ -28,7 +28,7 @@
 // from the cell, so a grid keeps its strands while the scalp deforms; a density map thins it.
 //
 // Around the guides (guideRadius): roots within guideRadius of a guide's root, or, for a guide
-// whose tube was set (tube.h: TubeProfile::edited: a shape, or a sized round tube; whether or not
+// whose tube was set (tube.h: TubeProfile::editedAt its tubeScale: a shape, or a sized round tube; whether or not
 // an Interpolate fills it), on its root footprint instead (the root section laid flat on the scalp, TubeSpine::setRootSurface,
 // as Interpolate's fillTubes finds the strands it fills) or within tubeMargin of its outline (in
 // half-widths, Interpolate's tubeBlend's measure): so a flat blade's or a ribbon's footprint is
@@ -470,7 +470,8 @@ public:
     std::vector<PortSpec> inputs() const override { return {{"scalp", PortType::Mesh}, {"guides", PortType::Guides, true}}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            // (Per cm²: a head of hair is 80 to 120, so the slider runs to 200; fur and more are typed.)
+            // (Per cm²: a real scalp grows about 160 to 230 hairs, in 70 to 100 follicular units; the
+            // slider runs to 200, fur and more are typed.)
             notAnimatable({"density", 80.0, "Strands per unit area (mappable: texture, color set, expression, guide layer)", "density"})
                 .atLeast(0)
                 .soft(0, 200)
@@ -645,7 +646,7 @@ public:
             auto around = [&](const Guide& g) {
                 if (g.points.empty()) return;
                 const Vec3f root = binding.stablePosition(g.root, g.points[0]);
-                if (g.hasTube && g.tube.edited() && g.points.size() >= 2) {
+                if (g.hasTube && g.tube.editedAt(g.tubeScale) && g.points.size() >= 2) {
                     shaped->add(g, root, surface.contains(g.root) ? surface.normal(g.root) : Vec3f{},
                                 g.rootAcross.length() > 0.5f ? g.rootAcross
                                                              : (surface.contains(g.root) ? surface.acrossAt(g.root) : Vec3f{}));
@@ -1091,7 +1092,10 @@ private:
             if (!g.points.empty()) h = hashFloat(hashFloat(hashFloat(h, g.points[0].x), g.points[0].y), g.points[0].z);
             h = hashCombine(h, g.attributes.size());
             for (const auto& [name, value] : g.attributes) h = hashFloat(hashString(h, name), value);
-            if (!footprints || !g.hasTube || !g.tube.edited() || g.points.size() < 2) return hashCombine(h, 0x70u);
+            // A guide map painted along the guides: read at the root point (the guide sampler).
+            h = hashCombine(h, g.pointAttributes.size() + 0x9A7u);
+            for (const auto& [name, layer] : g.pointAttributes) h = hashFloat(hashString(h, name), layer.empty() ? -1.0f : layer.front());
+            if (!footprints || !g.hasTube || !g.tube.editedAt(g.tubeScale) || g.points.size() < 2) return hashCombine(h, 0x70u);
             h = hashTube(hashCombine(h, g.tube.roll.size() + 0x7EBEu), g.tube);
             for (const float r : g.tube.roll) h = hashFloat(h, r);
             h = hashCombine(h, g.points.size());
@@ -1141,8 +1145,13 @@ private:
                             if (g.points.empty()) continue;
                             const Vec3f p = binding.stablePosition(g.root, g.points.front());
                             k = hashFloat(hashFloat(hashFloat(k, p.x), p.y), p.z);
+                            const auto layer = g.pointAttributes.find(map->name);  // painted along it: its root's
                             const auto it = g.attributes.find(map->name);
-                            k = it == g.attributes.end() ? hashCombine(k, 0xAB5u) : hashFloat(k, it->second);
+                            if (layer != g.pointAttributes.end() && !layer->second.empty()) {
+                                k = hashFloat(hashCombine(k, 0x9A7u), layer->second.front());
+                            } else {
+                                k = it == g.attributes.end() ? hashCombine(k, 0xAB5u) : hashFloat(k, it->second);
+                            }
                         }
                     }
                 }

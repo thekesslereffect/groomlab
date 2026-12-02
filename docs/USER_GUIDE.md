@@ -125,6 +125,9 @@ The tools are the same in Maya, the standalone app and Blender, in the same orde
 - **Paint** paints the map picked in the Paint tab (see Paint maps in section 3). To paint how
   thick the hair is or where it grows, make the map with **+ New Map > for a setting** (Width,
   Density...); Ctrl paints toward 0, so it thins the hair or takes it away.
+  Opening the Paint tab starts painting; the **Paint** button at the top of its card shows
+  pressed while it is on. Click it to stop (Maya's Q stops it too) and again to paint again. It
+  stays on while you pick other maps.
 
 ### Brush settings
 
@@ -175,18 +178,31 @@ S to pick it; move onto a submenu and its own ring opens around the cursor, so y
 the next direction. Let go without moving and the menu stays open for clicks: **Esc**, a
 right-click or a click in the middle goes back a ring; a click away (or Alt+S again) closes it.
 
-**Your shortcut and size:** GroomLab > **Radial Menu Settings...** sets another shortcut (any key
-with its modifiers; in Maya it goes into the GroomLab hotkey set, and the old key gets back what
-Maya's own set gave it) and the menu's size, 75% to 250%. Rolling the mouse wheel over the open menu
-resizes it too. Both are remembered.
+**Your shortcut and size:** GroomLab > Settings > **Radial Menu Settings...** sets another
+shortcut (any key with its modifiers; in Maya it goes into the GroomLab hotkey set, and the old key
+gets back what Maya's own set gave it) and the menu's size, 75% to 250%. Rolling the mouse wheel over
+the open menu resizes it too. Both are remembered.
+
+**Your own radial menus (profiles):** the same window holds the **Radial Editor** (in Maya inside
+the window; the app opens it in your web browser with **Open Radial Editor...**). Each profile is a
+radial menu of your own: drag items between slots, add tools, actions, brush options and submenus,
+change the number of slots in the first ring (4 to 16) and the look (pills or pie wedges), and try it
+in **Test**. **Default** is GroomLab's menu and can't be changed: **Save as...** makes your changes a
+profile of your own. The **Profile** menu makes new profiles, duplicates, renames and deletes them,
+and **imports** and **exports** them (a `.radialmenu.json` file to share or keep). **Use in
+GroomLab** (or the **Profile** list in the settings) picks the one Alt+S opens; the next Alt+S shows
+it, no restart. Profiles are kept in your GroomLab folder (`%APPDATA%\GroomLab\radial_menus` on
+Windows), so Maya and the app show the same ones.
+
+The table below is the **Default** menu.
 
 | Direction | Ring | What it holds |
 | --- | --- | --- |
-| Down | **Masking** | **Full** (every guide unfrozen), **Empty** (every guide frozen), **Select** (the Select tool: lasso the guides to work on, from any group or level, the rest freeze; it stays on to refine), **Quick Select** (the same, any group too, for one pick, then back to the brush you had), **Mask Brush** (the Freeze brush) |
-| Left | **Visibility** | **Select** (lasso the guides to keep shown, from any group: the rest hide; the selection and mask stay as they are), **Show All** (every guide and every guide group, the Guides panel's eyes on), **Invert** (hidden and shown swap), **Hide Hair** / **Show Hair**, **Hide Guides** / **Show Guides** (each says what it will do), **Groups** (the guide groups to work with, in their colors: pick one and the others hide; pick another to add it, a shown one again to hide it, the last one shown to show them all; the Guides panel's eyes follow; past eight, **More** holds the rest) |
-| Up-left | **Brushes A** | Draw, Comb, Slide, Smooth, Tube, Roots, Flow, Place |
-| Up-right | **Brushes B** | Lift, Swing, Attract, Part, Cut, Erase |
-| Right | **Brush Options** | The picked brush's options: Comb's **Stretch**; Smooth's **All**, **Length**, **Shape**, **Curve**; Tube's **Width**, **Flatness**, **Twist**, **Always Visible** (the tubes shaded whatever the brush); Roots' **Draw Root** (click a root tube's outline on the scalp), **Edit Roots** (the root tubes' outlines to edit; again: Finish edit) |
+| Left | **Visibility** | **Selected** (lasso the guides to keep shown, from any group: the rest hide; the selection and mask stay as they are), **Show All** (every guide and every guide group, the Guides panel's eyes on), **Invert** (hidden and shown swap), **Hide Hair** / **Show Hair**, **Hide Guides** / **Show Guides** (each says what it will do), **Groups** (the guide groups to work with, in their colors: pick one and the others hide; pick another to add it, a shown one again to hide it, the last one shown to show them all; the Guides panel's eyes follow; past eight, **More** holds the rest) |
+| Up-left | **Create** | Place, Draw, Roots, Clone, Part, Flow |
+| Up | **Trim** | Comb, Slide, Smooth, Swing, Attract, Tube |
+| Up-right | **Trim** | Cut, Length, Length Keys, Erase |
+| Right | **Brush Options** | The picked brush's options: Comb's **Stretch** and **Add points** (with Stretch, a guide gains points as it grows); Smooth's **All**, **Length**, **Shape**, **Curve**; Tube's **Width**, **Flatness**, **Twist**, **Make Braid**, **Unbraid**; Roots' **Draw Root** (click a root tube's outline on the scalp), **Edit Roots** (the root tubes' outlines to edit; again: Finish edit), **Select Root** (click a root's middle to select it; again: Draw Root) |
 
 A **hidden** guide is not drawn, can't be selected and no brush touches it, but the hair it guides
 still grows. Hiding is saved with the groom and is one undo step, as freezing is. Blender keeps its
@@ -330,8 +346,9 @@ Add a **Clump**. By default it picks its own clump centers among the strands (`c
   `centersFrom` `inputCurves`, and keep the radius small. Click the field and type a negative value,
   or right-click it for **Set Range**.
 - **Locks and ribbons:** `volumize` gathers strands into round locks instead of onto the center
-  (dreads, wet strings), `volumizeProfile` shaping the lock root to tip; a **Twist** node after it turns them into ropes. `flatness` squashes clumps
-  into flat ribbons (wet hair); `flatten` says which way they lie.
+  (dreads, wet strings), `volumizeProfile` shaping the lock root to tip; a **Twist** node after it
+  turns them into ropes. `flatness` squashes clumps into flat ribbons (wet hair); `flatAlong` says
+  which way they lie (along the scalp, at random per clump, or along `flatDirection`).
 
 ### Shape and detail
 
@@ -358,11 +375,11 @@ Add a **Clump**. By default it picks its own clump centers among the strands (`c
 - **Collide**, best last, keeps strands off the scalp and any collider. It keeps a distance field,
   so brushing with it in the graph stays fast; `method` `exact` is slower and the reference. By
   default a strand that meets a surface folds flat onto it. For a softer meeting (hair settling on
-  a floor or a shoulder), raise `softness`: strands start curving away that far above the offset
-  instead of kinking where they touch. `smoothing` (a length along the strand) spreads the push
-  back toward the root, so the strand bends onto the surface over that length and lies along it,
-  keeping its length. Neither ever leaves a point inside the surface. Both act on the collider
-  (the floor, a shoulder); the scalp, which the hair grows from, keeps its firm push.
+  a floor or a shoulder), raise `softness` (a length along the strand): the push spreads back toward
+  the root over that length, so the strand curves onto the surface before it touches, then slides
+  along it, keeping its length, instead of kinking where it meets it. No point is ever left inside
+  the surface. It acts on the collider (the floor, a shoulder); the scalp, which the hair grows
+  from, keeps its firm push.
 - **SelfCollide** stops hair passing through itself: where strands are packed tighter than
   `packing` (the share of space hair may fill), they are pushed apart, so layers rest on one
   another and hair gains volume where it piles up (behind the ears, over a collar, at the crown).

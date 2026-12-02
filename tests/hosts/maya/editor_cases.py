@@ -2426,7 +2426,8 @@ class GraphEditorTest(unittest.TestCase):
         self.assertEqual([round(b.value(), 4) for b in panel.key_widgets["dye"].boxes], [0.2, 0.4, 0.6])
         # Typed values reach the swatch too.
         boxes = panel.key_widgets["dye"].boxes
-        boxes[0].setValue(0.9)
+        boxes[0].lineEdit().setText("0.9")  # typed: Qt reads the text, then editing finishes
+        boxes[0].interpretText()
         boxes[0].editingFinished.emit()
         wait(30)
         self.assertAlmostEqual(panel.key_widgets["dye"].swatch.rgb[0], 0.9, places=4)
@@ -4965,7 +4966,8 @@ class DockableWindowsTest(unittest.TestCase):
             window.close()
 
     def test_the_map_shown_while_painting_goes_away_after(self):
-        # Painting shows the map on the strands and the scalp; turning Paint off (the tile again,
+        # Painting a vertex map shows it on the scalp (the strands as they were, issue #145); turning
+        # Paint off (the tile again,
         # another tool, Maya's own tool) puts back what showed before. A view the artist turned
         # on themselves while painting stays.
         from groomlab.ui import palette
@@ -4981,14 +4983,14 @@ class DockableWindowsTest(unittest.TestCase):
             # The tile on, then off.
             window.buttons["paint"].click()
             self.app_events()
-            self.assertEqual(shown(), (2, "mask"))
+            self.assertEqual(shown(), (before[0], "mask"))
             window.buttons["paint"].click()
             self.app_events()
             self.assertEqual(shown(), before)
             # Another GroomLab tool.
             window.buttons["paint"].click()
             self.app_events()
-            self.assertEqual(shown(), (2, "mask"))
+            self.assertEqual(shown(), (before[0], "mask"))
             window.activate("comb")
             self.app_events()
             self.assertEqual(shown(), before)
@@ -5001,7 +5003,7 @@ class DockableWindowsTest(unittest.TestCase):
             # Back to the Tools tab: done painting (no brush left painting a map out of sight).
             window.buttons["paint"].click()
             self.app_events()
-            self.assertEqual(shown(), (2, "mask"))
+            self.assertEqual(shown(), (before[0], "mask"))
             window.show_tab("tools")
             self.app_events()
             self.assertEqual(shown(), before)
@@ -5010,7 +5012,7 @@ class DockableWindowsTest(unittest.TestCase):
             # GroomLab's Select tool from elsewhere (a shelf button, a script).
             window.buttons["paint"].click()
             self.app_events()
-            self.assertEqual(shown(), (2, "mask"))
+            self.assertEqual(shown(), (before[0], "mask"))
             groomlab.select_tool()
             window.poll()
             self.assertEqual(shown(), before)
@@ -5220,7 +5222,7 @@ class DockableWindowsTest(unittest.TestCase):
             self.assertEqual(tab.current(), "tint")
             self.assertEqual(tab.current_channels(), 4)
             row = tab.list.itemWidget(tab.list.currentItem())
-            self.assertEqual((row.label.full_text(), row.tag.text()), ("tint", "RGBA"))
+            self.assertEqual((row.label.full_text(), row.tag.text()), ("tint", "Vertex \u00b7 RGBA"))
             self.assertTrue(tab.color_row.isVisibleTo(window))
             self.assertFalse(tab.value_row.isVisibleTo(window))
             # Painting: the tool gets the color and channels, and each change after.

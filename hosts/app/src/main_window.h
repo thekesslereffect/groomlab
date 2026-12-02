@@ -895,7 +895,6 @@ private:
     Viewport* viewport_ = nullptr;
     OverlayHost* host_ = nullptr;
     MarkingMenu* markingMenu_ = nullptr;
-    int quickSelectBack_ = -1;  // Quick Select: the Viewport::ToolMode to go back to after one pick (-1 none)
     QShortcut* radialShortcut_ = nullptr;  // the radial menu (Alt+S to start with)
     AppShell* shell_ = nullptr;
     bool layoutShown_ = false;     // the first showing set the docks' sizes (or a saved layout did)
@@ -1009,6 +1008,7 @@ private:
     bool lookdevWanted_ = true;  // the Lookdev box: the colored modes draw lines while they are on
     bool hairVisible_ = true;   // the Groom Tools' eye: the hair
     bool rootsHide_ = false;    // Edit roots hides the guides (redisplay)
+    bool toolTubesEye_ = false;  // the Tube or Roots tool turned the Tubes switch on (refreshTool turns it off after)
     QMenu* presetsMenu_ = nullptr;
     QAction* undo_ = nullptr;
     QAction* redo_ = nullptr;

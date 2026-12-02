@@ -19,7 +19,8 @@
 namespace groomlab {
 
 // A guide attribute blended from the nearest guide roots (rest pose), as
-// Interpolate blends it into strands: inverse-distance weights of 4 guides.
+// Interpolate blends it into strands: inverse-distance weights of 4 guides. A guide
+// painted along its length (a per-point layer) gives its root point's value.
 struct ScalarField::GuideSampler {
     std::vector<Vec3f> roots;
     std::vector<float> values;
@@ -31,6 +32,12 @@ struct ScalarField::GuideSampler {
         for (const Guide& g : guides.guides()) {
             if (g.points.empty()) continue;
             roots.push_back(cage.stablePosition(g.root, g.points.front()));
+            auto layer = g.pointAttributes.find(name);
+            if (layer != g.pointAttributes.end() && !layer->second.empty()) {
+                values.push_back(layer->second.front());
+                carried = true;
+                continue;
+            }
             auto it = g.attributes.find(name);
             values.push_back(it == g.attributes.end() ? 0.0f : it->second);
             carried = carried || it != g.attributes.end();
@@ -238,13 +245,13 @@ void ScalarField::validate(const StrandSet& strands) const {
         return;
     }
     if (hasMap_ && map_.source == MapRef::Source::Guide) {
+        // A guide map: painted along the guides (Interpolate writes it along the strands, a point
+        // channel), one value a guide (a strand channel), or read off the guides themselves. None of
+        // those (a map made, nothing painted yet): black everywhere, its min.
+        boundPointChannel_ = strands.pointChannel(map_.name);
         boundStrandChannel_ = strands.strandChannel(map_.name);
         boundStrands_ = &strands;
         boundPoints_ = strands.pointCount();
-        if (!boundStrandChannel_ && !guideSampler_) {
-            throw GraphError("param '" + param_ + "': no guide layer '" + map_.name +
-                             "' on the strands (Interpolate writes it; paint it on the guides)");
-        }
     }
     if (hasMap_ && map_.source == MapRef::Source::Attribute) {
         // A point channel of the name (a per-point guide layer Interpolate
@@ -294,7 +301,7 @@ bool ScalarField::perPoint() const {
     if (!hasMap_) return false;
     if (field_) return field_->perPoint();
     if (map_.source == MapRef::Source::Expression) return boundStrands_ ? bound_.perPoint : expression_.readsPointVariables();
-    if (map_.source == MapRef::Source::Attribute) return boundPointChannel_ != nullptr;
+    if (map_.source == MapRef::Source::Attribute || map_.source == MapRef::Source::Guide) return boundPointChannel_ != nullptr;
     return false;
 }
 
@@ -309,9 +316,13 @@ float ScalarField::at(const StrandSet& strands, std::size_t s) const {
         return map_.min + (map_.max - map_.min) * expression_.evaluate(strands, s, scalp_, bound);
     }
     if (map_.source == MapRef::Source::Guide) {
+        if (const std::vector<float>* points = pointChannelOn(strands)) {  // painted along the guides: the root's
+            return map_.min + (map_.max - map_.min) * (*points)[strands.strandBegin(s)];
+        }
         if (const std::vector<float>* channel = strandChannelOn(strands)) {
             return map_.min + (map_.max - map_.min) * (*channel)[s];
         }
+        if (!guideSampler_) return map_.min;  // nothing painted yet
         return atRoot(strands.roots()[s]);
     }
     if (map_.source != MapRef::Source::Attribute) return atRoot(strands.roots()[s]);
@@ -335,7 +346,7 @@ float ScalarField::atPoint(const StrandSet& strands, std::size_t s, std::size_t 
         if (!perPoint) return map_.min + (map_.max - map_.min) * expression_.evaluate(strands, s, scalp_, bound);
         return map_.min + (map_.max - map_.min) * expression_.evaluatePoint(strands, s, point, scalp_, bound);
     }
-    if (map_.source == MapRef::Source::Attribute) {
+    if (map_.source == MapRef::Source::Attribute || map_.source == MapRef::Source::Guide) {
         if (const std::vector<float>* points = pointChannelOn(strands)) {
             return map_.min + (map_.max - map_.min) * (*points)[strands.strandBegin(s) + point];
         }

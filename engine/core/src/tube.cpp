@@ -458,9 +458,10 @@ bool TubeProfile::shaped() const {
     return false;
 }
 
-bool TubeProfile::edited() const {
+bool TubeProfile::editedAt(float scale) const {
     if (shaped()) return true;
-    const float plain = TubeProfile{}.width.front();
+    if (!(scale > 0.0f) || !std::isfinite(scale)) scale = 1.0f;
+    const float plain = TubeProfile{}.width.front() * scale;
     for (const float w : width) {
         if (!(std::abs(w - plain) <= kPlainTubeTolerance * plain)) return true;
     }

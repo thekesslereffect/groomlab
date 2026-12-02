@@ -94,6 +94,24 @@
       "type": "object", "additionalProperties": false, "required": ["items", "brushOptions"],
       "properties": {
         "about": {"type": "string"},
+        "slots": {"type": "integer", "minimum": 4, "maximum": 16, "description": "The root ring's slot count (8 when missing: the compass points). Other counts place the root's items by number, 0 at the top, clockwise; the submenus keep 8"},
+        "style": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "shape": {"enum": ["pills", "pie"]},
+            "diameter": {"type": "number", "minimum": 120, "maximum": 800},
+            "hole": {"type": "number", "minimum": 0.1, "maximum": 0.8},
+            "gap": {"type": "number", "minimum": 0, "maximum": 10},
+            "ringWidth": {"type": "number", "minimum": 0.4, "maximum": 1.5},
+            "subSpan": {"type": "number", "minimum": 10, "maximum": 100},
+            "background": {"$ref": "#/$defs/color"},
+            "hover": {"$ref": "#/$defs/color"},
+            "text": {"$ref": "#/$defs/color"},
+            "brushColors": {"type": "boolean"},
+            "emptyWedges": {"type": "boolean"},
+            "iconAbove": {"type": "boolean"}
+          }
+        },
         "items": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/radialItem"}},
         "brushOptions": {
           "type": "object", "additionalProperties": false, "required": ["positions", "tools"],
@@ -141,10 +159,11 @@
     "radialItem": {
       "type": "object", "additionalProperties": false, "required": ["position"],
       "properties": {
-        "position": {"$ref": "#/$defs/compass"}, "label": {"type": "string", "minLength": 1}, "tip": {"type": "string"},
+        "position": {"anyOf": [{"$ref": "#/$defs/compass"}, {"type": "integer", "minimum": 0, "maximum": 15}]}, "label": {"type": "string", "minLength": 1}, "tip": {"type": "string"},
         "icon": {"type": "string"}, "tool": {"type": "string"}, "action": {"$ref": "#/$defs/id"},
         "offLabel": {"type": "string", "minLength": 1},
         "generator": {"enum": ["brushOptions", "guideGroups"]},
+        "span": {"type": "number", "minimum": 10, "maximum": 100},
         "items": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/radialItem"}}
       }
     },

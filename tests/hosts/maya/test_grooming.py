@@ -1425,20 +1425,20 @@ class GroomingTest(unittest.TestCase):
             self.assertLess(posed[i][-1].distanceTo(root + (rest[i][-1] * carry - root) * k), 0.02)  # the tip with it
 
     def test_leaving_the_paint_brush_puts_the_view_back(self):
-        # Painting shows the map on the strands and the scalp; another brush, or another tool
-        # (Q), puts back what showed before, without an undo step of its own.
+        # Painting a vertex map shows it on the scalp alone (the strands as they were, issue #145);
+        # another brush, or another tool (Q), puts back what showed before, without an undo step of
+        # its own.
         from groomlab import painting
         from groomlab.brushes import brush_tool
         def view():
             return [cmds.getAttr(self.groom + ".strandColorMode"), cmds.getAttr(self.groom + ".scalpMapDisplay") or ""]
         before = view()
         name = groomlab.paint_param(self.groom, "scatter", "density", kind="vertices")
-        self.assertEqual(cmds.getAttr(self.groom + ".strandColorMode"), 2)
-        self.assertEqual(cmds.getAttr(self.groom + ".scalpMapDisplay"), name)
+        self.assertEqual(view(), [before[0], name])
         brush_tool("comb")
         self.assertEqual(view(), before)
         groomlab.paint_map(self.groom, name)
-        self.assertEqual(cmds.getAttr(self.groom + ".strandColorMode"), 2)
+        self.assertEqual(view(), [before[0], name])
         cmds.setToolTo("selectSuperContext")
         painting._tool_changed()  # Maya's ToolChanged event (not sent without a UI)
         self.assertEqual(view(), before)
