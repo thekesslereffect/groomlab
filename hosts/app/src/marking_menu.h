@@ -5,8 +5,8 @@
 // ZBrush, from engine/ui/marking_menu.json's radialMenu: rings of pills around the cursor, eight
 // compass points each. A ring's item is a tool (a brush), an action of the definitions, a brush
 // option (a setting's switch, or one of its values) or a submenu, whose own ring opens around
-// its pill: Masking (S), Visibility (W), Brushes A (NW), Brushes B (NE) and Brush Options (E, the
-// picked brush's, made each time it opens: AppActions::radialMenuItems).
+// its pill: Visibility, the brushes and Brush Options (the picked brush's, made each time it
+// opens: AppActions::radialMenuItems), as marking_menu.json places them.
 //
 // Alt+S (MainWindow's shortcut, popupHeldKey): the root ring opens around the cursor at once, no
 // click; move toward an item and let S go to pick it. A held button works the same (popup with
@@ -46,18 +46,23 @@ public:
     struct Item {
         enum class Kind { Tool, Action, Option, Submenu };
         Kind kind = Kind::Tool;
-        std::string id;       // a tool's id ("comb"), an action's ("mask.full"), an option's setting ("stretch")
+        std::string id;       // a tool's id ("comb"), an action's ("visibility.invert"), an option's setting ("stretch")
         std::string value;    // Option: the setting's value it picks ("all"); "" a switch
         QString label, tip;
         QString icon;         // an icon resource ("" none)
         QColor color;         // the hovered fill (a tool's category color); invalid: the theme's
-        int position = -1;    // 0 N, 1 NE, 2 E ... 7 NW (marking_menu.json's position)
+        int position = -1;    // its slot: 0 the top, clockwise (a ring of 8: 0 N, 1 NE ... 7 NW)
         bool checkable = false, checked = false;  // a switch or a value: drawn with its state
         bool enabled = true;  // false: drawn dim, not picked (Brush Options with no options)
         std::vector<Item> items;  // Submenu: its ring
     };
     // The compass point's index (N 0 ... NW 7), -1 for an unknown name.
     static int positionIndex(const std::string& name);
+    // The root ring's slot count (marking_menu.json's radialMenu.slots: 8, the compass points, when
+    // missing): its items' positions are slots 0 (the top) on, clockwise. The submenus keep 8.
+    static constexpr int kMinSlots = 4, kMaxSlots = 16;
+    void setRootSlots(int slotCount);
+    int rootSlots() const { return rootSlots_; }
 
     explicit MarkingMenu(QWidget* host);  // covers the host, hidden
 
@@ -127,11 +132,13 @@ private:
         int opened = -1;            // the submenu open from it
     };
     const std::vector<Item>& itemsOf(const Level& level) const;
+    int slotsOf(const Level& level) const { return level.path.empty() ? rootSlots_ : 8; }
     void layoutLevel(Level& level);
     void hover(QPointF at);
     void pick(int index);
 
     std::vector<Item> items_;
+    int rootSlots_ = 8;
     QString context_;
     std::vector<Level> levels_;  // the root first, the ring open last
     QPointF cursor_, pressAt_;

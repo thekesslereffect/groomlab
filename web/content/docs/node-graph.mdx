@@ -482,7 +482,7 @@ have no Affect parameter.
 
 ## Blending two looks
 
-Branch after Interpolate into two looks and join them with a **Blend** node. Its `mix` (0: input
+Split the graph after Interpolate into two looks and join them with a **Blend** node. Its `mix` (0: input
 a, 1: input b) multiplied by its root-to-tip `profile` blends the shape and, with a **HairColor**
 in each branch, the color. Set `include` to `shape` to blend only the shape. Drive `mix` with a
 slider or a painted map to animate or paint it (the `blend_two_looks` preset). A plugged map is

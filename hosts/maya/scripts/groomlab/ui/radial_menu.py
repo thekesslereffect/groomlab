@@ -2,25 +2,22 @@
 """GroomLab's radial menu in Maya (Alt+S with the GroomLab hotkey set), the standalone app's
 (hosts/app/src/marking_menu.cpp) in Python, from engine/ui/marking_menu.json's radialMenu: rings of
 pills around the cursor, eight compass points each, as GroomBear's radial menu for Houdini and
-RadialZ for ZBrush.
+RadialZ for ZBrush. radialMenu.style.shape "pie" draws it as circular-menu's donut wedges instead,
+a submenu's ring opening outside the one it came from (style(), ring_layout()).
 
-    Down        Masking: Full (every guide unfrozen), Empty (every guide frozen), Select (the
-                Select tool: the rest frozen), Quick Select (one pick, then back to the brush),
-                Mask Brush (the Freeze brush)
-    Left        Visibility: Select (lasso the guides to keep, from any group: the rest hide and lock;
-                the selection is not changed), Show All,
-                Invert, Hide/Show Hair, Hide/Show Guides, Groups (the guide groups: one picked
-                hides or shows it)
-    Up-left     Brushes A: Draw, Comb, Slide, Smooth, Tube, Flow, Place
-    Up-right    Brushes B: Lift, Swing, Attract, Part, Cut, Erase
-    Right       Brush Options: the picked brush's (Comb's Stretch; Smooth's All, Length, Shape,
-                Curve; Tube's Draw Root, Edit Roots, Width, Flatness, Twist, Always Visible)
+The rings are the radial menu profile's in use (definitions.radial_menu(): the person's own, made in the
+Radial Editor of GroomLab > Settings > Radial Menu Settings, else marking_menu.json's, as shipped),
+read again each time the menu opens. As shipped: the brushes in groups,
+Visibility (Select: lasso the guides to keep, from any group: the rest hide and lock, the selection
+not changed; Show All, Invert, Hide/Show Hair, Hide/Show Guides, Groups: the guide groups, one
+picked hides or shows it) and Brush Options (the picked brush's: Comb's Stretch; Smooth's All,
+Length, Shape, Curve; Tube's Draw Root, Edit Roots, Width, Flatness, Twist, Always Visible).
 
 Every item works on the current groom only (groomlab.active_groom(): the groom picked, selected or
 made), its node's name (groomLab1, not groomLab1Shape) shown over the middle: Hide Hair hides that groom's hair, the others' left
 as they are.
 
-Alt+S (Radial Menu Settings... sets another shortcut, and the size; the mouse wheel over the
+Alt+S (Radial Menu Settings... sets another shortcut, the size and the profile, and edits it; the mouse wheel over the
 open menu sizes it too) pops it around the cursor at once (show()); move toward an item and let S go to pick it
 (key_released(), the hotkey's release, or the S release the menu sees itself). A submenu opens
 around the cursor once the cursor reaches its pill (or most of the way to it). Let S go without
@@ -34,11 +31,12 @@ a click in the middle goes back a ring (at the root: closed), a click away close
 """
 
 import math
+import os
 
 from maya import cmds
 
 import groomlab
-from groomlab.ui import definitions, messages, theme, widgets
+from groomlab.ui import definitions, messages, qt, theme, widgets
 from groomlab.ui.qt import QtCore, QtGui, QtWidgets
 
 POSITIONS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
@@ -51,14 +49,136 @@ SCALE_VAR = "groomLabRadialMenuScale"  # the size (Radial Menu Settings..., the 
 KEY_VAR = "groomLabRadialMenuKey"      # the shortcut, as "Alt+S" (hotkeys.install binds it)
 DEFAULT_KEY = "Alt+S"
 MARGIN = 8.0
+# The look (radialMenu.style, set in the Radial Editor): "pills", or "pie" (circular-menu's donut
+# wedges around a hole, a submenu's ring outside the one it opens from, spanning subSpan percent of
+# the circle, or the submenu's own span, centered on the wedge it opens from).
+STYLE_DEFAULT = {"shape": "pills", "diameter": 320.0, "hole": 0.32, "gap": 1.5, "ringWidth": 0.8, "subSpan": 100.0,
+                 "background": "#323232", "hover": "#449e6a", "text": "#ffffff", "brushColors": False,
+                 "emptyWedges": True, "iconAbove": True}
+PIE_RING_GAP = 4.0  # between a ring and the one outside it, at size 1
+PIE_FAR = 30.0      # a click this far past the outer ring closes the menu
 
 _menu = None
-_quick_jobs = []
 
 
-def _direction(position):
-    a = position * math.pi / 4.0
+def _direction(position, slots=8):
+    a = position * 2.0 * math.pi / slots
     return math.sin(a), -math.cos(a)
+
+
+SLOTS_MIN, SLOTS_MAX = 4, 16
+
+
+_profile_menu = None  # the profile in use's radialMenu, read again each time the menu opens
+
+
+def radial():
+    """The radialMenu shown: the profile picked in the Radial Editor (GroomLab > Settings > Radial
+    Menu Settings), else the shipped one."""
+    global _profile_menu
+    if _profile_menu is None:
+        _profile_menu = definitions.radial_menu()
+    return _profile_menu
+
+
+def reread():
+    """Forget the profile read (the editor saved, or another one was picked): the next look reads it."""
+    global _profile_menu
+    _profile_menu = None
+
+
+def root_slots():
+    """The root ring's slot count (radialMenu.slots; 8, the compass points, when missing)."""
+    try:
+        n = int(radial()["slots"])
+    except (KeyError, TypeError, ValueError):
+        return 8
+    return min(max(n, SLOTS_MIN), SLOTS_MAX)
+
+
+def _slot(position, slots=8):
+    """A position's slot in a ring of `slots`: a slot number (0 the top, clockwise), or a compass
+    point (in a ring of another count, the slot nearest its direction); -1 none."""
+    if isinstance(position, int) and not isinstance(position, bool):
+        return position if 0 <= position < slots else -1
+    if position in POSITIONS:
+        k = POSITIONS.index(position)
+        return k if slots == 8 else int(round(k * slots / 8.0)) % slots
+    return -1
+
+
+def style():
+    """radialMenu.style over its defaults."""
+    out = dict(STYLE_DEFAULT)
+    try:
+        out.update(radial().get("style") or {})
+    except (KeyError, TypeError, AttributeError):
+        pass
+    return out
+
+
+def _polar(c, r, deg):
+    """The point `r` from `c` at `deg` degrees clockwise from north."""
+    a = math.radians(deg)
+    return QtCore.QPointF(c.x() + r * math.sin(a), c.y() - r * math.cos(a))
+
+
+def _angle(c, at):
+    """`at`'s direction from `c`, degrees clockwise from north (0..360)."""
+    return math.degrees(math.atan2(at.x() - c.x(), -(at.y() - c.y()))) % 360.0
+
+
+def _offset(deg, center):
+    """`deg` from `center`, -180..180."""
+    return (deg - center + 180.0) % 360.0 - 180.0
+
+
+def _wedge(c, r0, r1, a0, a1):
+    """A donut wedge from `a0` to `a1` (clockwise, degrees from north) between radii r0 and r1."""
+    path = QtGui.QPainterPath()
+    sweep = a1 - a0
+    path.moveTo(_polar(c, r1, a0))
+    path.arcTo(QtCore.QRectF(c.x() - r1, c.y() - r1, 2.0 * r1, 2.0 * r1), 90.0 - a0, -sweep)
+    path.lineTo(_polar(c, r0, a1))
+    path.arcTo(QtCore.QRectF(c.x() - r0, c.y() - r0, 2.0 * r0, 2.0 * r0), 90.0 - a1, sweep)
+    path.closeSubpath()
+    return path
+
+
+def ring_layout(ring, span, center, gap, keep_order=False, slots=8):
+    """A ring's wedges, [{"index" (into ring, -1 an empty slot), "a0", "a1", "mid"}]: at a full span
+    each of its `slots` its own (8: the compass points); under it the items alone, evenly over span (0..1] of the
+    circle centered on `center`, in the clockwise order of their compass points counted from the
+    opposite side (`keep_order`: as listed, for the guide groups)."""
+    if span >= 0.999:
+        taken = {}
+        for i, item in enumerate(ring):
+            if item["position"] >= 0:
+                taken.setdefault(item["position"], i)
+        step = 360.0 / slots
+        return [{"index": taken.get(slot, -1), "a0": slot * step - step / 2.0 + gap / 2.0,
+                 "a1": slot * step + step / 2.0 - gap / 2.0, "mid": slot * step} for slot in range(slots)]
+    placed = [i for i, item in enumerate(ring) if item["position"] >= 0]
+    if not keep_order:
+        placed.sort(key=lambda i: _offset(ring[i]["position"] * 360.0 / slots, center))
+    arc = span * 360.0
+    seg = arc / max(1, len(placed))
+    start = center - arc / 2.0
+    return [{"index": i, "a0": start + k * seg + gap / 2.0, "a1": start + (k + 1) * seg - gap / 2.0,
+             "mid": start + (k + 0.5) * seg} for k, i in enumerate(placed)]
+
+
+def cell_at(layout, deg, gap):
+    """The wedge of a layout at `deg`: the one holding it, else the nearest within 12 degrees."""
+    for cell in layout:
+        if abs(_offset(deg, cell["mid"])) <= (cell["a1"] - cell["a0"]) / 2.0 + gap / 2.0:
+            return cell
+    best, best_off = None, 1e9
+    for cell in layout:
+        off = abs(_offset(deg, cell["mid"])) - (cell["a1"] - cell["a0"]) / 2.0
+        if off < best_off:
+            best, best_off = cell, off
+    return best if best_off <= 12.0 else None
 
 
 def _palette():
@@ -93,7 +213,7 @@ def tool(mode):
 
 
 def _select(hide):
-    """The Select tool, its solo freezing the rest (Masking) or hiding it (Visibility)."""
+    """The Select tool, its solo freezing the rest (the Select tool item) or hiding it (Visibility)."""
     tool("select")
     if _ctx_exists(groomlab.SELECT_CONTEXT):
         # (Any group or level: the radial menu's Selects, whatever the Guides panel picks for the brushes.)
@@ -115,56 +235,6 @@ def _layers(groom):
         return cmds.groomLabGuides(groom, listAttributes=True) or []
     except RuntimeError:
         return []
-
-
-def mask_full():
-    groomlab.unfreeze_all(_groom())
-
-
-def mask_empty():
-    groom = _groom()
-    cmds.undoInfo(openChunk=True, chunkName="freeze all guides")
-    try:
-        if "freeze" in _layers(groom):
-            cmds.groomLabGuides(groom, removeAttribute="freeze")
-        cmds.groomLabGuides(groom, invertAttribute="freeze")  # (nothing frozen: all of them)
-    finally:
-        cmds.undoInfo(closeChunk=True)
-
-
-def _kill_quick_jobs():
-    while _quick_jobs:
-        job = _quick_jobs.pop()
-        if cmds.scriptJob(exists=job):
-            cmds.scriptJob(kill=job, force=True)
-
-
-def quick_select():
-    """The Select tool for one pick (the rest frozen), then back to the tool it came from."""
-    groom = _groom()
-    _kill_quick_jobs()
-    back_tool = current_tool() if cmds.currentCtx() == groomlab.BRUSH_CONTEXT else ""
-    back_ctx = cmds.currentCtx()
-    _select(False)
-
-    def back():
-        _kill_quick_jobs()
-        if cmds.currentCtx() != groomlab.SELECT_CONTEXT:
-            return
-        if back_tool:
-            tool(back_tool)
-        elif back_ctx and back_ctx != groomlab.SELECT_CONTEXT:
-            cmds.setToolTo(back_ctx)
-
-    def watch():
-        # Another tool picked first: nothing to go back to.
-        _quick_jobs.append(cmds.scriptJob(event=["ToolChanged", _kill_quick_jobs], runOnce=True))
-
-    _quick_jobs.append(cmds.scriptJob(attributeChange=[groom + ".guideSelection", lambda: cmds.evalDeferred(back)],
-                                      runOnce=True))
-    cmds.evalDeferred(watch)  # (after the Select tool's own ToolChanged)
-    messages.say("pick the guides to work on" + (": then back to %s" % back_tool.capitalize() if back_tool else ""),
-                 warning=False)
 
 
 def show_all_guides():
@@ -249,6 +319,37 @@ def toggle_tubes_always():
         cmds.setAttr(_groom() + ".displayTubes", on)
 
 
+# The tubes' look (the Tubes panel's chips): the palette's chip, else the brush context's flag.
+TUBE_LOOKS = {"shaded": ("tube_shaded", "tubeShaded"), "wireframe": ("tube_wireframe", "tubeWireframe"),
+              "colors": ("tube_colors", "tubeColors"), "levelColors": ("tube_level_colors", "tubeLevelColors")}
+
+
+def tube_look(which):
+    chip, flag = TUBE_LOOKS[which]
+    window = _palette()
+    if window is not None and hasattr(window, chip):
+        return getattr(window, chip).isChecked()
+    ctx = groomlab.BRUSH_CONTEXT
+    try:
+        return bool(_ctx_exists(ctx) and cmds.groomLabBrushCtx(ctx, query=True, **{flag: True}))
+    except (RuntimeError, TypeError):
+        return False
+
+
+def toggle_tube_look(which):
+    chip, flag = TUBE_LOOKS[which]
+    on = not tube_look(which)
+    window = _palette()
+    if window is not None and hasattr(window, chip):
+        getattr(window, chip).setChecked(on)  # (the palette tells the brush context: push_tube_display)
+        return
+    ctx = groomlab.BRUSH_CONTEXT
+    groomlab.ensure_plugin()
+    if not _ctx_exists(ctx):
+        cmds.groomLabBrushCtx(ctx)
+    cmds.groomLabBrushCtx(ctx, edit=True, **{flag: on})
+
+
 def _root_card():
     """The Groom Tools' Roots card's root block, the Roots brush up (the palette opened for it)."""
     from groomlab.ui import palette
@@ -263,7 +364,7 @@ def root_mode(which):
     if window is None or getattr(window, "tool", None) != "roots":
         return False
     card = window.root_card
-    return (card.draw_root if which == "draw" else card.edit_root).isChecked()
+    return {"draw": card.draw_root, "edit": card.edit_root, "select": card.select_root}[which].isChecked()
 
 
 def draw_root():
@@ -276,6 +377,11 @@ def edit_roots():
     _root_card().edit_root.click()
 
 
+def select_root():
+    """The Roots card's Select root: every root's middle shown, one clicked selects it (again: Draw)."""
+    _root_card().select_root.click()
+
+
 def make_braid(on=True):
     """The Tube brush's Make braid (Unbraid): on the selected tubes, the brush kept."""
     from groomlab.ui import palette
@@ -285,17 +391,19 @@ def make_braid(on=True):
 
 # id: (run, state or None). A state makes the item checked (or, with offLabel, its label).
 ACTIONS = {
-    "mask.full": (mask_full, None),
-    "mask.empty": (mask_empty, None),
-    "mask.quickSelect": (quick_select, None),
     "visibility.select": (lambda: _select(True), None),
     "visibility.showAll": (show_all_guides, None),
     "visibility.invert": (invert_hidden, None),
     "display.toggleHair": (toggle_hair, hair_shown),
     "display.toggleGuides": (toggle_guides, guides_shown),
     "display.tubesAlways": (toggle_tubes_always, tubes_always),
+    "display.tubeShaded": (lambda: toggle_tube_look("shaded"), lambda: tube_look("shaded")),
+    "display.tubeWireframe": (lambda: toggle_tube_look("wireframe"), lambda: tube_look("wireframe")),
+    "display.tubeColors": (lambda: toggle_tube_look("colors"), lambda: tube_look("colors")),
+    "display.tubeLevelColors": (lambda: toggle_tube_look("levelColors"), lambda: tube_look("levelColors")),
     "tube.drawRoot": (draw_root, lambda: root_mode("draw")),
     "tube.editRoot": (edit_roots, lambda: root_mode("edit")),
+    "tube.selectRoot": (select_root, lambda: root_mode("select")),
     "tube.makeBraid": (lambda: make_braid(True), None),
     "tube.unbraid": (lambda: make_braid(False), None),
 }
@@ -309,6 +417,10 @@ def option_value(setting):
         if window is not None and hasattr(window, "stretch"):
             return window.stretch.isChecked()
         return bool(_ctx_exists(ctx) and cmds.groomLabBrushCtx(ctx, query=True, stretch=True))
+    if setting == "stretchAddsPoints":
+        if window is not None and hasattr(window, "stretch_points"):
+            return window.stretch_points.isChecked()
+        return bool(cmds.groomLabBrushCtx(ctx, query=True, stretchAddsPoints=True)) if _ctx_exists(ctx) else True
     if setting == "tubeChannel":
         if window is not None and hasattr(window, "tube_channel_name"):
             return window.tube_channel_name()
@@ -327,6 +439,12 @@ def set_option(setting, value):
             window.stretch.setChecked(on)  # (it tells the tool)
         elif _ctx_exists(ctx):
             cmds.groomLabBrushCtx(ctx, edit=True, stretch=on)
+    elif setting == "stretchAddsPoints":
+        on = not option_value("stretchAddsPoints")
+        if window is not None and hasattr(window, "stretch_points"):
+            window.stretch_points.setChecked(on)  # (it tells the tool)
+        elif _ctx_exists(ctx):
+            cmds.groomLabBrushCtx(ctx, edit=True, stretchAddsPoints=on)
     elif setting == "tubeChannel":
         buttons = getattr(window, "tube_channel_buttons", {}) if window is not None else {}
         if value in buttons:
@@ -339,7 +457,16 @@ def set_option(setting, value):
     if value:
         messages.say(definitions.choice_label(setting, value, value), warning=False)
     else:
-        messages.say("%s %s" % (setting.capitalize(), "on" if option_value(setting) else "off"), warning=False)
+        messages.say("%s %s" % (setting_label(setting), "on" if option_value(setting) else "off"), warning=False)
+
+
+def setting_label(setting):
+    """A brush setting's name as the brush panel shows it ("stretchAddsPoints": "Add points")."""
+    import groomlab_core
+    for entry in groomlab_core.brush_settings():
+        if entry["id"] == setting:
+            return entry["label"]
+    return setting[:1].upper() + setting[1:]
 
 
 # ---------------------------------------------------------------------------
@@ -393,7 +520,7 @@ def _brush_options(submenu):
     current = current_tool()
     brush = _brush(current)
     name = brush["label"] if brush else "the brush"
-    options = definitions.get("radialMenu/brushOptions")
+    options = radial().get("brushOptions") or definitions.get("radialMenu/brushOptions")
     positions = options["positions"]
     k = 0
     for row in options["tools"].get(current, []):
@@ -412,7 +539,7 @@ def _brush_options(submenu):
                 item = _item("option", setting, row.get("label", choice.get("label", value)), position, value=value,
                              tip=choice.get("tip", ""), checkable=True, checked=now == value)
             else:
-                item = _item("option", setting, row.get("label", setting.capitalize()), position, checkable=True,
+                item = _item("option", setting, row.get("label", setting_label(setting)), position, checkable=True,
                              checked=bool(now))
         if item is None:
             continue
@@ -459,7 +586,8 @@ def _guide_groups(submenu):
             row["position"] = k
             into["items"].append(row)
         if left > 8:
-            more = _item("submenu", "guideGroups.more", "More", "NW", tip="The other %d groups" % (left - 7))
+            more = _item("submenu", "guideGroups.more", "More", "NW", tip="The other %d groups" % (left - 7),
+                         keep_order=True)
             fill(more, start + 7)
             into["items"].append(more)
 
@@ -498,7 +626,7 @@ def show_group(name, visible):
     messages.say("%s %s" % (name, "shown" if visible else "hidden"), warning=False)
 
 
-def _ring(entries):
+def _ring(entries, slots=8):
     out = []
     for entry in entries:
         position = entry.get("position", "")
@@ -512,25 +640,28 @@ def _ring(entries):
             item = _action_item(entry["action"], entry, position)
         else:
             item = _item("submenu", entry.get("generator", entry.get("label", "")), entry.get("label", ""), position,
-                         tip=entry.get("tip", ""), icon=entry.get("icon", ""))
+                         tip=entry.get("tip", ""), icon=entry.get("icon", ""), span=entry.get("span"))
             if entry.get("generator") == "brushOptions":
                 _brush_options(item)
             elif entry.get("generator") == "guideGroups":
+                item["keep_order"] = True
                 _guide_groups(item)
             else:
                 item["items"] = _ring(entry.get("items", []))
             if not item["items"]:
                 item["enabled"] = False
         if item is not None:
+            item["position"] = _slot(position, slots)
             out.append(item)
     return out
 
 
 def items():
     """The root ring as it would show now: dicts with kind ("tool", "action", "option", "submenu"),
-    id, value, label, tip, icon, color, position (0 N ... 7 NW), checkable, checked, enabled and
-    items (a submenu's ring)."""
-    return _ring(definitions.get("radialMenu/items"))
+    id, value, label, tip, icon, color, position (its slot: 0 the top, clockwise; a ring of 8, 0 N ...
+    7 NW), checkable, checked, enabled and items (a submenu's ring, of 8). The root ring has
+    root_slots() slots."""
+    return _ring(radial()["items"], root_slots())
 
 
 def run(item):
@@ -575,6 +706,104 @@ class RadialMenu(QtWidgets.QWidget):
         self.moved = False
         self.scale = scale()
         self.key = Qt_key(shortcut())
+        self.style = style()
+        self.root_slots = 8
+        self.left_hole = False  # (the pie: the cursor has been out of the hole)
+
+    # -- the pie look -----------------------------------------------------------------
+
+    def pie(self):
+        return self.style.get("shape") == "pie"
+
+    def pie_radii(self):
+        """(outer radius, hole radius, an outer ring's width, the gap between rings) at the menu's size."""
+        st, s = self.style, self.scale
+        outer = float(st["diameter"]) / 2.0 * s
+        hole = float(st["hole"]) * outer
+        return outer, hole, (outer - hole) * float(st["ringWidth"]), PIE_RING_GAP * s
+
+    def band(self, k):
+        """Ring k's (inner, outer) radii: 0 the root, around the hole; the others outside it."""
+        outer, hole, width, gap = self.pie_radii()
+        if k == 0:
+            return hole, outer
+        a = outer + gap + (k - 1) * (width + gap)
+        return a, a + width
+
+    def band_at(self, r):
+        outer, _hole, width, gap = self.pie_radii()
+        return 0 if r < outer + gap / 2.0 else 1 + int((r - outer - gap / 2.0) // (width + gap))
+
+    def pie_chain(self):
+        """Each open ring's wedges (ring_layout): a submenu's centered on the wedge it opens from."""
+        gap = float(self.style["gap"])
+        out = []
+        for k, level in enumerate(self.levels):
+            center, span, keep = 0.0, 1.0, False
+            if k > 0:
+                prev = self.levels[k - 1]
+                owner = self.items_of(prev)[prev["opened"]]
+                cell = next((c for c in out[k - 1] if c["index"] == prev["opened"]), None)
+                center = cell["mid"] if cell else 0.0
+                span = max(0.1, min(1.0, float(owner.get("span") or self.style["subSpan"] or 100.0) / 100.0))
+                keep = bool(owner.get("keep_order"))
+            out.append(ring_layout(self.items_of(level), span, center, gap, keep, self.slots_of(level)))
+        return out
+
+    def pie_item_at(self, at, chain=None):
+        """The open ring's item under `at`; -1 in the hole or over a ring inside it."""
+        c = self.levels[0]["center"]
+        r = math.hypot(at.x() - c.x(), at.y() - c.y())
+        if r < self.pie_radii()[1] or self.band_at(r) < len(self.levels) - 1:
+            return -1
+        chain = chain or self.pie_chain()
+        cell = cell_at(chain[-1], _angle(c, at), float(self.style["gap"]))
+        return cell["index"] if cell else -1
+
+    def pie_hover(self, at):
+        """The pie: the hole goes back to the root ring; onto a ring inside the open one, its wedge
+        there keeps its ring open (another wedge: back to that ring); a submenu's ring opens as
+        soon as its wedge is under the cursor."""
+        self.cursor = at
+        c = self.levels[0]["center"]
+        r = math.hypot(at.x() - c.x(), at.y() - c.y())
+        if r < self.pie_radii()[1]:
+            if self.left_hole and len(self.levels) > 1:
+                del self.levels[1:]
+                self.levels[0]["opened"] = -1
+            self.hovered = -1
+            self.update()
+            return
+        self.left_hole = True
+        chain = self.pie_chain()
+        k = min(self.band_at(r), len(self.levels) - 1)
+        if k < len(self.levels) - 1:
+            cell = cell_at(chain[k], _angle(c, at), float(self.style["gap"]))
+            if not (cell and cell["index"] >= 0 and cell["index"] == self.levels[k]["opened"]):
+                del self.levels[k + 1:]
+                self.levels[k]["opened"] = -1
+                chain = chain[:k + 1]
+        self.hovered = self.pie_item_at(at, chain)
+        if self.hovered >= 0:
+            item = self.ring()[self.hovered]
+            if item["kind"] == "submenu" and item["enabled"] and item["items"]:
+                self.open(self.hovered)
+        self.update()
+
+    def pie_click(self, at):
+        c = self.levels[0]["center"]
+        r = math.hypot(at.x() - c.x(), at.y() - c.y())
+        if r < self.pie_radii()[1]:
+            self.back()
+            return
+        if r > self.band(len(self.levels) - 1)[1] + PIE_FAR * self.scale:
+            self.dismiss()
+            return
+        self.pie_hover(at)
+        if self.hovered >= 0:
+            item = self.ring()[self.hovered]
+            if item["kind"] != "submenu" and item["enabled"]:
+                self.pick(self.hovered)
 
     # -- the rings --------------------------------------------------------------------
 
@@ -587,6 +816,10 @@ class RadialMenu(QtWidgets.QWidget):
         for level in self.levels:
             self.layout_level(level)
         self.update()
+
+    def slots_of(self, level):
+        """A ring's slot count: the root's root_slots(), a submenu's 8."""
+        return self.root_slots if not level["path"] else 8
 
     def items_of(self, level):
         ring = self.root
@@ -616,14 +849,31 @@ class RadialMenu(QtWidgets.QWidget):
         return math.ceil(w)
 
     def layout_level(self, level):
+        if self.pie():
+            # every ring shares the root's center: kept on the screen with one ring outside it
+            level["rects"] = []
+            if level is not self.levels[0]:
+                level["center"] = self.levels[0]["center"]
+                return
+            outer, _hole, width, gap = self.pie_radii()
+            reach = outer + gap + width
+            area = QtCore.QRectF(self.rect()).adjusted(MARGIN, MARGIN, -MARGIN, -MARGIN)
+            if area.width() < 2.0 * reach or area.height() < 2.0 * reach:
+                reach = outer
+            if area.width() > 2.0 * reach and area.height() > 2.0 * reach:
+                c = level["center"]
+                level["center"] = QtCore.QPointF(min(max(c.x(), area.left() + reach), area.right() - reach),
+                                                 min(max(c.y(), area.top() + reach), area.bottom() - reach))
+            return
         ring = self.items_of(level)
+        n = self.slots_of(level)
         rects = []
         bounds = QtCore.QRectF(-self.dead(), -self.dead(), 2 * self.dead(), 2 * self.dead())
         for item in ring:
             if item["position"] < 0:
                 rects.append(QtCore.QRectF())
                 continue
-            dx, dy = _direction(item["position"])
+            dx, dy = _direction(item["position"], n)
             ax, ay = dx * REACH_X, dy * REACH_Y
             w = self.pill_width(item)
             left = ax - w / 2.0
@@ -650,6 +900,8 @@ class RadialMenu(QtWidgets.QWidget):
     def item_at(self, at):
         if not self.levels:
             return -1
+        if self.pie():
+            return self.pie_item_at(at)
         level = self.levels[-1]
         for i, r in enumerate(level["rects"]):
             if r.isValid() and r.contains(at):
@@ -658,11 +910,12 @@ class RadialMenu(QtWidgets.QWidget):
         length = math.hypot(d.x(), d.y())
         if length < self.dead():
             return -1
-        best, best_dot = -1, math.cos(math.pi / 8.0) - 1e-6
+        n = self.slots_of(level)
+        best, best_dot = -1, math.cos(math.pi / n) - 1e-6
         for i, item in enumerate(self.items_of(level)):
             if item["position"] < 0:
                 continue
-            dx, dy = _direction(item["position"])
+            dx, dy = _direction(item["position"], n)
             dot = (d.x() * dx + d.y() * dy) / length
             if dot > best_dot:
                 best, best_dot = i, dot
@@ -679,10 +932,14 @@ class RadialMenu(QtWidgets.QWidget):
     def popup(self, global_pos, key_held=True):
         """Shown around `global_pos` (screen coordinates) over the screen it is on, the items as
         they are now; `key_held`: the hotkey is down (letting it go picks)."""
+        reread()  # (the profile in use: the editor, or another host, may have changed it)
         self.root = items()
         self.context = context()  # the groom it works on, over the middle
         self.scale = scale()
         self.key = Qt_key(shortcut())
+        self.style = style()
+        self.root_slots = root_slots()
+        self.left_hole = False
         app = QtWidgets.QApplication.instance()
         screen = app.screenAt(global_pos) if hasattr(app, "screenAt") else None
         geometry = screen.geometry() if screen else app.desktop().screenGeometry(global_pos)
@@ -718,6 +975,8 @@ class RadialMenu(QtWidgets.QWidget):
             return
         level = self.levels[-1]
         level["opened"] = index
+        if self.pie():
+            at = self.levels[0]["center"]
         nxt = {"path": level["path"] + [index], "center": at if at is not None else self.item_rect(index).center(),
                "rects": [], "opened": -1}
         self.levels.append(nxt)
@@ -735,6 +994,9 @@ class RadialMenu(QtWidgets.QWidget):
         self.update()
 
     def hover(self, at):
+        if self.pie():
+            self.pie_hover(at)
+            return
         self.cursor = at
         if len(self.levels) > 1:
             c = self.levels[-2]["center"]
@@ -788,6 +1050,9 @@ class RadialMenu(QtWidgets.QWidget):
         if event.button() != QtCore.Qt.LeftButton:
             self.dismiss()
             return
+        if self.pie():
+            self.pie_click(at)
+            return
         index = self.item_at(at)
         if index >= 0:
             item = self.ring()[index]
@@ -826,8 +1091,114 @@ class RadialMenu(QtWidgets.QWidget):
 
     # -- painting ---------------------------------------------------------------------
 
+    def paint_pie(self):
+        """The pie: each open ring's wedges (icon above the label), the hole saying what it works on."""
+        st, s = self.style, self.scale
+        c = self.levels[0]["center"]
+        _outer, hole, _width, gap = self.pie_radii()
+        background, hover_fill, ink = (QtGui.QColor(st["background"]), QtGui.QColor(st["hover"]),
+                                       QtGui.QColor(st["text"]))
+        icon_above = bool(st["iconAbove"])
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        p.fillRect(self.rect(), QtGui.QColor(0, 0, 0, 1))  # (see paintEvent)
+        font = self._font()
+        p.setFont(font)
+        fm = QtGui.QFontMetricsF(font)
+
+        def readable(fill):
+            lum = 0.2126 * fill.redF() + 0.7152 * fill.greenF() + 0.0722 * fill.blueF()
+            return QtGui.QColor("#101010") if lum > 0.55 else QtGui.QColor("#FFFFFF")
+
+        last = len(self.levels) - 1
+        for k, (level, layout) in enumerate(zip(self.levels, self.pie_chain())):
+            r0, r1 = self.band(k)
+            ring = self.items_of(level)
+            for cell in layout:
+                i = cell["index"]
+                item = ring[i] if i >= 0 else None
+                if item is None and not st["emptyWedges"]:
+                    continue
+                path = _wedge(c, r0, r1, cell["a0"], cell["a1"])
+                p.setPen(QtCore.Qt.NoPen)
+                if item is None:
+                    empty = QtGui.QColor(background)
+                    empty.setAlphaF(0.35)
+                    p.fillPath(path, empty)
+                    continue
+                lit = item["enabled"] and (i == level["opened"] or (k == last and i == self.hovered))
+                fill = background
+                if lit:
+                    fill = item["color"] if st["brushColors"] and item["color"] is not None else hover_fill
+                p.setOpacity(1.0 if item["enabled"] else 0.5)
+                p.fillPath(path, fill)
+                text = readable(fill) if lit else QtGui.QColor(ink)
+                if item["kind"] == "submenu":  # a small arrow at the outer edge
+                    rr = r1 - 4.0 * s
+                    d = math.degrees(3.5 * s / max(1.0, rr - 6.0 * s))
+                    arrow = QtGui.QColor(text)
+                    arrow.setAlphaF(0.75)
+                    p.setBrush(arrow)
+                    p.drawPolygon(QtGui.QPolygonF([_polar(c, rr, cell["mid"]), _polar(c, rr - 6.0 * s, cell["mid"] - d),
+                                                   _polar(c, rr - 6.0 * s, cell["mid"] + d)]))
+                # the icon and label, at the middle of the wedge (drawn at size 1, scaled)
+                rm = (r0 + r1) / 2.0
+                chord = 2.0 * rm * math.sin(min(math.pi / 2.0, math.radians(cell["a1"] - cell["a0"]) / 2.0))
+                room = max(34.0, min(chord, (r1 - r0) * 1.7)) / s
+                check = CHECK * 2.0 + 3.0 if item["checkable"] else 0.0
+                icon = widgets.icon(item["icon"]) if item["icon"] else None
+                if icon is not None and icon.isNull():
+                    icon = None
+                size = 20.0 if icon_above else 16.0
+                label = fm.elidedText(item["label"], QtCore.Qt.ElideRight,
+                                      max(8.0, room - check - (0.0 if icon_above or icon is None else size + 4.0)))
+                line_w = check + fm.horizontalAdvance(label)
+                p.save()
+                p.translate(_polar(c, rm, cell["mid"]))
+                p.scale(s, s)
+                if icon is not None and icon_above:
+                    top = -(size + 2.0 + fm.height()) / 2.0
+                    icon.paint(p, QtCore.QRect(int(round(-size / 2.0)), int(round(top)), int(size), int(size)))
+                    y = top + size + 2.0
+                    x = -line_w / 2.0
+                else:
+                    y = -fm.height() / 2.0
+                    x = -(line_w + (size + 4.0 if icon is not None else 0.0)) / 2.0
+                    if icon is not None:
+                        icon.paint(p, QtCore.QRect(int(round(x)), int(round(-size / 2.0)), int(size), int(size)))
+                        x += size + 4.0
+                if item["checkable"]:
+                    mark = QtGui.QColor(text)
+                    p.setPen(QtGui.QPen(mark, 1.3))
+                    p.setBrush(QtGui.QBrush(mark) if item["checked"] else QtGui.QBrush(QtCore.Qt.NoBrush))
+                    p.drawEllipse(QtCore.QPointF(x + CHECK - 1.0, y + fm.height() / 2.0), CHECK - 3.0, CHECK - 3.0)
+                    x += check
+                p.setPen(text)
+                p.drawText(QtCore.QRectF(x, y, line_w - check + 2.0, fm.height()),
+                           QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft, label)
+                p.restore()
+                p.setOpacity(1.0)
+
+        # the hole: the groom it works on (a submenu open: the way back)
+        p.setPen(QtGui.QPen(QtGui.QColor(255, 255, 255, 40), 1.0))
+        p.setBrush(QtGui.QColor(0, 0, 0, 120))
+        r = max(4.0, hole - gap)
+        p.drawEllipse(c, r, r)
+        say = self.context if len(self.levels) == 1 else "‹ back"
+        if say:
+            small = theme.font(11 * s)
+            small.setItalic(len(self.levels) == 1)
+            p.setFont(small)
+            p.setPen(QtGui.QColor(255, 255, 255, 200))
+            text = QtGui.QFontMetricsF(small).elidedText(say, QtCore.Qt.ElideRight, max(8.0, 2.0 * r - 8.0))
+            p.drawText(QtCore.QRectF(c.x() - r, c.y() - r, 2.0 * r, 2.0 * r), QtCore.Qt.AlignCenter, text)
+        p.end()
+
     def paintEvent(self, _event):
         if not self.levels:
+            return
+        if self.pie():
+            self.paint_pie()
             return
         t = theme.current()
         p = QtGui.QPainter(self)
@@ -983,19 +1354,104 @@ def set_shortcut(text):
     return text
 
 
+# ---- The Radial Editor ---------------------------------------------------------------------------
+# engine/ui/radial_editor (the page) served by radial_profiles.EditorServer on 127.0.0.1, shown in the
+# settings window (Qt WebEngine), or in the web browser when Maya's Qt has no web engine.
+_server = None
+
+
+def _app_icons():
+    """The app's icons (hosts/app/icons, installed beside the page as ui/icons): every icon a menu
+    item can name, the Maya module's icons being only the tools'."""
+    for folder in (os.path.join(definitions.folder(), "icons"),
+                   os.path.normpath(os.path.join(definitions.folder(), os.pardir, os.pardir, "hosts", "app", "icons"))):
+        if os.path.isdir(folder):
+            return folder
+    return ""
+
+
+def editor_catalog():
+    """What the editor lists (server.js's catalog()): the tools, the settings' names, the actions,
+    the choices, the settings the menu can switch (option_value's), the icons, the tools' colors."""
+    import inspect
+    import re
+    import groomlab_core
+    doc = definitions.document()
+    t = theme.current()
+    tools = [{"id": b["id"], "label": b["label"], "category": str(b["category"]).lower(), "icon": b["icon"]}
+             for b in groomlab_core.brush_catalog()]
+    settings = {s["id"]: {"label": s["label"], "tip": s.get("hint", "")} for s in groomlab_core.brush_settings()}
+    wired = re.findall(r'setting == "(\w+)"', inspect.getsource(option_value))
+    folder = _app_icons()
+    names = set()
+    if folder:
+        names.update(n[:-4].replace("groomLab_", "", 1) for n in os.listdir(folder) if n.endswith(".svg"))
+    names.update(n[:-4].replace("groomLab_", "", 1) for n in os.listdir(widgets.ICON_DIR) if n.endswith(".svg"))
+    names.discard("app_icon")
+    colors = {}
+    for key in ("create", "shape", "trim", "paint"):
+        try:
+            colors[key] = t.hex(t.get("icons." + key))
+        except Exception:
+            pass
+    return {"tools": tools, "settings": settings, "actions": doc["actions"], "choices": doc["choices"],
+            "wired": wired, "icons": sorted(names), "colors": colors}
+
+
+def _editor_icons(names):
+    """name -> SVG text for the page: the Maya module's, in the theme's colors, else the app's."""
+    out = {}
+    folder = _app_icons()
+    for name in names:
+        svg = widgets.icon_svg(name)
+        if svg is None and folder:
+            for file in (name + ".svg", "groomLab_" + name + ".svg"):
+                path = os.path.join(folder, file)
+                if os.path.isfile(path):
+                    with open(path, encoding="utf-8") as f:
+                        svg = f.read()
+                    break
+        if svg is not None:
+            out[name] = svg
+    return out
+
+
+class _Changed(QtCore.QObject):
+    """The editor saved or picked a profile (on the server's thread): told on Maya's."""
+    changed = QtCore.Signal()
+
+
+_changed = None
+
+
+def editor_server():
+    """The Radial Editor's server (started the first time, kept for the session)."""
+    global _server, _changed
+    if _server is None:
+        catalog = editor_catalog()
+        icons = _editor_icons(catalog["icons"])
+        _changed = _Changed()
+        _changed.changed.connect(reread)
+        _server = definitions.radial_profiles().EditorServer(
+            catalog, icons.get, definitions.get("radialMenu"), changed=_changed.changed.emit, host="maya").start()
+    return _server
+
+
 class SettingsWindow(QtWidgets.QDialog):
-    """GroomLab > Radial Menu Settings...: the shortcut and the size, live."""
+    """GroomLab > Settings > Radial Menu Settings...: the shortcut, the size and the profile in use,
+    and the Radial Editor, where a person makes their own radial menus (profiles)."""
 
     def __init__(self, parent=None):
         super(SettingsWindow, self).__init__(parent)
         self.setObjectName("groomLabRadialMenuSettings")
         self.setWindowTitle("Radial Menu Settings")
-        form = QtWidgets.QFormLayout()
+        self.setWindowFlags(self.windowFlags() | QtCore.Qt.WindowMaximizeButtonHint | QtCore.Qt.WindowMinimizeButtonHint)
         self.keys = QtWidgets.QKeySequenceEdit(QtGui.QKeySequence(shortcut()), self)
         if hasattr(self.keys, "setMaximumSequenceLength"):
             self.keys.setMaximumSequenceLength(1)
         self.keys.setToolTip("Click and press the keys that open the radial menu (Alt+S to start with). Hold them, "
                              "move onto an item and let go of the key to pick it. Bound in the GroomLab hotkey set")
+        self.keys.setMaximumWidth(140)
         self.keys.editingFinished.connect(self._keys_done)
         self.note = QtWidgets.QLabel(self)
         self.note.setWordWrap(True)
@@ -1007,17 +1463,99 @@ class SettingsWindow(QtWidgets.QDialog):
         self.size.setToolTip("How big the radial menu draws: its pills, text and reach (the mouse wheel over the open "
                              "menu sizes it too)")
         self.size.valueChanged.connect(lambda percent: set_scale(percent / 100.0))
-        form.addRow("Shortcut", self.keys)
-        form.addRow("", self.note)
-        form.addRow("Size", self.size)
-        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.RestoreDefaults |
-                                             QtWidgets.QDialogButtonBox.Close, parent=self)
-        buttons.button(QtWidgets.QDialogButtonBox.RestoreDefaults).clicked.connect(self._defaults)
-        buttons.rejected.connect(self.close)
+        self.profile = QtWidgets.QComboBox(self)
+        self.profile.setObjectName("radialProfile")
+        self.profile.setMinimumWidth(180)
+        self.profile.setToolTip("The radial menu GroomLab shows: Default (GroomLab's), or one of your own made below")
+        self.profile.activated.connect(self._profile_picked)
+        defaults = QtWidgets.QPushButton("Restore Defaults", self)
+        defaults.setToolTip("Alt+S and 100 %")
+        defaults.clicked.connect(self._defaults)
+        browser = QtWidgets.QPushButton("Open in Browser", self)
+        browser.setToolTip("The Radial Editor in your web browser (the same profiles)")
+        browser.clicked.connect(self._open_browser)
+
+        top = QtWidgets.QHBoxLayout()
+        for text, widget in (("Shortcut", self.keys), ("Size", self.size), ("Profile", self.profile)):
+            top.addWidget(QtWidgets.QLabel(text, self))
+            top.addWidget(widget)
+            top.addSpacing(10)
+        top.addStretch(1)
+        top.addWidget(defaults)
+        top.addWidget(browser)
         layout = QtWidgets.QVBoxLayout(self)
-        layout.addLayout(form)
-        layout.addWidget(buttons)
+        layout.addLayout(top)
+        layout.addWidget(self.note)
+        self.view = self._editor()
+        layout.addWidget(self.view, 1)
         self._say("")
+        self._fill_profiles()
+        if _changed is not None:
+            _changed.changed.connect(self._fill_profiles)
+        self.resize(1440, 900)
+
+    def showEvent(self, event):
+        self._fill_profiles()  # (the browser, or another host, may have picked another)
+        super(SettingsWindow, self).showEvent(event)
+
+    def _editor(self):
+        """The page in a web view, or (no web engine) a note and the browser button's way."""
+        server = editor_server()
+        web = qt.QtWebEngine()
+        if web is None:
+            label = QtWidgets.QLabel("Maya's Qt has no web engine here: Open in Browser shows the Radial Editor.", self)
+            label.setAlignment(QtCore.Qt.AlignCenter)
+            return label
+        widgets_mod, core = web
+        view = widgets_mod.QWebEngineView(self)
+        view.setObjectName("radialEditor")
+        # Its own profile kept on disk: the page's unsaved drafts and its zoom stay between sessions.
+        self._web_profile = core.QWebEngineProfile("GroomLabRadialEditor", view)
+        page = (core.QWebEnginePage if hasattr(core, "QWebEnginePage") else widgets_mod.QWebEnginePage)(self._web_profile, view)
+        view.setPage(page)
+        self._web_profile.downloadRequested.connect(self._download)
+        view.setUrl(QtCore.QUrl(server.url))
+        view.setMinimumSize(900, 560)
+        return view
+
+    def _download(self, item):
+        """Export profile...: where to write it."""
+        name = item.downloadFileName() if hasattr(item, "downloadFileName") else os.path.basename(item.path())
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export Radial Menu Profile", os.path.join(
+            os.path.expanduser("~"), name), "Radial menu profile (*.radialmenu.json *.json)")
+        if not path:
+            item.cancel()
+            return
+        if hasattr(item, "setDownloadDirectory"):
+            item.setDownloadDirectory(os.path.dirname(path))
+            item.setDownloadFileName(os.path.basename(path))
+        else:
+            item.setPath(path)
+        item.accept()
+        self._say("Exported to %s" % path)
+
+    def _open_browser(self):
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl(editor_server().url))
+
+    def _fill_profiles(self):
+        rp = definitions.radial_profiles()
+        active = rp.active()
+        self.profile.blockSignals(True)
+        self.profile.clear()
+        for p in rp.profiles():
+            self.profile.addItem(p["name"] + (" (GroomLab's)" if p["builtin"] else ""), p["name"])
+        self.profile.setCurrentIndex(max(0, self.profile.findData(active)))
+        self.profile.blockSignals(False)
+
+    def _profile_picked(self, index):
+        name = self.profile.itemData(index)
+        try:
+            definitions.radial_profiles().set_active(name)
+        except (KeyError, OSError) as e:
+            self._say(messages.plain(e))
+        reread()
+        self._fill_profiles()
+        self._say("The radial menu shows %s" % name)
 
     def _say(self, text):
         self.note.setText(text)
@@ -1043,10 +1581,11 @@ _settings = None
 
 
 def show_settings():
-    """GroomLab > Radial Menu Settings...: one window, raised when open."""
+    """GroomLab > Settings > Radial Menu Settings...: one window, raised when open."""
     global _settings
     try:
-        if _settings is not None and _settings.isVisible():
+        if _settings is not None:  # (kept when closed: the editor stays loaded)
+            _settings.show()
             _settings.raise_()
             _settings.activateWindow()
             return _settings

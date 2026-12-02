@@ -858,10 +858,10 @@ class ToolsTest(unittest.TestCase):
         self.assertIsNotNone(attribute)
         self.assertEqual((attribute.domain, attribute.data_type), ("POINT", "FLOAT_COLOR"))
         self.assertGreater(max(c.color[0] for c in attribute.data), 0.1)
-        # The map on the scalp while painting, and the strands colored by it (Maya's view_map).
+        # The map on the scalp while painting, alone: the strands as they were (issue #145).
         display.refresh(head)
         self.assertIn("scalpMap", [e[0] for e in display.draw_list(head)])
-        self.assertEqual(display.strand_colors_for(head), {"mode": "attribute", "source": "mask", "min": 0.0, "max": 1.0})
+        self.assertEqual(display.strand_colors_for(head)["mode"], head.groomlab_tools.strand_color)
         log = draw_classes([palette.VIEW3D_PT_groomlab_tools])
         self.assertIn(("list", "maps"), log)
         # Back to the Tools tab: done painting, as picking Comb is (Maya's palette): no tool, the map

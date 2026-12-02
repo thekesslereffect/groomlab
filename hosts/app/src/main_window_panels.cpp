@@ -649,6 +649,7 @@ bool MainWindow::showMarkingMenu(QPointF at, bool held, int key) {
         report(tr("Open a groom first: the radial menu works on its guides"));
         return false;
     }
+    markingMenu_->setRootSlots(AppActions::radialMenuSlots());
     markingMenu_->setItems(AppActions::radialMenuItems(*this));
     markingMenu_->setContext(QString::fromStdString(document_->displayName()));  // the groom it works on
     if (key != 0) markingMenu_->popupHeldKey(at, key);

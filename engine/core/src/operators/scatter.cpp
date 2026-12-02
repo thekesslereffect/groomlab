@@ -1092,6 +1092,9 @@ private:
             if (!g.points.empty()) h = hashFloat(hashFloat(hashFloat(h, g.points[0].x), g.points[0].y), g.points[0].z);
             h = hashCombine(h, g.attributes.size());
             for (const auto& [name, value] : g.attributes) h = hashFloat(hashString(h, name), value);
+            // A guide map painted along the guides: read at the root point (the guide sampler).
+            h = hashCombine(h, g.pointAttributes.size() + 0x9A7u);
+            for (const auto& [name, layer] : g.pointAttributes) h = hashFloat(hashString(h, name), layer.empty() ? -1.0f : layer.front());
             if (!footprints || !g.hasTube || !g.tube.edited() || g.points.size() < 2) return hashCombine(h, 0x70u);
             h = hashTube(hashCombine(h, g.tube.roll.size() + 0x7EBEu), g.tube);
             for (const float r : g.tube.roll) h = hashFloat(h, r);
@@ -1142,8 +1145,13 @@ private:
                             if (g.points.empty()) continue;
                             const Vec3f p = binding.stablePosition(g.root, g.points.front());
                             k = hashFloat(hashFloat(hashFloat(k, p.x), p.y), p.z);
+                            const auto layer = g.pointAttributes.find(map->name);  // painted along it: its root's
                             const auto it = g.attributes.find(map->name);
-                            k = it == g.attributes.end() ? hashCombine(k, 0xAB5u) : hashFloat(k, it->second);
+                            if (layer != g.pointAttributes.end() && !layer->second.empty()) {
+                                k = hashFloat(hashCombine(k, 0x9A7u), layer->second.front());
+                            } else {
+                                k = it == g.attributes.end() ? hashCombine(k, 0xAB5u) : hashFloat(k, it->second);
+                            }
                         }
                     }
                 }

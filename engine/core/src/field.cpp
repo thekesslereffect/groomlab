@@ -19,7 +19,8 @@
 namespace groomlab {
 
 // A guide attribute blended from the nearest guide roots (rest pose), as
-// Interpolate blends it into strands: inverse-distance weights of 4 guides.
+// Interpolate blends it into strands: inverse-distance weights of 4 guides. A guide
+// painted along its length (a per-point layer) gives its root point's value.
 struct ScalarField::GuideSampler {
     std::vector<Vec3f> roots;
     std::vector<float> values;
@@ -31,6 +32,12 @@ struct ScalarField::GuideSampler {
         for (const Guide& g : guides.guides()) {
             if (g.points.empty()) continue;
             roots.push_back(cage.stablePosition(g.root, g.points.front()));
+            auto layer = g.pointAttributes.find(name);
+            if (layer != g.pointAttributes.end() && !layer->second.empty()) {
+                values.push_back(layer->second.front());
+                carried = true;
+                continue;
+            }
             auto it = g.attributes.find(name);
             values.push_back(it == g.attributes.end() ? 0.0f : it->second);
             carried = carried || it != g.attributes.end();

@@ -1947,6 +1947,7 @@ class ToolPalette(QtWidgets.QWidget):
         "sample.manny": lambda self: self.add_sample("manny"),
         "sample.wolf": lambda self: self.add_sample("wolf"),
         "sample.buddy": lambda self: self.add_sample("buddy"),
+        "map.paint": "toggle_paint",
         "parts.fromCurves": "parts_from_curves",
         "parts.remove": "remove_part",
         "parts.clear": "clear_parts",

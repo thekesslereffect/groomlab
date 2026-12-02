@@ -895,7 +895,6 @@ private:
     Viewport* viewport_ = nullptr;
     OverlayHost* host_ = nullptr;
     MarkingMenu* markingMenu_ = nullptr;
-    int quickSelectBack_ = -1;  // Quick Select: the Viewport::ToolMode to go back to after one pick (-1 none)
     QShortcut* radialShortcut_ = nullptr;  // the radial menu (Alt+S to start with)
     AppShell* shell_ = nullptr;
     bool layoutShown_ = false;     // the first showing set the docks' sizes (or a saved layout did)

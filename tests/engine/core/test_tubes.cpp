@@ -1619,6 +1619,46 @@ TEST(FillTubes, ScatterGuideRadiusFillsTheFootprint) {
     }
 }
 
+// A guide map painted along the guides (per point, as every host's Paint does) drives Scatter's
+// density by its root points, and painting it again scatters again (the Scatter's kept roots and
+// strands are keyed on it: they once read only one value a guide, and painting showed nothing).
+TEST(FillTubes, ScatterDensityReadsAGuideMapPaintedAlongTheGuides) {
+    Graph g;
+    ExternalInputs ext;
+    const std::shared_ptr<const ScalpMesh> scalp = test::makePlane(16, 2.0f);
+    ext.set("scalp", scalp, 1);
+    auto guidesWith = [&](float rootValue) {
+        auto set = std::make_shared<GuideSet>();
+        for (int k = 0; k < 4; ++k) {
+            std::vector<Vec3f> pts;
+            const Vec3f root(0.4f + 0.4f * k, 0.0f, 1.0f);
+            for (int i = 0; i <= 4; ++i) pts.push_back(root + Vec3f(0.0f, 0.1f * i, 0.0f));
+            Guide& gd = set->add(static_cast<std::uint64_t>(k + 1), pts);
+            gd.pointAttributes["fur"] = {rootValue, 1.0f, 1.0f, 1.0f, 1.0f};  // the tips painted alike
+        }
+        set->rootOnMesh(*scalp);
+        return GuidesPtr(set);
+    };
+    const NodeId scalpNode = g.addNode(op::kScalp);
+    const NodeId guides = g.addNode(op::kGuides);
+    const NodeId scatter = g.addNode(op::kScatter);
+    MapRef fur{MapRef::Source::Guide, "fur"};
+    fur.min = 0.0f;
+    fur.max = 500.0f;
+    g.node(scatter).params().set("density", fur);
+    g.connect(scalpNode, scatter, 0);
+    g.connect(guides, scatter, 1);
+    EvalContext ctx;
+    ctx.externals = &ext;
+    ext.set("guides", guidesWith(0.0f), 1);
+    EXPECT_EQ(g.evaluateStrands(scatter, ctx)->strandCount(), 0u);  // the roots unpainted
+    ext.set("guides", guidesWith(1.0f), 2);
+    const std::size_t painted = g.evaluateStrands(scatter, ctx)->strandCount();
+    EXPECT_NEAR(static_cast<double>(painted), 500.0 * 4.0, 400.0);  // the plane's 2x2, all of it
+    ext.set("guides", guidesWith(0.5f), 3);
+    EXPECT_NEAR(static_cast<double>(g.evaluateStrands(scatter, ctx)->strandCount()), 0.5 * painted, 0.1 * painted);
+}
+
 // Place and Draw take the placement tube's shape (Groom Tools' Tubes panel: a built-in, or a
 // library shape by name), and blend the width, flatness and twist from the two nearest guides;
 // with no guides near, the placement's own.

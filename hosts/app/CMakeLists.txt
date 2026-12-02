@@ -125,6 +125,11 @@ qt_add_resources(groomlab_app_lib "groomlab_app_theme" PREFIX "/groomlab/themes"
 file(GLOB _groomlab_ui CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/engine/ui/*.json")
 qt_add_resources(groomlab_app_lib "groomlab_app_ui" PREFIX "/groomlab/ui" BASE "${PROJECT_SOURCE_DIR}/engine/ui"
     FILES ${_groomlab_ui})
+# The Radial Editor's page (engine/ui/radial_editor), served by radial_profiles.cpp's EditorServer:
+# ":/groomlab/ui/radial_editor/index.html" and so on.
+file(GLOB _groomlab_radial_editor CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/engine/ui/radial_editor/*")
+qt_add_resources(groomlab_app_lib "groomlab_app_radial_editor" PREFIX "/groomlab/ui" BASE "${PROJECT_SOURCE_DIR}/engine/ui"
+    FILES ${_groomlab_radial_editor})
 # Every shader set is PRECOMPILEd: on Windows qsb runs the SDK's fxc at build time and the .qsb
 # carries DXBC, so Direct3D 11 and 12 load bytecode instead of compiling HLSL when the first frame
 # makes its pipelines (the wolf's first frame 3.9 s -> 0.26 s; the pixels as before).
@@ -277,6 +282,8 @@ qt_add_library(groomlab_app_ui STATIC
     src/marker_view.cpp
     src/marker_view.h
     src/marking_menu.cpp
+    src/radial_profiles.cpp
+    src/radial_profiles.h
     src/marking_menu.h
     src/node_graph.cpp
     src/node_graph.h
