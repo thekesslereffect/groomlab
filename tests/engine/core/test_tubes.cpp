@@ -1659,6 +1659,152 @@ TEST(FillTubes, ScatterDensityReadsAGuideMapPaintedAlongTheGuides) {
     EXPECT_NEAR(static_cast<double>(g.evaluateStrands(scatter, ctx)->strandCount()), 0.5 * painted, 0.1 * painted);
 }
 
+// A plain round tube whose width is the default's give or take a rounding (a hierarchy's tube
+// scaled out to its guides and back: 0.1 as 0.099999994) is not a sized tube: Scatter's guideRadius
+// grows its disc round that guide as round every other (it once took the tiny tube footprint: a
+// bald patch round one guide). A tube sized on purpose still has its footprint filled.
+TEST(FillTubes, ScatterGuideRadiusTakesARoundingOffTheDefaultAsTheDefault) {
+    const float plain = TubeProfile{}.width.front();
+    TubeProfile rounded;
+    rounded.width = {std::nextafter(plain, 0.0f)};
+    EXPECT_FALSE(rounded.edited());
+    rounded.width = {std::nextafter(plain, 1.0f)};
+    EXPECT_FALSE(rounded.edited());
+    rounded.aspect = {std::nextafter(1.0f, 0.0f)};
+    rounded.twist = {std::nextafter(0.0f, 1.0f)};
+    EXPECT_FALSE(rounded.shaped());
+    rounded.width = {0.3f};
+    EXPECT_TRUE(rounded.edited());
+
+    const std::shared_ptr<const ScalpMesh> scalp = test::makePlane(16, 2.0f);
+    const std::vector<Vec3f> roots = {{0.4f, 0, 0.6f}, {1.0f, 0, 0.6f}, {1.6f, 0, 0.6f},
+                                      {0.4f, 0, 1.4f}, {1.0f, 0, 1.4f}, {1.6f, 0, 1.4f}};
+    const float radius = 0.25f;  // well past the default tube (0.1 round its root)
+    constexpr std::size_t kOdd = 3;
+    // The roots round each guide (within 0.3 of its root: no other guide's) and the farthest of them.
+    auto scatter = [&](float oddWidth, std::vector<int>* counts, std::vector<float>* farthest) {
+        Graph g;
+        ExternalInputs ext;
+        ext.set("scalp", scalp, 1);
+        auto set = std::make_shared<GuideSet>();
+        for (std::size_t i = 0; i < roots.size(); ++i) {
+            Guide& gd = set->add(static_cast<std::uint64_t>(i + 1), straightGuide(roots[i], 0.5f, 8));
+            gd.hasTube = true;
+            gd.tube.width = {i == kOdd ? oddWidth : plain};
+        }
+        set->rootOnMesh(*scalp);
+        ext.set("guides", GuidesPtr(set), 1);
+        const NodeId scalpNode = g.addNode(op::kScalp);
+        const NodeId guides = g.addNode(op::kGuides);
+        const NodeId node = g.addNode(op::kScatter);
+        g.node(node).params().set("density", 20000.0);
+        g.node(node).params().set("guideRadius", static_cast<double>(radius));
+        g.connect(scalpNode, node, 0);
+        g.connect(guides, node, 1);
+        EvalContext ctx;
+        ctx.externals = &ext;
+        const StrandsPtr out = g.evaluateStrands(node, ctx);
+        counts->assign(roots.size(), 0);
+        farthest->assign(roots.size(), 0.0f);
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            const Vec3f at = out->strandPoints(s)[0];
+            for (std::size_t i = 0; i < roots.size(); ++i) {
+                const float d = (at - roots[i]).length();
+                if (d > 0.3f) continue;
+                ++(*counts)[i];
+                (*farthest)[i] = std::max((*farthest)[i], d);
+            }
+        }
+    };
+    std::vector<int> exact, nudged, sized;
+    std::vector<float> exactFar, nudgedFar, sizedFar;
+    scatter(plain, &exact, &exactFar);
+    scatter(std::nextafter(plain, 0.0f), &nudged, &nudgedFar);
+    scatter(0.15f, &sized, &sizedFar);
+    const double disc = kPi * radius * radius * 20000.0;
+    for (std::size_t i = 0; i < roots.size(); ++i) {
+        SCOPED_TRACE("guide " + std::to_string(i));
+        EXPECT_NEAR(exact[i] / disc, 1.0, 0.2);
+        EXPECT_EQ(nudged[i], exact[i]);
+        EXPECT_LE(nudgedFar[i], radius * 1.01f);
+    }
+    // The sized tube (0.15 round its root) has its footprint, well inside the 0.25 disc.
+    EXPECT_GT(sizedFar[kOdd], 0.13f);
+    EXPECT_LT(sizedFar[kOdd], 0.17f);
+    EXPECT_LT(sized[kOdd], exact[kOdd] * 3 / 5);
+    EXPECT_GT(sized[kOdd], exact[kOdd] / 5);
+}
+
+// A groom shown at another scale (GuideHierarchy::setScale: a groom scaled with its scalp) hands
+// its tubes on at that size (flatten: Guide::tubeScale), so an untouched tube reaches Scatter
+// twice as wide at 2: still not a sized tube, its guideRadius disc grows round it (it once took
+// every tube of a scaled groom as sized). A tube sized on purpose fills its footprint, at the size
+// shown.
+TEST(FillTubes, ScatterGuideRadiusMeasuresTubesAtTheGroomsScale) {
+    TubeProfile tube;
+    tube.width = {0.2f};
+    EXPECT_TRUE(tube.edited());
+    EXPECT_FALSE(tube.editedAt(2.0f));
+    tube.width = {std::nextafter(0.2f, 0.0f)};
+    EXPECT_FALSE(tube.editedAt(2.0f));
+    tube.width = {0.6f};
+    EXPECT_TRUE(tube.editedAt(2.0f));
+
+    const std::shared_ptr<const ScalpMesh> scalp = test::makePlane(16, 2.0f);
+    const std::vector<Vec3f> roots = {{0.4f, 0, 0.6f}, {1.0f, 0, 0.6f}, {1.6f, 0, 0.6f},
+                                      {0.4f, 0, 1.4f}, {1.0f, 0, 1.4f}, {1.6f, 0, 1.4f}};
+    constexpr std::size_t kOdd = 3;
+    GuideHierarchy h;
+    const GroupId group = h.addGroup("primary");
+    for (std::size_t i = 0; i < roots.size(); ++i) {
+        TubeProfile own;
+        if (i == kOdd) own.width = {0.075f};  // 0.15 round its root as shown at 2
+        h.addGuide(group, straightGuide(roots[i], 0.25f, 8), own);
+    }
+    h.setScale(2.0f);
+    h.evaluate(scalp.get());
+    const GuideSet flat = h.flatten(-1);
+    ASSERT_EQ(flat.size(), roots.size());
+    for (const Guide& g : flat.guides()) EXPECT_EQ(g.tubeScale, 2.0f);
+
+    Graph g;
+    ExternalInputs ext;
+    ext.set("scalp", scalp, 1);
+    ext.set("guides", GuidesPtr(std::make_shared<GuideSet>(flat)), 1);
+    const NodeId scalpNode = g.addNode(op::kScalp);
+    const NodeId guides = g.addNode(op::kGuides);
+    const NodeId node = g.addNode(op::kScatter);
+    const float radius = 0.25f;  // past an untouched tube shown at 2 (0.2 round its root)
+    g.node(node).params().set("density", 20000.0);
+    g.node(node).params().set("guideRadius", static_cast<double>(radius));
+    g.connect(scalpNode, node, 0);
+    g.connect(guides, node, 1);
+    EvalContext ctx;
+    ctx.externals = &ext;
+    const StrandsPtr out = g.evaluateStrands(node, ctx);
+    std::vector<int> counts(roots.size(), 0);
+    std::vector<float> farthest(roots.size(), 0.0f);
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        const Vec3f at = out->strandPoints(s)[0];
+        for (std::size_t i = 0; i < roots.size(); ++i) {
+            const float d = (at - roots[i]).length();
+            if (d > 0.3f) continue;
+            ++counts[i];
+            farthest[i] = std::max(farthest[i], d);
+        }
+    }
+    const double disc = kPi * radius * radius * 20000.0;
+    for (std::size_t i = 0; i < roots.size(); ++i) {
+        if (i == kOdd) continue;
+        SCOPED_TRACE("guide " + std::to_string(i));
+        EXPECT_NEAR(counts[i] / disc, 1.0, 0.2);
+        EXPECT_GT(farthest[i], 0.23f);  // the disc, not the 0.2 footprint
+        EXPECT_LE(farthest[i], radius * 1.01f);
+    }
+    EXPECT_GT(farthest[kOdd], 0.13f);
+    EXPECT_LT(farthest[kOdd], 0.17f);
+}
+
 // Place and Draw take the placement tube's shape (Groom Tools' Tubes panel: a built-in, or a
 // library shape by name), and blend the width, flatness and twist from the two nearest guides;
 // with no guides near, the placement's own.

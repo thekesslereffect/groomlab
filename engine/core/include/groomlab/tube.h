@@ -302,8 +302,13 @@ struct TubeProfile {
     // Anything but a plain round tube: another shape, an aspect other than 1 or a twist.
     bool shaped() const;
     // Set by hand: shaped, or a round tube whose width is not the default one (a tube someone
-    // sized, which Scatter's guideRadius fills as it fills a shaped one).
-    bool edited() const;
+    // sized, which Scatter's guideRadius fills as it fills a shaped one). A width within a
+    // ten-thousandth of the default counts as the default (a scale round trip's rounding).
+    bool edited() const { return editedAt(1.0f); }
+    // edited() for widths taken at `scale` (Guide::tubeScale: a guide hierarchy's flatten scales
+    // its tubes with the groom): each width divided by it is measured against the default, so a
+    // groom scaled to 2 does not make every untouched tube a sized one.
+    bool editedAt(float scale) const;
     // Every width times k (a tube scaled with its guide).
     void scaleWidth(float k);
     bool operator==(const TubeProfile& o) const {

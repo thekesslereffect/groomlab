@@ -441,22 +441,29 @@ bool TubeProfile::usesShape(const std::string& name) const {
            (tipShape && tipShape->custom && tipShape->custom->name == name);
 }
 
+// How far a tube's aspect, twist or width (relative to the default) may sit off its plain value
+// and still count as plain: a value that went through a scale round trip (a hierarchy's tube
+// scaled out to its guides and back, scaleWidth(1/s) then scaleWidth(s)) comes back off by a
+// rounding, 0.1 as 0.099999994, which no one set by hand.
+constexpr float kPlainTubeTolerance = 1e-4f;
+
 bool TubeProfile::shaped() const {
     if (custom || shape != TubeShape::Round || blended()) return true;
     for (const float a : aspect) {
-        if (a != 1.0f) return true;
+        if (!(std::abs(a - 1.0f) <= kPlainTubeTolerance)) return true;
     }
     for (const float a : twist) {
-        if (a != 0.0f) return true;
+        if (!(std::abs(a) <= kPlainTubeTolerance)) return true;
     }
     return false;
 }
 
-bool TubeProfile::edited() const {
+bool TubeProfile::editedAt(float scale) const {
     if (shaped()) return true;
-    const TubeProfile plain;
+    if (!(scale > 0.0f) || !std::isfinite(scale)) scale = 1.0f;
+    const float plain = TubeProfile{}.width.front() * scale;
     for (const float w : width) {
-        if (w != plain.width.front()) return true;
+        if (!(std::abs(w - plain) <= kPlainTubeTolerance * plain)) return true;
     }
     return false;
 }

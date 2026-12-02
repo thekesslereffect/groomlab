@@ -28,7 +28,7 @@
 // from the cell, so a grid keeps its strands while the scalp deforms; a density map thins it.
 //
 // Around the guides (guideRadius): roots within guideRadius of a guide's root, or, for a guide
-// whose tube was set (tube.h: TubeProfile::edited: a shape, or a sized round tube; whether or not
+// whose tube was set (tube.h: TubeProfile::editedAt its tubeScale: a shape, or a sized round tube; whether or not
 // an Interpolate fills it), on its root footprint instead (the root section laid flat on the scalp, TubeSpine::setRootSurface,
 // as Interpolate's fillTubes finds the strands it fills) or within tubeMargin of its outline (in
 // half-widths, Interpolate's tubeBlend's measure): so a flat blade's or a ribbon's footprint is
@@ -646,7 +646,7 @@ public:
             auto around = [&](const Guide& g) {
                 if (g.points.empty()) return;
                 const Vec3f root = binding.stablePosition(g.root, g.points[0]);
-                if (g.hasTube && g.tube.edited() && g.points.size() >= 2) {
+                if (g.hasTube && g.tube.editedAt(g.tubeScale) && g.points.size() >= 2) {
                     shaped->add(g, root, surface.contains(g.root) ? surface.normal(g.root) : Vec3f{},
                                 g.rootAcross.length() > 0.5f ? g.rootAcross
                                                              : (surface.contains(g.root) ? surface.acrossAt(g.root) : Vec3f{}));
@@ -1095,7 +1095,7 @@ private:
             // A guide map painted along the guides: read at the root point (the guide sampler).
             h = hashCombine(h, g.pointAttributes.size() + 0x9A7u);
             for (const auto& [name, layer] : g.pointAttributes) h = hashFloat(hashString(h, name), layer.empty() ? -1.0f : layer.front());
-            if (!footprints || !g.hasTube || !g.tube.edited() || g.points.size() < 2) return hashCombine(h, 0x70u);
+            if (!footprints || !g.hasTube || !g.tube.editedAt(g.tubeScale) || g.points.size() < 2) return hashCombine(h, 0x70u);
             h = hashTube(hashCombine(h, g.tube.roll.size() + 0x7EBEu), g.tube);
             for (const float r : g.tube.roll) h = hashFloat(h, r);
             h = hashCombine(h, g.points.size());
