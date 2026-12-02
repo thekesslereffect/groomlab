@@ -118,8 +118,8 @@ class ParamPanel(QtWidgets.QScrollArea):
             rows = []  # (spec, label, widget), laid out by section below
             saved_version = model.node_version(name)[0]
             for spec in model.node_spec(name)["params"]:
-                if spec.get("addedIn", 0) > saved_version:
-                    continue  # added by a later version of the operator: nothing here until Upgrade (the core's paramInVersion)
+                if spec.get("addedIn", 0) > saved_version or 0 < spec.get("retiredIn", 0) <= saved_version:
+                    continue  # added by a later version (nothing here until Upgrade), or retired at this one (the core's paramInVersion)
                 if op_type in ("Compound", "Script") and spec["name"] == "definition":
                     continue  # edited by grouping and expose() (a script node: Edit Node...), not as text
                 if op_type == "Expression" and spec["name"] in ("expression", "variables"):

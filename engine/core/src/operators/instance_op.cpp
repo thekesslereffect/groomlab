@@ -288,7 +288,7 @@ public:
     explicit InstanceOp(bool scales) : scales_(scales) {}
     std::string typeName() const override { return scales_ ? op::kScales : op::kInstance; }
     std::string category() const override { return "look"; }
-    // Instance 2: pinToRest on by default; 3: exposure external by default.
+    // Instance 2: pinned to the rest pose (version 1: slides as strands stretch); 3: exposure external by default.
     int version() const override { return scales_ ? 1 : 3; }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::vector<PortSpec> inputs() const override {
@@ -313,7 +313,7 @@ public:
                 ParamSpec{"size", 1.0, "Each scale's size: times its strand's length along and its root width across "
                                        "(mappable)"}
                     .soft(0, 2),
-                ParamSpec{"aspect", 0.1, "Width over length for strands without widths (mappable)"}.atLeast(0).soft(0, 1),
+                ParamSpec{"aspect", 0.1, "Width over length for strands without widths (mappable)"}.atLeast(0).soft(0, 1).adv(),
                 ParamSpec{"lift", 0.0, "Degrees each tip turns up off the skin, along the flow (on top of tile's rise; mappable)",
                           "angle"}
                     .soft(-90, 90),
@@ -326,7 +326,8 @@ public:
                 ParamSpec{"stack", 0.02, "A random height of their own, a fraction of the plate's: overlapping scales "
                                          "never share a depth (no z-fighting; mappable)", "fraction"}
                     .range(0, 1)
-                    .soft(0, 0.2),
+                    .soft(0, 0.2)
+                    .adv(),
                 ParamSpec{"conform", true, "Bend each onto the skin, every vertex at its height above the surface under it"},
                 ParamSpec{"follow", std::string("skin"),
                           "skin (flat on the skin, tilted by lift and tile) or strand (the base on the skin, the rest "
@@ -413,11 +414,6 @@ public:
                                                            "random", "", {"strand", "up", "root", "random"}}
                     .in("Placement"),
                 ParamSpec{"offset", 0.0, "Distance off the strand, scene units (mappable)", "length"}.soft(0, 0.5).in("Placement"),
-                ParamSpec{"pinToRest", true,
-                          "Keep each one at a fixed distance from the root, measured on the strand's rest pose, instead "
-                          "of a fraction of its length now: strands that stretch (simulated guides) don't slide them"}
-                    .formerDefault(2, false)
-                    .in("Placement"),
                 ParamSpec{"exposure", std::string("external"),
                           "Where in the hair they go: externally (near the hair's outer surface, where they are seen: "
                           "none hidden inside to render), internally (inside it, away from the surface) or both",
@@ -689,7 +685,10 @@ private:
         } else {
             orient = orientFrom(params().getString("orient"));
             scaleByWidth = params().getBool("scaleByWidth");
-            pinToRest = params().getBool("pinToRest");
+            // Each one at a fixed distance from the root, measured on the strand's rest pose, not a
+            // fraction of its length now: strands that stretch (simulated guides) don't slide them.
+            // (Version 1 nodes, saved before: a fraction of the length.)
+            pinToRest = nodeVersion() >= 2;
             const std::string deform = params().getString("deform");
             if (deform != "none" && deform != "alongStrand") throw GraphError("Instance: deform must be none or alongStrand");
             const std::string deformAxis = params().getString("deformAxis");

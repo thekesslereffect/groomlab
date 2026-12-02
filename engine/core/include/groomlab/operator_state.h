@@ -96,7 +96,7 @@ constexpr double kClumpHairPacking = 0.6;
 // Per center (of `centers`) the radius of the lock its strands (`assigned`: each strand's center)
 // pack into, (w / 2) sqrt(N / kClumpHairPacking): N its strands at full density (its core strands
 // over their core share: the same in every preview), w their mean width at the root (`hairWidth`
-// where they carry none). Strands in a tube (`tubeIds`, a Clump following tubes: 0 or more) are left
+// where they carry none: 70 microns at a head's scale). Strands in a tube (`tubeIds`, a Clump following tubes: 0 or more) are left
 // out, their tube shaping their lock.
 std::vector<float> clumpLockRadii(const StrandSet& in, const std::vector<std::uint32_t>& assigned, std::size_t centers,
                                   double hairWidth, const std::vector<float>* tubeIds = nullptr);

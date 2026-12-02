@@ -730,6 +730,8 @@ std::string paramSpecJson(const ParamSpec& p) {
     if (p.since > 0) param["formerDefault"] = {{"since", p.since}, {"value", paramToJson(p.before)}};
     // Added by a later version of the operator (ParamSpec::added): a node older than it does not show it.
     if (p.added > 0) param["addedIn"] = p.added;
+    // Retired from a version of the operator on (ParamSpec::retired): a node that new does not show it.
+    if (p.retired > 0) param["retiredIn"] = p.retired;
     // The input port it takes when exposed (none: it cannot be an input).
     PortSpec port;
     if (paramPortSpec(p, &port)) {

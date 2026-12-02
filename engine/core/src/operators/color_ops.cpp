@@ -165,9 +165,11 @@ public:
                 .range(0, 1)
                 .in("Random")
                 .when("mode", {"color"}),
-            ParamSpec{"hueRandom", 0.0, "Each strand's hue turned at random, up to half a turn either way at 1 (mappable)", "fraction"}
+            ParamSpec{"hueRandom", 0.0, "Each strand's hue turned at random, up to half a turn either way at 1 (mappable; "
+                                        "color mode: in melanin mode the hue is redness's)", "fraction"}
                 .range(0, 1)
-                .in("Random"),
+                .in("Random")
+                .when("mode", {"color"}),
             ParamSpec{"saturationRandom", 0.0,
                       "Each strand's saturation up to this share more or less, at random (mappable; grey and white stay neutral)",
                       "fraction"}

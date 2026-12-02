@@ -3946,25 +3946,25 @@ class GroomingTest(unittest.TestCase):
         # over the scalp, not through it.
         tail = cmds.curve(degree=2, point=[(0.0, 0.3, -0.95), (0.0, -0.2, -1.3), (0.0, -1.0, -1.4)])
         pony = groomlab.add_braid(self.groom, [tail], style="five", group="ponytail", width=0.3, region=0.8,
-                                  feed=False, tightness=1.5)
+                                  feed=False, frequency=1.5)
         params = {n["name"]: n.get("params", {}) for n in groomlab.get_graph(self.groom)["nodes"]}[pony]
         self.assertFalse(params["feed"])
         self.assertEqual(params["style"], "five")
-        self.assertAlmostEqual(params["tightness"], 1.5)
+        self.assertAlmostEqual(params["frequency"], 1.5)
         self.assertEqual(groomlab.errors(self.groom), [])
-        # Cards: braids make card sets of their own (Cards.braids, on by default); off, the
-        # braided strands are carded by clump like the rest. Both evaluate and draw.
+        # Cards: braids make card sets of their own (Cards.braidCards sections, the default); clumps,
+        # the braided strands are carded by clump like the rest. Both evaluate and draw.
         cards = groomlab.create_cards(self.groom, max_cards=12)
         self.assertEqual(groomlab.errors(self.groom), [])
         with_braids = groomlab.card_stats(self.groom)
         self.assertGreater(with_braids["cards"], 0)
-        groomlab.set_param(self.groom, cards, "braids", False)
+        groomlab.set_param(self.groom, cards, "braidCards", "clumps")
         self.assertEqual(groomlab.errors(self.groom), [])
         self.assertGreater(groomlab.card_stats(self.groom)["cards"], 0)
         if hasattr(cmds, "ogsRender"):
             folder = tempfile.mkdtemp(prefix="groomlab_braidcards_")
             cmds.workspace(folder, openWorkspace=True)
-            groomlab.set_param(self.groom, cards, "braids", True)
+            groomlab.set_param(self.groom, cards, "braidCards", "sections")
             groomlab.compare_cards(self.groom, True)
             try:
                 cmds.ogsRender(width=64, height=64)
@@ -6628,29 +6628,24 @@ class MotionTest(unittest.TestCase):
         self.stretch_guides_with_sim_curves(1.5, 10)
         cmds.polySphere(name="flake", radius=1, subdivisionsX=6, subdivisionsY=4)
         node = groomlab.add_instances(self.groom, exposure="both", prototype="flake", probability=1.0, t_range=(0.8, 0.8), scale=0.02,
-                                      scale_by_width=False, pin_to_rest=False)
+                                      scale_by_width=False)
         self.assertEqual(groomlab.errors(self.groom), [])
         rest, _ = self.viewport_instances(1)
         rest_length = [self.length(s) for s in rest]
 
-        # Not pinned: 0.8 of the length now, sliding out as the strands stretch.
-        strands, origins = self.viewport_instances(10)
-        self.assertGreater(sum(self.length(s) for s in strands) / sum(rest_length), 1.3)  # they did stretch
-        for s, o in zip(strands, origins):
-            self.assertLess(moved([o], [self.along(s, 0.8 * self.length(s))]), 1e-3)
-        stats = json.loads(cmds.groomLabGraphStats(self.groom))
-        self.assertEqual(stats["restEvaluations"], 0)
-
-        # Pinned: 0.8 of the rest length from the root, on the stretched strands.
-        groomlab.set_param(self.groom, node, "pinToRest", True)
+        # Pinned: 0.8 of the rest length from the root, on the stretched strands, not 0.8 of the
+        # length now (which slides out as the strands stretch).
         strands, pinned = self.viewport_instances(10)
+        self.assertGreater(sum(self.length(s) for s in strands) / sum(rest_length), 1.3)  # they did stretch
         for s, o, r in zip(strands, pinned, rest_length):
             self.assertLess(moved([o], [self.along(s, 0.8 * r)]), 1e-3)
-        self.assertGreater(max(moved([p], [q]) for p, q in zip(pinned, origins)), 0.05)
+        self.assertGreater(max(moved([o], [self.along(s, 0.8 * self.length(s))]) for s, o in zip(strands, pinned)), 0.05)
         self.viewport_instances(5)
         self.viewport_instances(7)
         stats = json.loads(cmds.groomLabGraphStats(self.groom))
-        self.assertEqual(stats["restEvaluations"], 1)  # the rest pose: once, not per frame
+        # The rest pose: once at most, not per frame (pinned from frame 1, where the groom is at rest
+        # and the rest pose takes that evaluation's own results: none of its own).
+        self.assertLessEqual(stats["restEvaluations"], 1)
         self.assertEqual(stats["instances"], len(pinned))
 
         # The USD export places them as the viewport does (preview density 1: the same strands).

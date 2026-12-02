@@ -203,7 +203,8 @@ public:
                       "Where roll 0 points: direction: the direction below, laid onto the scalp (no seams); tangent: the "
                       "scalp's U direction (its UVs, so a UV seam draws a line through the hair; without UVs the "
                       "direction below)", "", {"tangent", "direction"}}
-                .formerDefault(2, std::string("tangent")),
+                .formerDefault(2, std::string("tangent"))
+                .adv(),
             ParamSpec{"direction", Vec3f{0.0f, -1.0f, 0.0f}, "Where roll 0 points (world space), laid onto the scalp at each root"}
                 .world(),
             ParamSpec{"liftRandom", 0.0, "Up to this many degrees more or less lift per strand (mappable)", "angle"}

@@ -2659,12 +2659,12 @@ public:
                 .soft(0.25, 2)
                 .when("join", {"tube"}),
             {"widthProfile", Ramp::linear(1.0f, 0.55f), "Width along the braid, start to end"},
-            ParamSpec{"tightness", 1.0, "Frequency: how close the crossings are: 1 a natural braid, 2 twice as many "
-                                        "in the same length. A crossing is a share of the width long, so a tapering "
-                                        "braid's crossings shrink with it (mappable, per braid; saved as tightness)"}
+            ParamSpec{"frequency", 1.0, "How close the crossings are: 1 a natural braid, 2 twice as many in the same "
+                                        "length. A crossing is a share of the width long, so a tapering braid's "
+                                        "crossings shrink with it (mappable, per braid; saved before as tightness)"}
                 .atLeast(0.05)
                 .soft(0.25, 3)
-                .named("Frequency"),
+                .renamed("tightness"),
             {"frequencyProfile", Ramp::constant(0.5f),
              "How close the crossings are along the braid, start to end: 0.5 as Frequency says, 1 twice as many, 0 half as many"},
             ParamSpec{"flatness", 0.3, "0: round sections, 1: flat bands (a flatter braid; mappable, per braid)", "fraction"}
@@ -2699,12 +2699,14 @@ public:
                                                "toward the end, below toward the root (0: between the crossings) "
                                                "(mappable, per braid)"}
                 .soft(-1, 1)
-                .in("Sections"),
+                .in("Sections")
+                .whenAbove("bulge", 0.0),
             ParamSpec{"bulgeOffsetOut", 0.0, "Pushes the bulge through the braid's thickness, square to its path and "
                                              "its width: out of the scalp (above 0) or toward it (below), times the "
                                              "section's size (mappable, per braid)"}
                 .soft(-1, 1)
-                .in("Sections"),
+                .in("Sections")
+                .whenAbove("bulge", 0.0),
             ParamSpec{"intersectionFalloff", 0.15, "How far from where the sections meet the braidIntersection mask "
                                                    "reaches, in braid widths: 1 at a seam, 0 this far from every other "
                                                    "section. It holds the bulge back, and nodes after the Braid read "
@@ -2730,28 +2732,6 @@ public:
                 .range(0, 1)
                 .addedIn(3)
                 .in("Along"),
-            ParamSpec{"widthLayer", std::string("braidWidth"), "A layer painted on the braid's guide: the braid's width "
-                                                               "along it, times the layer (white: as set). None of that "
-                                                               "name: no change"}
-                .in("Along")
-                .adv(),
-            ParamSpec{"frequencyLayer", std::string("braidFrequency"), "A layer painted on the braid's guide: its "
-                                                                       "crossings along it, times the layer (white: as set)"}
-                .in("Along")
-                .adv(),
-            ParamSpec{"twistLayer", std::string("braidTwist"), "A layer painted on the braid's guide: how much of twist "
-                                                               "it turns along it (white: all of it)"}
-                .in("Along")
-                .adv(),
-            ParamSpec{"thicknessLayer", std::string("braidThickness"), "A layer painted on the braid's guide: its "
-                                                                       "thickness out of the scalp along it, times the "
-                                                                       "layer (white: as set; darker, flatter)"}
-                .in("Along")
-                .adv(),
-            ParamSpec{"bulgeLayer", std::string("braidBulge"), "A layer painted on the braid's guide: its bulge along "
-                                                               "it, times the layer (white: as set)"}
-                .in("Along")
-                .adv(),
             ParamSpec{"join", std::string("region"),
                       "Which hair a braid takes: region (the strands rooted within region of its path's root, or with "
                       "feed of its path) or tube (the braids input's root tubes marked as braids, each braiding the "
@@ -2969,7 +2949,7 @@ private:
         auto configure = [&](Braider& b, const auto& number) {
             b.weave = weaveFor(b.style, sectionCount, dutch, number("flatness"), pressing);
             b.width = number("width");
-            b.tightness = std::max(number("tightness"), 0.05f);
+            b.tightness = std::max(number("frequency"), 0.05f);
             b.roll = number("roll");
             b.twist = number("twist") * kPi / 180.0f;
             b.tubeFollow = nodeVersion() >= 3 ? std::clamp(number("tubeFollow"), 0.0f, 1.0f) : 0.0f;
@@ -2994,7 +2974,7 @@ private:
         };
         // Mapped params read per path, at its root (its guide's; a path of its own: its strand's):
         // each path braided with its own settings (Braider::perPath).
-        static constexpr const char* kPerPath[] = {"width", "tightness", "flatness", "separate", "inflate", "roll",
+        static constexpr const char* kPerPath[] = {"width", "frequency", "flatness", "separate", "inflate", "roll",
                                                    "gather", "gatherSmoothness", "tail", "tailSmoothness", "release",
                                                    "tieLength", "tieSpacing", "cinch", "tubeWidth", "twist", "tubeFollow",
                                                    "bulge", "intersectionFalloff", "bulgeOffsetAlong", "bulgeOffsetOut"};
@@ -3013,9 +2993,9 @@ private:
         const bool showPaths = params().getString("display") == "paths";
         const Ramp frequencyProfile = params().getRamp("frequencyProfile");
         const Ramp twistProfile = params().getRamp("twistProfile");
-        const LayerNames layerNames{params().getString("widthLayer"), params().getString("frequencyLayer"),
-                                    params().getString("twistLayer"), params().getString("thicknessLayer"),
-                                    params().getString("bulgeLayer")};
+        // The guide layers painted along a braid's guide (issue 148): braidWidth, braidFrequency,
+        // braidTwist, braidThickness and braidBulge, each times its setting (white: as set).
+        const LayerNames layerNames{"braidWidth", "braidFrequency", "braidTwist", "braidThickness", "braidBulge"};
 
         // The head's middle (the scalp's points' mean): a braid leaving along the scalp normal faces
         // away from it.

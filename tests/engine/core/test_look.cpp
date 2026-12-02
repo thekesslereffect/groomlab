@@ -782,9 +782,9 @@ TEST(Clump, SaysWhereAcrossItsClumpEachStrandGrowsSoALengthCanShapeFeathers) {
     EXPECT_EQ(bare->strandChannel("clumpSide"), nullptr);
 }
 
-TEST(Clump, StrandStrengthRandomLetsEachStrandHangLooseItsOwnWay) {
-    // One center; at strength 1 every tip lands on it. With strandStrengthRandom each strand's pull
-    // is scaled down by its own random share: tips spread off the center, each strand the same
+TEST(Clump, AStrengthOfRandLetsEachStrandHangLooseItsOwnWay) {
+    // One center; at strength 1 every tip lands on it. With a strength of 1 - 0.6 rand each strand's
+    // pull is scaled down by its own random share: tips spread off the center, each strand the same
     // every evaluation, and the strands of one clump differ (unlike strengthRandom, per clump).
     LookGraph lg;
     auto centers = std::make_shared<GuideSet>();
@@ -806,7 +806,8 @@ TEST(Clump, StrandStrengthRandomLetsEachStrandHangLooseItsOwnWay) {
     const StrandsPtr tight = lg.eval(clump);
     for (std::size_t k = 0; k < tight->strandCount(); ++k) EXPECT_LT(tipOff(*tight, k), 1e-4f);
 
-    lg.g.node(clump).params().set("strandStrengthRandom", 0.6);
+    const ParamValue random(MapRef{MapRef::Source::Expression, "1 - 0.6 * rand"});
+    lg.g.node(clump).params().set("strength", random);
     const StrandsPtr loose = lg.eval(clump);
     std::vector<float> share;  // how much of its root's distance each tip keeps
     for (std::size_t k = 0; k < loose->strandCount(); ++k) {
@@ -818,9 +819,9 @@ TEST(Clump, StrandStrengthRandomLetsEachStrandHangLooseItsOwnWay) {
     const auto [lo, hi] = std::minmax_element(share.begin(), share.end());
     EXPECT_LE(*hi, 0.6f + 1e-3f);   // at most 60% left loose
     EXPECT_GT(*hi - *lo, 0.2f);     // and each strand its own way
-    lg.g.node(clump).params().set("strandStrengthRandom", 0.0);
+    lg.g.node(clump).params().set("strength", 1.0);
     EXPECT_NEAR(maxDisplacement(*lg.eval(clump), *tight), 0.0f, 1e-6f);
-    lg.g.node(clump).params().set("strandStrengthRandom", 0.6);
+    lg.g.node(clump).params().set("strength", random);
     EXPECT_NEAR(maxDisplacement(*lg.eval(clump), *loose), 0.0f, 1e-6f);  // the same every time (by each strand's ID)
 }
 
@@ -2342,7 +2343,6 @@ TEST(Instances, NodeSizeModeFitStrand) {
     lg.g.node(inst).params().set("exposure", std::string("both"));
     lg.g.node(inst).params().set("spinRandom", 0.0);  // (+Y kept: no tumble)
     lg.g.node(inst).params().set("scaleRandom", 0.0);
-    lg.g.node(inst).params().set("pinToRest", false);  // (pinned ones need the rest pose too)
     lg.g.node(inst).params().set("aspect", 0.3);
     lg.g.node(inst).params().set("fitScale", 0.5);
     const StrandsPtr fixed = lg.eval(inst);
@@ -2350,7 +2350,7 @@ TEST(Instances, NodeSizeModeFitStrand) {
         EXPECT_FALSE(i.fitStrand);  // fixed by default: aspect and fitScale unused
         EXPECT_FLOAT_EQ(i.scale, 0.02f);
     }
-    EXPECT_FALSE(fixed->instances()->needsRestPose());
+    EXPECT_TRUE(fixed->instances()->needsRestPose());  // (pinned to the rest pose, Instance 2 on)
     lg.g.node(inst).params().set("sizeMode", std::string("fitStrand"));
     const StrandsPtr fitted = lg.eval(inst);
     EXPECT_NE(fitted->instances()->contentHash(), fixed->instances()->contentHash());
@@ -2381,22 +2381,15 @@ TEST(Instances, NodeSetsScaleByWidthAndPinToRest) {
     ASSERT_TRUE(defaults->instances() && !defaults->instances()->empty());
     for (const auto& i : defaults->instances()->instances) {
         EXPECT_TRUE(i.scaleByWidth);  // on by default
-        EXPECT_TRUE(i.pinToRest);     // on by default (Instance 2)
+        EXPECT_TRUE(i.pinToRest);     // pinned to the rest pose (Instance 2 on: no param)
     }
     lg.g.node(inst).params().set("scaleByWidth", false);
-    lg.g.node(inst).params().set("pinToRest", false);
     const StrandsPtr set = lg.eval(inst);
     EXPECT_NE(set->instances()->contentHash(), defaults->instances()->contentHash());
-    for (const auto& i : set->instances()->instances) {
-        EXPECT_FALSE(i.scaleByWidth);
-        EXPECT_FALSE(i.pinToRest);
-    }
-    // A node saved before Instance 2 that leaves it out keeps it off.
+    for (const auto& i : set->instances()->instances) EXPECT_FALSE(i.scaleByWidth);
     GraphDocument doc = loadGraphJson(
         R"({"nodes": [{"name": "old", "type": "Instance", "version": 1, "params": {}},
                       {"name": "new", "type": "Instance", "params": {}}], "output": "old"})");
-    EXPECT_FALSE(doc.graph.node(doc.node("old")).params().getBool("pinToRest"));
-    EXPECT_TRUE(doc.graph.node(doc.node("new")).params().getBool("pinToRest"));
     // Instance 3: placed externally by default; nodes saved before keep both.
     for (const char* name : {"old", "new"}) {
         const ParamSet& p = doc.graph.node(doc.node(name)).params();
@@ -2449,7 +2442,6 @@ struct CubeOfHair {
         p.set("count", std::int64_t{8});
         p.set("tMin", 0.0);
         p.set("tMax", 1.0);
-        p.set("pinToRest", false);
         p.set("exposure", std::string("both"));  // (external by default)
     }
     // Where each instance sits.
@@ -2799,7 +2791,7 @@ TEST(Braid, FlatnessTightnessRollAndSectionsShapeTheWeave) {
     const std::uint64_t plain = hashWith("seed", std::int64_t{0});
     EXPECT_NE(hashWith("style", std::string("four")), plain);
     EXPECT_NE(hashWith("style", std::string("five")), plain);
-    EXPECT_NE(hashWith("tightness", 1.5), plain);
+    EXPECT_NE(hashWith("frequency", 1.5), plain);
     EXPECT_NE(hashWith("roll", 90.0), plain);
     EXPECT_NE(hashWith("dutch", true), plain);
     EXPECT_EQ(hashWith("sections", std::int64_t{5}), plain);  // a three-strand braid has three
@@ -4183,7 +4175,7 @@ TEST(Braid, SmoothChannelSoftensBraidPressAlongEachStrand) {
     EXPECT_EQ(after->positions(), before->positions());  // the shape untouched
 
     for (const auto& [name, value] : std::vector<std::pair<const char*, ParamValue>>{
-             {"strength", 0.0}, {"length", 0.0}, {"channel", std::string("braidSection")}, {"channel", std::string("noSuch")}}) {
+             {"affect", 0.0}, {"length", 0.0}, {"channel", std::string("braidSection")}, {"channel", std::string("noSuch")}}) {
         BraidScene same("three");
         const NodeId node = same.lg.add(op::kSmoothChannel, same.braid);
         same.lg.g.node(node).params().set(name, value);
@@ -4307,7 +4299,7 @@ TEST(Braid, AddsPointsSoEveryWeaveRepeatIsDrawn) {
     }
     EXPECT_GT(braided, 200u);
     // Tighter, more points.
-    scene.setParam("tightness", 2.0);
+    scene.setParam("frequency", 2.0);
     const StrandsPtr tighter = scene.lg.eval(scene.braid);
     for (std::size_t s = 0; s < tighter->strandCount(); ++s) {
         if ((*tighter->strandChannel("braidId"))[s] >= 0.0f) EXPECT_GE(tighter->strandPointCount(s), 70u) << s;
@@ -4339,7 +4331,7 @@ TEST(Braid, SectionsArePartedByTheSideTheHairLiesOn) {
     // A path along x over the plane: hair rooted to one side of it (z) goes into the section on that
     // side, so the sections leave the scalp without crossing each other.
     BraidScene scene("three", {{0.5f, 0.01f, 0.5f}, {1.5f, 0.01f, 0.5f}});
-    scene.setParam("tightness", 0.3);
+    scene.setParam("frequency", 0.3);
     const StrandsPtr before = scene.lg.eval(scene.lg.scatter);
     const StrandsPtr after = scene.lg.eval(scene.braid);
     const std::vector<float>* ids = after->strandChannel("braidId");
@@ -4692,7 +4684,7 @@ TEST(Braid, NoHairPassesThroughABeadOnACurvingBraid) {
     if (bound) {
         scene.setParam("end", std::string("bound"));
         scene.setParam("tieSpacing", 2.0);
-        scene.setParam("tightness", 2.5);
+        scene.setParam("frequency", 2.5);
         scene.setParam("cinch", 0.3);
     }
     const NodeId beads = scene.lg.add(op::kInstance, scene.braid);
@@ -4819,6 +4811,31 @@ TEST(Braid, SeparateAndInflateCameWithVersionTwo) {
     EXPECT_FALSE(paramInVersion(nlohmann::json{{"name", "inflate"}, {"addedIn", 2}}, 1));
     EXPECT_TRUE(paramInVersion(nlohmann::json{{"name", "inflate"}, {"addedIn", 2}}, 2));
     EXPECT_TRUE(paramInVersion(nlohmann::json{{"name", "width"}}, 1));
+}
+
+TEST(ParamVersions, ARetiredParamShowsOnOlderNodesAlone) {
+    // A param whose job went elsewhere (retiredIn: Jiggle's frequency to stiffness at version 2,
+    // Interpolate's take=length to GuideLength at 3, Clump's repelRadius to Repel at 3) is left out
+    // of the panels of a node that new, and shown on one saved before, which still uses it
+    // (param_conditions.h paramInVersion, the spec JSON's "retiredIn").
+    const nlohmann::json frequency{{"name", "frequency"}, {"retiredIn", 2}};
+    EXPECT_TRUE(paramInVersion(frequency, 1));
+    EXPECT_FALSE(paramInVersion(frequency, 2));
+    EXPECT_FALSE(paramInVersion(frequency, 3));
+    const nlohmann::json both{{"name", "x"}, {"addedIn", 2}, {"retiredIn", 3}};
+    EXPECT_FALSE(paramInVersion(both, 1));
+    EXPECT_TRUE(paramInVersion(both, 2));
+    EXPECT_FALSE(paramInVersion(both, 3));
+    // The catalog says so, for every host's panel.
+    std::map<std::string, std::map<std::string, int>> retired;  // type -> param -> retiredIn
+    for (const nlohmann::json& s : nlohmann::json::parse(operatorSpecsJson())) {
+        for (const nlohmann::json& p : s["params"]) {
+            if (p.contains("retiredIn")) retired[s["type"]][p["name"]] = p["retiredIn"].get<int>();
+        }
+    }
+    EXPECT_EQ(retired["Jiggle"]["frequency"], 2);
+    EXPECT_EQ(retired["Interpolate"]["take"], 3);
+    EXPECT_EQ(retired["Clump"]["repelRadius"], 3);
 }
 
 TEST(Braid, AVersionOneNodeBraidsAsBeforeWhateverSeparateAndInflateHold) {

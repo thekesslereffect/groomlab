@@ -25,7 +25,8 @@ bool conditionHolds(const nlohmann::json& condition, const nlohmann::json& value
 
 // Whether a node at `nodeVersion` has the param of `spec` (a param's spec as JSON): not when a later
 // version of its operator added it ("addedIn", ParamSpec::added). Such a node does nothing with the
-// param until it is upgraded, so every panel leaves the param out there.
+// param until it is upgraded, so every panel leaves the param out there. Nor when its version
+// retired it ("retiredIn", ParamSpec::retired): the param's job is another's there.
 bool paramInVersion(const nlohmann::json& spec, int nodeVersion);
 
 // The Node panel's sections (every host's): for each of `params` (a node spec's "params", in its

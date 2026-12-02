@@ -837,7 +837,7 @@ SimSettings SimSettings::fromParams(const ParamSet& p, int nodeVersion) {
     SimSettings s;
     s.wetHeavier = nodeVersion == 1 ? 1.0f : 0.3f;  // (version 2: wetWeight 1 the physics)
     auto f = [&](const char* name, float fallback) { return static_cast<float>(p.getDouble(name, fallback)); };
-    s.stiffness = f("stretchStiffness", s.stiffness);
+    // (Segments keep their length: stiffness 1, real hair does not stretch; tests set it themselves.)
     s.bend = f("bend", s.bend);
     s.twist = f("twist", s.twist);
     s.damping = f("damping", s.damping);
@@ -850,7 +850,8 @@ SimSettings SimSettings::fromParams(const ParamSet& p, int nodeVersion) {
     s.windSpeed = f("windSpeed", s.windSpeed);
     s.windDirection = p.getVec3("windDirection", s.windDirection);
     s.windGust = f("windGust", s.windGust);
-    s.windFrequency = f("windFrequency", s.windFrequency);
+    const float gustSize = f("windGustSize", 1.0f / s.windFrequency);  // (Wind's gustSize: the gusts' features a unit)
+    s.windFrequency = gustSize > 0.0f ? 1.0f / gustSize : 0.0f;
     s.rootStiffnessProfile = p.getRamp("holdProfile", s.rootStiffnessProfile);
     s.inertia = f("inertia", s.inertia);
     s.collideScalp = p.getBool("collideScalp", s.collideScalp);
@@ -879,7 +880,7 @@ SimSettings SimSettings::fromParams(const ParamSet& p, int nodeVersion) {
     s.yieldAngle = std::clamp(f("yieldAngle", s.yieldAngle), 0.0f, 180.0f);
     s.realHair = p.has("realHair") && p.getBool("realHair");
     s.hairScale = std::max(f("hairScale", s.hairScale), 1e-4f);
-    s.hairStiffness = std::max(f("hairStiffness", s.hairStiffness), 1e-4f);
+    s.hairStiffness = std::max(f("stiffness", s.hairStiffness), 1e-4f);
     s.strength = f("strength", s.strength);
     s.volume = f("volume", s.volume);
     s.volumeCellSize = f("volumeCellSize", s.volumeCellSize);
@@ -974,8 +975,8 @@ std::uint64_t parseSimulationStamp(const std::string& text) {
 // ---- Maps -------------------------------------------------------------------------------------
 
 const std::vector<std::string>& simulationMapParams() {
-    static const std::vector<std::string> kNames{"stretchStiffness", "bend", "twist", "damping",
-                                                 "drag", "hold", "mass", "strength", "collisionOffset"};
+    static const std::vector<std::string> kNames{"bend", "twist", "damping", "drag", "hold", "mass", "strength",
+                                                 "collisionOffset"};
     return kNames;
 }
 
@@ -1007,8 +1008,8 @@ SimMapsPtr simulationMaps(const ParamSet& params, const GuideSet& guides, const 
     if (std::none_of(names.begin(), names.end(), mapped) || guides.empty()) return nullptr;
     const StrandsPtr strands = guidesAsStrands(guides);
     auto maps = std::make_shared<SimMaps>();
-    std::vector<float>* out[] = {&maps->stiffness, &maps->bend, &maps->twist, &maps->damping,
-                                 &maps->drag, &maps->rootStiffness, &maps->mass, &maps->strength, &maps->collisionOffset};
+    std::vector<float>* out[] = {&maps->bend, &maps->twist, &maps->damping, &maps->drag,
+                                 &maps->rootStiffness, &maps->mass, &maps->strength, &maps->collisionOffset};
     for (std::size_t k = 0; k < names.size(); ++k) {
         if (!mapped(names[k])) continue;
         // On the guides as strands: their layers are its channels (no guide set to blend from).

@@ -1209,17 +1209,20 @@ public:
                                           "the axis as along its strand, as extend). Off: the points pulled alone, each strand "
                                           "taking the length of the way to its center"}
                 .formerDefault(3, false),
-            ParamSpec{"packing", 1.0, "How tight a lock can get, 0-1: at 1 no tighter than its hairs pack (its strands, at "
-                                      "full density and of the widths they carry, hairWidth without a Width before it, filling "
-                                      "60% of the lock's cross-section), so strength 1 gathers a lock as thick as its hair, "
-                                      "never a line; 0: every strand onto the axis at strength 1", "fraction"}
-                .range(0, 1)
-                .formerDefault(3, 0.0),
+            // Never shown (retired from version 1 on): the real hair's width in scene units, kept so
+            // fitting a groom to a scalp scales it with the groom (a width unit).
             ParamSpec{"hairWidth", 0.007, "The hair width packing takes where the strands carry none (no Width before the "
                                           "Clump), scene units: 70 microns at a head's scale", "width"}
                 .atLeast(0)
                 .soft(0, 0.05)
-                .adv(),
+                .adv()
+                .retiredIn(1),
+            ParamSpec{"packing", 1.0, "How tight a lock can get, 0-1: at 1 no tighter than its hairs pack (its strands, at "
+                                      "full density and of the widths they carry, 70 microns at a head's scale without a Width before it, filling "
+                                      "60% of the lock's cross-section), so strength 1 gathers a lock as thick as its hair, "
+                                      "never a line; 0: every strand onto the axis at strength 1", "fraction"}
+                .range(0, 1)
+                .formerDefault(3, 0.0),
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Per-strand channel receiving the clump's number, from its center's ID (the same while that center "
                       "is; empty: none). Chained Clumps each want their own (lockId, then clumpId), for a Twist, Cards or "
@@ -1260,10 +1263,12 @@ public:
             ParamSpec{"repelRadius", 0.5, "With a negative strength: how far from its center a strand is pushed out to at "
                                           "least (the part's half width): those within twice it move out, the nearest "
                                           "to it, keeping their order; those farther away stay as they are (mappable: "
-                                          "each strand's own)", "length"}
+                                          "each strand's own; Clumps saved before version 3: new ones part hair with "
+                                          "the Repel node, which sets it)", "length"}
                 .atLeast(0)
                 .soft(0, 2)
-                .adv(),
+                .adv()
+                .retiredIn(3),
             ParamSpec{"flatness", 0.0, "Squashes each clump across into a ribbon, 0-1, as much as it clumps there (wet hair; "
                                        "mappable: read at each strand, so a clump flattens by its strands' own)",
                       "fraction"}
@@ -1289,10 +1294,6 @@ public:
             ParamSpec{"strengthRandom", 0.0, "Each clump's strength scaled down by up to this share, at random per clump "
                                              "(mappable: the clump's draw times each strand's own share)",
                       "fraction"}
-                .range(0, 1)
-                .in("Random").adv(),
-            ParamSpec{"strandStrengthRandom", 0.0, "Each strand's strength scaled down by up to this share, at random per "
-                                                   "strand: some hug the clump, some hang loose (mappable)", "fraction"}
                 .range(0, 1)
                 .in("Random").adv(),
             ParamSpec{"volumizeRandom", 0.0, "Each clump's volume up to this share bigger or smaller, at random per clump "
@@ -1843,7 +1844,7 @@ private:
             };
             if (!last || made.output.lock() != last || !made.assigned || made.assigned->size() != in->strandCount() ||
                 !sameBits(made.roots, roots) || vanes.active() || !strength.strandLocal() || !volumize.strandLocal() ||
-                !paramsStrandLocal(params(), {"flatness", "repelRadius", "strengthRandom", "strandStrengthRandom", "volumizeRandom"}, scalp, *in) ||
+                !paramsStrandLocal(params(), {"flatness", "repelRadius", "strengthRandom", "volumizeRandom"}, scalp, *in) ||
                 made.regionHash != regionHash || made.centerRegions.size() != (strandRegions ? roots.size() : 0)) {
                 return false;
             }

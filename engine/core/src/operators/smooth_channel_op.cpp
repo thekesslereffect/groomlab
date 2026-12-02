@@ -2,8 +2,8 @@
 // SmoothChannel: a point channel smoothed along each strand. Each point's value becomes the average
 // of the strand's values about `length` either side of it by arc length (three box averages, which
 // come to a Gaussian), the window cut where the strand ends, so a value that rises and falls over a
-// short stretch (a Braid's braidPress at each contact) fades in and out over a longer one. `strength`
-// mixes the smoothed value with the one it had. A mask read by a later node (a Clump's strength
+// short stretch (a Braid's braidPress at each contact) fades in and out over a longer one. `affect`
+// (every node's) mixes the smoothed value with the one it had. A mask read by a later node (a Clump's strength
 // mapped by 1 - $braidPress) then changes gently along the hair instead of kinking it. A strand
 // channel, or none of the name, is handed on as it is.
 
@@ -47,7 +47,7 @@ public:
     std::string category() const override { return "utility"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
     PortSpec output() const override { return {"out", PortType::Strands}; }
-    std::vector<std::string> externalInputs() const override { return {"scalp"}; }  // maps on length and strength
+    std::vector<std::string> externalInputs() const override { return {"scalp"}; }  // maps on length (and affect)
 
     std::vector<ParamSpec> paramSpecs() const override {
         return {
@@ -60,21 +60,18 @@ public:
                       "length"}
                 .range(0, 1e9)
                 .soft(0, 5),
-            ParamSpec{"strength", 1.0, "How far toward the smoothed values, 0-1 (mappable)", "fraction"}.range(0, 1),
         };
     }
 
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         const StrandsPtr in = requireStrands(inputs, op::kSmoothChannel);
         const std::string name = params().getString("channel");
-        // The length and strength, read at each strand (mappable).
-        const ScalarField lengthField(params(), "length", scalpOf(ctx)), strengthField(params(), "strength", scalpOf(ctx));
+        // The length, read at each strand (mappable).
+        const ScalarField lengthField(params(), "length", scalpOf(ctx));
         const std::vector<float>* values = name.empty() ? nullptr : in->pointChannel(name);
         if (!values || values->size() != in->pointCount()) return in;
         lengthField.validate(*in);
-        strengthField.validate(*in);
-        const bool mapped = !lengthField.isConstant() || !strengthField.isConstant();
-        if (!mapped && (!(lengthField.at(*in, 0) > 0.0f) || !(std::clamp(strengthField.at(*in, 0), 0.0f, 1.0f) > 0.0f))) return in;
+        if (lengthField.isConstant() && !(lengthField.at(*in, 0) > 0.0f)) return in;
 
         auto out = std::make_shared<StrandSet>(*in);  // shares the input's arrays until written
         std::vector<float>& smoothed = *out->mutablePointChannel(name);
@@ -82,8 +79,7 @@ public:
             const std::size_t n = in->strandPointCount(s), begin = in->strandBegin(s);
             if (n < 2) return;
             const float length = lengthField.at(*in, s);
-            const float strength = std::clamp(strengthField.at(*in, s), 0.0f, 1.0f);
-            if (!(length > 0.0f) || !(strength > 0.0f)) return;
+            if (!(length > 0.0f)) return;
             // (three boxes, each about the length wide in all: a Gaussian of about half the length's deviation)
             const float half = 0.5f * length;
             thread_local std::vector<float> at, weight, a, b;
@@ -102,9 +98,7 @@ public:
             boxAlong(a.data(), at.data(), weight.data(), n, half, b.data());
             boxAlong(b.data(), at.data(), weight.data(), n, half, a.data());
             boxAlong(a.data(), at.data(), weight.data(), n, half, b.data());
-            const float* was = values->data() + begin;
-            float* to = smoothed.data() + begin;
-            for (std::size_t i = 0; i < n; ++i) to[i] = was[i] + (b[i] - was[i]) * strength;
+            std::copy(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(n), smoothed.begin() + static_cast<std::ptrdiff_t>(begin));
         });
         return StrandsPtr(out);
     }

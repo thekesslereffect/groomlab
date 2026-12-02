@@ -633,16 +633,16 @@ public:
             ParamSpec{"inMin", 0.0, "Input value mapped to the curve's start (above inMax: the input flipped)"}.soft(0, 1),
             ParamSpec{"inMax", 1.0, "Input value mapped to the curve's end"}.soft(0, 1),
             {"curve", Ramp::linear(0.0f, 1.0f), "Response curve, 0 to 1"},
-            ParamSpec{"outMin", 0.0, "Output where the curve is 0"}.soft(0, 1),
-            ParamSpec{"outMax", 1.0, "Output where the curve is 1"}.soft(0, 1),
+            ParamSpec{"min", 0.0, "Output where the curve is 0 (saved before as outMin)"}.soft(0, 1).renamed("outMin"),
+            ParamSpec{"max", 1.0, "Output where the curve is 1 (saved before as outMax)"}.soft(0, 1).renamed("outMax"),
         };
     }
     Value evaluate(const EvalContext&, const std::vector<Value>& inputs) const override {
         return FieldPtr(std::make_shared<RemapFieldValue>(
             requireField(inputs, 0, op::kFieldRemap, "in"), static_cast<float>(params().getDouble("inMin")),
             static_cast<float>(params().getDouble("inMax")), params().getRamp("curve"),
-            static_cast<float>(params().getDouble("outMin")),
-            static_cast<float>(params().getDouble("outMax"))));
+            static_cast<float>(params().getDouble("min")),
+            static_cast<float>(params().getDouble("max"))));
     }
 };
 

@@ -355,8 +355,10 @@ class GraphEditorTest(unittest.TestCase):
         # (Those shown at the node's values: flatDirection, say, only with flatness.)
         specs = {s["name"]: s for s in gt.node_param_specs(clump)}
         value_of = lambda name: getattr(clump, gt.prop_name(name), None)  # noqa: E731
+        # (Not the retired ones, repelRadius and hairWidth: no panel shows them on a new Clump.)
         advanced = {gt.prop_name(n) for n, s in specs.items()
-                    if s.get("advanced") and gt.shown_when(s, value_of, specs.get)} & set(clump.bl_rna.properties.keys())
+                    if s.get("advanced") and not s.get("retiredIn") and gt.shown_when(s, value_of, specs.get)} & \
+            set(clump.bl_rna.properties.keys())
         self.assertTrue(advanced)
         self.assertFalse(advanced & props)  # folded
         self.assertIn("p_strength", props)

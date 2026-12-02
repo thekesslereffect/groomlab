@@ -374,17 +374,17 @@ FieldPtr fieldOf(const char* type, const std::vector<Value>& inputs, const std::
 }
 
 TEST(FieldNodes, MaximumFollowsTheOutputRangeAndTheSign) {
-    // A curve reaching only 0.5 of the way to outMax: the largest output is half of it.
+    // A curve reaching only 0.5 of the way to max: the largest output is half of it.
     const FieldPtr low = fieldOf(op::kFieldRemap, {constantField(0.5f)}, [](ParamSet& p) {
         p.set("curve", Ramp::linear(0.0f, 0.5f));
-        p.set("outMax", 4.0);
+        p.set("max", 4.0);
     });
     EXPECT_NEAR(low->maximum(), 2.0f, 1e-6f);
-    // outMin above outMax, a curve reaching only 0.5: the largest is outMin.
+    // min above max, a curve reaching only 0.5: the largest is min.
     const FieldPtr reversed = fieldOf(op::kFieldRemap, {constantField(0.5f)}, [](ParamSet& p) {
         p.set("curve", Ramp::linear(0.0f, 0.5f));
-        p.set("outMin", 3.0);
-        p.set("outMax", 1.0);
+        p.set("min", 3.0);
+        p.set("max", 1.0);
     });
     EXPECT_NEAR(reversed->maximum(), 3.0f, 1e-6f);
     // Subtracting a negative number adds.

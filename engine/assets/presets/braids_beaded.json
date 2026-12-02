@@ -5,7 +5,7 @@
   "exposed": [
     {"node": "braid", "param": "region", "name": "braidSpacing"},
     {"node": "braid", "param": "width", "name": "braidWidth"},
-    {"node": "braid", "param": "tightness", "name": "tightness"},
+    {"node": "braid", "param": "frequency", "name": "frequency"},
     {"node": "braid", "param": "ties", "name": "beadsPerBraid"},
     {"node": "braid", "param": "tieSpacing", "name": "beadSpacing"},
     {"node": "braid", "param": "cinch", "name": "cinch"},
@@ -17,7 +17,7 @@
     {"name": "guides", "type": "Guides", "ui": {"x": 0, "y": 180}},
     {"name": "scatter", "type": "Scatter", "params": {"density": 80.0, "length": 25.0}, "ui": {"x": 240, "y": 0}},
     {"name": "interpolate", "type": "Interpolate", "ui": {"x": 480, "y": 0}},
-    {"name": "braid", "type": "Braid", "params": {"style": "three", "width": 2.4, "tightness": 2.5, "region": 2.6, "end": "bound", "ties": 3, "tieSpacing": 2.0, "cinch": 0.3}, "ui": {"x": 720, "y": 0}},
+    {"name": "braid", "type": "Braid", "params": {"style": "three", "width": 2.4, "region": 2.6, "end": "bound", "ties": 3, "tieSpacing": 2.0, "cinch": 0.3, "frequency": 2.5}, "ui": {"x": 720, "y": 0}},
     {"name": "beads", "type": "Instance", "params": {"exposure": "both", "prototype": "groomlab:bead groomlab:cuff", "probability": 1.0, "count": 1, "tMin": 0.0, "tMax": 0.0, "sizeMode": "fitStrand", "fitScale": 1.0, "fitWidth": true, "aspect": 1.0, "scaleByWidth": false, "scaleRandom": 0.0, "spinRandom": 1.0}, "ui": {"x": 960, "y": 0}},
     {"name": "color", "type": "HairColor", "params": {"melanin": 0.92, "redness": 0.08, "melaninRandom": 0.05}, "ui": {"x": 1200, "y": 0}},
     {"name": "width", "type": "Width", "params": {"width": 0.008, "profile": [[0, 1], [1, 0.3]], "randomness": 0.0, "tipTaper": 0.0}, "ui": {"x": 1440, "y": 0}},

@@ -91,7 +91,8 @@ public:
             ParamSpec{"turbulence", 0.2, "A fast small flutter growing toward the tips, 0-1 (mappable)"}.atLeast(0).soft(0, 1),
             ParamSpec{"byWidth", false, "Thicker hair stiffer: each strand's bending length by its width at the root (a Width "
                                         "before it), as a real fibre's (the width to the two thirds: a hair twice as thick bends "
-                                        "as one 1.6 times as stiff). Off, or strands without widths: every strand a 70 micron hair"},
+                                        "as one 1.6 times as stiff). Off, or strands without widths: every strand a 70 micron hair"}
+                .addedIn(2),
             {"coherence", std::string("strand"),
              "strand: each strand meets the gusts and flutters at its own root; clump: the strands of a clump at the "
              "clump's, so each lock blows as one (after a Clump)", "", {"strand", "clump"}},
@@ -104,7 +105,8 @@ public:
             ParamSpec{"hairScale", 1.0, "Real centimetres of hair a scene unit holds: 1 for a groom made in centimetres"}
                 .range(1e-4, 1e4)
                 .soft(0.1, 10)
-                .adv(),
+                .adv()
+                .addedIn(2),
             notAnimatable({"loop", false, "Repeat the wind every loopEnd - loopStart frames, seamlessly: a looping "
                                           "animation (the gusts repeat speed x the loop's length apart along the wind)"}),
             notAnimatable({"loopStart", std::int64_t{1}, "The frame the loop starts at"}).when("loop", {"true"}),
@@ -408,20 +410,24 @@ public:
             ParamSpec{"stiffness", 1.0, "How stiff the hair is, times real hair's: each strand springs back at its own "
                                         "frequency by its length (1 cm fur about 170 Hz: it rides the skin; 5 cm hair 7 Hz; "
                                         "30 cm hair 1 Hz); more stiffness, faster"}
+                .addedIn(2)
                 .range(1e-4, 1e4)
                 .soft(0.1, 10),
             ParamSpec{"hairScale", 1.0, "Real centimetres of hair a scene unit holds: 1 for a groom made in centimetres "
                                         "(each strand's frequency is by its real length)"}
+                .addedIn(2)
                 .range(1e-4, 1e4)
                 .soft(0.1, 10)
                 .adv(),
             ParamSpec{"byWidth", false, "Thicker hair stiffer: each strand's bending length by its width at the root (a Width "
                                         "before it), as a real fibre's (the width to the two thirds: a hair twice as thick bends "
-                                        "as one 1.6 times as stiff). Off, or strands without widths: every strand a 70 micron hair"},
+                                        "as one 1.6 times as stiff). Off, or strands without widths: every strand a 70 micron hair"}
+                .addedIn(2),
             ParamSpec{"frequency", 2.0, "Jiggles saved at version 1: every strand's swing frequency in cycles per second (Hz)"}
                 .atLeast(1e-3)
                 .soft(0.1, 10)
-                .adv(),
+                .adv()
+                .retiredIn(2),
             ParamSpec{"damping", 0.3, "How quickly the swinging dies out: 0 swings on, 1 settles without overshoot"}
                 .atLeast(0)
                 .soft(0, 1),

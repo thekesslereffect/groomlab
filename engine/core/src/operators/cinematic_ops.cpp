@@ -558,16 +558,15 @@ public:
                                                           "an X, 3 a star, up to 6"})
                 .range(2, 6)
                 .adv(),
-            notAnimatable({"braids", true, "Braided strands (a Braid node's braidId channel) make one card set per braid "
-                                           "(braidCards); off, they are carded by their clumps"})
-                .when("featherMode", {"auto", "perVane", "off"})
-                .adv(),
             ParamSpec{"braidCards", std::string("sections"), "What a braid becomes: sections (a tube along each of its "
                                                              "sections, winding over and under the others: the weave in "
                                                              "the mesh), tube (one tube around the braid, its texture the "
                                                              "braid unrolled; a cornrow the top of one, open to the scalp) "
-                                                             "or cross (crossCount flat cards crossed along it, a cornrow "
-                                                             "one lying on the scalp)", "", {"sections", "tube", "cross"}}
+                                                             "cross (crossCount flat cards crossed along it, a cornrow "
+                                                             "one lying on the scalp) or clumps (no card set of its own: "
+                                                             "carded by its clumps, as the other hair). Braided strands are "
+                                                             "a Braid node's braidId channel", "",
+                                                             {"sections", "tube", "cross", "clumps"}}
                 .when("featherMode", {"auto", "perVane", "off"})
                 .adv(),
             notAnimatable({"braidSides", std::int64_t{6}, "Quads around a braid's tubes (braidCards sections or tube; a "
@@ -576,11 +575,12 @@ public:
                 .when("braidCards", {"sections", "tube"})
                 .adv(),
             notAnimatable({"segmentsByLength", true, "Segments in proportion to each card's length: `segments` for the longest, "
-                                                      "fewer for short ones (the UVs don't change)"})
+                                                      "fewer for short ones (the UVs don't change); feathers' cards too, "
+                                                      "featherSegments for the longest feather"})
                 .in("Shape")
-                .when("featherMode", {"auto", "perVane", "off"})
                 .adv(),
-            notAnimatable({"minSegments", std::int64_t{2}, "With segmentsByLength: the fewest segments a card gets"})
+            notAnimatable({"minSegments", std::int64_t{2}, "With segmentsByLength: the fewest segments a card (a feather's "
+                                                           "too) gets"})
                 .range(1, 256)
                 .soft(1, 16)
                 .in("Shape")
@@ -606,17 +606,6 @@ public:
                 .soft(1, 16)
                 .in("Feathers")
                 .when("featherMode", {"auto", "perFeather"}),
-            notAnimatable({"featherSegmentsByLength", true, "Segments in proportion to each feather's length: Feather Segments "
-                                                                 "for the longest, fewer for short feathers"})
-                .in("Feathers")
-                .when("featherMode", {"auto", "perFeather"})
-                .adv(),
-            notAnimatable({"featherMinSegments", std::int64_t{2}, "With Feather Segments by Length: the fewest segments a feather gets"})
-                .range(1, 256)
-                .soft(1, 16)
-                .in("Feathers")
-                .when("featherSegmentsByLength", {"true"})
-                .adv(),
             notAnimatable({"featherMinLength", 0.0, "Feathers shorter than this share of the longest make no card (drop small down "
                                                     "feathers at low LODs)", "fraction"})
                 .range(0, 1)
@@ -660,23 +649,11 @@ public:
                 .in("Separation")
                 .when("featherMode", {"auto", "perFeather"})
                 .formerDefault(2, 0.05),
-            notAnimatable({"separationIterations", std::int64_t{8}, "Passes of the cards' separation (separation, "
-                                                                    "featherSeparation): more settle crowded cards further"})
-                .range(1, 64)
-                .soft(1, 16)
-                .in("Separation")
-                .adv(),
             notAnimatable({"atlasSize", std::int64_t{2048}, "Atlas resolution to bake (pixels); several Cards nodes share one "
                                                             "atlas and bake, at the largest of theirs", "pixels"})
                 .range(16, 16384)
                 .soft(256, 8192)
                 .in("Texture"),
-            notAnimatable({"padding", std::string("Full"),
-                           "How baked values spread outside strand coverage: Full fills all empty texels from the nearest "
-                           "strand for mip-safe textures; None leaves them undilated. Coverage is never padded", "",
-                           {"Full", "None"}})
-                .in("Texture")
-                .adv(),
             notAnimatable({"strandsRootFade", 0.06, "Share of each strands card, from its root, over which coverage fades in so "
                                                       "hair cards blend into the scalp and each other (0: none)", "fraction"})
                 .range(0, 1)
@@ -752,8 +729,8 @@ public:
                        : style == "cross" ? CardSettings::CrossStyle::Cross
                                           : CardSettings::CrossStyle::Auto;
         s.crossCount = static_cast<int>(params().getInt("crossCount"));
-        s.braids = params().getBool("braids");
         const std::string braidCards = params().getString("braidCards");
+        s.braids = braidCards != "clumps";  // (clumps: braided strands carded by their clumps)
         s.braidCards = braidCards == "cross"  ? CardSettings::BraidCards::Cross
                        : braidCards == "tube" ? CardSettings::BraidCards::Tube
                                               : CardSettings::BraidCards::Sections;
@@ -766,15 +743,15 @@ public:
                         : featherMode == "off"      ? CardSettings::FeatherMode::Off
                                                     : CardSettings::FeatherMode::Auto;
         s.featherSegments = static_cast<int>(params().getInt("featherSegments"));
-        s.featherSegmentsByLength = params().getBool("featherSegmentsByLength");
-        s.featherMinSegments = static_cast<int>(params().getInt("featherMinSegments"));
+        s.featherSegmentsByLength = s.segmentsByLength;  // (one setting for hair's and feathers' cards)
+        s.featherMinSegments = s.minSegments;
         s.featherFollowBarbs = static_cast<float>(params().getDouble("followBarbs"));
         s.featherMinLength = static_cast<float>(params().getDouble("featherMinLength"));
         s.featherSpine = params().getBool("featherSpine");
         s.featherFlatten = static_cast<float>(params().getDouble("featherFlatten"));
         s.separation = static_cast<float>(params().getDouble("separation"));
         s.featherSeparation = static_cast<float>(params().getDouble("featherSeparation"));
-        s.separationIterations = static_cast<int>(params().getInt("separationIterations"));
+        s.separationIterations = 8;  // (the separation's passes: enough to settle crowded cards)
         // Only the feathers (perFeather) or only the hair (off): the cards are made from those
         // strands alone, so what the others do never makes this node's bake stale.
         StrandsPtr source = in;
@@ -836,7 +813,7 @@ public:
         }
         layer->atlasSize = static_cast<int>(params().getInt("atlasSize"));
         layer->thinnestStrand = static_cast<float>(params().getDouble("thinnestStrand"));
-        layer->dilate = params().getString("padding") != "None";
+        layer->dilate = true;  // (every empty texel filled from the nearest strand: mip-safe textures)
         auto out = std::make_shared<StrandSet>(*in);
         out->addCardLayer(std::move(layer));
         return StrandsPtr(out);

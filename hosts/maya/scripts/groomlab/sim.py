@@ -43,9 +43,9 @@ import groomlab
 def add_simulate(groom, name=None, preset=None, **params):
     """Add a Simulate node between the guides and every Interpolate they feed: the strands follow
     the simulated guides. `preset` ("fur", "default": simulate_presets) sets its params first;
-    `params` are the node's (stretchStiffness, bend, twist, damping,
+    `params` are the node's (realHair, stiffness, hairScale, bend, twist, damping,
     drag, mass, strength, gravity, gravityDirection, groomedUnderGravity, windSpeed, windDirection,
-    windGust, windFrequency, rootStiffness, rootStiffnessProfile, inertia, collideScalp, collisionOffset, friction, repulsion, repulsionRadius,
+    windGust, windGustSize, hold, holdProfile, inertia, collideScalp, collisionOffset, friction, repulsion, repulsionRadius,
     substeps, iterations, startFrame, seed, cacheMode; water, waterLevel, buoyancy, waterDrag,
     currentSpeed, currentDirection, dryTime, wetWeight, rain). Bypass or delete it and the groom is
     exactly as it was. Returns the node's name."""

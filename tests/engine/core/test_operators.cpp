@@ -891,8 +891,7 @@ TEST(Interpolate, PreserveLengthKeepsTheGuidesLength) {
     g.graph.node(interp).params().set("blend", std::string("offsets"));  // (directions keeps it already)
     g.graph.connect(g.scatter, interp, 0);
     g.graph.connect(guideNode, interp, 1);
-    auto middleLength = [&](bool preserve) {
-        g.graph.node(interp).params().set("keepLength", preserve);
+    auto middleLength = [&] {
         const auto out = g.eval(interp);
         float sum = 0.0f;
         std::size_t count = 0;
@@ -907,13 +906,12 @@ TEST(Interpolate, PreserveLengthKeepsTheGuidesLength) {
         return count ? sum / static_cast<float>(count) : 0.0f;
     };
     const float guideLength = 0.7f * std::sqrt(2.0f);
-    EXPECT_NEAR(middleLength(true), guideLength, 0.02f);
-    EXPECT_LT(middleLength(false), 0.85f * guideLength);
+    EXPECT_NEAR(middleLength(), guideLength, 0.02f);  // (the blend alone pulls them in: under 0.85 of it)
 }
 
 TEST(Interpolate, BlendDirectionsKeepsTheGuidesLengthBetweenPartedGuides) {
     // Two guides of the same length pointing apart (a parting): blend offsets pulls the strands
-    // between them in (keepLength off), blend directions keeps the guides' length and points
+    // between them in and scales them back to the guides' length, blend directions keeps it and points
     // them the way between, straight up halfway. With 17 points a strand and with 600 (more samples
     // than the CPU engine holds: the streamed blend).
     const auto plane = test::makePlane(8, 1.0f);
@@ -933,7 +931,6 @@ TEST(Interpolate, BlendDirectionsKeepsTheGuidesLengthBetweenPartedGuides) {
         auto run = [&](const std::string& blend) {
             auto op = OperatorRegistry::instance().create(op::kInterpolate);
             op->params().set("neighbors", std::int64_t{2});
-            op->params().set("keepLength", false);
             op->params().set("blend", blend);
             ExternalInputs ext;
             EvalContext ctx;
@@ -958,7 +955,7 @@ TEST(Interpolate, BlendDirectionsKeepsTheGuidesLengthBetweenPartedGuides) {
             return count ? sum / static_cast<float>(count) : 0.0f;
         };
         float lean = 0.0f;
-        EXPECT_LT(middle(run("offsets"), &lean), 0.85f * guideLength) << points;
+        EXPECT_NEAR(middle(run("offsets"), &lean), guideLength, 0.02f) << points;
         EXPECT_NEAR(middle(run("directions"), &lean), guideLength, 0.01f * guideLength) << points;
         EXPECT_LT(lean, 0.01f) << points;
         // At a guide's root, its shape (its own way, its length).
@@ -1425,7 +1422,7 @@ std::vector<std::pair<std::string, StrandsPtr>> interpolateCases() {
              p.set("take", std::string("length"));
          }},
         {"take length", [](ParamSet& p) { p.set("take", std::string("length")); }},
-        {"no keepLength", [](ParamSet& p) { p.set("keepLength", false); }},
+        {"offsets", [](ParamSet& p) { p.set("blend", std::string("offsets")); }},
         {"directions", [](ParamSet& p) { p.set("blend", std::string("directions")); }},
         {"directions radius", [](ParamSet& p) {
              p.set("blend", std::string("directions"));
@@ -1449,7 +1446,7 @@ std::vector<std::pair<std::string, StrandsPtr>> interpolateCases() {
         {"sphere sixteen", [](ParamSet& p) { p.set("neighbors", std::int64_t{16}); }, 1},
         {"no scalp", [](ParamSet&) {}, 2},
         {"no scalp radius", [](ParamSet& p) { p.set("limitDistance", 0.5); }, 2},
-        {"no scalp no keepLength", [](ParamSet& p) { p.set("keepLength", false); }, 2},
+        {"no scalp offsets", [](ParamSet& p) { p.set("blend", std::string("offsets")); }, 2},
         {"no scalp directions", [](ParamSet& p) { p.set("blend", std::string("directions")); }, 2},
         {"sphere directions", [](ParamSet& p) { p.set("blend", std::string("directions")); }, 1},
         {"ties", [](ParamSet&) {}, 3},

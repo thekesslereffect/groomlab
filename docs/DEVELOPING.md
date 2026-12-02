@@ -3266,7 +3266,7 @@ scalp now (memo per view, cards, full density and scratch node; or by the host, 
 with the scalp, so the graph is a cache hit from frame to frame and motion key to key. At rest,
 or without a rest pose, nothing changes: the normal path, to the bit.
 
-**The rest pose.** An Instance node with `pinToRest` keeps each instance at the distance from the
+**The rest pose.** An Instance node (version 2 on) keeps each instance at the distance from the
 root its fraction gives on the strand at rest; one with `sizeMode` `fitStrand` sizes each from
 its strand's rest length (`fitScale` of it along the prototype's +Y, `aspect` of that across, a
 non-uniform scale every host's matrix carries). When some instance needs it

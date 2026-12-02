@@ -71,7 +71,7 @@ see Per-point maps under [Maps](looks-and-maps.md#maps)).
 | `Map` | A map painted in Groom Tools > Paint as a Field for any mappable param, found by `name` (the groom tells the graph where it lives: on the guides, the scalp's vertices or in a texture, and its file), or an image file's path, read at the scalp's UVs. Five outputs: `luminance` (the first: what a link naming no output reads) and `r`, `g`, `b`, `a`, each one channel of a color map (masks packed in one map: one Map node feeds clump strength from R and frizz from G); a gray map gives its value on luminance, r, g and b and 1 on a, a guide layer its value on all five. Feed Param connects it (from luminance), Paint... opens it; `min`, `max` (min above max inverts it). A strand channel as a node is an `Expression` (`$name`) |
 | `FieldNoise` | Smooth 3D noise over the scalp, from `min` to `max` (`frequency`, `octaves`, `offset`, `seed`) |
 | `MeshDistance` | How near a mesh is (its `mesh` input: a ColliderMesh, say shoulders, a collar, a hat): 1 within `near` of it, 0 from `far` on (scene units), a smooth step between; `invert` turns it round. `from` `root` reads each strand at its root on the scalp (where it grows); `point` reads each point where it lies, a value along the strand (the hair resting on a shoulder, not the hair growing near it: for params read per point, such as Width's `width` or Clump's `strength`). Through a FieldRemap it cuts hair short under a hat, thins it against a collar or clumps it where it lies on the shoulders; on a Group's `value` (`by` `map`) it groups the strands near the mesh. Its outputs `nx`, `ny`, `nz` give the mesh's normal at its point nearest each root (or point), -1 to 1, at any distance |
-| `FieldRemap` | A field reshaped: `[inMin, inMax]` through a `curve` to `[outMin, outMax]` (inMin above inMax flips the input) |
+| `FieldRemap` | A field reshaped: `[inMin, inMax]` through a `curve` to `[min, max]` (inMin above inMax flips the input; saved before as `outMin`, `outMax`) |
 | `FieldCombine` | Two fields, or a field and a number `b`: multiply, add, subtract, min, max or mix |
 | `Layers` | A stack of up to 8 layers (`layers`; layer 1 at the bottom), each composited on the ones below it by `layerNMode` (normal, multiply, add, subtract, screen, overlay, darken, lighten, difference) at `layerNOpacity`; `layerNOn` leaves a layer out. A layer's value `layerN` and its opacity are mappable: expose them to link a Map, noise or expression (a mask on the opacity shows the layer where it is painted). Layer 1 is 0 by default and the rest 1, so a mask on `layer2Opacity` gives the mask; layers 3-8 start at opacity 0 (clear), so raising `layers` changes nothing until one is given an opacity. A stack reads one kind of painted map, textures or vertex maps and guide layers, never both (an error says so). The header's eye (Show on Scalp, every host) shows the stack's result on the scalp (`scalpMapView` of `node:<name>`): vertex maps per vertex, textures composited texel by texel at the scalp's UVs; while it is on, picking and painting other maps leaves the view on the node, a texture being painted read live |
 | `ColorLayers` | The same stack of colors (`layerN` a color; a Map's `rgb` linked gives the map's color, times it), each channel composited alike. A layer's color also holds a map itself as a number param does (a texture, a color set, a painted map, an attribute or an expression: a color map's r g b, any other as gray). Its output `rgb` feeds color params (HairColor's `color`, `dye`, `tipColor`...) and gives its luminance to number params |
@@ -177,15 +177,15 @@ groomlab.add_instances(groom, flake, probability=0.08, scale=0.03, orient="rando
 - **Following the strands:** instances remember their strand and position along it, so nodes
   after the Instance node (curl, collide, simulation) carry them along, and preview density
   thins them with the strands. `add_instances` puts the node just before the output.
-- **Stretching strands (`pinToRest`, on by default):** an instance sits at a fraction of its
-  strand's length (between `tMin` and `tMax`), so a strand that stretches (simulated guides, a
-  guide cache, correctives) slides it outward. With `pinToRest` on (nodes saved before it became
-  the default keep it off), it keeps the distance from the root that
-  fraction gives on the strand at rest instead, and sits at the tip when the strand is shorter
+- **Stretching strands:** an instance sits at a fraction of its strand's length (between `tMin`
+  and `tMax`) measured on the strand at rest, so a strand that stretches (simulated guides, a
+  guide cache, correctives) does not slide it outward (Instance nodes saved at version 1 still
+  take the fraction of the length now): it keeps the distance from the root that
+  fraction gives on the strand at rest, and sits at the tip when the strand is shorter
   than that now. The rest pose is the groom without anything that moves: the scalp's rest pose
   (Rest mesh; its points without one), the guides as authored (no simulation, cache or
   corrective), no colliders, still Jiggle, and Wind and ImportCurves at time 0. It is evaluated
-  only while an Instance node pins (`pinToRest`) or fits (`fitStrand`), once per edit, not per
+  only while an Instance node pins (version 2 on) or fits (`fitStrand`), once per edit, not per
   frame, and the viewport, exports, Arnold and the procedural all use it.
   Flat guides (connected curves) are taken as they are, so their animation is part of the rest.
 - **Viewport:** each instance draws its prototype mesh, shaded in the theme's instance color

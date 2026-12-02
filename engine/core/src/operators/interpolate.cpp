@@ -44,7 +44,7 @@
 // Guides are resampled to a common count that is never below the strands'
 // own resolution, so detailed guides (curls) keep their shape. Blending
 // offsets of guides that point different ways shortens the result;
-// `keepLength` scales it back to the guides' blended length.
+// it is scaled back to the guides' blended length (hair does not shrink).
 //
 // A shape carried rigidly from a guide's root to a strand's does not know the skin under the
 // strand: where that bulges more than the skin under the guide (an ear, a cheek, the neck, the
@@ -1266,8 +1266,8 @@ public:
                 .soft(0, 1)
                 .when("neighbors", {"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"}).adv(),
             ParamSpec{"blend", std::string("directions"), "How the guides' shapes combine: offsets: their points averaged (guides "
-                                                       "pointing different ways pull the strand in, keepLength scales it "
-                                                       "back); directions: each segment along their segments' average way, "
+                                                       "pointing different ways pull the strand in, then it is scaled "
+                                                       "back to their length); directions: each segment along their segments' average way, "
                                                        "at their average length (no pulling in; a strand between two parted "
                                                        "guides keeps their length)", "", {"offsets", "directions"}}
                 .when("take", {"shape"})
@@ -1281,18 +1281,13 @@ public:
                       "fraction"}
                 .range(0, 1)
                 .when("take", {"shape"}),
-            ParamSpec{"keepLength", true, "Scale each blended strand to its guides' blended length (blending guides that "
-                                          "point different ways would shorten it; take shape; blend directions keeps it "
-                                          "already; saved before as preserveLength)"}
-                .adv()
-                .renamed("preserveLength")
-                .when("blend", {"offsets"}),
             ParamSpec{"keepClearance", true, "Keep strands out of the skin: where the skin under a strand bulges more "
                                              "than under its guides (an ear, a cheek, the neck), the part that would "
                                              "sink in is lifted just onto the skin, its length kept, and past the bulge "
                                              "the strand eases back to its groomed path, so hair drapes over an ear "
                                              "instead of standing off it (take shape; needs the scalp input)"}
-                .when("take", {"shape"}),
+                .when("take", {"shape"})
+                .adv(),
             ParamSpec{"keepCurls", 0.0, "Keep the guides' curls where they blend: guides curling out of step cancel "
                                         "(two helices half a turn apart average to a straight strand), so the "
                                         "strands between curly guides come out straighter than any guide. With "
@@ -1334,7 +1329,8 @@ public:
             ParamSpec{"take", std::string("shape"), "shape: the guides' shape and length; length (saved Interpolates; new "
                                                     "ones: the GuideLength node): each strand keeps its own shape and takes "
                                                     "the guides' length", "", {"shape", "length"}}
-                .adv(),
+                .adv()
+                .retiredIn(3),
             ParamSpec{"influenceChannel", std::string("guideInfluence"), "With limitDistance above 0: per-strand channel "
                                                                        "receiving the guides' influence, 0-1 (empty: none)"}
                 .in("Limit")

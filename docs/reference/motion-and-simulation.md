@@ -91,16 +91,16 @@ scalp alone carries each strand rigidly with its root, whatever the skin does ar
 core, so Maya, the standalone app, groom files, the CLI and the Arnold procedural all run it the
 same way. Between the guides and Interpolate, it moves the guides as a position-based rod solver
 does over the frames since `startFrame` (from rest in the groomed shape): segments keep their
-length (`stretchStiffness`), the groomed curves and twist pull back (`bend`, `twist`; with `realHair`, as
+length (hair does not stretch), the groomed curves and twist pull back (`bend`, `twist`; with `realHair`, as
 real hair's: each joint as stiff as real hair's bending over its segment's length, EI / l, each point
 as heavy as the hair beside it, so a guide bends as real hair of its length does whatever its point
-count: a level 2 cm guide droops under a degree, 10 cm about 50, 40 cm hangs; `hairStiffness` 1 real
-hair, `hairScale` real centimetres a scene unit; its twist from GJ, about 0.77 EI; with `plasticity`, 0 by
+count: a level 2 cm guide droops under a degree, 10 cm about 50, 40 cm hangs; `stiffness` 1 real
+hair (saved before as `hairStiffness`), `hairScale` real centimetres a scene unit; its twist from GJ, about 0.77 EI; with `plasticity`, 0 by
 default, a joint bent more than `yieldAngle` degrees off its rest takes that share of the excess a second
 into its rest turn, so hair bent and held keeps part of the bend: gel, hair slept on), points are held to
 the groomed shape moving with the root by `hold` (mappable) times `holdProfile` along the length (saved before as `rootStiffness` and `rootStiffnessProfile`), roots ride the scalp;
 gravity, air `drag` toward a gusting wind (`windSpeed`, `windDirection`, `windGust`,
-`windFrequency`), `damping` of the motion relative to the root, `inertia` (the share of the head's
+`windGustSize`, scene units from one gust to the next as Wind's `gustSize`), `damping` of the motion relative to the root, `inertia` (the share of the head's
 motion the hair feels), collisions with the scalp and the collider (`collisionOffset`, `friction`)
 and an optional guide-guide `repulsion`; `substeps` and `iterations` trade speed for accuracy.
 The same inputs give the same frames, bit for bit, on any thread count.

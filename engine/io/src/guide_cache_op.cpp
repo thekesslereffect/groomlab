@@ -44,7 +44,10 @@ public:
             notAnimatable({"frameOffset", 0.0, "Frames added to the scene's frame before reading the cache (a cache "
                                                "that starts later or earlier than the shot)"})
                 .soft(-100, 100),
-            ParamSpec{"blend", 1.0, "How much of the cache's pose: 1 the cache, 0 the guides as they come in"}.range(0, 1),
+            ParamSpec{"strength", 1.0, "How much of the cache's pose: 1 the cache, 0 the guides as they come in (saved "
+                                       "before as blend)"}
+                .range(0, 1)
+                .renamed("blend"),
         };
     }
 
@@ -78,7 +81,7 @@ public:
             byId.reserve(curves.strandCount());
             for (std::size_t s = 0; s < curves.strandCount(); ++s) byId.emplace(curves.ids()[s], s);
         }
-        const float blend = static_cast<float>(std::clamp(params().getDouble("blend"), 0.0, 1.0));
+        const float blend = static_cast<float>(std::clamp(params().getDouble("strength"), 0.0, 1.0));
         auto out = std::make_shared<GuideSet>(*in);
         std::size_t posed = 0;
         for (std::size_t g = 0; g < out->guides().size(); ++g) {

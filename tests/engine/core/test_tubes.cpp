@@ -729,7 +729,7 @@ TEST(FillTubes, ClumpingInsideTubesRunsAlikeTwice) {
     // A Clump following the tubes (each tube's centers its own) in two graphs of its own, bit for bit.
     auto run = [] {
         TubeGraph f;
-        f.g.node(f.clump).params().set("strandStrengthRandom", 0.4);
+        f.g.node(f.clump).params().set("strength", ParamValue(MapRef{MapRef::Source::Expression, "1 - 0.4 * rand"}));
         return f.eval(f.clump);
     };
     const StrandsPtr on = run(), off = run();

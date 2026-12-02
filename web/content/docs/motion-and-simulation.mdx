@@ -105,17 +105,16 @@ the standalone app, groom files and on the farm, with the same results.
 
 | Parameter | Effect |
 | --- | --- |
-| `stretchStiffness` | How strongly segments keep their length (1: no stretch). |
 | `bend`, `twist` | How strongly the guides keep their groomed bends and twist (0: a rope). |
 | `plasticity`, `yieldAngle` | Hair that keeps a bend it is held in: past `yieldAngle` degrees a joint takes `plasticity` of the excess a second into its rest shape (gel, hair slept on). 0, the default, springs back. |
-| `realHair`, `hairStiffness` | Bend and weigh as real hair instead: short guides stand, long ones hang, whatever their point count (`hairStiffness` 1 is real hair; `hairScale`, advanced, the real centimetres a scene unit holds). |
+| `realHair`, `stiffness` | Bend and weigh as real hair instead: short guides stand, long ones hang, whatever their point count (`stiffness` 1 is real hair, as Gravity's and Jiggle's; `hairScale`, advanced, the real centimetres a scene unit holds). |
 | `rootStiffness`, `rootStiffnessProfile` | How firmly each part of a guide is held to its groomed shape (`rootStiffness`, mappable, can be painted per guide), multiplied by the root-to-tip profile: stiff roots, free tips. |
 | `damping`, `drag` | How quickly motion dies out; air drag (also the coupling to the wind). |
 | `mass` | Hair mass: drag and other hair move heavier hair less (gravity accelerates all hair equally). |
 | `strength` | Fraction of the simulated motion applied, 0-1: paint 0 where guides should stay as groomed. |
 | `gravity`, `gravityDirection` | 980 (cm/s²), straight down. |
 | `groomedUnderGravity` | The groomed shape is how the hair rests under gravity at the start frame, so still hair keeps its shape. **preload** (default): the hair keeps its full weight, and each guide's rest shape is bent just enough to carry it, so it rests in the groomed shape, presses on what it lies on, and falls back with its weight after a fast move (gravity preloading, as in Liu 2022). Soft hair that could not hold all of its weight upright takes what it can and the rest is taken away. **weightless**: gravity's pull at the start is taken away; only its change as the head tilts or turns over moves the hair. **off**: gravity pulls on the groomed shape and the hair sags until it hangs. |
-| `windSpeed`, `windDirection`, `windGust`, `windFrequency` | A gusting wind the hair is dragged toward (the same gusts as the Wind node). |
+| `windSpeed`, `windDirection`, `windGust`, `windGustSize` | A gusting wind the hair is dragged toward (the same gusts as the Wind node; `windGustSize` as its `gustSize`). |
 | `inertia` | How much of the head's motion the hair feels (lower: less floppy; 0 moves rigidly with the head). |
 | `collideScalp`, `collisionOffset`, `friction` | Collision with the scalp and the `collider` input's mesh; `collisionOffset` is the distance kept (mappable: give a braid's guides half the Braid's width so a thick braid keeps its thickness off the shoulders); `friction` is the scalp's (a ColliderMesh node's `friction` sets its own mesh's). |
 | `repulsion`, `repulsionRadius` | Pushes guides apart where they bunch up (off by default). |
@@ -189,7 +188,7 @@ Notes:
 
 ### Painted simulation parameters
 
-`stretchStiffness`, `bend`, `twist`, `damping`, `drag`, `rootStiffness`, `mass`, `strength` and
+`bend`, `twist`, `damping`, `drag`, `hold`, `mass`, `strength` and
 `collisionOffset` are mappable, per guide and along each guide (like Yeti's per-guide simulation
 attributes).
 Paint a guide map with the **Paint** brush (Groom Tools > Paint, on the guides) and assign it to
@@ -202,7 +201,7 @@ connected to the exposed param. The maps are read on the guides fed to the node,
   rest hangs from it: stiff fringe roots, free ends.
 - **`mass`**: heavier hair is moved less by wind, air drag and neighboring hair, and keeps
   swinging longer; along a guide, heavier points move less. Gravity acts on all hair equally.
-- **`bend`, `stretchStiffness`, `rootStiffness`**: stiffer strands in one area, limper ones in
+- **`bend`, `hold`**: stiffer strands in one area, limper ones in
   another, a firmer hold at the crown.
 
 With every one of these at a constant value (no maps; `mass`, `strength` and `rootStiffness` at
@@ -405,8 +404,8 @@ Older Maya scenes whose groom has a guide cache set (`sim.set_guide_cache`, the 
   Give a groom on a deforming scalp a rest mesh, so the strands match between motion samples
   (and turn on Follow Scalp for the cheapest keys). The rest mesh is not affected by the
   character's transform or rig: it stores the mesh's own points as they were when it was set.
-  Instances on the strands are motion blurred with them; turn on the Instance node's `pinToRest`
-  so simulated guides that stretch don't slide them along the strands.
+  Instances on the strands are motion blurred with them, pinned at their rest distance from the
+  root so simulated guides that stretch don't slide them along the strands.
 </Callout>
 
 ## Shot fixes

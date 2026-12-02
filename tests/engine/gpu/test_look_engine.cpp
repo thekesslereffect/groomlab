@@ -1326,8 +1326,8 @@ TEST_P(LookEngineTest, MappedParamsPerStrandAndPerPoint) {
 }
 
 TEST_P(LookEngineTest, MoreMappedParamsPerStrand) {
-    // Each by an expression per strand (reading no positions): the Clump's flatness, strengthRandom
-    // and strandStrengthRandom, Length's randomness, Noise's frequency, Curl's frequency, randomness,
+    // Each by an expression per strand (reading no positions): the Clump's flatness and
+    // strengthRandom, Length's randomness, Noise's frequency, Curl's frequency, randomness,
     // phase, phaseRandom and spacingRandom, Width's randomness; then a weighted Curl's weight and a
     // Curl coherent by clump (its numbers at each clump's first core strand). From the Clump (the
     // first stage the GPU changes): the graph's own values.
@@ -1336,8 +1336,7 @@ TEST_P(LookEngineTest, MoreMappedParamsPerStrand) {
     // (A ribbon turned at random per clump: one lying along the scalp on strands straight out of it is
     // the CPU's, ClumpVariesItsClumpsAsTheCpuDoes.)
     g.clump = R"("params": {"strength": 0.8, "flatAlong": "random", "flatness": {"expression": "rand", "min": 0.0, "max": 0.9},
-                            "strengthRandom": {"expression": "rand", "min": 0.0, "max": 0.6},
-                            "strandStrengthRandom": {"expression": "rand", "min": 0.0, "max": 0.5}})";
+                            "strengthRandom": {"expression": "rand", "min": 0.0, "max": 0.6}})";
     g.lengthNode = R"("params": {"keep": 0.9, "fraction": 0.7, "randomness": {"expression": "rand", "min": 0.1, "max": 0.6}})";
     g.noise = R"("params": {"amplitude": 0.3, "frequency": {"expression": "rand", "min": 0.5, "max": 2.5}, "octaves": 2})";
     g.curl = R"("params": {"radius": 0.1, "frequency": {"expression": "rand", "min": 0.4, "max": 1.2},
@@ -2021,26 +2020,20 @@ TEST(GpuPreview, ASubdivideOfNoViewportLevelsHandsOn) {
 }
 
 TEST(GpuPreview, AClumpVaryingEachStrandsPullRunsOnTheGpu) {
-    // strandStrengthRandom: ClumpCS scales each strand's pull by its draw (the strand data's w), so a
-    // Clump using it keeps the GPU, its share in value2[3].
-    const auto doc = [](double random) {
-        return loadGraphJson(R"({"version": 1, "output": "out",
+    // A strength of rand (each strand's pull its own share): the Clump keeps the GPU, its strength a
+    // field read at each strand.
+    const GraphDocument d = loadGraphJson(R"({"version": 1, "output": "out",
           "nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "scatter", "type": "Scatter"},
-                    {"name": "clump", "type": "Clump", "params": {"strandStrengthRandom": )" + std::to_string(random) + R"(}},
+                    {"name": "clump", "type": "Clump", "params": {"strength": {"expression": "1 - 0.5 * rand"}}},
                     {"name": "out", "type": "Output"}],
           "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "clump", "input": "strands"},
                           {"from": "clump", "to": "out", "input": "strands"}]})");
-    };
-    for (const double random : {0.0, 0.5}) {
-        const GraphDocument d = doc(random);
-        gpu::LookChain chain;
-        std::string why;
-        ASSERT_TRUE(gpu::findLookChain(d, &chain, &why)) << why;
-        gpu::LookParams params;
-        ASSERT_TRUE(gpu::readLookParams(d, chain, {}, &params, &why)) << why;
-        ASSERT_FALSE(params.stages.empty());
-        EXPECT_FLOAT_EQ(params.stages.back().value2[3], static_cast<float>(random));
-    }
+    gpu::LookChain chain;
+    std::string why;
+    ASSERT_TRUE(gpu::findLookChain(d, &chain, &why)) << why;
+    gpu::LookParams params;
+    ASSERT_TRUE(gpu::readLookParams(d, chain, {}, &params, &why)) << why;
+    ASSERT_FALSE(params.stages.empty());
 }
 
 TEST(GpuPreview, StageTableNamesRealTypesAndParams) {
@@ -6401,8 +6394,8 @@ TEST(CpuEngine, BitsAgainstTheOperatorsStageByStage) {
     }
     graphs.push_back({"Collide", withoutClearance(chainGraph({{"Collide", R"("params": {"offset": 0.12, "softness": 0.1})"}}, true, true)), ""});
     graphs.push_back({"SelfCollide", withoutClearance(chainGraph({{"Clump", R"("params": {"count": 60, "strength": 0.6})"}, {"SelfCollide", ""}})), ""});
-    graphs.push_back({"Clump strandStrengthRandom",
-                      withoutClearance(chainGraph({{"Clump", R"("params": {"count": 60, "strength": 0.8, "strandStrengthRandom": 0.6, "strengthRandom": 0.3})"}})), ""});
+    graphs.push_back({"Clump strength of rand",
+                      withoutClearance(chainGraph({{"Clump", R"("params": {"count": 60, "strength": {"expression": "1 - 0.6 * rand", "min": 0.0, "max": 0.8}, "strengthRandom": 0.3})"}})), ""});
     graphs.push_back({"Static", withoutClearance(chainGraph({{"Static", ""}, {"Noise", R"("params": {"amplitude": 0.1})"}})), ""});
     graphs.push_back({"Wet", withoutClearance(chainGraph({{"Wet", wetParams(3, 0.6)}})), ""});
     graphs.push_back({"Blend", blendGraph(R"("params": {"mix": 0.6, "profile": [[0, 0.2], [1, 1]]})"), ""});

@@ -32,7 +32,7 @@ namespace {
 // when none.
 PartsPtr autoPartLines(const ParamSet& params, const StrandSet& strands, const ScalpMesh& scalp) {
     const PartSet found = findAutoParts(strands, scalp, static_cast<float>(params.getDouble("splitAngle")),
-                                        static_cast<float>(params.getDouble("minLength")));
+                                        static_cast<float>(params.getDouble("minPartLength")));
     return found.empty() ? nullptr : std::make_shared<const PartLines>(found, scalp);
 }
 
@@ -248,9 +248,11 @@ public:
                                           "on the two sides of the line, degrees (lower finds softer partings)", "angle"}
                 .range(1, 180)
                 .when("partsFrom", {"auto"}),
-            ParamSpec{"minLength", 0.15, "The shortest part kept, as a share of the scalp's size (the square root of its "
-                                         "area): shorter splits, like a whorl's center, are left alone", "fraction"}
+            ParamSpec{"minPartLength", 0.15, "The shortest part kept, as a share of the scalp's size (the square root of "
+                                             "its area): shorter splits, like a whorl's center, are left alone (saved "
+                                             "before as minLength)", "fraction"}
                 .range(0, 1)
+                .renamed("minLength")
                 .when("partsFrom", {"auto"}),
         };
     }

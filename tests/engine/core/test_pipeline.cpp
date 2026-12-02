@@ -541,8 +541,8 @@ std::string instanceGraph(bool pin, const std::string& extra = "") {
     std::string g = kLookGraph;
     const std::string nodes = R"({"name": "output", "type": "Output"})";
     g.replace(g.find(nodes), nodes.size(),
-              std::string(R"({"name": "flakes", "type": "Instance", "version": 2, "params": {"probability": 1.0, "tMin": 0.8, "tMax": 0.8, "pinToRest": )") +
-                  (pin ? "true" : "false") + extra + "}}, " + nodes);
+              std::string(R"({"name": "flakes", "type": "Instance", "version": )") + (pin ? "2" : "1") +
+                  R"(, "params": {"probability": 1.0, "tMin": 0.8, "tMax": 0.8)" + extra + "}}, " + nodes);
     const std::string link = R"({"from": "width", "to": "output", "input": "strands"})";
     g.replace(g.find(link), link.size(),
               R"({"from": "width", "to": "flakes", "input": "strands"}, {"from": "flakes", "to": "output", "input": "strands"})");

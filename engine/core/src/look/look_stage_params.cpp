@@ -108,7 +108,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             if (params.has("followBends") && params.getString("take") == "shape" && !mappable("followBends", &s->value[1])) return false;
             s->value[0] = static_cast<float>(number("limitDistance"));
             s->flag[0] = static_cast<int>(r.samples);
-            s->flag[1] = params.getBool("keepLength") ? 1 : 0;
+            s->flag[1] = 1;  // (each blended strand its guides' blended length: blending guides that point apart never shortens it)
             s->flag2[1] = params.getString("take") == "length" ? 1 : 0;
             s->value2[2] = params.getString("blend") == "directions" ? 1.0f : 0.0f;  // (look.slang blendsDirections)
             s->value2[3] = 1.0f;  // (the clearance walk asks every point)
@@ -116,7 +116,7 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             return true;
         case StageKind::Clump: {
             // Its strength and volumize mapped, and (fields 2-6, read at each strand) its flatness,
-            // repelRadius, strengthRandom, strandStrengthRandom and volumizeRandom; the rest numbers
+            // repelRadius, strengthRandom and volumizeRandom; the rest numbers
             // and choices (clumpShape).
             if (!mappable("strength", &s->value[0]) || !mappable("volumize", &s->value[1])) return false;
             clumpShape(params, [&](const char* name) { return number(name); }, s);
@@ -126,9 +126,6 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                 return false;
             }
             std::memcpy(&s->flag[0], &repelRadius, sizeof(float));  // the kernel reads its bits as a float
-            // Per strand, on top: how far it follows its clump's pull (a Wet's levels: none).
-            s->value2[3] = 0.0f;
-            if (params.has("strandStrengthRandom") && !mappable("strandStrengthRandom", &s->value2[3])) return false;
             s->ramp = r.ramp("profile");
             s->ramp2 = r.ramp("volumizeProfile");
             return true;

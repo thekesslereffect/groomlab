@@ -10,7 +10,7 @@ Draw curves from the scalp along where each braid should run (the Draw tool, gro
 add a **Braid** node (Groom Tools or the Graph Editor). By script:
 
 ```python
-groomlab.add_braid(groom, ["braidCurve1"], style="three", width=0.25, tightness=1.0, region=0.3)
+groomlab.add_braid(groom, ["braidCurve1"], style="three", width=0.25, frequency=1.0, region=0.3)
 ```
 
 - **Paths:** the curves become the guide group `braids`, and a Guides node reads it into a
@@ -26,7 +26,7 @@ groomlab.add_braid(groom, ["braidCurve1"], style="three", width=0.25, tightness=
   inner edge), `rope` (`sections` plies twisted round each other, two by default) and `cornrow`
   (three crossing under, raised off the scalp it lies on). `dutch` crosses under instead of over
   (a raised braid; a rope twists the other way).
-- **Size and look:** `width` is the braid's width (along a `widthProfile` curve), `tightness`
+- **Size and look:** `width` is the braid's width (along a `widthProfile` curve), `frequency`
   how close the crossings are (1 a natural braid, 2 twice as many in the same length). A
   crossing is a share of the width long, so a tapering braid's crossings shrink with it, at any
   scene scale. `flatness` goes from round sections (0) to flat bands (1). The braid faces out of
@@ -46,12 +46,12 @@ groomlab.add_braid(groom, ["braidCurve1"], style="three", width=0.25, tightness=
   on the smooth curve through the weave (Resample version 2), so the braid stays round.
 - **Seeing the weave:** `display` paths shows each braid's path and the center curve of each
   of its sections in place of the hair (a `braidSection` channel tells them apart: -1 the path),
-  handy for tuning `tightness`, `width` and the feed; set it back to hair before rendering.
+  handy for tuning `frequency`, `width` and the feed; set it back to hair before rendering.
 - **Seeing the sections:** **Show Tubes**, the button on the Braid node's header in the Graph
   Editor (Maya, Blender and the app; where a Clump node has Clump Colors), draws the tube each
   section's hair runs in: solid, lit, each section in its own color, in the viewport over the
   hair (the woven hair lies inside its tube; fed and loose hair stay in view). Handy while tuning
-  `inflate`, `separate`, `flatness`, `tightness` and `width`: the tubes follow every
+  `inflate`, `separate`, `flatness`, `frequency` and `width`: the tubes follow every
   edit, and a version 2 node's are its pressed tubes: rings square to each section's own course,
   flat where two sections touch. A version 1 node has no `separate` or `inflate` (its panel lists
   them after **Upgrade**). Click it again to hide them. Several Braid nodes can show theirs at once; a node with
@@ -266,10 +266,10 @@ groomlab.add_braid(groom, ["braidCurve1"], style="three", width=0.25, tightness=
   map's name; its value at the root as a strand channel), so a Noise, Clump or any node reading
   that map works on the braid's hair. Hair in no braid keeps what it had.
 - **Along the braid** (issue 148): `frequencyProfile` sets how close the crossings are from start
-  to end (0.5 as `tightness` says, 1 twice as many, 0 half); `twist` (degrees) turns the braid
+  to end (0.5 as `frequency` says, 1 twice as many, 0 half); `twist` (degrees) turns the braid
   about its path, spread by `twistProfile`. Layers painted on a braid's guide scale it along its
   length: `braidWidth`, `braidFrequency`, `braidTwist` (a share of `twist`), `braidThickness`
-  (darker: flatter) and `braidBulge` (the `...Layer` params rename them); white leaves it as set.
+  (darker: flatter) and `braidBulge`; white leaves it as set.
   The braid follows its tube's own width, flatness and twist along it, as the Tube brush painted
   them, against the tube's root, on top of its settings (`tubeFollow`; a Braid made before
   version 3 doesn't until it is upgraded): joined by tube, the marked tube's; joined by region,
@@ -303,7 +303,7 @@ groomlab.add_bun(groom, ["bunCurve1"], style="rope", shape="coil")
   front);
   `axis` `normal` stands the bun out of the scalp whatever way its guide points. `radius`,
   `turns`, `rise`, `lift` and `startAngle` are mappable, read at each bun's root.
-- **The braid** is the Braid node's: its width, style, tightness, ties and the rest. Keep `rise`
+- **The braid** is the Braid node's: its width, style, frequency, ties and the rest. Keep `rise`
   about the braid's width so the turns sit on each other. Sculpt Sections works on it like any
   braid.
 

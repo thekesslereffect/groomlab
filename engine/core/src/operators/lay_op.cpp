@@ -43,11 +43,13 @@ public:
             ParamSpec{"softness", 0.5, "The share of the reach the pull fades over, 0-1 (0: every point within reach "
                                        "laid down fully; 1: fading from the surface out)",
                       "fraction"}
-                .range(0, 1),
-            ParamSpec{"offset", 0.02, "How far above the surface the hair lies, scene units", "length"}.soft(0, 0.2),
+                .range(0, 1)
+                .adv(),
+            ParamSpec{"offset", 0.02, "How far above the surface the hair lies, scene units", "length"}.soft(0, 0.2).adv(),
             {"profile", Ramp::constant(1.0f), "Strength along the length, root to tip"},
-            {"keepLength", true, "Keep each hair's length: rebuilt from its root after laying, so it lies down from where "
-                                 "it can instead of stretching to reach the surface"},
+            ParamSpec{"keepLength", true, "Keep each hair's length: rebuilt from its root after laying, so it lies down "
+                                          "from where it can instead of stretching to reach the surface"}
+                .adv(),
         };
     }
 

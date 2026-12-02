@@ -210,7 +210,8 @@ public:
             ParamSpec{"newGrowth", 0.0, "Share of the strands that are new hair growing in, 0-1: each at most a length drawn "
                                         "up to newGrowthLength (on a head about a tenth of the hair, under about 6 cm: the "
                                         "short halo above the hair and its thinning ends)", "fraction"}
-                .range(0, 1),
+                .range(0, 1)
+                .adv(),
             ParamSpec{"newGrowthLength", 6.0, "The longest new hair, scene units (newGrowth's)", "length"}
                 .atLeast(0)
                 .soft(0, 20)

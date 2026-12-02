@@ -42,7 +42,9 @@ bool conditionHolds(const nlohmann::json& condition, const nlohmann::json& value
 bool paramInVersion(const nlohmann::json& spec, int nodeVersion) {
     if (!spec.is_object()) return true;
     const auto added = spec.find("addedIn");
-    return added == spec.end() || !added->is_number() || added->get<int>() <= nodeVersion;
+    if (added != spec.end() && added->is_number() && added->get<int>() > nodeVersion) return false;
+    const auto retired = spec.find("retiredIn");
+    return retired == spec.end() || !retired->is_number() || retired->get<int>() > nodeVersion;
 }
 
 std::vector<std::string> paramSections(const nlohmann::json& params) {

@@ -2586,7 +2586,7 @@ void ShareCS(uint3 id : SV_DispatchThreadID) {
 // the root; past the center's tip, on along its last way; 0: fit, each point by its share of the
 // strand's length, laid along the center's whole length; 2 nearest, the center's nearest point
 // walked along it), gFlag.z: flatten (0 surface, 1 random, 2 direction); gValue2: strengthRandom
-// (field 4), volumizeRandom (6), .w strandStrengthRandom (5) (fields 2-6 per strand, each strand's own); gFlag2.xyz: flatDirection's bits; the profile, and volumizeProfile (the lock's
+// (field 4), volumizeRandom (5) (fields 2-5 per strand, each strand's own); gFlag2.xyz: flatDirection's bits; the profile, and volumizeProfile (the lock's
 // radius along it) the second. The strand's numbers: unused, its spot in the lock (angle and radius as fractions). A
 // negative strength repels (look_ops.cpp repelled), off the skin where the root normals' block
 // says the root is on it (w 1).
@@ -2717,11 +2717,9 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
     const float4 variation = asfloat(gAux1.Load4((gAux.z + c * 4) * 4));
     // (Its numbers per strand, each in its param's range: a map's values too.)
     const float strengthRandom = clamp(fieldAt(4, gValue2.x, s, 0), 0.0f, 1.0f);
-    const float strandStrengthRandom = clamp(fieldAt(5, gValue2.w, s, 0), 0.0f, 1.0f);
-    const float volumizeRandom = clamp(fieldAt(6, gValue2.y, s, 0), 0.0f, 1.0f);
+    const float volumizeRandom = clamp(fieldAt(5, gValue2.y, s, 0), 0.0f, 1.0f);
     const float flatness = clamp(fieldAt(2, gValue.z, s, 0), 0.0f, 1.0f);
     float escape = strengthRandom > 0.0f ? 1.0f - strengthRandom * variation.x : 1.0f;
-    if (strandStrengthRandom > 0.0f) escape *= 1.0f - strandStrengthRandom * d.w;  // (its draw: strand data w)
     const float strandAmount = fieldAt(0, gValue.x, s, 0) * escape;
     // Its volume (volumize, read on the strand as it came): the radius of the lock it gathers into.
     const float radius = max(fieldAt(1, gValue.y, s, 0), 0.0f);

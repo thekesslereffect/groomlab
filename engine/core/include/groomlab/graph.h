@@ -430,6 +430,14 @@ struct ParamSpec {
     // older version does nothing with it until it is upgraded, so no panel lists it there
     // (param_conditions.h paramInVersion; the spec JSON's "addedIn").
     int added = 0;
+    // The version of its operator from which the param is retired (0: never): a node of that version
+    // or later does not show it (its job went to another node or another param: Jiggle's frequency to
+    // stiffness, Interpolate's take=length to GuideLength), while an older node keeps showing and
+    // using it (param_conditions.h paramInVersion; the spec JSON's "retiredIn"). It still loads,
+    // saves and evaluates on every version, so a script or a node inside another (Repel's Clump)
+    // can still set it. Retired in 1: never shown, a setting fitting still scales (Clump's
+    // hairWidth: real hair's width in scene units).
+    int retired = 0;
     // The name the param was saved under before it was renamed (empty: never), and how its value
     // reads in the new name's terms: a graph's JSON holding the old name loads into the new one
     // (graph_io renameRetired: its params, paramInputs, paramControls, links to it, a compound's
@@ -467,6 +475,12 @@ struct ParamSpec {
     ParamSpec addedIn(int version) const {
         ParamSpec s = *this;
         s.added = version;
+        return s;
+    }
+    // Not shown from version `version` of its operator on (retired).
+    ParamSpec retiredIn(int version) const {
+        ParamSpec s = *this;
+        s.retired = version;
         return s;
     }
     // The default this param had before version `version` of its operator (since, before).

@@ -1091,7 +1091,7 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         "CurveProfile.volumizeRandom", "ExpressionClump.volumizeRandom", "PropagateClump.volumizeRandom",
         "ToGuidesClump.volumizeRandom", "ValueCount.volumizeRandom",
         // Its strength fed by a port: the clumps it leaves alone stay alone.
-        "ExpressionClump.strengthRandom", "ExpressionClump.strandStrengthRandom",
+        "ExpressionClump.strengthRandom",
         // A comb's 180 degrees turns every strand onto the direction at any random share of them.
         "BendComb.randomness",
         // Repelled points are pushed, not pulled into a lock or a ribbon.

@@ -1245,7 +1245,7 @@ def add_feathers(scalp, design="contour", source="scatter", weights=None, curves
     return {k: r.get(k) for k in ("shafts", "split", "designs", "merge")}
 
 
-def add_braid(scalp, curves=None, style="three", group="braids", width=0.25, tightness=1.0, region=0.25,
+def add_braid(scalp, curves=None, style="three", group="braids", width=0.25, frequency=1.0, region=0.25,
               dutch=False, feed=None):
     """Add > Braid on Curves (Maya's add_braid): curve objects `curves` (drawn from the scalp along the
     braids) become guide group `group`, else its guides are the paths (draw them with Draw); a Braid
@@ -1254,7 +1254,7 @@ def add_braid(scalp, curves=None, style="three", group="braids", width=0.25, tig
     _ensure_group(scalp, group)  # the guides before the graph reads them
     if curves:
         guides_from_curves(scalp, curves, group)
-    params = {"style": style, "width": float(width), "tightness": float(tightness), "region": float(region),
+    params = {"style": style, "width": float(width), "frequency": float(frequency), "region": float(region),
               "dutch": bool(dutch)}
     if feed is not None:
         params["feed"] = bool(feed)  # (left out: on for a cornrow)

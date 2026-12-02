@@ -1304,8 +1304,8 @@ def draw_params(layout, context, node, scene):
     shown = []
     version = getattr(node, "gl_version", 0) or 1 << 30
     for spec in specs:
-        if spec.get("addedIn", 0) > version:
-            continue  # added by a later version of the operator: nothing here until Upgrade (the core's paramInVersion)
+        if spec.get("addedIn", 0) > version or 0 < spec.get("retiredIn", 0) <= version:
+            continue  # added by a later version of the operator (nothing here until Upgrade), or retired at this one (the core's paramInVersion)
         name = spec["name"]
         if op_type in ("Compound", "Script") and name == "definition":
             continue  # (a script node's file: Edit Node..., its text blocks)

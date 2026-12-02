@@ -95,9 +95,9 @@ cmds.setAttr(groom + ".previewDensity", 1.0)
   gives every strand its nearest guide alone, with hard edges. Guides are sampled at least as
   finely as the strands, so curly guides keep their detail. Each guide is followed as the smooth
   curve the viewport draws through its points (a centripetal Catmull-Rom spline), so a bend drawn
-  with few points stays round in the hair instead of turning at each point. `keepLength` (on; once `preserveLength`) scales
-  each blended strand to its guides' blended length, up to 2x, since blending guides that point
-  different ways shortens the result. `blend` `directions` (the default for new Interpolate
+  with few points stays round in the hair instead of turning at each point. Each blended strand is scaled
+  to its guides' blended length, up to 2x, since blending guides that point different ways
+  shortens the result. `blend` `directions` (the default for new Interpolate
   nodes) builds each strand segment by segment along its guides' average direction at their
   average length instead, so strands between guides pointing apart keep their length without
   being scaled. `smoothness` (50%) is the one weighting control most grooms need: lower for
