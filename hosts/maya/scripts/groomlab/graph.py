@@ -511,6 +511,20 @@ class GraphModel(object):
         self._take(edit)
         return done
 
+    def outdated_nodes(self):
+        """Every outdated node, compounds' inner ones too, by path ("locks/clump": the core's)."""
+        with _core_errors():
+            return self._query().outdated_nodes()
+
+    def upgrade_nodes(self):
+        """Raise every outdated node to its operator's newest behaviour, compounds' inner ones too.
+        The paths of those raised."""
+        edit = self._edit()
+        with _core_errors():
+            done = edit.upgrade_nodes()
+        self._take(edit)
+        return done
+
     def add_layer(self, name, above=0):
         """A new, clear layer on a Layers or ColorLayers node above layer `above` (0: on top), the
         layers over it moving up (the core's GraphEdit.addLayer, every host's). Its number."""

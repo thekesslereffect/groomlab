@@ -232,6 +232,11 @@ public:
     // a host's Upgrade button does: the node then evaluates as new nodes do). False when it is
     // already the newest. GraphError for no such node.
     bool upgradeNode(const std::string& name);
+    // Upgrade Nodes (every host's graph menu): every outdated node of the graph, the compounds'
+    // inner nodes too (library ones' copies with them), each by its path ("clump", "locks/clump").
+    // outdatedNodes names them; upgradeNodes raises them as upgradeNode does and names those it raised.
+    std::vector<std::string> outdatedNodes() const;
+    std::vector<std::string> upgradeNodes();
 
     // A paint program's layer panel on a Layers or ColorLayers node (every host's): its stack's
     // layers, 1 the bottom, each its params layerK, layerKOn, layerKMode and layerKOpacity

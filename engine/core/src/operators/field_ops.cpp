@@ -1170,14 +1170,15 @@ void registerFieldRemapOperator(OperatorRegistry& registry) {
 
 void registerFieldCombineOperator(OperatorRegistry& registry) {
     registry.registerType(op::kFieldCombine,
-                          {"field", "Two fields multiplied, added, mixed...", "multiply add mix"},
+                          // (hidden: Layers does all it does, on more layers; saved ones stay as they are)
+                          {"field", "Two fields multiplied, added, mixed... New ones: the Layers node.", "multiply add mix", "", true},
                           [] { return std::make_unique<FieldCombineOp>(); });
 }
 
 void registerLayersOperator(OperatorRegistry& registry) {
     registry.registerType(op::kLayers,
                           {"field", "A stack of layers (values, maps, masks), each by a blend mode and an opacity.",
-                           "layer stack blend mode opacity mask multiply screen overlay photoshop"},
+                           "layer stack blend mode opacity mask multiply screen overlay photoshop combine add mix"},
                           [] { return std::make_unique<LayersOp>(false); });
 }
 

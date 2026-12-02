@@ -1918,6 +1918,16 @@ def upgrade_node(scalp, name):
     return upgraded
 
 
+def upgrade_nodes(scalp):
+    """Every outdated node takes its operator's newest behaviour, compounds' inner ones too (the core's
+    GraphEdit::upgradeNodes). The paths of those raised."""
+    rt = groom.ensure(scalp)
+    push_positions(scalp)
+    upgraded = _call("edit_graph", session=rt.session, op="upgrade_nodes").get("upgraded", [])
+    _edited(scalp, rt)
+    return upgraded
+
+
 def set_bypass(scalp, names, on):
     rt = groom.ensure(scalp)
     push_positions(scalp)

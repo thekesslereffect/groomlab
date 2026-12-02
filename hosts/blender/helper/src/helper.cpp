@@ -2266,6 +2266,8 @@ json Helper::run(const std::string& cmd, const json& args) {
             edit.setOutputNode(needString(args, "name"));
         } else if (op == "upgrade_node") {
             r["upgraded"] = edit.upgradeNode(needString(args, "name"));
+        } else if (op == "upgrade_nodes") {  // the graph's every outdated node, compounds' inner ones too
+            r["upgraded"] = edit.upgradeNodes();
         } else if (op == "add_layer") {  // a Layers node's layer panel, every host's (graph_edit.h)
             r["layer"] = edit.addLayer(needString(args, "name"), static_cast<int>(optNumber(args, "above", 0.0)));
         } else if (op == "remove_layer") {
@@ -2509,7 +2511,7 @@ json Helper::run(const std::string& cmd, const json& args) {
             edit = GraphEdit(g.dump());
         } else {
             fail("bad_request",
-                 "op is add_node, remove_node, rename_node, connect, disconnect, set_output, upgrade_node, add_layer, "
+                 "op is add_node, remove_node, rename_node, connect, disconnect, set_output, upgrade_node, upgrade_nodes, add_layer, "
                  "remove_layer, move_layer, set_positions, set_bypass or set_evaluation");
         }
         // A graph that does not load yet (an input left open) is kept: the session says why. The pins

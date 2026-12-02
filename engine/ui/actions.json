@@ -336,6 +336,7 @@
     "graph.group": {"label": "Group into Compound", "tip": "Collapse the selected nodes into a Compound node", "shortcut": "graph.group", "shortcutPart": 0},
     "graph.ungroup": {"label": "Ungroup Compound", "tip": "Put the selected Compound nodes' nodes back in the graph, to see and edit them", "shortcut": "graph.group", "shortcutPart": 1},
     "graph.delete": {"label": "Delete", "shortcut": "graph.delete"},
+    "graph.upgrade": {"label": "Upgrade Nodes", "tip": "Every node saved with an older behaviour of its type, in this graph and the compounds in it, takes the newest, as each one's Upgrade does (the look may change): one undo step"},
     "graph.copy": {"label": "Copy Graph", "tip": "Put this groom's whole graph on the clipboard as text (a preset with the control values), to share in a chat or forum or save as a .json preset"},
     "graph.paste": {"label": "Paste Graph", "tip": "Replace this groom's graph with one copied as text (Copy Graph, or a preset's JSON), sizes fitted to this scalp: one undo step. The status bar says what it reads that this groom lacks"},
     "graph.gpuPreview": {"label": "Preview Drags on the GPU", "tip": "Dragging a value of Interpolate (radius), Length, Clump, Noise, Curl or Width, and brushing guides, draws on the graphics card without evaluating (the release evaluates as ever); off: every drag and dab evaluates", "checkable": true},

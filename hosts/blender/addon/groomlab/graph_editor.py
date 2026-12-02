@@ -614,6 +614,21 @@ class GROOMLAB_OT_graph_upgrade_node(_GraphOperator):
         return {"FINISHED"}
 
 
+class GROOMLAB_OT_graph_upgrade_nodes(_GraphOperator):
+    """Upgrade Nodes: every outdated node, compounds' inner ones too, takes its type's newest behaviour (the look may change)"""
+    bl_idname = "groomlab.graph_upgrade_nodes"
+    bl_label = "Upgrade Nodes"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        try:
+            done = graph_tree.upgrade_nodes(context_groom(context))
+        except HelperError as e:
+            return _fail(self, e)
+        self.report({"INFO"}, "Upgraded %s" % ", ".join(done) if done else "Every node is at its newest version")
+        return {"FINISHED"}
+
+
 # ---- The layer panel (Layers, ColorLayers): a paint program's layers ------------------------------
 
 LAYERED = ("Layers", "ColorLayers")
@@ -1077,6 +1092,7 @@ def _bind_editor():
     bind("graph.frameAll", "node.view_all")
     bind("graph.tidy", "groomlab.graph_tidy")
     bind("graph.delete", "groomlab.graph_delete")
+    bind("graph.upgrade", "groomlab.graph_upgrade_nodes")
     bind("graph.reload", "groomlab.graph_reload")
     bind("preset.apply", "groomlab.graph_preset", lambda ctx, item: {"name": item["value"], "mode": "APPLY"})
     bind("preset.insert", "groomlab.graph_preset", lambda ctx, item: {"name": item["value"], "mode": "INSERT"})
@@ -1925,7 +1941,7 @@ _keymaps = []
 
 classes = (GROOMLAB_OT_graph_open, GROOMLAB_OT_graph_add_search, GROOMLAB_OT_graph_frame, GROOMLAB_OT_graph_duplicate,
            GROOMLAB_OT_graph_view_node, GROOMLAB_OT_graph_clump_colors, GROOMLAB_OT_graph_color_by_channel, GROOMLAB_OT_graph_braid_tubes, GROOMLAB_OT_graph_scalp_view, GROOMLAB_OT_graph_bypass, GROOMLAB_OT_graph_detach, GROOMLAB_OT_graph_evaluation, GROOMLAB_OT_graph_set_output,
-           GROOMLAB_OT_graph_upgrade_node, GROOMLAB_OT_graph_layer_select, GROOMLAB_OT_graph_layer_add,
+           GROOMLAB_OT_graph_upgrade_node, GROOMLAB_OT_graph_upgrade_nodes, GROOMLAB_OT_graph_layer_select, GROOMLAB_OT_graph_layer_add,
            GROOMLAB_OT_graph_layer_remove, GROOMLAB_OT_graph_layer_move, GROOMLAB_OT_graph_fold, GROOMLAB_OT_graph_pick_attribute, GROOMLAB_OT_graph_tidy, GROOMLAB_OT_graph_reload,
            GROOMLAB_OT_graph_preset, GROOMLAB_OT_graph_presets_refresh, GROOMLAB_MT_graph_presets,
            GROOMLAB_MT_graph_edit, GROOMLAB_PT_graph_node, GROOMLAB_PT_graph_groom, GROOMLAB_PT_graph_presets)

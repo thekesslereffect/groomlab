@@ -35,7 +35,7 @@ User guide: [Node graph](https://www.getgroomlab.com/docs/node-graph).
   [Rigged hair](motion-and-simulation.md#rigged-hair-driver-curves)).
 - **Feathers:** `Propagate` (barbs grown off shafts), `Plume` (feathers laid over one another and off the body).
 - **Utility:** `Attribute`, `Value`, `Group`, `Merge`, `Switch`, `Split` (strands routed to four outputs), `Blend`, `Output`; `Compound` and `Input` for compound nodes.
-- **Fields:** `Map`, `Control` (a keyable slider on the groom), `Expression`, `FieldNoise`, `FieldRemap`, `FieldCombine`, `Layers`, `ColorLayers`, `Curve`, `MeshDistance` (how near a mesh is: hair under a hat, against a collar, on the shoulders).
+- **Fields:** `Map`, `Control` (a keyable slider on the groom), `Expression`, `FieldNoise`, `FieldRemap`, `FieldCombine` (saved grooms; not in Add Node), `Layers`, `ColorLayers`, `Curve`, `MeshDistance` (how near a mesh is: hair under a hat, against a collar, on the shoulders).
 
 ## Operators
 

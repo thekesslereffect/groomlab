@@ -36,7 +36,7 @@ struct NodeInfo {
     std::string description;  // what it does, in a line: the top of its param panel, its search tooltip
     std::string keywords;     // words a search finds it by that its name does not say ("symmetry")
     std::string label;        // what every host shows ("Linked Groom"); empty: the type's words spaced
-    bool hidden = false;      // made by grouping or by a compound, not from the add-node menu
+    bool hidden = false;      // not in the add-node menu: made by grouping or by a compound, or kept for saved grooms
 };
 
 // The registered type's info, or null for a type the registry does not know.

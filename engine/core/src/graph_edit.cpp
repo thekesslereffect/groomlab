@@ -162,6 +162,52 @@ void completeNode(json& node, int depth = 0) {
     }
 }
 
+// Raises a node saved with an older behaviour to its operator's newest. False when it has it already.
+bool upgradeNodeJson(json& node, const json& spec) {
+    const int newest = spec.value("version", 1);
+    const int stored = storedVersion(node, spec);
+    if (stored >= newest) return false;
+    // A param whose default changed since, still at the former one, takes the new default (as a
+    // new node has it); one set to anything else stays.
+    if (node.contains("params") && node["params"].is_object()) {
+        json& params = node["params"];
+        for (const json& p : spec.value("params", json::array())) {
+            const json former = p.value("formerDefault", json());
+            const std::string name = p.value("name", std::string());
+            if (!former.is_object() || stored >= former.value("since", 0) || !params.contains(name)) continue;
+            if (params[name] == former.at("value")) params[name] = p.value("default", json());
+        }
+    }
+    node["version"] = newest;
+    completeNode(node);  // params the newer version added
+    return true;
+}
+
+// The outdated nodes of a node list and of the compounds in it, each a path from the list ("clump",
+// "locks/clump"), raised to their newest with `upgrade`.
+void eachOutdated(json& nodes, bool upgrade, std::vector<std::string>& found, const std::string& path = {}, int depth = 0) {
+    for (json& n : nodes) {
+        if (!n.is_object()) continue;
+        const auto it = catalog().find(n.value("type", std::string()));
+        if (it == catalog().end()) continue;  // unknown: loading reports it
+        const std::string name = path + n.value("name", std::string());
+        if (storedVersion(n, it->second) < it->second.value("version", 1)) {
+            if (upgrade) upgradeNodeJson(n, it->second);
+            found.push_back(name);
+        }
+        if (it->first != "Compound" || depth >= 16 || !n.contains("params") || !n["params"].is_object()) continue;
+        json d = definitionOf(n);
+        if (!d.contains("graph") || !d["graph"].is_object()) continue;
+        json& inner = d["graph"];
+        if (!inner.contains("nodes") || !inner["nodes"].is_array()) continue;
+        const std::size_t before = found.size();
+        eachOutdated(inner["nodes"], upgrade, found, name + "/", depth + 1);
+        if (!upgrade || found.size() == before) continue;
+        json& definition = n["params"]["definition"];
+        definition = definition.is_string() ? json(d.dump()) : d;
+    }
+}
+
 // A library node's (a Compound's or a Script's copy of a .glnode file) label, description and
 // "library" info: what it is, and whether the library has a newer copy (an Update:
 // GraphEdit::updateLibraryNode).
@@ -816,26 +862,22 @@ bool GraphEdit::upgradeNode(const std::string& name) {
     impl_->node(name);
     for (nlohmann::json& n : impl_->nodes()) {
         if (!n.is_object() || n.value("name", std::string()) != name) continue;
-        const nlohmann::json& spec = operatorSpec(n.value("type", std::string()));
-        const int newest = spec.value("version", 1);
-        const int stored = storedVersion(n, spec);
-        if (stored >= newest) return false;
-        // A param whose default changed since, still at the former one, takes the new default (as a
-        // new node has it); one set to anything else stays.
-        if (n.contains("params") && n["params"].is_object()) {
-            nlohmann::json& params = n["params"];
-            for (const nlohmann::json& p : spec.value("params", nlohmann::json::array())) {
-                const nlohmann::json former = p.value("formerDefault", nlohmann::json());
-                const std::string name = p.value("name", std::string());
-                if (!former.is_object() || stored >= former.value("since", 0) || !params.contains(name)) continue;
-                if (params[name] == former.at("value")) params[name] = p.value("default", nlohmann::json());
-            }
-        }
-        n["version"] = newest;
-        completeNode(n);  // params the newer version added
-        return true;
+        return upgradeNodeJson(n, operatorSpec(n.value("type", std::string())));
     }
     return false;
+}
+
+std::vector<std::string> GraphEdit::outdatedNodes() const {
+    std::vector<std::string> found;
+    nlohmann::json nodes = impl_->nodes();
+    eachOutdated(nodes, false, found);
+    return found;
+}
+
+std::vector<std::string> GraphEdit::upgradeNodes() {
+    std::vector<std::string> found;
+    eachOutdated(impl_->nodes(), true, found);
+    return found;
 }
 
 bool GraphEdit::updateLibraryNode(const std::string& name, std::optional<double> groomSize, const std::string& asId) {

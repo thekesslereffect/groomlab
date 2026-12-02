@@ -1483,6 +1483,26 @@ std::string GroomDocument::upgradeNode(const std::string& node) {
     });
 }
 
+std::vector<std::string> GroomDocument::outdatedNodes() const {
+    try {
+        return GraphEdit(viewGraph().dump()).outdatedNodes();
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
+std::string GroomDocument::upgradeNodes(std::vector<std::string>* upgraded) {
+    if (outdatedNodes().empty()) return {};
+    std::vector<std::string> raised;
+    const std::string error = editGraph("upgrade nodes", [&](json& g) {
+        GraphEdit edit(g.dump());
+        raised = edit.upgradeNodes();
+        g = json::parse(edit.toJson());
+    });
+    if (error.empty() && upgraded) *upgraded = raised;
+    return error;
+}
+
 std::string GroomDocument::addLayer(const std::string& node, int above, int* made) {
     if (!nodeJson(node)) return "no node '" + node + "'";
     return editGraph("add a layer to " + node, [&](json& g) {

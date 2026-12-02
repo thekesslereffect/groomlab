@@ -1005,6 +1005,17 @@ class GraphEditorTest(unittest.TestCase):
             log = []
             ge.draw_node_panel(PanelLayout(log), bpy.context, lift)
             self.assertNotIn(("operator", "groomlab.graph_upgrade_node"), log)
+            # Edit > Upgrade Nodes: every outdated one at once.
+            data = helper_graph(head)
+            for n in data["nodes"]:
+                if n["name"] == "lift":
+                    n["version"] = 1
+            process.call("set_graph", session=rt.session, graph=data)
+            graph.refresh(head)
+            self.assertTrue(node_of(self.tree(), "lift").gl_outdated)
+            self.assertEqual(bpy.ops.groomlab.graph_upgrade_nodes(), {"FINISHED"})
+            self.assertEqual(next(n for n in helper_graph(head)["nodes"] if n["name"] == "lift")["version"], 2)
+            self.assertFalse(node_of(self.tree(), "lift").gl_outdated)
             settle(head)
             self.assertEqual(groom.runtime(head).errors, [])
         finally:

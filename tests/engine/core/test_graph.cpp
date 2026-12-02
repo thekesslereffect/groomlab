@@ -466,6 +466,9 @@ TEST(Graph, NodeCatalogIsEveryHostsAddNodeMenu) {
     EXPECT_EQ(nodeInfo("Twist")->category, "look");
     EXPECT_EQ(nodeInfo("ToGuides")->category, "convert");
     EXPECT_TRUE(nodeInfo("Compound")->hidden);
+    EXPECT_TRUE(nodeInfo("FieldCombine")->hidden);  // Layers does what it does; saved grooms keep theirs
+    EXPECT_FALSE(nodeInfo("Layers")->hidden);
+    EXPECT_NE(nodeInfo("Layers")->keywords.find("combine"), std::string::npos);
     EXPECT_LT(nodeMenuOrder("Scalp"), nodeMenuOrder("ImportCurves"));  // its place, though the hosts register it
     EXPECT_LT(nodeMenuOrder("ImportCurves"), nodeMenuOrder("Reference"));
     // Decimals: none for counts, one for degrees, by the slider's span otherwise.
@@ -2315,6 +2318,50 @@ TEST(NodeVersions, OldNodesKeepTheirBehaviourUntilUpgraded) {
     }
     EXPECT_THROW(loadGraphJson(R"({"nodes": [{"name": "x", "type": "TestVersioned", "version": 0}], "output": "x"})"),
                  GraphError);
+}
+
+TEST(NodeVersions, UpgradeNodesRaisesEveryOutdatedOneCompoundsInnerOnesToo) {
+    const TestOperator registered("TestVersioned", [] { return std::make_unique<VersionedTestOp>(); });
+    // A definition as an object and as text, one nested in the other; a type no build knows is left alone.
+    nlohmann::json nested = {{"inputs", nlohmann::json::array()}, {"expose", nlohmann::json::object()}};
+    nested["graph"] = {{"nodes", {{{"name", "deep"}, {"type", "TestVersioned"}, {"version", 1}, {"params", {{"gain", 3.0}}}}}},
+                       {"output", "deep"}};
+    nlohmann::json outer = {{"inputs", nlohmann::json::array()}, {"expose", nlohmann::json::object()}};
+    outer["graph"] = {{"nodes", {{{"name", "in"}, {"type", "TestVersioned"}, {"version", 1}, {"params", {{"gain", 4.0}}}},
+                                 {{"name", "group"}, {"type", "Compound"}, {"params", {{"definition", nested.dump()}}}}}},
+                      {"output", "in"}};
+    const nlohmann::json graph = {
+        {"nodes", {{{"name", "old"}, {"type", "TestVersioned"}, {"version", 1}, {"params", {{"gain", 3.0}}}},
+                   {{"name", "new"}, {"type", "TestVersioned"}, {"params", {{"gain", 3.0}}}},
+                   {{"name", "box"}, {"type", "Compound"}, {"params", {{"definition", outer}}}},
+                   {{"name", "odd"}, {"type", "NoSuchType"}, {"version", 1}}}},
+        {"output", "old"}};
+    const std::vector<std::string> all = {"old", "box/in", "box/group/deep"};
+    GraphEdit edit(graph.dump());
+    EXPECT_EQ(edit.outdatedNodes(), all);
+    EXPECT_EQ(edit.nodeVersion("old"), 1) << "asking changes nothing";
+    EXPECT_EQ(edit.upgradeNodes(), all);
+    EXPECT_TRUE(edit.outdatedNodes().empty());
+    EXPECT_TRUE(edit.upgradeNodes().empty());
+    EXPECT_EQ(edit.nodeVersion("old"), 2);
+    EXPECT_EQ(edit.nodeVersion("new"), 2);
+    // The definitions kept their form; the inner nodes' own values stayed.
+    for (const nlohmann::json& n : nlohmann::json::parse(edit.toJson())["nodes"]) {
+        if (n["name"] != "box") continue;
+        const nlohmann::json definition = n["params"]["definition"];
+        ASSERT_TRUE(definition.is_object());
+        for (const nlohmann::json& inner : definition["graph"]["nodes"]) {
+            if (inner["name"] == "in") {
+                EXPECT_EQ(inner["version"].get<int>(), 2);
+                EXPECT_DOUBLE_EQ(inner["params"]["gain"].get<double>(), 4.0);
+            }
+            if (inner["name"] != "group") continue;
+            ASSERT_TRUE(inner["params"]["definition"].is_string());
+            const nlohmann::json deep = nlohmann::json::parse(inner["params"]["definition"].get<std::string>())["graph"]["nodes"][0];
+            EXPECT_EQ(deep["version"].get<int>(), 2);
+            EXPECT_DOUBLE_EQ(deep["params"]["gain"].get<double>(), 3.0);
+        }
+    }
 }
 
 TEST(NodeVersions, AChangedDefaultKeepsTheFormerOneForNodesSavedBefore) {

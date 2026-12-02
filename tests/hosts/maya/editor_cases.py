@@ -1552,6 +1552,17 @@ class GraphEditorTest(unittest.TestCase):
             stored = json.loads(cmds.getAttr(self.groom + ".graph"))
             self.assertEqual(next(n for n in stored["nodes"] if n["name"] == "length").get("version"), 2)
             self.assertTrue(widgets.alive(panel.widget()))
+            # Edit > Upgrade Nodes: every one at once.
+            for name in ("length", "resample"):
+                self.editor.model.nodes[name]["version"] = 0
+            self.assertEqual(sorted(self.editor.model.outdated_nodes()), ["length", "resample"])
+            self.assertEqual(sorted(self.editor.upgrade_nodes()), ["length", "resample"])
+            self.assertEqual(self.editor.model.outdated_nodes(), [])
+            stored = json.loads(cmds.getAttr(self.groom + ".graph"))
+            for name in ("length", "resample"):
+                newest = self.editor.model.node_version(name)[1]
+                self.assertEqual(next(n for n in stored["nodes"] if n["name"] == name).get("version"), newest)
+            self.assertEqual(self.editor.upgrade_nodes(), [])
         finally:
             self.ge.ParamPanel.folded.clear()
             self.editor.hide()

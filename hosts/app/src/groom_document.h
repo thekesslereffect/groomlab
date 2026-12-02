@@ -515,6 +515,10 @@ public:
     // The node takes its operator's newest behaviour (GraphEdit::upgradeNode), one undo step. "" or
     // the error (one for a node at the newest already).
     std::string upgradeNode(const std::string& node);
+    // Upgrade Nodes: every outdated node of the graph shown, its compounds' inner ones too
+    // (GraphEdit::upgradeNodes), one undo step; `upgraded` takes their paths. "" or what went wrong.
+    std::vector<std::string> outdatedNodes() const;
+    std::string upgradeNodes(std::vector<std::string>* upgraded = nullptr);
     // A Layers or ColorLayers node's layer panel (GraphEdit::addLayer, removeLayer, moveLayer),
     // each one undo step. "" or what went wrong; addLayer's `made` the new layer's number.
     std::string addLayer(const std::string& node, int above = 0, int* made = nullptr);

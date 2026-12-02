@@ -439,6 +439,24 @@ ui::Bindings AppActions::bindings(MainWindow& w) {
     b["graph.group"] = {run([m] { m->graph_->groupSelected(); }), {}, graphOn};
     b["graph.ungroup"] = {run([m] { m->graph_->ungroupSelected(); }), {}, graphOn};
     b["graph.delete"] = {run([m] { m->graph_->deleteSelected(); }), {}, graphOn};
+    b["graph.upgrade"] = {run([m] {
+                              if (!m->document_) return;
+                              std::vector<std::string> upgraded;
+                              const std::string error = m->document_->upgradeNodes(&upgraded);
+                              if (!error.empty()) {
+                                  m->report(QString::fromStdString(error));
+                                  return;
+                              }
+                              if (upgraded.empty()) {
+                                  m->notify(QObject::tr("Every node is at its newest version"));
+                                  return;
+                              }
+                              m->graphEdited();
+                              QStringList names;
+                              for (const std::string& name : upgraded) names << QString::fromStdString(name);
+                              m->notify(QObject::tr("Upgraded %1 (Ctrl+Z undoes it)").arg(names.join(QStringLiteral(", "))));
+                          }),
+                          {}, graphOn};
     b["graph.copy"] = {run([m] { m->copyGraph(); }), {}, groomOpen};
     b["graph.paste"] = {run([m] { m->pasteGraph(); }), {}, groomOpen};
     b["graph.gpuPreview"] = {[m](const json&, bool on) { m->setGpuPreview(on); }, [m](const json&) { return m->gpuPreview(); }};

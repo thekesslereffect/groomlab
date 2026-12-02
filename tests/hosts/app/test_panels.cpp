@@ -3111,6 +3111,16 @@ TEST(AppPanels, AParamALaterVersionAddedIsLeftOutOfAnOlderNodesPanelUntilUpgrade
     panel.showNode(braid);
     EXPECT_FALSE(panel.rowShown("separate"));
     EXPECT_EQ(panel.sectionOf("inflate"), "Sections");
+    // Upgrade Nodes: every outdated one at once, one undo step.
+    ASSERT_EQ(doc->replaceGraph(graph.dump()), "");
+    EXPECT_EQ(doc->outdatedNodes(), std::vector<std::string>{braid});
+    std::vector<std::string> upgraded;
+    ASSERT_EQ(doc->upgradeNodes(&upgraded), "");
+    EXPECT_EQ(upgraded, std::vector<std::string>{braid});
+    EXPECT_EQ(doc->undoText(), "Undo upgrade nodes");
+    EXPECT_TRUE(doc->outdatedNodes().empty());
+    doc->undo();
+    EXPECT_EQ(std::get<0>(doc->nodeVersion(braid)), 1);
 }
 
 TEST(AppPanels, ParamPanelGroupsFoldsShowWhenUnitsAndUpgrade) {
