@@ -324,10 +324,12 @@ class RenderTest(unittest.TestCase):
 
     def test_a_dyed_groom_renders_arnolds_color(self):
         # (A dye renders lighter than it was measured, by design: Arnold now takes it through
-        # ARNOLD_BASE_COLOR_GAMMA, as the viewport shades it; blue the most, about 13%.)
+        # ARNOLD_BASE_COLOR_GAMMA, as the viewport shades it; blue the most, about 13%. And lighter
+        # again since HairColor 2: melaninRandom scales a strand's melanin, so melanin 0 stays 0,
+        # where version 1 added up to 0.1 to half the strands, as when this was measured: blue
+        # about 16 to 18% over it.)
         self.assert_arnold_color("dyed", (("scatter", "density", 200.0), ("color", "melanin", 0.0), ("color", "redness", 0.0),
-                                          ("color", "dye", [0.6, 0.3, 0.15]), ("width", "profile", [[0, 1], [1, 0.3]])),
-                                 rtol=0.15)  # (the width Arnold was measured with: Width 1's default taper)
+                                          ("color", "dye", [0.6, 0.3, 0.15])), rtol=0.2)
 
 
 if __name__ == "__main__":

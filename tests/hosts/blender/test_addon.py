@@ -239,8 +239,9 @@ class AddonTest(unittest.TestCase):
         after = bu.hair_arrays(head.groomlab.hair)
         # The same strands; the guides sent again are rooted again (float rounding: a few microns at
         # the tips of curly strands, a little more with blend directions, which turns a segment where
-        # offsets would shorten it).
-        np.testing.assert_allclose(after[0], before[0], atol=4e-6)
+        # offsets would shorten it; and the Noise's and Clump's length-keeping walks carry a root's
+        # rounding down the strand, up to about 8 microns at a few tips).
+        np.testing.assert_allclose(after[0], before[0], atol=1e-5)
         np.testing.assert_allclose(after[2], before[2], rtol=1e-4)
         np.testing.assert_array_equal(after[1], before[1])
         np.testing.assert_array_equal(after[3], before[3])

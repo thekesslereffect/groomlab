@@ -352,7 +352,11 @@ class GraphEditorTest(unittest.TestCase):
         self.assertIn("name", props)
         self.assertIn(gt.ADVANCED, [s for s, _ in gt.param_sections(gt.node_param_specs(clump))])
         self.assertTrue(ge.is_folded("Clump", gt.ADVANCED))
-        advanced = {gt.prop_name(s["name"]) for s in gt.node_param_specs(clump) if s.get("advanced")} & set(clump.bl_rna.properties.keys())
+        # (Those shown at the node's values: flatDirection, say, only with flatness.)
+        specs = {s["name"]: s for s in gt.node_param_specs(clump)}
+        value_of = lambda name: getattr(clump, gt.prop_name(name), None)  # noqa: E731
+        advanced = {gt.prop_name(n) for n, s in specs.items()
+                    if s.get("advanced") and gt.shown_when(s, value_of, specs.get)} & set(clump.bl_rna.properties.keys())
         self.assertTrue(advanced)
         self.assertFalse(advanced & props)  # folded
         self.assertIn("p_strength", props)

@@ -6509,6 +6509,9 @@ class MotionTest(unittest.TestCase):
         # A still scalp: Jiggle changes nothing, and reads the scalp's past once, not every frame.
         still = {f: self.points_at(f) for f in (1, 2, 3, 4)}
         node = groomlab.add_jiggle(self.groom, history=8)
+        # (The sphere a 20 cm head, its 1.2-unit guides 12 cm: Jiggle's springs and Wind's push
+        # by real hair's length, which hair a centimetre long barely shows.)
+        groomlab.set_param(self.groom, node, "hairScale", 10.0)
         self.assertEqual(groomlab.errors(self.groom), [])
         for f in (1, 2, 3, 4):
             self.assertEqual(self.points_at(f), still[f])
@@ -6543,6 +6546,9 @@ class MotionTest(unittest.TestCase):
             cmds.setKeyframe(ear, attribute="translateX", time=frame, value=x)
         cmds.keyTangent(ear, attribute="translateX", inTangentType="linear", outTangentType="linear")
         node = groomlab.add_jiggle(self.groom, history=8)
+        # (Jiggle's springs by real hair's length: the ear's hair, about 0.3 units, as 30 cm of hair;
+        # as 3 cm it rings at about 40 Hz and rides the ear, as short real hair does.)
+        groomlab.set_param(self.groom, node, "hairScale", 100.0)
         self.assertEqual(groomlab.errors(self.groom), [])
         self.set_bypass(node, True)
         rigid = {f: self.points_at(f) for f in (4, 8, 30)}
@@ -7794,6 +7800,9 @@ class KeyedParamsTest(unittest.TestCase):
         from groomlab import graph as gm
         groom = self.groom
         wind = groomlab.add_wind(groom, strength=1.0, gust=0.0)
+        # (The sphere a 20 cm head, its 1.2-unit guides 12 cm: Jiggle's springs and Wind's push
+        # by real hair's length, which hair a centimetre long barely shows.)
+        groomlab.set_param(groom, wind, "hairScale", 10.0)
         model = gm.GraphModel.from_groom(groom)
         color = model.add_node("HairColor")
         model.insert_before("output", color)

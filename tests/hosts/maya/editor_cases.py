@@ -1437,10 +1437,10 @@ class GraphEditorTest(unittest.TestCase):
             self.assertIsNotNone(upgrade)
             self.assertIn("version", upgrade.toolTip())
             upgrade.click()
-            self.assertEqual(self.editor.model.node_version("length"), (1, 1))
+            self.assertEqual(self.editor.model.node_version("length"), (2, 2))  # (Length's newest: 2)
             self.assertIsNone(panel.widget().findChild(QtWidgets.QToolButton, "upgradeNode"))
             stored = json.loads(cmds.getAttr(self.groom + ".graph"))
-            self.assertEqual(next(n for n in stored["nodes"] if n["name"] == "length").get("version"), 1)
+            self.assertEqual(next(n for n in stored["nodes"] if n["name"] == "length").get("version"), 2)
             self.assertTrue(widgets.alive(panel.widget()))
         finally:
             self.ge.ParamPanel.folded.clear()
@@ -1482,7 +1482,7 @@ class GraphEditorTest(unittest.TestCase):
         self.assertTrue(self._shown("centersFrom"))
         self.assertFalse(self._shown("clumpBy"))  # not picking: hidden by the dropdown
         self.assertFalse(self._shown("count"))    # and with it what clumpBy shows
-        self.assertTrue(self._shown("clumpChannel"))
+        self.assertTrue(self._shown("strength"))  # (clumpChannel: advanced, folded)
         ramps = self.editor.params.findChildren(widgets.RampEditor)
         self.assertTrue(ramps)
         ramps[0].setValue([[0, 0], [0.5, 1], [1, 0.2]])
