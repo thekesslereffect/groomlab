@@ -2,6 +2,7 @@
 #include "param_panel.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <map>
 #include <set>
@@ -10,7 +11,9 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFrame>
 #include <QGridLayout>
+#include <QIcon>
 #include <QLayoutItem>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -61,6 +64,18 @@ QString shortJson(const json& value) {
 QString prettyName(const std::string& name) {
     // melaninRedness -> Melanin redness: every host's label (node_catalog.h paramLabel).
     return QString::fromStdString(paramLabel(name));
+}
+
+// A layer stack's param of layer k (field_ops.cpp layerSpecs: layerK, layerKOn, layerKMode,
+// layerKOpacity): k and which part, 0 for any other ("layers" too).
+int layerOfParam(const std::string& name, std::string* part) {
+    if (name.rfind("layer", 0) != 0 || name.size() < 6 || !std::isdigit(static_cast<unsigned char>(name[5]))) return 0;
+    std::size_t end = 5;
+    while (end < name.size() && std::isdigit(static_cast<unsigned char>(name[end]))) ++end;
+    const std::string rest = name.substr(end);
+    if (rest != "" && rest != "On" && rest != "Mode" && rest != "Opacity") return 0;
+    if (part) *part = rest;
+    return std::stoi(name.substr(5, end - 5));
 }
 
 }  // namespace
@@ -363,6 +378,10 @@ void ParamPanel::clearForm() {
     }
     rows_.clear();
     sections_.clear();
+    layerPanel_ = nullptr;  // (deleted with the list's widgets)
+    layerList_ = nullptr;
+    layerButtons_.clear();
+    layerCount_ = 0;
 }
 
 QWidget* ParamPanel::attributeEditor(Row& row, const json& p, const json& value, const json& channels) {
@@ -606,6 +625,12 @@ void ParamPanel::build() {
 
     const std::string type = spec->value("type", std::string());
     type_ = type;
+    // A layer stack: its layers in a layer panel (buildLayerPanel), not under Layer k headers.
+    if (type == "Layers" || type == "ColorLayers") {
+        const json count = document_->paramOrDefault(node_, "layers");
+        layerCount_ = std::clamp(count.is_number() ? static_cast<int>(std::lround(count.get<double>())) : 2, 1, 8);
+    }
+    std::map<std::string, std::pair<QLabel*, QBoxLayout*>> labelLines;  // a layer's value row: its name and its line
     // The sections (the core's, every host's: paramSections): headers only with two groups or more;
     // every advanced param in Advanced.
     const std::vector<std::string> sections = paramSections(spec->value("params", json::array()));
@@ -623,6 +648,11 @@ void ParamPanel::build() {
         if (!groomlab::paramInVersion(p, std::get<0>(document_->nodeVersion(node_)))) continue;
         // A Compound's definition is its inner graph, not a value to edit: its exposed params are the rows.
         if ((type == "Compound" || type == "Script") && row.name == "definition") continue;
+        if (layerCount_ > 0) {
+            if (row.name == "layers") continue;  // the layer panel's + and - set it
+            row.layer = layerOfParam(row.name, &row.layerPart);
+            if (row.layer > layerCount_) continue;  // not in the stack
+        }
         row.section = section;
         row.showWhen = p.value("showWhen", json());
         row.rowOf = p.value("row", std::string());
@@ -948,6 +978,7 @@ void ParamPanel::build() {
                 auto* top = new QHBoxLayout();
                 top->setContentsMargins(0, 0, 0, 0);
                 top->addWidget(label, 1);
+                if (row.layer > 0 && row.layerPart.empty()) labelLines[name] = {label, top};
                 auto* paint = new RoundButton(rowHost);
                 paint->setObjectName(QStringLiteral("paintParam_") + QString::fromStdString(name));
                 // A paintbrush (every host's: Maya's chip, Blender's brush icon).
@@ -1018,7 +1049,8 @@ void ParamPanel::build() {
     }
     order.push_back(kAdvanced);
     for (const std::string& section : order) {
-        if (std::none_of(rows_.begin(), rows_.end(), [&](const Row& r) { return r.section == section; })) continue;
+        if (!section.empty() && layerCount_ > 0 && !layerPanel_) buildLayerPanel(labelLines);  // after the main params
+        if (std::none_of(rows_.begin(), rows_.end(), [&](const Row& r) { return r.section == section && r.layer == 0; })) continue;
         Section s;
         s.name = section;
         if (!section.empty()) {
@@ -1042,7 +1074,7 @@ void ParamPanel::build() {
             s.header = header;
         }
         for (const Row& r : rows_) {
-            if (r.section != section) continue;
+            if (r.section != section || r.layer > 0) continue;
             // A param on another's row (its spec's "row": a falloff beside its mode): after that
             // one's field, when both are in this section.
             const auto partner = std::find_if(rows_.begin(), rows_.end(),
@@ -1058,6 +1090,7 @@ void ParamPanel::build() {
         }
         sections_.push_back(s);
     }
+    if (layerCount_ > 0 && !layerPanel_) buildLayerPanel(labelLines);
     list_->addStretch(1);
     updateVisibility();
     updating_ = false;
@@ -1108,14 +1141,207 @@ void ParamPanel::updateVisibility() {
         const bool open = !folded(s.name);
         bool anyShown = false;
         for (const Row& r : rows_) {
-            if (r.section != s.name) continue;
+            if (r.section != s.name || r.layer > 0) continue;
             const bool shown = shownByCondition(r);
             anyShown = anyShown || shown;
             r.host->setVisible(shown && open);
         }
         if (s.header) s.header->setVisible(anyShown);
     }
+    updateLayerPanel();
     updateGeometry();
+}
+
+void ParamPanel::buildLayerPanel(const std::map<std::string, std::pair<QLabel*, QBoxLayout*>>& labelLines) {
+    // A paint program's layer panel: the selected layer's Mode and Opacity, the stack top first
+    // (each line its eye, its name, its value), then + - up down. The rows are the built ones.
+    layerPanel_ = new QWidget(formHost_);
+    layerPanel_->setObjectName(QStringLiteral("layerPanel"));
+    auto* v = new QVBoxLayout(layerPanel_);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(6);
+    auto* header = new QWidget(layerPanel_);
+    header->setObjectName(QStringLiteral("layerHeader"));
+    auto* headerLines = new QVBoxLayout(header);
+    headerLines->setContentsMargins(0, 0, 0, 0);
+    headerLines->setSpacing(8);
+    for (Row& r : rows_) {
+        if (r.layer == 0 || (r.layerPart != "Mode" && r.layerPart != "Opacity")) continue;
+        r.host->setParent(header);
+        headerLines->addWidget(r.host);  // (one layer's shown: updateLayerPanel)
+    }
+    v->addWidget(header);
+    auto* list = new QWidget(layerPanel_);
+    list->setObjectName(QStringLiteral("layerList"));
+    layerList_ = new QVBoxLayout(list);
+    layerList_->setContentsMargins(0, 0, 0, 0);
+    layerList_->setSpacing(4);
+    auto rowOf = [this](int k, const char* part) -> Row* {
+        for (Row& r : rows_) {
+            if (r.layer == k && r.layerPart == part) return &r;
+        }
+        return nullptr;
+    };
+    for (int k = layerCount_; k >= 1; --k) {
+        auto* item = new QFrame(list);
+        item->setObjectName(QStringLiteral("layerItem_%1").arg(k));
+        auto* lines = new QVBoxLayout(item);
+        lines->setContentsMargins(6, 4, 6, 6);
+        lines->setSpacing(4);
+        auto* name = new QToolButton(item);
+        name->setObjectName(QStringLiteral("layerName_%1").arg(k));
+        name->setText(tr("Layer %1").arg(k));
+        name->setAutoRaise(true);
+        name->setCursor(Qt::PointingHandCursor);
+        name->setToolTip(tr("Select layer %1: its Mode and Opacity show above the stack; + - and the arrows act on it").arg(k));
+        connect(name, &QToolButton::clicked, this, [this, k] { selectLayer(k); });
+        Row* on = rowOf(k, "On");
+        Row* value = rowOf(k, "");
+        auto* eye = on && !on->editors.empty() ? qobject_cast<QCheckBox*>(on->editors[0]) : nullptr;
+        if (eye) {
+            // The On box as an eye (open: on), its box hidden.
+            eye->setStyleSheet(QStringLiteral("QCheckBox { spacing: 0px; } QCheckBox::indicator { width: 0px; height: 0px; border: none; }"));
+            eye->setCursor(Qt::PointingHandCursor);
+            eye->setToolTip(tr("Use layer %1 (off: left out of the stack, its settings kept)").arg(k));
+            auto showEye = [eye](bool shown) {
+                eye->setIcon(QIcon(tintedIcon(shown ? QStringLiteral(":/groomlab/icons/ui_eye.svg") : QStringLiteral(":/groomlab/icons/ui_eye_off.svg"),
+                                              shown ? theme::textDim() : theme::textMuted(), 16, eye->devicePixelRatioF())));
+            };
+            showEye(eye->isChecked());
+            connect(eye, &QCheckBox::toggled, eye, showEye);
+        }
+        const auto line = value ? labelLines.find(value->name) : labelLines.end();
+        if (line != labelLines.end()) {
+            // The value row's own line: the eye and the name in place of its label (its Paint button stays).
+            auto [label, top] = line->second;
+            delete top->replaceWidget(label, name);
+            top->setStretchFactor(name, 1);
+            delete label;
+            if (eye) top->insertWidget(0, eye);
+        } else {
+            auto* h = new QHBoxLayout();
+            h->setContentsMargins(0, 0, 0, 0);
+            if (eye) h->addWidget(eye);
+            h->addWidget(name, 1);
+            lines->addLayout(h);
+        }
+        if (value) {
+            value->host->setParent(item);
+            lines->addWidget(value->host);
+        }
+        if (on) {
+            delete on->host;  // (its label; the eye moved)
+            on->host = item;
+        }
+        layerList_->addWidget(item);
+    }
+    v->addWidget(list);
+    auto* buttons = new QHBoxLayout();
+    buttons->setContentsMargins(0, 0, 0, 0);
+    buttons->setSpacing(4);
+    auto button = [&](const std::string& id, const char* icon, const QString& name, const QString& tip) {
+        auto* b = new QToolButton(layerPanel_);
+        b->setObjectName(QStringLiteral("layer_") + QString::fromStdString(id));
+        b->setIcon(QIcon(tintedIcon(QString::fromLatin1(icon), theme::textDim(), 16, devicePixelRatioF())));
+        b->setAccessibleName(name);
+        b->setToolTip(tip);
+        b->setStyleSheet(QStringLiteral("QToolButton { border: 1px solid %1; border-radius: 4px; padding: 2px 8px; }").arg(theme::divider().name()));
+        connect(b, &QToolButton::clicked, this, [this, id] { layerEdit(id); });
+        buttons->addWidget(b);
+        layerButtons_[id] = b;
+    };
+    button("add", ":/groomlab/icons/ui_plus.svg", tr("Add Layer"), tr("A new layer above the selected one: normal, clear (opacity 0), on (one undo step)"));
+    button("remove", ":/groomlab/icons/ui_glyph_delete.svg", tr("Remove Layer"),
+           tr("Remove the selected layer, its maps and links with it; the layers above move down (one undo step)"));
+    buttons->addStretch(1);
+    button("up", ":/groomlab/icons/ui_glyph_up.svg", tr("Move Up"), tr("Move the selected layer up the stack, over the one above it (one undo step)"));
+    button("down", ":/groomlab/icons/ui_glyph_down.svg", tr("Move Down"), tr("Move the selected layer down the stack, under the one below it (one undo step)"));
+    v->addLayout(buttons);
+    list_->addWidget(layerPanel_);
+}
+
+void ParamPanel::updateLayerPanel() {
+    if (!layerPanel_) return;
+    const int selected = selectedLayer();
+    for (const Row& r : rows_) {
+        if (r.layer > 0 && (r.layerPart == "Mode" || r.layerPart == "Opacity")) r.host->setVisible(r.layer == selected);
+    }
+    for (int k = 1; k <= layerCount_; ++k) {
+        const bool on = k == selected;
+        auto* item = layerPanel_->findChild<QFrame*>(QStringLiteral("layerItem_%1").arg(k));
+        if (!item || item->property("glSelected") == QVariant(on)) continue;  // (an edit's: restyled only when it changes)
+        item->setProperty("glSelected", on);
+        item->setStyleSheet(QStringLiteral("QFrame#layerItem_%1 { background: %2; border: 1px solid %3; border-radius: 6px; }")
+                                .arg(k)
+                                .arg(on ? theme::accentSoft().name(QColor::HexArgb) : QStringLiteral("transparent"),
+                                     on ? theme::accentEdge().name(QColor::HexArgb) : theme::divider().name(QColor::HexArgb)));
+        if (auto* name = layerPanel_->findChild<QToolButton*>(QStringLiteral("layerName_%1").arg(k))) {
+            name->setStyleSheet(QStringLiteral("QToolButton { color: %1; font-weight: %2; text-align: left; border: none; }")
+                                    .arg((on ? theme::accentInk() : theme::textDim()).name())
+                                    .arg(on ? 700 : 600));
+        }
+    }
+    auto enable = [this](const char* id, bool on) {
+        const auto it = layerButtons_.find(id);
+        if (it != layerButtons_.end()) it->second->setEnabled(on);
+    };
+    enable("add", layerCount_ < 8);
+    enable("remove", layerCount_ > 1);
+    enable("up", selected < layerCount_);
+    enable("down", selected > 1);
+}
+
+int ParamPanel::selectedLayer() const {
+    if (layerCount_ <= 0) return 0;
+    const auto it = selectedLayers_.find(node_);
+    return std::clamp(it == selectedLayers_.end() ? layerCount_ : it->second, 1, layerCount_);
+}
+
+void ParamPanel::selectLayer(int k) {
+    if (layerCount_ <= 0) return;
+    selectedLayers_[node_] = std::clamp(k, 1, layerCount_);
+    updateLayerPanel();
+    updateGeometry();
+}
+
+std::vector<int> ParamPanel::layerOrder() const {
+    std::vector<int> out;
+    if (!layerList_) return out;
+    for (int i = 0; i < layerList_->count(); ++i) {
+        const QWidget* item = layerList_->itemAt(i)->widget();
+        const QString name = item ? item->objectName() : QString();
+        if (name.startsWith(QStringLiteral("layerItem_"))) out.push_back(name.mid(10).toInt());
+    }
+    return out;
+}
+
+QAbstractButton* ParamPanel::layerButton(const std::string& id) const {
+    const auto it = layerButtons_.find(id);
+    return it != layerButtons_.end() ? it->second : nullptr;
+}
+
+void ParamPanel::layerEdit(const std::string& what) {
+    if (!document_ || node_.empty() || layerCount_ <= 0) return;
+    const int k = selectedLayer();
+    int selected = k;
+    std::string error;
+    if (what == "add") {
+        error = document_->addLayer(node_, k, &selected);
+    } else if (what == "remove") {
+        error = document_->removeLayer(node_, k);
+        selected = std::max(1, k - 1);  // the one under it, as a paint program's
+    } else if (what == "up" || what == "down") {
+        selected = what == "up" ? k + 1 : k - 1;
+        error = document_->moveLayer(node_, k, selected);
+    }
+    if (!error.empty()) {
+        emit message(QString::fromStdString(error));
+        return;
+    }
+    selectedLayers_[node_] = selected;
+    // Not under the button's own click: the panel is built again on the next turn of the loop.
+    refresh();
+    emit edited();
 }
 
 const ParamPanel::Row* ParamPanel::rowNamed(const std::string& name) const {

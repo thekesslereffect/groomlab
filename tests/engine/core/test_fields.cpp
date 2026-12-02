@@ -394,6 +394,16 @@ TEST(FieldNodes, MaximumFollowsTheOutputRangeAndTheSign) {
     });
     EXPECT_NEAR(minus->maximum(), 3.0f, 1e-6f);
     EXPECT_NEAR(minus->atRoot({}), 3.0f, 1e-6f);
+    // darken and lighten keep the lower and the higher, as Layers' modes of those names; min and
+    // max, FieldCombine's names before, still read so.
+    for (const auto& [mode, want] : std::vector<std::pair<std::string, float>>{
+             {"darken", 0.3f}, {"min", 0.3f}, {"lighten", 0.8f}, {"max", 0.8f}}) {
+        const FieldPtr f = fieldOf(op::kFieldCombine, {constantField(0.8f), Value{}}, [&](ParamSet& p) {
+            p.set("mode", mode);
+            p.set("b", 0.3);
+        });
+        EXPECT_NEAR(f->atRoot({}), want, 1e-6f) << mode;
+    }
 }
 
 TEST(FieldNodes, LayersCompositeByModeAndOpacity) {

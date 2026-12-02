@@ -74,7 +74,7 @@ std::string sanitizeMapName(const std::string& name);
 // left), "map_" before a leading digit, then _2, _3... while `taken` says the name is in use.
 std::string mapNameFromFile(const std::string& path, const std::function<bool(const std::string&)>& taken = {});
 // The painted maps a graph reads by name, each with how (every host's Copy Graph and Transfer
-// checks): Map nodes' maps ("map"), HairColor's map and Interpolate's regionMap when not an image
+// checks): Map nodes' maps ("map"), Interpolate's regionMap when not an image
 // file's path ("map"), guide layers ({"guide": name}: "guides") and color sets ({"colorSet":
 // name}: "colorSet"), inside compounds too; each name once, as first found, in the graph's order.
 std::vector<std::pair<std::string, std::string>> graphMapNames(const std::string& graphJson);
@@ -87,7 +87,7 @@ inline std::string paramMapName(const std::string& node, const std::string& para
 }
 
 // The graph (its JSON, graph_io.h) with every reader of map `from` reading `to`: Map nodes by
-// name (a Map node without one reads "mask"), HairColor's map and Interpolate's regionMap by name, map params whose guide or
+// name (a Map node without one reads "mask"), Interpolate's regionMap by name, map params whose guide or
 // colorSet source names it, inside compounds' definitions too. Everything else is kept as written; `changed` says
 // whether any reader moved (the same text when none did).
 std::string retargetMapReaders(const std::string& graphJson, const std::string& from, const std::string& to,
@@ -95,7 +95,7 @@ std::string retargetMapReaders(const std::string& graphJson, const std::string& 
 // What reads map `name` in the graph (its JSON), every host's "Read by": the Map nodes of that
 // name (a Map node without one reads "mask"), and the (node, param) pairs it feeds: each input a
 // Map node of it is linked to, then per node the map params whose guide or colorSet source names
-// it and HairColor's map and Interpolate's regionMap naming it. The graph's own nodes: those inside
+// it and Interpolate's regionMap naming it. The graph's own nodes: those inside
 // compounds are not listed (retargetMapReaders does follow a rename into them).
 struct MapReaders {
     std::vector<std::string> nodes;

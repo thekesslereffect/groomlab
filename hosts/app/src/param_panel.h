@@ -19,6 +19,7 @@
 // shows Upgrade beside its title.
 
 #include <functional>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,6 +30,7 @@
 #include <nlohmann/json.hpp>
 
 class QAbstractButton;
+class QBoxLayout;
 class QCheckBox;
 class QComboBox;
 class QGridLayout;
@@ -149,6 +151,15 @@ public:
     // ("clumpId (from clump1)"), the attributes reaching the node.
     QString attributeNote(const std::string& name) const;
     QStringList attributeChoices(const std::string& name) const;
+    // A Layers or ColorLayers node's layer panel, in place of its Layer k sections and its count:
+    // the selected layer's Mode and Opacity over the stack, top first, each line its eye (On), its
+    // name and its value; + adds a layer above the selected, - removes it, up and down move it
+    // (GroomDocument::addLayer, removeLayer, moveLayer: each one undo step), the selection following.
+    // The selected layer is kept per node for the session (the top one at first); 0 for another type.
+    int selectedLayer() const;
+    void selectLayer(int k);
+    std::vector<int> layerOrder() const;  // the layers as listed, top first
+    QAbstractButton* layerButton(const std::string& id) const;  // "add", "remove", "up", "down" (null: none)
 
 signals:
     // The document's graph changed through this panel: the host evaluates and redraws.
@@ -176,6 +187,8 @@ private:
         nlohmann::json unitWhen;        // the spec's unitWhen (null: none)
         QLabel* attributeNote = nullptr;  // an attribute param's warning or note line
         std::string rowOf;              // the spec's "row": the param whose row it shows on, after it
+        int layer = 0;                  // a layer stack's layer k param (layerKOn...): k (0: another)
+        std::string layerPart;          // ... and which: "" (the value), "On", "Mode", "Opacity"
     };
     struct Section {
         std::string name;
@@ -231,6 +244,15 @@ private:
     ParamMenuFiller paramMenuFiller_;
     NodeActionsFiller nodeActionsFiller_;
     void buildActions();  // the shown node's actions (none: the bar hidden)
+    // The layer panel (a Layers or ColorLayers node): its rows taken from the built ones.
+    QWidget* layerPanel_ = nullptr;
+    QVBoxLayout* layerList_ = nullptr;
+    int layerCount_ = 0;  // the stack's layers (0: not a stack)
+    std::map<std::string, QAbstractButton*> layerButtons_;
+    std::map<std::string, int> selectedLayers_;  // by node, for the session
+    void buildLayerPanel(const std::map<std::string, std::pair<QLabel*, QBoxLayout*>>& labelLines);
+    void updateLayerPanel();  // the selected layer's Mode and Opacity shown, its line marked, the buttons
+    void layerEdit(const std::string& what);  // a layer button's: "add", "remove", "up", "down"
 };
 
 }  // namespace groomlab::app

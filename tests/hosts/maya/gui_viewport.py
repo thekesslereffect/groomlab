@@ -2371,14 +2371,17 @@ def strand_colors_check(snapshots=None):
     groomlab.set_map_texture(groom, "color", png, copy=True)
     graph = groomlab.get_graph(groom, expand_default=True)
     graph["nodes"].insert(-1, {"name": "noise", "type": "Noise", "params": {"amplitude": 0.03}})
-    graph["nodes"].insert(-1, {"name": "color", "type": "HairColor",
-                               "params": {"mode": "color", "map": "color"}})
+    # (The painted map through a Map node's rgb, times HairColor's white.)
+    graph["nodes"].insert(-1, {"name": "colorMap", "type": "Map", "params": {"name": "color"}})
+    graph["nodes"].insert(-1, {"name": "color", "type": "HairColor", "paramInputs": ["color"],
+                               "params": {"mode": "color", "color": [1.0, 1.0, 1.0]}})
     # (The iridescence below: FeatherColor's, nothing to do until then.)
     graph["nodes"].insert(-1, {"name": "sheen", "type": "FeatherColor", "params": {"pattern": "none"}})
     into = next(c for c in graph["connections"] if c["to"] == "output")
     graph["connections"] = [c for c in graph["connections"] if c is not into]
     graph["connections"] += [{"from": into["from"], "to": "noise", "input": "strands"},
                              {"from": "noise", "to": "color", "input": "strands"},
+                             {"from": "colorMap", "output": "rgb", "to": "color", "input": "color"},
                              {"from": "color", "to": "sheen", "input": "strands"},
                              {"from": "sheen", "to": "output", "input": "strands"}]
     for node in graph["nodes"]:

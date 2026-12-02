@@ -2650,6 +2650,32 @@ public:
     }
 };
 
+// How far smooth noise at `frequency` fades on `strands` (octaveWeights): its base octave read
+// at each strand's point spacing in the noise's cells, per length (frequency per scene unit: world
+// space, and strand space from Noise 3: each segment's mean length times it) or per strand (strand
+// space before: the strand `frequency` cells long whatever its length). `faded`: the strands whose
+// waves lost a quarter or more; `segmentsNeeded`: the segments that draw every strand's in full
+// (half a cell a segment at most).
+struct NoiseFade {
+    std::size_t strands = 0, faded = 0, segmentsNeeded = 0;
+};
+NoiseFade noiseFade(const StrandSet& strands, float frequency, bool perLength) {
+    NoiseFade fade;
+    double longest = 0.0;  // in cells
+    for (std::size_t s = 0; s < strands.strandCount(); ++s) {
+        const std::size_t n = strands.strandPointCount(s);
+        if (n < 2) continue;
+        const double cells = static_cast<double>(frequency) * (perLength ? arcLength(strands.strandPoints(s), n) : 1.0);
+        float base = 1.0f;
+        octaveWeights(static_cast<float>(cells / static_cast<double>(n - 1)), 1, &base);
+        ++fade.strands;
+        if (base < 0.75f) ++fade.faded;
+        longest = std::max(longest, cells);
+    }
+    fade.segmentsNeeded = static_cast<std::size_t>(std::ceil(2.0 * longest));
+    return fade;
+}
+
 // Smooth random displacement. "world" space is coherent between neighbors
 // (waves through the groom); "strand" space is independent per strand. On a
 // fraction of the strands, with a high frequency, it is frizz. In `kinky` mode
@@ -2759,16 +2785,20 @@ private:
                 return true;
             }
         }
-        // Smooth noise is read at the strand's points: the octaves finer than they draw fade out (in
-        // strand space a strand spans `frequency` cells whatever its length). (Kinky noise draws
-        // its knots `frequency` apart itself: nothing to fade.)
-        if (!kinky && strandSpace && !last && !gpu::mappedParam(params(), "frequency")) {
-            const std::size_t uniform = in->uniformPointCount();
-            float base = 1.0f;
-            if (uniform >= 2) octaveWeights(frequency / static_cast<float>(uniform - 1), 1, &base);
-            if (base == 0.0f) {
-                ctx.note("frequency " + std::to_string(frequency) + " is finer than the strands' " + std::to_string(uniform - 1) +
-                         " segments draw: the noise fades out; raise Resample's segments or lower the frequency");
+        // Smooth noise is read at the strand's points: the octaves finer than they draw fade out, so
+        // a frequency too high for the segments straightens the hair (look.slang noiseStrand). Say so,
+        // and how many segments draw it, once the base octave has lost a quarter of its waves on a
+        // strand. (Kinky noise draws its knots `frequency` apart itself: nothing to fade.)
+        if (!kinky && !last && !gpu::mappedParam(params(), "frequency") && frequency > 0.0f &&
+            !(amplitudeField.isConstant() && amplitudeField.maximum() == 0.0f)) {
+            const NoiseFade fade = noiseFade(*in, frequency, !strandSpace || nodeVersion() >= 3);
+            if (fade.faded > 0) {
+                char text[320];
+                std::snprintf(text, sizeof text,
+                              "frequency %g is finer than the segments draw on %zu of %zu strands: the noise fades there "
+                              "and the hair straightens; give Resample %zu segments or more, or lower the frequency",
+                              static_cast<double>(frequency), fade.faded, fade.strands, fade.segmentsNeeded);
+                ctx.note(text);
             }
         }
         // look.slang's NoiseCS, the GPU preview's own (look_cpu.h): in full, or the strands the input

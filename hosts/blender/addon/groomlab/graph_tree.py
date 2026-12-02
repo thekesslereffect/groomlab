@@ -1884,6 +1884,32 @@ def set_output(scalp, name):
     _edited(scalp, rt)
 
 
+def add_layer(scalp, name, above=0):
+    """A new, clear layer on a Layers or ColorLayers node above layer `above` (0: on top); its
+    number (the core's GraphEdit.addLayer, every host's)."""
+    rt = groom.ensure(scalp)
+    push_positions(scalp)
+    made = _call("edit_graph", session=rt.session, op="add_layer", name=name, above=int(above)).get("layer", 0)
+    _edited(scalp, rt)
+    return made
+
+
+def remove_layer(scalp, name, layer):
+    """Removes a layer with its links and exposes; the layers above move down."""
+    rt = groom.ensure(scalp)
+    push_positions(scalp)
+    _call("edit_graph", session=rt.session, op="remove_layer", name=name, layer=int(layer))
+    _edited(scalp, rt)
+
+
+def move_layer(scalp, name, layer, to):
+    """Moves a layer to `to` (1 the bottom) with everything it has."""
+    rt = groom.ensure(scalp)
+    push_positions(scalp)
+    _call("edit_graph", session=rt.session, op="move_layer", name=name, layer=int(layer), to=int(to))
+    _edited(scalp, rt)
+
+
 def upgrade_node(scalp, name):
     rt = groom.ensure(scalp)
     push_positions(scalp)

@@ -345,9 +345,12 @@ std::vector<Case> cases() {
          link("interp", "clump", "strands") + "," + link("clump", "op", "strands")},
         {"HairColorRgb", "op",
          R"({"name": "clump", "type": "Clump", "params": {"count": 30, "strength": 0.5}},
-            {"name": "op", "type": "HairColor", "params": {"melanin": 0.2, "dye": [1.0, 0.8, 0.6], "map": "mask",
-             "hueRandom": 0.1, "saturationRandom": 0.2, "valueRandom": 0.3, "tipColor": [0.8, 0.7, 0.5], "tipStrength": 0.5, "seed": 5}})",
-         link("interp", "clump", "strands") + "," + link("clump", "op", "strands")},
+            {"name": "paint", "type": "Map", "params": {"name": "mask"}},
+            {"name": "op", "type": "HairColor", "params": {"melanin": 0.2, "dye": [1.0, 0.8, 0.6],
+             "hueRandom": 0.1, "saturationRandom": 0.2, "valueRandom": 0.3, "tipColor": [0.8, 0.7, 0.5], "tipStrength": 0.5, "seed": 5},
+             "paramInputs": ["dye"]})",
+         link("interp", "clump", "strands") + "," + link("clump", "op", "strands") +
+             R"(, {"from": "paint", "output": "rgb", "to": "op", "input": "dye"})"},
         // Bands over HairColor's colors: two to a strand, guard hairs at random and a tinted undercoat.
         {"Bands", "op",
          R"({"name": "color", "type": "HairColor", "params": {"melanin": 0.6, "tipStrength": 0.4, "seed": 2}},
@@ -522,7 +525,7 @@ std::vector<Case> cases() {
         // Twelve frames of the solver on the guides (the session's frame as the external "sim:op"),
         // the strands grown from them.
         {"Simulate", "grown",
-         R"({"name": "op", "type": "Simulate", "params": {"gravity": 9.8, "bend": 0.3, "collisionOffset": 0.02, "windSpeed": 1.5, "seed": 3}},
+         R"({"name": "op", "type": "Simulate", "params": {"realHair": false, "gravity": 9.8, "bend": 0.3, "collisionOffset": 0.02, "windSpeed": 1.5, "seed": 3}},
             {"name": "grown", "type": "Interpolate"})",
          link("guides", "op", "guides") + "," + link("scatter", "grown", "strands") + "," + link("op", "grown", "guides") + "," +
              link("scalp", "grown", "scalp"),
@@ -703,7 +706,7 @@ std::vector<Case> cases() {
              link("keep", "op", "keep")},
         {"MeshDistancePoints", "op",
          R"({"name": "ball", "type": "ColliderMesh", "params": {"name": "collider"}},
-            {"name": "near", "type": "MeshDistance", "params": {"from": "point", "near": 0.1, "far": 0.6, "invert": true}},
+            {"name": "near", "type": "MeshDistance", "params": {"from": "point", "near": 0.1, "far": 0.6, "min": 1.0, "max": 0.0}},
             {"name": "op", "type": "Width", "params": {"width": 0.02}, "paramInputs": ["width"]})",
          link("ball", "near", "mesh") + "," + link("interp", "op", "strands") + "," + link("near", "op", "width")},
         // Lay: the hair laid down onto the scalp near its roots (softly, more toward the tips); and
@@ -1147,6 +1150,7 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
     const json params = op->value("params", json::object());
     for (const json& p : spec->at("params")) {
         if (!p.value("mappable", false) || p.at("kind") != "float") continue;
+        if (p.contains("retiredIn")) continue;  // (shown on older nodes alone: Braid's separate)
         const std::string name = p.at("name");
         if (params.contains(name) && !params.at(name).is_number()) continue;  // a map already
         const json inputs = op->value("paramInputs", json::array());

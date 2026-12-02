@@ -486,6 +486,7 @@ TEST(ParamUse, EveryDeclaredParamIsReadWhereItShows) {
         }
         for (const ParamSpec& spec : specs) {
             const std::string name = type + "." + spec.name;
+            if (spec.retired > 0) continue;  // (shown on older nodes alone, which read it: MeshDistance's invert)
             if (!covered.count(spec.name) && !allowlist().count(name)) dead.push_back(name);
             if (covered.count(spec.name) && allowlist().count(name)) {
                 ADD_FAILURE() << name << " is read by its operator: drop it from the allowlist";

@@ -292,7 +292,7 @@ TEST(HairColorRgb, AnImageAndAColorSetSampleTheScalpAtTheRoot) {
     writePpm(path, 32, 32, [](int x, int) { return x < 16 ? std::array<int, 3>{255, 0, 0} : std::array<int, 3>{255, 255, 255}; });
     const std::string quoted = "\"" + path + "\"";  // generic_string: forward slashes, so no JSON escaping
     {
-        ColorGroom g(tintedPlane(), R"j({"mode": "color", "map": )j" + quoted + R"j(})j");
+        ColorGroom g(tintedPlane(), R"j({"mode": "color", "color": {"texture": )j" + quoted + R"j(}})j");
         const StrandsPtr s = g.eval();
         ASSERT_GT(s->strandCount(), 50u);
         std::size_t left = 0, right = 0;
@@ -314,18 +314,18 @@ TEST(HairColorRgb, AnImageAndAColorSetSampleTheScalpAtTheRoot) {
         EXPECT_NEAR(colorOf(*again, 0)[2], 1.0f, 1e-5f);
         EXPECT_NEAR(colorOf(*again, 0)[0], 0.0f, 1e-5f);
     }
-    // Mode melanin: the texture (blue) dyes the pigment's color.
+    // Mode melanin: the texture (blue), the dye, dyes the pigment's color.
     {
-        ColorGroom g(tintedPlane(), R"j({"map": )j" + quoted + R"j(, "melanin": 0.0, "melaninRandom": 0.0, "dye": [1.0, 1.0, 0.5]})j");
+        ColorGroom g(tintedPlane(), R"j({"melanin": 0.0, "melaninRandom": 0.0, "dye": {"texture": )j" + quoted + R"j(}})j");
         const StrandsPtr s = g.eval();
-        EXPECT_NEAR(colorOf(*s, 0)[2], 0.5f, 1e-5f);
+        EXPECT_GT(colorOf(*s, 0)[2], 0.5f);
         EXPECT_NEAR(colorOf(*s, 0)[0], 0.0f, 1e-5f);
     }
     std::remove(path.c_str());
 
     // A color set, replacing the color: green right of x = 0.5, blue left.
     {
-        ColorGroom g(tintedPlane(), R"j({"mode": "color", "map": "tint"})j");
+        ColorGroom g(tintedPlane(), R"j({"mode": "color", "color": {"colorSet": "tint"}})j");
         const StrandsPtr s = g.eval();
         std::size_t checked = 0;
         for (std::size_t i = 0; i < s->strandCount(); ++i) {
@@ -340,9 +340,10 @@ TEST(HairColorRgb, AnImageAndAColorSetSampleTheScalpAtTheRoot) {
     }
 
     // Errors are GraphErrors on the node: no UVs, a missing file, a name nothing has.
-    EXPECT_THROW(ColorGroom(test::makePlane(4), R"j({"map": )j" + quoted + "}").eval(), GraphError);
-    EXPECT_THROW(ColorGroom(tintedPlane(), R"j({"map": "groomlab_no_such_texture.ppm"})j").eval(), GraphError);
-    EXPECT_THROW(ColorGroom(tintedPlane(), R"j({"map": "nope"})j").eval(), GraphError);
+    EXPECT_THROW(ColorGroom(test::makePlane(4), R"j({"mode": "color", "color": {"texture": )j" + quoted + "}}").eval(), GraphError);
+    EXPECT_THROW(ColorGroom(tintedPlane(), R"j({"mode": "color", "color": {"texture": "groomlab_no_such_texture.ppm"}})j").eval(),
+                 GraphError);
+    EXPECT_THROW(ColorGroom(tintedPlane(), R"j({"mode": "color", "color": {"colorSet": "nope"}})j").eval(), GraphError);
 }
 
 TEST(HairColorRgb, TipBlendWritesPointChannels) {

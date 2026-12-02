@@ -52,6 +52,22 @@ The owner approved tiers 1 and 2. What landed, and what was looked at again and 
 - **Instance `orient: random`:** uniform on the sphere, which `spinRandom` is not. Saved scenes using it would fail to load.
 - **Scatter `gridRandom` into `randomness`:** `randomness` defaults to 1, so every new uvGrid would come out fully random.
 
+**Tier 3, done (the owner's go):**
+- **Simulate `realHair` on by default** for new nodes (`formerDefault(2, false)`: saved Simulates keep bend and twist). The "fur" sim preset, everyday_sim and the underwater test preset were tuned on `bend`, so they say `realHair: false`. Retuning them to real hair needs renders.
+- **HairColor `map` removed.** Painted color is `color` (mode color) or `dye` (mode melanin) holding the map itself (a texture, a color set, a guide layer; read on the scalp now) or a Map node's `rgb` output, times the param's own color.
+- **MeshDistance version 2:** `min`/`max` (far, at the mesh); version 1 nodes keep `invert` (retiredIn 2).
+- **Bands version 2:** `melaninRandom` scales the band's melanin by a share of itself, as HairColor's does (version 1: an offset of melanin and redness).
+- **FieldCombine modes:** `darken`/`lighten` (Layers' names); saved `min`/`max` still read.
+- **Braid `separate`** retired at version 3: new Braids always press their sections, as real ones do; version 2 Braids keep theirs.
+- **Noise's note** now counts by arc length (frequency per scene unit since Noise 3). Before, it almost never fired. It warns once the waves fade by a quarter and says how many Resample segments draw them.
+
+**Layer panel (the owner's ask):** Layers and ColorLayers show a paint program's layer panel in every host: the layers top first (on toggle, name, value), the selected layer's Mode and Opacity in a header, and +, −, up and down. The edits are the core's (`GraphEdit::addLayer`, `removeLayer`, `moveLayer`): a layer moves with its params, exposed ports, links, keyed controls and a compound's exposes.
+
+**Tier 3, not done:**
+- **Noise braid-seam params:** held off by the owner.
+- **Simulate repulsion:** kept. It is an exact guide-to-guide push within a radius (guides colliding); volume is a smoothed grid density. They act at different scales.
+- **One groom-level hairScale:** none of the five per-node copies shipped in 0.52.1, so merging them costs saved scenes nothing. Where the one setting lives (the Scalp node, or a groom attribute in each host) is the owner's call; the GPU preview reads each node's copy today. Curl's `weight` assumes centimetres until then.
+
 **Preset looks:** every shipped preset makes the same bits except cinematic_hair. It lost its 0.089 per-strand pull spread and was re-recorded. Its clump strength is exposed, so it stays a number.
 
 ## Scope

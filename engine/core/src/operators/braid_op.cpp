@@ -2671,18 +2671,20 @@ public:
                 .range(0, 1),
             ParamSpec{"separate", 1.0, "Presses the sections against each other instead of letting them pass through "
                                        "each other: flat where two touch, round where they lie free. 0: plain "
-                                       "sections (as fat as inflate makes them) that overlap where they cross. A "
-                                       "node made before this stays as it was until you upgrade it (mappable, per braid)",
+                                       "sections (as fat as inflate makes them) that overlap where they cross. Braids "
+                                       "saved at version 2 alone: from version 3 the sections always press, as real "
+                                       "ones do (mappable, per braid)",
                       "fraction"}
                 .range(0, 1)
                 .formerDefault(2, 0.0)
                 .addedIn(2)
+                .retiredIn(3)
                 .in("Sections").adv(),
-            ParamSpec{"inflate", 0.5, "How fat the sections are, whatever separate is: 0 their own size, 1 grown "
-                                      "until, pressed, they fill the braid, the grooves between them shallow; above 1 "
-                                      "(typed, up to 4) overdriven, pressed flatter against each other. Pressed "
-                                      "(separate 1) the braid stays as wide as its width says; with separate 0 the "
-                                      "fat sections overlap and reach farther (mappable, per braid)",
+            ParamSpec{"inflate", 0.5, "How fat the sections are: 0 their own size, 1 grown until, pressed, they fill "
+                                      "the braid, the grooves between them shallow; above 1 (typed, up to 4) "
+                                      "overdriven, pressed flatter against each other. Pressed, the braid stays as "
+                                      "wide as its width says (a Braid saved at version 2 with separate 0: the fat "
+                                      "sections overlap and reach farther) (mappable, per braid)",
                       "fraction"}
                 .atLeast(0)
                 .soft(0, 1)
@@ -2970,7 +2972,8 @@ private:
                 if (pressing) b.clearLift = -b.weave.lowest();
                 else if (feed) b.feedLift = -b.weave.lowest();
             }
-            if (pressing) b.press(number("inflate"), number("separate"));
+            // (Version 3: the sections always press, as real ones do; version 2 by separate.)
+            if (pressing) b.press(number("inflate"), nodeVersion() >= 3 ? 1.0f : number("separate"));
         };
         // Mapped params read per path, at its root (its guide's; a path of its own: its strand's):
         // each path braided with its own settings (Braider::perPath).

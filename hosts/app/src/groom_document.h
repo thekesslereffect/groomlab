@@ -515,6 +515,11 @@ public:
     // The node takes its operator's newest behaviour (GraphEdit::upgradeNode), one undo step. "" or
     // the error (one for a node at the newest already).
     std::string upgradeNode(const std::string& node);
+    // A Layers or ColorLayers node's layer panel (GraphEdit::addLayer, removeLayer, moveLayer),
+    // each one undo step. "" or what went wrong; addLayer's `made` the new layer's number.
+    std::string addLayer(const std::string& node, int above = 0, int* made = nullptr);
+    std::string removeLayer(const std::string& node, int layer);
+    std::string moveLayer(const std::string& node, int layer, int to);
     // ---- Compound nodes (node_library.h): the .glnode library Maya and Blender share
     // The library read afresh into the specs as Add Node entries ("node:<id>": addNode adds one).
     void refreshLibrary();
@@ -697,7 +702,7 @@ public:
     // *fileDeleted says whether it went. "" or why not.
     std::string removeMap(const std::string& name, bool deleteFile = false, bool* fileDeleted = nullptr);
     // What reads a map, as (node, param) pairs: a param a Map node of the map feeds, a map param
-    // (guide or colorSet source) naming it, HairColor's map, Interpolate's regionMap (Maya's
+    // (guide or colorSet source) naming it, Interpolate's regionMap (Maya's
     // map_users; the top level of the graph).
     std::vector<std::pair<std::string, std::string>> mapUsers(const std::string& name) const;
     // A texture map whose image is not there ("" when it is, or the map is no texture map): the

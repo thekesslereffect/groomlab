@@ -3763,14 +3763,15 @@ class GroomingTest(unittest.TestCase):
 
     def test_painted_hair_color_reaches_the_exports(self):
         groomlab.set_graph(self.groom, CLASSIC_GRAPH)
-        # HairColor.map names a color map: its color at each root is the hair's, in the viewport
-        # and every exporter (USD displayColor, Alembic Cd: as the hair looks, its appearance).
+        # HairColor's color holds a color map (a vertex map: its color set): its color at each root is
+        # the hair's, in the viewport and every exporter (USD displayColor, Alembic Cd: as the hair
+        # looks, its appearance).
         from groomlab import graph as gm
         import array
         groomlab.add_map(self.groom, "dye", kind="vertices", color=(0.125, 0.75, 0.25, 1.0))
         model = gm.GraphModel.from_groom(self.groom)
         color = model.add_node("HairColor", name="color",
-                               params={"mode": "color", "map": "dye", "clumpShare": 0.0})
+                               params={"mode": "color", "color": {"colorSet": "dye"}, "clumpShare": 0.0})
         model.insert_before("output", color)
         model.save(self.groom)
         self.assertEqual(groomlab.errors(self.groom), [])
@@ -3799,9 +3800,10 @@ class GroomingTest(unittest.TestCase):
                                        if abs(floats[i] - shown[0]) < 1e-3 and abs(floats[i + 1] - shown[1]) < 1e-3 and
                                        abs(floats[i + 2] - shown[2]) < 1e-3))
             self.assertGreaterEqual(found, len(colors))
-        # Mode melanin: the map dyes the pigment's color; the map repainted, the hair follows.
+        # Mode melanin: the map, the dye, dyes the pigment's color; the map repainted, the hair follows.
         groomlab.set_param(self.groom, "color", "mode", "melanin")
         groomlab.set_param(self.groom, "color", "melaninRandom", 0.0)
+        groomlab.set_param(self.groom, "color", "dye", {"colorSet": "dye"})
         groomlab.export_usd(self.groom, usd, density=0.5)
         with open(usd) as f:
             block = re.search(r"primvars:displayColor\.timeSamples = \{\s*[\d.-]+: \[([^\]]*)\]", f.read()).group(1)
@@ -3817,7 +3819,7 @@ class GroomingTest(unittest.TestCase):
             self.assertAlmostEqual(got, want, places=3)
         self.assertGreater(red[0][0], 10 * red[0][1])  # red
         # A missing map is an error on the node.
-        groomlab.set_param(self.groom, "color", "map", "nowhere")
+        groomlab.set_param(self.groom, "color", "color", {"colorSet": "nowhere"})
         self.assertTrue(any("nowhere" in e for e in groomlab.errors(self.groom)))
 
     def test_asset_folder_beside_the_scene(self):
@@ -3901,7 +3903,7 @@ class GroomingTest(unittest.TestCase):
         with open(caches + "/sim.abc", "wb") as f:
             f.write(b"abc")
         model = gm.GraphModel.from_groom(self.groom, gm.OperatorCatalog.from_maya())
-        model.add_node("HairColor", name="tinted", params={"map": "groomlab/hero/caches/tint.png"})
+        model.add_node("HairColor", name="tinted", params={"mode": "color", "color": {"texture": "groomlab/hero/caches/tint.png"}})
         model.insert_before("output", "tinted")
         model.set_param("length", "keep", groomlab.texture_map("groomlab/hero/caches/root.<UDIM>.png"))
         model.save(self.groom)
@@ -3915,7 +3917,7 @@ class GroomingTest(unittest.TestCase):
         for name in ("tint.png", "root.1001.png", "root.1002.png", "sim.abc"):
             self.assertTrue(os.path.isfile(elsewhere + "/groomlab/hero2/caches/" + name), name)
         files = {(f["kind"], f["key"]): f["path"] for f in groomlab.file_dependencies(self.groom)}
-        self.assertEqual(files[("param", "tinted.map")], "groomlab/hero2/caches/tint.png")
+        self.assertEqual(files[("param", "tinted.color")], "groomlab/hero2/caches/tint.png")
         self.assertEqual(files[("param", "length.keep")], "groomlab/hero2/caches/root.<UDIM>.png")
         self.assertEqual(files[("simCache", "simulate")], "groomlab/hero2/caches/sim.abc")
         with open(elsewhere + "/hero2.ma") as f:
@@ -5595,7 +5597,7 @@ class MapImagesTest(unittest.TestCase):
         self.assertEqual(groomlab.missing_files(self.groom), {"maps": {}, "params": {}, "attributes": {}})
         catalog = gm.OperatorCatalog.from_maya()
         model = gm.GraphModel.from_groom(self.groom, catalog)
-        model.add_node("HairColor", name="color", params={"map": "textures/tint.png"})
+        model.add_node("HairColor", name="color", params={"mode": "color", "color": {"texture": "textures/tint.png"}})
         model.insert_before("output", "color")
         model.set_param("length", "keep", groomlab.texture_map("textures/gone.png"))
         model.save(self.groom)
@@ -5614,7 +5616,7 @@ class MapImagesTest(unittest.TestCase):
         missing = groomlab.missing_files(self.groom)
         stored = "groomlab/untitled/masks/%s/density.png" % groomlab.asset_name(self.groom)
         self.assertEqual(missing, {"maps": {"density": stored},
-                                   "params": {"color.map": "textures/tint.png", "length.keep": "textures/gone.png"},
+                                   "params": {"color.color": "textures/tint.png", "length.keep": "textures/gone.png"},
                                    "attributes": {"groomFile": "renders/hair.groom"}})
         self.assertEqual(self.count(), 0)
         graph_before = cmds.getAttr(self.groom + ".graph")
@@ -5624,7 +5626,7 @@ class MapImagesTest(unittest.TestCase):
         self.assertEqual(report["relinked"], {g: {
             "maps": {"density": "recovered/groomlab/untitled/masks/%s/Density.png" % groomlab.asset_name(g)},
             "attributes": {"groomFile": "recovered/renders/hair.groom"}}})
-        self.assertEqual(report["ambiguous"], {g: {"params": {"color.map": [recovered + "/a/tint.png",
+        self.assertEqual(report["ambiguous"], {g: {"params": {"color.color": [recovered + "/a/tint.png",
                                                                                 recovered + "/b/tint.png"]}}})
         self.assertEqual(report["still_missing"], {g: {"params": {"length.keep": "textures/gone.png"}}})
         self.assertEqual(groomlab.map_texture(g, "density"), moved)
@@ -5638,9 +5640,9 @@ class MapImagesTest(unittest.TestCase):
         # A unique name relinks a graph param; the menu's action takes the folder as an argument.
         os.remove(recovered + "/b/tint.png")
         report = menu.find_missing_files_dialog(folder=recovered, grooms=[g])
-        self.assertEqual(report["relinked"][g]["params"], {"color.map": "recovered/a/tint.png"})
+        self.assertEqual(report["relinked"][g]["params"], {"color.color": "recovered/a/tint.png"})
         color = next(n for n in groomlab.get_graph(g)["nodes"] if n["name"] == "color")
-        self.assertEqual(color["params"]["map"], "recovered/a/tint.png")
+        self.assertEqual(color["params"]["color"]["texture"], "recovered/a/tint.png")
         self.assertEqual(groomlab.missing_files(g)["params"], {"length.keep": "textures/gone.png"})
         cmds.setAttr(g + ".groomFile", "", type="string")
         # Nothing missing: nothing asked.
@@ -5657,15 +5659,15 @@ class MapImagesTest(unittest.TestCase):
         groomlab.set_graph(self.groom, CLASSIC_GRAPH)
         original = self.density_map(1.0)
         model = gm.GraphModel.from_groom(self.groom, gm.OperatorCatalog.from_maya())
-        model.add_node("HairColor", name="color", params={"map": "textures/tint.png"})
+        model.add_node("HairColor", name="color", params={"mode": "color", "color": {"texture": "textures/tint.png"}})
         model.insert_before("output", "color")
         model.save(self.groom)
         cmds.setAttr(self.groom + ".groomFile", "renders/hair.groom", type="string")
         files = {(f["kind"], f["key"]): f for f in groomlab.file_dependencies(self.groom)}
-        self.assertEqual(set(files), {("map", "density"), ("param", "color.map"), ("attribute", "groomFile")})
+        self.assertEqual(set(files), {("map", "density"), ("param", "color.color"), ("attribute", "groomFile")})
         self.assertTrue(os.path.samefile(files[("map", "density")]["resolved"], original))
         self.assertTrue(files[("map", "density")]["exists"])
-        self.assertFalse(files[("param", "color.map")]["exists"])
+        self.assertFalse(files[("param", "color.color")]["exists"])
         self.assertEqual(files[("attribute", "groomFile")]["path"], "renders/hair.groom")
         settle = cmds.undoInfo(query=True, undoName=True)
         dependencies.sync(self.groom)
@@ -5724,7 +5726,7 @@ class MapImagesTest(unittest.TestCase):
         tint = write_image(elsewhere + "/tex/tint.png", gray=120)
         write_image(scene + "/textures/keep.png", gray=60)
         model = gm.GraphModel.from_groom(self.groom, gm.OperatorCatalog.from_maya())
-        model.add_node("HairColor", name="color", params={"map": tint})
+        model.add_node("HairColor", name="color", params={"mode": "color", "color": {"texture": tint}})
         model.set_param("length", "keep", groomlab.texture_map("textures/keep.png"))  # (relative: inside the scene)
         model.insert_before("output", "color")
         model.save(self.groom)
@@ -5734,7 +5736,7 @@ class MapImagesTest(unittest.TestCase):
         asset = groomlab.asset_name(self.groom)
         self.assertEqual(report["copied"], {self.groom: {
             "map": {"density": "groomlab/shot/masks/%s/density.png" % asset},
-            "param": {"color.map": "groomlab/shot/masks/%s/tint.png" % asset}}})
+            "param": {"color.color": "groomlab/shot/masks/%s/tint.png" % asset}}})
         self.assertEqual(report["missing"], {self.groom: {"attribute": {"guideCache": elsewhere + "/gone.abc"}}})
         self.assertEqual(report["inside"], 1)
         self.assertTrue(os.path.isfile(scene + "/groomlab/shot/masks/%s/density.png" % asset))
@@ -6745,6 +6747,7 @@ class SimulateTest(unittest.TestCase):
         cmds.loadPlugin(PLUGIN_PATH)
 
     def add(self, **params):
+        params.setdefault("realHair", False)  # (these are tuned on bend: real hair is on by default since Simulate 2)
         node = sim.add_simulate(self.groom, gravity=9.8, collisionOffset=0.02, damping=0.2, **params)
         self.assertEqual(groomlab.errors(self.groom), [])
         return node

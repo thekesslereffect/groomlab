@@ -117,7 +117,7 @@ private:
 };
 
 // Every graph param naming a file (Maya's presets._file_params): ImportCurves' and GuideCache's
-// path, FeatherColor's textures, a {"texture": ...} value, HairColor's map and Interpolate's
+// path, FeatherColor's textures, a {"texture": ...} value and Interpolate's
 // regionMap when an image's path; inside compounds too. Each one's value given to `follow` and
 // replaced by what it returns; the graph's text back (`changed`: whether any value changed).
 std::string followGraphFiles(const std::string& graphJson, const std::function<std::string(const std::string&)>& follow,

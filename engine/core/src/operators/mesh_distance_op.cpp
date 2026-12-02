@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // MeshDistance: a field of how near a mesh is (a ColliderMesh: a shoulder, a collar, a hat, a hand):
-// 1 at `near` or closer, 0 at `far` and beyond, a smooth step between (invert: the other way
-// round), read at each strand's root or at each of its points. Plugged into any mappable param it
+// `max` (1) at `near` or closer, `min` (0) at `far` and beyond, a smooth step between (min 1 and
+// max 0: the other way round; version 1's invert), read at each strand's root or at each of its points. Plugged into any mappable param it
 // shortens hair under a hat, thins it against a collar, wets or tangles it where a hand passes,
 // clumps it where it rests on the shoulders (Yeti's Geometry sampler, Houdini's Guide Mask by
 // geometry, XGen's force fields). Its outputs nx, ny and nz: the mesh's normal at the point of it
@@ -23,13 +23,14 @@ namespace {
 class MeshDistanceFieldValue : public FieldValue {
 public:
     // `component`: -1 the distance's value; 0, 1, 2 the nearest normal's x, y, z.
-    MeshDistanceFieldValue(MeshPtr mesh, MeshPtr scalp, bool perPoint, float nearDistance, float farDistance, bool invert,
-                           int component = -1)
+    // `low`, `high`: the value far from the mesh and at it (version 1's invert: 1 and 0).
+    MeshDistanceFieldValue(MeshPtr mesh, MeshPtr scalp, bool perPoint, float nearDistance, float farDistance, float low,
+                           float high, int component = -1)
         : mesh_(std::move(mesh)), scalp_(std::move(scalp)), perPoint_(perPoint), near_(nearDistance),
-          far_(std::max(farDistance, nearDistance)), invert_(invert), component_(component) {}
+          far_(std::max(farDistance, nearDistance)), low_(low), high_(high), component_(component) {}
 
-    // The value at p: 1 within near of the mesh, 0 past far, a smooth step between; or a component
-    // of the mesh's normal at its point nearest p.
+    // The value at p: `high` within near of the mesh, `low` past far, a smooth step between; or a
+    // component of the mesh's normal at its point nearest p.
     float valueAt(const Vec3f& p) const {
         if (component_ >= 0) {
             if (!mesh_ || mesh_->triangleCount() == 0) return 0.0f;
@@ -51,7 +52,7 @@ public:
                 }
             }
         }
-        return invert_ ? 1.0f - v : v;
+        return low_ + (high_ - low_) * v;
     }
     float atRoot(const StrandRoot& root) const override {
         return valueAt(scalp_ && scalp_->contains(root) ? scalp_->position(root) : Vec3f{});
@@ -67,7 +68,7 @@ public:
         return valueAt(strands.strandPoints(s)[point]);
     }
     bool perPoint() const override { return perPoint_; }
-    float maximum() const override { return 1.0f; }
+    float maximum() const override { return component_ >= 0 ? 1.0f : std::max(low_, high_); }
     bool readsPositions() const override { return perPoint_; }
     bool strandLocal() const override { return true; }
 
@@ -75,7 +76,7 @@ private:
     MeshPtr mesh_, scalp_;
     bool perPoint_;
     float near_, far_;
-    bool invert_;
+    float low_, high_;
     int component_;
 };
 
@@ -90,6 +91,9 @@ public:
         return {output(), {"nx", PortType::Field}, {"ny", PortType::Field}, {"nz", PortType::Field}};
     }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
+    // 2: its output range `min` (far from the mesh) to `max` (at it), every field's; version 1
+    // nodes (saved before) keep `invert`.
+    int version() const override { return 2; }
 
     std::vector<ParamSpec> paramSpecs() const override {
         return {
@@ -101,7 +105,11 @@ public:
             ParamSpec{"far", 2.0, "From this distance on the value is 0 (a smooth step from near), scene units", "length"}
                 .atLeast(0)
                 .soft(0, 10),
-            {"invert", false, "0 near the mesh and 1 far from it"},
+            ParamSpec{"min", 0.0, "The value far from the mesh (from `far` on)"}.soft(0, 1).addedIn(2),
+            ParamSpec{"max", 1.0, "The value at the mesh (within `near`)"}.soft(0, 1).addedIn(2),
+            ParamSpec{"invert", false, "MeshDistances saved at version 1: 0 near the mesh and 1 far from it (new ones: "
+                                       "min 1 and max 0)"}
+                .retiredIn(2),
         };
     }
 
@@ -115,11 +123,17 @@ public:
         const bool perPoint = params().getString("from") == "point";
         const auto nearDistance = static_cast<float>(params().getDouble("near"));
         const auto farDistance = static_cast<float>(params().getDouble("far"));
-        const bool invert = params().getBool("invert");
+        float low = 0.0f, high = 1.0f;
+        if (nodeVersion() < 2) {
+            if (params().getBool("invert")) std::swap(low, high);
+        } else {
+            low = static_cast<float>(params().getDouble("min"));
+            high = static_cast<float>(params().getDouble("max"));
+        }
         std::vector<Value> out;
         for (int component = -1; component < 3; ++component) {
             out.push_back(FieldPtr(std::make_shared<MeshDistanceFieldValue>(mesh, scalp, perPoint, nearDistance, farDistance,
-                                                                           invert, component)));
+                                                                           low, high, component)));
         }
         return out;
     }

@@ -1405,7 +1405,9 @@ std::string valueProblem(const json& value, const json& spec) {
     const std::string kind = spec.value("kind", std::string());
     if (isMapValue(value)) {
         const bool plain = kind == "bool" || kind == "int" || kind == "float" || kind == "string" || kind == "vec3";
-        return plain && !spec.value("mappable", false) ? "a map on a param that takes none" : std::string();
+        // (A color holds a map itself as a mappable number does: its r g b, colorField.)
+        return plain && !spec.value("mappable", false) && !spec.value("colorField", false) ? "a map on a param that takes none"
+                                                                                           : std::string();
     }
     if (kind == "bool") return value.is_boolean() ? std::string() : "wants true or false, has " + shown(value);
     if (kind == "int") {

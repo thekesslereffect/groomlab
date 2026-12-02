@@ -51,7 +51,7 @@ groomlab.add_braid(groom, ["braidCurve1"], style="three", width=0.25, frequency=
   Editor (Maya, Blender and the app; where a Clump node has Clump Colors), draws the tube each
   section's hair runs in: solid, lit, each section in its own color, in the viewport over the
   hair (the woven hair lies inside its tube; fed and loose hair stay in view). Handy while tuning
-  `inflate`, `separate`, `flatness`, `frequency` and `width`: the tubes follow every
+  `inflate`, `flatness`, `frequency` and `width`: the tubes follow every
   edit, and a version 2 node's are its pressed tubes: rings square to each section's own course,
   flat where two sections touch. A version 1 node has no `separate` or `inflate` (its panel lists
   them after **Upgrade**). Click it again to hide them. Several Braid nodes can show theirs at once; a node with
@@ -162,16 +162,16 @@ groomlab.add_braid(groom, ["braidCurve1"], style="three", width=0.25, frequency=
   where it passes under another:
   a ring's area stays within a few percent of the tube's mean at `inflate` 0, within about a tenth
   at 0.5, and dips by up to three tenths at 1, where three sections lie side by side.
-  `inflate` (0 to 1 on the slider, 0.5 by default; typed up to 4) is how fat the sections are,
-  whatever `separate` is: at 0 their own size, touching only where they would overlap (gaps stay
+  `inflate` (0 to 1 on the slider, 0.5 by default; typed up to 4) is how fat the sections are:
+  at 0 their own size, touching only where they would overlap (gaps stay
   where they lie apart); at 1 grown until, pressed, they fill the braid, the grooves shallow (a
   three-strand section's mean radius is 0.148 of the braid's width at 0, 0.166 at 0.5 and 0.174
   at 1); above 1 overdriven: pressed, the fat sections bulge into chunky lobes and squeeze the one
-  passing between them. Pressed (`separate` 1) the braid stays as wide and as deep as its `width`
+  passing between them. Pressed, the braid stays as wide and as deep as its `width`
   and `flatness` say, whatever `inflate`: the sections grow fat for their spacing, the braid no
-  bigger. `separate` (1 by default) is how far they are pressed against each other: at 0 they
-  are plain round tubes, as fat as `inflate` makes them, that pass through each other where they
-  cross (and reach farther as they grow). Ties, the taper and a fed braid's
+  bigger. From Braid version 3 the sections always press, as real ones do; a version 2 node keeps
+  its `separate` (how far they are pressed: at 0 plain round tubes, as fat as `inflate` makes
+  them, that pass through each other where they cross). Ties, the taper and a fed braid's
   pick-up read the same tubes. The scalp collides with the braid, fed or not: a braid is raised
   only as far as keeps its underside out of the scalp, so one drawn along the scalp lies on it and
   one whose guide is drawn above the scalp or leaves the head stays on its guide (version 1 raised

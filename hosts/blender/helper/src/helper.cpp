@@ -2266,6 +2266,13 @@ json Helper::run(const std::string& cmd, const json& args) {
             edit.setOutputNode(needString(args, "name"));
         } else if (op == "upgrade_node") {
             r["upgraded"] = edit.upgradeNode(needString(args, "name"));
+        } else if (op == "add_layer") {  // a Layers node's layer panel, every host's (graph_edit.h)
+            r["layer"] = edit.addLayer(needString(args, "name"), static_cast<int>(optNumber(args, "above", 0.0)));
+        } else if (op == "remove_layer") {
+            edit.removeLayer(needString(args, "name"), static_cast<int>(optNumber(args, "layer", 0.0)));
+        } else if (op == "move_layer") {
+            edit.moveLayer(needString(args, "name"), static_cast<int>(optNumber(args, "layer", 0.0)),
+                           static_cast<int>(optNumber(args, "to", 0.0)));
         } else if (op == "update_library_node") {  // a node from the library takes its newer copy
             r["updated"] = edit.updateLibraryNode(needString(args, "name"), scalpSize(s));
         } else if (op == "insert_between") {  // a node into the flow, every host's (graph_inserts.h)
@@ -2502,8 +2509,8 @@ json Helper::run(const std::string& cmd, const json& args) {
             edit = GraphEdit(g.dump());
         } else {
             fail("bad_request",
-                 "op is add_node, remove_node, rename_node, connect, disconnect, set_output, upgrade_node, set_positions, "
-                 "set_bypass or set_evaluation");
+                 "op is add_node, remove_node, rename_node, connect, disconnect, set_output, upgrade_node, add_layer, "
+                 "remove_layer, move_layer, set_positions, set_bypass or set_evaluation");
         }
         // A graph that does not load yet (an input left open) is kept: the session says why. The pins
         // of links gone, or fed from elsewhere now, go with them (graph_pins.h, as in Maya and the app).

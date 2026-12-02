@@ -38,10 +38,12 @@ public:
     // Every setting changes every frame after the start: none may be keyed.
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            notAnimatable({"realHair", false, "Bend and weigh as real hair: each joint as stiff as real hair over its "
-                                              "segment's length and each point as heavy as the hair beside it, so a guide "
-                                              "bends as real hair of its length does whatever its points (2 cm stands, 40 cm "
-                                              "hangs). Off: bend and twist below, the same at every length"}),
+            notAnimatable(ParamSpec{"realHair", true, "Bend and weigh as real hair: each joint as stiff as real hair over its "
+                                                      "segment's length and each point as heavy as the hair beside it, so a guide "
+                                                      "bends as real hair of its length does whatever its points (2 cm stands, 40 cm "
+                                                      "hangs). Off: bend and twist below, the same at every length (Simulates "
+                                                      "saved before version 2: off)"}
+                              .formerDefault(2, false)),
             notAnimatable(ParamSpec{"stiffness", 1.0, "Real hair: how stiff, times real hair's (more: gel, thick fur; "
                                                       "Gravity's and Jiggle's stiffness; saved before as hairStiffness)"}
                               .range(1e-4, 100)

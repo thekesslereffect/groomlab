@@ -44,6 +44,11 @@ class PanelLayout(bu.FakeLayout):
     def context_string_set(self, name, value):
         self.log.append(("context", name, value))
 
+    def operator(self, idname, **kwargs):
+        props = bu.FakeLayout.operator(self, idname, **kwargs)
+        self.log.append(("button", idname, kwargs.get("text"), kwargs.get("depress", False), props))
+        return props
+
     def menu(self, idname, **kwargs):
         self.log.append(("menu", idname))
 
@@ -409,6 +414,80 @@ class GraphEditorTest(unittest.TestCase):
         settle(head)
         channels()
         self.assertNotIn("color", ge.attribute_notes(head))
+
+    def test_3b_layer_panel(self):
+        """Layers and ColorLayers as a paint program's layer panel: the selected layer's Mode and
+        Opacity on top, the layers top first; a layer added above the selected one, moved, removed."""
+        head = self.head
+        made, error = graph.add_node(head, "Layers")
+        self.assertFalse(error)
+        graph.set_param(head, made, "layer1", 0.25)
+        graph.set_param(head, made, "layer2", 0.75)
+        settle(head)
+
+        def drawn():
+            log = []
+            ge.draw_node_panel(PanelLayout(log), bpy.context, node_of(self.tree(), made))
+            props = [e[1] for e in log if e[0] == "prop"]
+            rows = [(e[2], e[3]) for e in log if e[0] == "button" and e[1] == "groomlab.graph_layer_select"]
+            return log, props, rows
+
+        # Top first, the top one selected; its Mode and Opacity above the list; no Layer sections, no count.
+        log, props, rows = drawn()
+        self.assertEqual(rows, [("Layer 2", True), ("Layer 1", False)])
+        self.assertLess(props.index("p_layer2Mode"), props.index("p_layer2"))
+        self.assertLess(props.index("p_layer2Opacity"), props.index("p_layer2"))
+        self.assertNotIn("p_layer1Mode", props)
+        self.assertNotIn("p_layer1Opacity", props)
+        self.assertLess(props.index("p_layer2On"), props.index("p_layer1On"))
+        self.assertLess(props.index("p_layer2"), props.index("p_layer1"))
+        self.assertNotIn("p_layers", props)
+        self.assertNotIn(("operator", "groomlab.graph_fold"), log)
+        for op in ("groomlab.graph_layer_add", "groomlab.graph_layer_remove", "groomlab.graph_layer_move"):
+            self.assertIn(("operator", op), log)
+        # Selected: layer 1, its Mode and Opacity on top.
+        self.assertEqual(bpy.ops.groomlab.graph_layer_select(node=made, layer=1), {"FINISHED"})
+        log, props, rows = drawn()
+        self.assertEqual(rows, [("Layer 2", False), ("Layer 1", True)])
+        self.assertIn("p_layer1Mode", props)
+        self.assertNotIn("p_layer2Mode", props)
+        # Add: a clear layer above the selected one, selected; the one above it moves up.
+        self.assertEqual(bpy.ops.groomlab.graph_layer_add(node=made), {"FINISHED"})
+        settle(head)
+        self.assertEqual(self.param(made, "layers"), 3)
+        self.assertEqual([self.param(made, "layer%d" % k) for k in (1, 3)], [0.25, 0.75])
+        self.assertEqual(self.param(made, "layer2Opacity"), 0.0)
+        self.assertEqual(ge.selected_layer(node_of(self.tree(), made)), 2)
+        self.assertEqual(drawn()[2], [("Layer 3", False), ("Layer 2", True), ("Layer 1", False)])
+        # Move: down, the values with it; the selection follows.
+        self.assertEqual(bpy.ops.groomlab.graph_layer_move(node=made, direction="DOWN"), {"FINISHED"})
+        settle(head)
+        self.assertEqual([self.param(made, "layer%d" % k) for k in (2, 3)], [0.25, 0.75])
+        self.assertEqual(self.param(made, "layer1Opacity"), 0.0)
+        self.assertEqual(ge.selected_layer(node_of(self.tree(), made)), 1)
+        self.assertEqual(bpy.ops.groomlab.graph_layer_move(node=made, direction="DOWN"), {"CANCELLED"})  # the bottom
+        # Remove: the clear one; the layers above move down.
+        self.assertEqual(bpy.ops.groomlab.graph_layer_remove(node=made), {"FINISHED"})
+        settle(head)
+        self.assertEqual(self.param(made, "layers"), 2)
+        self.assertEqual([self.param(made, "layer%d" % k) for k in (1, 2)], [0.25, 0.75])
+        self.assertEqual(bpy.ops.groomlab.graph_layer_remove(node=made), {"FINISHED"})
+        settle(head)
+        self.assertEqual(self.param(made, "layers"), 1)
+        self.assertEqual(bpy.ops.groomlab.graph_layer_remove(node=made), {"CANCELLED"})  # one layer left
+        self.assertEqual(drawn()[2], [("Layer 1", True)])
+        graph.remove_node(head, made)
+        # ColorLayers: the same panel, a color per layer.
+        made, error = graph.add_node(head, "ColorLayers")
+        self.assertFalse(error)
+        settle(head)
+        log, props, rows = drawn()
+        self.assertEqual(rows, [("Layer 2", True), ("Layer 1", False)])
+        self.assertIn("p_layer2Opacity", props)
+        self.assertLess(props.index("p_layer2"), props.index("p_layer1"))
+        graph.remove_node(head, made)
+        settle(head)
+        self.assertEqual(groom.runtime(head).errors, [])
 
     def test_4_presets(self):
         head, tree = self.head, self.tree()
@@ -828,11 +907,11 @@ class GraphEditorTest(unittest.TestCase):
         self.assertEqual((entry[7], entry[8]), (False, True))  # not pulled over the hair; depth tested
         self.assertIn("braidTubes", display.SOLID)
         self.assertEqual(rt.last["strandCount"], strands)
-        # The Braid's own params edited while its tubes show (inflate, separate): the viewport asks
+        # The Braid's own params edited while its tubes show (inflate, flatness): the viewport asks
         # for the display again (draw()'s test: the evaluation's serial moved on) and the tubes it
         # then holds are other ones, as many points.
         gd = display.state(head)
-        for param, value in (("inflate", 1.0), ("separate", 0.0)):
+        for param, value in (("inflate", 1.0), ("flatness", 0.7)):
             display.refresh(head)
             self.assertFalse(gd.dirty or gd.serial != rt.serial)
             held = gd.items["braidTubes"].positions.copy()
@@ -844,7 +923,7 @@ class GraphEditorTest(unittest.TestCase):
             self.assertEqual(now.shape, held.shape, param)
             self.assertGreater(float(abs(now - held).max()), 1e-4 * size / 100.0, param)
         graph.set_param(head, braid, "inflate", 0.5)
-        graph.set_param(head, braid, "separate", 1.0)
+        graph.set_param(head, braid, "flatness", 0.3)
         settle(head)
         self.assertEqual(bpy.ops.groomlab.graph_braid_tubes(node=braid), {"FINISHED"})  # again: off
         self.assertEqual(d.braid_tubes, "")

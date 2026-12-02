@@ -325,12 +325,12 @@ class GraphApiTest(unittest.TestCase):
         self.assertEqual(sorted(groomlab.map_users(self.groom, "packed")),
                          [("length", "keep"), ("scatter", "density"), ("width", "width")])
         # A param naming the map as text reads it too (the core's mapReaders, every host's).
-        tint = model.add_node("HairColor", params={"map": "packed"})
+        regions = model.add_node("Interpolate", params={"regionMap": "packed"})
         model.save(self.groom)
-        self.assertIn((tint, "map"), groomlab.map_users(self.groom, "packed"))
-        self.assertIn((tint, "map"), groomlab.remove_map(self.groom, "packed"))
-        color = next(n for n in groomlab.get_graph(self.groom)["nodes"] if n["name"] == tint)
-        self.assertNotEqual(color["params"].get("map"), "packed")
+        self.assertIn((regions, "regionMap"), groomlab.map_users(self.groom, "packed"))
+        self.assertIn((regions, "regionMap"), groomlab.remove_map(self.groom, "packed"))
+        node = next(n for n in groomlab.get_graph(self.groom)["nodes"] if n["name"] == regions)
+        self.assertNotEqual(node["params"].get("regionMap"), "packed")
         self.assertEqual(groomlab.map_users(self.groom, "packed"), [])
 
     def test_layout_changes_touch_only_the_layout(self):
@@ -1356,7 +1356,7 @@ class GraphTextTest(unittest.TestCase):
         model.add_node("Map", name="maskMap", params={"name": "mask"})
         model.set_param("length", "keep", groomlab.texture_map("textures/not_here.png"))
         model.set_param("scatter", "density", groomlab.color_set_map("dirt"))
-        model.add_node("HairColor", name="color", params={"map": "\\\\someone\\share\\hair.png"})
+        model.add_node("HairColor", name="color", params={"mode": "color", "color": {"texture": "\\\\someone\\share\\hair.png"}})
         model.insert_before("output", "color")
         model.add_node("Instance", name="leaves", params={"prototype": "leafMesh"})
         model.insert_before("output", "leaves")
@@ -1373,7 +1373,7 @@ class GraphTextTest(unittest.TestCase):
         self.assertEqual(missing["colliders"], ["bodyCollider"])
         self.assertEqual(missing["groups"], ["fringe"])
         # A file on someone else's machine is never looked up: the param is left out.
-        self.assertEqual(result["removed"], {"color.map": "\\\\someone\\share\\hair.png"})
+        self.assertEqual(result["removed"], {"color.color": "\\\\someone\\share\\hair.png"})
         self.assertNotIn("texture", self.node(self.b, "color")["params"])
         for word in ("missing here", "mask", "dirt", "not_here.png", "leafMesh", "bodyCollider", "fringe",
                      "network paths left out"):

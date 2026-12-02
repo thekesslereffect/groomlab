@@ -212,8 +212,8 @@ bool retargetNodes(nlohmann::json& graph, const std::string& from, const std::st
             params["name"] = to;
             changed = true;
         }
-        // HairColor's map and Interpolate's regionMap name a map.
-        for (const auto& [type, param] : {std::pair<const char*, const char*>{"HairColor", "map"}, {"Interpolate", "regionMap"}}) {
+        // Interpolate's regionMap names a map.
+        for (const auto& [type, param] : {std::pair<const char*, const char*>{"Interpolate", "regionMap"}}) {
             if (node.value("type", std::string()) == type && params.contains(param) && params[param].is_string() &&
                 params[param].get<std::string>() == from) {
                 params[param] = to;
@@ -273,7 +273,7 @@ void collectGraphMapNames(const nlohmann::json& graph, std::vector<std::pair<std
         const std::string type = node.value("type", std::string());
         const nlohmann::json params = node.contains("params") && node["params"].is_object() ? node["params"] : nlohmann::json::object();
         if (type == "Map") note(params.value("name", std::string("mask")), "map");
-        for (const auto& [param, kind] : {std::pair<const char*, const char*>{"map", "HairColor"}, {"regionMap", "Interpolate"}}) {
+        for (const auto& [param, kind] : {std::pair<const char*, const char*>{"regionMap", "Interpolate"}}) {
             if (type != kind || !params.contains(param) || !params[param].is_string()) continue;
             const std::string value = params[param].get<std::string>();
             if (!value.empty() && !isImagePath(value)) note(value, "map");
@@ -324,8 +324,8 @@ std::string retargetMapReaders(const std::string& graphJson, const std::string& 
 
 namespace {
 
-// The params naming a map as text: HairColor's map and Interpolate's regionMap.
-constexpr std::pair<const char*, const char*> kNamedMapParams[] = {{"HairColor", "map"}, {"Interpolate", "regionMap"}};
+// The params naming a map as text: Interpolate's regionMap.
+constexpr std::pair<const char*, const char*> kNamedMapParams[] = {{"Interpolate", "regionMap"}};
 
 // The params of `node` reading map `name`: a guide or colorSet source naming it, then the text params.
 std::vector<std::string> mapParamsOf(const nlohmann::json& node, const std::string& name) {

@@ -719,8 +719,10 @@ public:
     PortSpec output() const override { return {"field", PortType::Field}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            {"mode", std::string("multiply"), "multiply, add, subtract, min, max or mix", "",
-             {"multiply", "add", "subtract", "min", "max", "mix"}},
+            {"mode", std::string("multiply"),
+             "multiply, add, subtract, darken (the lower), lighten (the higher) or mix: Layers' modes of those names "
+             "(saved before as min and max)", "",
+             {"multiply", "add", "subtract", "darken", "lighten", "mix"}},
             ParamSpec{"b", 1.0, "The second value, while nothing is connected to the b input (a field there replaces it)"}
                 .soft(0, 1),
             ParamSpec{"mix", 0.5, "mix: how much of b", "fraction"}.soft(0, 1).when("mode", {"mix"}),
@@ -730,8 +732,8 @@ public:
         const std::string mode = params().getString("mode");
         const Combine m = mode == "add" ? Combine::Add
                           : mode == "subtract" ? Combine::Subtract
-                          : mode == "min" ? Combine::Min
-                          : mode == "max" ? Combine::Max
+                          : mode == "darken" || mode == "min" ? Combine::Min  // (min, max: saved before)
+                          : mode == "lighten" || mode == "max" ? Combine::Max
                           : mode == "mix" ? Combine::Mix
                           : mode == "multiply" ? Combine::Multiply
                                                : throw GraphError("FieldCombine: unknown mode '" + mode + "'");

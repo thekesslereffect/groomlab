@@ -398,6 +398,7 @@ TEST(AppPanels, ParamEditorsRoundTripEveryKindWithoutLosingMaps) {
         panel.showNode(made);
         for (const json& p : doc->spec(type)->value("params", json::array())) {
             const std::string name = p.value("name", std::string());
+            if (p.contains("retiredIn")) continue;  // (a new node does not show it: Clump's repelRadius)
             const std::string editor = panel.editorKind(name);
             EXPECT_FALSE(editor.empty()) << type << "." << name;
             editors.insert(editor);
@@ -2986,31 +2987,100 @@ TEST(AppPanels, ParamPanelShowsTheLayersAStackHolds) {
     std::string stack;
     ASSERT_EQ(doc->addNode("ColorLayers", 0.0f, 0.0f, &stack), "");
     panel.showNode(stack);
-    // Two layers by default, each under its own header; the rest hidden, headers too.
-    EXPECT_EQ(panel.sectionOf("layer2Mode"), "Layer 2");
-    for (const char* shown : {"layer2On", "layer2Mode", "layer2", "layer2Opacity", "layer1", "layer1Opacity"}) {
-        EXPECT_TRUE(panel.rowShown(shown)) << shown;
-    }
+    // Two layers by default in the layer panel, top first; no count row, no Layer k headers.
+    EXPECT_EQ(panel.layerOrder(), (std::vector<int>{2, 1}));
+    EXPECT_FALSE(panel.rowShown("layers"));
+    EXPECT_FALSE(panel.findChild<QAbstractButton*>(QStringLiteral("paramSection_Layer 2")));
+    for (const char* shown : {"layer2On", "layer2", "layer1On", "layer1"}) EXPECT_TRUE(panel.rowShown(shown)) << shown;
+    EXPECT_EQ(panel.editorKind("layer2"), "map") << "a layer's color takes a map, as before";
     EXPECT_FALSE(panel.rowShown("layer3"));
-    auto* third = panel.findChild<QAbstractButton*>(QStringLiteral("paramSection_Layer 3"));
-    ASSERT_TRUE(third);
-    EXPECT_TRUE(third->isHidden());
-    // One more on top.
+    // One more on top (the count set elsewhere): listed on the next build.
     ASSERT_EQ(doc->setParam(stack, "layers", 3, true), "");
     panel.rebuildNow();
-    EXPECT_TRUE(panel.rowShown("layer3Mode"));
-    EXPECT_FALSE(panel.findChild<QAbstractButton*>(QStringLiteral("paramSection_Layer 3"))->isHidden());
+    EXPECT_EQ(panel.layerOrder(), (std::vector<int>{3, 2, 1}));
     EXPECT_FALSE(panel.rowShown("layer4"));
-    // In a dock shorter than the stack, each header keeps its line (a form without wrapped text is
-    // laid out at its least height: a header that could shrink went to a sliver).
-    panel.resize(360, 300);
-    panel.show();
-    QApplication::processEvents();
-    for (const char* section : {"paramSection_Layer 3", "paramSection_Layer 2", "paramSection_Layer 1"}) {
-        auto* header = panel.findChild<QAbstractButton*>(QString::fromLatin1(section));
-        ASSERT_TRUE(header);
-        EXPECT_GE(header->height(), header->fontMetrics().height() + 6) << section;
-    }
+    // Another type keeps its rows and sections.
+    std::string clump;
+    ASSERT_EQ(doc->addNode("Clump", 0.0f, 0.0f, &clump), "");
+    panel.showNode(clump);
+    EXPECT_EQ(panel.selectedLayer(), 0);
+    EXPECT_TRUE(panel.layerOrder().empty());
+    EXPECT_FALSE(panel.layerButton("add"));
+}
+
+TEST(AppPanels, ParamPanelLayerPanelSelectsAddsMovesAndRemovesLayers) {
+    auto doc = GroomDocument::open(kSampleGroom);
+    ASSERT_TRUE(doc);
+    ParamPanel panel;
+    panel.setDocument(doc.get());
+    std::string stack;
+    ASSERT_EQ(doc->addNode("Layers", 0.0f, 0.0f, &stack), "");
+    ASSERT_EQ(doc->setParam(stack, "layer1", 0.25, true), "");
+    ASSERT_EQ(doc->setParam(stack, "layer2", 0.75, true), "");
+    panel.showNode(stack);
+    auto value = [&](const std::string& name) { return doc->paramOrDefault(stack, name).get<double>(); };
+    auto count = [&] { return doc->paramOrDefault(stack, "layers").get<int>(); };
+    auto click = [&](const std::string& id) {
+        QAbstractButton* b = panel.layerButton(id);
+        ASSERT_TRUE(b) << id;
+        ASSERT_TRUE(b->isEnabled()) << id;
+        b->click();
+        QApplication::processEvents();  // (the panel is built again after the click)
+    };
+    // The top layer selected at first: its Mode and Opacity over the stack, no other's.
+    EXPECT_EQ(panel.selectedLayer(), 2);
+    EXPECT_TRUE(panel.rowShown("layer2Mode"));
+    EXPECT_TRUE(panel.rowShown("layer2Opacity"));
+    EXPECT_FALSE(panel.rowShown("layer1Mode"));
+    EXPECT_FALSE(panel.rowShown("layer1Opacity"));
+    EXPECT_FALSE(panel.layerButton("up")->isEnabled());
+    EXPECT_TRUE(panel.layerButton("down")->isEnabled());
+    // A layer's name selects it; the selection is kept when the panel is built again.
+    auto* bottom = panel.findChild<QAbstractButton*>(QStringLiteral("layerName_1"));
+    ASSERT_TRUE(bottom);
+    bottom->click();
+    EXPECT_EQ(panel.selectedLayer(), 1);
+    EXPECT_TRUE(panel.rowShown("layer1Mode"));
+    EXPECT_FALSE(panel.rowShown("layer2Mode"));
+    EXPECT_FALSE(panel.layerButton("down")->isEnabled());
+    panel.rebuildNow();
+    EXPECT_EQ(panel.selectedLayer(), 1);
+    // + adds a clear layer above the selected one and selects it; the layers over it move up.
+    click("add");
+    EXPECT_EQ(count(), 3);
+    EXPECT_EQ(panel.layerOrder(), (std::vector<int>{3, 2, 1}));
+    EXPECT_EQ(panel.selectedLayer(), 2);
+    EXPECT_TRUE(panel.rowShown("layer2Opacity"));
+    EXPECT_DOUBLE_EQ(value("layer2Opacity"), 0.0);
+    EXPECT_DOUBLE_EQ(value("layer3"), 0.75);
+    EXPECT_DOUBLE_EQ(value("layer1"), 0.25);
+    // Up moves it over the one above, its value with it; the selection follows.
+    ASSERT_EQ(doc->setParam(stack, "layer2", 0.5, true), "");
+    click("up");
+    EXPECT_EQ(panel.selectedLayer(), 3);
+    EXPECT_DOUBLE_EQ(value("layer3"), 0.5);
+    EXPECT_DOUBLE_EQ(value("layer2"), 0.75);
+    EXPECT_FALSE(panel.layerButton("up")->isEnabled());
+    click("down");
+    EXPECT_EQ(panel.selectedLayer(), 2);
+    EXPECT_DOUBLE_EQ(value("layer2"), 0.5);
+    EXPECT_DOUBLE_EQ(value("layer3"), 0.75);
+    // - removes the selected one, the one under it selected; at one layer - rests.
+    click("remove");
+    EXPECT_EQ(count(), 2);
+    EXPECT_EQ(panel.layerOrder(), (std::vector<int>{2, 1}));
+    EXPECT_EQ(panel.selectedLayer(), 1);
+    EXPECT_DOUBLE_EQ(value("layer2"), 0.75);
+    click("remove");
+    EXPECT_EQ(count(), 1);
+    EXPECT_EQ(panel.layerOrder(), (std::vector<int>{1}));
+    EXPECT_DOUBLE_EQ(value("layer1"), 0.75);
+    EXPECT_FALSE(panel.layerButton("remove")->isEnabled());
+    EXPECT_FALSE(panel.layerButton("up")->isEnabled());
+    EXPECT_FALSE(panel.layerButton("down")->isEnabled());
+    // Each edit one undo step.
+    ASSERT_EQ(doc->undo(), "");
+    EXPECT_EQ(count(), 2);
 }
 
 TEST(AppPanels, AParamALaterVersionAddedIsLeftOutOfAnOlderNodesPanelUntilUpgrade) {
@@ -3023,7 +3093,7 @@ TEST(AppPanels, AParamALaterVersionAddedIsLeftOutOfAnOlderNodesPanelUntilUpgrade
     std::string braid;
     ASSERT_EQ(doc->addNode("Braid", 0.0f, 0.0f, &braid), "");
     panel.showNode(braid);
-    EXPECT_EQ(panel.sectionOf("separate"), "Sections");
+    EXPECT_FALSE(panel.rowShown("separate"));  // (retired at version 3: the sections always press)
     EXPECT_EQ(panel.sectionOf("inflate"), "Sections");
     nlohmann::json graph = nlohmann::json::parse(doc->graphJson());
     for (nlohmann::json& node : graph["nodes"]) {
@@ -3036,10 +3106,10 @@ TEST(AppPanels, AParamALaterVersionAddedIsLeftOutOfAnOlderNodesPanelUntilUpgrade
     EXPECT_FALSE(panel.rowShown("inflate"));
     EXPECT_EQ(panel.sectionOf("separate"), "");
     EXPECT_EQ(panel.sectionOf("inflate"), "");
-    EXPECT_EQ(panel.sectionOf("tieLength"), "Ties") << "the params it always had stay";
+    EXPECT_EQ(panel.sectionOf("tieLength"), "Advanced") << "the params it always had stay";
     ASSERT_EQ(doc->upgradeNode(braid), "");
     panel.showNode(braid);
-    EXPECT_EQ(panel.sectionOf("separate"), "Sections");
+    EXPECT_FALSE(panel.rowShown("separate"));
     EXPECT_EQ(panel.sectionOf("inflate"), "Sections");
 }
 
@@ -3115,7 +3185,7 @@ TEST(AppPanels, ParamPanelGroupsFoldsShowWhenUnitsAndUpgrade) {
     EXPECT_TRUE(panel.rowShown("clumpBy"));
     EXPECT_TRUE(panel.rowShown("count"));
     EXPECT_FALSE(panel.rowShown("size"));
-    EXPECT_TRUE(panel.rowShown("clumpChannel"));  // not folded away: chained Clumps name theirs
+    EXPECT_FALSE(panel.rowShown("clumpChannel"));  // advanced, folded away: a Clump chained after another names its own
     ASSERT_EQ(doc->setParam(clump, "clumpBy", "size", true), "");
     panel.rebuildNow();
     EXPECT_FALSE(panel.rowShown("count"));

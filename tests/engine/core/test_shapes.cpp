@@ -1671,6 +1671,37 @@ TEST(Mirror, GuidesInGuidesOut) {
     EXPECT_GE(made.root.face, 0);
 }
 
+TEST(Noise, ANoteSaysWhenTheFrequencyOutrunsTheSegments) {
+    // Frequency per scene unit (Noise 3): a strand L long at frequency f spans f L cells, and its
+    // 31 segments draw the noise in full up to half a cell each. Past that it fades and the hair
+    // straightens: the node says so, and how many segments draw it (2 f L), on the strands' own
+    // lengths, not as if each were one unit long (the note's check before).
+    ShapeGraph sg;
+    const StrandsPtr strands = sg.eval(sg.scatter);
+    float longest = 0.0f;
+    for (std::size_t s = 0; s < strands->strandCount(); ++s) {
+        float arc = 0.0f;
+        for (std::size_t i = 1; i < strands->strandPointCount(s); ++i) arc += (strands->strandPoints(s)[i] - strands->strandPoints(s)[i - 1]).length();
+        longest = std::max(longest, arc);
+    }
+    ASSERT_GT(longest, 0.0f);
+    ASSERT_EQ(strands->uniformPointCount(), 32u);
+    const NodeId drawn = sg.add(op::kNoise, sg.scatter, {{"frequency", 10.0 / longest}});
+    EXPECT_TRUE(sg.note(drawn).empty()) << sg.note(drawn);  // 10 cells: a third of a cell a segment
+    const NodeId faded = sg.add(op::kNoise, sg.scatter, {{"frequency", 40.0 / longest}});
+    const std::string note = sg.note(faded);  // 40 cells: more than one a segment
+    EXPECT_NE(note.find("the hair straightens"), std::string::npos) << note;
+    unsigned segments = 0;
+    const std::size_t at = note.find("give Resample ");
+    ASSERT_NE(at, std::string::npos) << note;
+    ASSERT_EQ(std::sscanf(note.c_str() + at, "give Resample %u", &segments), 1) << note;
+    EXPECT_GE(segments, 80u);
+    EXPECT_LE(segments, 81u);
+    // Kinky noise draws its own knots: nothing fades, no note.
+    const NodeId kinky = sg.add(op::kNoise, sg.scatter, {{"frequency", 40.0 / longest}, {"mode", std::string("kinky")}});
+    EXPECT_TRUE(sg.note(kinky).empty()) << sg.note(kinky);
+}
+
 TEST(Noise, KinkyIsStraightBetweenRandomKnots) {
     // Strands of 33 points, kinks 4 to the length: between knots (every 8 points) each point's
     // offset is the straight blend of the knots' (no bend), at the knots the strand kinks.

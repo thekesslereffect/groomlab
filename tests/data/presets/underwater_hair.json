@@ -14,7 +14,7 @@
     {"name": "guideComb", "type": "Gravity", "params": {"strength": 0.9}, "ui": {"x": 480, "y": 360}},
     {"name": "guideCollide", "type": "Collide", "params": {"offset": 0.15, "maxDepth": 30.0, "iterations": 3}, "ui": {"x": 720, "y": 360}},
     {"name": "toGuides", "type": "ToGuides", "ui": {"x": 960, "y": 360}},
-    {"name": "simulate", "type": "Simulate", "params": {"bend": 0.4, "damping": 0.1, "collisionOffset": 0.2, "friction": 0.3, "water": true, "waterLevel": 2.0, "buoyancy": 1.15, "waterDrag": 0.5, "currentSpeed": 6.0, "currentDirection": [0.3, 0.0, -1.0], "dryTime": 10.0, "wetWeight": 0.5, "windGustSize": 12.5}, "ui": {"x": 1200, "y": 360}},
+    {"name": "simulate", "type": "Simulate", "params": {"realHair": false, "bend": 0.4, "damping": 0.1, "collisionOffset": 0.2, "friction": 0.3, "water": true, "waterLevel": 2.0, "buoyancy": 1.15, "waterDrag": 0.5, "currentSpeed": 6.0, "currentDirection": [0.3, 0.0, -1.0], "dryTime": 10.0, "wetWeight": 0.5, "windGustSize": 12.5}, "ui": {"x": 1200, "y": 360}},
     {"name": "scatter", "type": "Scatter", "params": {"density": 140.0, "length": 14.0}, "ui": {"x": 240, "y": 0}},
     {"name": "interpolate", "type": "Interpolate", "ui": {"x": 1440, "y": 0}},
     {"name": "collide", "type": "Collide", "params": {"offset": 0.08, "maxDepth": 30.0, "iterations": 2}, "ui": {"x": 1680, "y": 0}},

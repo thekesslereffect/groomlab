@@ -309,7 +309,7 @@ def _render_data_network(hair, params):
 
 def highlight_channels(look):
     """The HairColor highlight channels the shader reads as user data for a look (hair_look_json):
-    specular and roughness where they vary per strand (the HairColor's map or randomness, or the
+    specular and roughness where they vary per strand (the HairColor's painted color or randomness, or the
     HairColor nodes making the output setting them apart); a constant is set on the shader itself.
     (The tilt is one per shader: Arnold's shift takes no user data.)"""
     params = look.get("hairColorParams") or {}

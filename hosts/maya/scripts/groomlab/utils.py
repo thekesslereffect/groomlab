@@ -915,7 +915,7 @@ def transfer_to_scalp(groom, scalp, fit=False, maps=True, color_sets=False, meth
 
 
 def graph_maps(graph):
-    """Painted maps a graph reads by name: Map nodes' maps, HairColor's map and Interpolate's
+    """Painted maps a graph reads by name: Map nodes' maps and Interpolate's
     regionMap (not an image file's path), guide maps (guide layers) and color set maps, inside
     compounds too. {name: how it is read}, in the graph's order: the core's list, every host's
     (scalp_maps.h graphMapNames)."""

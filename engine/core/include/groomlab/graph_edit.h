@@ -233,6 +233,23 @@ public:
     // already the newest. GraphError for no such node.
     bool upgradeNode(const std::string& name);
 
+    // A paint program's layer panel on a Layers or ColorLayers node (every host's): its stack's
+    // layers, 1 the bottom, each its params layerK, layerKOn, layerKMode and layerKOpacity
+    // (field_ops.cpp). An edit moves everything a layer has with it: its params' values, the
+    // ports exposed on them and the links into them, the controls keying them, a compound's
+    // exposes. GraphError for a node of another type.
+    // The layers in its stack (`layers`, 1-8).
+    int layerCount(const std::string& node) const;
+    // A new layer above layer `above` (0 or the top: on top), the layers over it moving up one;
+    // the stack one more. The new layer as a new node's would be: normal, clear (opacity 0, as a
+    // paint program's empty layer), on. GraphError at 8 layers. Returns its number.
+    int addLayer(const std::string& node, int above = 0);
+    // Removes layer k, its links and exposes with it; the layers above move down one. GraphError
+    // for the only layer or a k out of the stack.
+    void removeLayer(const std::string& node, int k);
+    // Moves layer `from` to `to` (1 the bottom), the layers between shifting by one.
+    void moveLayer(const std::string& node, int from, int to);
+
     // The strand channels (attributes) per node as the graph is now: graphChannelsJson
     // (attributes.h), `guideMaps` the maps painted on the guides.
     std::string channelsJson(const std::vector<std::string>& guideMaps = {}) const;
@@ -323,6 +340,7 @@ public:
 
 private:
     void recordMove(const std::string& from, const std::string& to);  // one more movedNodes entry
+    void renumberLayers(const std::string& node, const std::vector<int>& order);  // (addLayer, removeLayer, moveLayer)
 
     struct Impl;
     std::unique_ptr<Impl> impl_;

@@ -12,7 +12,7 @@ import json
 import re
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 
 from . import graph, graph_authoring, graph_tree, graph_ui, groom, process, units
 from .graph_tree import TREE, ours
@@ -20,6 +20,7 @@ from .graph_ui import ActionTip, MenuContext, action_prop, bind
 from .helper_client import cancelled, HelperError
 
 _folded = {}       # (operator type, section) -> folded, for the session (Maya: unset = Advanced folded)
+_layer_selected = {}  # (tree, node) -> the layer a Layers/ColorLayers node's layer panel has selected (unset: the top)
 _deferred = {}     # key -> (fn, args): run once from a timer (not while Blender draws)
 _pinned_spaces = set()  # the node editors (as_pointer) pinned when last drawn: unpinned, they follow again
 _status = {}       # scalp uid -> {"serial", "times", "channels"}: the node timings the overlay shows, each node's channels
@@ -611,6 +612,99 @@ class GROOMLAB_OT_graph_upgrade_node(_GraphOperator):
         if not done:
             self.report({"INFO"}, "Already the newest version: %s" % name)
         return {"FINISHED"}
+
+
+# ---- The layer panel (Layers, ColorLayers): a paint program's layers ------------------------------
+
+LAYERED = ("Layers", "ColorLayers")
+LAYER_PARAM = re.compile(r"layers$|layer\d+(On|Mode|Opacity)?$")  # the params the layer panel draws
+
+
+def layer_count(node):
+    prop = graph_tree.prop_name("layers")
+    count = getattr(node, prop) if hasattr(node, prop) else graph_tree.values(node).get("layers", 2)
+    return max(1, int(count or 1))
+
+
+def _layer_key(node):
+    return (node.id_data.name, node.gl_name)
+
+
+def selected_layer(node, count=None):
+    """The layer selected in the node's layer panel (the top one until another is picked), within its count."""
+    count = layer_count(node) if count is None else count
+    return min(max(1, _layer_selected.get(_layer_key(node), count)), count)
+
+
+class _LayerOperator(_GraphOperator):
+    bl_options = {"REGISTER", "UNDO"}
+
+    node: StringProperty(options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        node = graph_tree.node_named(context_tree(context), self.node) if self.node else active_node(context)
+        if node is None or node.gl_type not in LAYERED:
+            return {"CANCELLED"}
+        key, count = _layer_key(node), layer_count(node)
+        try:
+            picked = self.edit(context_groom(context), node.gl_name, selected_layer(node, count), count)
+        except HelperError as e:
+            return _fail(self, e)
+        if not picked:
+            return {"CANCELLED"}
+        _layer_selected[key] = picked  # (the node may be rebuilt: by its key)
+        graph_tree._redraw()
+        return {"FINISHED"}
+
+
+class GROOMLAB_OT_graph_layer_select(_LayerOperator):
+    """Select this layer: its Mode and Opacity show above the list; add, remove and move act on it"""
+    bl_idname = "groomlab.graph_layer_select"
+    bl_label = "Select Layer"
+    bl_options = {"INTERNAL"}  # (the panel's state, not the graph's: no undo step)
+
+    layer: IntProperty(min=1, options={"SKIP_SAVE"})
+
+    def edit(self, scalp, name, layer, count):
+        return min(self.layer, count)
+
+
+class GROOMLAB_OT_graph_layer_add(_LayerOperator):
+    """Add a layer above the selected one (clear: opacity 0) and select it"""
+    bl_idname = "groomlab.graph_layer_add"
+    bl_label = "Add Layer"
+
+    def edit(self, scalp, name, layer, count):
+        return graph_tree.add_layer(scalp, name, above=layer)
+
+
+class GROOMLAB_OT_graph_layer_remove(_LayerOperator):
+    """Remove the selected layer with its links; the layers above it move down"""
+    bl_idname = "groomlab.graph_layer_remove"
+    bl_label = "Remove Layer"
+
+    def edit(self, scalp, name, layer, count):
+        if count <= 1:
+            self.report({"INFO"}, "A stack keeps one layer at least")
+            return 0
+        graph_tree.remove_layer(scalp, name, layer)
+        return max(1, layer - 1)  # (the one below it, as a paint program does)
+
+
+class GROOMLAB_OT_graph_layer_move(_LayerOperator):
+    """Move the selected layer up or down the stack with everything it has"""
+    bl_idname = "groomlab.graph_layer_move"
+    bl_label = "Move Layer"
+
+    direction: EnumProperty(items=(("UP", "Up", "Up the stack (over the layer above)"),
+                                   ("DOWN", "Down", "Down the stack (under the layer below)")))
+
+    def edit(self, scalp, name, layer, count):
+        to = layer + (1 if self.direction == "UP" else -1)
+        if not 1 <= to <= count:
+            return 0
+        graph_tree.move_layer(scalp, name, layer, to)
+        return to
 
 
 class GROOMLAB_OT_graph_fold(bpy.types.Operator):
@@ -1285,6 +1379,43 @@ KEY_ICONS = {"keyed": "DECORATE_KEYFRAME", "animated": "DECORATE_ANIMATE", "link
              "driven": "DECORATE_DRIVER"}
 
 
+def draw_layer_panel(layout, context, node, spec_of, scene, mapped, inputs, drivers):
+    """A Layers or ColorLayers node's stack as a paint program's layer panel: the selected layer's Mode
+    and Opacity on top (as any param: maps, ports, its menu), the layers top first (on, select, its
+    value: a color or number, mappable), add above the selected, remove, move up and down."""
+    count = layer_count(node)
+    picked = selected_layer(node, count)
+    box = layout.box()
+    head = box.column()
+    for what in ("Mode", "Opacity"):
+        spec = spec_of("layer%d%s" % (picked, what))
+        if spec is not None:
+            draw_param(head, node, spec, scene, mapped, inputs, drivers, None, context, label=what)
+    stack = box.column(align=True)
+    for k in range(count, 0, -1):
+        row = stack.row(align=True)
+        on = graph_tree.prop_name("layer%dOn" % k)
+        if hasattr(node, on):
+            row.prop(node, on, text="", icon="HIDE_OFF" if getattr(node, on) else "HIDE_ON", emboss=False)
+        op = row.operator("groomlab.graph_layer_select", text="Layer %d" % k, depress=k == picked)
+        op.node, op.layer = node.gl_name, k
+        spec = spec_of("layer%d" % k)
+        if spec is not None:
+            draw_param(row, node, spec, scene, mapped, inputs, drivers, None, context, label="")
+    row = box.row(align=True)
+    sub = row.row(align=True)
+    sub.enabled = count < int((spec_of("layers") or {}).get("max") or 8)
+    sub.operator("groomlab.graph_layer_add", text="", icon="ADD").node = node.gl_name
+    sub = row.row(align=True)
+    sub.enabled = count > 1
+    sub.operator("groomlab.graph_layer_remove", text="", icon="REMOVE").node = node.gl_name
+    for direction, icon, can in (("UP", "TRIA_UP", picked < count), ("DOWN", "TRIA_DOWN", picked > 1)):
+        sub = row.row(align=True)
+        sub.enabled = can
+        op = sub.operator("groomlab.graph_layer_move", text="", icon=icon)
+        op.node, op.direction = node.gl_name, direction
+
+
 def draw_params(layout, context, node, scene):
     op_type = node.gl_type
     specs = graph_tree.node_param_specs(node)
@@ -1303,6 +1434,7 @@ def draw_params(layout, context, node, scene):
     spec_of = {s["name"]: s for s in specs}.get  # what a showWhen names
     shown = []
     version = getattr(node, "gl_version", 0) or 1 << 30
+    layered = op_type in LAYERED and collection is None
     for spec in specs:
         if spec.get("addedIn", 0) > version or 0 < spec.get("retiredIn", 0) <= version:
             continue  # added by a later version of the operator (nothing here until Upgrade), or retired at this one (the core's paramInVersion)
@@ -1311,9 +1443,14 @@ def draw_params(layout, context, node, scene):
             continue  # (a script node's file: Edit Node..., its text blocks)
         if (op_type, name) in graph_tree.PLUMBING and params.get(name, spec.get("default")) == spec.get("default"):
             continue
+        if layered and LAYER_PARAM.match(name):
+            continue  # (the layer panel's)
         shown.append(spec)
+    if layered:
+        draw_layer_panel(layout, context, node, spec_of, scene, mapped, inputs, drivers)
     if not shown:
-        layout.label(text="No parameters.")
+        if not layered:
+            layout.label(text="No parameters.")
         return
     for section, members in graph_tree.param_sections(shown):
         visible = [s for s in members if graph_tree.shown_when(s, value_of, spec_of)]
@@ -1359,7 +1496,7 @@ def draw_mapped(layout, context, node, spec, value, label):
     name = spec["name"]
     col = layout.column(align=True)
     row = col.row(align=True)
-    row.label(text="%s: %s" % (label, _map_label(value)), icon="IMAGE_DATA")
+    row.label(text="%s: %s" % (label, _map_label(value)) if label.strip() else _map_label(value), icon="IMAGE_DATA")
     op = row.operator("groomlab.graph_map_source", text="", icon="PREFERENCES")
     op.node, op.param = node.gl_name, name
     if "expression" in value:
@@ -1380,11 +1517,11 @@ def draw_mapped(layout, context, node, spec, value, label):
         sub.operator("groomlab.graph_apply_text", text="Apply").text = text.name
 
 
-def draw_param(layout, node, spec, scene, mapped, inputs, drivers, collection, context=None):
+def draw_param(layout, node, spec, scene, mapped, inputs, drivers, collection, context=None, label=None):
     context = context or bpy.context
     name = spec["name"]
     unit = graph_tree._unit_of(node, spec)  # (unitWhen: as the node's values have it)
-    label = (spec.get("label") or graph_tree.pretty(name)) + (" ◆" if name in inputs else "")
+    label = ((spec.get("label") or graph_tree.pretty(name)) if label is None else label) + (" ◆" if name in inputs else "")
     if unit and units.per_time(node.gl_type, name):  # a rate over time (Simulate's gravity): its length per s²
         label += " (per %s)" % units.per_time(node.gl_type, name).lstrip("/")
     suffix = units.suffix(unit, scene) if unit not in units.SCENE_LENGTH else ""
@@ -1788,7 +1925,8 @@ _keymaps = []
 
 classes = (GROOMLAB_OT_graph_open, GROOMLAB_OT_graph_add_search, GROOMLAB_OT_graph_frame, GROOMLAB_OT_graph_duplicate,
            GROOMLAB_OT_graph_view_node, GROOMLAB_OT_graph_clump_colors, GROOMLAB_OT_graph_color_by_channel, GROOMLAB_OT_graph_braid_tubes, GROOMLAB_OT_graph_scalp_view, GROOMLAB_OT_graph_bypass, GROOMLAB_OT_graph_detach, GROOMLAB_OT_graph_evaluation, GROOMLAB_OT_graph_set_output,
-           GROOMLAB_OT_graph_upgrade_node, GROOMLAB_OT_graph_fold, GROOMLAB_OT_graph_pick_attribute, GROOMLAB_OT_graph_tidy, GROOMLAB_OT_graph_reload,
+           GROOMLAB_OT_graph_upgrade_node, GROOMLAB_OT_graph_layer_select, GROOMLAB_OT_graph_layer_add,
+           GROOMLAB_OT_graph_layer_remove, GROOMLAB_OT_graph_layer_move, GROOMLAB_OT_graph_fold, GROOMLAB_OT_graph_pick_attribute, GROOMLAB_OT_graph_tidy, GROOMLAB_OT_graph_reload,
            GROOMLAB_OT_graph_preset, GROOMLAB_OT_graph_presets_refresh, GROOMLAB_MT_graph_presets,
            GROOMLAB_MT_graph_edit, GROOMLAB_PT_graph_node, GROOMLAB_PT_graph_groom, GROOMLAB_PT_graph_presets)
 

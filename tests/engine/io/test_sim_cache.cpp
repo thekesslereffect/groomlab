@@ -30,7 +30,7 @@ std::string tempPath(const char* name) {
 const char* kGraph = R"({"version": 1, "nodes": [
     {"name": "scalp", "type": "Scalp"},
     {"name": "guides", "type": "Guides"},
-    {"name": "sim", "type": "Simulate", "params": {"gravity": 9.8, "collisionOffset": 0.02, "damping": 0.2}},
+    {"name": "sim", "type": "Simulate", "params": {"realHair": false, "gravity": 9.8, "collisionOffset": 0.02, "damping": 0.2}},
     {"name": "scatter", "type": "Scatter", "params": {"density": 200.0}},
     {"name": "interpolate", "type": "Interpolate"},
     {"name": "output", "type": "Output"}],
@@ -186,7 +186,7 @@ const char* kMadeGuidesGraph = R"({"version": 1, "nodes": [
     {"name": "even", "type": "Scatter", "params": {"density": 6.0, "randomness": 0.0, "length": 0.5, "previewAll": true}},
     {"name": "dense", "type": "Interpolate"},
     {"name": "toGuides", "type": "ToGuides"},
-    {"name": "sim", "type": "Simulate", "params": {"gravity": 9.8, "collisionOffset": 0.02, "damping": 0.2}},
+    {"name": "sim", "type": "Simulate", "params": {"realHair": false, "gravity": 9.8, "collisionOffset": 0.02, "damping": 0.2}},
     {"name": "scatter", "type": "Scatter", "params": {"density": 200.0}},
     {"name": "interpolate", "type": "Interpolate"},
     {"name": "output", "type": "Output"}],

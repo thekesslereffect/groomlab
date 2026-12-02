@@ -1383,7 +1383,7 @@ public:
         }
         return names;
     }
-    // A region map's source joins the key, as HairColor's map's does: a texture map's or an image's
+    // A region map's source joins the key: a texture map's or an image's
     // file stamp, a color set's hash (the scalp's key leaves color sets out).
     std::uint64_t contextSalt(const EvalContext& ctx) const override {
         // (A live stroke's dabs keep the strands' tubes: the release's key is another, so it fills anew.)

@@ -132,7 +132,7 @@
       "default": "gray",
       "items": [
         {"value": "gray", "label": "Gray (one value)", "tag": "Gray", "tip": "One value, 0-1: a mask any param reads through a Map node."},
-        {"value": "color", "label": "Color (r g b a)", "tag": "RGBA", "tip": "Red, green, blue and alpha: painted hair color (a HairColor node's map), regions each strand's guides stay within (an Interpolate's regionMap: a color per region), or up to four masks packed in one map (a Map node reads each channel). On the scalp's vertices or a texture; guide layers are gray."}
+        {"value": "color", "label": "Color (r g b a)", "tag": "RGBA", "tip": "Red, green, blue and alpha: painted hair color (a HairColor's color or dye), regions each strand's guides stay within (an Interpolate's regionMap: a color per region), or up to four masks packed in one map (a Map node reads each channel). On the scalp's vertices or a texture; guide layers are gray."}
       ]
     },
     "mapResolution": {

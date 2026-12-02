@@ -2001,7 +2001,8 @@ TEST(ToGuides, AFractionIsSpreadEvenlyOverTheScalp) {
 
 TEST(MeshDistance, OneNearTheMeshZeroFarFromItAtRootsOrPoints) {
     // A ball of radius 0.2 over the plane at (0.2, 0.4, 0.2): 1 within near (0.3) of it, 0 past far
-    // (0.6), between them in between; inverted the other way round; from points, the hair passing
+    // (0.6), between them in between; min 1 and max 0 the other way round (a version 1 node, by
+    // invert, alike); from points, the hair passing
     // the ball reads near it where its root is not.
     LookGraph lg(400.0);
     const auto unit = test::makeSphere(12, 24, 0.2f);
@@ -2035,10 +2036,18 @@ TEST(MeshDistance, OneNearTheMeshZeroFarFromItAtRootsOrPoints) {
     }
     EXPECT_GT(ones, 0u);
     EXPECT_GT(zeros, 0u);
-    p.set("invert", true);
+    p.set("min", 1.0);
+    p.set("max", 0.0);
     const FieldPtr inverted = fieldNow();
     for (std::size_t s = 0; s < strands->strandCount(); s += 7) EXPECT_FLOAT_EQ(inverted->at(*strands, s), 1.0f - rootValues[s]);
+    p.set("min", 0.0);
+    p.set("max", 1.0);
+    lg.g.node(near).setNodeVersion(1);  // (saved before: invert)
+    p.set("invert", true);
+    const FieldPtr saved = fieldNow();
+    for (std::size_t s = 0; s < strands->strandCount(); s += 7) EXPECT_FLOAT_EQ(saved->at(*strands, s), 1.0f - rootValues[s]);
     p.set("invert", false);
+    lg.g.node(near).setNodeVersion(2);
     p.set("from", std::string("point"));
     const FieldPtr byPoint = fieldNow();
     EXPECT_TRUE(byPoint->perPoint());
@@ -3770,6 +3779,7 @@ TEST(Braid, BraidPressMarksTheHairLyingAgainstAnotherSection) {
                 std::printf("  %s%s: %zu pressed, %zu free; to another section %.4f vs %.4f\n", style, feed ? " fed" : "", pressed, free,
                             nearPressed / pressed, nearFree / free);
             }
+            scene.lg.g.node(scene.braid).setNodeVersion(2);  // (separate: version 2's; 3 always presses)
             scene.setParam("separate", 0.0);
             const StrandsPtr plain = scene.lg.eval(scene.braid);
             const std::vector<float>* none = plain->pointChannel("braidPress");
@@ -4882,10 +4892,17 @@ TEST(Braid, AVersionOneNodeBraidsAsBeforeWhateverSeparateAndInflateHold) {
             EXPECT_EQ(*out->strandChannel("braidSection"), *was->strandChannel("braidSection")) << style;
         }
         // separate 0 on a version 2 node: its sections plain ellipses again (not version 1's points:
-        // its hair is laid in the braid's cross-section), another braid than pressed.
+        // its hair is laid in the braid's cross-section), another braid than pressed. Version 3
+        // always presses: there separate changes nothing.
         BraidScene off(style);
+        off.lg.g.node(off.braid).setNodeVersion(2);
         off.setParam("separate", 0.0);
-        EXPECT_NE(off.lg.eval(off.braid)->contentHash(), out->contentHash()) << style;
+        BraidScene pressedTwo(style);
+        pressedTwo.lg.g.node(pressedTwo.braid).setNodeVersion(2);
+        EXPECT_NE(off.lg.eval(off.braid)->contentHash(), pressedTwo.lg.eval(pressedTwo.braid)->contentHash()) << style;
+        BraidScene ignored(style);
+        ignored.setParam("separate", 0.0);
+        EXPECT_EQ(ignored.lg.eval(ignored.braid)->contentHash(), out->contentHash()) << style;
     }
 }
 
@@ -5196,6 +5213,7 @@ TEST(Braid, APressedBraidIsAsWideAndDeepAsVersionOnes) {
         }
     }
     BraidScene scene("three");
+    scene.lg.g.node(scene.braid).setNodeVersion(2);  // (separate: version 2's; 3 always presses)
     scene.setParam("widthProfile", Ramp::constant(1.0f));
     scene.setParam("separate", 0.0);
     EvalContext ctx;

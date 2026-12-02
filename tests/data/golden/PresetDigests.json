@@ -3,9 +3,9 @@
  "presets": {
   "agouti_fur": {
    "channels": {
-    "point.colorB": "7c351374710e818e",
-    "point.colorG": "5cb5d2ecf507b3d8",
-    "point.colorR": "00751a4b0e4a19ea",
+    "point.colorB": "adb1b2d76182c1b0",
+    "point.colorG": "6c649db25c905d71",
+    "point.colorR": "80b4e6bfd868d3a8",
     "strand.clumpId": "5fcec4590dac53f7",
     "strand.colorB": "f9856bf616e3fd83",
     "strand.colorG": "f75cbc6c7b686c9b",
@@ -15,7 +15,7 @@
     "strand.roughness": "d397aa11a38e12da",
     "strand.specular": "9fc1c56b1b4bf4c6"
    },
-   "everything": "44d5372710de160e",
+   "everything": "12a22fd5c746bdb3",
    "ids": "e1d6b354f4cac720",
    "points": 349875,
    "positions": "212b9c2e096a521c",

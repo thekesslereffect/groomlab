@@ -594,7 +594,13 @@ const char* kSimGraph = R"({
 std::string simGraph(const std::string& params) {
     std::string g = kSimGraph;
     const std::string was = R"({"gravity": 9.8, "collisionOffset": 0.02, "startFrame": 1})";
-    g.replace(g.find(was), was.size(), params);
+    // (These tests are tuned on bend and twist: realHair off unless a test sets it; on by default
+    // since Simulate 2.)
+    std::string own = params;
+    if (own.find("\"realHair\"") == std::string::npos && own.size() >= 2) {
+        own = own.size() > 2 ? "{\"realHair\": false, " + own.substr(1) : "{\"realHair\": false}";
+    }
+    g.replace(g.find(was), was.size(), own);
     return g;
 }
 

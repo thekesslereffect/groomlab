@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <mutex>
 #include <set>
 
@@ -645,6 +646,170 @@ void GraphEdit::completeParams() {
 int GraphEdit::nodeVersion(const std::string& name) const {
     const nlohmann::json& node = impl_->node(name);
     return storedVersion(node, operatorSpec(node.value("type", std::string())));
+}
+
+namespace {
+
+constexpr int kMaxStackLayers = 8;  // (field_ops.cpp kMaxLayers)
+constexpr const char* kLayerSuffixes[] = {"", "On", "Mode", "Opacity"};
+
+std::string layerParamName(int k, const char* suffix) { return "layer" + std::to_string(k) + suffix; }
+
+}  // namespace
+
+int GraphEdit::layerCount(const std::string& node) const {
+    const nlohmann::json& n = impl_->node(node);
+    const std::string type = n.value("type", std::string());
+    if (type != "Layers" && type != "ColorLayers") throw GraphError(node + " is no Layers or ColorLayers node");
+    const nlohmann::json params = n.value("params", nlohmann::json::object());
+    const nlohmann::json count = params.is_object() && params.contains("layers") ? params["layers"] : nlohmann::json(2);
+    return std::clamp(count.is_number() ? count.get<int>() : 2, 1, kMaxStackLayers);
+}
+
+// The layers of `node` renumbered: layer `order[i]` (1-based; 0: a new, empty one) becomes layer
+// i + 1, the stack order.size() layers. Each layer's params, the ports exposed on them, the links
+// into them, the controls keying them and the exposes naming them go with it; what a layer left
+// out had goes.
+void GraphEdit::renumberLayers(const std::string& node, const std::vector<int>& order) {
+    std::map<std::string, std::string> to;  // old param name -> new
+    std::set<std::string> dropped;          // old params of a layer left out
+    for (int k = 1; k <= kMaxStackLayers; ++k) {
+        const auto at = std::find(order.begin(), order.end(), k);
+        for (const char* suffix : kLayerSuffixes) {
+            if (at == order.end()) {
+                dropped.insert(layerParamName(k, suffix));
+            } else {
+                to[layerParamName(k, suffix)] = layerParamName(static_cast<int>(at - order.begin()) + 1, suffix);
+            }
+        }
+    }
+    auto renamed = [&](const std::string& param, std::string* out) {  // false: dropped
+        if (dropped.count(param)) return false;
+        const auto it = to.find(param);
+        *out = it == to.end() ? param : it->second;
+        return true;
+    };
+    for (nlohmann::json& n : impl_->nodes()) {
+        if (!n.is_object() || n.value("name", std::string()) != node) continue;
+        if (n.contains("params") && n["params"].is_object()) {
+            nlohmann::json params = nlohmann::json::object();
+            for (auto& [key, value] : n["params"].items()) {
+                std::string now;
+                if (renamed(key, &now)) params[now] = value;
+            }
+            params["layers"] = static_cast<std::int64_t>(order.size());
+            n["params"] = std::move(params);
+        } else {
+            n["params"] = {{"layers", static_cast<std::int64_t>(order.size())}};
+        }
+        if (n.contains("paramInputs") && n["paramInputs"].is_array()) {
+            nlohmann::json inputs = nlohmann::json::array();
+            for (const nlohmann::json& p : n["paramInputs"]) {
+                std::string now;
+                if (!p.is_string()) inputs.push_back(p);
+                else if (renamed(p.get<std::string>(), &now)) inputs.push_back(now);
+            }
+            if (inputs.empty()) n.erase("paramInputs");
+            else n["paramInputs"] = std::move(inputs);
+        }
+        if (n.contains("paramControls") && n["paramControls"].is_object()) {
+            nlohmann::json controls = nlohmann::json::object();
+            for (auto& [key, value] : n["paramControls"].items()) {
+                std::string now;
+                if (renamed(key, &now)) controls[now] = value;
+            }
+            if (controls.empty()) n.erase("paramControls");
+            else n["paramControls"] = std::move(controls);
+        }
+    }
+    nlohmann::json kept = nlohmann::json::array();
+    for (nlohmann::json& c : impl_->connections()) {
+        std::string now;
+        if (c.value("to", std::string()) == node && c.contains("input") && c["input"].is_string()) {
+            if (!renamed(c["input"].get<std::string>(), &now)) continue;
+            c["input"] = now;
+        }
+        kept.push_back(std::move(c));
+    }
+    impl_->connections() = std::move(kept);
+    // A compound's exposes ({"exposed": {name: "node.param"}}) and a preset's ([{node, param, name}]).
+    if (impl_->graph.contains("exposed")) {
+        nlohmann::json& exposed = impl_->graph["exposed"];
+        if (exposed.is_object()) {
+            nlohmann::json now = nlohmann::json::object();
+            for (auto& [name, target] : exposed.items()) {
+                const std::string text = target.is_string() ? target.get<std::string>() : std::string();
+                std::string param;
+                if (text.rfind(node + ".", 0) != 0) {
+                    now[name] = target;
+                } else if (renamed(text.substr(node.size() + 1), &param)) {
+                    now[name] = node + "." + param;
+                }
+            }
+            exposed = std::move(now);
+        } else if (exposed.is_array()) {
+            nlohmann::json now = nlohmann::json::array();
+            for (nlohmann::json& e : exposed) {
+                std::string param;
+                if (!e.is_object() || e.value("node", std::string()) != node || !e.contains("param") || !e["param"].is_string()) {
+                    now.push_back(e);
+                } else if (renamed(e["param"].get<std::string>(), &param)) {
+                    e["param"] = param;
+                    now.push_back(e);
+                }
+            }
+            exposed = std::move(now);
+        }
+    }
+}
+
+int GraphEdit::addLayer(const std::string& node, int above) {
+    const int count = layerCount(node);
+    if (count >= kMaxStackLayers) throw GraphError(node + " holds " + std::to_string(kMaxStackLayers) + " layers, the most a stack does");
+    const int at = above <= 0 || above >= count ? count + 1 : above + 1;  // the new layer's number
+    std::vector<int> order;
+    for (int k = 1; k <= count; ++k) {
+        if (k == at) order.push_back(0);
+        order.push_back(k);
+    }
+    if (at == count + 1) order.push_back(0);
+    renumberLayers(node, order);
+    // The new layer as a new node's: clear (opacity 0), normal, on, its value the default.
+    for (nlohmann::json& n : impl_->nodes()) {
+        if (!n.is_object() || n.value("name", std::string()) != node) continue;
+        n["params"][layerParamName(at, "On")] = true;
+        n["params"][layerParamName(at, "Mode")] = "normal";
+        n["params"][layerParamName(at, "Opacity")] = 0.0;
+        const nlohmann::json spec = specOfNode(n);
+        for (const nlohmann::json& p : spec.value("params", nlohmann::json::array())) {
+            if (p.value("name", std::string()) == layerParamName(at, "")) n["params"][layerParamName(at, "")] = p.value("default", nlohmann::json());
+        }
+    }
+    return at;
+}
+
+void GraphEdit::removeLayer(const std::string& node, int k) {
+    const int count = layerCount(node);
+    if (count <= 1) throw GraphError(node + "'s only layer stays (a stack holds one at least)");
+    if (k < 1 || k > count) throw GraphError(node + " has no layer " + std::to_string(k));
+    std::vector<int> order;
+    for (int i = 1; i <= count; ++i) {
+        if (i != k) order.push_back(i);
+    }
+    renumberLayers(node, order);
+}
+
+void GraphEdit::moveLayer(const std::string& node, int from, int to) {
+    const int count = layerCount(node);
+    if (from < 1 || from > count) throw GraphError(node + " has no layer " + std::to_string(from));
+    to = std::clamp(to, 1, count);
+    if (to == from) return;
+    std::vector<int> order;
+    for (int i = 1; i <= count; ++i) {
+        if (i != from) order.push_back(i);
+    }
+    order.insert(order.begin() + (to - 1), from);
+    renumberLayers(node, order);
 }
 
 bool GraphEdit::upgradeNode(const std::string& name) {

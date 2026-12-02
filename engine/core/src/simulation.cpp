@@ -2231,6 +2231,7 @@ std::string simulatePresetParamsJson(const std::string& name) {
     auto set = [&](const char* underGravity, double bend, double twist, double damping, double drag, double rootStiffness,
                    Ramp profile, double inertia, std::int64_t iterations) {
         params.set("groomedUnderGravity", std::string(underGravity));
+        params.set("realHair", std::string(name) == "default");  // (fur: tuned on bend and twist)
         params.set("bend", bend);
         params.set("twist", twist);
         params.set("damping", damping);

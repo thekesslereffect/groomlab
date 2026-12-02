@@ -67,7 +67,7 @@ follow it.
 - **Clump Colors** on a Clump node's header colors the strands by that node's own clumps, even
   when a later Clump writes the same `clumpChannel`.
 - **Show Tubes** on a Braid node's header draws the braid's section tubes in the viewport, each
-  section in its own color, so you can see how `separate`, `inflate` and the other
+  section in its own color, so you can see how `inflate` and the other
   params shape them: each tube is swept along its own section, flat where it touches another.
   Click it again to hide them. A Braid saved before `separate` and `inflate` existed does not list
   them until you click **Upgrade** on it.
@@ -373,9 +373,12 @@ param's own color (white: the map as it is). A number param linked to `rgb` read
 - **The layer's value** (a number for Layers, a color for ColorLayers).
 - **Opacity**: how much of it shows.
 
-Raise **Layers** to add a layer on top. A new layer starts clear (opacity 0), so adding one
-changes nothing until you raise its opacity or link a mask to it. The panel lists the top layer
-first.
+The node's panel works like a paint program's layer panel. It lists the layers top first, each with its
+on/off toggle and its value. Click a layer's name to select it: the header above the list shows the
+selected layer's **Mode** and **Opacity**. **+** adds a layer above the selected one, **−** removes
+it, and the arrows move it up or down; a layer moves with everything it has (its value, mode,
+opacity, the maps and links into them). A new layer starts clear (opacity 0), so adding one changes
+nothing until you raise its opacity or link a mask to it.
 
 The value and the opacity both take fields. Expose a layer's value (`layer2`) and link a Map, a
 FieldNoise or an Expression to make the layer that map. Expose its opacity (`layer2Opacity`) and

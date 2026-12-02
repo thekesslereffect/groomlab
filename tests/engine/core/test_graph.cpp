@@ -1292,6 +1292,69 @@ TEST(GraphControls, EveryHostMakesAndReadsControlsAlike) {
     (void)second;
 }
 
+TEST(GraphEdit, ALayerPanelAddsRemovesAndMovesLayersWithAllTheyHave) {
+    // Every host's layer panel on a Layers node (graph_edit.h addLayer...): a layer moves with its
+    // value, mode, opacity, the port exposed on its opacity, the link into it and the exposes
+    // naming it; a removed layer's link goes with it.
+    const std::string graph = R"({"version": 1, "output": "out", "nodes": [
+        {"name": "mask", "type": "FieldNoise"},
+        {"name": "stack", "type": "Layers", "paramInputs": ["layer2Opacity"],
+         "params": {"layers": 3, "layer1": 0.1, "layer2": 0.2, "layer2Mode": "multiply", "layer3": 0.3, "layer3Opacity": 0.5}},
+        {"name": "out", "type": "Output"}],
+      "connections": [{"from": "mask", "to": "stack", "input": "layer2Opacity"}],
+      "exposed": [{"node": "stack", "param": "layer2", "name": "middle"}]})";
+    GraphEdit edit(graph);
+    EXPECT_EQ(edit.layerCount("stack"), 3);
+    auto node = [&] {
+        const nlohmann::json g = nlohmann::json::parse(edit.toJson());
+        for (const nlohmann::json& n : g["nodes"]) {
+            if (n["name"] == "stack") return n;
+        }
+        return nlohmann::json();
+    };
+    auto linkInto = [&] {
+        const nlohmann::json g = nlohmann::json::parse(edit.toJson());
+        return g["connections"].empty() ? std::string() : g["connections"][0]["input"].get<std::string>();
+    };
+    // Layer 2 to the top: layer 3 comes down to 2.
+    edit.moveLayer("stack", 2, 3);
+    nlohmann::json n = node();
+    EXPECT_EQ(n["params"]["layer3"], 0.2);
+    EXPECT_EQ(n["params"]["layer3Mode"], "multiply");
+    EXPECT_EQ(n["params"]["layer2"], 0.3);
+    EXPECT_EQ(n["params"]["layer2Opacity"], 0.5);
+    EXPECT_EQ(n["paramInputs"], nlohmann::json::array({"layer3Opacity"}));
+    EXPECT_EQ(linkInto(), "layer3Opacity");
+    EXPECT_EQ(nlohmann::json::parse(edit.toJson())["exposed"][0]["param"], "layer3");
+    // A new layer over layer 1: the others move up; it is clear, normal and on.
+    EXPECT_EQ(edit.addLayer("stack", 1), 2);
+    n = node();
+    EXPECT_EQ(n["params"]["layers"], 4);
+    EXPECT_EQ(n["params"]["layer2Opacity"], 0.0);
+    EXPECT_EQ(n["params"]["layer2Mode"], "normal");
+    EXPECT_EQ(n["params"]["layer2On"], true);
+    EXPECT_EQ(n["params"]["layer3"], 0.3);
+    EXPECT_EQ(n["params"]["layer4"], 0.2);
+    EXPECT_EQ(linkInto(), "layer4Opacity");
+    EXPECT_EQ(edit.addLayer("stack"), 5);  // on top
+    // Removing the masked layer takes its link and expose with it; the one above comes down.
+    edit.removeLayer("stack", 4);
+    n = node();
+    EXPECT_EQ(n["params"]["layers"], 4);
+    EXPECT_FALSE(n.contains("paramInputs"));
+    EXPECT_EQ(linkInto(), "");
+    EXPECT_TRUE(nlohmann::json::parse(edit.toJson())["exposed"].empty());
+    EXPECT_FALSE(n["params"].contains("layer5"));
+    // The graph evaluates, and the limits hold.
+    EXPECT_NO_THROW(loadGraphJson(edit.toJson()));
+    EXPECT_THROW(edit.removeLayer("stack", 9), GraphError);
+    EXPECT_THROW(edit.layerCount("out"), GraphError);
+    for (int k = edit.layerCount("stack"); k < 8; ++k) edit.addLayer("stack");
+    EXPECT_THROW(edit.addLayer("stack"), GraphError);
+    while (edit.layerCount("stack") > 1) edit.removeLayer("stack", 1);
+    EXPECT_THROW(edit.removeLayer("stack", 1), GraphError);
+}
+
 TEST(GraphEdit, EveryHostEditsAGraphAlike) {
     // Maya's GraphModel and the app's node graph edit through this (graph_edit.h): names, seeds,
     // positions, connections with the type and cycle checks, a compound's ports, the warnings.
@@ -1590,8 +1653,11 @@ TEST(ParamSpecs, EachDefaultIsWrittenOnceInItsSpec) {
             }
         }
     }
-    // The simulation's settings struct starts where the Simulate node's specs do.
-    EXPECT_EQ(SimSettings::fromParams(OperatorRegistry::instance().create(op::kSimulate)->params()).hash(), SimSettings{}.hash());
+    // The simulation's settings struct starts where the Simulate node's specs do, but for realHair:
+    // on for a new node (Simulate 2), off in the struct (the solver's own tests, tuned on bend).
+    SimSettings real;
+    real.realHair = true;
+    EXPECT_EQ(SimSettings::fromParams(OperatorRegistry::instance().create(op::kSimulate)->params()).hash(), real.hash());
     // No operator writes a default a second time: no getter or field there takes a fallback.
     const std::filesystem::path root = std::filesystem::u8path(GROOMLAB_TEST_DATA) / ".." / "..";
     const std::regex fallback(R"((params\(\)|\bp|\bparams)\s*\.\s*get(Bool|Int|Double|String|Vec3|Ramp)\(\s*"[^"]*"\s*,)");
