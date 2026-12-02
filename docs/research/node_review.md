@@ -148,13 +148,13 @@ Each cell names who wins: "GL" is GroomLab; "even" is a tie.
 - **`hairScale`:** the physics leads depend on it, and it is advanced and set per node (Gravity,
   Wind, Jiggle, Wet, Simulate), not once per groom: a groom built at the wrong scale hangs wrong
   until it is set on each.
-- **Width 2 in Maya's level of detail, near (open):** `hair_basics` seen from within its reach
-  (gui_viewport lod_check's near framing) draws about half the ink with displayClumpLod on that it
-  draws off (29 against 69; 55 against 50 with Width 1's tapered tips). Width 2's untapered tips
-  pointing at the camera draw as grey fans with it off and dark with it on, even when every strand
-  is drawn (a coverage rule by each point's most, tried 2026-12-01, kept every strand and lost the
-  same ink): a difference in the LOD items' draw of end-on lines wider than a pixel, not their
-  thinning. Clump packing and keepLength play no part. Mid, far and very far keep their ink.
+- **Width 2 and Maya's level of detail, near (settled 2026-12-01, the check's measure):**
+  lod_check's near framing read half the ink with displayClumpLod on (29 against 69). Against the
+  empty view's own pixels it is 265 against 254, within its tenth (Width 1: 256 against 256). The
+  check took the picture's top 4 rows for the background; near, `hair_basics` now fills them,
+  Width 2's untapered tips drawn there lit with it off and dark with it on, so the two pictures were
+  measured against different backgrounds. It now measures against a shot of the view without the
+  hair. (A coverage rule by each point's most, tried meanwhile, changed nothing and was dropped.)
 
 ### Still open, by what it costs an artist
 

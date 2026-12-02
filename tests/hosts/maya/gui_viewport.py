@@ -579,19 +579,25 @@ COVERAGE_GRAPH = {
 }
 
 
-def band_ink(path, rows):
+def band_ink(path, rows, background=None):
     """How far a capture's pixels in each band of rows (fractions of its height, top 0) are from
-    its background (the mean color of its top 4 rows, above the strands), mean over the band."""
+    its background, mean over the band: the mean color of its top 4 rows (above the strands), or
+    `background`, a capture of the same view without them, pixel by pixel (where strands reach
+    the top of the picture)."""
     from groomlab.ui.qt import QtGui
-    image = QtGui.QImage(path).convertToFormat(QtGui.QImage.Format_RGB32)
-    w, h = image.width(), image.height()
-    data = bytes(image.constBits())[:image.sizeInBytes()]
 
-    def pixel(x, y):
+    def pixels(at):
+        image = QtGui.QImage(at).convertToFormat(QtGui.QImage.Format_RGB32)
+        return image.width(), image.height(), bytes(image.constBits())[:image.sizeInBytes()]
+
+    w, h, data = pixels(path)
+    under = pixels(background)[2] if background else None
+
+    def pixel(source, x, y):
         i = (y * w + x) * 4
-        return data[i + 2], data[i + 1], data[i]
+        return source[i + 2], source[i + 1], source[i]
 
-    top = [pixel(x, y) for y in range(4) for x in range(w)]
+    top = [pixel(data, x, y) for y in range(4) for x in range(w)]
     bg = [sum(p[c] for p in top) / float(len(top)) for c in range(3)]
     out = []
     for lo, hi in rows:
@@ -599,8 +605,9 @@ def band_ink(path, rows):
         total = 0.0
         for y in range(y0, y1):
             for x in range(w):
-                p = pixel(x, y)
-                total += sum(abs(p[c] - bg[c]) for c in range(3))
+                p = pixel(data, x, y)
+                b = pixel(under, x, y) if under else bg
+                total += sum(abs(p[c] - b[c]) for c in range(3))
         out.append(total / float(max((y1 - y0) * w, 1)))
     return out
 
@@ -738,10 +745,10 @@ def coverage_check(snapshots=None):
     cmds.file(new=True, force=True)
 
 
-def image_ink(path):
-    """How far a capture's pixels are from its background (the mean color of its top 4 rows), mean
-    over the whole picture."""
-    return band_ink(path, ((0.0, 1.0),))[0]
+def image_ink(path, background=None):
+    """How far a capture's pixels are from its background (the mean color of its top 4 rows, or
+    `background`'s pixels: band_ink), mean over the whole picture."""
+    return band_ink(path, ((0.0, 1.0),), background)[0]
 
 
 def dense_coverage_check(snapshots=None):
@@ -903,12 +910,17 @@ def lod_check(snapshots=None):
     def inks(name, views):
         """The mean ink with the level of detail on and off over `views` pictures a degree of orbit
         apart (a groom a few dozen pixels across is a few hundred hashed pixels: one picture's ink
-        is as noisy as a tenth)."""
+        is as noisy as a tenth), against the same view without the hair (near, the hair fills the
+        picture's top rows: they are no background there, and Width 2's untapered tips drawn there
+        lit or dark set the two pictures against different backgrounds)."""
         total_on = total_off = 0.0
         for v in range(views):
             on, off, stats = both(name if v == 0 else "%s_%d" % (name, v))
-            total_on += image_ink(on)
-            total_off += image_ink(off)
+            cmds.setAttr(groom + ".visibility", False)
+            background = shot("%s_background" % (name if v == 0 else "%s_%d" % (name, v)))
+            cmds.setAttr(groom + ".visibility", True)
+            total_on += image_ink(on, background)
+            total_off += image_ink(off, background)
             cmds.orbit("persp", rotationAngles=(0, 1.0))
         return total_on / views, total_off / views, stats
 
