@@ -34,7 +34,8 @@ motion before Propagate).
   scalp now (still), as for any history frame; stopped on a frame, or from the second time
   round, they are read. `Simulate` has no loop (a simulation steps from its start frame).
 - **Adding them:** Add Node > Motion in the Graph Editor, or `groomlab.add_wind(groom,
-  direction=(1, 0, 0), strength=0.3, ...)` and `groomlab.add_jiggle(groom, strength=1.0, ...)`.
+  direction=(1, 0, 0), strength=0.05, gust_size=10.0, ...)` and `groomlab.add_jiggle(groom,
+  strength=1.0, stiffness=1.0, ...)` (params left out keep the node's defaults).
   The helpers put the node just before the output, before a Collide or Cards node that ends the
   chain (`groomlab.motion_anchor`): the look is finished when it moves, strands collide where they
   moved to, and cards, exports and renders all take the motion.

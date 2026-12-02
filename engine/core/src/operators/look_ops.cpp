@@ -2901,12 +2901,30 @@ private:
 // lengths; and the strands are matched where their roots sit on the rest scalp (CageBinding; a
 // scalp deforming moves no match). Before: toward the other's shape at its length (a short strand
 // beside long ones stretched), matched by where the roots are now.
+// Whether every strand of `set` grows on `scalp`: its first point where the scalp puts its root now
+// (a strand grown on another scalp, an add_scalp piece's, names a face of its own mesh: its root
+// read on this one lands elsewhere).
+static bool rootedOn(const StrandSet& set, const ScalpMesh& scalp) {
+    for (std::size_t s = 0; s < set.strandCount(); ++s) {
+        if (set.strandPointCount(s) == 0) continue;
+        const StrandRoot& root = set.roots()[s];
+        if (!scalp.contains(root)) return false;
+        const Vec3f at = set.strandPoints(s)[0], here = scalp.position(root);
+        const float scale = 1.0f + std::max({std::abs(at.x), std::abs(at.y), std::abs(at.z)});
+        if (!((here - at).length() <= 1e-3f * scale)) return false;
+    }
+    return true;
+}
+
 void matchAcrossSeam(const StrandSet& own, const StrandSet& other, float blend, float match, StrandSet& out,
                      const ScalpMesh* scalp = nullptr, bool keep = false) {
-    const CageBinding binding(keep ? scalp : nullptr);
+    // At rest only when both sides grow on the scalp (both matched the same way); else by where the
+    // roots are now, as before version 2.
+    const bool atRest = keep && scalp && rootedOn(own, *scalp) && rootedOn(other, *scalp);
+    const CageBinding binding(atRest ? scalp : nullptr);
     auto rootOf = [&](const StrandSet& set, std::size_t s) {
         const Vec3f at = set.strandPoints(s)[0];
-        return keep && scalp ? binding.stablePosition(set.roots()[s], at) : at;
+        return atRest ? binding.stablePosition(set.roots()[s], at) : at;
     };
     // The other side's core strands with a shape to lean toward (2 points or more), by their roots.
     std::vector<Vec3f> otherRoots;

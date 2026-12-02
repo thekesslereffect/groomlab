@@ -1469,9 +1469,11 @@ public:
         const auto* held = static_cast<const Binding*>(state->binding.get());
         if (!held || roots.size() != held->roots.size() || roots.empty() || guideRoots.size() != roots.size()) return false;
         if (!guideWeights.empty() && guideWeights.size() != roots.size()) return false;
-        // (partsFrom auto: the parts this node found on its guides, not the groom's.)
-        const PartsPtr found = params().getString("partsFrom") == "auto" ? lastAutoParts() : nullptr;
-        BindParams b = bindParams(roots.size(), found ? found.get() : groomParts, held->fronts != nullptr);
+        // partsFrom auto: the parts are found on the guides' shapes, which a rebind (their roots
+        // alone) does not have: the guides moving, the parts found before would hold, so the run
+        // binds them in full (run(): autoPartsOf the guides as they are).
+        if (params().getBool("respectParts") && params().getString("partsFrom") == "auto") return false;
+        BindParams b = bindParams(roots.size(), groomParts, held->fronts != nullptr);
         b.guideWeights = guideWeights.empty() ? nullptr : &guideWeights;
         const std::uint64_t key = weighedKey(hashPoints(held->baseKey, roots), guideWeights);
         std::shared_ptr<const Binding> previous;
@@ -3395,10 +3397,6 @@ private:
         autoPartsKey_ = key;
         autoPartsMade_ = true;
         return made;
-    }
-    PartsPtr lastAutoParts() const {
-        const std::lock_guard<std::mutex> lock(autoPartsMutex_);
-        return autoParts_;
     }
     mutable std::mutex autoPartsMutex_;
     mutable PartsPtr autoParts_;

@@ -57,7 +57,8 @@ bool shown(const Operator& op, const std::vector<ParamSpec>& specs, const ParamS
     if (spec.showWhen.above) {
         const double* d = std::get_if<double>(&value);
         const std::int64_t* i = std::get_if<std::int64_t>(&value);
-        const double v = d ? *d : i ? static_cast<double>(*i) : 0.0;
+        const bool* b = std::get_if<bool>(&value);  // (a switch: 1 on, as conditionHolds reads it)
+        const double v = d ? *d : i ? static_cast<double>(*i) : b ? (*b ? 1.0 : 0.0) : 0.0;
         holds = std::holds_alternative<MapRef>(value) || v > *spec.showWhen.above;  // (a map: it varies)
     } else {
         const std::string text = conditionText(value);

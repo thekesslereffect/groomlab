@@ -626,6 +626,54 @@ const char* valueKind(const Value& v) {
 
 }  // namespace
 
+namespace {
+
+// A param keyed, or fed by a wire, under the name a converting rename retired (graph_io keeps those
+// links under the old name, their values in its units): the param it is now (ParamSpec::renamedFrom
+// with a renamedValue other than Same); null for any other name.
+const ParamSpec* retiredTarget(const std::vector<ParamSpec>& specs, const std::string& param) {
+    for (const ParamSpec& s : specs) {
+        if (s.renamedFrom == param && s.renamedValue != ParamSpec::Renamed::Same) return &s;
+    }
+    return nullptr;
+}
+// The old param's number in the new one's terms (graph_io's renamedNumber).
+double retiredNumber(double v, ParamSpec::Renamed how) {
+    switch (how) {
+        case ParamSpec::Renamed::Complement90: return 90.0 - v;
+        case ParamSpec::Renamed::Reciprocal: return v != 0.0 ? 1.0 / v : 0.0;
+        default: return v;
+    }
+}
+// A value set under a retired name, in the new param's terms: a number converted, anything else as it is.
+ParamValue retiredValue(const ParamValue& v, ParamSpec::Renamed how) {
+    if (const double* d = std::get_if<double>(&v)) return retiredNumber(*d, how);
+    if (const std::int64_t* i = std::get_if<std::int64_t>(&v)) return retiredNumber(static_cast<double>(*i), how);
+    return v;
+}
+// A field wired in under a retired name, read in the new param's terms.
+class RetiredField : public FieldValue {
+public:
+    RetiredField(FieldPtr inner, ParamSpec::Renamed how) : inner_(std::move(inner)), how_(how) {}
+    float atRoot(const StrandRoot& root) const override { return f(inner_->atRoot(root)); }
+    float at(const StrandSet& strands, std::size_t s) const override { return f(inner_->at(strands, s)); }
+    float atPoint(const StrandSet& strands, std::size_t s, std::size_t p) const override { return f(inner_->atPoint(strands, s, p)); }
+    bool perPoint() const override { return inner_->perPoint(); }
+    // (A complement's largest is 90 less the inner's least, which a field does not say: 90 bounds it.)
+    float maximum() const override { return how_ == ParamSpec::Renamed::Complement90 ? 90.0f : f(inner_->maximum()); }
+    void validate(const StrandSet& strands) const override { inner_->validate(strands); }
+    bool readsPositions() const override { return inner_->readsPositions(); }
+    bool strandLocal() const override { return inner_->strandLocal(); }
+    float longestRead() const override { return inner_->longestRead(); }
+
+private:
+    float f(float v) const { return static_cast<float>(retiredNumber(static_cast<double>(v), how_)); }
+    FieldPtr inner_;
+    ParamSpec::Renamed how_;
+};
+
+}  // namespace
+
 std::vector<PortSpec> Graph::inputSpecs(NodeId id) const {
     const Node& node = nodeRecord(id);
     std::vector<PortSpec> specs = node.op->inputs();
@@ -634,9 +682,12 @@ std::vector<PortSpec> Graph::inputSpecs(NodeId id) const {
     for (const std::string& p : node.paramInputs) {
         const auto it = std::find_if(params.begin(), params.end(), [&](const ParamSpec& s) { return s.name == p; });
         PortSpec port{p, PortType::Field, true};  // a param its node no longer has (a compound's definition changed)
-        if (it != params.end()) {
-            paramPortSpec(*it, &port);
-            if (it->colorField) port.valueKind = ValueKind::Vec3;
+        // (A name a converting rename retired: its new param's port, under the old name its wire has.)
+        const ParamSpec* spec = it != params.end() ? &*it : retiredTarget(params, p);
+        if (spec) {
+            paramPortSpec(*spec, &port);
+            port.name = p;
+            if (spec->colorField) port.valueKind = ValueKind::Vec3;
         }
         specs.push_back(port);
     }
@@ -645,9 +696,14 @@ std::vector<PortSpec> Graph::inputSpecs(NodeId id) const {
 
 bool Graph::valueSlot(const Node& node, std::size_t k) const {
     if (k >= node.paramInputs.size()) return false;
-    for (const ParamSpec& s : nodeParamSpecs(*node.op)) {
+    const std::vector<ParamSpec> specs = nodeParamSpecs(*node.op);
+    for (const ParamSpec& s : specs) {
         PortSpec port;
         if (s.name == node.paramInputs[k]) return paramPortSpec(s, &port) && port.type == PortType::Value;
+    }
+    if (const ParamSpec* now = retiredTarget(specs, node.paramInputs[k])) {  // (a converting rename's old name)
+        PortSpec port;
+        return paramPortSpec(*now, &port) && port.type == PortType::Value;
     }
     return false;
 }
@@ -670,8 +726,9 @@ void Graph::setParamInputs(NodeId id, std::vector<std::string> params) {
     const auto ports = node.op->inputs();
     const std::vector<ParamSpec> specs = nodeParamSpecs(*node.op);
     for (const std::string& p : params) {
-        const auto spec = std::find_if(specs.begin(), specs.end(), [&](const ParamSpec& s) { return s.name == p; });
-        if (spec == specs.end()) throw GraphError(node.op->typeName() + " has no param '" + p + "' to expose");
+        auto named = std::find_if(specs.begin(), specs.end(), [&](const ParamSpec& s) { return s.name == p; });
+        const ParamSpec* spec = named != specs.end() ? &*named : retiredTarget(specs, p);  // (a retired name: its new param's)
+        if (!spec) throw GraphError(node.op->typeName() + " has no param '" + p + "' to expose");
         if (!paramPortSpec(*spec, nullptr)) {
             throw GraphError(node.op->typeName() + " param '" + p + "' cannot be an input: " +
                              (spec->port == ParamSpec::Port::None ? "it sets the node's own ports"
@@ -699,6 +756,7 @@ const ParamValue* keyedKind(const Operator& op, const std::string& param, const 
     for (const ParamSpec& s : specs) {
         if (s.name == param) *spec = &s;
     }
+    if (!*spec) *spec = retiredTarget(specs, param);  // (a converting rename's old name: the new param's)
     if (*spec) return &(*spec)->defaultValue;
     return op.params().has(param) ? &op.params().get(param) : nullptr;
 }
@@ -737,8 +795,9 @@ void Graph::setParamControls(NodeId id, std::map<std::string, std::vector<std::s
             continue;
         }
         // No longer linked: back to its own value if the last evaluation set it.
-        if (keyed.hasApplied && node.op->params().has(param) && sameParam(node.op->params().get(param), keyed.applied)) {
-            node.op->params().set(param, keyed.own);
+        const std::string& set = keyed.target.empty() ? param : keyed.target;
+        if (keyed.hasApplied && node.op->params().has(set) && sameParam(node.op->params().get(set), keyed.applied)) {
+            node.op->params().set(set, keyed.own);
         }
         it = node.keyed.erase(it);
     }
@@ -750,7 +809,8 @@ ParamSet Graph::storedParams(NodeId id) const {
     out.clearFields();
     for (const auto* set : {&node.keyed, &node.driven}) {
         for (const auto& [param, keyed] : *set) {
-            if (keyed.hasApplied && out.has(param) && sameParam(out.get(param), keyed.applied)) out.set(param, keyed.own);
+            const std::string& name = keyed.target.empty() ? param : keyed.target;  // (a retired name's: its new param)
+            if (keyed.hasApplied && out.has(name) && sameParam(out.get(name), keyed.applied)) out.set(name, keyed.own);
         }
     }
     return out;
@@ -770,8 +830,9 @@ void Graph::releaseDriven(Node& node) {
         }
         // No Value sets it now: back to its own value, if what it holds is what the input set.
         const Node::Keyed& d = it->second;
-        if (d.hasApplied && node.op->params().has(it->first) && sameParam(node.op->params().get(it->first), d.applied)) {
-            node.op->params().set(it->first, d.own);
+        const std::string& set = d.target.empty() ? it->first : d.target;
+        if (d.hasApplied && node.op->params().has(set) && sameParam(node.op->params().get(set), d.applied)) {
+            node.op->params().set(set, d.own);
         }
         it = node.driven.erase(it);
     }
@@ -794,8 +855,11 @@ void Graph::applyValueInputs(NodeId id, const EvalContext& ctx, Keys& keys, Tran
         if (slot >= node.inputs.size() || node.inputs[slot] == kNoNode || !valueSlot(node, k)) continue;
         const std::string& param = node.paramInputs[k];
         if (specs.empty()) specs = nodeParamSpecs(*node.op);
-        const auto spec = std::find_if(specs.begin(), specs.end(), [&](const ParamSpec& s) { return s.name == param; });
-        if (spec == specs.end()) continue;
+        const auto named = std::find_if(specs.begin(), specs.end(), [&](const ParamSpec& s) { return s.name == param; });
+        // (Under a name a converting rename retired: the new param, the value in the old units converted.)
+        const ParamSpec* spec = named != specs.end() ? &*named : retiredTarget(specs, param);
+        if (!spec) continue;
+        const std::string& target = spec->name;
         auto fail = [&](const std::string& message) {
             const std::string what = node.op->typeName() + " param '" + param + "' " + message;
             throw GraphError(node.label.empty() ? what : "node '" + node.label + "': " + what);
@@ -819,11 +883,13 @@ void Graph::applyValueInputs(NodeId id, const EvalContext& ctx, Keys& keys, Tran
         } catch (const GraphError& e) {
             fail(std::string("is fed a value it cannot take: ") + e.what());
         }
+        if (target != param) set = retiredValue(set, spec->renamedValue);
         Node::Keyed& d = node.driven[param];
-        const ParamValue current = node.op->params().has(param) ? node.op->params().get(param) : spec->defaultValue;
+        if (target != param) d.target = target;
+        const ParamValue current = node.op->params().has(target) ? node.op->params().get(target) : spec->defaultValue;
         // Set since the last evaluation (loaded, edited): its own value.
         if (!d.hasApplied || !sameParam(current, d.applied)) d.own = current;
-        node.op->params().set(param, set);
+        node.op->params().set(target, set);
         d.applied = set;
         d.hasApplied = true;
         node.drivenVaries = node.drivenVaries || varies;
@@ -850,8 +916,11 @@ void Graph::applyControls(const EvalContext& ctx) {
             const ParamSpec* spec = nullptr;
             const ParamValue* kind = keyedKind(op, param, &spec);
             if (!kind) continue;
+            // (Under a name a converting rename retired: the new param, the controls' values converted.)
+            const std::string target = spec ? spec->name : param;
             Node::Keyed& keyed = node.keyed[param];
-            const ParamValue current = op.params().has(param) ? op.params().get(param) : *kind;
+            if (target != param) keyed.target = target;
+            const ParamValue current = op.params().has(target) ? op.params().get(target) : *kind;
             // Set since the last evaluation (loaded, edited, a compound's exposed value): its own value.
             if (!keyed.hasApplied || !sameParam(current, keyed.applied)) keyed.own = current;
             float values[3] = {0.0f, 0.0f, 0.0f};
@@ -875,8 +944,9 @@ void Graph::applyControls(const EvalContext& ctx) {
                 } else {
                     value = static_cast<double>(values[0]);
                 }
+                if (target != param) value = retiredValue(value, spec->renamedValue);
             }
-            op.params().set(param, value);
+            op.params().set(target, value);
             keyed.applied = value;
             keyed.hasApplied = true;
         }
@@ -1481,14 +1551,27 @@ std::vector<Value> Graph::evaluateWithKeys(NodeId id, const EvalContext& graphCt
         const auto ownSpecs = node.op->inputs();
         // Exposed params: plug the connected fields in for this evaluation only.
         ParamSet& params = node.op->params();
+        std::vector<ParamSpec> exposedSpecs;
         for (std::size_t k = 0; k < node.paramInputs.size(); ++k) {
-            if (FieldPtr field = valueAs<FieldPtr>(inputValues[own + k])) params.setField(node.paramInputs[k], field);
-            if (CurvePtr curve = valueAs<CurvePtr>(inputValues[own + k])) params.setCurve(node.paramInputs[k], curve);
+            // (Under a name a converting rename retired: the field plugged into the new param, read
+            // in its terms.)
+            std::string name = node.paramInputs[k];
+            const ParamSpec* retired = nullptr;
+            if (!params.has(name)) {
+                if (exposedSpecs.empty()) exposedSpecs = nodeParamSpecs(*node.op);
+                retired = retiredTarget(exposedSpecs, name);
+                if (retired) name = retired->name;
+            }
+            auto plug = [&](FieldPtr field) {
+                params.setField(name, retired ? FieldPtr(std::make_shared<RetiredField>(std::move(field), retired->renamedValue)) : std::move(field));
+            };
+            if (FieldPtr field = valueAs<FieldPtr>(inputValues[own + k])) plug(std::move(field));
+            if (CurvePtr curve = valueAs<CurvePtr>(inputValues[own + k])) params.setCurve(name, curve);
             // A Value in a Field slot: its number on every strand (one in a Value slot set the
             // param already: applyValueInputs).
             const UniformPtr uniform = valueAs<UniformPtr>(inputValues[own + k]);
             if (uniform && !node.driven.count(node.paramInputs[k])) {
-                if (const FieldPtr constant = uniformField(*uniform)) params.setField(node.paramInputs[k], constant);
+                if (const FieldPtr constant = uniformField(*uniform)) plug(constant);
             }
         }
         // Its affect (commonParamSpecs; a field plugged into it too): all (as ever), none (its input

@@ -1268,6 +1268,7 @@ private:
             ParamValue own;      // the param's own value (what it was before the controls set it)
             ParamValue applied;  // what the last evaluation set it to
             bool hasApplied = false;
+            std::string target;  // the param it sets, when linked under a name a rename retired (else the key's)
         };
         std::map<std::string, Keyed> keyed;  // per linked param
         std::map<std::string, Keyed> driven;  // per param a Value input sets (applyValueInputs)

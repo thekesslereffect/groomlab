@@ -6355,6 +6355,33 @@ TEST(Merge, AStrandMeetingLongerHairAtTheSeamKeepsItsLength) {
     }
 }
 
+TEST(Merge, AStrandFromAnotherScalpMatchesWhereItGrows) {
+    // a grows on the scalp; b on another one (an add_scalp piece's): its roots name faces of that
+    // mesh, here faces of this scalp far from where b grows. Read on this scalp they would match
+    // b's strands at the wrong places; the seam is matched by where the roots are, as without one.
+    auto rested = std::make_shared<ScalpMesh>(*test::makePlane(4, 1.0f));
+    rested->setRestPoints(rested->points());  // (a rest pose: Merge 2 matches its own scalp's strands there)
+    const std::shared_ptr<const ScalpMesh> scalp = rested;
+    auto a = std::make_shared<StrandSet>(*strandRow(0.0f, 0.5f, 50, {0, 1, 0}, 0));
+    auto b = std::make_shared<StrandSet>(*strandRow(0.5f, 1.0f, 50, {1, 0, 0}, 1000));
+    for (std::size_t s = 0; s < a->strandCount(); ++s) a->mutableRoots()[s] = scalp->closestPoint(a->strandPoints(s)[0]).root;
+    for (std::size_t s = 0; s < b->strandCount(); ++s) {
+        const Vec3f p = b->strandPoints(s)[0];
+        b->mutableRoots()[s] = scalp->closestPoint({1.0f - p.x, 0.0f, 0.9f}).root;  // (another mesh's face)
+    }
+    auto merge = OperatorRegistry::instance().create(op::kMerge);
+    merge->params().set("seamWidth", 0.2);
+    EvalContext plain;
+    const auto without = valueAs<StrandsPtr>(merge->evaluate(plain, {StrandsPtr(a), StrandsPtr(b)}));
+    ExternalInputs ext;
+    ext.set("scalp", MeshPtr(scalp), 1);
+    EvalContext withScalp;
+    withScalp.externals = &ext;
+    const auto with = valueAs<StrandsPtr>(merge->evaluate(withScalp, {StrandsPtr(a), StrandsPtr(b)}));
+    ASSERT_EQ(with->pointCount(), without->pointCount());
+    EXPECT_EQ(with->positions(), without->positions());
+}
+
 // ---------------------------------------------------------------------------
 
 // The preview must show the render: a strand kept at a lower preview density

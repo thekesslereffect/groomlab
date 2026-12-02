@@ -91,7 +91,12 @@ bool renameRetiredParams(json& node, std::vector<std::pair<std::string, std::str
     const std::vector<RetiredParam>& retired = retiredParamsOf(type->get<std::string>());
     bool renamed = false;
     for (const RetiredParam& r : retired) {
-        renames->emplace_back(r.old, r.now);
+        // A value read in other terms (a reciprocal, a complement): its stored value converted below,
+        // but a keyed control or a wired input stays under the old name, its values in the old
+        // units, for the graph to convert as it applies them (Graph::applyControls,
+        // applyValueInputs: ParamSpec::renamedFrom).
+        const bool converts = r.how != ParamSpec::Renamed::Same;
+        if (!converts) renames->emplace_back(r.old, r.now);
         if (node.contains("params") && node["params"].is_object()) {
             json& params = node["params"];
             if (params.contains(r.old)) {
@@ -100,7 +105,7 @@ bool renameRetiredParams(json& node, std::vector<std::pair<std::string, std::str
                 renamed = true;
             }
         }
-        if (node.contains("paramInputs") && node["paramInputs"].is_array()) {
+        if (!converts && node.contains("paramInputs") && node["paramInputs"].is_array()) {
             for (json& p : node["paramInputs"]) {
                 if (p.is_string() && p.get<std::string>() == r.old) {
                     p = r.now;
@@ -108,7 +113,7 @@ bool renameRetiredParams(json& node, std::vector<std::pair<std::string, std::str
                 }
             }
         }
-        if (node.contains("paramControls") && node["paramControls"].is_object() && node["paramControls"].contains(r.old)) {
+        if (!converts && node.contains("paramControls") && node["paramControls"].is_object() && node["paramControls"].contains(r.old)) {
             json& controls = node["paramControls"];
             if (!controls.contains(r.now)) controls[r.now] = controls[r.old];
             controls.erase(r.old);
