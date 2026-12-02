@@ -2660,17 +2660,33 @@ struct NoiseFade {
     std::size_t strands = 0, faded = 0, segmentsNeeded = 0;
 };
 NoiseFade noiseFade(const StrandSet& strands, float frequency, bool perLength) {
+    // In parallel blocks (every evaluation asks): each its counts and longest strand.
+    constexpr std::size_t kBlock = 4096;
+    struct Block {
+        std::size_t strands = 0, faded = 0;
+        double longest = 0.0;  // in cells
+    };
+    const std::size_t count = strands.strandCount();
+    std::vector<Block> blocks((count + kBlock - 1) / kBlock);
+    parallelFor(0, blocks.size(), [&](std::size_t b) {
+        Block& block = blocks[b];
+        for (std::size_t s = b * kBlock, end = std::min(count, s + kBlock); s < end; ++s) {
+            const std::size_t n = strands.strandPointCount(s);
+            if (n < 2) continue;
+            const double cells = static_cast<double>(frequency) * (perLength ? arcLength(strands.strandPoints(s), n) : 1.0);
+            float base = 1.0f;
+            octaveWeights(static_cast<float>(cells / static_cast<double>(n - 1)), 1, &base);
+            ++block.strands;
+            if (base < 0.75f) ++block.faded;
+            block.longest = std::max(block.longest, cells);
+        }
+    }, 1);
     NoiseFade fade;
-    double longest = 0.0;  // in cells
-    for (std::size_t s = 0; s < strands.strandCount(); ++s) {
-        const std::size_t n = strands.strandPointCount(s);
-        if (n < 2) continue;
-        const double cells = static_cast<double>(frequency) * (perLength ? arcLength(strands.strandPoints(s), n) : 1.0);
-        float base = 1.0f;
-        octaveWeights(static_cast<float>(cells / static_cast<double>(n - 1)), 1, &base);
-        ++fade.strands;
-        if (base < 0.75f) ++fade.faded;
-        longest = std::max(longest, cells);
+    double longest = 0.0;
+    for (const Block& block : blocks) {
+        fade.strands += block.strands;
+        fade.faded += block.faded;
+        longest = std::max(longest, block.longest);
     }
     fade.segmentsNeeded = static_cast<std::size_t>(std::ceil(2.0 * longest));
     return fade;

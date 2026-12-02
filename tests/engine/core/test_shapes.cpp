@@ -630,7 +630,7 @@ std::shared_ptr<StrandSet> hanging(std::size_t n, float length, float sway = 0.0
                            (sway + lean) * (1.0f - std::cos(2.0f * t * t)));
         }
         strands->addStrand(static_cast<StrandId>(k + 1), pts);
-        ids.push_back(static_cast<float>(k / 3));
+        ids.back() = static_cast<float>(k / 3);
     }
     return strands;
 }
@@ -719,6 +719,41 @@ TEST(Curl, KeepLengthReachesAlikeAtAnyPointCount) {
             const StrandsPtr coarse = curled(hanging(n, 10.0f, 0.5f), params);
             for (std::size_t s = 0; s < coarse->strandCount(); ++s) {
                 EXPECT_NEAR(reachOf(*coarse, s), reachOf(*dense, s), 0.1f) << shape << " at " << n << " points, strand " << s;
+            }
+        }
+    }
+}
+
+TEST(Curl, KeepLengthFourSideBySideIsEachAlone) {
+    // The CPU's four strands side by side (look.slang curlFourKeeping): what a strand gets alone
+    // (curlStrandKeepingLength), to the bit, on its own points as the axis, on more points than
+    // the axis has samples, and past the points it takes. By clump: strands 4 to 6 are 0 to 2
+    // again, left over from the first four.
+    for (const std::size_t n : {3u, 17u, 32u, 33u, 90u, 140u}) {
+        for (const char* shape : {"helix", "wave", "zigzag"}) {
+            SCOPED_TRACE(std::string(shape) + " at " + std::to_string(n) + " points");
+            std::map<std::string, ParamValue> params{{"radius", 0.5}, {"frequency", 0.4}, {"randomness", 0.5}, {"tolerance", 0.0},
+                                                     {"keepLength", true}, {"shape", std::string(shape)}};
+            const StrandsPtr sway = hanging(n, 10.0f, 1.0f);
+            auto four = std::make_shared<StrandSet>();
+            for (std::size_t s = 0; s < 4; ++s) four->addStrand(static_cast<StrandId>(s + 1), {sway->strandPoints(s), sway->strandPoints(s) + n});
+            const StrandsPtr together = curled(four, params);
+            for (std::size_t s = 0; s < 4; ++s) {
+                auto one = std::make_shared<StrandSet>();
+                one->addStrand(static_cast<StrandId>(s + 1), {sway->strandPoints(s), sway->strandPoints(s) + n});
+                const StrandsPtr alone = curled(one, params);
+                for (std::size_t i = 0; i < n; ++i) ASSERT_EQ(together->strandPoints(s)[i], alone->strandPoints(0)[i]) << s << " at " << i;
+            }
+            auto clump = std::make_shared<StrandSet>();
+            std::vector<float>& ids = clump->addStrandChannel("clumpId", -1.0f);
+            for (std::size_t k = 0; k < 7; ++k) {
+                clump->addStrand(static_cast<StrandId>(k + 1), {sway->strandPoints(k % 4), sway->strandPoints(k % 4) + n});
+                ids.back() = 0.0f;
+            }
+            params["coherence"] = std::string("clump");
+            const StrandsPtr locks = curled(clump, params);
+            for (std::size_t k = 0; k < 3; ++k) {
+                for (std::size_t i = 0; i < n; ++i) ASSERT_EQ(locks->strandPoints(k)[i], locks->strandPoints(k + 4)[i]) << k << " at " << i;
             }
         }
     }

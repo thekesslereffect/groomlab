@@ -2956,6 +2956,10 @@ float noiseArcTo(uint begin, uint i) {
     for (uint k = 1; k <= i; ++k) arc = arc + lengthExact(loadPoint(begin + k) - loadPoint(begin + k - 1));
     return arc;
 }
+// The same from a profile's walk along the strand: what it has summed already (a profile by arc
+// length; else summed here).
+float noiseArcAlong(Along a, uint i) { return profileByArc() ? a.arc : noiseArcTo(a.begin, i); }
+float noiseLengthAlong(Along a) { return profileByArc() ? a.total : noiseArcTo(a.begin, a.n - 1); }
 
 // Kinky: knot k's offset, and the offset at u knots along, straight between
 // the knots around it.
@@ -3029,11 +3033,9 @@ void noiseStrand(uint s, uint begin, uint n) {
     const float length = gFlag.z == 0u && gFlag.y != 0u ? strandLength(begin, n) : 0.0f;
     const float3 base = strandData(s).xyz;
     const float f = noiseFrequency(s);
-    // Strand space per length (version 3): each point by its arc length (noiseArcTo's sums, step by
-    // step), the octaves faded by the strand's segments' mean length.
+    // Strand space per length (version 3): each point by its arc length (noiseArcTo's sums, the
+    // profile's walk's), the octaves faded by the strand's segments' mean length.
     const bool perLength = gFlag.y == 0u && noisePerLength();
-    const float total = perLength && gFlag.z == 0u ? noiseArcTo(begin, n - 1) : 0.0f;
-    PRECISE float arc = 0.0f;
     KinkKnots knots;
     knots.k = 0.0f;
     knots.below = float3(0.0f, 0.0f, 0.0f);
@@ -3042,17 +3044,16 @@ void noiseStrand(uint s, uint begin, uint n) {
     Along along = alongStart(begin, n);
     for (uint i = 1; i < n; ++i) {
         const float3 v = loadPoint(begin + i);
-        if (perLength) arc = arc + lengthExact(v - loadPoint(begin + i - 1));
         const float a = noiseAmplitude(s, i, n, begin + i, profileAlong(along, i));
         float3 moved = v;
         if (a != 0.0f) {
-            const float u = perLength ? arc * f : paramAt(i, n) * f;
+            const float u = perLength ? noiseArcAlong(along, i) * f : paramAt(i, n) * f;
             if (gFlag.z != 0u) {
                 moved = v + kinkAlong(knots, base, u) * a;
             } else {
                 const float3 q = gFlag.y != 0 ? v * f : base + float3(0, 0, u);
                 const float segments = float(n - 1);
-                const float spacing = gFlag.y != 0 ? length * f / segments : perLength ? total * f / segments : f / segments;
+                const float spacing = gFlag.y != 0 ? length * f / segments : perLength ? noiseLengthAlong(along) * f / segments : f / segments;
                 moved = v + vectorNoise(q, spacing) * a;
             }
         }
@@ -3099,6 +3100,7 @@ float3 cachedNoise(inout NoiseCache c, float3 p) {
 }
 
 // The CPU's NoiseCS: smooth noise in strand space through the strand's cache.
+#define NOISE_ARCS 128
 void noiseStrandAlone(uint s, uint begin, uint n) {
     if (gFlag.z != 0u || gFlag.y != 0u || n < 2) {  // kinky or world space: as the GPU's
         noiseStrand(s, begin, n);
@@ -3108,8 +3110,29 @@ void noiseStrandAlone(uint s, uint begin, uint n) {
     // length (version 3), each point by its arc length, as noiseStrand's.
     const float f = noiseFrequency(s);
     const bool perLength = noisePerLength();
-    const float spacing = (perLength ? noiseArcTo(begin, n - 1) * f : f) / float(n - 1);
-    PRECISE float arc = 0.0f;
+    // (A strand of up to NOISE_ARCS points: its arcs summed once, for its length and at its points.)
+    const bool kept = perLength && profileByArc() && !profileAbsolute() && n <= uint(NOISE_ARCS);
+    float arcs[NOISE_ARCS] = {};
+    Along along;
+    if (kept) {
+        along.begin = begin;
+        along.n = n;
+        along.at = 0u;
+        along.arc = 0.0f;
+        PRECISE float arc = 0.0f;
+        arcs[0] = 0.0f;
+        float3 before = loadPoint(begin);
+        for (uint i = 1; i < n; ++i) {
+            const float3 v = loadPoint(begin + i);
+            arc = arc + lengthExact(v - before);
+            arcs[i] = arc;
+            before = v;
+        }
+        along.total = arc;
+    } else {
+        along = alongStart(begin, n);
+    }
+    const float spacing = (perLength ? noiseLengthAlong(along) * f : f) / float(n - 1);
     uint2 seeds[8];
     float weights[8];
     float cells = spacing;
@@ -3121,16 +3144,21 @@ void noiseStrandAlone(uint s, uint begin, uint n) {
     NoiseCache cache;
     noiseCacheStart(cache, gFlag.x, seeds, weights);
     const float3 offset = strandData(s).xyz;
-    Along along = alongStart(begin, n);
     for (uint i = 1; i < n; ++i) {
         const float3 v = loadPoint(begin + i);
-        if (perLength) arc = arc + lengthExact(v - loadPoint(begin + i - 1));
-        const float a = noiseAmplitude(s, i, n, begin + i, profileAlong(along, i));
+        float profile;
+        if (kept) {
+            along.arc = arcs[i];
+            profile = rampAtExact(gRamp, along.total > 1e-12f ? min(divExact(along.arc, along.total), 1.0f) : paramAt(i, n));
+        } else {
+            profile = profileAlong(along, i);
+        }
+        const float a = noiseAmplitude(s, i, n, begin + i, profile);
         if (a == 0.0f) {
             storePoint(gOut, begin + i, v);
             continue;
         }
-        const float3 q = offset + float3(0, 0, perLength ? arc * f : paramAt(i, n) * f);
+        const float3 q = offset + float3(0, 0, perLength ? noiseArcAlong(along, i) * f : paramAt(i, n) * f);
         storePoint(gOut, begin + i, v + cachedNoise(cache, q) * a);
     }
 }
@@ -4306,6 +4334,184 @@ FrameLanes reflectLanes(FrameLanes f, Lanes3 v1, Lanes3 t1) {
     return o;
 }
 
+// The slopes at a polyline's points (strandSlope's, walkSlope's) from its secants and lengths, a
+// lane each: point k of n (3 or more).
+Lanes3 slopeAtLanes(Lanes3 s0, float4 h0, Lanes3 s1, float4 h1, uint k, uint n) {
+    return slopeLanes(s0, h0, s1, h1, k == 0u ? 0u : k + 1u == n ? 2u : 1u);
+}
+// segmentArc to u, a lane each.
+float4 arcLanes(Lanes3 p0, Lanes3 p1, Lanes3 d0, Lanes3 d1, float4 h, float u) {
+    const Lanes3 dd = subLanes(p1, p0), a = scaleLanes(d0, h), b = scaleLanes(d1, h);
+    return 0.5f * u * (hermiteSpeedLanes(dd, a, b, u * CURL_GAUSS0) + hermiteSpeedLanes(dd, a, b, u * CURL_GAUSS1));
+}
+// hermiteAt, a lane each.
+Lanes3 hermiteLanes(Lanes3 p0, Lanes3 p1, Lanes3 d0, Lanes3 d1, float4 h, float u) {
+    const Lanes3 dd = subLanes(p1, p0), a = scaleLanes(d0, h), b = scaleLanes(d1, h);
+    const float u2 = u * u;
+    return addLanes(addLanes(addLanes(p0, scaleLanes(dd, float4(u2 * (3.0f - 2.0f * u)))), scaleLanes(a, float4(u * (1.0f - u) * (1.0f - u)))),
+                    scaleLanes(b, float4(u2 * (u - 1.0f))));
+}
+
+// Strands first to first + 3 curled keeping their length (curlStrandKeepingLength), their own
+// curves and axes made side by side once, where each strand would walk them point by point (its
+// slopes, arcs and frames, again behind for where its points are placed): unspaced, 3 to
+// CURL_KEEP_POINTS points, all of one axis kind. False: left to curlStrand.
+#define CURL_KEEP_POINTS 128
+bool curlFourKeeping(uint first) {
+    if (first + 4u > gStrandCount || curlSpaced()) return false;
+    const uint n = strandCountOf(first);
+    if (n < 3u || n > uint(CURL_KEEP_POINTS)) return false;
+    const bool byClump = gFlag.z != 0u;
+    uint begin[4], clump[4];
+    for (uint l = 0; l < 4u; ++l) {
+        if (strandCountOf(first + l) != n) return false;
+        begin[l] = strandBegin(first + l);
+        clump[l] = byClump ? gAux0.Load((first + l) * 4) : 0xffffffffu;
+        if (byClump && clump[l] == 0xffffffffu) return false;
+    }
+    // The strands' own curves.
+    Lanes3 p[CURL_KEEP_POINTS], s[CURL_KEEP_POINTS], d[CURL_KEEP_POINTS];
+    float4 h[CURL_KEEP_POINTS], seg[CURL_KEEP_POINTS], arcs[CURL_KEEP_POINTS];
+    const Lanes3 none = lanes3(float3(0.0f), float3(0.0f), float3(0.0f), float3(0.0f));
+    for (uint k = 0; k < n; ++k) p[k] = lanes3(loadPoint(begin[0] + k), loadPoint(begin[1] + k), loadPoint(begin[2] + k), loadPoint(begin[3] + k));
+    for (uint k = 0; k + 1u < n; ++k) {
+        const Lanes3 v = subLanes(p[k + 1u], p[k]);
+        h[k] = sqrt(dotLanes(v, v));
+        s[k] = unitLanesOr(v, h[k], none);
+    }
+    for (uint k = 0; k < n; ++k) {
+        const uint a = k == 0u ? 0u : k + 1u == n ? n - 3u : k - 1u;
+        d[k] = slopeAtLanes(s[a], h[a], s[a + 1u], h[a + 1u], k, n);
+    }
+    arcs[0] = float4(0.0f);
+    for (uint k = 0; k + 1u < n; ++k) {
+        seg[k] = wholeArcLanes(p[k], p[k + 1u], d[k], d[k + 1u], h[k]);
+        arcs[k + 1u] = arcs[k] + seg[k];
+    }
+    // Their own axes: the frames at their samples (their points, or CURL_SAMPLES on their curves,
+    // those with their slopes and the arc at each point's share).
+    const uint m = min(n, uint(CURL_SAMPLES));
+    Lanes3 x[CURL_SAMPLES] = {}, sx[CURL_SAMPLES] = {}, dx[CURL_SAMPLES] = {};
+    float4 hx[CURL_SAMPLES] = {}, arcX[CURL_SAMPLES] = {}, parcs[CURL_KEEP_POINTS] = {};
+    FrameLanes frames[CURL_SAMPLES] = {};
+    if (!byClump) {
+        float3 t0[4], n0[4], b0[4];
+        for (uint l = 0; l < 4u; ++l) {
+            const float4 root = asfloat(gStrandData.Load4((gTable.y + first + l) * 16));
+            const Frame f = ownAxisStart(begin[l], n, root.w != 0.0f ? root.xyz : float3(0.0f, 0.0f, 0.0f)).f;
+            t0[l] = f.t;
+            n0[l] = f.n;
+            b0[l] = f.b;
+        }
+        FrameLanes f;
+        f.t = lanes3(t0);
+        f.n = lanes3(n0);
+        f.b = lanes3(b0);
+        frames[0] = f;
+        if (m == n) {
+            for (uint k = 0; k < n; ++k) {
+                x[k] = p[k];
+                dx[k] = d[k];
+                hx[k] = h[k];
+                arcX[k] = arcs[k];
+            }
+        } else {
+            for (uint k = 0; k < m; ++k) {
+                const float at = float(k) / float(m - 1u) * float(n - 1u);
+                const uint i = at <= 0.0f ? 0u : min(uint(at), n - 2u);
+                const float u = at - float(i);
+                if (u == 0.0f) {
+                    x[k] = p[i];
+                } else {
+                    x[k] = hermiteLanes(p[i], p[i + 1u], d[i], d[i + 1u], h[i], u);
+                }
+            }
+            for (uint k = 0; k + 1u < m; ++k) {
+                const Lanes3 v = subLanes(x[k + 1u], x[k]);
+                hx[k] = sqrt(dotLanes(v, v));
+                sx[k] = unitLanesOr(v, hx[k], none);
+            }
+            for (uint k = 0; k < m; ++k) {
+                const uint a = k == 0u ? 0u : k + 1u == m ? m - 3u : k - 1u;
+                dx[k] = slopeAtLanes(sx[a], hx[a], sx[a + 1u], hx[a + 1u], k, m);
+            }
+            arcX[0] = float4(0.0f);
+            for (uint k = 1; k < m; ++k) arcX[k] = arcX[k - 1u] + wholeArcLanes(x[k - 1u], x[k], dx[k - 1u], dx[k], hx[k - 1u]);
+        }
+        for (uint k = 1; k < m; ++k) {
+            f = reflectLanes(f, subLanes(x[k], x[k - 1u]), unitLanesOr(dx[k], sqrt(dotLanes(dx[k], dx[k])), f.t));
+            frames[k] = f;
+        }
+        for (uint i = 1; i < n; ++i) {
+            const float xs = paramAt(i, n) * float(m - 1u);
+            const uint k = min(uint(max(xs, 0.0f)), m - 2u);
+            const float u = xs - float(k);
+            parcs[i] = arcX[k];
+            if (u > 0.0f) parcs[i] = arcX[k] + arcLanes(x[k], x[k + 1u], dx[k], dx[k + 1u], hx[k], u);
+        }
+    }
+    // Each strand's points curled (curlStrandKeepingLength's).
+    for (uint l = 0; l < 4u; ++l) {
+        const uint strand = first + l;
+        const uint b = begin[l];
+        storePoint(gOut, b, loadPoint(b));  // the root stays
+        const float strandRadius = fieldPerPoint(0) ? 0.0f : fieldAt(0, gValue.x, strand, 0);
+        const float4 draw = byClump ? asfloat(gAux2.Load4((clump[l] * 8 + 4) * 4)) : strandData(strand);
+        const CurlNumbers cn = curlNumbersAt(byClump ? gAux2.Load((clump[l] * 8 + 3) * 4) : strand);
+        const float phase = kTwoPi * (cn.phase + cn.phaseRandom * draw.x);
+        const float vary = 1.0f + cn.randomness * (-1.0f + 2.0f * draw.y);
+        const float frequency = cn.frequency * (1.0f + 0.5f * cn.randomness * (-1.0f + 2.0f * draw.z));
+        const float plane = kTwoPi * draw.w;
+        const uint key = curlSpacingKey(draw);
+        float reach = 0.0f, hairBefore = 0.0f, rBefore = 0.0f, angleBefore = phase;
+        uint j = 0u;
+        for (uint i = 1; i < n; ++i) {
+            const float hair = arcs[i][l], t = paramAt(i, n);
+            float parc = parcs[i][l];
+            if (byClump) {
+                Frame unused;
+                float stretchThere;
+                clumpAxisAt(clump[l], t, unused, parc, stretchThere);
+            }
+            CurlTurn c = curlTurnOf(strand, b, i, n, parc, phase, vary, frequency, key, strandRadius, 0.0f, cn.spacing);
+            const float most = curlRateAt(t, parc, frequency, cn.spacing, key, 0.0f) * curlSlopeShare();
+            if (most > 0.0f) c.r = clamp(c.r, -CURL_MOST_SLOPE / most, CURL_MOST_SLOPE / most);
+            const float ds = hair - hairBefore;
+            c.r = curlRadiusWithin(rBefore, c.r, ds, c.angle - angleBefore);
+            reach += ds * curlReachShare(ds, rBefore, angleBefore, c.r, c.angle);
+            while (reach > arcs[j + 1u][l] && j + 2u < n) j += 1u;
+            const float run = seg[j][l];
+            const float u = run > 0.0f ? clamp((reach - arcs[j][l]) / run, 0.0f, 1.0f) : 0.0f;
+            const float3 p0 = laneOf(p[j], l), p1 = laneOf(p[j + 1u], l), d0 = laneOf(d[j], l), d1 = laneOf(d[j + 1u], l);
+            const float hj = h[j][l];
+            const float3 at = u > 0.0f ? hermiteAt(p0, p1, d0, d1, hj, u) : p0;
+            Frame fr;
+            const float share = (float(j) + u) / float(n - 1u);
+            if (byClump) {
+                float parcThere, stretchThere;
+                clumpAxisAt(clump[l], share, fr, parcThere, stretchThere);
+            } else {
+                const float xs = share * float(m - 1u);
+                const uint k = min(uint(max(xs, 0.0f)), m - 2u);
+                const float ux = xs - float(k);
+                fr.t = laneOf(frames[k].t, l);
+                fr.n = laneOf(frames[k].n, l);
+                fr.b = laneOf(frames[k].b, l);
+                if (ux > 0.0f) {
+                    const float3 x0 = laneOf(x[k], l), x1 = laneOf(x[k + 1u], l), e0 = laneOf(dx[k], l), e1 = laneOf(dx[k + 1u], l);
+                    const float hk = hx[k][l];
+                    fr = reflectFrameBy(fr, hermiteStep(x0, x1, e0, e1, hk, ux), tangentOf(hermiteDerivative(x0, x1, e0, e1, hk, ux), fr.t));
+                }
+            }
+            storePoint(gOut, b + i, at + curlOffsetOf(fr, c, plane, key));
+            hairBefore = hair;
+            rBefore = c.r;
+            angleBefore = c.angle;
+        }
+    }
+    return true;
+}
+
 // Strands first to first + 3 curled side by side, or false (left to curlStrand) where they can't be.
 bool curlFour(uint first) {
     if (first + 4u > gStrandCount || gFlag.z != 0u || curlSpaced() || curlKeepsLength()) return false;
@@ -4386,7 +4592,7 @@ void curlStrand(uint s) { curlStrandAs(s, curlKeepsLength()); }
 
 // The CPU's CurlCS: strands 4t to 4t + 3.
 void curlFourOrEach(uint first) {
-    if (curlFour(first)) return;
+    if (curlKeepsLength() ? curlFourKeeping(first) : curlFour(first)) return;
     for (uint l = 0; l < 4u; ++l) curlStrand(first + l);
 }
 
