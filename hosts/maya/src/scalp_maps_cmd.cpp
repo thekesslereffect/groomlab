@@ -158,13 +158,11 @@ MStatus ScalpMapsCmd::doIt(const MArgList& args) {
             } else if (db.isFlagSet(kChannelsOf[0])) {
                 setResult(channelsOf(stored, *layers, flagString(db, kChannelsOf[0]).asChar()));
             } else {
+                // name|kind|texture|channels|freeze mask (core's listMaps: a stored map of a layer's name wins)
                 MStringArray out;
-                for (const std::string& layer : layers->attributeNames()) {
-                    if (stored.maps.count(layer)) continue;  // a stored map of the same name wins
-                    out.append((layer + "|guides||1").c_str());
-                }
-                for (const auto& [name, m] : stored.maps) {
-                    out.append((name + "|" + m.kind + "|" + m.texture + "|" + std::to_string(m.channels == kColorMap ? 4 : 1)).c_str());
+                for (const ListedMap& m : listMaps(stored, layers.get())) {
+                    out.append((m.name + "|" + m.kind + "|" + m.texture + "|" + std::to_string(m.channels) + "|" +
+                                (m.freezeMask ? "1" : "0")).c_str());
                 }
                 setResult(out);
             }

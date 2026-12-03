@@ -6,7 +6,10 @@
 
 #include <stdexcept>
 
+#include "groomlab/brush.h"
 #include "groomlab/editor/tool_settings.h"
+#include "groomlab/guide_hierarchy.h"
+#include "groomlab/scalp_maps.h"
 
 using namespace groomlab;
 using nlohmann::json;
@@ -88,6 +91,59 @@ TEST(ToolSettings, FreezeSetsPaintAsideAndGivesItBack) {
     EXPECT_EQ(pickedTool(s), "paint");
     EXPECT_THROW(pickTool(s, "nope", kept), std::invalid_argument);
     EXPECT_EQ(pickedTool(s), "paint");
+}
+
+TEST(ToolSettings, PaintOpensOnAGroomWithAFreezeMask) {
+    // Issue #156: frozen guides give the groom a "freeze" layer. The Paint tab listed it first and
+    // painted it, which every host reads as the Freeze tool (pickedTool), so Paint's card gave way
+    // to Freeze's and the Paint tab never opened. The Paint tab's list (paintTabMaps) leaves the
+    // Freeze tool's mask out; listMaps keeps it, flagged.
+    GuideHierarchy h;
+    const GroupId g = h.addGroup("primary");
+    const GuideId a = h.addGuide(g, {{0, 0, 0}, {0, 1, 0}});
+    const GuideId b = h.addGuide(g, {{1, 0, 0}, {1, 1, 0}});
+    EXPECT_TRUE(freezeToSelection(h, {a}));  // b frozen: the "freeze" layer
+    h.setAttribute(b, "length", 0.5f);
+    ScalpMaps maps;
+    ScalpMapEntry crown;
+    crown.kind = "vertices";
+    crown.values = {1.0f};
+    maps.maps["crown"] = crown;
+
+    const std::vector<ListedMap> all = listMaps(maps, &h);
+    ASSERT_EQ(all.size(), 3u);
+    EXPECT_EQ(all[0].name, "crown");
+    EXPECT_EQ(all[1].name, "freeze");
+    EXPECT_TRUE(all[1].freezeMask);
+    EXPECT_FALSE(all[0].freezeMask || all[2].freezeMask);
+
+    // Painting the freeze layer is the Freeze tool, whatever picked it.
+    BrushToolSettings s;
+    FreezeKept kept;
+    pickTool(s, "paint", kept);
+    s.brush.attribute = all[1].name;
+    s.paintKind = all[1].kind;
+    EXPECT_EQ(pickedTool(s), "freeze");
+
+    // The Paint tab never offers it: Paint on any map it lists stays Paint.
+    const std::vector<ListedMap> paintable = paintTabMaps(maps, &h);
+    ASSERT_EQ(paintable.size(), 2u);
+    for (const ListedMap& m : paintable) {
+        EXPECT_NE(m.name, kFreezeMask);
+        s.brush.attribute = m.name;
+        s.paintKind = m.kind;
+        EXPECT_EQ(pickedTool(s), "paint") << m.name;
+    }
+
+    // Only frozen guides (webhero.ma): the Paint tab lists nothing, so Paint asks for a new map.
+    GuideHierarchy frozenOnly = h;
+    frozenOnly.removeAttribute("length");
+    EXPECT_TRUE(paintTabMaps({}, &frozenOnly).empty());
+    EXPECT_EQ(listMaps({}, &frozenOnly).size(), 1u);
+    // A scalp map named "freeze" is a map like any other (the layer is the guides' only).
+    ScalpMaps named;
+    named.maps["freeze"] = crown;
+    EXPECT_EQ(paintTabMaps(named, &frozenOnly).size(), 1u);
 }
 
 TEST(ToolSettings, ClonesSourceIsTheToolsAsEveryHostSetsIt) {

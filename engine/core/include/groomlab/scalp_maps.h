@@ -160,4 +160,23 @@ class GuideHierarchy;
 std::string mapKindOf(const ScalpMaps& maps, const GuideHierarchy* guides, const std::string& name);
 int mapChannelsOf(const ScalpMaps& maps, const GuideHierarchy* guides, const std::string& name);
 
+// The guide layer the Freeze tool paints (the mask the brushes are held back by).
+inline constexpr const char* kFreezeMask = "freeze";
+
+// A groom's maps as every host lists them (the Paint tab, the map pickers): the scalp maps of
+// `maps` and the layers of `guides` (none when null; a scalp map of a layer's name wins, as
+// mapKindOf), by name. `freezeMask` marks the Freeze tool's own mask (the guides' kFreezeMask
+// layer): the Paint tab leaves it out, since Paint on it is the Freeze tool (issue #156: a Paint
+// tab that picked it lost its card to Freeze); Unfreeze All removes it.
+struct ListedMap {
+    std::string name;
+    std::string kind;     // "vertices", "texture" or "guides"
+    std::string texture;  // a texture map's file, as stored
+    int channels = 1;     // 1 gray, 4 color (a guide layer is gray)
+    bool freezeMask = false;
+};
+std::vector<ListedMap> listMaps(const ScalpMaps& maps, const GuideHierarchy* guides);
+// listMaps without the Freeze tool's mask: the maps the Paint tab lists.
+std::vector<ListedMap> paintTabMaps(const ScalpMaps& maps, const GuideHierarchy* guides);
+
 }  // namespace groomlab

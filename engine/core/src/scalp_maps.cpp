@@ -622,4 +622,25 @@ int mapChannelsOf(const ScalpMaps& maps, const GuideHierarchy* guides, const std
     return hasGuideLayer(guides, name) ? kGrayMap : 0;
 }
 
+std::vector<ListedMap> listMaps(const ScalpMaps& maps, const GuideHierarchy* guides) {
+    std::vector<ListedMap> out;
+    for (const auto& [name, entry] : maps.maps) {
+        out.push_back({name, entry.kind, entry.texture, entry.channels == kColorMap ? kColorMap : kGrayMap, false});
+    }
+    if (guides) {
+        for (const std::string& layer : guides->attributeNames()) {
+            if (maps.maps.count(layer)) continue;  // a scalp map of the name wins, as mapKindOf
+            out.push_back({layer, "guides", std::string(), kGrayMap, layer == kFreezeMask});
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const ListedMap& a, const ListedMap& b) { return a.name < b.name; });
+    return out;
+}
+
+std::vector<ListedMap> paintTabMaps(const ScalpMaps& maps, const GuideHierarchy* guides) {
+    std::vector<ListedMap> out = listMaps(maps, guides);
+    out.erase(std::remove_if(out.begin(), out.end(), [](const ListedMap& m) { return m.freezeMask; }), out.end());
+    return out;
+}
+
 }  // namespace groomlab
