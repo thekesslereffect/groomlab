@@ -1227,21 +1227,19 @@ public:
                       "Per-strand channel receiving the clump's number, from its center's ID (the same while that center "
                       "is; empty: none). Chained Clumps each want their own (lockId, then clumpId), for a Twist, Cards or "
                       "HairColor's clumpShare to follow the one it names"}
-                .writesChannel().adv(),
+                .writesChannel(),
             ParamSpec{"distChannel", std::string(),
                       "Per-strand channel receiving how far across its clump the strand is rooted: 0 at its center, 1 "
                       "halfway to the next center and past it (along the scalp, by root). Name it (clumpDist) and a Length's keep of "
                       "1 - $clumpDist^2 trims each clump to a rounded tip, 1 - $clumpDist to a point: fur shaped into "
                       "feathers or tufts (empty: none)"}
-                .writesChannel()
-                .adv(),
+                .writesChannel(),
             ParamSpec{"sideChannel", std::string(),
                       "Per-strand channel receiving which side of its clump the strand is rooted on, -1 to 1, 0 down its "
                       "middle, scaled as distChannel: with guides as centers, left and right of the way its guide points; "
                       "otherwise across the scalp's U at the center (lopsided feathers, a notch with abs(clumpSide); name "
                       "it clumpSide, say; empty: none)"}
-                .writesChannel()
-                .adv(),
+                .writesChannel(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the centers it picks and the per-clump variation"}).adv(),
             ParamSpec{"respectParts", true, "Never clump toward a center on the other side of a part"}.adv(),
             ParamSpec{"regionChannel", std::string("region"),
@@ -1249,7 +1247,6 @@ public:
                       "only toward centers of their own region (a center's region is its strand's, its own value of the "
                       "channel, or else the nearest strand's), and a region without a center stays unclumped; empty, or "
                       "a channel the strands lack: across regions"}
-                .adv()
                 .readsChannel(true),
             ParamSpec{"followTubes", true,
                       "Strands filling tube guides (an Interpolate's fillTubes: tubeId, tubeU and tubeV) clump inside "
@@ -2729,7 +2726,6 @@ public:
              {"strand", "world", "clump"}}.renamed("space"),
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Coherence clump: the channel naming each strand's clump (Clump writes clumpId)"}
-                .adv()
                 .when("coherence", {"clump"})
                 .readsChannel(),
             ParamSpec{"fraction", 1.0, "Share of the strands that get it, 0-1 (mappable): a few, at a high frequency, "
@@ -3553,7 +3549,6 @@ public:
              "", {"shapeAndLook", "shape"}}.adv(),
             ParamSpec{"mixChannel", std::string("blend"), "Per-strand channel receiving the mix, e.g. for the shader (empty: "
                                                           "none)"}
-                .adv()
                 .writesChannel(),
         };
     }

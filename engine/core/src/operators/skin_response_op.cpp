@@ -77,12 +77,10 @@ public:
                                               "turns whole about its root, as its follicle does)"},
             ParamSpec{"squashChannel", std::string("skinSquash"), "The strand channel it writes each strand's squash to, "
                                                                   "0-1 of range (empty: none)"}
-                .writesChannel()
-                .adv(),
+                .writesChannel(),
             ParamSpec{"stretchChannel", std::string("skinStretch"), "The strand channel it writes each strand's stretch to, "
                                                                     "0-1 of range (empty: none)"}
-                .writesChannel()
-                .adv(),
+                .writesChannel(),
         };
     }
 

@@ -3265,7 +3265,7 @@ TEST(AppPanels, ParamPanelGroupsFoldsShowWhenUnitsAndUpgrade) {
     EXPECT_TRUE(panel.rowShown("clumpBy"));
     EXPECT_TRUE(panel.rowShown("count"));
     EXPECT_FALSE(panel.rowShown("size"));
-    EXPECT_FALSE(panel.rowShown("clumpChannel"));  // advanced, folded away: a Clump chained after another names its own
+    EXPECT_TRUE(panel.rowShown("clumpChannel"));  // the attribute it writes in sight, not folded in Advanced
     ASSERT_EQ(doc->setParam(clump, "clumpBy", "size", true), "");
     panel.rebuildNow();
     EXPECT_FALSE(panel.rowShown("count"));

@@ -187,11 +187,10 @@ public:
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Strands stick only to strands of their own clump (this channel, which a Clump writes), never "
                       "across the gap to the next clump; empty, or a channel the strands lack: across clumps"}
-                .readsChannel(true).adv(),
+                .readsChannel(true),
             ParamSpec{"regionChannel", std::string("region"),
                       "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands stick "
                       "only to strands of their own region; empty, or a channel the strands lack: across regions"}
-                .adv()
                 .readsChannel(true),
             ParamSpec{"reach", 0.25, "How far a strand is pulled to its partner at most, scene units (mappable): farther "
                                      "apart there, they do not stick (0: no limit)", "length"}
@@ -468,7 +467,6 @@ public:
             ParamSpec{"clumpChannel", std::string("clumpId"), "Group strands by this channel (Clump writes clumpId); "
                                                               "without it, strands group by root into as many groups as "
                                                               "maxCards allows (0: 60)"}
-                .adv()
                 .when("featherMode", {"auto", "perVane", "off"})
                 .readsChannel(),
             notAnimatable({"cardsPerClump", std::int64_t{1}, "Cards per clump: its strands split into this many groups lying together, "

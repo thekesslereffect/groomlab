@@ -223,7 +223,6 @@ public:
                       "Per-strand channel receiving the biggest clumps' numbers (what a Cards, Twist or HairColor's "
                       "clumpShare after it follows); each smaller level writes it with the level's halvings after "
                       "it (clumpId1, clumpId2...). Empty: none"}
-                .adv()
                 .writesChannel(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the clumps' centers"}).adv(),
             notAnimatable({"hairScale", 1.0, "Real centimetres of hair a scene unit holds: 1 for a groom made in centimetres "

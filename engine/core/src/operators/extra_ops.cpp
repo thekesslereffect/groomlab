@@ -54,7 +54,6 @@ public:
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "With nothing on the axes input: strands sharing this channel (a Clump's clumpChannel) twist around "
                       "their core strands' mean (those every preview holds). Unused while axes are connected"}
-                .adv()
                 .readsChannel(),
             ParamSpec{"keepLength", true, "Keep each hair's length: the strand rebuilt from its root, each segment the length it came "
                                           "with along the way the twist turned it, so twisting a lock pulls its strands' tips in. "

@@ -2763,7 +2763,7 @@ public:
                       "that spot (as many as its share of the section's hair takes), so clumps made before braiding "
                       "show inside the sections. Empty, or with feed: each strand its own spot"}
                 .readsChannel(true)
-                .in("Strands").adv(),
+                .in("Strands"),
             ParamSpec{"gatherSmoothness", 0.0, "How gradually the weave starts where the hair has gathered: 0 at once; "
                                                "more, the sections begin as one round bundle and their crossings grow "
                                                "over up to four weave steps (mappable, per braid)", "fraction"}

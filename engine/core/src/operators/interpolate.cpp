@@ -1334,7 +1334,6 @@ public:
             ParamSpec{"influenceChannel", std::string("guideInfluence"), "With limitDistance above 0: per-strand channel "
                                                                        "receiving the guides' influence, 0-1 (empty: none)"}
                 .in("Limit")
-                .adv()
                 .whenAbove("limitDistance", 0.0)
                 .writesChannel(),
             ParamSpec{"regionMap", std::string(),
@@ -1351,7 +1350,6 @@ public:
                       "With a regionMap: per-strand channel receiving each strand's region number (-1: none), which "
                       "Clump, BlendNeighbors and Tangle keep within (empty: none)"}
                 .in("Regions")
-                .adv()
                 .writesChannel(),
             ParamSpec{"fillTubes", false,
                       "Fill the guides' tubes (tube guides: a hierarchy's guides with their sections and shape): a "

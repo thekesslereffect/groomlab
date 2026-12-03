@@ -1603,7 +1603,8 @@ class GraphEditorTest(unittest.TestCase):
         self.assertTrue(self._shown("centersFrom"))
         self.assertFalse(self._shown("clumpBy"))  # not picking: hidden by the dropdown
         self.assertFalse(self._shown("count"))    # and with it what clumpBy shows
-        self.assertTrue(self._shown("strength"))  # (clumpChannel: advanced, folded)
+        self.assertTrue(self._shown("strength"))
+        self.assertTrue(self._shown("clumpChannel"))  # the attribute it writes, in sight (not in Advanced)
         ramps = self.editor.params.findChildren(widgets.RampEditor)
         self.assertTrue(ramps)
         ramps[0].setValue([[0, 0], [0.5, 1], [1, 0.2]])

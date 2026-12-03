@@ -3541,7 +3541,8 @@ value to them, the one place a param's range is enforced, so operators and the G
 `look_chain.cpp` read the same clamped value; a field or map plugged in is per strand and not
 clamped there), `softMin`/`softMax` (the slider's range; the limits when unset), `group` ("Base",
 "Variation", "Tip", "Bands", "Feather pattern", "Iridescence", "Render", "Advanced"...),
-`advanced` (a tuning knob: seeds, channels, iterations) and `showWhen` (`ParamCondition`: shown
+`advanced` (a tuning knob: seeds, iterations; never a param naming an attribute, a channel written
+or read, which stays in sight so users can see how clumpId and the like are made) and `showWhen` (`ParamCondition`: shown
 while another param holds one of some values, Bend's `direction` only `along` `tangent` or `direction`,
 and while that param shows itself: Clump's `count` shows with `clumpBy` `count`, and `clumpBy` only
 with `centersFrom` `pick`). Never by whether an input is linked: a param stays where the user

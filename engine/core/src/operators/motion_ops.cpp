@@ -97,7 +97,6 @@ public:
              "strand: each strand meets the gusts and flutters at its own root; clump: the strands of a clump at the "
              "clump's, so each lock blows as one (after a Clump)", "", {"strand", "clump"}},
             ParamSpec{"clumpChannel", std::string("clumpId"), "Coherence clump: the channel naming each strand's clump (Clump writes clumpId)"}
-                .adv()
                 .when("coherence", {"clump"})
                 .readsChannel(),
             ParamSpec{"profile", Ramp::constant(1.0f), "How hard the wind pushes along the length, root to tip"}.formerDefault(

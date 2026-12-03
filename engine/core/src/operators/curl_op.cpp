@@ -171,7 +171,6 @@ public:
              "one phase, frequency and plane (ringlets; after a Clump)", "", {"strand", "clump"}},
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Coherence clump: the channel naming each strand's clump (Clump writes clumpId)"}
-                .adv()
                 .when("coherence", {"clump"})
                 .readsChannel(),
             ParamSpec{"weight", 0.0,

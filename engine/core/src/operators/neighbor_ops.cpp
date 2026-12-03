@@ -80,7 +80,6 @@ public:
             ParamSpec{"regionChannel", std::string("region"),
                       "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands blend "
                       "only with strands of their own region; empty, or a channel the strands lack: across regions"}
-                .adv()
                 .readsChannel(true),
         };
     }

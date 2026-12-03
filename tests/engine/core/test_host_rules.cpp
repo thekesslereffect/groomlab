@@ -32,6 +32,17 @@ TEST(HostRules, TheNodePanelsSectionsAndShownParams) {
                                   {{"name", "c"}},
                                   {{"name", "d"}, {"group", "Advanced"}}});
     EXPECT_EQ(paramSections(two), (std::vector<std::string>{"Shape", "Random", "", "Advanced"}));
+    // A param naming an attribute (a channel written or read: Clump's clumpChannel, a Curl's) is
+    // never folded away in Advanced: attributes are how nodes talk, so they stay in sight.
+    for (const json& s : json::parse(operatorSpecsJson())) {
+        if (s["type"].get<std::string>().rfind("Test", 0) == 0) continue;
+        const json& params = s["params"];
+        const std::vector<std::string> sections = paramSections(params);
+        for (std::size_t i = 0; i < params.size(); ++i) {
+            if (params[i].value("channel", std::string()).empty()) continue;
+            EXPECT_NE(sections[i], kAdvancedSection) << s["type"].get<std::string>() << "." << params[i]["name"].get<std::string>();
+        }
+    }
     // showWhen up the chain: count shows with clumpBy "count", and only while clumpBy shows.
     const json params = json::array({{{"name", "mode"}},
                                       {{"name", "clumpBy"}, {"showWhen", {{"param", "mode"}, {"in", {"pick"}}}}},
