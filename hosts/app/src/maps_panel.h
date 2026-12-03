@@ -125,6 +125,7 @@ public:
     QFrame* infoBlock() const { return infoBlock_; }  // the picked map's: Read by, Use for, Show on (under the list)
     QFrame* mapBox() const { return box_; }           // (the info block)
     QCheckBox* wholeFacesBox() const { return wholeFaces_; }  // Whole Faces (the Paint card's toggles row shows it as a chip)
+    bool wholeGuides() const { return wholeGuides_; }          // the picked map is a guide map: Whole Faces reads Whole Guides
     // A map's row menu (lists.json's maps context) and Use for's menu, filled for the picked map.
     void fillRowMenu(QMenu* menu);
     void fillUseFor(QMenu* menu);
@@ -150,6 +151,9 @@ signals:
     void mapNodeRequested(const std::string& map);  // Add Map Node: a Map node reading the map, to wire
     void readerRequested(const std::string& node);  // Show in Graph: the Graph Editor on the node reading the map
     void showOnRequested(const QString& where, const std::string& map, bool on);  // the info's Guides or Strands chip
+    // The picked map became a guide map or stopped being one: Whole Faces reads Whole Guides on a
+    // guide map, the same setting filling each guide the brush reaches (issue 157).
+    void wholeGuidesChanged(bool guides);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -160,6 +164,7 @@ private:
     void refreshTargets();      // the For choices from the document's graph (when its nodes changed)
     void targetChanged();       // the form follows For (named for the setting, gray, on the scalp)
     void refreshRows();         // the paint, show and Read by rows for the picked map
+    void refreshWholeFaces();   // Whole Faces, or Whole Guides on a guide map
     void refreshShowOn();       // the info's Show on chips
     QWidget* rowFor(QListWidgetItem* item, const QString& text, bool color, bool unused);
     void applyPaintSettings();  // the value, color and channels to the session
@@ -207,7 +212,9 @@ private:
     ValueSlider* paintAlpha_ = nullptr;
     std::vector<QToolButton*> paintChannels_;
     std::vector<QToolButton*> paintModes_;
-    QCheckBox* wholeFaces_ = nullptr;  // Whole Faces: the brush fills the faces under it
+    QCheckBox* wholeFaces_ = nullptr;  // Whole Faces: the brush fills the faces under it (Whole Guides: the guides it reaches)
+    QLabel* wholeFacesLabel_ = nullptr;  // its name (switchRow's label)
+    bool wholeGuides_ = false;         // its name is Whole Guides (the picked map is a guide map)
     QWidget* colorRow_ = nullptr;
     RoundButton* paint_ = nullptr;
     bool updating_ = false;

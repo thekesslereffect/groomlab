@@ -605,7 +605,8 @@ class VIEW3D_PT_groomlab_tools(bpy.types.Panel):
 
     def draw_toggles(self, card, context, t, uses):
         """The stroke's switches, one row in one order whatever the tool: Mirror first, Pressure, Keep
-        off scalp, then the brush's own (Comb's Stretch, Smooth's Straighten; Paint: Whole faces)."""
+        off scalp, then the brush's own (Comb's Stretch, Smooth's Straighten; Paint: Whole faces, on a
+        guide map Whole guides: the same setting, issue 157)."""
         toggles = [(p, text) for k, p, text in (("symmetry", "symmetry", "Mirror"),
                                                 ("pressure", "pressure", "Pressure"),
                                                 ("collide", "collide", "Keep off scalp"),
@@ -615,8 +616,8 @@ class VIEW3D_PT_groomlab_tools(bpy.types.Panel):
         if "stretchAddsPoints" in uses and t.stretch:  # (Stretch's points: shown while it is on)
             toggles.insert([p for p, _ in toggles].index("stretch") + 1, ("stretch_adds_points", "Add points"))
         m = tools.current_map(context.scene) if "map" in uses else None
-        if "map" in uses and (m is None or m.kind in ("vertices", "texture")):  # (a guide layer paints guides)
-            toggles.append(("paint_whole_faces", "Whole faces"))
+        if "map" in uses:  # (a guide map: each guide the brush reaches filled root to tip)
+            toggles.append(("paint_whole_faces", "Whole guides" if m is not None and m.kind == "guides" else "Whole faces"))
         if not toggles:
             return
         pills(card, context, [(t, p, text) for p, text in toggles])

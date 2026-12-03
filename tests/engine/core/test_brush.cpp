@@ -1426,3 +1426,76 @@ TEST(Brush, SmoothLengthLeavesALoneGuideAlone) {
 
 }  // namespace
 }  // namespace groomlab
+
+TEST(Brush, WholeGuidesFillEveryGuideTheBrushReachesRootToTip) {
+    // Issue 157: the Paint brush's Whole Faces on a guide map fills each guide a dab reaches, every
+    // point of it, by the strength alone (no falloff).
+    using namespace groomlab;
+    const auto scalp = test::makePlane(8);
+    GuideHierarchy h;
+    const GroupId primary = h.addGroup("primary");
+    const GuideId near = h.addGuide(primary, test::straightCurve({0.5f, 0, 0.5f}, {0, 1, 0}, 8));  // 9 points, y 0 to 1
+    const GuideId far = h.addGuide(primary, test::straightCurve({0.9f, 0, 0.9f}, {0, 1, 0}, 8));   // out of reach
+    h.setAttribute(near, "tint", 0.2f);
+    h.setAttribute(far, "tint", 0.2f);
+    h.evaluate(scalp.get());
+
+    // Whole Faces makes the guide brush Whole Guides on a guide map only, not on a scalp map,
+    // the Clump brush or a stroke that is not painting.
+    BrushToolSettings tool;
+    tool.brush.mode = BrushMode::Attribute;
+    tool.brush.attribute = "tint";
+    tool.paintKind = "guides";
+    EXPECT_FALSE(tool.guideBrush().wholeGuides);
+    tool.paintWholeFaces = true;
+    EXPECT_TRUE(tool.guideBrush().wholeGuides);
+    EXPECT_TRUE(tool.guideBrush().pointwise);
+    tool.brush.attribute = tool.brush.freeze;  // one value a guide, filled whole too
+    EXPECT_TRUE(tool.guideBrush().wholeGuides);
+    EXPECT_FALSE(tool.guideBrush().pointwise);
+    tool.brush.attribute = "clump";  // the Clump brush
+    EXPECT_FALSE(tool.guideBrush().wholeGuides);
+    tool.brush.attribute = "tint";
+    tool.paintKind = "vertices";  // a scalp map: Whole Faces on its faces
+    EXPECT_FALSE(tool.guideBrush().wholeGuides);
+    tool.paintKind = "guides";
+    tool.brush.mode = BrushMode::Smooth;  // Shift+drag smooths as ever
+    EXPECT_FALSE(tool.guideBrush().wholeGuides);
+    tool.brush.mode = BrushMode::Attribute;
+
+    // A small dab in the guide's middle, at half strength: every point halfway to the value.
+    BrushSettings s = tool.guideBrush();
+    s.value = 1.0f;
+    s.strength = 0.5f;
+    s.radius = 0.2f;
+    EXPECT_EQ(applyBrushStamp(h, scalp.get(), s, {0.5f, 0.5f, 0.5f}, Vec3f{}), 1u);
+    const std::vector<float> layer = h.guide(near)->pointAttributes.at("tint");
+    ASSERT_EQ(layer.size(), 9u);
+    for (std::size_t k = 0; k < layer.size(); ++k) EXPECT_FLOAT_EQ(layer[k], 0.6f) << k;  // root to tip, no falloff
+    EXPECT_EQ(h.guide(far)->pointAttributes.count("tint"), 0u);                            // not reached: left alone
+    // Reaching only its tip fills it all the same.
+    s.strength = 1.0f;
+    EXPECT_EQ(applyBrushStamp(h, scalp.get(), s, {0.5f, 1.1f, 0.5f}, Vec3f{}), 1u);
+    EXPECT_EQ(h.guide(near)->pointAttributes.at("tint"), std::vector<float>(9, 1.0f));
+
+    // A soft selection still weighs each guide: half selected, halfway.
+    const std::map<GuideId, float> half{{far, 0.5f}};
+    s.mask = &half;
+    s.value = 0.0f;
+    EXPECT_EQ(applyBrushStamp(h, scalp.get(), s, {0.9f, 0.95f, 0.9f}, Vec3f{}), 1u);  // the edge of its tip
+    EXPECT_EQ(h.guide(far)->pointAttributes.at("tint"), std::vector<float>(9, 0.1f));
+    s.mask = nullptr;
+
+    // One value a guide (Freeze, a guide layer not painted along): the strength, not the falloff.
+    s.pointwise = false;
+    s.value = 1.0f;
+    s.strength = 0.5f;
+    h.setAttribute(far, "tint", 0.0f);
+    EXPECT_EQ(applyBrushStamp(h, scalp.get(), s, {0.9f, 1.17f, 0.9f}, Vec3f{}), 1u);  // its tip, near the radius
+    EXPECT_FLOAT_EQ(h.guide(far)->attributes.at("tint"), 0.5f);
+    s.wholeGuides = false;  // without it: only the falloff's little weight there
+    h.setAttribute(far, "tint", 0.0f);
+    applyBrushStamp(h, scalp.get(), s, {0.9f, 1.17f, 0.9f}, Vec3f{});
+    EXPECT_GT(h.guide(far)->attributes.at("tint"), 0.0f);
+    EXPECT_LT(h.guide(far)->attributes.at("tint"), 0.1f);
+}

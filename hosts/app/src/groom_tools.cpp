@@ -1124,6 +1124,8 @@ void GroomTools::setPaintContent(QWidget* content) {
         maps_ = maps;
         card_->setPaintControls(maps->paintControls());
         card_->setWholeFaces(maps->wholeFacesBox());  // (the Paint card's toggles row: Whole faces)
+        card_->setWholeGuides(maps->wholeGuides());   // (on a guide map: Whole guides)
+        connect(maps, &MapsPanel::wholeGuidesChanged, card_, &BrushPanel::setWholeGuides);
         // The Paint card's header names the map it paints.
         connect(maps->list(), &QListWidget::currentItemChanged, this, [this] { refreshCard(); });
     }

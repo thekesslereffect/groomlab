@@ -209,9 +209,8 @@ BrushPanel::BrushPanel(QWidget* parent) : QFrame(parent) {
         connect(stretch_, &QToolButton::toggled, stretchPoints_, &QWidget::setEnabled);
         straighten_ = toggle("straighten", tr("Straighten"), [this] { return session_->settings().brush.straighten; },
                              switchSetter("straighten"));
-        wholeFaces_ = makePill(tr("Whole faces"), tr("The brush fills the scalp's faces under it all the way, no falloff: masks by face (a "
-                                                     "vertex or texture map; Shift+drag still smooths)"),
-                               this);
+        wholeFaces_ = makePill(QString(), QString(), this);
+        setWholeGuides(false);  // (Whole faces; Whole guides on a guide map)
         wholeFaces_->setObjectName(QStringLiteral("chip_paintWholeFaces"));
         wholeFaces_->hide();  // (Paint's, once the maps panel's switch is given: setWholeFaces)
         toggles->addWidget(wholeFaces_);
@@ -949,6 +948,14 @@ void BrushPanel::setWholeFaces(QCheckBox* box) {
     });
     wholeFaces_->setChecked(box->isChecked());
     setTool(tool_);
+}
+
+void BrushPanel::setWholeGuides(bool guides) {
+    wholeFaces_->setText(guides ? tr("Whole guides") : tr("Whole faces"));
+    wholeFaces_->setToolTip(guides ? tr("The brush fills each guide it reaches all the way, root to tip, no falloff: masks by guide "
+                                         "(Shift+drag still smooths)")
+                                   : tr("The brush fills the scalp's faces under it all the way, no falloff: masks by face (Shift+drag "
+                                         "still smooths)"));
 }
 
 QWidget* BrushPanel::rowOf(QWidget* control) {

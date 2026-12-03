@@ -289,12 +289,15 @@ MapsPanel::MapsPanel(QWidget* parent) : QWidget(parent) {
         // Whole Faces: each dab fills the scalp's faces under it, no falloff (BrushToolSettings::paintWholeFaces),
         // a switch row as every toggle.
         wholeFaces_ = new QCheckBox(tr("Whole Faces"), paintBox);
-        wholeFaces_->setToolTip(tr("The brush fills the scalp's faces under it all the way, no falloff: masks by face (a vertex or "
-                                   "texture map; Shift+drag still smooths)"));
         wholeFaces_->setObjectName(QStringLiteral("paintWholeFaces"));
         wholeFaces_->setChecked(false);
         connect(wholeFaces_, &QCheckBox::toggled, this, [this] { applyPaintSettings(); });
-        paintLayout->addWidget(switchRow(paintBox, wholeFaces_));
+        QFrame* row = switchRow(paintBox, wholeFaces_);
+        for (QLabel* label : row->findChildren<QLabel*>()) {
+            if (label->text() == tr("Whole Faces")) wholeFacesLabel_ = label;  // (switchRow's: the name, renamed on a guide map)
+        }
+        refreshWholeFaces();
+        paintLayout->addWidget(row);
     }
     valueRow_ = new QWidget(paintBox);
     auto* valueLine = new QHBoxLayout(valueRow_);
@@ -946,7 +949,25 @@ void MapsPanel::refreshRows() {
     useFor_->setEnabled(has);
     bar_->refresh();
     paintBar_->refresh();
+    refreshWholeFaces();
     updating_ = false;
+}
+
+void MapsPanel::refreshWholeFaces() {
+    if (!wholeFaces_) return;
+    const bool guides = document_ && selectedKind() == "guides";
+    const QString tip = guides ? tr("The brush fills each guide it reaches all the way, root to tip, no falloff: masks by guide "
+                                    "(Shift+drag still smooths)")
+                               : tr("The brush fills the scalp's faces under it all the way, no falloff: masks by face (Shift+drag "
+                                    "still smooths)");
+    wholeFaces_->setToolTip(tip);
+    if (wholeFacesLabel_) {
+        wholeFacesLabel_->setText(guides ? tr("Whole Guides") : tr("Whole Faces"));
+        wholeFacesLabel_->setToolTip(tip);
+    }
+    if (guides == wholeGuides_) return;
+    wholeGuides_ = guides;
+    emit wholeGuidesChanged(guides);
 }
 
 void MapsPanel::refreshPaintToggle() {

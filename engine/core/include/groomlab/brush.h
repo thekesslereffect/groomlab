@@ -111,6 +111,10 @@ struct BrushSettings {
     // instead of one value per guide. A guide without the layer starts it from
     // its scalar attribute (inherited too), or 0.
     bool pointwise = false;
+    // Attribute mode: every guide the brush reaches, anywhere along it, painted all the way (with
+    // `pointwise`: each of its points, root to tip) by the strength alone, the falloff left out:
+    // masks by guide (the Paint brush's Whole Faces on a guide map, BrushToolSettings::guideBrush).
+    bool wholeGuides = false;
 
     // Only these guides, each scaled by its weight (a soft selection); null:
     // every target guide. Locked descendants reached by `propagate` use their

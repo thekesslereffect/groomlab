@@ -935,6 +935,12 @@ VALUES_TIPS = dict((c["value"], c["tip"]) for c in definitions.choices("mapValue
 KIND_TAGS = dict((c["value"], c.get("tag", c["value"])) for c in definitions.choices("mapKind"))
 VALUES_TAGS = dict((c["value"], c.get("tag", c["value"])) for c in definitions.choices("mapValues"))
 CHANNELS = "rgba"
+# The Paint card's Whole Faces chip (BrushToolSettings::paintWholeFaces): its name and tip on a scalp
+# map, and on a guide map, where the same setting fills whole guides (issue 157).
+WHOLE_FACES = ("Whole faces", "The brush fills the scalp's faces under it all the way, no falloff: masks by face "
+                              "(Shift+drag still smooths)")
+WHOLE_GUIDES = ("Whole guides", "The brush fills each guide it reaches all the way, root to tip, no falloff: masks "
+                                "by guide (Shift+drag still smooths)")
 MISSING_ROLE = QtCore.Qt.UserRole + 3  # a texture map's list row: its image's expected path when it is missing
 IMAGE_FILTER = ("Images (*.png *.jpg *.jpeg *.tga *.bmp *.psd *.gif *.hdr *.pic *.pnm *.pgm *.ppm);;"
                 "PNG (*.png);;All files (*.*)")
@@ -1282,9 +1288,7 @@ class PaintTab(_GroomTab):
         modes = widgets.seg_row(self.mode_buttons.values())  # one of them: segments on a track
         modes.setToolTip(definitions.get("choices/paintMode")["tip"])
         controls.addWidget(modes)
-        self.whole_faces = widgets.chip("Whole faces", "The brush fills the scalp's faces under it all the way, "
-                                          "no falloff: masks by face (a vertex or texture map; Shift+drag still "
-                                          "smooths)", False, "paintWholeFaces")
+        self.whole_faces = widgets.chip(WHOLE_FACES[0], WHOLE_FACES[1], False, "paintWholeFaces")
         self.whole_faces.row = self.whole_faces  # (a chip in the card's toggles row)
         self.whole_faces.toggled.connect(self.whole_faces_changed)
         self.value = widgets.SoftSlider(1.0, 0.0, 1.0, minimum=0.0, maximum=1.0, key=None, label="Value")
@@ -1545,6 +1549,13 @@ class PaintTab(_GroomTab):
         if self.owner.tool == "paint":
             self.owner.push(paintMode=self.paint_mode)
 
+    def _sync_whole_faces(self):
+        """Whole Faces reads Whole guides on a guide map: the same setting fills each guide the brush
+        reaches, root to tip (issue 157)."""
+        text, tip = WHOLE_GUIDES if self.current_kind() == "guides" else WHOLE_FACES
+        self.whole_faces.setText(text)
+        self.whole_faces.setToolTip(tip)
+
     def whole_faces_changed(self, on):
         self.paint_whole_faces = bool(on)
         if self.owner.tool == "paint":
@@ -1682,6 +1693,7 @@ class PaintTab(_GroomTab):
             self.users.setText("")
             return
         self._sync_color_controls()
+        self._sync_whole_faces()
         self.owner.sync_alpha()  # a scalp map takes an alpha, a guide map not
         if push and name and self.owner.tool == "paint":
             self.owner.push(attribute=name, **self.context_flags())

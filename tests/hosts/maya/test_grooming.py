@@ -1611,6 +1611,31 @@ class GroomingTest(unittest.TestCase):
             self.assertEqual(sum(1 for v in values if v == 1.0), painted)
             self.assertEqual(values[761], 1.0)
 
+    def test_whole_faces_on_a_guide_map_fills_whole_guides(self):
+        # Issue 157: on a guide map Paint's Whole Faces (Whole guides) fills each guide the dab
+        # reaches, root to tip; without it a dab at a guide's tip paints only the points near it.
+        n = (math.sin(0.35), math.cos(0.35), 0.2)
+        tip = tuple(2.1 * c for c in n)  # the first guide's tip, far from every other guide
+
+        def layers(name):
+            data = json.loads(cmds.getAttr(self.groom + ".guideData"))
+            return [g["pointAttributes"][name] for g in data.get("guides", []) if name in (g.get("pointAttributes") or {})]
+
+        for whole in (False, True):
+            name = "whole%d" % whole
+            groomlab.add_map(self.groom, name, 0.0)
+            groomlab.brush_stroke(self.groom, "paint", [tip], radius=0.1, strength=1.0, attribute=name, value=1.0,
+                                  hardness=1.0, paint_whole_faces=whole)
+            painted = layers(name)
+            self.assertEqual(len(painted), 1, painted)  # the one guide reached
+            values = painted[0]
+            self.assertGreater(len(values), 2)
+            self.assertEqual(values[-1], 1.0)
+            if whole:
+                self.assertEqual(values, [1.0] * len(values))  # root to tip
+            else:
+                self.assertEqual(values[0], 0.0)  # the root, out of reach
+
     def test_no_undo_leaves_the_queue_as_it_found_it(self):
         # Bookkeeping out of the undo queue: off inside (nested too), back on after; and a queue a
         # user or script turned off stays off (those blocks used to turn it on whatever it was).
