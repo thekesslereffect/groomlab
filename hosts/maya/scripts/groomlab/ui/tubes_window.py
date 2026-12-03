@@ -193,6 +193,7 @@ class TubesWindow(QtWidgets.QWidget):
         self._jobs = []  # scriptJobs: the scene changed (grooms made, renamed, deleted, selected)
         self._refresh_queued = False
         theme.style(self)
+        widgets.guard_wheel(self)  # the wheel scrolls the window past its fields
         self.refresh()
         self._fit_height()
 

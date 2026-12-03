@@ -17,7 +17,10 @@
 #include <QSettings>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QAbstractSpinBox>
 #include <QDoubleSpinBox>
+#include <QSpinBox>
+#include <QVBoxLayout>
 #include <QAction>
 #include <QToolBar>
 #include <QToolButton>
@@ -48,6 +51,8 @@
 #include <QTabBar>
 #include <QTreeWidget>
 #include <QToolButton>
+
+#include <qpa/qwindowsysteminterface.h>
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -1249,6 +1254,71 @@ TEST(AppPanels, ValueSliderClickTypesDragScrubsAndKeysNudge) {
     QCoreApplication::sendEvent(&slider, &wheel);
     EXPECT_FALSE(wheel.isAccepted()) << "left to the scroll area";
     EXPECT_DOUBLE_EQ(slider.value(), 10.0);
+}
+
+TEST(AppPanels, WheelScrollsThePanelPastQtFieldsAndLeavesTheirValues) {
+    // Scrolling a panel past one of Qt's own drop-downs, number fields or sliders changed its value
+    // (Qt gives them the wheel, and the focus with it). Under guardWheel (MainWindow's) only a
+    // focused field takes the wheel; over any other the panel scrolls.
+    guardWheel();
+    QScrollArea area;
+    area.resize(300, 200);
+    auto* content = new QWidget;
+    auto* column = new QVBoxLayout(content);
+    auto* combo = new QComboBox;
+    combo->addItems({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+    combo->setCurrentIndex(1);
+    auto* spin = new QSpinBox;
+    spin->setRange(0, 100);
+    spin->setValue(50);
+    auto* number = new QDoubleSpinBox;
+    number->setRange(0.0, 100.0);
+    number->setValue(50.0);
+    auto* slider = new QSlider(Qt::Horizontal);
+    slider->setRange(0, 100);
+    slider->setValue(50);
+    const std::vector<QWidget*> fields = {combo, spin, number, slider};
+    for (QWidget* field : fields) column->addWidget(field);
+    column->addSpacing(2000);
+    area.setWidget(content);
+    area.show();
+    area.activateWindow();
+    QApplication::processEvents();
+    area.setFocus(Qt::OtherFocusReason);  // (not the first field, which the window hands it to)
+    QScrollBar* bar = area.verticalScrollBar();
+    ASSERT_GT(bar->maximum(), 0);
+    ASSERT_TRUE(area.windowHandle());
+    // A real wheel, through the window system: Qt hands it on to the parents only so (a sent one
+    // stays with its widget), and gives the focus from it to a WheelFocus field.
+    auto wheelOver = [&](QWidget* field, int dy) {
+        const QPointF at = QPointF(field->mapTo(&area, field->rect().center()));
+        QWindowSystemInterface::handleWheelEvent(area.windowHandle(), at, QPointF(area.mapToGlobal(at.toPoint())),
+                                                 QPoint(), QPoint(0, dy));
+        QWindowSystemInterface::flushWindowSystemEvents();
+        QApplication::processEvents();
+    };
+    for (QWidget* field : fields) {
+        const char* name = field->metaObject()->className();
+        EXPECT_TRUE(wheelGuarded(field)) << name;
+        EXPECT_NE(field->focusPolicy(), Qt::WheelFocus) << name << ": no focus from the wheel";
+        bar->setValue(0);  // the field in view
+        wheelOver(field, -120);
+        EXPECT_GT(bar->value(), 0) << name << ": the panel scrolls";
+        EXPECT_FALSE(field->hasFocus()) << name;
+    }
+    EXPECT_FALSE(wheelGuarded(bar)) << "a scroll bar scrolls";
+    EXPECT_EQ(combo->currentIndex(), 1);
+    EXPECT_EQ(spin->value(), 50);
+    EXPECT_DOUBLE_EQ(number->value(), 50.0);
+    EXPECT_EQ(slider->value(), 50);
+    // A focused field still takes the wheel, and the panel stays.
+    bar->setValue(0);
+    spin->setFocus(Qt::MouseFocusReason);
+    QApplication::processEvents();
+    ASSERT_TRUE(spin->hasFocus());
+    wheelOver(spin, 120);
+    EXPECT_EQ(spin->value(), 51);
+    EXPECT_EQ(bar->value(), 0);
 }
 
 TEST(AppPanels, ValueSliderPaintsItsFillStateAndDisabledLook) {

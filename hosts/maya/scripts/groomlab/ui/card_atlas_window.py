@@ -372,6 +372,7 @@ class CardAtlasPanel(QtWidgets.QWidget):
         side.addStretch(1)
         outer.addWidget(scroll, 2)
         theme.style(self)
+        widgets.guard_wheel(self)  # the wheel scrolls the side panel past its fields
         self.refresh()
 
     # ---- Filling

@@ -3,7 +3,7 @@
 typed into (arithmetic, Esc, focus out), dragged (the 3 px threshold, relative, Shift finer, Ctrl in
 steps of 10, the range's ends), nudged with the arrows, its soft range stretched by a typed value,
 the key states' colors, disabled; and in the Groom Tools and the Graph Editor, the names inside the
-fields. Run by qt_compat_check (PySide2 and PySide6) and ui_scaling_check (mayapy).
+fields. Qt's own fields there take the wheel only when focused (widgets.guard_wheel). Run by qt_compat_check (PySide2 and PySide6) and ui_scaling_check (mayapy).
 
     run(check, shots=None)   check: qt_compat_check.Check; shots: a folder for PNGs of the fields
 """
@@ -352,6 +352,113 @@ def run(check, shots=None):
             finally:
                 editor.close()  # deleted with the other windows at the end (now, PySide2 can crash on its timers)
         check.run("fill fields in the windows: names inside, units inside, key states, the param menu", in_windows)
+
+        def wheel_scrolls_panels():
+            # Scrolling a panel past one of Qt's drop-downs, number fields or sliders changed its
+            # value (Qt gives them the wheel, and the focus with it). widgets.guard_wheel: only a
+            # focused field takes the wheel; over any other the panel scrolls.
+            area = QtWidgets.QScrollArea()
+            area.resize(300, 200)
+            content = QtWidgets.QWidget()
+            column = QtWidgets.QVBoxLayout(content)
+            combo = QtWidgets.QComboBox()
+            combo.addItems(["a", "b", "c"])
+            combo.setCurrentIndex(1)
+            spin = QtWidgets.QSpinBox()
+            spin.setRange(0, 100)
+            spin.setValue(50)
+            number = widgets.CompactSpinBox()
+            number.setRange(0.0, 100.0)
+            number.setValue(50.0)
+            slider = QtWidgets.QSlider(Qt.Horizontal)
+            slider.setRange(0, 100)
+            slider.setValue(50)
+            fields = [combo, spin, number, slider]
+            for w in fields:
+                column.addWidget(w)
+            column.addSpacing(2000)
+            area.setWidget(content)
+            widgets.guard_wheel(content)
+            area.show()
+            area.activateWindow()
+            settle(30)
+            area.setFocus(Qt.OtherFocusReason)  # (not the first field, which the window hands it to)
+            settle(10)
+            bar = area.verticalScrollBar()
+            _expect(bar.maximum() > 0, "the test panel scrolls")
+            _expect(not widgets.wheel_guarded(bar), "a scroll bar scrolls")
+
+            def wheel_over(w, dy):
+                # (Sent, the wheel goes to `w` alone: Qt hands only a real one on to the parents,
+                # which the app's test checks through the window system. Here: left unaccepted.)
+                at = QtCore.QPointF(w.width() / 2.0, w.height() / 2.0)
+                event = QtGui.QWheelEvent(at, QtCore.QPointF(w.mapToGlobal(at.toPoint())), QtCore.QPoint(0, 0),
+                                          QtCore.QPoint(0, dy), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+                QtWidgets.QApplication.sendEvent(w, event)
+                return event.isAccepted()
+
+            try:
+                for w in fields:
+                    name = type(w).__name__
+                    _expect(w.focusPolicy() != Qt.WheelFocus, "%s: no focus from the wheel" % name)
+                    _expect(not wheel_over(w, -120), "%s: the wheel left to the panel" % name)
+                    _expect(not w.hasFocus(), "%s: not focused by the wheel" % name)
+                _expect(combo.currentIndex() == 1, "the drop-down kept its item: %d" % combo.currentIndex())
+                _expect(spin.value() == 50, "the spin box kept its value: %d" % spin.value())
+                _expect(number.value() == 50.0, "the number field kept its value: %r" % number.value())
+                _expect(slider.value() == 50, "the slider kept its value: %d" % slider.value())
+                # A focused field still takes the wheel.
+                spin.setFocus(Qt.MouseFocusReason)
+                settle(10)
+                _expect(spin.hasFocus(), "the spin box focused")
+                _expect(wheel_over(spin, 120), "the focused spin box takes the wheel")
+                _expect(spin.value() == 51, "the focused spin box stepped: %d" % spin.value())
+            finally:
+                area.close()
+
+            # Every such field of the Groom Tools and of the Graph Editor's node settings is guarded,
+            # a map's fields too (built after the panel).
+            from groomlab import graph as gm
+            from groomlab.ui import graph_editor, palette
+            import groomlab_core
+
+            def unguarded(root):
+                return ["%s %s" % (type(w).__name__, w.objectName()) for w in [root] + root.findChildren(QtWidgets.QWidget)
+                        if widgets.wheel_guarded(w) and not w.property("groomlabWheelGuard")]
+
+            tools = palette.ToolPalette()
+            try:
+                _expect(not unguarded(tools), "Groom Tools: %r" % unguarded(tools))
+            finally:
+                tools.close()
+            catalog = gm.OperatorCatalog.from_json(groomlab_core.operator_specs_json())
+            editor = graph_editor.GraphEditor()
+            editor.catalog = catalog
+            editor.model = gm.GraphModel(catalog, groomlab_core.default_graph())
+            editor.rebuild()
+            editor.resize(1200, 700)
+            editor.show()
+            settle(30)
+            try:
+                panel = editor.params
+                for node in list(editor.items):
+                    editor.scene.clearSelection()
+                    editor.items[node].setSelected(True)
+                    settle(5)
+                    for root in (panel.widget(), panel.pinned):
+                        if root is not None:
+                            _expect(not unguarded(root), "%s's settings: %r" % (node, unguarded(root)))
+                    for mappable in panel.findChildren(graph_editor.MappableEditor):
+                        plain = mappable.value
+                        mappable.value = {"texture": "", "component": "r", "min": 0.0, "max": 1.0}
+                        mappable.build("texture")
+                        _expect(not unguarded(mappable.body), "%s's map fields: %r" % (node, unguarded(mappable.body)))
+                        mappable.value = plain
+                        mappable.build("value")
+                        break
+            finally:
+                editor.close()
+        check.run("the wheel scrolls panels past fields: only a focused field takes it", wheel_scrolls_panels)
     finally:
         holder.close()
         theme._current = previous

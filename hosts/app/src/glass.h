@@ -32,6 +32,15 @@ class QAbstractScrollArea;
 
 namespace groomlab::app {
 
+// The wheel scrolls the panel, in every window of the app: Qt's own number fields, drop-downs and
+// sliders take the wheel only while they have the focus (clicked, or tabbed to); over any other the
+// wheel goes on to the panel, which scrolls (before, scrolling a panel past one changed its value).
+// They take no focus from the wheel either. One event filter on the application, installed once
+// (MainWindow does it); ValueSlider does the same on its own. Maya: widgets.guard_wheel.
+void guardWheel();
+// A field guardWheel covers: a spin box, combo box or slider (a scroll bar is not: it scrolls).
+bool wheelGuarded(const QWidget* widget);
+
 // An icon from the resources (hosts/app/icons/*.svg) tinted to one color (its own colors become
 // alpha), `size` pixels square at the device pixel ratio.
 QPixmap tintedIcon(const QString& resource, const QColor& color, int size, qreal devicePixelRatio);

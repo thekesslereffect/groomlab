@@ -1915,6 +1915,7 @@ class ToolPalette(QtWidgets.QWidget):
 
         theme.style(self, surface="panel")  # the panel's tone, the sections on cards over it
         theme.listen(self, "apply_theme")
+        widgets.guard_wheel(self)  # the wheel scrolls the panel past its fields, not their values
         self.timer = QtCore.QTimer(self)
         self.timer.setInterval(self.POLL_IDLE_MS)
         self.timer.timeout.connect(self.poll)

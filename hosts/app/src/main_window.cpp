@@ -63,6 +63,7 @@ MainWindow::MainWindow() {
     setWindowTitle(QStringLiteral("GroomLab"));
     resize(1440, 900);
     theme::loadFonts();
+    guardWheel();  // the wheel scrolls the panels, not the fields under the pointer (glass.h)
     // The theme on the whole window: the menu bar and its menus, the tool bar, the docks.
     setStyleSheet(theme::styleSheet());
     // The viewport's overlays (guide levels, selection, frozen, parts...) in the theme's colors.

@@ -269,6 +269,49 @@ def theme_px(value):
     return theme.px(value)
 
 
+# -- The wheel scrolls the panel ----------------------------------------------------------------
+#
+# Qt's own number fields, drop-downs and sliders take the wheel whenever the pointer is over them,
+# and take the focus from it too (Qt.WheelFocus): scrolling a panel past one changed its value.
+# Under guard_wheel only a field that has the focus (clicked, or tabbed to) takes the wheel; any
+# other passes it on to the panel, which scrolls. The app's ValueSlider and SoftSlider here do the
+# same on their own.
+
+WHEEL_GUARDED = (QtWidgets.QAbstractSpinBox, QtWidgets.QComboBox, QtWidgets.QAbstractSlider)
+
+
+class _WheelGuard(QtCore.QObject):
+    """The event filter guard_wheel puts on each field: a wheel over a field without the focus is
+    ignored there, and Qt hands it on to the parents (the scroll area)."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QtCore.QEvent.Wheel and not obj.hasFocus():
+            event.ignore()
+            return True
+        return False
+
+
+def wheel_guarded(widget):
+    """True when `widget` is a field guard_wheel covers (a scroll bar is not: it scrolls)."""
+    return isinstance(widget, WHEEL_GUARDED) and not isinstance(widget, QtWidgets.QScrollBar)
+
+
+def guard_wheel(root):
+    """The fields under `root` (and root itself) take the wheel only while they have the focus; it
+    scrolls the panel otherwise. Call again after adding fields; a field already guarded is skipped.
+    The filter belongs to `root` (one per root), so it goes with root's widgets."""
+    guard = getattr(root, "_wheel_guard", None)
+    if guard is None:
+        guard = root._wheel_guard = _WheelGuard(root)
+    for widget in [root] + root.findChildren(QtWidgets.QWidget):
+        if not wheel_guarded(widget) or widget.property("groomlabWheelGuard"):
+            continue
+        if widget.focusPolicy() == QtCore.Qt.WheelFocus:
+            widget.setFocusPolicy(QtCore.Qt.StrongFocus)  # the wheel alone gives no focus
+        widget.installEventFilter(guard)
+        widget.setProperty("groomlabWheelGuard", True)
+
+
 # -- Maya quitting -------------------------------------------------------------------------------
 #
 # Maya does not delete its docks' widgets when it quits, nor finalize Python: the panels' wrappers

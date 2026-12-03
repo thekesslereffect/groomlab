@@ -579,6 +579,7 @@ class ReferenceWindow(QtWidgets.QWidget):
         self.message.setObjectName("referenceMessage")
         outer.addWidget(self.message)
         theme.style(self)
+        widgets.guard_wheel(self)  # the wheel scrolls the side panel past its fields
         widgets.fit_to_screen(self, theme.px(1240), theme.px(720))
 
         self._keys = mesh_views.UndoKeys(self)

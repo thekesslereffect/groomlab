@@ -9,6 +9,11 @@
 #include <QBuffer>
 #include <QLinearGradient>
 #include <QAbstractScrollArea>
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
+#include <QApplication>
+#include <QComboBox>
+#include <QPointer>
 #include <QScrollBar>
 #include <QCheckBox>
 #include <QEnterEvent>
@@ -962,6 +967,50 @@ void ValueSlider::mouseDoubleClickEvent(QMouseEvent* event) {
     dragging_ = false;
     if (!editing()) beginEdit();
     event->accept();
+}
+
+namespace {
+
+// guardWheel's filter, on the application: it sees every widget's events first.
+class WheelGuard : public QObject {
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        const QEvent::Type type = event->type();
+        if (type != QEvent::Wheel && type != QEvent::Polish) return false;
+        auto* widget = qobject_cast<QWidget*>(watched);
+        if (!widget || !wheelGuarded(widget)) return false;
+        if (type == QEvent::Polish) {
+            // Qt's WheelFocus: the wheel alone would focus the field (before any filter sees it).
+            if (widget->focusPolicy() == Qt::WheelFocus) widget->setFocusPolicy(Qt::StrongFocus);
+            return false;
+        }
+        if (widget->hasFocus()) return false;  // a field being edited takes the wheel
+        // Ignored and handled: Qt hands the wheel on to the parents, the scroll area among them.
+        event->ignore();
+        return true;
+    }
+};
+
+}  // namespace
+
+bool wheelGuarded(const QWidget* widget) {
+    if (!widget || qobject_cast<const QScrollBar*>(widget)) return false;
+    return qobject_cast<const QAbstractSpinBox*>(widget) || qobject_cast<const QComboBox*>(widget)
+        || qobject_cast<const QAbstractSlider*>(widget);
+}
+
+void guardWheel() {
+    static QPointer<WheelGuard> guard;
+    if (guard || !qApp) return;
+    guard = new WheelGuard(qApp);
+    qApp->installEventFilter(guard);
+    // The fields made before it (polished already): no focus from the wheel for them either.
+    for (QWidget* widget : QApplication::allWidgets()) {
+        if (wheelGuarded(widget) && widget->focusPolicy() == Qt::WheelFocus) widget->setFocusPolicy(Qt::StrongFocus);
+    }
 }
 
 void ValueSlider::wheelEvent(QWheelEvent* event) {

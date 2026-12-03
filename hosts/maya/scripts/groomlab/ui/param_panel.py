@@ -224,6 +224,7 @@ class ParamPanel(QtWidgets.QScrollArea):
         self.set_pinned(actions)
         self.editor.watch_text_edits(body)
         shrinkable(body)
+        widgets.guard_wheel(body)  # the wheel scrolls the params, not their values
         self.align_labels()
         self.update_visibility()
         self.refresh_keys()
@@ -1041,6 +1042,7 @@ class ParamPanel(QtWidgets.QScrollArea):
         if widget is not None:
             widget.setParent(self)
             shrinkable(widget)
+            widgets.guard_wheel(widget)
             # Its buttons take no focus from a click: the keyboard stays where it was, and nothing
             # hands focus on into the params when the bar is rebuilt.
             for button in widget.findChildren(QtWidgets.QAbstractButton):
@@ -1942,6 +1944,7 @@ class MappableEditor(QtWidgets.QWidget):
         self._fill(source)
         self.panel.update_row_label(self.spec["name"])  # a map's fields need the row's label; a value's holds it
         self.panel.editor.watch_text_edits(self.body)  # Ctrl+Z in a new text field: its typing first
+        widgets.guard_wheel(self.body)  # the wheel scrolls the params, not this field's value
 
     def _fill(self, source):
         if source == "value":
