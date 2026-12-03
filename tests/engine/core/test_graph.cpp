@@ -2366,6 +2366,30 @@ TEST(GraphIo, ParamsSavedUnderTheirOldNamesLoadIntoTheNew) {
     EXPECT_NE(again.find("n.coherence"), std::string::npos);
 }
 
+TEST(GraphIo, CompletingAnOldGraphKeepsItsRenamedValues) {
+    // A graph saved before a param was renamed, completed (a .groom written again, every host's
+    // editor): the value goes under the new name, not the new name's default beside the old one,
+    // which would win when the graph loads (a Braid's tightness 1.49 read as frequency 1.0).
+    const std::string saved = R"({"nodes": [
+        {"name": "braid", "type": "Braid", "version": 3, "params": {"tightness": 1.49}},
+        {"name": "dir", "type": "Direction", "params": {"inclination": 30.0}},
+        {"name": "out", "type": "Output"}], "connections": [], "output": "out"})";
+    const nlohmann::json completed = nlohmann::json::parse(completeGraphJson(saved));
+    const auto params = [&](const char* name) -> const nlohmann::json& {
+        for (const nlohmann::json& n : completed["nodes"]) {
+            if (n["name"] == name) return n["params"];
+        }
+        throw std::runtime_error(name);
+    };
+    EXPECT_DOUBLE_EQ(params("braid").at("frequency").get<double>(), 1.49);
+    EXPECT_FALSE(params("braid").contains("tightness"));
+    EXPECT_DOUBLE_EQ(params("dir").at("lift").get<double>(), 60.0);
+    EXPECT_FALSE(params("dir").contains("inclination"));
+    const GraphDocument doc = loadGraphJson(completed.dump());
+    EXPECT_DOUBLE_EQ(doc.graph.node(doc.node("braid")).params().getDouble("frequency"), 1.49);
+    EXPECT_DOUBLE_EQ(doc.graph.node(doc.node("dir")).params().getDouble("lift"), 60.0);
+}
+
 TEST(Notes, RestoreLengthWithNothingToRestoreFromSaysSo) {
     // Its strands pass through, as ever, and a note says why: nothing on its reference input.
     const std::string graph =

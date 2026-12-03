@@ -600,7 +600,11 @@ struct GraphEdit::Impl {
 
 GraphEdit::GraphEdit(const std::string& graphJson) : impl_(std::make_unique<Impl>()) {
     const bool blank = graphJson.find_first_not_of(" \t\r\n") == std::string::npos;
-    impl_->graph = json::parse(blank ? std::string("{}") : graphJson, nullptr, false);
+    // A graph saved before a node type or a param was renamed, read under the new names first
+    // (renameRetiredNodeTypes, as parse() reads it): completeParams would otherwise write the new
+    // param at its default beside the old one, and the new name wins when the graph loads again
+    // (a Braid's tightness 1.49 lost to frequency 1.0 in a .groom written again).
+    impl_->graph = json::parse(blank ? std::string("{}") : renameRetiredNodeTypes(graphJson), nullptr, false);
     if (impl_->graph.is_discarded() || !impl_->graph.is_object()) throw GraphError("the graph is not a JSON object");
     // A library node by its type ("node:<id>", a graph written by hand): the Compound it stands for.
     const auto nodes = impl_->graph.find("nodes");
