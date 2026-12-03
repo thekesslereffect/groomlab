@@ -1758,15 +1758,17 @@ std::shared_ptr<const std::vector<Vec3f>> GroomSession::clumpCenterDots(GraphDoc
     // The results as the nodes made them (a preview's hidden core strands in them: what the Clump
     // read and its kept state names, preview_core.h).
     (void)clumped;
-    const std::string from = op.params().getString("centersFrom");
-    if (from != "pick" && from != "upstreamClump") {  // the centers input (guides or strands), when one is linked
+    const ClumpChoices choices = clumpChoices(op.params());
+    bool spots = false;  // (centers that are points, version 4: places, as inputPoints' roots)
+    if (!choices.pick) {  // the centers input (guides or strands), when one is linked
         if (!doc.graph.inputSource(node, 1, &source, &output)) return dots;
         doc.graph.evaluateOutput(source, output, ctx);
         const Value value = doc.graph.cachedValue(source, output);
         centers = valueAs<GuidesPtr>(value);
         centerStrands = valueAs<StrandsPtr>(value);
+        spots = op.nodeVersion() >= 4 && clumpCentersAreSpots(value);
     } else {
-        // A Clump picking its own centers (pick, upstreamClump): the strands they are (their roots), else (centers on the
+        // A Clump picking its own centers (pick): the strands they are (their roots), else (centers on the
         // scalp, its axes moved to their spots: ClumpState::offsets) the centers' curves as it kept them.
         ClumpState state;
         const StrandsPtr made = valueAs<StrandsPtr>(doc.graph.cachedValue(node));
@@ -1783,8 +1785,9 @@ std::shared_ptr<const std::vector<Vec3f>> GroomSession::clumpCenterDots(GraphDoc
         }
         return dots;
     }
-    // What Clump follows: the centers of 2 points or more, or with centersFrom inputPoints any (their roots).
-    const std::size_t least = from == "inputPoints" ? 1 : 2;
+    // What Clump follows: the centers of 2 points or more, or, taking their roots alone (centersFrom
+    // inputPoints, centers that are points), any.
+    const std::size_t least = choices.axesFromCenters && !spots ? 2 : 1;
     if (centers) {
         for (const Guide& g : centers->guides()) {
             if (g.points.size() >= least) dots->push_back(at(g.root, g.points.front()));

@@ -387,8 +387,8 @@ class GraphEditorTest(unittest.TestCase):
                 checked += 1
         self.assertGreater(checked, 0)
 
-        # Attribute params: Clump's clumpChannel writes, its regionChannel reads (a menu of the
-        # attributes reaching the node; region by default may well be missing: no node note).
+        # Attribute params: Clump's clumpChannel writes, its within reads (a menu of the attributes
+        # reaching the node; none by default: no node note).
         def channels():
             ge.node_channels(head)
             ge._run_deferred()  # the helper's graph_channels, fetched outside drawing
@@ -402,7 +402,7 @@ class GraphEditorTest(unittest.TestCase):
         self.assertIn(("label", "Writes"), log)
         self.assertIn(("label", "Reads"), log)
         self.assertIn(("operator", "groomlab.graph_pick_attribute"), log)
-        self.assertIn(("label", "no node upstream writes region: none applies"), log)
+        self.assertIn(("prop", "p_within"), log)
         self.assertNotIn("clump", ge.attribute_notes(head))
         # HairColor reading a name nothing writes: a note on the node; back to clumpId, none.
         color = node_of(tree, "color")

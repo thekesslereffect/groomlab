@@ -693,14 +693,21 @@ class GraphTest(SceneMixin, unittest.TestCase):
         self.assertEqual(params["Clump"]["clumpBy"]["showWhen"], {"param": "centersFrom", "in": ["pick", "upstreamClump"]})
         self.assertEqual(params["Clump"]["centersFrom"]["choices"],
                          ["pick", "inputPoints", "inputCurves", "upstreamClump", "upstreamClumpCurves"])
+        self.assertEqual(params["Clump"]["clumpBy"]["choices"], ["count", "size", "centers"])
+        self.assertEqual(params["Clump"]["within"]["default"], "")
+        self.assertNotIn("axisFrom", params["Clump"])
+        # keepLength stays a choice (Yeti's and XGen's clumping have it off); pastTip only matters off.
+        self.assertNotIn("retiredIn", params["Clump"]["keepLength"])
+        self.assertEqual(params["Clump"]["pastTip"]["showWhen"], {"param": "keepLength", "in": ["false"]})
+        self.assertIn("retiredIn", params["Clump"]["centersFrom"])
         # A link drawn by hand into a picking Clump's centers sets it to take them; plain connect does not.
         edit = gl.GraphEdit(json.dumps({"version": 1, "nodes": [
             {"name": "s", "type": "Scatter"}, {"name": "c", "type": "Clump"}, {"name": "g", "type": "ToGuides"}],
             "connections": [{"from": "s", "to": "c", "input": "strands"}, {"from": "s", "to": "g", "input": "strands"}]}))
         edit.connect("g", "c", "centers")
-        self.assertNotEqual(json.loads(edit.to_json())["nodes"][1].get("params", {}).get("centersFrom"), "inputPoints")
+        self.assertNotEqual(json.loads(edit.to_json())["nodes"][1].get("params", {}).get("clumpBy"), "centers")
         self.assertTrue(edit.connect_by_hand("g", "c", "centers"))
-        self.assertEqual(json.loads(edit.to_json())["nodes"][1]["params"]["centersFrom"], "inputPoints")
+        self.assertEqual(json.loads(edit.to_json())["nodes"][1]["params"]["clumpBy"], "centers")
         self.assertFalse(edit.connect_by_hand("g", "c", "centers"))  # already taking them
         # From a Guides node (through a curve node after it too): each clump along its guide.
         for source in ("guides", "wave"):
@@ -709,7 +716,7 @@ class GraphTest(SceneMixin, unittest.TestCase):
                 {"name": "wave", "type": "Noise"}],
                 "connections": [{"from": "s", "to": "c", "input": "strands"}, {"from": "guides", "to": "wave", "input": "strands"}]}))
             self.assertTrue(edit.connect_by_hand(source, "c", "centers"), source)
-            self.assertEqual(json.loads(edit.to_json())["nodes"][1]["params"]["centersFrom"], "inputCurves", source)
+            self.assertEqual(json.loads(edit.to_json())["nodes"][1]["params"]["clumpBy"], "centers", source)
         # Guides a GuideCache or a Simulate node moves, or an ImportCurves' (through a curve node too):
         # each clump along its guide as well.
         for kind in ("GuideCache", "Simulate", "ImportCurves"):
@@ -720,7 +727,7 @@ class GraphTest(SceneMixin, unittest.TestCase):
                     "connections": [{"from": "s", "to": "c", "input": "strands"},
                                     {"from": "moved", "to": "wave", "input": "strands"}]}))
                 self.assertTrue(edit.connect_by_hand(source, "c", "centers"), (kind, source))
-                self.assertEqual(json.loads(edit.to_json())["nodes"][1]["params"]["centersFrom"], "inputCurves",
+                self.assertEqual(json.loads(edit.to_json())["nodes"][1]["params"]["clumpBy"], "centers",
                                  (kind, source))
         self.assertEqual(params["Clump"]["flatness"]["default"], 0.0)
         self.assertEqual(params["Noise"]["mode"]["default"], "smooth")

@@ -22,14 +22,14 @@ look nodes. Short fur can be groomed without guides:
 - **Fur only near the guides:** Scatter's `guideRadius` keeps only roots within that distance of a
   guide, for a patch, a stripe or a mane.
 - **Fur parting around whiskers, horns or eyes:** give a **Clump** a negative `strength` (down to
-  -1), connect the whiskers' guides to its `centers` input and set `centersFrom` to
-  `inputCurves`. Fur within `repelRadius` of a whisker is pushed out to that distance along the
+  -1), connect the whiskers' guides to its `centers` input (`clumpBy` set to
+  `centers`). Fur within `repelRadius` of a whisker is pushed out to that distance along the
   skin, keeping its length. Grow the whiskers themselves from those guides with ToStrands and
   Merge them with the fur.
 - **Banded, tipped and shaded coats** (`agouti_fur`): see [Color patterns](/docs/color-patterns).
 - **Fur shaped into feathers** (`feathered_fur`): stylized fur whose tufts read as soft feathers, one
   per guide. Place a guide where each feather goes and comb it to aim the feather. A **Clump** with
-  `centersFrom` set to `inputCurves` gathers each guide's hair onto it; `flatness` lays the tuft
+  `clumpBy` set to `centers` gathers each guide's hair onto it; `flatness` lays the tuft
   flat along the skin. Name the Clump's `distChannel` (`clumpDist`: 0 at the guide, 1 halfway to the
   next guide) and a **Length** after it with `keep` set to the expression `1 - $clumpDist ^ 2`
   trims every tuft to a rounded tip (`1 - $clumpDist`: a pointed one, `^ 4`: a blunt one). The

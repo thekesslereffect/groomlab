@@ -120,6 +120,12 @@ private:
         std::unique_ptr<Operator> op;
         try {
             op = operatorFromJson(type, params.is_object() ? params.dump() : std::string());
+            // The behaviour it was saved with (none: the newest): which params it shows, and reads.
+            const json version = node.value("version", json());
+            if (op && version.is_number_integer() && version.get<std::int64_t>() >= 1 &&
+                version.get<std::int64_t>() <= op->version()) {
+                op->setNodeVersion(static_cast<int>(version.get<std::int64_t>()));
+            }
         } catch (const std::exception&) {
             // Unknown: brings nothing.
         }

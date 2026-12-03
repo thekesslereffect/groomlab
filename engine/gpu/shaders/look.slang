@@ -2581,7 +2581,7 @@ void ShareCS(uint3 id : SV_DispatchThreadID) {
 // gAux.z (a float4 a center: its strength's draw, its volume's, its random flatten's turn).
 // gValue: strength (mapped: field 0), volumize (mapped: field 1, per strand: the lock's radius),
 // flatness (field 2), keepLength (w 1: each segment the pull made rebuilt to its length from the
-// root, keepSegment);
+// root, keepSegment; w 2, version 4: walked along the pull's shape, keepLengthAlongPull);
 // gFlag.x: the repel radius' float bits (field 3), gFlag.y: pastTip: 1 extend (each point by its length from
 // the root; past the center's tip, on along its last way; 0: fit, each point by its share of the
 // strand's length, laid along the center's whole length; 2 nearest, the center's nearest point
@@ -2868,9 +2868,74 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
         previous = moved;
     }
     // keepLength (gValue.w): the pulled strand rebuilt at the lengths it came with (a repelling
-    // one keeps its own walk above).
-    if (gValue.w != 0.0f && !repelling) keepLengthOf(begin, n);
+    // one keeps its own walk above): version 4 (w 2) walking along the pull's shape
+    // (keepLengthAlongPull), before it each segment the pull's way (keepLengthOf).
+    if (gValue.w != 0.0f && !repelling) {
+        if (gValue.w > 1.5f) {
+            keepLengthAlongPull(begin, n);
+        } else {
+            keepLengthOf(begin, n);
+        }
+    }
 }
+
+// ---- Keep length along a pull (a Clump's keepLength, version 4) ---------------------------------
+//
+// The strand at [begin, begin + n) as a pull wrote it to gOut, walked from its root along that
+// shape: each next point the segment's length (as it came in, gIn) from the point before, toward
+// where the pulled polyline is as far along it as the strand's own length to that point (past the
+// shape's end: on along its last segment). Every point keeps to the shape the profile asks for,
+// so a clump gathers as tightly as its profile says, and each segment keeps its length: pulled
+// sideways, the strand ends a little farther back along the clump. (keepLengthOf, each segment
+// the pull's way by index, starts lagging along the clump where the pull lengthened the strand and
+// then runs beside the clump's axis, the gap growing with its bend.) Arc length, not where the
+// polyline crosses a sphere round the last point: that crossing jumps when the sphere only grazes
+// a segment, and each backend's roundings would pick a different one. The walk writes over points
+// of the shape it may still read (it lags where the pull lengthened the strand): the last
+// PULL_BEHIND of them are kept aside, and a walk lagging farther goes on from the oldest kept.
+#define PULL_BEHIND 32
+// The pull's point j at step i (points before i written over: kept aside).
+#define PULLED_POINT(j) ((j) == 0u ? loadOut(begin) : ((j) < i ? kept[(j) % PULL_BEHIND] : loadOut(begin + (j))))
+void keepLengthAlongPull(uint begin, uint n) {
+    if (n < 2) return;
+    float3 kept[PULL_BEHIND];  // the pull's points the walk has written over, point j at j % PULL_BEHIND
+    for (uint k = 0; k < PULL_BEHIND; ++k) kept[k] = float3(0, 0, 0);
+    float3 rebuilt = loadPoint(begin), before = rebuilt;
+    uint m = 0;          // the pulled shape's segment the walk is on (its last: on past its end too)
+    float base = 0.0f;   // the pulled shape's length to point m
+    float s = 0.0f;      // the strand's own length to point i
+    for (uint i = 1; i < n; ++i) {
+        const float length = len3(loadPoint(begin + i) - loadPoint(begin + i - 1));
+        s += length;
+        if (m + PULL_BEHIND <= i) {  // (lagging as far as is kept: on a segment, before point m goes)
+            base += len3(PULLED_POINT(m + 1u) - PULLED_POINT(m));
+            ++m;
+        }
+        kept[i % PULL_BEHIND] = loadOut(begin + i);  // (before the walk writes point i)
+        float3 a = PULLED_POINT(m), b = PULLED_POINT(m + 1u);
+        float span = len3(b - a);
+        while (m + 2u < n && base + span < s) {
+            base += span;
+            ++m;
+            a = b;
+            b = PULLED_POINT(m + 1u);
+            span = len3(b - a);
+        }
+        const float3 fallback = i > 1u ? rebuilt - before : loadPoint(begin + 1) - loadPoint(begin);
+        float3 target;
+        if (base + span >= s) {
+            target = span > 0.0f ? a + (b - a) * (max(s - base, 0.0f) / span) : a;
+        } else {
+            const float3 way = keepSegment(float3(0, 0, 0), b - a, 1.0f, fallback);
+            target = b + way * (s - base - span);
+        }
+        const float3 next = keepSegment(rebuilt, target - rebuilt, length, b - a);
+        storePoint(gOut, begin + i, next);
+        before = rebuilt;
+        rebuilt = next;
+    }
+}
+#undef PULLED_POINT
 
 // ---- Gradient noise (shared/groom_math.h latticeNoise: noise.cpp's lattice and gradients) -------
 

@@ -2432,11 +2432,11 @@ roots, children following their bent parents, the strands are bound again on the
 Interpolate binds them, `interpolateRebind`, and only the binding's chunks that changed go up,
 where they were when they fit, else into the room the buffer keeps after them),
 the guides' shapes as Interpolate makes them (`interpolateGuideRows`), Clump's center choice and
-resampled centers, and the strands its curves are (the centers it chose, or with `centersFrom`
-`inputPoints` each clump's axis strand, `ClumpState::axes`; an input mode with nothing linked
-is the CPU's): centers made from strands the run moves are
+resampled centers, and the strands its curves are (the centers it chose, or with centers that
+are points, `clumpCentersAreSpots`, each clump's axis strand, `ClumpState::axes`; `clumpBy` `centers`
+with nothing linked, `within`, and picking that takes its axes from linked curves are the CPU's): centers made from strands the run moves are
 resampled (and given lock frames) on the GPU, as is `pastTip` `extend` (`ClumpCS`, flag 1).
-With `centersFrom` `inputCurves` the centers may come from a branch of their own that a stroke
+With `clumpBy` `centers` and curves linked the centers may come from a branch of their own that a stroke
 moves too (a creature's medium and big clumps: a sparse Scatter's strands through another
 Interpolate of the same guides, then a Noise): that branch is a chain of its own
 (`findLookChainTo` the node feeding the centers, from its first node the run changes; its base,
@@ -3044,7 +3044,7 @@ its region, and `interpolateRebind` answers false (the CPU evaluates) when a str
 region. Clump keeps each strand's center with the query it was searched from (the root on the
 rest scalp, else the first point), the centers' roots and the parts' sides: a full run with the
 same (a strength or profile tweak) takes the assignment instead of searching again. With
-`centersFrom` `inputPoints` the strands are assigned first and each center's axis is the strand it
+centers that are points the strands are assigned first and each center's axis is the strand it
 gathers nearest its root; a dab keeps those axes (no root moves) and clumps again the strands that
 moved and the members of an axis that moved, and a strand changing its center runs it in full; Cull
 keeps the strands it kept with the result it cut. Clump, Noise and Curl (not by clump) take their
@@ -3544,12 +3544,14 @@ clamped there), `softMin`/`softMax` (the slider's range; the limits when unset),
 `advanced` (a tuning knob: seeds, iterations; never a param naming an attribute, a channel written
 or read, which stays in sight so users can see how clumpId and the like are made) and `showWhen` (`ParamCondition`: shown
 while another param holds one of some values, Bend's `direction` only `along` `tangent` or `direction`,
-and while that param shows itself: Clump's `count` shows with `clumpBy` `count`, and `clumpBy` only
-with `centersFrom` `pick`). Never by whether an input is linked: a param stays where the user
-finds it, and where an input changes what a node does a dropdown says so (Clump's `centersFrom`;
-`GraphEdit::connectByHand`, every editor's link drawn by hand, sets it to `inputPoints` when
-centers are linked into a Clump that picks; plain `connect`, pastes and scripts never change a
-param). A param that is unused while an input is linked (FieldCombine's `b`, Simulate's
+and while that param shows itself: Clump's `count` shows with `clumpBy` `count`, and a saved Clump's
+`clumpBy` only with `centersFrom` `pick`; `retiredIn` hides a param from a version on, `addedIn`
+before it). Never by whether an input is linked: a param stays where the user finds it, and where
+an input changes what a node does a dropdown says so (Clump's `clumpBy` `centers`;
+`GraphEdit::connectByHand`, every editor's link drawn by hand, sets it when guides or curves are
+linked into a Clump's centers (and `length` 0 on a Scatter linked straight in), and a Clump's own
+output linked there keeps the picking and sets `within` to that Clump's channel; plain `connect`,
+pastes and scripts never change a param). A param that is unused while an input is linked (FieldCombine's `b`, Simulate's
 `waterLevel`) shows always and says so in its description. Specs are
 written with chainable helpers: `ParamSpec{"strength", 0.7, "..."}.range(-1, 1).in("Base")`,
 `.soft(lo, hi)`, `.adv()`, `.when("mode", {"scales"})`, or by a number, `.whenAbove("limitDistance",

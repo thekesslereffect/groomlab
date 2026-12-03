@@ -1048,7 +1048,7 @@ class YetiReader(object):
             self.used.add(c.id)
         src = chain[0]
         if src.type == "convert" or (src.type == "import" and int(self.num(src, "type", 0)) == 1):
-            op.params.update(centersFrom="inputCurves")
+            op.params.update(clumpBy="centers")
             op.inputs["centers"] = "guides"
             extra = sorted(set(c.type for c in chain[1:] if c.type not in ("attribute",)))
             if extra:
@@ -1075,7 +1075,7 @@ class YetiReader(object):
                     self.report.skipped(what + " clump curves", "their own %s is not taken over" % c.type)
         finally:
             self.density_scale = saved
-        op.params.update(centersFrom="inputCurves")
+        op.params.update(clumpBy="centers")
         op.inputs["centers"] = branch
         self.report.mapped(what + " clumps", "the clump curves as a branch of their own: Scatter, Interpolate on "
                                              "the guides and their own nodes, as Clump's centers (curves)")

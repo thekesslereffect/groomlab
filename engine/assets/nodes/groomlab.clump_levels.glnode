@@ -33,10 +33,10 @@
                   "clumpChannel": "clumpId", "seed": 21}},
       {"name": "mid", "type": "Clump", "ui": {"x": 480, "y": 0},
        "params": {"clumpBy": "size", "size": 0.8, "strength": 0.6, "profile": [[0, 0], [0.4, 0.6], [1, 1]],
-                  "centersFrom": "upstreamClump", "upstreamChannel": "clumpId", "clumpChannel": "clumpId2", "seed": 22}},
+                  "within": "clumpId", "clumpChannel": "clumpId2", "seed": 22}},
       {"name": "small", "type": "Clump", "ui": {"x": 720, "y": 0},
        "params": {"clumpBy": "size", "size": 0.3, "strength": 0.7, "profile": [[0, 0], [0.3, 0.6], [1, 1]],
-                  "centersFrom": "upstreamClump", "upstreamChannel": "clumpId2", "clumpChannel": "clumpId3", "seed": 23}}
+                  "within": "clumpId2", "clumpChannel": "clumpId3", "seed": 23}}
     ],
     "connections": [
       {"from": "in", "to": "big", "input": "strands"},

@@ -14,7 +14,7 @@
     {"name": "guides", "type": "Guides", "ui": {"x": 0, "y": 180}},
     {"name": "scatter", "type": "Scatter", "params": {"density": 220.0, "length": 1.6}, "ui": {"x": 240, "y": 0}},
     {"name": "interpolate", "type": "Interpolate", "ui": {"x": 480, "y": 0}},
-    {"name": "feathers", "type": "Clump", "params": {"centersFrom": "inputCurves", "strength": 0.95, "profile": [[0, 0.35], [0.45, 0.85], [1, 1]], "flatness": 0.85, "flatAlong": "surface", "strengthRandom": 0.15, "distChannel": "clumpDist", "sideChannel": "clumpSide"}, "ui": {"x": 720, "y": 0}},
+    {"name": "feathers", "type": "Clump", "params": {"clumpBy": "centers", "strength": 0.95, "profile": [[0, 0.35], [0.45, 0.85], [1, 1]], "flatness": 0.85, "flatAlong": "surface", "strengthRandom": 0.15, "distChannel": "clumpDist", "sideChannel": "clumpSide"}, "ui": {"x": 720, "y": 0}},
     {"name": "shape", "type": "Length", "params": {"keep": {"expression": "# full length down a feather's middle, shorter toward its sides: a rounded tip\n1 - $clumpDist ^ 2", "min": 0.3, "max": 1.0}, "fraction": 1.0, "randomness": 0.08}, "ui": {"x": 960, "y": 0}},
     {"name": "noise", "type": "Noise", "params": {"amplitude": 0.01, "frequency": 1.24}, "ui": {"x": 1200, "y": 0}},
     {"name": "color", "type": "HairColor", "params": {"melanin": 0.45, "redness": 0.55, "melaninRandom": 0.05, "specular": 0.3, "roughness": 0.55}, "ui": {"x": 1440, "y": 0}},

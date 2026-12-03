@@ -1008,10 +1008,14 @@ std::vector<Vec3f> clumpAxisOffsets(const StrandSet& in, const ScalpMesh* scalp,
 // gathering it toward one at the same distance along gathers it in section space: the clumps
 // flatten, twist and taper with the tube. Tubes in their numbers' order, each picked on its own:
 // the same whatever the thread count.
+// Clump's within picks each group's centers the same way (groups: each strand's group number, all
+// of them 0 or more), with `atLeastOne`: a group too small for one at the spacing takes its core
+// strand rooted nearest the middle of its roots, so every group clumps.
 // Returns how many of the centers given stay (the first ones, in their order).
-std::size_t addTubeCenters(const StrandSet& in, const std::vector<float>& tubeIds, const ScalpMesh* scalp, float spacing,
+std::size_t addGroupCenters(const StrandSet& in, const std::vector<float>& tubeIds, const ScalpMesh* scalp, float spacing,
                     float randomness, const ScalarField& weight, std::uint64_t seed, double scale,
-                    std::vector<std::size_t>& strands, std::vector<StrandId>& ids, std::vector<Vec3f>& at) {
+                    std::vector<std::size_t>& strands, std::vector<StrandId>& ids, std::vector<Vec3f>& at,
+                    bool atLeastOne = false) {
     std::size_t kept = 0;
     for (std::size_t c = 0; c < strands.size(); ++c) {
         if (tubeIds[strands[c]] >= 0.0f) continue;
@@ -1060,6 +1064,23 @@ std::size_t addTubeCenters(const StrandSet& in, const std::vector<float>& tubeId
             picked[t].ids.push_back(plan.ids[c]);
             picked[t].at.push_back(spots[c]);
         }
+        if (atLeastOne && chosen.empty() && !members.empty()) {
+            Vec3f middle{};
+            for (std::size_t m = 0; m < sub.strandCount(); ++m) middle = middle + sub.strandPoints(m)[0];
+            middle = middle * (1.0f / static_cast<float>(sub.strandCount()));
+            std::size_t best = 0;
+            float nearest = std::numeric_limits<float>::max();
+            for (std::size_t m = 0; m < sub.strandCount(); ++m) {
+                const Vec3f d = sub.strandPoints(m)[0] - middle;
+                if (d.dot(d) < nearest) {
+                    nearest = d.dot(d);
+                    best = m;
+                }
+            }
+            picked[t].strands.push_back(members[best]);
+            picked[t].ids.push_back(in.ids()[members[best]]);
+            picked[t].at.push_back(sub.strandPoints(best)[0]);
+        }
     }, 1);
     for (const Picked& p : picked) {
         strands.insert(strands.end(), p.strands.begin(), p.strands.end());
@@ -1067,6 +1088,136 @@ std::size_t addTubeCenters(const StrandSet& in, const std::vector<float>& tubeId
         at.insert(at.end(), p.at.begin(), p.at.end());
     }
     return kept;
+}
+
+}  // namespace
+
+ClumpChoices clumpChoices(const ParamSet& params) {
+    ClumpChoices c;
+    auto text = [&](const char* name) { return params.has(name) ? params.getString(name) : std::string(); };
+    const std::string from = params.has("centersFrom") ? params.getString("centersFrom") : std::string("pick");
+    if (from == "inputPoints") {
+        c.pick = false;
+        c.axesFromCenters = false;
+    } else if (from == "upstreamClump" || from == "upstreamClumpCurves") {
+        c.pick = from == "upstreamClump";
+        c.within = params.has("upstreamChannel") ? params.getString("upstreamChannel") : std::string("clumpId");
+    } else {
+        c.pick = from == "pick";
+        c.known = from == "pick" || from == "inputCurves";
+    }
+    // Version 4: clumpBy centers, one at each center; within the groups it clumps inside.
+    if (c.pick && text("clumpBy") == "centers") c.pick = false;
+    const std::string within = text("within");
+    if (!within.empty()) c.within = within;
+    return c;
+}
+
+namespace {
+
+// Clump's within: each strand's group, numbered in order of first appearance (the same strands,
+// the same groups) by its region in `base` (none: all one) and its value of channel `name`: on
+// `in`, else on `linked` when those are these strands as an earlier node left them (the same IDs);
+// a Braid's braidSection read with its braidId (sections are numbered within their braid). A
+// strand without a value (below 0) is a group of its own region's. Empty without such a channel.
+std::vector<float> withinGroups(const StrandSet& in, const StrandSet* linked, const std::string& name, const std::vector<float>* base) {
+    if (name.empty()) return {};
+    const bool sameStrands = linked && linked->strandCount() == in.strandCount() && linked->ids() == in.ids();
+    const std::vector<float>* up = in.strandChannel(name);
+    const bool fromLinked = !up && sameStrands;
+    if (fromLinked) up = linked->strandChannel(name);
+    if (!up || up->size() != in.strandCount()) return {};
+    const std::vector<float>* braid = nullptr;
+    if (name == "braidSection") {
+        braid = fromLinked ? linked->strandChannel("braidId") : in.strandChannel("braidId");
+        if (braid && braid->size() != up->size()) braid = nullptr;
+    }
+    std::unordered_map<std::uint64_t, float> numberOf;
+    std::vector<float> out(in.strandCount());
+    for (std::size_t s = 0; s < out.size(); ++s) {
+        const float region = base ? (*base)[s] : 0.0f;
+        const float group = (*up)[s];
+        std::uint64_t key = hashFloat(hashFloat(hash64(0x5CB1u), region), group >= 0.0f ? group : -1.0f);
+        if (braid) key = hashFloat(key, (*braid)[s] >= 0.0f ? (*braid)[s] : -1.0f);
+        out[s] = numberOf.emplace(key, static_cast<float>(numberOf.size())).first->second;
+    }
+    return out;
+}
+
+// A center curve with a shape: two points or more, apart (a point, or a Scatter of length 0, only
+// places a clump: Clump version 4 then follows the hair there).
+bool curveHasShape(const Vec3f* points, std::size_t count) {
+    for (std::size_t i = 1; i < count; ++i) {
+        const Vec3f d = points[i] - points[0];
+        if (d.dot(d) > 1e-12f) return true;
+    }
+    return false;
+}
+
+// Whether every curve of a Clump's centers input is a point (curveHasShape: none), so the centers
+// only place the clumps. None linked, or no curve: false.
+bool centersAreSpots(const Value& centers) {
+    std::size_t seen = 0;
+    if (const GuidesPtr guides = valueAs<GuidesPtr>(centers)) {
+        for (const Guide& g : guides->guides()) {
+            if (curveHasShape(g.points.data(), g.points.size())) return false;
+            ++seen;
+        }
+    } else if (const StrandsPtr set = valueAs<StrandsPtr>(centers)) {
+        for (std::size_t s = 0; s < set->strandCount(); ++s) {
+            if (curveHasShape(set->strandPoints(s), set->strandPointCount(s))) return false;
+            ++seen;
+        }
+    }
+    return seen > 0;
+}
+
+// Clump's picked centers following linked curves (version 4): each picked center's axis the curve of the
+// centers input (guides, or the core strands of strands: what input takes) rooted nearest its spot
+// on the rest scalp, moved there (`offsets`: from that curve's root to the spot where the scalp is
+// now), so where the clumps are is the Clump's choice and their shape the centers'. `strands`: each
+// center's strand of `in`, `at` its spot (on the rest scalp); a note when the input has no curve.
+void takeAxesFromCenters(const EvalContext& ctx, const StrandSet& in, const Value& centers, const std::vector<std::size_t>& strands,
+                         const std::vector<Vec3f>& at, std::vector<ClumpCenter>& given, std::vector<Vec3f>& offsets) {
+    struct Curve {
+        Vec3f rest;
+        const Vec3f* points;
+        std::size_t count;
+    };
+    std::vector<Curve> curves;
+    const CageBinding binding(scalpOf(ctx));
+    if (const GuidesPtr guides = valueAs<GuidesPtr>(centers)) {
+        for (const Guide& g : guides->guides()) {
+            if (curveHasShape(g.points.data(), g.points.size())) {
+                curves.push_back({binding.stablePosition(g.root, g.points[0]), g.points.data(), g.points.size()});
+            }
+        }
+    } else if (const StrandsPtr set = valueAs<StrandsPtr>(centers)) {
+        for (const std::size_t s : coreStrands(*set)) {
+            if (!curveHasShape(set->strandPoints(s), set->strandPointCount(s))) continue;
+            curves.push_back({binding.stablePosition(set->roots()[s], set->strandPoints(s)[0]), set->strandPoints(s), set->strandPointCount(s)});
+        }
+    }
+    if (curves.empty()) {
+        ctx.note("the centers are points: they shape no clump, each follows the hair");
+        return;
+    }
+    std::vector<Vec3f> roots(curves.size());
+    for (std::size_t c = 0; c < curves.size(); ++c) roots[c] = curves[c].rest;
+    const PointIndex index(std::move(roots));
+    offsets.resize(given.size());
+    parallelFor(0, std::min(given.size(), strands.size()), [&](std::size_t k) {
+        const std::size_t s = strands[k];
+        if (in.strandPointCount(s) == 0) return;
+        const Vec3f rootNow = in.strandPoints(s)[0];
+        const Vec3f spotNow = rootNow + offsets[k];
+        const Vec3f spotRest = k < at.size() ? at[k] : binding.stablePosition(in.roots()[s], rootNow);
+        const std::size_t j = index.nearest(spotRest);
+        if (j == SIZE_MAX) return;
+        given[k].points = curves[j].points;
+        given[k].count = curves[j].count;
+        offsets[k] = spotNow - curves[j].points[0];
+    }, 256);
 }
 
 // The region number followTubes gives a strand in tube n (kTubeRegionBase + n): apart from any
@@ -1085,23 +1236,28 @@ std::vector<float> clumpNumbers(const std::vector<const ClumpCenter*>& centers) 
 // Pulls each strand toward the nearest clump center (by root), more strongly
 // toward the tip as the profile ramp says, onto the clump's axis at the same
 // arc length from the root. Chain Clumps (with different sizes, or guide levels
-// as centers) for multi-level clumping. centersFrom says where its centers come from: pick
-// (the default) picks them on the scalp where its strands grow (clumpBy: about `count`, or `size`
-// apart, near the strands `centerWeight` lets through; planClumpCenters, placeClumpCenters), so a
-// Clump alone clumps, as many clumps as asked; each axis is the core strand rooted nearest its
-// spot, moved there (clumpAxisOffsets: Yeti's and XGen's clump curves, the groom's shape there).
-// (Version 1, saved before: the centers are strands of the preview core themselves, each axis its
-// strand, so at most a few thousand.) The others take the centers input, guides or strands
-// (a low-density Scatter, ToGuides, guide levels): inputPoints, they
-// only place the clumps (a single point will do) and each axis is the core strand the
-// clump gathers nearest its center's root (XGen's clump guides: the hair as grown
-// there); inputCurves, each axis is the center curve itself (groomed
-// clump curves, Yeti's clump input). Whether the input is linked never decides it: pick ignores
-// a linked one, and the input modes with nothing linked leave the strands as they came (a note
-// says which to change). pastTip says how a strand lies along its axis: fit, by its share of
-// its length (tip to tip, Yeti's and XGen's way: the strand takes the axis's length as much as it
-// clumps), or extend, by its length from the root and on past a shorter axis's tip along it (the
-// strand keeps its own length). With `volumize` the strands gather into a round lock that thick
+// as centers) for multi-level clumping. Version 4 asks two things:
+// - clumpBy, where the clumps are: count or size picks them on the scalp where its strands grow
+//   (about `count`, or `size` apart, near the strands `centerWeight` lets through;
+//   planClumpCenters, placeClumpCenters), so a Clump alone clumps, as many clumps as asked
+//   (version 1, saved before: the centers are strands of the preview core themselves, at most a few
+//   thousand); centers takes one at each curve of the centers input, guides or strands (guide
+//   levels, a Scatter and Interpolate, ToGuides); with nothing linked the strands pass as they came.
+// - within, a channel: each strand clumps only toward the centers inside its own group of it (an
+//   earlier Clump's clumps, a Braid's sections: withinGroups), and picking, each group picks its
+//   own (addGroupCenters, at least one).
+// The shape each clump follows is the data's: the centers input's curve (taken: the curve itself,
+// groomed clump curves, a Noise on them, Yeti's clump input; picked: the one rooted nearest each
+// spot, moved there, takeAxesFromCenters), else, nothing linked or centers that are points
+// (centersAreSpots: they place, XGen's clump guides), the hair: the core strand rooted nearest the
+// spot, moved there (clumpAxisOffsets), or the one a taken center gathers nearest its root. It
+// never clumps across a part, a region or out of a tube. Clumps saved before version 4 keep
+// centersFrom (pick, inputPoints: the centers' roots and the hair, inputCurves: the curves,
+// upstreamClump and upstreamClumpCurves: within upstreamChannel; clumpChoices), respectParts,
+// regionChannel and followTubes. keepLength (on) keeps each strand's length; off, pastTip says how a
+// strand lies along its axis: fit, by its share of its length (tip to tip, Yeti's and XGen's way: the strand takes the axis's length as
+// much as it clumps), or extend, by its length from the root and on past a shorter axis's tip along
+// it (the strand keeps its own length). With `volumize` the strands gather into a round lock that thick
 // (volumizeProfile along it) instead of onto the center (dreads, wet strings). With `flatness` each clump is squashed across into a ribbon
 // (wet hair). What primitive nodes do is theirs: a Twist after it spirals the
 // clumps (ropes, locs), a Noise on guides as its centers waves each clump as one, a
@@ -1112,7 +1268,7 @@ std::vector<float> clumpNumbers(const std::vector<const ClumpCenter*>& centers) 
 // `regionChannel` an Interpolate's regionMap writes) a strand clumps only toward a center of its own
 // region, as it never clumps across a part. With followTubes (the default) and strands filling tube
 // guides (an Interpolate's fillTubes writes tubeId, tubeU and tubeV), a Clump picking its own
-// centers picks each tube's among its strands (addTubeCenters) and a strand in a tube clumps only
+// centers picks each tube's among its strands (addGroupCenters) and a strand in a tube clumps only
 // toward its tube's centers, as toward its region's, so clumps keep inside the tube and flatten,
 // twist and taper with it; strands in no tube clump as ever among the centers off the tubes.
 class ClumpOp : public Operator {
@@ -1124,7 +1280,12 @@ public:
     // saved before keep 1, their centers among the strands' preview core (at most a few thousand).
     // 3: keepLength on by default (nodes saved before keep each strand pulled point by point), and
     // its profiles by arc length, each point's share of its strand's length (before: by point index).
-    int version() const override { return 3; }
+    // 4: clumpBy centers and within for centersFrom (retired, with upstreamChannel, respectParts,
+    // regionChannel and followTubes, kept as they were); picking with centers
+    // connected, each axis the curve rooted nearest (before: the centers input was ignored); centers
+    // that are points follow the hair; within picks each group's clumps in it (before: picked over
+    // the whole scalp, a group without one left unclumped).
+    int version() const override { return 4; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override {
         return {{"strands", PortType::Strands}, {"centers", PortType::Curves, true}};  // guides or strands
@@ -1136,6 +1297,8 @@ public:
                                        "pushes the strands within repelRadius away from its centers)"}
                 .soft(0, 1),
             {"profile", Ramp{{0.0f, 0.0f}, {0.4f, 0.5f}, {1.0f, 1.0f}}, "Pull along the length, root to tip"},
+            // Retired in 4 (clumpBy centers, within): Clumps saved before keep it, shown with its
+            // choices of then.
             ParamSpec{"centersFrom", std::string("pick"),
                       "Where the clumps' centers come from: pick: it picks them on the scalp where strands grow "
                       "(clumpBy: as many as it asks), each axis the shape of the hair grown nearest, moved there, and "
@@ -1154,7 +1317,8 @@ public:
                       "each big clump or braid section and never pull across them. Connecting centers in the Graph "
                       "Editor sets inputPoints (a Guides node: inputCurves; a Clump: upstreamClump; to an "
                       "upstreamClump one: upstreamClumpCurves); wiring it after a Clump or a Braid sets upstreamClump",
-                      "", {"pick", "inputPoints", "inputCurves", "upstreamClump", "upstreamClumpCurves"}},
+                      "", {"pick", "inputPoints", "inputCurves", "upstreamClump", "upstreamClumpCurves"}}
+                .retiredIn(4),
             ParamSpec{"upstreamChannel", std::string("clumpId"),
                       "centersFrom upstreamClump: the per-strand channel numbering the upstream Clump's clumps (its "
                       "clumpChannel; any Clump before this one in the chain, or the one linked to centers), or a "
@@ -1162,14 +1326,29 @@ public:
                       "numbered within their braid; braidId alone: clumps across a whole braid). Give this Clump's own "
                       "clumpChannel another name (subClumpId) to keep both"}
                 .readsChannel(true)
-                .when("centersFrom", {"upstreamClump", "upstreamClumpCurves"}),
+                .when("centersFrom", {"upstreamClump", "upstreamClumpCurves"})
+                .retiredIn(4),
             ParamSpec{"clumpBy", std::string("count"),
-                      "The clumps it picks among the strands: count: about `count` of them, whatever the scalp's size "
-                      "(re-fitted to the scalp's area: an edit that changes it by more than 1% moves every clump); size: "
-                      "clumps about `size` apart, as many as the scalp holds (a whole body gets more than a head, of the "
-                      "same size; an edit of the scalp changes the clumps only near it)",
-                      "", {"count", "size"}}
+                      "How many clumps and where: count: about `count` of them, picked on the scalp where strands grow "
+                      "(re-fitted to the scalp's area: an edit that changes it by more than 1% moves every clump); "
+                      "size: clumps about `size` apart, as many as the scalp holds (a whole body gets more than a head, "
+                      "of the same size; an edit of the scalp changes the clumps only near it); centers: one clump at "
+                      "each curve of the centers input (guides, a Scatter and Interpolate; nothing connected: none). "
+                      "Curves connected to centers shape the clumps: each follows the curve rooted nearest it (with "
+                      "count or size, moved to the clump); centers that are points (single points, a Scatter of length "
+                      "0) only place them, and each clump follows the hair grown there. Nothing connected: the hair. "
+                      "Connecting guides or curves to centers in the Graph Editor sets centers",
+                      "", {"count", "size", "centers"}}
                 .when("centersFrom", {"pick", "upstreamClump"}),
+            ParamSpec{"within", std::string(),
+                      "Clumps only inside the groups this channel numbers (empty: anywhere): an earlier Clump's "
+                      "clumpChannel (clumpId: smaller clumps inside its clumps, which keep their shape), a Braid's "
+                      "braidSection (clumps along each section of each braid, read with its braidId; braidId: across "
+                      "a whole braid). Picking, each group gets clumps of its own, at least one, the count shared "
+                      "out by area. Wiring a Clump after a Clump or a Braid sets it. Give this Clump's own "
+                      "clumpChannel another name (subClumpId) to keep both"}
+                .readsChannel(true)
+                .addedIn(4),
             notAnimatable({"count", std::int64_t{300}, "About how many clumps (clumpBy count); 0: none (the strands as they "
                                                        "came)"})
                 .atLeast(0)
@@ -1187,28 +1366,30 @@ public:
                            "past 1 on beyond it, up to 2. As Scatter's", "fraction"})
                 .range(0, kMaxCenterRandomness)
                 .soft(0, 1)
-                .when("centersFrom", {"pick", "upstreamClump"}),
+                .when("clumpBy", {"count", "size"}),
             ParamSpec{"centerWeight", 1.0, "Chance each strand can be a center it picks, 0-1 (mappable: e.g. an Expression "
                                            "favoring long strands, or guideInfluence)", "fraction"}
                 .soft(0, 1)
-                .when("centersFrom", {"pick", "upstreamClump"})
+                .when("clumpBy", {"count", "size"})
                 .adv(),
-            ParamSpec{"pastTip", std::string("fit"),
-                      "How a strand lies along its clump's axis. fit: tip to tip, each point at the same share of the "
-                      "axis's length as of its own, so the strand takes the axis's length as much as it clumps; "
-                      "extend: each point as far along the axis as along the strand, and past a shorter axis's tip on "
-                      "along its last direction, so the strand keeps its own length; nearest: each point toward the "
-                      "axis's nearest point, walking along the axis with the strand, so strands winding with their axis "
-                      "(a rope's plies, coils) stay with the same stretch of it however long each is. After a Braid "
-                      "(centersFrom upstreamClump by braidSection) fit takes each point toward its center's point at the "
-                      "same spot along the braid, so the clumps gather across each section and keep inside its tube",
-                      "", {"fit", "extend", "nearest"}}.adv(),
             ParamSpec{"keepLength", true, "Keep each hair's length: each segment rebuilt from the root with the length it came with, "
                                           "along the way the clump pulls it, so a strand gathers into its lock without stretching "
-                                          "or shrinking and uneven ends stay uneven (pastTip fit then lays each point as far along "
-                                          "the axis as along its strand, as extend). Off: the points pulled alone, each strand "
-                                          "taking the length of the way to its center"}
+                                          "or shrinking and uneven ends stay uneven. Off: the points pulled alone, each strand "
+                                          "taking the length of the way to its center (Yeti's and XGen's clumping: tighter, "
+                                          "pointier tips), as pastTip says"}
                 .formerDefault(3, false),
+            ParamSpec{"pastTip", std::string("fit"),
+                      "With keepLength off, how a strand lies along its clump's axis. fit: tip to tip, each point at the "
+                      "same share of the axis's length as of its own, so the strand takes the axis's length as much as it "
+                      "clumps; extend: each point as far along the axis as along the strand, and past a shorter axis's tip "
+                      "on along its last direction, so the strand keeps its own length; nearest: each point toward the "
+                      "axis's nearest point, walking along the axis with the strand, so strands winding with their axis "
+                      "(a rope's plies, coils) stay with the same stretch of it however long each is. After a Braid "
+                      "(within braidSection) fit takes each point toward its center's point at the same spot along the "
+                      "braid, so the clumps gather across each section and keep inside its tube",
+                      "", {"fit", "extend", "nearest"}}
+                .when("keepLength", {"false"})
+                .adv(),
             // Never shown (retired from version 1 on): the real hair's width in scene units, kept so
             // fitting a groom to a scalp scales it with the groom (a width unit).
             ParamSpec{"hairWidth", 0.007, "The hair width packing takes where the strands carry none (no Width before the "
@@ -1241,13 +1422,16 @@ public:
                       "it clumpSide, say; empty: none)"}
                 .writesChannel(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the centers it picks and the per-clump variation"}).adv(),
-            ParamSpec{"respectParts", true, "Never clump toward a center on the other side of a part"}.adv(),
+            // Retired in 4, with regionChannel and followTubes: a Clump never clumps across a part, a
+            // region or out of a tube (Clumps saved before keep their settings).
+            ParamSpec{"respectParts", true, "Never clump toward a center on the other side of a part"}.adv().retiredIn(4),
             ParamSpec{"regionChannel", std::string("region"),
                       "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands clump "
                       "only toward centers of their own region (a center's region is its strand's, its own value of the "
                       "channel, or else the nearest strand's), and a region without a center stays unclumped; empty, or "
                       "a channel the strands lack: across regions"}
-                .readsChannel(true),
+                .readsChannel(true)
+                .retiredIn(4),
             ParamSpec{"followTubes", true,
                       "Strands filling tube guides (an Interpolate's fillTubes: tubeId, tubeU and tubeV) clump inside "
                       "their own tube: each tube's centers are picked among its strands (as far apart as clumpBy says "
@@ -1256,7 +1440,9 @@ public:
                       "rooted in and a strand gathers toward its own tube's; strands in no tube clump as ever. Off: by "
                       "root across tubes. "
                       "Strands without those channels clump as ever either way"}
-                .when("centersFrom", {"pick", "upstreamClump"}).adv(),
+                .when("centersFrom", {"pick", "upstreamClump"})
+                .adv()
+                .retiredIn(4),
             ParamSpec{"repelRadius", 0.5, "With a negative strength: how far from its center a strand is pushed out to at "
                                           "least (the part's half width): those within twice it move out, the nearest "
                                           "to it, keeping their order; those farther away stay as they are (mappable: "
@@ -1383,7 +1569,7 @@ private:
         std::uint64_t partsKey = 0;
         std::vector<std::size_t> centerGuides;  // per center: its guide's index in the centers input
         std::vector<std::size_t> chosen;        // centers of its own: the strand each guide is (ClumpState)
-        std::vector<std::uint32_t> axes;        // centersFrom inputPoints: each center's axis strand (ClumpState)
+        std::vector<std::uint32_t> axes;        // centers taken as points: each center's axis strand (ClumpState)
         std::vector<StrandId> ids;              // per center: its ID (ClumpState::centerIds)
         std::shared_ptr<const std::vector<float>> numbers;  // per center: its number (clumpNumbers; none without a channel)
         std::vector<std::size_t> picked;        // centers of its own: the strand each guide is (ClumpState)
@@ -1457,30 +1643,37 @@ private:
              StrandChanges* changed) const {
         const StrandsPtr in = requireStrands(inputs, 0, op::kClump);
         ProfilePhases phase("clump.centers");
-        const std::string from = params().getString("centersFrom");
-        // upstreamClump: centers of its own, as pick, each strand clumping only within its upstream
-        // clump (below, by regions).
-        // upstreamClumpCurves: the centers input's curves (as inputCurves), each strand clumping
-        // only toward those inside its upstream clump (the same regions).
-        const bool upstreamCurves = from == "upstreamClumpCurves";
-        const bool upstream = from == "upstreamClump" || upstreamCurves;
-        const bool own = from == "pick" || from == "upstreamClump";
-        // Clumps along a Braid's sections (upstreamClump by braidSection, its centers its own
+        const ClumpChoices choices = clumpChoices(params());
+        if (!choices.known) {
+            throw GraphError("Clump: unknown centersFrom '" + params().getString("centersFrom") +
+                             "' (pick, inputPoints, inputCurves, upstreamClump or upstreamClumpCurves)");
+        }
+        // pick: centers of its own; input: the centers input's.
+        const bool own = choices.pick;
+        const bool linked = inputs.at(1).index() != 0;
+        // within: each strand clumps only toward the centers inside its own group of that channel
+        // (an earlier Clump's clumps, a Braid's sections: below, by regions); picking, from version
+        // 4, each group picks its own (addGroupCenters).
+        const std::string within = choices.within;
+        const bool upstream = !within.empty();
+        // Each axis: the centers input's curve (taken: the curve itself; picked, from version 4 with
+        // centers connected: the curve rooted nearest each center, moved there); the hair, with
+        // nothing connected, centers that are points (version 4: centersAreSpots) or centersFrom
+        // inputPoints (taken: the core strand it gathers nearest the center's root; picked: the
+        // strand rooted nearest its spot, moved there).
+        const bool axesFromCenters = choices.axesFromCenters && !(nodeVersion() >= 4 && linked && centersAreSpots(inputs.at(1)));
+        const bool fromStrands = !own && !axesFromCenters;
+        // Clumps along a Braid's sections (within braidSection, its centers its own
         // strands, pastTip fit): a braided strand's points lie where its index share says along the
         // braid (Braider::braidAlong: the same station for the same share, whatever its length), so
         // each point gathers toward its center's point at the same share of its points (look.slang
         // ClumpCS byPoint), the centers' curves resampled evenly over their points and never moved
         // off them: a strand moves only across its section there, never along the braid or out of
         // the section's tube.
-        const bool alongBraid = from == "upstreamClump" && params().getString("upstreamChannel") == "braidSection" &&
-                                params().getString("pastTip") == "fit" && in->strandChannel("braidSection") &&
-                                in->strandChannel("braidId");
+        const bool pickedAxes = own && linked && axesFromCenters && nodeVersion() >= 4 && within != "braidSection";
+        const bool alongBraid = own && !pickedAxes && within == "braidSection" && params().getString("pastTip") == "fit" &&
+                                in->strandChannel("braidSection") && in->strandChannel("braidId");
         if (alongBraid && incremental) return false;  // (keepTubeThickness: a section at a time, in full)
-        if (!own && from != "inputPoints" && from != "inputCurves" && !upstreamCurves) {
-            throw GraphError("Clump: unknown centersFrom '" + from +
-                             "' (pick, inputPoints, inputCurves, upstreamClump or upstreamClumpCurves)");
-        }
-        const bool linked = inputs.at(1).index() != 0;
         const std::string regionName = params().getString("regionChannel");
         // The centers, in order (each guide; each core strand of strands; its own picks), and what
         // holds their points.
@@ -1530,14 +1723,17 @@ private:
                 if (side) c.side = (*side)[s];
             }, 1024);
         };
-        if (own && linked && !upstream) {
-            ctx.note("centers are connected but centersFrom is pick (it picks its own): set centersFrom to inputPoints "
-                     "or inputCurves to clump by them");
+        if (own && linked && !upstream && nodeVersion() < 4) {
+            ctx.note("centers are connected but this Clump, saved before version 4, picks its own and leaves them: "
+                     "upgrade it to shape its clumps by them, or set centersFrom to inputCurves");
         } else if (!own) {
             if (const GuidesPtr guides = valueAs<GuidesPtr>(inputs.at(1))) guideCenters(guides);
             // Strands as centers: their preview core (preview_core.h), the same at every preview density.
             if (const StrandsPtr strands = valueAs<StrandsPtr>(inputs.at(1))) strandCenters(strands, coreStrands(*strands), nullptr);
-            if (!linked) ctx.note("no clumps: connect centers (guides or strands) or set centersFrom to pick; the strands pass through");
+            if (!linked) {
+                ctx.note(nodeVersion() >= 4 ? "no clumps: connect centers (guides or strands) or set clumpBy to count or size; the strands pass through"
+                                            : "no clumps: connect centers (guides or strands) or set centersFrom to pick; the strands pass through");
+            }
         }
         // centersFrom pick: centers of its own, picked among the strands (the ones centerWeight
         // lets through), each the strand `chosen` names (kept when the choice is by roots).
@@ -1545,7 +1741,7 @@ private:
         std::vector<std::size_t> picked;  // centers of its own: the strand each is (whether by roots or not)
         std::vector<Vec3f> pickedAt;      // and where each is (its spot on the rest scalp): what strands clump by
         const ClumpSizing sizing = own ? clumpSizing(params()) : ClumpSizing{};
-        // followTubes: strands filling tube guides clump inside their own tube (addTubeCenters,
+        // followTubes: strands filling tube guides clump inside their own tube (addGroupCenters,
         // their tubes as regions below); not on barbs.
         const std::vector<float>* tubeIds = nullptr;
         // (Centers given as curves or points too: each tube a region of its own, below, so a strand gathers
@@ -1559,6 +1755,24 @@ private:
             // Each tube's centers picked anew; during a live brush stroke the strands keep their tubes
             // (an Interpolate's fillTubes, EvalContext::liveStroke), so a dab's are the same.
             if (tubeIds && own && incremental && !(ctx.viewport && ctx.liveStroke)) return false;
+        }
+        // within (version 4): each group picks centers of its own (addGroupCenters), at least one,
+        // the whole scalp's spacing apart, so the count is shared out by area and no group is left
+        // unclumped; the groups within the regions below (regionChannel, tubes).
+        std::vector<float> pickGroups;
+        if (own && upstream && nodeVersion() >= 4 && !hasVanes(*in)) {
+            const std::vector<float>* base = regionsOf(*in, regionName);
+            std::vector<float> withTubes;
+            if (tubeIds) {
+                withTubes.resize(in->strandCount());
+                for (std::size_t s = 0; s < withTubes.size(); ++s) {
+                    const float t = (*tubeIds)[s];
+                    withTubes[s] = t >= 0.0f ? kTubeRegionBase + t : base ? (*base)[s] : 0.0f;
+                }
+                base = &withTubes;
+            }
+            pickGroups = withinGroups(*in, valueAs<StrandsPtr>(inputs.at(1)).get(), within, base);
+            if (!pickGroups.empty() && incremental) return false;  // (the groups read a channel: in full)
         }
         if (own && !in->empty() && !sizing.none()) {
             const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
@@ -1593,23 +1807,31 @@ private:
                 std::vector<std::size_t> now = placeClumpCenters(*pick, sizing.randomness, &pickedAt);
                 std::vector<StrandId> nowIds = pick->ids;
                 std::size_t planned = now.size();  // the plan's (the rest a tube's, followTubes)
-                if (tubeIds) {
-                    planned = addTubeCenters(*in, *tubeIds, scalpOf(ctx), pick->spacing, sizing.randomness, weight, seed,
-                                             ctx.scale, now, nowIds, pickedAt);
+                if (!pickGroups.empty()) {
+                    addGroupCenters(*in, pickGroups, scalpOf(ctx), pick->spacing, sizing.randomness, weight, seed, ctx.scale, now,
+                                    nowIds, pickedAt, true);
+                    planned = now.size();  // (each axis moved to its spot, as the plan's)
+                } else if (tubeIds) {
+                    planned = addGroupCenters(*in, *tubeIds, scalpOf(ctx), pick->spacing, sizing.randomness, weight, seed,
+                                              ctx.scale, now, nowIds, pickedAt);
                 }
                 strandCenters(in, now, &nowIds);
                 // Each axis its strand moved from the strand's root to the center's spot (its curve
                 // resampled, then moved: as look.slang CentersCS makes it).
                 if (pick->onSpots && !alongBraid) axisOffsets = clumpAxisOffsets(*in, scalpOf(ctx), now, pickedAt, planned);
                 for (ClumpCenter& c : given) c.region = c.feather = c.side = std::numeric_limits<float>::quiet_NaN();  // (a pick's carry none)
-                if (pick->byRoots && !tubeIds) chosen = now;
+                if (pick->byRoots && !tubeIds && pickGroups.empty()) chosen = now;
                 picked = now;
+                if (pickedAxes) {
+                    if (incremental) return false;  // (the centers input may have changed: in full)
+                    takeAxesFromCenters(ctx, *in, inputs.at(1), now, pickedAt, given, axisOffsets);
+                }
             }
         }
         if (given.empty() || in->empty()) {
             if (incremental) return false;
             if (own && sizing.none()) {
-                ctx.note("no clumps: set a count or size above 0 (or centersFrom inputPoints with centers connected); the "
+                ctx.note("no clumps: set a count or size above 0 (or clumpBy centers with centers connected); the "
                          "strands pass through");
             }
             *result = unclumped(in);
@@ -1618,16 +1840,16 @@ private:
 
         const ScalarField strength(params(), "strength", scalpOf(ctx));
         strength.validate(*in);
-        // (upstreamClump writing the upstream Clump's own channel: left as that Clump numbered it.)
-        const bool keepsUpstream = upstream && params().getString("clumpChannel") == params().getString("upstreamChannel");
+        // (Writing the channel `within` reads: left as the Clump before numbered it.)
+        const bool keepsUpstream = upstream && params().getString("clumpChannel") == within;
         const std::string channel = keepsUpstream ? std::string() : params().getString("clumpChannel");
         const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
-        // Each clump's axis: the core strand it gathers nearest its center's root (centersFrom
-        // inputPoints), else the center's own curve (a center of its own is a strand).
-        const bool fromStrands = from == "inputPoints";
+        // Each clump's axis: the core strand it gathers nearest its center's root (centers taken as
+        // points: fromStrands), else the center's own curve (a center of its own is a strand, or the
+        // centers input's curve nearest it: pickedAxes).
         if (fromStrands && strength.isConstant() && strength.maximum() < 0.0f) {
-            ctx.note("parts the strands around the strands nearest its centers (centersFrom inputPoints); inputCurves "
-                     "parts them around the center curves themselves (whiskers, horns)");
+            ctx.note("parts the strands around the strands nearest its centers (they are points); curves as "
+                     "centers part them around the curves themselves (whiskers, horns)");
         }
 
         // Nearest center by root, on the rest scalp when it has one (stable while it deforms), on
@@ -1771,47 +1993,21 @@ private:
             }, 4096);
             strandRegions = &tubeRegions;
         }
-        // upstreamClump: each upstream clump (its number in upstreamChannel, on these strands, else on
-        // the strands linked as centers when they are these strands as that Clump left them) a region
+        // within: each group (its number in the channel `within` names, on these strands, else on
+        // the strands linked as centers when they are these strands as that node left them) a region
         // of its own within the regions above, so a strand clumps only toward the centers inside its
-        // own big clump, the big clump's shape kept (its axes are its own strands).
+        // own group (an earlier Clump's clump: its shape kept, its axes its own strands).
         std::vector<float> upstreamRegions;
         if (upstream && !vanes.active()) {
-            const std::string upName = params().getString("upstreamChannel");
-            const std::vector<float>* up = upName.empty() ? nullptr : in->strandChannel(upName);
-            if (!up && !upName.empty()) {
-                if (const StrandsPtr linkedStrands = valueAs<StrandsPtr>(inputs.at(1))) {
-                    const std::vector<float>* theirs = linkedStrands->strandChannel(upName);
-                    if (theirs && linkedStrands->strandCount() == in->strandCount() && linkedStrands->ids() == in->ids()) up = theirs;
-                }
-            }
-            // (A Braid's sections are numbered within their braid: braidSection read with braidId.)
-            const std::vector<float>* braid = nullptr;
-            if (up && upName == "braidSection") {
-                braid = in->strandChannel("braidId");
-                if (!braid && in->strandChannel(upName) != up) {
-                    if (const StrandsPtr linkedStrands = valueAs<StrandsPtr>(inputs.at(1))) braid = linkedStrands->strandChannel("braidId");
-                }
-                if (braid && braid->size() != up->size()) braid = nullptr;
-            }
-            if (!up || up->size() != in->strandCount()) {
-                ctx.note("no upstream clumps: no Clump before this one writes " + (upName.empty() ? std::string("a channel") : upName) +
-                         " (its clumpChannel): it clumps as pick does");
+            const StrandsPtr linkedStrands = valueAs<StrandsPtr>(inputs.at(1));
+            upstreamRegions = withinGroups(*in, linkedStrands.get(), within, strandRegions);
+            if (upstreamRegions.empty()) {
+                ctx.note("no groups to clump within: nothing before this Clump writes " + within +
+                         " (an earlier Clump's clumpChannel): it clumps across them");
             } else {
                 if (keepsUpstream) {
-                    ctx.note("its clumpChannel is the upstream Clump's own (" + upName + "): it is kept as that Clump numbered "
-                             "it; name this one's another (subClumpId) to have both");
-                }
-                // (Numbered in order of first appearance: the same strands, the same regions.)
-                std::unordered_map<std::uint64_t, float> numberOf;
-                upstreamRegions.resize(in->strandCount());
-                for (std::size_t s = 0; s < upstreamRegions.size(); ++s) {
-                    const float base = strandRegions ? (*strandRegions)[s] : 0.0f;
-                    const float clump = (*up)[s];
-                    std::uint64_t key = hashFloat(hashFloat(hash64(0x5CB1u), base), clump >= 0.0f ? clump : -1.0f);
-                    if (braid) key = hashFloat(key, (*braid)[s] >= 0.0f ? (*braid)[s] : -1.0f);
-                    const auto it = numberOf.emplace(key, static_cast<float>(numberOf.size())).first;
-                    upstreamRegions[s] = it->second;
+                    ctx.note("its clumpChannel is the one it clumps within (" + within + "): it is kept as that Clump "
+                             "numbered it; name this one's another (subClumpId) to have both");
                 }
                 strandRegions = &upstreamRegions;
             }
@@ -2310,13 +2506,13 @@ private:
                 const Vec3f d = q - roots[c];
                 return d - n * d.dot(n);
             };
-            // The way across each center. Guides as centers (inputCurves): across the way its guide
+            // The way across each center. Guides as centers (taken as curves): across the way its guide
             // points (root to tip, laid on the scalp), so a feather's sides are its guide's left and
             // right (a dab moving a guide makes all its strands again). Otherwise across the scalp's U
             // there (its UV layout; none, any way along the scalp): the surface's, so a brush moving
             // an axis strand never turns it.
-            const bool alongGuides = params().getString("centersFrom") == "inputCurves" ||
-                                     params().getString("centersFrom") == "upstreamClumpCurves";
+            const ClumpChoices choices = clumpChoices(params());
+            const bool alongGuides = !choices.pick && choices.axesFromCenters;
             const std::vector<Vec3f>& centerCurves = *curvesMade;
             acrossOf.assign(roots.size(), Vec3f());
             for (std::size_t c = 0; c < roots.size(); ++c) {
@@ -2406,7 +2602,7 @@ private:
     // points less its root) of its nearest centers by root, weighed by distance (clumpCopyNeighbors).
     // Roots stay; nothing changes at the default (0). (Clump noise: a Noise node on the centers
     // before the Clump.)
-    // With `axes` (centersFrom inputPoints), a center without an axis strand neither gives nor takes.
+    // With `axes` (centers taken as points), a center without an axis strand neither gives nor takes.
     void shareCenters(const std::vector<Vec3f>& roots, std::vector<Vec3f>& curves, std::size_t samples,
                       const std::vector<std::uint32_t>* axes) const {
         const std::size_t count = roots.size();
@@ -2716,7 +2912,7 @@ public:
                                         "(mappable). Nodes saved before version 3: per strand length in strand space",
                       "perLength"}
                 .unitsWhenBefore(3, "coherence", {"world"})
-                .soft(0, 20)
+                .soft(0, 2)
                 .formerDefault(3, 3.0),
             ParamSpec{"octaves", std::int64_t{1}, "Fractal octaves"}.range(1, 8).adv().formerDefault(2, std::int64_t{2}),
             {"profile", Ramp::linear(0.0f, 1.0f), "Amplitude along the length, root to tip"},
@@ -3910,7 +4106,10 @@ public:
 
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         const std::lock_guard<std::mutex> lock(mutex_);
-        if (!clump_) clump_ = OperatorRegistry::instance().create(op::kClump);
+        if (!clump_) {
+            clump_ = OperatorRegistry::instance().create(op::kClump);
+            clump_->setNodeVersion(3);  // (its centersFrom choices, as Repel has them)
+        }
         ParamSet& p = clump_->params();
         // The strength negated: a number's sign, a map's range; a field's product with it carries.
         const ParamValue& strength = params().get("strength");
@@ -4070,5 +4269,7 @@ void clumpGuideCurve(const Vec3f* points, std::size_t count, Vec3f* out, std::si
     }
     resampleByArcLengthInto(points, count, out, samples);
 }
+
+bool clumpCentersAreSpots(const Value& centers) { return centersAreSpots(centers); }
 
 }  // namespace groomlab

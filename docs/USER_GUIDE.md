@@ -320,30 +320,42 @@ or the Script Editor (a missing map, a typo in an expression, bad guide data).
 
 ### Clumping
 
-Add a **Clump**. By default it picks its own clump centers among the strands (`centersFrom`
-`pick`):
+Add a **Clump**. By default it picks its own clump centers on the scalp (`clumpBy` `count` or
+`size`):
 - `clumpBy` `count`: about `count` clumps (300). `clumpBy` `size`: clumps about `size` apart, so a
   body gets more than a head.
 - `randomness`: 0 evenly spread, 1 random, up to 2 for more clumps and gaps. `centerWeight`
   (mappable) says which strands may be centers.
-- **Your own centers:** connect guides or strands to the `centers` input; this sets `centersFrom`
-  to `inputPoints`. `inputPoints` uses only where the centers are rooted, and each clump follows
-  the hair grown there. `inputCurves` follows the center curves themselves: groomed clump curves,
-  or a Noise on the centers that waves each clump as one. With `pick`, a connected `centers` is
-  ignored; an input mode with nothing connected leaves the strands unclumped. The node's note says
-  so.
+- **Your own centers:** connect guides or strands to the `centers` input; this sets `clumpBy` to
+  `centers`, one clump at each center. Curves shape their clumps (groomed clump curves, or a Noise
+  on the centers that waves each clump as one). Centers that are only points (a Scatter of
+  `length` 0, which connecting a Scatter straight in sets) place the clumps, and each clump follows
+  the hair grown there. `centers` with nothing connected leaves the strands unclumped; the node's
+  note says so.
+- **Many clumps shaped by a few curves:** connect curves to `centers` (a Noise on a Scatter and
+  Interpolate, or groomed guides), then set `clumpBy` back to `count` or `size`: it picks as many
+  clumps as that asks, each following the curve rooted nearest it. Curves shaped like the hair
+  already (interpolated from the same guides, nothing on them) change little.
 - **Clumps of clumps:** chain Clumps from large to small. Adding a Clump after a Clump sets the
-  second to `upstreamClump`, so its smaller clumps form inside the large ones and never cross their
-  borders. Each keeps its own `clumpChannel` (`clumpId` for the large, `subClumpId` for the small)
+  second's `within` to the first's `clumpChannel`, so its smaller clumps form inside the large ones
+  (each large clump gets its own) and never cross their borders. For noise on the large clumps,
+  connect `Clump -> Noise` to the small Clump's `centers`. Each keeps its own `clumpChannel` (`clumpId` for the large, `subClumpId` for the small)
   so a Twist, Cards or HairColor's `clumpShare` can follow the one it names.
-- **Strand length in a clump:** by default each strand lies along its clump's axis tip to tip
-  (`pastTip` `fit`), so it takes the axis's length as much as it clumps; `extend` keeps each
-  strand's own length instead, carrying a longer one on past the axis's tip.
+- **Strand length in a clump:** with `keepLength` (on by default) each hair keeps its length as it
+  clumps: it follows the shape the profile pulls it to, as tight as the profile says, and a strand
+  pulled far sideways ends a little farther back along its clump. Off, strands take their clump's length, Yeti's and XGen's way (tighter, pointier tips),
+  and `pastTip` (Advanced) says how: `fit` tip to tip along the axis, `extend` keeping each
+  strand's own length past a shorter axis's tip. Clumps stay inside parts, painted regions and
+  tube guides on their own.
+- **Clumps saved by an earlier GroomLab** keep their look and their settings (`centersFrom`,
+  `respectParts`, `regionChannel`, `followTubes`), shown only on them.
+  **Upgrade Node** turns them into today's Clump: `centersFrom` `inputPoints` or `inputCurves`
+  becomes `clumpBy` `centers`, `upstreamClump` becomes `within`.
 - **Paint clumping:** right-click `strength` > **Paint > On Guides**. Children and strands inherit
   what you paint.
 - **Parting around whiskers, horns, eyes:** a negative `strength` (down to -1) pushes strands
-  within `repelRadius` away from the centers. Feed the whiskers' guides as `centers` with
-  `centersFrom` `inputCurves`, and keep the radius small. Click the field and type a negative value,
+  within `repelRadius` away from the centers. Feed the whiskers' guides as `centers` (`clumpBy`
+  `centers`), and keep the radius small. Click the field and type a negative value,
   or right-click it for **Set Range**.
 - **Locks and ribbons:** `volumize` gathers strands into round locks instead of onto the center
   (dreads, wet strings), `volumizeProfile` shaping the lock root to tip; a **Twist** node after it

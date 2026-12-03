@@ -81,7 +81,8 @@ int profileByArcSince(StageKind kind);
 template <class Get>
 void clumpShape(const ParamSet& clump, const Get& get, StageParams* s) {
     s->value[2] = static_cast<float>(get("flatness"));
-    // keepLength (look.slang ClumpCS; a Wet's levels and saved version 1-2 nodes: off).
+    // keepLength (look.slang ClumpCS, 1; version 4's walk along the pull, 2, readStageParams; a Wet's
+    // levels and saved version 1-2 nodes: off).
     s->value[3] = clump.has("keepLength") && clump.getBool("keepLength") ? 1.0f : 0.0f;
     // A Wet's level (version 2): its profiles over an absolute length (StageParams::rampSpan).
     if (clump.has("profileSpan") && clump.getDouble("profileSpan") > 0.0) {

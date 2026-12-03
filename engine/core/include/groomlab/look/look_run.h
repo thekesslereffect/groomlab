@@ -313,7 +313,7 @@ struct ClumpInputs {
     std::size_t samples = kClumpCenterSamples;  // points a center's curve (ClumpState::samples)
     // The centers' curves (`samples` points each) as the CPU made them, when the run
     // leaves them as they are; else null and `chosen` (per center: the strand of the stage's input
-    // its curve is, the Clump's own choice or, with centersFrom inputPoints, its axis strand) has the GPU
+    // its curve is, the Clump's own choice or, with centers taken as points, its axis strand) has the GPU
     // make them from the strands it moved.
     std::shared_ptr<const std::vector<Vec3f>> curves;
     std::shared_ptr<const std::vector<std::uint32_t>> chosen;
@@ -323,7 +323,7 @@ struct ClumpInputs {
     // A Clump's centers on the scalp (version 2: ClumpState::offsets): a strand rooted a hair from its
     // center takes its own way round the lock as its root nears it (look.slang ClumpCS, gFlag2.w).
     bool spots = false;
-    // centersFrom inputCurves, the centers made by a branch the run moves (a Scatter's strands
+    // centers taken as curves, the centers made by a branch the run moves (a Scatter's strands
     // through an Interpolate of the stroke's guides, a Noise): that branch's own run, made on the
     // GPU before the Clump; `chosen` then names each center's strand of its result.
     std::shared_ptr<const LookCentersRun> centersRun;

@@ -143,8 +143,13 @@ TEST(AttributeFlow, AClumpWritingTheNameOfAnUpstreamClumpOverwritesIt) {
     EXPECT_EQ(second.overwrites[0].node, "clump1");
     // The Curl after them finds the last one's.
     EXPECT_EQ(sourceOf(channels.at("curl"), "clumpId"), "clump2");
-    // A Clump's regionChannel reads region, which nothing writes here.
-    const ChannelRead* region = read(second, "regionChannel");
+    // A Clump's within reads the channel it names (none by default); a Clump saved before version 4
+    // shows its regionChannel, reading region, which nothing writes here.
+    EXPECT_EQ(read(second, "within"), nullptr);
+    json saved = node("clump", "Clump");
+    saved["version"] = 3;
+    const auto savedChannels = graphChannels(chainGraph({saved}).dump());
+    const ChannelRead* region = read(savedChannels.at("clump"), "regionChannel");
     ASSERT_NE(region, nullptr);
     EXPECT_EQ(region->name, "region");
     EXPECT_FALSE(region->reaches);
@@ -214,11 +219,13 @@ TEST(AttributeFlow, AnAttributeNodeWritesItsNameForAttributeMapsAfterIt) {
 }
 
 TEST(AttributeFlow, InterpolateWritesRegionsOnlyWithARegionMapAndCarriesGuideMaps) {
-    const auto without = graphChannels(chainGraph({node("clump", "Clump")}).dump());
+    json clump = node("clump", "Clump");
+    clump["version"] = 3;  // (regionChannel shown: saved before version 4)
+    const auto without = graphChannels(chainGraph({clump}).dump());
     EXPECT_TRUE(without.at("interpolate").writes.empty());
     EXPECT_FALSE(read(without.at("clump"), "regionChannel")->reaches);
 
-    const auto with = graphChannels(chainGraph({node("clump", "Clump")}, {{"regionMap", "parts"}}).dump(), {"density"});
+    const auto with = graphChannels(chainGraph({clump}, {{"regionMap", "parts"}}).dump(), {"density"});
     EXPECT_EQ(writtenNames(with.at("interpolate")), std::vector<std::string>{"region"});
     const ChannelRead* region = read(with.at("clump"), "regionChannel");
     EXPECT_TRUE(region->reaches);
@@ -284,7 +291,7 @@ TEST(AttributeFlow, AnUnfinishedGraphReadsAsItIsAndTheJsonFormMatches) {
     EXPECT_TRUE(channels.at("weird").writes.empty());
     EXPECT_THROW(graphChannels("[1, 2]"), GraphError);
 
-    const json two = chainGraph({node("clump1", "Clump"), node("clump2", "Clump")});
+    const json two = chainGraph({node("clump1", "Clump"), node("clump2", "Clump", {{"within", "lockId"}})});
     const json out = json::parse(GraphEdit(two.dump()).channelsJson());
     EXPECT_EQ(out.at("clump2").at("overwrites").at(0).at("node"), "clump1");
     EXPECT_EQ(out.at("clump2").at("incoming").at(0).at("name"), "clumpId");

@@ -1292,6 +1292,12 @@ TEST(Clump, ScatteredPointsAsCentersPlaceClumpsTheStrandsShape) {
     EXPECT_GT(single.clumps, centers->strandCount() * 3 / 4);
     EXPECT_LT(single.worstLength, 0.1f);
     lg.g.node(clump).params().set("centersFrom", std::string("inputCurves"));
+    // Points shape no clump: version 4 places them and each follows the hair (as inputPoints);
+    // a Clump saved before version 4 has no curves to follow.
+    const Look spotted = look(lg.eval(clump));
+    EXPECT_TRUE(spotted.allClumped);
+    EXPECT_LT(spotted.worstLength, 0.1f);
+    lg.g.node(clump).setNodeVersion(3);
     EXPECT_FALSE(look(lg.eval(clump)).allClumped) << "no curves to follow";
 }
 
@@ -7523,20 +7529,23 @@ TEST(Clump, WithoutCentersPicksItsOwn) {
     lg.g.node(fed).params().set("packing", 0.0);  // (onto the axis itself: no lock's thickness)
     lg.g.connect(guides, fed, 1);
     lg.g.node(fed).params().set("centersFrom", std::string("inputPoints"));
+    lg.g.node(fed).setNodeVersion(3);  // (the length kept as the version 1 node keeps it: version 4 walks along the pull)
     const StrandsPtr same = lg.eval(fed);
     EXPECT_EQ(maxDisplacement(*same, *evenOut), 0.0f);
     EXPECT_EQ(*same->strandChannel("clumpId"), *ids);
     lg.g.node(clump).setNodeVersion(2);
-    // centersFrom decides, never the link: pick ignores linked centers (a note says how to use
-    // them), and an input mode with nothing linked clumps nothing (a note says what to change).
+    // centersFrom decides, never the link: a Clump saved before version 4 picking leaves linked
+    // centers (a note says how to use them), and an input mode with nothing linked clumps nothing
+    // (a note says what to change).
     lg.g.node(clump).params().set("count", std::int64_t{5});
     lg.g.node(fed).params() = lg.g.node(clump).params();  // centersFrom pick, as the clump's
+    lg.g.node(fed).setNodeVersion(2);  // (version 4 shapes its clumps by linked centers)
     EXPECT_EQ(lg.eval(fed)->contentHash(), lg.eval(clump)->contentHash());
     const auto noteOf = [&](NodeId node) {
         const auto it = lg.g.lastNotes().find(node);
         return it == lg.g.lastNotes().end() ? std::string() : it->second;
     };
-    EXPECT_NE(noteOf(fed).find("centersFrom is pick"), std::string::npos) << noteOf(fed);
+    EXPECT_NE(noteOf(fed).find("saved before version 4"), std::string::npos) << noteOf(fed);
     lg.g.disconnect(fed, 1);
     lg.g.node(fed).params().set("centersFrom", std::string("inputCurves"));
     EXPECT_EQ(maxDisplacement(*before, *lg.eval(fed)), 0.0f);
@@ -7786,6 +7795,162 @@ TEST(Clump, UpstreamClumpCurvesShapesClumpsInsideEachUpstreamClump) {
     EXPECT_GE(clumps, 6u);
     op->params().set("centersFrom", std::string("inputCurves"));
     EXPECT_GT(mixed(valueAs<StrandsPtr>(op->evaluate(EvalContext{}, {StrandsPtr(in), Value(GuidesPtr(centers))}))).first, 0u);
+}
+
+TEST(Clump, PickingTakesEachAxisFromTheCurveRootedNearest) {
+    // Picking with centers linked (version 4): as many clumps as it picks, each along the centers
+    // input's curve rooted nearest, moved to it: two leaning curves lean every clump. A Clump
+    // saved before version 4: upright, the hair's own.
+    std::vector<float> xs;
+    for (int i = 0; i < 60; ++i) xs.push_back((static_cast<float>(i) + 0.5f) / 60.0f);
+    auto in = uprights(xs);
+    auto centers = std::make_shared<GuideSet>();
+    const Vec3f lean = Vec3f(0.6f, 0.8f, 0.0f);
+    centers->add(1, test::straightCurve({0.25f, 0.0f, 0.5f}, lean, 4));
+    centers->add(2, test::straightCurve({0.75f, 0.0f, 0.5f}, lean, 4));
+    auto op = OperatorRegistry::instance().create(op::kClump);
+    op->params().set("count", std::int64_t{8});
+    op->params().set("strength", 1.0);
+    op->params().set("profile", Ramp::constant(1.0f));
+    op->params().set("packing", 0.0);
+    auto run = [&] { return valueAs<StrandsPtr>(op->evaluate(EvalContext{}, {StrandsPtr(in), Value(GuidesPtr(centers))})); };
+    auto meanLean = [&](const StrandsPtr& out) {
+        double sum = 0.0;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            sum += out->strandPoints(s)[out->strandPointCount(s) - 1].x - out->strandPoints(s)[0].x;
+        }
+        return sum / static_cast<double>(out->strandCount());
+    };
+    const StrandsPtr leaned = run();
+    ASSERT_TRUE(leaned);
+    EXPECT_GT(meanLean(leaned), 0.45) << "each clump along a leaning curve";
+    const std::vector<float>& ids = *leaned->strandChannel("clumpId");
+    EXPECT_GT(std::set<float>(ids.begin(), ids.end()).size(), 4u) << "as many clumps as it picks, not one per curve";
+    op->setNodeVersion(3);
+    EXPECT_LT(std::abs(meanLean(run())), 0.05) << "saved before version 4: the centers input left";
+}
+
+TEST(Clump, WithinEveryGroupPicksClumpsOfItsOwn) {
+    // within (version 4): each group picks its own clumps, at least one, so a group too small for
+    // one at the spacing still clumps, and no clump takes two groups' strands.
+    std::vector<float> xs;
+    for (int i = 0; i < 60; ++i) xs.push_back((static_cast<float>(i) + 0.5f) / 60.0f);
+    auto in = uprights(xs);
+    std::vector<float>& locks = in->addStrandChannel("lockId", -1.0f);
+    for (std::size_t i = 0; i < xs.size(); ++i) locks[i] = i >= 58 ? 3.0f : static_cast<float>(i / 20);
+    auto op = OperatorRegistry::instance().create(op::kClump);
+    op->params().set("count", std::int64_t{6});
+    op->params().set("within", std::string("lockId"));
+    const StrandsPtr out = valueAs<StrandsPtr>(op->evaluate(EvalContext{}, {StrandsPtr(in), Value{}}));
+    ASSERT_TRUE(out);
+    const std::vector<float>& ids = *out->strandChannel("clumpId");
+    std::map<float, std::set<float>> locksOf;
+    for (std::size_t s = 0; s < ids.size(); ++s) {
+        EXPECT_GE(ids[s], 0.0f) << "strand " << s << " in no clump";
+        locksOf[ids[s]].insert(locks[s]);
+    }
+    for (const auto& [id, inLocks] : locksOf) EXPECT_EQ(inLocks.size(), 1u) << "clump " << id << " across groups";
+    EXPECT_EQ(ids[58], ids[59]) << "the two-strand group one clump";
+}
+
+TEST(Clump, ClumpByCentersShapesAClumpAtEachCurveAndPointsFollowTheHair) {
+    // clumpBy centers (version 4): a clump at each center. Curves shape their clumps (as
+    // inputCurves); within keeps each inside its group (as upstreamClumpCurves). Centers that are
+    // points (no two points apart: a Scatter of length 0) only place clumps, each following the
+    // hair (as inputPoints), whatever their length was.
+    std::vector<float> xs;
+    for (int i = 0; i < 72; ++i) xs.push_back((static_cast<float>(i) + 0.5f) / 72.0f);
+    auto in = uprights(xs);
+    std::vector<float>& sections = in->addStrandChannel("braidSection", -1.0f);
+    for (std::size_t i = 0; i < xs.size(); ++i) sections[i] = static_cast<float>(i % 3);
+    auto curves = std::make_shared<GuideSet>();
+    auto points = std::make_shared<GuideSet>();
+    for (int c = 0; c < 18; ++c) {
+        const float x = (static_cast<float>(c) + 0.5f) / 18.0f;
+        curves->add(static_cast<GuideId>(c + 1), test::straightCurve({x, 0.0f, 0.5f}, Vec3f(0.5f, 0.8f, 0.0f), 4));
+        points->add(static_cast<GuideId>(c + 1), std::vector<Vec3f>(4, Vec3f(x, 0.0f, 0.5f)));
+    }
+    auto run = [&](const std::map<std::string, std::string>& choices, const GuidesPtr& centers) {
+        auto op = OperatorRegistry::instance().create(op::kClump);
+        op->params().set("strength", 0.8);
+        for (const auto& [name, value] : choices) op->params().set(name, value);
+        return valueAs<StrandsPtr>(op->evaluate(EvalContext{}, {StrandsPtr(in), Value(centers)}))->contentHash();
+    };
+    EXPECT_EQ(run({{"clumpBy", "centers"}}, curves), run({{"centersFrom", "inputCurves"}}, curves));
+    EXPECT_EQ(run({{"clumpBy", "centers"}, {"within", "braidSection"}}, curves),
+              run({{"centersFrom", "upstreamClumpCurves"}, {"upstreamChannel", "braidSection"}}, curves));
+    EXPECT_NE(run({{"clumpBy", "centers"}}, curves), run({{"centersFrom", "inputPoints"}}, curves));
+    EXPECT_EQ(run({{"clumpBy", "centers"}}, points), run({{"centersFrom", "inputPoints"}}, points));
+    EXPECT_EQ(run({{"centersFrom", "inputCurves"}}, points), run({{"centersFrom", "inputPoints"}}, points));
+    EXPECT_TRUE(clumpCentersAreSpots(Value(GuidesPtr(points))));
+    EXPECT_FALSE(clumpCentersAreSpots(Value(GuidesPtr(curves))));
+}
+
+TEST(Clump, KeepingLengthItGathersAsTightlyAsItsProfileSaysAlongABend) {
+    // Strands bending over (arcs of radius 2), each rooted up to 0.6 from one center of the same
+    // bend, of lengths 2.4 to 3.6, pulled in by 0.2 of their length (strength 1, a steep profile),
+    // keepLength on. Version 4 walks each along the pull's shape: every tip on the clump's axis
+    // (or on along its last way, past a shorter axis), each segment its length. Version 3 lays each
+    // segment the pull's way by its index: lagging along the clump where the pull lengthened the
+    // strand, it runs beside the bent axis, the tips off it.
+    auto arc = [](const Vec3f& root, float span) {
+        std::vector<Vec3f> pts;
+        for (int k = 0; k < 24; ++k) {
+            const float a = span * static_cast<float>(k) / 23.0f;
+            pts.push_back(root + Vec3f(2.0f * (1.0f - std::cos(a)), 2.0f * std::sin(a), 0.0f));
+        }
+        return pts;
+    };
+    auto in = std::make_shared<StrandSet>();
+    std::uint64_t id = 1;
+    for (int i = 0; i < 6; ++i) {
+        for (int j = 0; j < 6; ++j) {
+            const Vec3f root(-0.6f + 0.24f * static_cast<float>(i), 0.0f, -0.6f + 0.24f * static_cast<float>(j));
+            in->addStrand(id++, arc(root, 1.2f + 0.6f * static_cast<float>((i * 7 + j * 3) % 6) / 5.0f));
+        }
+    }
+    auto centers = std::make_shared<GuideSet>();
+    const std::vector<Vec3f> axis = arc(Vec3f(0.0f, 0.0f, 0.0f), 1.5f);
+    centers->add(1, axis);
+    auto op = OperatorRegistry::instance().create(op::kClump);
+    op->params().set("clumpBy", std::string("centers"));
+    op->params().set("strength", 1.0);
+    op->params().set("packing", 0.0);
+    op->params().set("profile", Ramp{{0.0f, 0.0f}, {0.2f, 1.0f}, {1.0f, 1.0f}});
+    auto run = [&] { return valueAs<StrandsPtr>(op->evaluate(EvalContext{}, {StrandsPtr(in), Value(GuidesPtr(centers))})); };
+    // How far a point lies from the axis (on along its last way past its tip).
+    auto offAxis = [&](const Vec3f& p) {
+        std::vector<Vec3f> line = axis;
+        line.push_back(axis.back() + (axis.back() - axis[axis.size() - 2]).normalized() * 3.0f);
+        float best = 1e9f;
+        for (std::size_t k = 0; k + 1 < line.size(); ++k) {
+            const Vec3f d = line[k + 1] - line[k];
+            const float u = std::clamp((p - line[k]).dot(d) / d.dot(d), 0.0f, 1.0f);
+            best = std::min(best, (p - (line[k] + d * u)).length());
+        }
+        return best;
+    };
+    struct Look {
+        float worstTip = 0.0f, worstLength = 0.0f;
+    };
+    auto look = [&](const StrandsPtr& out) {
+        Look l;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            const std::size_t n = out->strandPointCount(s);
+            l.worstTip = std::max(l.worstTip, offAxis(out->strandPoints(s)[n - 1]));
+            const float was = arcLength(in->strandPoints(s), n), now = arcLength(out->strandPoints(s), n);
+            l.worstLength = std::max(l.worstLength, std::abs(now / was - 1.0f));
+        }
+        return l;
+    };
+    const Look walked = look(run());
+    EXPECT_LT(walked.worstTip, 0.03f) << "every tip on the clump's axis";
+    EXPECT_LT(walked.worstLength, 1e-3f) << "each strand its length";
+    op->setNodeVersion(3);
+    const Look byIndex = look(run());
+    EXPECT_LT(byIndex.worstLength, 1e-3f);
+    EXPECT_GT(byIndex.worstTip, 3.0f * walked.worstTip) << "version 3: beside the bent axis";
+    std::printf("[ clump  ] keeping length along a bend: tips off the axis %.4f (version 3: %.4f)\n", walked.worstTip, byIndex.worstTip);
 }
 
 TEST(ClumpCenters, StrandsWithoutPointsAreNeverCentersNorRead) {

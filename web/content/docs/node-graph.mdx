@@ -189,41 +189,58 @@ Clump pulls strands toward clump centers. Main parameters:
 | Param | Effect | Typical |
 | --- | --- | --- |
 | `strength` | Pull toward the center, mappable. Negative values push strands away (fur parting around whiskers, horns, eyes): strands within twice `repelRadius` (advanced) move out, those at the center to `repelRadius`, keeping their order so none cross at the part. | 0.5-0.9 |
-| `centersFrom` | Source of the clump centers: `pick` places them on the scalp where strands grow, as many as `clumpBy` asks (tens of thousands on a dense groom), each clump's axis the hair grown nearest, moved to its center; `inputPoints` or `inputCurves` take them from the `centers` input (see below). A Clump saved by an earlier GroomLab, and the shipped presets' Clumps, keep picking among the strands (a few thousand at most) until you upgrade the node. | `pick` |
-| `clumpBy`, `count`, `size` | With `pick`: about `count` clumps, or (`clumpBy` `size`) clumps about `size` apart, so a body gets more clumps than a head at the same clump size. | 300 clumps |
+| `clumpBy` | Where the clumps are: `count` about `count` clumps, `size` clumps about `size` apart (a body gets more clumps than a head at the same clump size), picked on the scalp where strands grow, each clump's axis the hair grown nearest, or, with curves connected to `centers`, the curve rooted nearest, moved to the clump; `centers` one clump at each center of the `centers` input (see below). | `count`, 300 |
 | `randomness` | 0 distributes the centers evenly, 1 places them at random. | |
+| `within` | A channel: each strand clumps only inside its own group of it (an earlier Clump's `clumpId`, a Braid's `braidSection`). Empty: anywhere. | empty |
 | `volumize` | Each clump's volume: its strands gather into a round lock this thick around the center instead of onto it (dreads, wet strings, stylized locks); each strand keeps its place around the lock, so strands never cross in it. Mappable. Add a Twist after it for ropes. | 0 |
 | `volumizeProfile` | The volume along the length, root to tip, times `volumize`: a lock fuller at the root and tapering to its tip, or swelling midway. | flat 1 |
 | `volumizeRandom` | Each clump's volume up to this share bigger or smaller, at random per clump. | 0 |
 | `flatness`, `flatAlong` | Flattens each clump into a ribbon (wet hair), lying along the scalp, at random or along `flatDirection`; the ribbon turns with the clump without spinning. | 0 |
 | `strengthRandom`, `copyAmount` | Randomize each clump's strength; copy neighboring clumps' shape (the 4 nearest, weighed by distance, with no pops as clumps move) so adjacent clumps share one flow. | 0 |
-| `pastTip` | How a strand lies along its clump's axis: `fit` tip to tip, so it takes the axis's length as much as it clumps; or `extend`, keeping its own length and carrying on past a shorter axis's tip. | `fit` |
-| `keepLength` | Each hair keeps its length: a strand pulled sideways reaches a little less far instead of stretching, as real hair does, and `pastTip` `fit` acts as `extend`. Off, strands stretch or shrink toward their centers (Clumps saved before this option). Noise and Twist have the same option. | on |
+| `keepLength` | Each hair keeps its length: it follows the shape the profile pulls it to, as tight as the profile says, and a strand pulled sideways reaches a little less far along its clump instead of stretching, as real hair does. Off, strands take the length of the way to their centers, Yeti's and XGen's clumping (tighter, pointier tips), as `pastTip` says (Clumps saved before this option have it off). Noise and Curl have the same option. | on |
+| `pastTip` | With `keepLength` off, how a strand lies along its clump's axis: `fit` tip to tip, so it takes the axis's length as much as it clumps; or `extend`, keeping its own length and carrying on past a shorter axis's tip. Advanced. | `fit` |
 | `clumpChannel` | Per-strand attribute that receives the clump index (`clumpId`). Chained Clumps should each use their own; Twist, Cards and HairColor's `clumpShare` read the one named by their own `clumpChannel`. | `clumpId` |
-| `followTubes` | With `pick`, for strands filling [tube guides](/docs/guides-and-brushes#tube-guides) (Interpolate's `fillTubes`): each tube picks its own centers among its strands, as far apart as `clumpBy` says, and a strand clumps only toward its own tube's, so clumps stay inside the tube and flatten, twist and taper with it. With centers given (`inputCurves`, `inputPoints`, such as a Guides node handing a tube hierarchy's level 2 guides), each center belongs to the tube it is rooted in, and a strand clumps only toward its own tube's center, never a neighbour tube's; a strand whose tube has none, or that is rooted in no tube (a seam between roots), clumps toward the centers of its level-0 tube (Interpolate's `tubeBase`: the root outline holding it, else the nearest), so none is left unclumped and none crosses into a neighbour's clump. This follows the drawn root outlines, not the painted region map, so a coarse scalp does not matter. Where neighbouring roots overlap slightly at a shared edge, a strand there belongs to the root whose outline it lies furthest inside. Centers given as guides follow the smooth curve through each guide's points, as Interpolate does, not the straight chords between them. Strands in no tube clump as usual. No effect on strands without tubes. | on |
 
-**Clumps inside clumps.** `centersFrom` `upstreamClump` makes smaller clumps inside an earlier
-Clump's: it picks its own centers, and each strand gathers only toward the centers inside its own
-big clump (`upstreamChannel`, the channel that Clump numbers its clumps in), so the big clumps keep
-their shape and split into smaller ones. Give the second Clump's `clumpChannel` its own name
-(`subClumpId`) to keep both numbers. Linking a Clump to another Clump's `centers`, or adding a Clump
-after one, sets it up. After a **Braid**, `upstreamChannel` `braidSection` gathers small locks along
-each section of each braid, inside its tube: the braid keeps its shape, thickness and outline (its
-flatness and bulges, all the way round each section), and the locks show from low strengths on. `upstreamClumpCurves` does the same with the `centers` input's curves.
+A Clump makes two choices: where the clumps are (`clumpBy`) and which strands may gather together
+(`within`). Curves connected to `centers` always shape the clumps; with none, or centers that are
+only points, each clump follows the hair. Clumps never cross a part
+or a painted region, nor leave a [tube guide](/docs/guides-and-brushes#tube-guides): each tube
+picks its own clumps among its strands.
+
+A Clump saved by an earlier GroomLab keeps its look and its settings, shown only on it:
+`centersFrom` (`pick`, `inputPoints`, `inputCurves`, `upstreamClump`, `upstreamClumpCurves`),
+`upstreamChannel`, `respectParts`, `regionChannel` and `followTubes`.
+**Upgrade Node** turns it into today's: `inputPoints` and `inputCurves` become `clumpBy` `centers`,
+`upstreamClump` becomes `within` its `upstreamChannel`.
+
+**Clumps inside clumps.** `within` set to an earlier Clump's `clumpChannel` (`clumpId`) makes
+smaller clumps inside its clumps: each strand gathers only toward the centers inside its own big
+clump, so the big clumps keep their shape and split into smaller ones. Picking, each big clump gets
+clumps of its own (at least one, the count shared out by area). Give the second Clump's
+`clumpChannel` its own name (`subClumpId`) to keep both numbers. Adding a Clump after a Clump, or
+linking a Clump's output to another Clump's `centers`, sets it up. After a **Braid**, `within`
+`braidSection` gathers small locks along each section of each braid, inside its tube: the braid
+keeps its shape, thickness and outline (its flatness and bulges, all the way round each section),
+and the locks show from low strengths on. `within` works with centers you give too.
 
 **Custom clump centers.** Connect strands or guides to Clump's `centers` input: a low-density
-Scatter, a guide group or a ToGuides node. Connecting `centers` sets `centersFrom` to
-`inputPoints`.
+Scatter, a guide group, a ToGuides node, or an earlier Clump's output through a Noise.
 
-- `inputPoints` uses only the root positions of the centers. Each clump's axis is the interpolated
-  strand grown at that position (like XGen's clump guides), so short spikes from a Scatter can
-  place clumps on long, bent hair.
-- `inputCurves` uses the center curves themselves as clump axes (groomed clump curves, like
-  Yeti's clump input). A Noise on the center curves moves each clump as a unit.
+- `clumpBy` `centers`: one clump at each center. Connecting guides or curves to `centers` sets it.
+  Curves shape their clumps (groomed clump curves, like Yeti's clump input; a Noise on the center
+  curves moves each clump as a unit). Centers that are only points (no two points apart: a Scatter
+  of `length` 0, which connecting a Scatter straight in sets) place the clumps, and each follows
+  the hair grown there (like XGen's clump guides), so they work on long, bent hair.
+- `clumpBy` `count` or `size` with curves connected: as many clumps as it asks, each following the
+  center curve rooted nearest it, moved to the clump. A few groomed curves (Scatter and
+  Interpolate, or guides) shape hundreds of clumps.
+- **Noise on the clumps:** a Noise on the centers (`Clump -> Noise -> Clump.centers`, or
+  `ToGuides -> Noise`) waves each clump as one; a Noise before the Clump waves the strands it
+  gathers.
 
 **Multi-level clumping:** chain Clumps from large to small, the small one inside the large ones
 (see Clumps inside clumps above). In the opposite order, adding the large Clump after the small
-one nests it inside the small clumps, where it finds almost no centers and does next to nothing.
+one nests it inside the small clumps, each of which gets one center of its own: it does next to nothing.
 
 **Displaying the centers:** **V** on a Clump shows its result with the centers drawn as dots on
 the scalp.
@@ -417,7 +434,7 @@ right-click the row). The port it gets depends on the parameter:
   replaces the parameter's own, which the panel shows as "driven by".
 
 A **Value** node (Utility) gives one value: a number, integer, switch, vector, color or text. Text
-feeds a choice by name, for example `guides` for Clump's `centersFrom`. An **Expression** node with
+feeds a choice by name, for example `size` for Clump's `clumpBy`. An **Expression** node with
 **output** set to `value` gives one number from `frame`, `time` and its own variables, for example
 `$base + frame * 0.01`. Per-strand variables, channels, maps and `rand()` are errors there,
 because there is no strand to read.

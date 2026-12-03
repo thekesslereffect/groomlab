@@ -1298,7 +1298,7 @@ std::string GroomDocument::connectNodes(const std::string& from, const std::stri
                                         const std::string& input) {
     // The core's checks (graph_edit.h, Maya's Graph Editor's too): the nodes and ports there,
     // types that fit, no cycle; what fed the input before is replaced. Drawn by the user: the node
-    // set to use the input where a dropdown says (a Clump's centersFrom), in the same undo step.
+    // set to use the input where a dropdown says (a Clump's clumpBy), in the same undo step.
     return editGraph("connect " + from + " to " + to, [&](json& g) {
         GraphEdit edit(g.dump());
         edit.connectByHand(from, to, input, output);

@@ -200,7 +200,7 @@ class Import(unittest.TestCase):
         self.assertAlmostEqual(length["scale"], 0.9)
         self.assertAlmostEqual(length["scaleRandom"], 0.2 / 1.8)  # 0.9 +- 0.1
         clump = node(groom, "Clump", 0)
-        self.assertEqual(clump["params"]["centersFrom"], "inputCurves")
+        self.assertEqual(clump["params"]["clumpBy"], "centers")
         self.assertAlmostEqual(clump["params"]["strengthRandom"], 0.2)
         # Its clump curves: a branch of their own (Scatter, Interpolate, the curves' own Scraggle).
         conns = groomlab.get_graph(groom)["connections"]
@@ -215,7 +215,7 @@ class Import(unittest.TestCase):
         self.assertAlmostEqual(keys[-1][1], 1.0, places=4)
         self.assertIn("rand(", clump["params"]["affect"]["expression"])  # flyAway
         guides_clump = node(groom, "Clump", 1)
-        self.assertEqual(guides_clump["params"]["centersFrom"], "inputCurves")
+        self.assertEqual(guides_clump["params"]["clumpBy"], "centers")
         self.assertAlmostEqual(guides_clump["params"]["strength"], 0.5)
         self.assertIn({"from": "guides", "to": guides_clump["name"], "input": "centers"}, conns)
         noise = named(groom, "noise")["params"]

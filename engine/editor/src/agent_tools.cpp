@@ -1110,7 +1110,7 @@ struct AgentTools::Impl {
     // strength, Curl's radius and frequency, Flyaway's fraction (each node the graph's first of its
     // type, added before the chain's color and width end when it has none). One undo step.
     // Locks: the guides carry each lock's curl (guides_from_photos on curly hair), so the strands clump
-    // onto their own guide's curve (Clump centersFrom inputCurves, the guides its centers; strength per
+    // onto their own guide's curve (Clump clumpBy centers, the guides its centers; strength per
     // strand from the guides' lockStrength) and keep the guides' curls where they blend (Interpolate's
     // keepCurls); no Curl node over them all, Noise low.
     struct LockLook {
@@ -1128,13 +1128,13 @@ struct AgentTools::Impl {
         if (locks.waves && !locks.on) {
             // Waves the guides follow: each guide's strands clump onto it (its waves theirs), the guides'
             // waves kept where they blend; no Curl over them all.
-            json clump = {{"centersFrom", "inputCurves"}, {"strength", r4(std::clamp(look.clumpStrength, 0.4f, 0.6f))}, {"pastTip", "fit"}};
+            json clump = {{"clumpBy", "centers"}, {"strength", r4(std::clamp(look.clumpStrength, 0.4f, 0.6f))}};
             if (look.clumped) clump["volumize"] = r4(0.35f * look.clumpSize);
             wants.push_back({"Clump", clump});
             wants.push_back({"Interpolate", {{"keepCurls", 1.0}, {"curlLength", r4(0.5f * locks.maxLength)}}});
         } else if (locks.on) {
             // (each lock a round lock about as thick as the photos' clumps are apart show it)
-            json clump = {{"centersFrom", "inputCurves"}, {"strength", {{"attribute", "lockStrength"}}}, {"pastTip", "fit"}};
+            json clump = {{"clumpBy", "centers"}, {"strength", {{"attribute", "lockStrength"}}}};
             if (look.clumped) clump["volumize"] = r4(0.35f * look.clumpSize);
             wants.push_back({"Clump", clump});
             wants.push_back({"Interpolate", {{"keepCurls", 1.0}, {"curlLength", r4(1.5f * locks.wavelength)}}});
@@ -3994,7 +3994,7 @@ struct AgentTools::Impl {
                                       "spread evenly); each guide follows a lock: traced, the curl or wave a photo shows along it "
                                       "(curly: moved onto the lock; its turn, size, phase and handedness); filled, its traced "
                                       "neighbours' where no photo shows one. Scene units. apply_look clumps each guide's strands "
-                                      "onto it (Clump centersFrom inputCurves, strength per lock from the guides' lockStrength) "
+                                      "onto it (Clump clumpBy centers, strength per lock from the guides' lockStrength) "
                                       "instead of a Curl node over every strand."}};
         }
         if (look.ok) {
@@ -4498,8 +4498,8 @@ struct AgentTools::Impl {
         return {{"mean", r4(mean / static_cast<double>(scores.size()))}, {"guides", scores.size()}, {"photos", perPhoto}};
     }
 
-    // The lock look (guides as locks): the guides the clumps' centers (Clump centersFrom
-    // inputCurves, strong, the tips fitted, volumized), finer clumps inside them (subClump), the
+    // The lock look (guides as locks): the guides the clumps' centers (Clump clumpBy
+    // centers, strong, volumized), finer clumps inside them (subClump), the
     // tips trimmed unevenly (tipTrim), no hair below the lowest guide roots (a hairline Cull), a Curl
     // over every strand removed. On `graph` (nodes added where missing, kept where there).
     json applyLockLook(AgentGroom& g, std::string& graph, float headRadius, float hairline) {
@@ -4560,7 +4560,7 @@ struct AgentTools::Impl {
             graph = e.toJson();
             added = true;
         }
-        done["clump"] = setParams(clump, {{"centersFrom", "inputCurves"}, {"strength", 0.92}, {"pastTip", "fit"}, {"strengthRandom", 0.2},
+        done["clump"] = setParams(clump, {{"clumpBy", "centers"}, {"strength", 0.92}, {"strengthRandom", 0.2},
                                           {"volumize", 0.6}, {"volumizeRandom", 0.4},
                                           {"profile", json::array({json::array({0.0, 0.0}), json::array({0.25, 0.75}), json::array({1.0, 1.0})})}});
         done["clump"]["added"] = added;
@@ -6911,7 +6911,7 @@ struct AgentTools::Impl {
                       {"fill_reach", prop("number", "How far a stroke's shape carries (scene units; default 0.4 head radii).")},
                       {"fill_drop_bare", prop("boolean", "Leave out fill roots a photo shows bare skin over (default true).")},
                       {"comb", objectSchema(combProperties())},
-                      {"apply_look", prop("boolean", "Also set up the lock look: the guides as clump centers (Clump centersFrom inputCurves, "
+                      {"apply_look", prop("boolean", "Also set up the lock look: the guides as clump centers (Clump clumpBy centers, "
                                                      "strength 0.92, tips fitted), finer clumps inside (subClump), tips trimmed unevenly "
                                                      "(tipTrim), no hair below the lowest guide roots (Cull hairline). Same undo step.")}};
             p.update(strokeSetProperties());

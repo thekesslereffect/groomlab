@@ -27,12 +27,12 @@ right-click menu: Linear).
 
 The operators one row each (what each does and its main parameters): [nodes.md](nodes.md).
 
-For multi-level clumping, chain Clumps from large to small, the small one with `centersFrom`
-`upstreamClump`: it picks its centers inside the large clumps, and each strand gathers only toward
+For multi-level clumping, chain Clumps from large to small, the small one with `within` the large
+one's `clumpChannel`: it picks its centers inside each large clump, and each strand gathers only toward
 those inside its own lock, so each lock reads as clumps of clumps and no small clump crosses a
 lock's border. Adding a Clump after a Clump in an editor sets this up; the viewport previews such a
 Clump on the CPU. In the other order the editor nests the large Clump inside the small clumps,
-where it finds almost no centers and does next to nothing. Each Clump writes its own
+where each small clump gets one center and it does next to nothing. Each Clump writes its own
 `clumpChannel` (`clumpId` for the large, `subClumpId` for the small, as the editor names them),
 which HairColor's `clumpChannel` can share randomness by.
 

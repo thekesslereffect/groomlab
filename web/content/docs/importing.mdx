@@ -240,8 +240,8 @@ the values or maps they read, and a painted attribute becomes `map("<attribute>"
 | Guide (with guide curves) | Guides, Interpolate | The curves' CVs; `maxNumberOfGuideInfluences` as `neighbors` |
 | Clumping `weight` | Clump `strength` | A constant, a guide layer or an expression |
 | Clumping `attractionBase`, `attractionTip`, `attractionBias` | Clump `profile` | base + (tip - base) x t^(2^(-2 x bias)), times the weight's curve along the fibre |
-| Clumping clump curves from a Scatter | Clump `centers` (`inputCurves`) | A Scatter, an Interpolate and the curves' own Grow and Scraggle |
-| Clumping clump curves from the groom (Convert) | Clump `centers` (`inputCurves`) | The guides |
+| Clumping clump curves from a Scatter | Clump `centers` (`clumpBy` `centers`) | A Scatter, an Interpolate and the curves' own Grow and Scraggle |
+| Clumping clump curves from the groom (Convert) | Clump `centers` (`clumpBy` `centers`) | The guides |
 | Clumping `weightRandom`, `clumpWeightRandom` | Clump `strengthRandom` | The larger of the two |
 | Clumping `flyAway` | Clump `affect` | That share of the strands left out, at random |
 | Clumping `twist` | Twist `turns`, `profile` | Turns per strand, per unit length at the strands' median length; the clump's profile |

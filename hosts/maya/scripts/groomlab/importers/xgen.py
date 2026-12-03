@@ -419,7 +419,7 @@ def _core_clump(module, get, resolver, file_names, report, what, desc_path, guid
     if count <= 1 or abs(count - guide_count) <= max(2, 0.05 * guide_count):
         # XGen's clumps at the guides (its Setup Maps' "guides" points, or no map read): Clump's
         # centers at the guides' roots.
-        params.update(centersFrom="inputPoints")
+        params.update(clumpBy="centers")
         inputs["centers"] = "guides"
         report.mapped(what + " clump points", "a clump at each guide (Clump's centers from the guides)%s" %
                       ("" if count > 1 else ": XGen's clump map was not read"))

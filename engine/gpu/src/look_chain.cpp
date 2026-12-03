@@ -860,7 +860,7 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
                 return false;
             }
             const auto seed = static_cast<std::uint64_t>(static_cast<std::int64_t>(d));
-            if (stage.kind == StageKind::Clump && seed != s.seed && graph.node(id).params().getString("centersFrom") == "pick") {
+            if (stage.kind == StageKind::Clump && seed != s.seed && clumpChoices(graph.node(id).params()).pick) {
                 *why = doc.nameOf(id) + " picks its own centers by its seed (the CPU's)";
                 return false;
             }
@@ -2100,7 +2100,7 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
                 fixed->normals = std::make_shared<const std::vector<Vec3f>>(state.centerNormals);
                 fixed->spots = !state.offsets.empty();  // centers on the scalp (Clump's version 2)
                 // copyAmount, for centers made on the GPU: each center's nearest centers by the
-                // roots it was assigned by (ClumpOp::shareCenters; a center of centersFrom inputPoints
+                // roots it was assigned by (ClumpOp::shareCenters; a center of centersFrom input (axisFrom hair)
                 // gathering no strand neither gives nor takes), in the order it sums them.
                 const std::size_t count = fixed->centers;
                 if (clumpParams.getDouble("copyAmount") > 0.0 && count > 1) {
@@ -2130,30 +2130,39 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
             }
             NodeId centersNode = 0;
             std::size_t centersOutput = 0;
-            // centersFrom pick: the Clump picks its centers among the strands it takes (a centers
-            // input ignored); else they are its centers input's, and with nothing linked it clumps
-            // nothing (the CPU's).
-            const std::string centersFrom = clumpParams.getString("centersFrom");
-            // (upstreamClump, smaller clumps inside an earlier Clump's by regions: the CPU's.)
-            if (centersFrom == "upstreamClump" || centersFrom == "upstreamClumpCurves") {
-                *why = name + " clumps inside an upstream Clump's clumps";
+            // Picking (clumpBy count or size): the Clump picks its centers among the strands it takes;
+            // else they are its centers input's, and with nothing linked it clumps nothing (the CPU's).
+            const ClumpChoices choices = clumpChoices(clumpParams);
+            // (within, smaller clumps inside an earlier Clump's by regions: the CPU's.)
+            if (!choices.within.empty()) {
+                *why = name + " clumps within " + choices.within;
                 return false;
             }
-            const bool own = centersFrom == "pick";
-            if (!own && !graph.inputSource(id, 1, &centersNode, &centersOutput)) {
+            const bool own = choices.pick;
+            const bool axesFromCenters = choices.axesFromCenters;
+            const bool linked = graph.inputSource(id, 1, &centersNode, &centersOutput);
+            // (Picking, each axis the centers input's curve nearest: the CPU's.)
+            if (own && linked && axesFromCenters && graph.node(id).nodeVersion() >= 4) {
+                *why = name + " takes its axes from its centers input";
+                return false;
+            }
+            if (!own && !linked) {
                 *why = name + " has no centers connected";
                 return false;
             }
-            // inputPoints: each center's curve is a strand it takes (its axis).
-            const bool fromStrands = centersFrom == "inputPoints";
-            // inputCurves: each center's curve is a strand of its centers input (their preview core,
-            // as ClumpOp reads them), resampled.
-            const bool fromCurves = centersFrom == "inputCurves";
+            // Centers that are points (version 4), or centersFrom inputPoints: each center's curve is a
+            // strand it takes (its axis).
+            const bool spots = !own && linked && graph.node(id).nodeVersion() >= 4 &&
+                               clumpCentersAreSpots(graph.cachedValue(centersNode, centersOutput));
+            const bool fromStrands = !own && (!axesFromCenters || spots);
+            // Curves: each center's curve is a strand of its centers input (their preview core, as
+            // ClumpOp reads them), resampled.
+            const bool fromCurves = !own && axesFromCenters && !spots;
             // Centers the run moves (made from a stage before this one): the Clump's own choice of
             // the strands it takes, or its axis strands, resampled on the GPU; or the curves of a
             // branch of their own the run moves (a stroke's guides through another Interpolate),
             // made by that branch's run on the GPU, then resampled.
-            // inputCurves straight from guides (a Guides node a stroke reshapes): each center's curve made
+            // input curves straight from guides (a Guides node a stroke reshapes): each center's curve made
             // again on the CPU from the guides now, as ClumpOp resamples them, while every center keeps
             // its guide (its ID) and root (no strand changes clump). copyAmount's sharing is the CPU's.
             const GuidesPtr guidesNow =

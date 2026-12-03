@@ -2561,17 +2561,17 @@ TEST(AppPanels, AttributeParamsSayWritesOrReads) {
     ASSERT_EQ(doc->setParam(curl, "clumpChannel", "lockId", true), "");
     // Wired after clumpLarge, clumpSmall clumps inside its clumps under a name of its own (issue
     // #115): nothing overwritten.
-    EXPECT_EQ(doc->paramOrDefault(small, "centersFrom"), "upstreamClump");
+    EXPECT_EQ(doc->paramOrDefault(small, "within"), "clumpId");
     EXPECT_EQ(doc->paramOrDefault(small, "clumpChannel"), "subClumpId");
     panel.showNode(small);
     EXPECT_EQ(panel.attributeNote("clumpChannel"), QString()) << panel.attributeNote("clumpChannel").toStdString();
     // Its own clumps under clumpLarge's name: a warning.
-    ASSERT_EQ(doc->setParam(small, "centersFrom", "pick", true), "");
+    ASSERT_EQ(doc->setParam(small, "within", "", true), "");
     ASSERT_EQ(doc->setParam(small, "clumpChannel", "clumpId", true), "");
 
     panel.showNode(small);
     EXPECT_EQ(panel.editorKind("clumpChannel"), "attributeWrites");
-    EXPECT_EQ(panel.editorKind("regionChannel"), "attributeReads");
+    EXPECT_EQ(panel.editorKind("within"), "attributeReads");
     EXPECT_TRUE(panel.attributeNote("clumpChannel").contains("overwrites clumpId from clumpLarge")) << panel.attributeNote("clumpChannel").toStdString();
     EXPECT_EQ(panel.shownValue("clumpChannel"), "clumpId");
     panel.showNode(curl);
@@ -3254,14 +3254,14 @@ TEST(AppPanels, ParamPanelGroupsFoldsShowWhenUnitsAndUpgrade) {
     EXPECT_NEAR(doc->paramOrDefault(other, "greys").get<double>(), 0.25, 1e-9) << "stored as the fraction";
     EXPECT_NEAR(panel.shownValue("greys").get<double>(), 0.25, 1e-9);
 
-    // showWhen chained: a Clump's clumpBy, count and size only with centersFrom pick, and of count
-    // and size only the one clumpBy picks. A link drawn into its centers sets centersFrom
-    // inputPoints; disconnecting leaves it (the dropdown decides, never the link).
+    // showWhen chained: of a Clump's count and size only the one clumpBy picks, and its retired
+    // centersFrom hidden. A link drawn into its centers sets clumpBy centers (count, size and
+    // randomness hidden with it); disconnecting leaves it (the dropdown decides, never the link).
     std::string clump, centers;
     ASSERT_EQ(doc->addNode("Clump", 0.0f, 0.0f, &clump), "");
     ASSERT_EQ(doc->addNode("ToGuides", 0.0f, 0.0f, &centers), "");
     panel.showNode(clump);
-    EXPECT_TRUE(panel.rowShown("centersFrom"));
+    EXPECT_FALSE(panel.rowShown("centersFrom"));
     EXPECT_TRUE(panel.rowShown("clumpBy"));
     EXPECT_TRUE(panel.rowShown("count"));
     EXPECT_FALSE(panel.rowShown("size"));
@@ -3271,17 +3271,17 @@ TEST(AppPanels, ParamPanelGroupsFoldsShowWhenUnitsAndUpgrade) {
     EXPECT_FALSE(panel.rowShown("count"));
     EXPECT_TRUE(panel.rowShown("size"));
     ASSERT_EQ(doc->connectNodes(centers, "", clump, "centers"), "");
-    EXPECT_EQ(doc->paramOrDefault(clump, "centersFrom"), "inputPoints");
+    EXPECT_EQ(doc->paramOrDefault(clump, "clumpBy"), "centers");
     panel.rebuildNow();
-    EXPECT_FALSE(panel.rowShown("clumpBy"));
-    EXPECT_FALSE(panel.rowShown("size"));  // its clumpBy hidden: hidden too
+    EXPECT_TRUE(panel.rowShown("clumpBy"));
+    EXPECT_FALSE(panel.rowShown("size"));
     EXPECT_FALSE(panel.rowShown("randomness"));
     EXPECT_TRUE(panel.rowShown("strength"));
     ASSERT_EQ(doc->disconnectInput(clump, "centers"), "");
-    EXPECT_EQ(doc->paramOrDefault(clump, "centersFrom"), "inputPoints");
+    EXPECT_EQ(doc->paramOrDefault(clump, "clumpBy"), "centers");
     panel.rebuildNow();
     EXPECT_FALSE(panel.rowShown("size"));
-    ASSERT_EQ(doc->setParam(clump, "centersFrom", "pick", true), "");
+    ASSERT_EQ(doc->setParam(clump, "clumpBy", "size", true), "");
     panel.rebuildNow();
     EXPECT_TRUE(panel.rowShown("size"));
     panel.showNode(other);

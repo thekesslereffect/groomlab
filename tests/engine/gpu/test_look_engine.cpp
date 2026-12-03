@@ -1325,6 +1325,9 @@ TEST_P(LookEngineTest, MappedParamsPerStrandAndPerPoint) {
     expectClose(runAndCompare(plain, {}, plain, "noise"));
 }
 
+gpu::PointError cpuShake(GroomSession& session, const std::string& name, float by);
+void expectGridShakenClose(const Compared& c, const gpu::PointError& shake, bool widths);
+
 TEST_P(LookEngineTest, MoreMappedParamsPerStrand) {
     // Each by an expression per strand (reading no positions): the Clump's flatness and
     // strengthRandom, Length's randomness, Noise's frequency, Curl's frequency, randomness,
@@ -1364,9 +1367,13 @@ TEST_P(LookEngineTest, MoreMappedParamsPerStrand) {
     c.curl = R"("params": {"radius": 0.1, "coherence": "clump", "frequency": {"expression": "rand", "min": 0.4, "max": 1.2},
                            "phase": {"expression": "rand", "min": 0.0, "max": 1.0}})";
     {
+        // (Curl turns a whole lock by what it makes of its clump's core strands, a rounding from a
+        // decision on the axis's frames: within what the CPU's own does with them shaken, as curly's;
+        // the Width after reads the points so turned, its widths not checked.)
         GroomSession session(groom(c.json()));
         ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
-        expectClose(runAndCompare(session, {}, session, "clump"));
+        const Compared compared = runAndCompare(session, {}, session, "clump");
+        expectGridShakenClose(compared, cpuShake(session, "curl", 1e-6f), false);
     }
 }
 
@@ -3972,7 +3979,18 @@ TEST_P(LookEngineTest, TheLookPresetsRunOnTheGpu) {
             const GraphDocument& doc = *dabbed.viewDocument();
             ASSERT_TRUE(doc.graph.inputSource(doc.nodesByName.at("interpolate"), 1, &guides));
             changed_ = {guides};
-            expectRun(runAndCompare(dabbed, {}, fresh, "interpolate"));
+            const Compared c = runAndCompare(dabbed, {}, fresh, "interpolate");
+            // (A Collide after: a point a rounding from its decision goes either way by up to its
+            // push, as above, on either backend here: the dab's binding is the press's, a rounding
+            // from the fresh one's.)
+            if (p.chain.node(gpu::StageKind::Collide)) {
+                EXPECT_LT(c.over, 50u);
+                gpu::PointError shake = cpuShake(fresh, session.viewDocument()->nameOf(p.chain.node(gpu::StageKind::Collide)), 1e-5f);
+                shake.max = std::max(shake.max, 5e-3);
+                expectGridShakenClose(c, shake, widths);
+            } else {
+                expectRun(c);
+            }
             changed_.clear();
         }
     }

@@ -22,6 +22,7 @@
 #include "groomlab/graph_edit.h"
 #include "groomlab/graph_inserts.h"
 #include "groomlab/graph_io.h"
+#include "groomlab/operator_state.h"
 #include "groomlab/groom.h"
 #include "groomlab/instances.h"
 #include "groomlab/node_catalog.h"
@@ -1742,7 +1743,7 @@ TEST(GraphEdit, ProblemsSayWhatStopsTheGroomFromEvaluating) {
 
 TEST(GraphEdit, MovedGuidesLinkedByHandMakeAClumpFollowThem) {
     // Guides a Simulate node moves, linked by hand into a picking Clump's centers, directly or
-    // through a curve node: each clump along its guide (inputCurves), as a Guides node's are (the
+    // through a curve node: each clump along its guide (clumpBy centers), as a Guides node's are (the
     // GuideCache's and ImportCurves': test_guide_cache.cpp, where those types are registered).
     for (const char* kind : {"Simulate", "Guides"}) {
         for (const char* source : {"moved", "wave"}) {
@@ -1758,14 +1759,123 @@ TEST(GraphEdit, MovedGuidesLinkedByHandMakeAClumpFollowThem) {
             GraphEdit edit(g.dump());
             EXPECT_TRUE(edit.connectByHand(source, "c", "centers")) << kind << " " << source;
             const nlohmann::json now = nlohmann::json::parse(edit.toJson());
-            EXPECT_EQ(now["nodes"][1]["params"].value("centersFrom", std::string()), "inputCurves") << kind << " " << source;
+            EXPECT_EQ(now["nodes"][1]["params"].value("clumpBy", std::string()), "centers") << kind << " " << source;
         }
+    }
+}
+
+TEST(GraphIo, ClumpsSavedBeforeVersion4KeepTheirChoicesAndUpgradeToTheNewOnes) {
+    // Clump 4 (2026-12): clumpBy centers and within for centersFrom and upstreamChannel. A Clump
+    // saved before keeps its choices (and shows them); upgraded, they read in the new terms.
+    const std::string saved = R"({"version": 1, "nodes": [
+        {"name": "a", "type": "Clump", "version": 3, "params": {"centersFrom": "inputPoints"}},
+        {"name": "b", "type": "Clump", "version": 3, "params": {"centersFrom": "inputCurves"}},
+        {"name": "c", "type": "Clump", "version": 3, "params": {"centersFrom": "upstreamClump", "upstreamChannel": "lockId"}},
+        {"name": "d", "type": "Clump", "version": 3, "params": {"centersFrom": "upstreamClumpCurves"}},
+        {"name": "e", "type": "Clump", "params": {"clumpBy": "centers"}},
+        {"name": "f", "type": "Clump", "params": {"within": "braidSection"}}], "output": "f"})";
+    EXPECT_EQ(renameRetiredNodeTypes(saved), saved) << "nothing renamed on load";
+    GraphDocument doc = loadGraphJson(saved);
+    for (const char* name : {"a", "b", "c", "d", "e", "f"}) {
+        const ClumpChoices c = clumpChoices(doc.graph.node(doc.nodesByName.at(name)).params());
+        const std::string n = name;
+        EXPECT_TRUE(c.known) << name;
+        EXPECT_EQ(c.pick, n == "c" || n == "f") << name;
+        EXPECT_EQ(c.axesFromCenters, n != "a") << name;
+        EXPECT_EQ(c.within, n == "c" ? "lockId" : n == "d" ? "clumpId" : n == "f" ? "braidSection" : "") << name;
+    }
+    GraphEdit edit(saved);
+    EXPECT_EQ(edit.upgradeNodes(), (std::vector<std::string>{"a", "b", "c", "d"}));
+    const nlohmann::json now = nlohmann::json::parse(edit.toJson());
+    auto params = [&](const std::string& name) {
+        for (const nlohmann::json& n : now["nodes"]) {
+            if (n["name"] == name) return n.value("params", nlohmann::json::object());
+        }
+        return nlohmann::json::object();
+    };
+    for (const char* name : {"a", "b", "c", "d"}) {
+        // (The retired choices back at their defaults: nothing left for them to say.)
+        EXPECT_EQ(params(name).value("centersFrom", std::string("pick")), "pick") << name;
+        EXPECT_EQ(params(name).value("upstreamChannel", std::string("clumpId")), "clumpId") << name;
+    }
+    EXPECT_EQ(params("a").value("clumpBy", std::string()), "centers");
+    EXPECT_EQ(params("b").value("clumpBy", std::string()), "centers");
+    EXPECT_EQ(params("c").value("clumpBy", std::string()), "count");
+    EXPECT_EQ(params("c").value("within", std::string()), "lockId");
+    EXPECT_EQ(params("d").value("clumpBy", std::string()), "centers");
+    EXPECT_EQ(params("d").value("within", std::string()), "clumpId");
+}
+
+TEST(GraphEdit, CentersLinkedByHandSetHowAClumpTakesThem) {
+    // A Scatter's stubs straight in: one clump at each (clumpBy centers), the Scatter made points
+    // (length 0) so each clump follows the hair there. A Scatter and Interpolate (a Noise on them):
+    // one clump along each curve. The hair after a Clump with a Noise on it: it keeps picking (as
+    // many clumps as asked), within that Clump's clumps, each along the noised curve nearest. A
+    // Clump saved before version 4: centersFrom as then.
+    const nlohmann::json g = {
+        {"version", 1},
+        {"nodes",
+         {{{"name", "s"}, {"type", "Scatter"}},
+          {{"name", "c"}, {"type", "Clump"}},
+          {{"name", "few"}, {"type", "Scatter"}},
+          {{"name", "spots"}, {"type", "Scatter"}},
+          {{"name", "grow"}, {"type", "Interpolate"}},
+          {{"name", "wave"}, {"type", "Noise"}},
+          {{"name", "big"}, {"type", "Clump"}},
+          {{"name", "bigWave"}, {"type", "Noise"}}}},
+        {"connections",
+         {{{"from", "s"}, {"to", "c"}, {"input", "strands"}},
+          {{"from", "few"}, {"to", "grow"}, {"input", "strands"}},
+          {{"from", "grow"}, {"to", "wave"}, {"input", "strands"}},
+          {{"from", "s"}, {"to", "big"}, {"input", "strands"}},
+          {{"from", "big"}, {"to", "bigWave"}, {"input", "strands"}}}}};
+    auto paramsOf = [](const GraphEdit& e, const std::string& name) {
+        const nlohmann::json doc = nlohmann::json::parse(e.toJson());
+        for (const nlohmann::json& n : doc["nodes"]) {
+            if (n.value("name", std::string()) == name) return n.value("params", nlohmann::json::object());
+        }
+        return nlohmann::json::object();
+    };
+    auto clumpParams = [&](const GraphEdit& e) { return paramsOf(e, "c"); };
+    {
+        GraphEdit edit(g.dump());
+        EXPECT_TRUE(edit.connectByHand("spots", "c", "centers"));
+        EXPECT_EQ(clumpParams(edit).value("clumpBy", std::string()), "centers");
+        EXPECT_EQ(paramsOf(edit, "spots").value("length", -1.0), 0.0) << "the stubs made points";
+    }
+    {
+        GraphEdit edit(g.dump());
+        EXPECT_TRUE(edit.connectByHand("few", "c", "centers"));
+        EXPECT_FALSE(paramsOf(edit, "few").contains("length")) << "a Scatter feeding more than the centers stays";
+    }
+    {
+        GraphEdit edit(g.dump());
+        EXPECT_TRUE(edit.connectByHand("wave", "c", "centers"));
+        EXPECT_EQ(clumpParams(edit).value("clumpBy", std::string()), "centers");
+        EXPECT_FALSE(paramsOf(edit, "few").contains("length")) << "a Scatter not straight in stays";
+    }
+    {
+        GraphEdit edit(g.dump());
+        EXPECT_TRUE(edit.connectByHand("bigWave", "c", "centers"));
+        const nlohmann::json p = clumpParams(edit);
+        EXPECT_EQ(p.value("clumpBy", std::string("count")), "count");
+        EXPECT_EQ(p.value("within", std::string()), "clumpId");
+        EXPECT_EQ(p.value("clumpChannel", std::string()), "subClumpId");
+    }
+    {
+        nlohmann::json old = g;
+        old["nodes"][1]["version"] = 3;
+        GraphEdit edit(old.dump());
+        EXPECT_TRUE(edit.connectByHand("few", "c", "centers"));
+        EXPECT_EQ(clumpParams(edit).value("centersFrom", std::string()), "inputPoints");
+        EXPECT_FALSE(clumpParams(edit).contains("clumpBy"));
+        EXPECT_FALSE(paramsOf(edit, "few").contains("length"));
     }
 }
 
 TEST(GraphEdit, AClumpLinkedToAClumpsCentersClumpsInsideItsClumps) {
     // Issue #115: a Clump linked by hand into a picking Clump's centers: the smaller clumps inside
-    // its clumps (upstreamClump), reading the numbers it writes (its clumpChannel); this one's own
+    // its clumps (within), reading the numbers it writes (its clumpChannel); this one's own
     // written under another name so both are kept.
     const nlohmann::json g = {
         {"version", 1},
@@ -1778,8 +1888,8 @@ TEST(GraphEdit, AClumpLinkedToAClumpsCentersClumpsInsideItsClumps) {
     GraphEdit edit(g.dump());
     EXPECT_TRUE(edit.connectByHand("big", "small", "centers"));
     const nlohmann::json small = nlohmann::json::parse(edit.toJson())["nodes"][2]["params"];
-    EXPECT_EQ(small.value("centersFrom", std::string()), "upstreamClump");
-    EXPECT_EQ(small.value("upstreamChannel", std::string()), "lockId");
+    EXPECT_EQ(small.value("centersFrom", std::string("pick")), "pick");
+    EXPECT_EQ(small.value("within", std::string()), "lockId");
     EXPECT_EQ(small.value("clumpChannel", std::string()), "subClumpId");
 }
 
@@ -1809,8 +1919,8 @@ TEST(GraphEdit, AClumpWiredAfterAClumpClumpsInsideItsClumps) {
     };
     auto expectInside = [&](const GraphEdit& e, const std::string& name, const std::string& upChannel, const std::string& own) {
         const nlohmann::json p = params(e, name);
-        EXPECT_EQ(p.value("centersFrom", std::string()), "upstreamClump") << name;
-        EXPECT_EQ(p.value("upstreamChannel", std::string()), upChannel) << name;
+        EXPECT_EQ(p.value("centersFrom", std::string("pick")), "pick") << name;
+        EXPECT_EQ(p.value("within", std::string()), upChannel) << name;
         EXPECT_EQ(p.value("clumpChannel", std::string("clumpId")), own) << name;
     };
     {  // Add Node after the big one (through it into the Noise).
@@ -1862,9 +1972,10 @@ TEST(GraphEdit, AClumpWiredAfterAClumpClumpsInsideItsClumps) {
     }
     {  // Left alone: a choice made, a Clump given centers, connect alone.
         GraphEdit edit(g.dump());
-        const std::string chose = edit.addNode("Clump", "chose", R"({"centersFrom": "inputCurves"})");
+        const std::string chose = edit.addNode("Clump", "chose", R"({"clumpBy": "centers"})");
         insertAfter(edit, "big", chose);
-        EXPECT_EQ(params(edit, chose).value("centersFrom", std::string()), "inputCurves");
+        EXPECT_EQ(params(edit, chose).value("clumpBy", std::string()), "centers");
+        EXPECT_EQ(params(edit, chose).value("within", std::string()), "");
         const std::string pasted = edit.addNode("Clump", "pasted");
         edit.connect("w", pasted, "strands");
         EXPECT_EQ(params(edit, pasted).value("centersFrom", std::string("pick")), "pick");
@@ -1877,13 +1988,13 @@ TEST(GraphEdit, AClumpWiredAfterAClumpClumpsInsideItsClumps) {
         const std::string after = edit.addNode("Clump", "after");
         insertAfter(edit, "n", after);
         const nlohmann::json p = params(edit, after);
-        EXPECT_EQ(p.value("centersFrom", std::string()), "upstreamClump");
-        EXPECT_EQ(p.value("upstreamChannel", std::string()), "braidSection");
-        EXPECT_EQ(p.value("pastTip", std::string("fit")), "fit") << "after a Braid, fit gathers across each section";
-        // Curves then linked to its centers by hand: they shape the clumps inside the sections.
+        EXPECT_EQ(p.value("centersFrom", std::string("pick")), "pick");
+        EXPECT_EQ(p.value("within", std::string()), "braidSection");
+        // Curves then linked to its centers by hand: a clump along each inside the sections.
         const std::string curves = edit.addNode("Guides", "curves");
         EXPECT_TRUE(edit.connectByHand(curves, after, "centers"));
-        EXPECT_EQ(params(edit, after).value("centersFrom", std::string()), "upstreamClumpCurves");
+        EXPECT_EQ(params(edit, after).value("clumpBy", std::string()), "centers");
+        EXPECT_EQ(params(edit, after).value("within", std::string()), "braidSection");
     }
 }
 

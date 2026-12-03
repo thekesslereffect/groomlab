@@ -74,11 +74,11 @@ def node(g, name):
 
 
 def fix_graph(g):
-    # The scene predates centersFrom and Length's trim range: what it meant then.
+    # The scene predates clumpBy centers and Length's trim range: what it meant then.
     for name in ("mediumClump", "bigClump"):
         p = node(g, name).setdefault("params", {})
         p.pop("shapeFrom", None)
-        p["centersFrom"] = "inputCurves"
+        p["clumpBy"] = "centers"
     p = node(g, "length").setdefault("params", {})
     r = p.pop("randomness", 0.0)
     p.update({"fraction": 1.0, "trimMin": 0.0, "trimMax": r})

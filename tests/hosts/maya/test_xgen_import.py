@@ -224,7 +224,7 @@ class XGenImport(unittest.TestCase):
         self.assertEqual([f["what"] for f in entry["files"]], ["dens"])
         # XGen's clumps at the guides: Clump's centers are the guides.
         clump = node_of(groom, "Clump")
-        self.assertEqual(clump["params"]["centersFrom"], "inputPoints")
+        self.assertEqual(clump["params"]["clumpBy"], "centers")
         graph = groomlab.get_graph(groom)
         self.assertIn({"from": "guides", "to": clump["name"], "input": "centers"}, graph["connections"])
         self.assertAlmostEqual(node_of(groom, "Transform")["params"]["scale"], 1.1)

@@ -1594,15 +1594,14 @@ class GraphEditorTest(unittest.TestCase):
         # A Curve node drives Clump's profile; the curve editor edits ramps.
         clump = self.editor.add_node("Clump")
         self.editor.link("interpolate", clump, "strands")
-        self.assertEqual(self.editor.model.param(clump, "centersFrom"), "pick")
+        self.assertEqual(self.editor.model.param(clump, "clumpBy"), "count")
         self.editor.link("guides", clump, "centers")  # drawn by hand: the Clump takes the guides' curves
-        self.assertEqual(self.editor.model.param(clump, "centersFrom"), "inputCurves")
+        self.assertEqual(self.editor.model.param(clump, "clumpBy"), "centers")
         self.editor.link(clump, "length", "strands")
         self.editor.scene.clearSelection()
         self.editor.items[clump].setSelected(True)
-        self.assertTrue(self._shown("centersFrom"))
-        self.assertFalse(self._shown("clumpBy"))  # not picking: hidden by the dropdown
-        self.assertFalse(self._shown("count"))    # and with it what clumpBy shows
+        self.assertTrue(self._shown("clumpBy"))
+        self.assertFalse(self._shown("count"))  # clumpBy centers: no count to pick
         self.assertTrue(self._shown("strength"))
         self.assertTrue(self._shown("clumpChannel"))  # the attribute it writes, in sight (not in Advanced)
         ramps = self.editor.params.findChildren(widgets.RampEditor)
@@ -3100,18 +3099,18 @@ class GraphEditorTest(unittest.TestCase):
 
         # Put in after clumpLarge, clumpSmall clumps inside its clumps under a name of its own
         # (issue #115): nothing overwritten. Its own clumps under clumpLarge's name: the warning.
-        self.assertEqual(model.param("clumpSmall", "centersFrom"), "upstreamClump")
+        self.assertEqual(model.param("clumpSmall", "within"), "clumpId")
         self.assertEqual(model.param("clumpSmall", "clumpChannel"), "subClumpId")
         self.assertEqual(rows("clumpSmall")["clumpChannel"][2], "")
-        self.editor.set_param("clumpSmall", "centersFrom", "pick")
+        self.editor.set_param("clumpSmall", "within", "")
         self.editor.set_param("clumpSmall", "clumpChannel", "clumpId")
         clump = rows("clumpSmall")
         self.assertEqual(clump["clumpChannel"][0], "Writes")
         self.assertIsInstance(clump["clumpChannel"][1], QtWidgets.QLineEdit)  # a name of its own: no dropdown
         self.assertIn("overwrites clumpId from clumpLarge", clump["clumpChannel"][2])
-        self.assertEqual(clump["regionChannel"][0], "Reads")
-        self.assertIn("no node upstream writes region", clump["regionChannel"][2])
-        self.assertNotIn("clumpSmall", self.editor.attribute_notes)  # region by default: optional, no badge
+        self.assertEqual(clump["within"][0], "Reads")
+        self.assertNotIn("regionChannel", clump)  # retired: only on Clumps saved before version 4
+        self.assertNotIn("clumpSmall", self.editor.attribute_notes)  # within none: nothing to read, no badge
         curl = rows("curl")["clumpChannel"]
         self.assertEqual(curl[0], "Reads")
         self.assertIn("no node upstream writes lockId", curl[2])

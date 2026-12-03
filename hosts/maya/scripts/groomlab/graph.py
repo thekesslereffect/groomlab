@@ -1204,7 +1204,7 @@ class GraphModel(object):
         fed that input. The link records the output only when it is not the first. The core
         checks it (graph_edit.h, the app's node graph's too): the types must fit, no cycle.
         by_hand: a link the user drew (GraphEdit::connectByHand): the node is set to use it where
-        a dropdown says whether it does (a Clump of centersFrom pick fed centers: inputPoints)."""
+        a dropdown says whether it does (a Clump fed curves: clumpBy centers)."""
         edit = self._edit()
         with _core_errors():
             if by_hand:

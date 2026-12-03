@@ -1244,8 +1244,8 @@ void bindGraph(py::module_& m) {
         .def("connect", &GraphEdit::connect, py::arg("src"), py::arg("dst"), py::arg("input"), py::arg("output") = std::string())
         .def("connect_by_hand", &GraphEdit::connectByHand, py::arg("src"), py::arg("dst"), py::arg("input"),
              py::arg("output") = std::string(),
-             "A link the user drew: connect, then the node set to use it (a Clump of centersFrom pick fed centers: "
-             "inputPoints). True when a param changed.")
+             "A link the user drew: connect, then the node set to use it (a Clump fed curves: "
+             "clumpBy centers). True when a param changed.")
         .def("disconnect", &GraphEdit::disconnect, py::arg("dst"), py::arg("input"))
         .def(
             "detach",

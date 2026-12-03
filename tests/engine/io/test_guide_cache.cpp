@@ -172,7 +172,7 @@ TEST(GuideCache, TheViewGivesTheGuidesItMovesForTheViewport) {
 
 TEST(GuideCache, LinkedByHandIntoAClumpEachClumpFollowsItsGuide) {
     // A GuideCache's guides (or an ImportCurves'), linked by hand into a picking Clump's centers,
-    // directly or through a curve node: centersFrom inputCurves, each clump along its guide.
+    // directly or through a curve node: clumpBy centers, each clump along its guide.
     registerAlembicOperators(OperatorRegistry::instance());
     for (const char* kind : {"GuideCache", "ImportCurves"}) {
         for (const char* source : {"moved", "wave"}) {
@@ -188,7 +188,7 @@ TEST(GuideCache, LinkedByHandIntoAClumpEachClumpFollowsItsGuide) {
             GraphEdit edit(g.dump());
             EXPECT_TRUE(edit.connectByHand(source, "c", "centers")) << kind << " " << source;
             const nlohmann::json now = nlohmann::json::parse(edit.toJson());
-            EXPECT_EQ(now["nodes"][1]["params"].value("centersFrom", std::string()), "inputCurves") << kind << " " << source;
+            EXPECT_EQ(now["nodes"][1]["params"].value("clumpBy", std::string()), "centers") << kind << " " << source;
         }
     }
 }

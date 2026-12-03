@@ -180,6 +180,8 @@ class GraphApiTest(unittest.TestCase):
         self.assertTrue(ge.shown_when(count, {"clumpBy": "count", "centersFrom": "inputPoints"}.get))  # unchained
         self.assertEqual(self.catalog.param_spec("Clump", "centersFrom")["choices"],
                          ["pick", "inputPoints", "inputCurves", "upstreamClump", "upstreamClumpCurves"])  # (issue #115)
+        self.assertEqual(self.catalog.param_spec("Clump", "clumpBy")["choices"], ["count", "size", "centers"])
+        self.assertIsNone(self.catalog.param_spec("Clump", "axisFrom"))
         self.assertIsNone(self.catalog.param_spec("Clump", "shapeFrom"))
         self.assertTrue(ge.shown_when(self.catalog.param_spec("Merge", "seamWidth"), {}.get))
         # Noise's frequency per scene unit in either space (version 3: along the hair in strand space).

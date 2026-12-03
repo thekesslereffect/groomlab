@@ -120,6 +120,8 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             // and choices (clumpShape).
             if (!mappable("strength", &s->value[0]) || !mappable("volumize", &s->value[1])) return false;
             clumpShape(params, [&](const char* name) { return number(name); }, s);
+            // keepLength walking along the pull's shape (version 4: look.slang keepLengthAlongPull).
+            if (s->value[3] != 0.0f && (r.nodeVersion == 0 || r.nodeVersion >= 4)) s->value[3] = 2.0f;  // (0: the newest)
             float repelRadius = 0.0f;
             if (!mappable("flatness", &s->value[2]) || !mappable("repelRadius", &repelRadius) || !mappable("strengthRandom", &s->value2[0]) ||
                 !mappable("volumizeRandom", &s->value2[1])) {

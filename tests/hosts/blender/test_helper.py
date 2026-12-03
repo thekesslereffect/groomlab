@@ -704,7 +704,7 @@ class GroomTest(HelperTestCase):
         clump = self.h.call("edit_graph", session=s, op="add_node", type="Clump")["name"]
         spots = self.h.call("edit_graph", session=s, op="add_node", type="ToGuides")["name"]
         self.h.call("edit_graph", session=s, op="connect", **{"from": spots, "to": clump, "input": "centers"})
-        self.assertEqual(self.h.call("get_param", session=s, node=clump, param="centersFrom")["value"], "inputPoints")
+        self.assertEqual(self.h.call("get_param", session=s, node=clump, param="clumpBy")["value"], "centers")
         for n in (clump, spots):
             self.h.call("edit_graph", session=s, op="remove_node", name=n)
         inserted = self.h.call("insert_preset", session=s, name="frizz", after="noise")

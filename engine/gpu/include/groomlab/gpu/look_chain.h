@@ -19,7 +19,7 @@
 // distance field as tables, walked as the CPU walks it; over a scalp
 // deformed away from its rest pose, through the rest pose's field and each vertex's frame, the
 // strand's nearest vertex walked over the mesh's edges as RestPoseCollision walks it), Length, Clump (the CPU's center choice; centers made by a branch of their own the run
-// moves, centersFrom inputCurves through another Interpolate, made by that branch's own run first:
+// moves, centers taken as curves through another Interpolate, made by that branch's own run first:
 // LookCentersRun; centers made from strands the GPU moved are
 // resampled, shared (copyAmount) and given frames on the GPU; its per-clump variation, volumize and
 // flatness), Wet (its levels as Clump stages back to back, the largest first: each level's params,
@@ -250,7 +250,7 @@ private:
         std::shared_ptr<const ClumpInputs> made;   // the GPU makes them
         bool tried = false;
         bool weighed = false;  // `made` picked by centerWeight's values (not by the roots alone)
-        bool branch = false;   // `made` names the strands of its centers' branch (centersFrom inputCurves)
+        bool branch = false;   // `made` names the strands of its centers' branch (centers taken as curves)
         std::shared_ptr<const std::vector<StrandId>> ids;  // per center: its ID
         std::uint64_t seed = 0;                            // what `variation` was drawn for
         float packing = 0.0f;                              // and the packing it holds
