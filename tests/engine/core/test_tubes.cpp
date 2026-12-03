@@ -1619,6 +1619,95 @@ TEST(FillTubes, ScatterGuideRadiusFillsTheFootprint) {
     }
 }
 
+// A braid path's tube is drawn as its braid, and the Tube brush inflating it sizes the braid there,
+// not the footprint of a tube: the Scatter feeding the braid keeps its guideRadius disc (it once took
+// the edited tube's small root footprint instead, and the braid kept a handful of its strands), the
+// Braid keeps every strand, and they spread to fill the inflated part. With the Braid bypassed the
+// same tube is a sized round tube again: Scatter fills its footprint.
+TEST(FillTubes, InflatingABraidsTubeKeepsItsScatter) {
+    Graph g;
+    ExternalInputs ext;
+    const std::shared_ptr<const ScalpMesh> scalp = test::makePlane(16, 4.0f);
+    ext.set("scalp", scalp, 1);
+    const Vec3f root(2.0f, 0.0f, 2.0f);
+    std::vector<Vec3f> pts;
+    for (int i = 0; i <= 12; ++i) pts.push_back(root + Vec3f(0.0f, 0.25f * i, 0.0f));
+    auto guidesWith = [&](const std::vector<float>& widths) {
+        auto set = std::make_shared<GuideSet>();
+        Guide& gd = set->add(1, pts);
+        gd.hasTube = true;
+        gd.tube.width = widths;
+        gd.frameUp = {1, 0, 0};
+        set->rootOnMesh(*scalp);
+        return GuidesPtr(set);
+    };
+    const std::vector<float> plain{0.1f, 0.1f};
+    // Inflated in the middle by the brush, the root nudged a little (as a dab's falloff leaves it).
+    const std::vector<float> inflated{0.107f, 0.11f, 0.11f, 0.12f, 0.15f, 0.18f, 0.18f, 0.18f, 0.15f, 0.12f, 0.1f, 0.1f, 0.1f};
+    const NodeId scalpNode = g.addNode(op::kScalp);
+    const NodeId guides = g.addNode(op::kGuides);
+    const NodeId scatter = g.addNode(op::kScatter);
+    const NodeId interpolate = g.addNode(op::kInterpolate);
+    const NodeId braid = g.addNode(op::kBraid);
+    g.node(scatter).params().set("density", 400.0);
+    g.node(scatter).params().set("guideRadius", 0.5);
+    g.node(braid).params().set("width", 0.6);
+    g.node(braid).params().set("region", 0.8);
+    g.connect(scalpNode, scatter, 0);
+    g.connect(guides, scatter, 1);
+    g.connect(scatter, interpolate, 0);
+    g.connect(guides, interpolate, 1);
+    g.connect(scalpNode, interpolate, 2);
+    g.connect(interpolate, braid, 0);
+    g.connect(guides, braid, 1);
+    EvalContext ctx;
+    ctx.externals = &ext;
+    EXPECT_TRUE(g.guidesBraided(scatter, ctx.viewport));
+    EXPECT_FALSE(g.guidesBraided(interpolate, ctx.viewport));
+    // The braid's spread at its middle (y = 1.5, where the tube is inflated most): the RMS distance
+    // of its strands from the path there.
+    auto spreadAtMiddle = [&](const StrandSet& s) {
+        double sum = 0.0;
+        std::size_t n = 0;
+        for (std::size_t k = 0; k < s.strandCount(); ++k) {
+            const Vec3f* p = s.strandPoints(k);
+            for (std::size_t i = 0; i + 1 < s.strandPointCount(k); ++i) {
+                if ((p[i].y - 1.5f) * (p[i + 1].y - 1.5f) > 0.0f) continue;
+                const float t = (1.5f - p[i].y) / (p[i + 1].y - p[i].y);
+                const Vec3f q = p[i] + (p[i + 1] - p[i]) * t;
+                sum += static_cast<double>((q.x - root.x) * (q.x - root.x) + (q.z - root.z) * (q.z - root.z));
+                ++n;
+                break;
+            }
+        }
+        return n ? std::sqrt(sum / static_cast<double>(n)) : 0.0;
+    };
+    ext.set("guides", guidesWith(plain), 1);
+    const StrandsPtr plainScatter = g.evaluateStrands(scatter, ctx);
+    const StrandsPtr plainBraid = g.evaluateStrands(braid, ctx);
+    ext.set("guides", guidesWith(inflated), 2);
+    const StrandsPtr inflatedScatter = g.evaluateStrands(scatter, ctx);
+    const StrandsPtr inflatedBraid = g.evaluateStrands(braid, ctx);
+    ASSERT_GT(plainScatter->strandCount(), 200u);
+    EXPECT_EQ(inflatedScatter->strandCount(), plainScatter->strandCount());
+    EXPECT_EQ(inflatedBraid->strandCount(), plainBraid->strandCount());
+    EXPECT_EQ(inflatedBraid->strandCount(), inflatedScatter->strandCount());
+    const double before = spreadAtMiddle(*plainBraid), after = spreadAtMiddle(*inflatedBraid);
+    std::printf("braid: %zu strands; spread at the middle %.3f plain, %.3f inflated\n", inflatedBraid->strandCount(), before,
+                after);
+    EXPECT_GT(after, 1.4 * before);  // (inflated 1.8 times there)
+
+    // Not braided: the edited tube's footprint (a disc of radius 0.107, not 0.5).
+    g.setBypass(braid, true);
+    EXPECT_FALSE(g.guidesBraided(scatter, ctx.viewport));
+    const StrandsPtr footprint = g.evaluateStrands(scatter, ctx);
+    EXPECT_LT(footprint->strandCount(), plainScatter->strandCount() / 5);
+    // A Braid joining by tube braids the hair of its marked tubes' footprints: not a braid path's disc.
+    g.setBypass(braid, false);
+    g.node(braid).params().set("join", std::string("tube"));
+    EXPECT_FALSE(g.guidesBraided(scatter, ctx.viewport));
+}
+
 // A guide map painted along the guides (per point, as every host's Paint does) drives Scatter's
 // density by its root points, and painting it again scatters again (the Scatter's kept roots and
 // strands are keyed on it: they once read only one value a guide, and painting showed nothing).

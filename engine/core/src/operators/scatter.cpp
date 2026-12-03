@@ -32,7 +32,9 @@
 // an Interpolate fills it), on its root footprint instead (the root section laid flat on the scalp, TubeSpine::setRootSurface,
 // as Interpolate's fillTubes finds the strands it fills) or within tubeMargin of its outline (in
 // half-widths, Interpolate's tubeBlend's measure): so a flat blade's or a ribbon's footprint is
-// filled, at the scatter's density, and not a disc round it.
+// filled, at the scatter's density, and not a disc round it. Guides that are braid paths (they
+// feed a Braid joining by region too: EvalContext::guidesBraided) keep the disc: their tubes are
+// drawn as their braids and sized against them, no footprints.
 //
 // Follicles: scalp hair grows in follicular units, one to four hairs leaving the skin together
 // with bare skin between the units. With `follicles` (mappable: a mask) every root is a unit, and
@@ -435,9 +437,11 @@ public:
     std::string category() const override { return "grow"; }
     // The segments it grows its strands with: its own `segments`, else its branch's
     // (EvalContext::strandSegments: the most a Resample after it asks for), else 8. A Resample's
-    // edit makes only the Scatters it sets again.
+    // edit makes only the Scatters it sets again. And whether its guides are braid paths
+    // (EvalContext::guidesBraided: their tubes no footprints).
     std::uint64_t contextSalt(const EvalContext& ctx) const override {
-        return hashCombine(hash64(0x5E6), static_cast<std::uint64_t>(segmentsFor(ctx)));
+        const std::uint64_t salt = hashCombine(hash64(0x5E6), static_cast<std::uint64_t>(segmentsFor(ctx)));
+        return ctx.guidesBraided ? hashCombine(salt, 0xB7A1Du) : salt;
     }
     int segmentsFor(const EvalContext& ctx) const {
         const std::int64_t own = params().getInt("segments");
@@ -547,7 +551,7 @@ public:
     // read, on the scalp it was placed on, and that result stands as it is: the nodes after it go
     // on incrementally from the strands the dab reaches, instead of every node in full after a
     // Scatter made again to the same roots. Anything else: in full.
-    bool evaluateIncremental(const EvalContext&, const std::vector<Value>& inputs, const IncrementalInputs& incremental, Value* out,
+    bool evaluateIncremental(const EvalContext& ctx, const std::vector<Value>& inputs, const IncrementalInputs& incremental, Value* out,
                              StrandChanges* changed) const override {
         const StrandsPtr last = valueAs<StrandsPtr>(incremental.previous);
         const MeshPtr mesh = valueAs<MeshPtr>(inputs.at(0));
@@ -558,7 +562,7 @@ public:
             const std::lock_guard<std::mutex> lock(memoMutex_);
             made = made_;
         }
-        if (made.output.lock() != last || made.scalp != mesh->surfaceHash() || made.guidesRead != guidesRead(guides.get())) return false;
+        if (made.output.lock() != last || made.scalp != mesh->surfaceHash() || made.guidesRead != guidesRead(guides.get(), ctx)) return false;
         *out = incremental.previous;
         *changed = StrandChanges::listed({});
         return true;
@@ -578,7 +582,7 @@ public:
         // probability map / maximum, decided by the strand ID: stable IDs, and
         // painting more density only adds strands.
         GuidesPtr guides = inputs.size() > 1 ? valueAs<GuidesPtr>(inputs[1]) : nullptr;
-        const std::uint64_t read = guidesRead(guides.get());  // (as they come: evaluateIncremental's)
+        const std::uint64_t read = guidesRead(guides.get(), ctx);  // (as they come: evaluateIncremental's)
         // One of several scalps (scalp_pieces.h): the guides' roots (on the whole mesh) read on it,
         // and each root placed on it lands on the whole mesh at the end (toWholeRoot).
         if (mesh->isPiece() && guides) {
@@ -646,7 +650,7 @@ public:
             auto around = [&](const Guide& g) {
                 if (g.points.empty()) return;
                 const Vec3f root = binding.stablePosition(g.root, g.points[0]);
-                if (g.hasTube && g.tube.editedAt(g.tubeScale) && g.points.size() >= 2) {
+                if (footprintOf(g, ctx)) {
                     shaped->add(g, root, surface.contains(g.root) ? surface.normal(g.root) : Vec3f{},
                                 g.rootAcross.length() > 0.5f ? g.rootAcross
                                                              : (surface.contains(g.root) ? surface.acrossAt(g.root) : Vec3f{}));
@@ -1076,16 +1080,24 @@ public:
     }
 
 private:
+    // Whether guideRadius keeps the roots on guide `g`'s tube's footprint (its tube was set: a
+    // shape, or a sized round tube) rather than within guideRadius of its root. Not a braid
+    // path's (EvalContext::guidesBraided): its tube is drawn as its braid and the Tube brush sizes
+    // it against the braid's own width, so inflating the braid there keeps the hair it braids.
+    static bool footprintOf(const Guide& g, const EvalContext& ctx) {
+        return !ctx.guidesBraided && g.hasTube && g.tube.editedAt(g.tubeScale) && g.points.size() >= 2;
+    }
+
     // What an evaluation reads of its guides input, hashed: every guide's root and first point
     // (where it is rooted: guideRadius, a guide map of the density or the follicles), its values
     // (a guide map's), and with a guideRadius whether its tube was set and, where it was, all its
     // footprint is laid from (GuideFootprints::add: its points, frame and profile); the other
     // levels' (GuideSet::levelTubes) alike. Not the points of a guide past its first otherwise: a
     // dab combing the guides leaves this as it was. 0 without guides.
-    std::uint64_t guidesRead(const GuideSet* guides) const {
+    std::uint64_t guidesRead(const GuideSet* guides, const EvalContext& ctx) const {
         if (!guides) return 0;
         const bool footprints = params().getDouble("guideRadius") > 0.0;
-        auto one = [footprints](std::uint64_t h, const Guide& g) {
+        auto one = [footprints, &ctx](std::uint64_t h, const Guide& g) {
             h = hashCombine(h, static_cast<std::uint64_t>(static_cast<std::int64_t>(g.root.face)));
             h = hashFloat(hashFloat(h, g.root.u), g.root.v);
             h = hashCombine(h, std::min<std::size_t>(g.points.size(), 2));
@@ -1095,7 +1107,7 @@ private:
             // A guide map painted along the guides: read at the root point (the guide sampler).
             h = hashCombine(h, g.pointAttributes.size() + 0x9A7u);
             for (const auto& [name, layer] : g.pointAttributes) h = hashFloat(hashString(h, name), layer.empty() ? -1.0f : layer.front());
-            if (!footprints || !g.hasTube || !g.tube.editedAt(g.tubeScale) || g.points.size() < 2) return hashCombine(h, 0x70u);
+            if (!footprints || !footprintOf(g, ctx)) return hashCombine(h, 0x70u);
             h = hashTube(hashCombine(h, g.tube.roll.size() + 0x7EBEu), g.tube);
             for (const float r : g.tube.roll) h = hashFloat(h, r);
             h = hashCombine(h, g.points.size());

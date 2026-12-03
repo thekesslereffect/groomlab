@@ -728,6 +728,11 @@ struct EvalContext {
     // node its own (a Compound its inner graph's Scatters, 0 when it has none: they go by the
     // inner graph's Resamples).
     int strandSegments = 0;
+    // A Scatter's guides are braid paths (the graph hands each Scatter its own:
+    // Graph::guidesBraided): they also feed the braids input of a Braid joining by region, so
+    // their tubes are drawn as the braid and the Tube brush sizes them against it, not the
+    // footprints of tubes. Its guideRadius keeps the disc round each one, its tube edited or not.
+    bool guidesBraided = false;
     // The groom's scale (GroomSession::groomScale: a groom scaled with its scalp): the sizes
     // operators take from the whole scalp or all the strands and round to 1% steps for edit
     // stability (roundToPercentStep: Clump's spacing by count, Resample's reference length, Bands'
@@ -1143,6 +1148,10 @@ public:
         NodeId from = 0;  // (kNoNode)
     };
     Resolution strandResolution(NodeId id, bool viewport = true) const;
+    // Whether Scatter node `id`'s guides also feed the braids input of a Braid joining by region
+    // (one not bypassed in the viewport or in renders, as `viewport` says), directly or through
+    // nodes that hand guides on: those guides are braid paths (EvalContext::guidesBraided).
+    bool guidesBraided(NodeId id, bool viewport = true) const;
     // Every node's (strandResolution), in one pass.
     std::map<NodeId, Resolution> strandResolutions(bool viewport) const;
     // The nodes whose results reach an Output node; empty for a graph without one (a Compound's

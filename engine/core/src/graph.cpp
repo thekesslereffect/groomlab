@@ -1185,12 +1185,51 @@ std::string Graph::strandResolutionNote(NodeId id, bool viewport) const {
            " (a Resample sets only its own branch's)";
 }
 
+bool Graph::guidesBraided(NodeId id, bool viewport) const {
+    const auto at = nodes_.find(id);
+    if (at == nodes_.end() || at->second.op->typeName() != op::kScatter) return false;
+    const Node& scatter = at->second;
+    if (scatter.inputs.size() < 2 || scatter.inputs[1] == kNoNode) return false;
+    // An output and the outputs it is handed on from: through each node that hands guides on (its
+    // first input and its output taking guides or curves: a Curl on guides), to where they start.
+    using Source = std::pair<NodeId, std::size_t>;
+    auto upstream = [this](Source s, const std::function<bool(const Source&)>& visit) {
+        for (std::size_t hops = 0; hops <= nodes_.size(); ++hops) {
+            if (visit(s)) return true;
+            const auto it = nodes_.find(s.first);
+            if (it == nodes_.end()) return false;
+            const Node& n = it->second;
+            const std::vector<PortSpec> ins = n.op->inputs(), outs = n.op->outputs();
+            const auto guideLike = [](PortType t) { return t == PortType::Guides || t == PortType::Curves; };
+            if (ins.empty() || n.inputs.empty() || n.inputs[0] == kNoNode || !guideLike(ins[0].type) ||
+                s.second >= outs.size() || !guideLike(outs[s.second].type)) {
+                return false;
+            }
+            s = {n.inputs[0], n.inputOutputs[0]};
+        }
+        return false;
+    };
+    std::set<Source> scattered;
+    upstream({scatter.inputs[1], scatter.inputOutputs[1]}, [&](const Source& s) {
+        scattered.insert(s);
+        return false;
+    });
+    for (const auto& [braidId, braid] : nodes_) {
+        if (braid.op->typeName() != op::kBraid || off(braid, viewport)) continue;
+        if (braid.inputs.size() < 2 || braid.inputs[1] == kNoNode) continue;
+        if (braid.op->params().getString("join") == "tube") continue;  // (its tubes are hair's footprints: Interpolate fills them)
+        if (upstream({braid.inputs[1], braid.inputOutputs[1]}, [&](const Source& s) { return scattered.count(s) > 0; })) return true;
+    }
+    return false;
+}
+
 EvalContext Graph::nodeContext(NodeId id, const EvalContext& ctx, const Keys& keys) const {
     EvalContext out = ctx;
     if (!keys.segments.empty()) {
         const auto it = keys.segments.find(id);
         out.strandSegments = it == keys.segments.end() ? 0 : it->second.segments;
     }
+    out.guidesBraided = guidesBraided(id, ctx.viewport);
     if (const auto it = keys.externals.find(id); it != keys.externals.end()) out.externals = it->second;
     return out;
 }
