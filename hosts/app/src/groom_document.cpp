@@ -199,16 +199,11 @@ void GroomDocument::loadMaps() {
 std::vector<PaintedMap> GroomDocument::maps() const {
     maps_.clear();
     const GroomSession& session = scene_->session();
-    for (const auto& [name, entry] : session.scalpMaps().maps) {
-        maps_.push_back({name, entry.kind, entry.channels == kColorMap ? kColorMap : kGrayMap, entry.texture});
+    // Every host's list (core's listMaps: by name, a scalp map of a layer's name wins, as the Map node reads it).
+    const HierarchyPtr h = scene_->session().authoredHierarchy();
+    for (const ListedMap& m : listMaps(session.scalpMaps(), h.get())) {
+        maps_.push_back({m.name, m.kind, m.channels, m.texture, m.freezeMask});
     }
-    if (const HierarchyPtr h = scene_->session().authoredHierarchy()) {
-        for (const std::string& layer : h->attributeNames()) {
-            if (session.scalpMaps().maps.count(layer)) continue;  // a scalp map of the name wins, as the Map node reads it
-            maps_.push_back({layer, "guides", kGrayMap, {}});
-        }
-    }
-    std::sort(maps_.begin(), maps_.end(), [](const PaintedMap& a, const PaintedMap& b) { return a.name < b.name; });
     return maps_;
 }
 

@@ -1482,7 +1482,8 @@ class PaintTab(_GroomTab):
         entries, missing = [], {}
         if self.groom:
             try:
-                entries = groomlab.maps(self.groom)
+                # The Freeze tool's own mask left out: Paint on it is Freeze (issue #156).
+                entries = [m for m in groomlab.maps(self.groom) if not m.get("freezeMask")]
                 missing = _missing_map_files(self.groom, entries)
             except RuntimeError:
                 entries, missing = [], {}

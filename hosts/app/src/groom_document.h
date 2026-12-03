@@ -56,6 +56,7 @@ struct PaintedMap {
     std::string kind;     // "vertices", "texture" or "guides"
     int channels = 1;     // 1 gray, 4 color (a guide layer is gray)
     std::string texture;  // a texture map's file as stored (relative to the groom file)
+    bool freezeMask = false;  // the Freeze tool's own mask (scalp_maps.h listMaps): not in the Paint list
 };
 
 // The frames an export covers (frames at the document's framesPerSecond, Maya's convention:

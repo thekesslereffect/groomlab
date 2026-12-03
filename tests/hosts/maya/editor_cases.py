@@ -3643,10 +3643,11 @@ class CachedQueriesTest(unittest.TestCase):
             for guide in json.loads(cmds.getAttr(groom + ".guideData")).get("guides", []):
                 names.update((guide.get("attributes") or {}).keys())
                 names.update((guide.get("pointAttributes") or {}).keys())
-            rows = ["%s|guides||1" % n for n in sorted(names) if n not in stored]
-            rows += ["%s|%s|%s|%d" % (n, m.get("kind", "vertices"), m.get("texture", ""), m.get("channels", 1))
-                     for n, m in sorted(stored.items())]
-            return rows
+            # By name (core's listMaps); the last field marks the Freeze tool's own mask.
+            rows = {n: "%s|guides||1|%d" % (n, n == "freeze") for n in names if n not in stored}
+            rows.update({n: "%s|%s|%s|%d|0" % (n, m.get("kind", "vertices"), m.get("texture", ""), m.get("channels", 1))
+                         for n, m in stored.items()})
+            return [rows[n] for n in sorted(rows)]
         self.assertEqual(list(cmds.groomLabScalpMaps(groom, list=True)), expected())
         for name, kind, channels in (("layer", "guides", 1), ("verts", "vertices", 1), ("tint", "vertices", 4),
                                      ("tex", "texture", 1), ("none", "", 0)):
@@ -4646,6 +4647,27 @@ class DockableWindowsTest(unittest.TestCase):
             self.assertEqual(window.paint_tab.current(), "fur")
             window.buttons["freeze"].click()  # Freeze is a brush on the Tools tab
             self.assertEqual(cmds.groomLabBrushCtx(groomlab.BRUSH_CONTEXT, query=True, attribute=True), "freeze")
+            window.poll()
+            self.assertEqual(window.tool, "freeze")
+            # Issue #156: frozen guides give the groom a "freeze" layer (named before "fur"). The Paint
+            # tab never lists it (Paint on it is Freeze): Paint opens on its tab, painting "fur", and
+            # stays Paint.
+            guide = json.loads(cmds.getAttr(self.groom + ".guideData"))["guides"][0]["id"]
+            groomlab.freeze_guides(self.groom, guides=[guide])
+            self.assertIn("freeze", groomlab.list_maps(self.groom))
+            self.assertEqual([m["name"] for m in groomlab.maps(self.groom) if m["freezeMask"]], ["freeze"])
+            window.paint_tab.refresh(force=True)
+            from groomlab.ui.qt import QtCore as _qc
+            listed = [window.paint_tab.list.item(i).data(_qc.Qt.UserRole) for i in range(window.paint_tab.list.count())]
+            self.assertNotIn("freeze", listed)
+            window.buttons["paint"].click()
+            self.assertEqual(cmds.groomLabBrushCtx(groomlab.BRUSH_CONTEXT, query=True, attribute=True), "fur")
+            window.poll()
+            self.assertEqual(window.tool, "paint")
+            self.assertEqual(window.tabs.currentIndex(), palette.TABS.index("paint"))
+            groomlab.unfreeze_all(self.groom)
+            self.assertNotIn("freeze", groomlab.list_maps(self.groom))
+            window.buttons["freeze"].click()
             window.poll()
             self.assertEqual(window.tool, "freeze")
             window.groom_picked(window.grooms.findData(self.groom))  # picked: the current groom

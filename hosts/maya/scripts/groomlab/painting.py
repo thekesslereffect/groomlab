@@ -100,12 +100,14 @@ MAP_KINDS = ("guides", "vertices", "texture")
 
 
 def maps(groom):
-    """The groom's maps: [{"name", "kind", "texture", "channels"}] (texture: a texture map's file,
-    as stored; channels: 1 gray, 4 color)."""
+    """The groom's maps by name: [{"name", "kind", "texture", "channels", "freezeMask"}] (texture: a
+    texture map's file, as stored; channels: 1 gray, 4 color; freezeMask: the Freeze tool's own
+    mask, which the Paint tab leaves out)."""
     out = []
     for entry in cmds.groomLabScalpMaps(groom, list=True) or []:
-        name, kind, texture, channels = (entry.split("|") + ["", "", ""])[:4]
-        out.append({"name": name, "kind": kind, "texture": texture, "channels": int(channels or 1)})
+        name, kind, texture, channels, freeze = (entry.split("|") + ["", "", "", ""])[:5]
+        out.append({"name": name, "kind": kind, "texture": texture, "channels": int(channels or 1),
+                    "freezeMask": freeze == "1"})
     return out
 
 

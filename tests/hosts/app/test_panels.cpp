@@ -614,6 +614,42 @@ TEST(AppPanels, NewMapForASettingTakesATypedName) {
     EXPECT_EQ(doc->maps().size(), mapsBefore + 2);
 }
 
+TEST(AppPanels, PaintOpensOnAGroomWithAFreezeMask) {
+    // Issue #156: frozen guides give the groom a "freeze" layer. The Paint tab picked it (named
+    // before "length") and Paint on it is the Freeze tool, so Freeze's tile lit and the Paint tab
+    // gave way. The tab leaves the Freeze tool's mask out (core's paintTabMaps); Freeze still paints it.
+    const std::string path = sampleCopy("groomlab_app_freeze_mask");
+    MainWindow window;
+    window.resize(1280, 720);
+    ASSERT_TRUE(window.openGroom(QString::fromStdString(path)));
+    GroomDocument* doc = window.document();
+    ASSERT_EQ(doc->editGuides("freeze a guide", [](GuideHierarchy& h) {
+        const GuideId first = h.guides().front().id;
+        h.setAttribute(first, "freeze", 1.0f);
+        h.setAttribute(first, "length", 0.5f);
+    }), "");
+    ASSERT_TRUE(doc->map("freeze"));
+    EXPECT_TRUE(doc->map("freeze")->freezeMask);
+    EXPECT_FALSE(doc->map("length")->freezeMask);
+    MapsPanel* panel = window.mapsPanel();
+    panel->refresh();
+    ASSERT_GT(panel->list()->count(), 0);
+    for (int i = 0; i < panel->list()->count(); ++i) {
+        EXPECT_NE(panel->list()->item(i)->data(Qt::UserRole).toString(), QStringLiteral("freeze"));
+    }
+    ASSERT_FALSE(panel->selectedMap().empty());
+    GroomTools* tools = window.shell()->groomTools();
+    tools->tile("paint")->click();
+    EXPECT_EQ(window.brush().toolId(), "paint");
+    EXPECT_EQ(window.brush().settings().brush.attribute, panel->selectedMap());
+    EXPECT_EQ(tools->currentTab(), QStringLiteral("paint"));
+    EXPECT_TRUE(tools->tile("paint")->isChecked());
+    EXPECT_FALSE(tools->tile("freeze")->isChecked());
+    tools->tile("freeze")->click();
+    EXPECT_EQ(window.brush().toolId(), "freeze");
+    EXPECT_EQ(window.brush().settings().brush.attribute, "freeze");
+}
+
 // Param keys (Maya's and Blender's Set Key): a param keyed is linked to a control of its own in
 // place (graph_controls.h linkControl: <node>_<param>, no Control node), its value keyed at frames
 // and applied as the frame changes, saved with the groom; Remove Animation leaves it at its value.

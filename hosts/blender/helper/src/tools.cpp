@@ -1759,21 +1759,19 @@ json mapsList(ToolState& t, json* densityMap = nullptr) {
         for (const auto& [name, entry] : s.groom->scalpMaps().maps) names.push_back(name);
         *densityMap = subdivisionDensityMapIn(names);
     }
-    for (const auto& [name, entry] : s.groom->scalpMaps().maps) {
-        json m = {{"name", name}, {"kind", entry.kind}, {"channels", entry.channels}};
+    // Every host's list (core's listMaps: by name, a scalp map of a layer's name wins; freezeMask
+    // marks the Freeze tool's own mask, which the Paint tab leaves out).
+    const auto h = s.groom->storedHierarchy();
+    for (const ListedMap& entry : listMaps(s.groom->scalpMaps(), h.get())) {
+        json m = {{"name", entry.name}, {"kind", entry.kind}, {"channels", entry.channels}};
         if (entry.kind == "texture") {
             m["texture"] = entry.texture;
             const std::string file = resolveMapFile(s, entry.texture);
-            std::error_code ec;
             m["file"] = file;
             m["missing"] = file.empty() || fileStamp(file) == 0;  // the Paint tab's missing-file marker (a tile set: no tile)
         }
+        if (entry.kind == "guides") m["freezeMask"] = entry.freezeMask;
         maps.push_back(m);
-    }
-    if (const auto h = s.groom->storedHierarchy()) {
-        for (const std::string& name : h->attributeNames()) {
-            maps.push_back({{"name", name}, {"kind", "guides"}, {"channels", 1}, {"freezeMask", name == kFreezeTool}});
-        }
     }
     return {{"maps", maps}, {"folder", mapsFolder(s)}};
 }

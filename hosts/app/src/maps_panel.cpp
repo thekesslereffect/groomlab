@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "maps_panel.h"
 
+#include <algorithm>
 #include <cstdint>
 
 #include <QAbstractItemDelegate>
@@ -744,6 +745,8 @@ void MapsPanel::refresh() {
     std::string key = document_ ? std::to_string(reinterpret_cast<std::uintptr_t>(document_)) : std::string("-");
     if (document_) {
         maps = document_->maps();
+        // The Freeze tool's own mask left out: Paint on it is Freeze (issue #156).
+        maps.erase(std::remove_if(maps.begin(), maps.end(), [](const PaintedMap& m) { return m.freezeMask; }), maps.end());
         for (const PaintedMap& m : maps) {
             missing.push_back(m.kind == "texture" ? document_->missingMapFile(m.name) : std::string());
             key += "|" + m.name + ":" + m.kind + ":" + std::to_string(m.channels) + ":" + m.texture + ":" + missing.back();
