@@ -342,6 +342,9 @@ BrushSettings BrushToolSettings::guideBrush() const {
         b.attribute != kHiddenLayer && modeName() != "clump") {
         b.pointwise = true;
     }
+    // Whole Faces on a guide map (Freeze and the hidden layer too): Whole Guides, every guide a dab
+    // reaches painted all the way.
+    b.wholeGuides = paintWholeFaces && b.mode == BrushMode::Attribute && paintKind == "guides" && modeName() != "clump";
     return b;
 }
 

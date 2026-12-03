@@ -981,6 +981,18 @@ TEST(AppGroomTools, PaintsValueAndFillAreInThePaintCard) {
     EXPECT_TRUE(wholeChip->isChecked());
     wholeFaces->setChecked(false);
     EXPECT_FALSE(session.settings().paintWholeFaces);
+    // On a guide map the same setting reads Whole Guides: each guide the brush reaches filled root to
+    // tip (issue 157); on a scalp map Whole Faces again.
+    ASSERT_EQ(doc->createMap("wholeLayer", "guides", false, 0.5f), "");
+    ASSERT_EQ(doc->createMap("wholeMask", "vertices", false, 0.5f), "");
+    maps.refresh();
+    maps.selectMap("wholeLayer");
+    EXPECT_TRUE(maps.wholeGuides());
+    EXPECT_EQ(wholeChip->text(), QStringLiteral("Whole guides"));
+    EXPECT_TRUE(wholeChip->toolTip().contains(QStringLiteral("root to tip"))) << wholeChip->toolTip().toStdString();
+    maps.selectMap("wholeMask");
+    EXPECT_FALSE(maps.wholeGuides());
+    EXPECT_EQ(wholeChip->text(), QStringLiteral("Whole faces"));
     // The tool's card right under the grid, the tab's list under it; on Paint the Maps list first
     // (what is painted, then how): the header's + New Map and Import glyphs, the picked map's box.
     EXPECT_EQ(maps.bar()->ids(), (std::vector<std::string>{"map.new", "map.import"}));

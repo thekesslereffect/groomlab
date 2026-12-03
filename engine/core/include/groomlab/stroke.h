@@ -103,8 +103,9 @@ struct BrushToolSettings {
     unsigned paintChannels = kAllChannels;
     // Whole Faces: a dab on a scalp map (vertices or texture) fills the faces under it (the host's
     // polygons whose center it covers, and the one under its center: polygonsUnderDab) all the way,
-    // by the strength, the falloff left out: masks by face, as a face selection fills them.
-    // Smoothing (Shift+drag) smooths as ever.
+    // by the strength, the falloff left out: masks by face, as a face selection fills them. On a
+    // guide map it is Whole Guides (BrushSettings::wholeGuides, guideBrush): every guide a dab
+    // reaches filled root to tip. Smoothing (Shift+drag) smooths as ever.
     bool paintWholeFaces = false;
     PaintColor paintTarget(bool inverted) const {
         PaintColor c = paintColor;
@@ -139,7 +140,8 @@ struct BrushToolSettings {
     }
     // The brush a stroke on the guides takes: painting a guide map (Paint on a map on the guides,
     // not Freeze, the hidden layer or the Clump brush's clump, one value a guide) paints it along each guide, a
-    // point at a time (BrushSettings::pointwise), as every host's Paint tool does.
+    // point at a time (BrushSettings::pointwise), as every host's Paint tool does; with
+    // paintWholeFaces, a whole guide at a time (BrushSettings::wholeGuides).
     BrushSettings guideBrush() const;
     // A scripted stroke's settings (scriptedStroke, a host's scripted brush command): Smooth naming a
     // scalp map (paintKind "vertices" or "texture") smooths that map, as Shift+drag while painting does.

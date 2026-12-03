@@ -2221,6 +2221,31 @@ class ToolsTest(HelperTestCase):
         self.call("tool_set", tool="paint", settings={"paintWholeFaces": True})
         self.assertTrue(self.call("tool_get")["settings"]["paintWholeFaces"])
 
+    def test_whole_faces_on_a_guide_map_fills_whole_guides(self):
+        # Issue 157: on a guide map Paint's Whole Faces (Whole guides) fills each guide a dab reaches,
+        # root to tip; without it a dab at a guide's tip paints only the points near it.
+        self.place_guides(3)
+        g = self.guides()
+        first = sorted(g)[0]
+        tip = self.cam.pixel(g[first][-1])
+        for whole in (False, True):
+            name = "band%d" % whole
+            self.call("map_create", name=name, kind="guides", value=0.0)
+            settings = dict(BASE, attribute=name, paintKind="guides", value=1.0, radius=6.0, falloff=0.0, paintWholeFaces=whole)
+            self.call("tool_set", tool="paint", settings=settings)
+            self.call("stroke_begin", view=self.cam.view(), x=tip[0], y=tip[1])
+            self.assertTrue(self.call("stroke_end")["committed"])
+            data = json.loads(self.texts()["guideData"])
+            painted = [d["pointAttributes"][name] for d in data["guides"] if name in (d.get("pointAttributes") or {})]
+            self.assertEqual(len(painted), 1, painted)  # the one guide reached
+            values = painted[0]
+            self.assertEqual(len(values), len(g[first]))
+            self.assertEqual(values[-1], 1.0)
+            if whole:
+                self.assertEqual(values, [1.0] * len(values))  # root to tip
+            else:
+                self.assertEqual(values[0], 0.0)  # the root, out of reach
+
     def test_map_management(self):
         self.place_guides(3)
         folder = self.call("maps_list")["folder"]

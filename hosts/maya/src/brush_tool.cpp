@@ -123,7 +123,7 @@ const char* kSmoothStrengthFlag[] = {"-sms", "-smoothStrength"};
 const char* kPaintColorFlag[] = {"-pco", "-paintColor"};
 const char* kPaintChannelsFlag[] = {"-pch", "-paintChannels"};
 const char* kPaintModeFlag[] = {"-pmd", "-paintMode"};
-// Paint fills the faces under the brush whole (BrushToolSettings::paintWholeFaces).
+// Paint fills the faces under the brush whole, on a guide map the guides it reaches (BrushToolSettings::paintWholeFaces).
 const char* kPaintWholeFacesFlag[] = {"-pwf", "-paintWholeFaces"};
 // Paint on a scalp map through an alpha (brush_alpha.h): its file ("" none), rotation (fixed,
 // stroke, random), angle (degrees), spacing (of the brush's diameter) and invert.

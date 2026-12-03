@@ -113,7 +113,7 @@ def brush_stroke(groom, mode, points, radius=0.25, strength=1.0, level=0, group=
               "cloneReplace": bool(clone_replace)}
     kwargs["paintMode"] = paint_mode
     if paint_whole_faces:
-        kwargs["paintWholeFaces"] = True  # (brush_tool's: the faces under each stamp filled whole)
+        kwargs["paintWholeFaces"] = True  # (brush_tool's: the faces, or guides, under each stamp filled whole)
     if tube is not None:
         kwargs["placeTube"] = _placement_tube(tube)
     if group:
@@ -233,9 +233,10 @@ def brush_tool(mode="comb", radius=60, strength=1.0, level=0, group="", propagat
       stroke goes plus it, "random" a random angle per stamp. Stamps fall `alpha_spacing` x the
       brush's diameter apart; `alpha_invert` paints where the image is black. Guide maps and
       Shift+drag smoothing take no alpha.
-    - `paint_whole_faces` (paint on a scalp map: vertices or texture): each dab fills the scalp's
+    - `paint_whole_faces` (paint): on a scalp map (vertices or texture) each dab fills the scalp's
       faces under it all the way (those whose center it covers, and the one under it), no falloff:
-      masks by face.
+      masks by face. On a guide map (Whole guides) each dab fills every guide it reaches, root to
+      tip, by the strength alone: masks by guide.
     - `tube_channel` (shape): what the Tube brush paints on the tubes near it: "width",
       "flatness" or "twist" (a negative strength does the opposite).
     - `tube` (place, draw): the new guides' tube, as in brush_stroke (the Groom Tools' Tubes panel

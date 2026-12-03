@@ -824,6 +824,9 @@ void bindHierarchy(py::module_& m) {
         .def_readwrite("value", &PyBrushSettings::value)
         .def_readwrite("pointwise", &PyBrushSettings::pointwise,
                        "Attribute mode: paint a per-point layer along the guides instead of one value per guide.")
+        .def_readwrite("whole_guides", &PyBrushSettings::wholeGuides,
+                       "Attribute mode: every guide the brush reaches painted all the way, root to tip, by the strength "
+                       "alone (no falloff): the Paint brush's Whole Faces on a guide map.")
         .def_property("mask", &PyBrushSettings::getMask, &PyBrushSettings::setMask,
                       "Only these guides ({id: weight}), or None for every target guide.")
         .def_readwrite("mirror_axis", &PyBrushSettings::mirrorAxis)
