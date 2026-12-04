@@ -1415,6 +1415,31 @@ TEST(Incremental, AClumpOnScatteredCentersFollowsStrokesExactly) {
     EXPECT_GE(strokeAndCompare(session, host, request, {"comb", "clump", "smooth"}, 4), 3u * 3u * 7u);
 }
 
+TEST(Incremental, AClumpWithinClumpsFollowingCentersFollowsStrokesIncrementally) {
+    // Issue 163: a second Clump (version 4) picking its own clumps within the first's (within
+    // clumpId), each axis the curve of its centers input (a Noise on the first Clump's strands)
+    // rooted nearest its spot. A dab moves neither a root nor a group, so it picks the same centers
+    // and makes again only the strands that moved and the members of the centers whose curves did
+    // (before, it evaluated in full at every dab), exactly as a fresh evaluation.
+    const Verified verified;
+    std::string graph = kLookGraph;
+    const std::string noise = R"({"name": "noise", "type": "Noise",)";
+    graph.replace(graph.find(noise), noise.size(),
+                  R"({"name": "wave", "type": "Noise", "params": {"amplitude": 0.03, "frequency": 3.0}},
+    {"name": "sub", "type": "Clump", "version": 4, "params": {"count": 120, "within": "clumpId", "clumpChannel": "subClumpId"}},
+    )" + noise);
+    const std::string link = R"({"from": "clump", "to": "noise", "input": "strands"},)";
+    graph.replace(graph.find(link), link.size(),
+                  R"({"from": "clump", "to": "sub", "input": "strands"}, {"from": "clump", "to": "wave", "input": "strands"},
+    {"from": "wave", "to": "sub", "input": "centers"}, {"from": "sub", "to": "noise", "input": "strands"},)");
+    GroomSession session(sphereGroom(graph, 24, 3));
+    SessionStrokeHost host(session);
+    ViewRequest request;
+    request.sculptDensity = 0.6f;
+    // Every dab after a press: Interpolate, both Clumps, both Noises, Curl, Width and Length.
+    EXPECT_GE(strokeAndCompare(session, host, request, {"comb", "clump", "smooth"}, 4), 3u * 3u * 8u);
+}
+
 TEST(Incremental, AWarmedStrokeDocumentMakesTheFirstDabIncremental) {
     // The stroke document evaluated ahead (a host's idle time: warmStroke) holds the groom as it
     // is, so a stroke's press makes again only what it changed; every view is a fresh session's.

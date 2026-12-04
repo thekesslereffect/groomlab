@@ -12,6 +12,7 @@
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/hair_color.h"
 #include "groomlab/parts.h"
+#include "groomlab/profile.h"
 #include "groomlab/paths.h"
 #include "groomlab/simulation.h"
 
@@ -471,6 +472,16 @@ void bindSession(py::module_& m) {
         .def_property_readonly("rest_evaluations", &GroomSession::restEvaluations,
                                "How many times the rest pose was evaluated (Instance nodes pinned or fitted to rest lengths).");
     m.attr("Groom") = m.attr("GroomSession");
+
+    // The profiler (profile.h): where evaluations' time goes, by phase, for probes and benchmarks.
+    m.def("set_profile_enabled", &setProfileEnabled, py::arg("on"),
+          "Turns the phase profiler on or off (on at start with GROOMLAB_PROFILE=1).");
+    m.def("profile_report", [] {
+        py::list out;
+        for (const ProfileEntry& e : profileReport()) out.append(py::make_tuple(e.label, e.milliseconds, e.calls));
+        return out;
+    }, "[(label, milliseconds, calls)] since the last profile_reset, in the order first recorded.");
+    m.def("profile_reset", &profileReset, "Clears the profiler's table.");
 
     // The Simulate node's one-click settings (simulation.h simulatePresets), every host's.
     m.def(
