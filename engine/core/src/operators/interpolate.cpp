@@ -1862,6 +1862,10 @@ private:
         const PartsPtr parts = !params().getBool("respectParts")            ? nullptr
                                : params().getString("partsFrom") == "auto" ? autoPartsOf(*guides, scalp.get())
                                                                            : valueAs<PartsPtr>(ctx.external("parts"));
+        if (!parts && params().getBool("respectParts") && params().getString("partsFrom") == "auto") {
+            ctx.note("no parts found in the guides: they split nowhere (90 degrees apart, over 15% of the scalp); "
+                     "the strands blend as without parts");
+        }
         BindParams b = bindParams(roots.size(), parts.get(), align);
 
         // Where each strand looks for its guides: its root on the rest scalp when there is one.

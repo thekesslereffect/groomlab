@@ -624,6 +624,32 @@ TEST(FlowParts, FindsTheLineTheHairIsCombedAwayFrom) {
     EXPECT_GT(hi->z, 0.7f);
 }
 
+TEST(FlowParts, APartFoundInFewGuidesRunsBetweenThem) {
+    // A few hundred guides (Interpolate's partsFrom auto finds parts in them): the field's zero,
+    // smoothed over a few of their spacings, leans toward the side with more guides near it. The
+    // part runs between the two sides' roots, every root near it on its own comb's side (but those
+    // a fraction of a spacing from the parting, 0.07 to 0.14 here: either side will do), so no
+    // strand blends a guide from across the parting.
+    const auto head = weldedSphere(40, 80, 1.0f);
+    for (const int count : {600, 1200, 2400}) {
+        const auto guides = combedStrands(*head, 1.0f, partedAt(0.0f), count);
+        const PartSet found = findAutoParts(*guides, *head, 90.0f, 0.15f);
+        ASSERT_EQ(found.parts.size(), 1u) << count;
+        const PartLines lines(found, *head);
+        std::vector<PartLines::Side> left, right;
+        for (std::size_t s = 0; s < guides->strandCount(); ++s) {
+            const Vec3f p = guides->strandPoints(s)[0];
+            if (std::abs(p.x) > 0.02f && std::abs(p.x) < 0.2f && p.y > 0.4f) (p.x < 0.0f ? left : right).push_back(lines.sideOf(p));
+        }
+        ASSERT_GT(left.size(), 5u);
+        ASSERT_GT(right.size(), 5u);
+        int wrong = 0;
+        for (const auto& l : left) wrong += PartLines::separated(l, left[0]) ? 1 : 0;
+        for (const auto& r : right) wrong += PartLines::separated(r, left[0]) ? 0 : 1;
+        EXPECT_EQ(wrong, 0) << count << " guides: " << left.size() + right.size() << " near the part";
+    }
+}
+
 TEST(FlowParts, HairCombedOneWayOrGatheredHasNoPart) {
     const auto head = weldedSphere(40, 80, 1.0f);
     auto none = [&](const auto& comb) { return findAutoParts(*combedStrands(*head, 1.0f, comb), *head, 90.0f, 0.15f).parts.size(); };
