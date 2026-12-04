@@ -16,6 +16,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1438,6 +1439,89 @@ TEST(Incremental, AClumpWithinClumpsFollowingCentersFollowsStrokesIncrementally)
     request.sculptDensity = 0.6f;
     // Every dab after a press: Interpolate, both Clumps, both Noises, Curl, Width and Length.
     EXPECT_GE(strokeAndCompare(session, host, request, {"comb", "clump", "smooth"}, 4), 3u * 3u * 8u);
+}
+
+// kInterpolateGraph with a Resample of `segments` between the Interpolate and the Output.
+std::string resampledGraph(int segments) {
+    std::string graph = kInterpolateGraph;
+    const std::string link = R"({"from": "interp", "to": "out", "input": "strands"})";
+    graph.replace(graph.find(link), link.size(),
+                  R"({"from": "interp", "to": "resample", "input": "strands"}, {"from": "resample", "to": "out", "input": "strands"})");
+    const std::string resolution = R"({"name": "resolution", "type": "Resample", "params": {"segments": 9}})";
+    graph.replace(graph.find(resolution), resolution.size(),
+                  R"({"name": "resample", "type": "Resample", "params": {"segments": )" + std::to_string(segments) + "}}");
+    return graph;
+}
+
+TEST(Incremental, AStrokeEvaluatesAtItsSculptSegmentsAndItsReleaseAtTheGraphs) {
+    // While a stroke is live, every strand carries at most sculptSegments (Scatter and Resample
+    // capped, on the stroke's document); the guides the brush edits keep their points. Released,
+    // the groom is exactly the one a stroke with no cap leaves.
+    const Verified verified;
+    const ToolView view = ToolView::fromMatrix(test::lookAtProjection({0.0f, 1.8f, 4.5f}, {0.0f, 0.8f, 0.0f}, 40.0, 1.5), 1200, 800);
+    float x0 = 0.0f, y0 = 0.0f;
+    ASSERT_TRUE(view.project(Vec3f(0.0f, 1.0f, 0.35f).normalized(), x0, y0));
+    auto pointsEach = [](const ViewResult& seen) {
+        std::set<std::size_t> counts;
+        for (std::size_t s = 0; s < seen.strands->strandCount(); ++s) counts.insert(seen.strands->strandPointCount(s));
+        return counts;
+    };
+    auto guidePoints = [](const GuideHierarchy& h) {
+        std::size_t n = 0;
+        for (const HierarchyGuide& guide : h.guides()) n += guide.points.size();
+        return n;
+    };
+    // A comb stroke; returns the groom's hash once released.
+    auto stroke = [&](int segments, std::vector<std::set<std::size_t>>* during) {
+        GroomSession session(sphereGroom(resampledGraph(60), 40, 0));
+        SessionStrokeHost host(session);
+        ViewRequest request;
+        request.sculptSegments = segments;
+        const ViewResult& before = session.evaluate(request);
+        EXPECT_EQ(pointsEach(before), std::set<std::size_t>{61u});
+        const std::size_t guidesBefore = guidePoints(*session.hierarchy());
+        BrushTool tool;
+        tool.settings.setMode("comb");
+        tool.settings.screenRadius = 90.0f;
+        tool.settings.brush.strength = 0.8f;
+        EXPECT_TRUE(tool.begin(host, view, x0, y0, 1.0f));
+        for (int k = 0; k < 4; ++k) {
+            if (k > 0) tool.moveTo(host, view, x0 + 9.0f * static_cast<float>(k), y0 + 2.0f * static_cast<float>(k), 1.0f);
+            const ViewResult& seen = session.evaluate(request);
+            EXPECT_TRUE(seen.errors.empty());
+            if (during) during->push_back(pointsEach(seen));
+            if (const auto preview = session.previewHierarchy()) {
+                EXPECT_EQ(guidePoints(*preview), guidesBefore) << "the brush's guides keep their points";
+            }
+        }
+        tool.end(host, view);
+        const ViewResult& after = session.evaluate(request);
+        EXPECT_FALSE(session.hasPreview());
+        EXPECT_EQ(pointsEach(after), std::set<std::size_t>{61u}) << "released: the graph's own points";
+        EXPECT_EQ(after.strands->contentHash(), freshView(session, request)) << "released: as a fresh session's";
+        return after.strands->contentHash();
+    };
+    std::vector<std::set<std::size_t>> capped, uncapped;
+    const std::uint64_t withCap = stroke(kSculptSegments, &capped);
+    const std::uint64_t without = stroke(0, &uncapped);
+    EXPECT_EQ(withCap, without) << "the release is the groom a stroke with no cap leaves";
+    ASSERT_EQ(capped.size(), 4u);
+    for (const auto& counts : capped) EXPECT_EQ(counts, std::set<std::size_t>{static_cast<std::size_t>(kSculptSegments) + 1u});
+    for (const auto& counts : uncapped) EXPECT_EQ(counts, std::set<std::size_t>{61u});
+}
+
+TEST(Incremental, AStrokeAtSculptSegmentsFollowsDabsIncrementally) {
+    // Capped (a Resample of 60, the stroke at 32), each dab's view is a fresh session's, and the
+    // nodes after the guides evaluate incrementally on the stroke's document.
+    const Verified verified;
+    GroomSession session(sphereGroom(resampledGraph(60), 40, 0));
+    SessionStrokeHost host(session);
+    ViewRequest request;
+    EXPECT_GE(strokeAndCompare(session, host, request, {"comb", "smooth", "length"}, 5), 3u * 4u);
+    // A graph asking for no more than the cap: no stroke document of its own.
+    GroomSession few(sphereGroom(resampledGraph(kSculptSegments), 40, 0));
+    few.evaluate(request);
+    EXPECT_FALSE(few.warmStroke(request)) << "nothing capped: the view's own document";
 }
 
 TEST(Incremental, AWarmedStrokeDocumentMakesTheFirstDabIncremental) {

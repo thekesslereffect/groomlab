@@ -1925,6 +1925,10 @@ json Helper::run(const std::string& cmd, const json& args) {
             // each dab evaluates fast; the evaluation after the stroke has every strand again.
             request.sculptDensity = static_cast<float>(optNumber(args, "sculptDensity", 1.0));
             if (!(request.sculptDensity > 0.0f && request.sculptDensity <= 1.0f)) fail("bad_request", "sculptDensity must be above 0, at most 1");
+            // ... and each strand carries at most this many segments (0: all of them).
+            const double segments = optNumber(args, "sculptSegments", kSculptSegments);
+            if (!(segments >= 0.0 && segments <= 1024.0)) fail("bad_request", "sculptSegments must be between 0 and 1024");
+            request.sculptSegments = static_cast<int>(segments);
             if (!(request.density >= 0.0f && request.density <= 1.0f)) fail("bad_request", "density must be between 0 and 1");
             if (request.pointBudget < 0.0) fail("bad_request", "pointBudget must be 0 or more");
         }

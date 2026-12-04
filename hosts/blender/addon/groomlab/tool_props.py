@@ -923,6 +923,9 @@ class GroomLabTools(bpy.types.PropertyGroup):
     full_density: BoolProperty(name="Full density", default=True,
                                description="Keep every strand of the preview up while a stroke is live, instead of a "
                                            "lighter share of them (slower on heavy grooms, but nothing pops)")
+    sculpt_segments: IntProperty(name="Strand points", default=32, min=0, soft_max=64, max=1024,
+                                 description="The most segments each strand carries while a stroke is live, so dabs "
+                                             "evaluate faster (every point comes back when it ends; 0: all of them)")
 
     @property
     def flow_sink(self):

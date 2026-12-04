@@ -321,7 +321,7 @@ void MainWindow::buildPanels() {
     correctives_ = new CorrectivesPanel();
     shell_->setPanelContent(AppShell::Panel::Correctives, tr("Correctives"), theme::red(), correctives_);
     correctives_->setSession(&brush_);
-    correctives_->setSculptDisplay(sculptDisplay_, sculptDensity_);  // (Display while sculpting, folded under it)
+    correctives_->setSculptDisplay(sculptDisplay_, sculptDensity_, sculptSegments_);  // (Display while sculpting, folded under it)
     connect(correctives_, &CorrectivesPanel::edited, this, [this] { guidesEdited(); });
     connect(correctives_, &CorrectivesPanel::targetChanged, this, [this] {
         // A shot sculpt (or a Sculpt node) wants the brush: the layer (the node) takes the strokes

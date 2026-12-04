@@ -227,9 +227,10 @@ public:
     static MObject aUseMaterialColor;
     // Sculpting display (UX): while a brush stroke is live, strands draw at
     // sculptDensity x previewDensity and dimmed (sculptDisplay 1) or not at
-    // all (2); 0 leaves them alone.
+    // all (2); 0 leaves them alone. sculptSegments: the most segments a strand carries meanwhile.
     static MObject aSculptDisplay;
     static MObject aSculptDensity;
+    static MObject aSculptSegments;
     // Guides: isolateGroup names a group drawn at full color with its child groups (others
     // dim); guideColorMode 0 colors them by group, 1 by the layer guideColorLayer (black to
     // white ramp).

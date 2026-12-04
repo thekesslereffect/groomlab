@@ -22,6 +22,7 @@
 #include "groomlab/editor/tool_select.h"
 #include "groomlab/editor/tool_settings.h"
 #include "groomlab/display.h"
+#include "groomlab/groom_session.h"
 #include "groomlab/guide_selection.h"
 #include "groomlab/stroke.h"
 #include "tool_view.h"
@@ -65,6 +66,8 @@ public:
     // The view's density while a stroke is live (ViewRequest::sculptDensity): the strands step
     // back to this fraction so each dab evaluates fast; the release evaluates them all again.
     float sculptDensity = 1.0f;
+    // The most segments a strand carries while a stroke is live (ViewRequest::sculptSegments; 0: all).
+    int sculptSegments = kSculptSegments;
     // The Select tool hides what the selection leaves out instead of freezing it (select()); the
     // window clears it when the tool changes.
     bool selectHides = false;

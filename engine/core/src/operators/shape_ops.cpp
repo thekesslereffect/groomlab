@@ -558,10 +558,10 @@ public:
     // the last result laid out anew: the strands left alone copied to their new places, the
     // changes handed on as recounted (StrandChanges::recounted). By length, each strand's count
     // depends on every strand's length: in full.
-    bool evaluateIncremental(const EvalContext&, const std::vector<Value>& inputs, const IncrementalInputs& incremental,
+    bool evaluateIncremental(const EvalContext& ctx, const std::vector<Value>& inputs, const IncrementalInputs& incremental,
                              Value* out, StrandChanges* changed) const override {
         const StrandsPtr in = requireStrands(inputs, op::kResample);
-        const auto segments = static_cast<int>(params().getInt("segments"));
+        const int segments = segmentsFor(ctx);
         const std::string mode = params().getString("mode");
         const StrandChanges* changes = someStrandsChangedOrRecounted(incremental, 0);
         const StrandsPtr last = valueAs<StrandsPtr>(incremental.previous);
@@ -682,15 +682,24 @@ public:
         return true;
     }
 
-    // Subdivided: the levels of this evaluation (the viewport's, the render's, none while dragged).
+    // Subdivided: the levels of this evaluation (the viewport's, the render's, none while dragged);
+    // otherwise a live stroke's cap, when it lowers the segments (EvalContext::strokeSegments).
     std::uint64_t contextSalt(const EvalContext& ctx) const override {
-        if (params().getString("mode") != "subdivide") return 0;
+        if (params().getString("mode") != "subdivide") {
+            const int segments = segmentsFor(ctx);
+            return segments != params().getInt("segments") ? hash64(0x5E9Cu + static_cast<std::uint64_t>(segments)) : 0;
+        }
         return hash64(0x5DB0u + static_cast<std::uint64_t>(subdivideLevels(params(), ctx)));
+    }
+    // Its segments, at most a live stroke's cap (EvalContext::strokeSegments; 0, keep each strand's, kept).
+    int segmentsFor(const EvalContext& ctx) const {
+        const auto segments = static_cast<int>(params().getInt("segments"));
+        return ctx.strokeSegments > 0 && segments > ctx.strokeSegments ? ctx.strokeSegments : segments;
     }
 
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         const StrandsPtr in = requireStrands(inputs, op::kResample);
-        const auto segments = static_cast<int>(params().getInt("segments"));
+        const int segments = segmentsFor(ctx);
         const std::string mode = params().getString("mode");
         if (mode == "subdivide") return subdivideStrands(in, subdivideLevels(params(), ctx));
         if (mode != "even" && mode != "length" && mode != "curvature") {

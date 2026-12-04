@@ -728,6 +728,12 @@ struct EvalContext {
     // node its own (a Compound its inner graph's Scatters, 0 when it has none: they go by the
     // inner graph's Resamples).
     int strandSegments = 0;
+    // A live brush stroke's point cap (GroomSession: ViewRequest::sculptSegments, on the stroke's
+    // own document): each Scatter grows its strands with at most this many segments and each
+    // Resample of strands (not guides) resamples them to at most this many; the release evaluates
+    // the view's document without it. 0: no cap. Scatter's and Resample's keys are salted with what
+    // it changes.
+    int strokeSegments = 0;
     // A Scatter's guides are braid paths (the graph hands each Scatter its own:
     // Graph::guidesBraided): they also feed the braids input of a Braid joining by region, so
     // their tubes are drawn as the braid and the Tube brush sizes them against it, not the

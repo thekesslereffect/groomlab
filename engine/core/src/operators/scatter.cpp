@@ -443,10 +443,12 @@ public:
         const std::uint64_t salt = hashCombine(hash64(0x5E6), static_cast<std::uint64_t>(segmentsFor(ctx)));
         return ctx.guidesBraided ? hashCombine(salt, 0xB7A1Du) : salt;
     }
+    // At most a live stroke's cap (EvalContext::strokeSegments).
     int segmentsFor(const EvalContext& ctx) const {
         const std::int64_t own = params().getInt("segments");
-        if (own > 0) return static_cast<int>(std::min<std::int64_t>(own, 256));
-        return std::clamp(ctx.strandSegments > 0 ? ctx.strandSegments : 8, 1, 256);
+        const int segments = own > 0 ? static_cast<int>(std::min<std::int64_t>(own, 256))
+                                     : std::clamp(ctx.strandSegments > 0 ? ctx.strandSegments : 8, 1, 256);
+        return ctx.strokeSegments > 0 ? std::min(segments, ctx.strokeSegments) : segments;
     }
     bool thinnedLastRun() const override { return thinned_.load() != 0; }
     // The same node in another copy of the graph (its cached result taken on): whether that thinned,

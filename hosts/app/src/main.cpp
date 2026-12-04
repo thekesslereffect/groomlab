@@ -453,7 +453,7 @@ int main(int argc, char** argv) {
                         "brush settings: mode (comb, smooth, slide, lift, length, cut, curl, twist, straighten, attract,\n"
                         "                clump, paint, tube, erase, place, draw, part, flow, freeze), radius (px), strength, hardness,\n"
                         "                symmetry (x|y|z|none), symmetryCenter, level, group, pressure, maskByScalp, selectedOnly,\n"
-                        "                collide, stretch, sculptDensity, length, spacing, attribute, value,\n"
+                        "                collide, stretch, sculptDensity, sculptSegments, length, spacing, attribute, value,\n"
                         "                tubeChannel (width|flatness|twist), select (all|none|guide IDs: 3,4,9)\n");
             return 0;
         } else if (arg[0] == '-') {

@@ -32,8 +32,11 @@ host may call them on every evaluation; a change bumps what depends on it):
 edit them; `OverlayBinding` takes stored ones there and back), `setPreviewVertexMap(name,
 values, channels)`, `setPreviewTextureMap(name, image)`, `setLiveStroke(on)` (returns true when
 an evaluation took the stroke's density and must run again at the full one). `hasPreview()`.
-While a preview is set and `sculptDensity` changes the density, views evaluate a document of their
-own (a clone, at the stroke's density): the stroke's first dab leaves the view's cache alone, so
+While a preview is set and `sculptDensity` changes the density, or `sculptSegments` (32 by
+default) caps a graph asking for more segments (each Scatter and each Resample of strands carries at
+most that many while the stroke is live, `EvalContext::strokeSegments`; the guides the brush edits
+keep theirs), views evaluate a document of their own (a clone, at the stroke's density and
+segments): the stroke's first dab leaves the view's cache alone, so
 the release runs again only what the stroke changed, and the next stroke finds this one's results.
 `warmStroke(request)` evaluates that document ahead with the last evaluation's inputs and no
 preview (a host's idle time while its brush tool is up: Maya's `GroomShape::setBrushTarget`), so
@@ -110,6 +113,7 @@ result); `evaluate(density, seconds, buildCards)` returns the strands and rethro
 ```cpp
 struct ViewRequest {
     float density = 1, sculptDensity = 1;  // sculptDensity multiplies while hasPreview()
+    int sculptSegments = kSculptSegments;  // 32: the most segments a strand carries while hasPreview() (0: no cap)
     double pointBudget = 0;                // EvalContext::maxPoints
     std::string viewNode;                  // a Strands node instead of the output (a Clump: its centers as dots too)
     double time = 0;                       // seconds
