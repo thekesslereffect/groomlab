@@ -19,6 +19,9 @@ GROOMLAB_KERNEL(Clearance)
 GROOMLAB_KERNEL(Length)
 GROOMLAB_KERNEL(Centers)
 GROOMLAB_KERNEL(Clump)
+// A Clump's keepLength version 4 after it: each strand walked along its pull's shape (look.slang
+// ClumpWalkCS), a program of its own (the OpenGL driver and the walk in ClumpCS).
+GROOMLAB_KERNEL(ClumpWalk)
 GROOMLAB_KERNEL(Noise)
 GROOMLAB_KERNEL(NoisePoints)
 GROOMLAB_KERNEL(Curl)

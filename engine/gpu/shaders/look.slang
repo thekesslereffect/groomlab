@@ -2700,17 +2700,16 @@ float3 flattened(float3 p, float3 center, Frame fr, float2 thin, float w, float 
     return center + offset;
 }
 
-[shader("compute")]
-[numthreads(GROUP_SIZE, 1, 1)]
-void ClumpCS(uint3 id : SV_DispatchThreadID) {
-    const uint s = threadIndex(id, GROUP_SIZE);
-    if (s >= gStrandCount) return;
+// Strand s clumped into gOut (a strand a thread); whether it is to be walked along the pull's
+// shape after (keepLength version 4, gValue.w 2: ClumpWalkCS's keepLengthAlongPull).
+bool clumpStrand(uint s) {
+    if (s >= gStrandCount) return false;
     const uint begin = strandBegin(s), n = strandCountOf(s);
     const uint c = gAux0.Load(s * 4);
     [branch] if (n > 0) storePoint(gOut, begin, loadPoint(begin));
     if (c == 0xffffffffu) {
         for (uint i = 1; i < n; ++i) storePoint(gOut, begin + i, loadPoint(begin + i));
-        return;
+        return false;
     }
     const float4 d = strandData(s);
     // The clump's variation (by its center's ID): its strength scaled down, its volume varied.
@@ -2868,38 +2867,64 @@ void ClumpCS(uint3 id : SV_DispatchThreadID) {
         previous = moved;
     }
     // keepLength (gValue.w): the pulled strand rebuilt at the lengths it came with (a repelling
-    // one keeps its own walk above): version 4 (w 2) walking along the pull's shape
-    // (keepLengthAlongPull), before it each segment the pull's way (keepLengthOf).
+    // one keeps its own walk above): version 4 (w 2) walking along the pull's shape after
+    // (ClumpWalkCS), before it each segment the pull's way (keepLengthOf).
     if (gValue.w != 0.0f && !repelling) {
-        if (gValue.w > 1.5f) {
-            keepLengthAlongPull(begin, n);
-        } else {
-            keepLengthOf(begin, n);
-        }
+        if (gValue.w > 1.5f) return true;
+        keepLengthOf(begin, n);
     }
+    return false;
+}
+
+// Clump. keepLength version 4 (gValue.w 2): gOut the pull, which ClumpWalkCS walks each strand
+// along after, and past its points (from word gFlag2.y) a word a strand: whether it walks it.
+[shader("compute")]
+[numthreads(GROUP_SIZE, 1, 1)]
+void ClumpCS(uint3 id : SV_DispatchThreadID) {
+    const uint s = threadIndex(id, GROUP_SIZE);
+    const bool walk = clumpStrand(s);
+    if (gValue.w > 1.5f && s < gStrandCount) gOut.Store((gFlag2.y + s) * 4, walk ? 1u : 0u);
+}
+
+// keepLength version 4 after a Clump (ClumpCS's pull in gAux0, its word a strand from word
+// gFlag2.y): each strand it asks walked along its pull's shape into gOut (keepLengthAlongPull),
+// the others as pulled. A program of its own holding the walk alone: in ClumpCS, the OpenGL
+// driver (Intel UHD's, the tests' GPU here) built a Clump whose results differed run to run, or
+// that never finished, the walk taken or not.
+[shader("compute")]
+[numthreads(GROUP_SIZE, 1, 1)]
+void ClumpWalkCS(uint3 id : SV_DispatchThreadID) {
+    const uint s = threadIndex(id, GROUP_SIZE);
+    if (s >= gStrandCount) return;
+    const uint begin = strandBegin(s), n = strandCountOf(s);
+    if (gAux0.Load((gFlag2.y + s) * 4) != 0u) {
+        keepLengthAlongPull(begin, n);
+        return;
+    }
+    for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, pulledPoint(begin + i));
 }
 
 // ---- Keep length along a pull (a Clump's keepLength, version 4) ---------------------------------
 //
-// The strand at [begin, begin + n) as a pull wrote it to gOut, walked from its root along that
-// shape: each next point the segment's length (as it came in, gIn) from the point before, toward
-// where the pulled polyline is as far along it as the strand's own length to that point (past the
-// shape's end: on along its last segment). Every point keeps to the shape the profile asks for,
+// The strand at [begin, begin + n) as a pull left it in gAux0, walked from its root along that
+// shape into gOut (ClumpWalkCS): each next point the segment's length (as it came in, gIn) from
+// the point before, toward where the pulled polyline is as far along it as the strand's own length
+// to that point (past the shape's end: on along its last segment). Every point keeps to the shape the profile asks for,
 // so a clump gathers as tightly as its profile says, and each segment keeps its length: pulled
 // sideways, the strand ends a little farther back along the clump. (keepLengthOf, each segment
 // the pull's way by index, starts lagging along the clump where the pull lengthened the strand and
 // then runs beside the clump's axis, the gap growing with its bend.) Arc length, not where the
 // polyline crosses a sphere round the last point: that crossing jumps when the sphere only grazes
-// a segment, and each backend's roundings would pick a different one. The walk writes over points
-// of the shape it may still read (it lags where the pull lengthened the strand): the last
-// PULL_BEHIND of them are kept aside, and a walk lagging farther goes on from the oldest kept.
+// a segment, and each backend's roundings would pick a different one. A walk lagging PULL_BEHIND
+// points behind the strand's own (where the pull lengthened it) goes on a segment, as when the
+// walk wrote over the pull and kept only that many of its points aside.
 #define PULL_BEHIND 32
-// The pull's point j at step i (points before i written over: kept aside).
-#define PULLED_POINT(j) ((j) == 0u ? loadOut(begin) : ((j) < i ? kept[(j) % PULL_BEHIND] : loadOut(begin + (j))))
+float3 pulledPoint(uint p) { return asfloat(gAux0.Load3(p * 12)); }
+#define PULLED_POINT(j) pulledPoint(begin + (j))
 void keepLengthAlongPull(uint begin, uint n) {
+    if (n == 0) return;
+    storePoint(gOut, begin, pulledPoint(begin));  // the root stays
     if (n < 2) return;
-    float3 kept[PULL_BEHIND];  // the pull's points the walk has written over, point j at j % PULL_BEHIND
-    for (uint k = 0; k < PULL_BEHIND; ++k) kept[k] = float3(0, 0, 0);
     float3 rebuilt = loadPoint(begin), before = rebuilt;
     uint m = 0;          // the pulled shape's segment the walk is on (its last: on past its end too)
     float base = 0.0f;   // the pulled shape's length to point m
@@ -2911,7 +2936,6 @@ void keepLengthAlongPull(uint begin, uint n) {
             base += len3(PULLED_POINT(m + 1u) - PULLED_POINT(m));
             ++m;
         }
-        kept[i % PULL_BEHIND] = loadOut(begin + i);  // (before the walk writes point i)
         float3 a = PULLED_POINT(m), b = PULLED_POINT(m + 1u);
         float span = len3(b - a);
         while (m + 2u < n && base + span < s) {

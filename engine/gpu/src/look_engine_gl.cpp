@@ -693,6 +693,7 @@ public:
         signature_[1] = ++engines ^ 0x9E3779B97F4A7C15ull;
         make(sentinel_, sizeof signature_);
         gl_.NamedBufferSubData(sentinel_.name, 0, sizeof signature_, signature_);
+        make(none_, 256);
     }
 
     ~GLLookEngine() override {
@@ -702,7 +703,7 @@ public:
         for (auto& [id, b] : buffers_) {
             if (b.name) gl_.DeleteBuffers(1, &b.name);
         }
-        for (GlBuffer* b : {&constants_, &sentinel_}) {
+        for (GlBuffer* b : {&constants_, &sentinel_, &none_}) {
             if (b->name) gl_.DeleteBuffers(1, &b->name);
         }
         for (GLsync& f : staging_.fences) {
@@ -825,7 +826,15 @@ protected:
         gl_.UseProgram(programs_->program(kernel));
         gl_.BindBufferRange(kUniformBuffer, 0, constants_.name, static_cast<GLintptr>(slot * kConstantSlotBytes),
                             static_cast<GLsizeiptr>(sizeof(StageConstants)));
-        auto bind = [&](GLuint binding, int id) { gl_.BindBufferBase(kShaderStorageBuffer, binding, id >= 0 && has(id) ? nameOf(id) : 0); };
+        // A buffer the kernel declares but this dispatch has none for (Interpolate's influence when
+        // not wanted, Gather's second pass's 5 and 6): none_, never no buffer. Intel UHD's driver,
+        // after dispatches with such a binding empty (a Clump keeping length, then a gather of the
+        // shown strands), read through a null pointer in a later engine's first dispatch (an access
+        // violation in igxelpicd64.dll).
+        auto bind = [&](GLuint binding, int id) {
+            const GLuint name = id >= 0 && has(id) ? nameOf(id) : 0;
+            gl_.BindBufferBase(kShaderStorageBuffer, binding, name ? name : none_.name);
+        };
         bind(1, b.offsets >= 0 ? b.offsets : static_cast<int>(kOffsets));
         bind(2, kStrandData);
         bind(3, b.in);
@@ -1014,6 +1023,7 @@ private:
     GLuint out_[4] = {}, target_[4] = {};  // kOut0-3 this run (a target or the engine's own); the targets
     GLuint texture_ = 0;               // the app's point texture this run (0: none)
     GlBuffer sentinel_;                // holds signature_ (reachable())
+    GlBuffer none_;                    // bound where a dispatch has no buffer (dispatch)
     std::uint64_t signature_[2] = {};
     GLuint queries_[kMaxStamps] = {};
     GlState kept_;
