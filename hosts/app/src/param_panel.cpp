@@ -274,6 +274,7 @@ ParamPanel::ParamPanel(QWidget* parent) : QWidget(parent) {
     layout->addWidget(empty_);
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
+    dragScroll(scroll_);  // Alt + middle drag scrolls it (issue #160)
     scroll_->setFrameShape(QFrame::NoFrame);
     scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);  // the rows take the panel's width
     scroll_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);

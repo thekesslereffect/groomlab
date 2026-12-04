@@ -655,7 +655,9 @@ class GROOMLAB_OT_graph_map_source(_ParamOp):
                 old = graph_tree.values(node).get(self.param)
                 value["expression"] = old["expression"] if isinstance(old, dict) and old.get("expression") else (self.name or "1.0")
             else:
-                if not self.name:
+                # A painted map with no name (not picked yet, or cleared) applies as none: the
+                # param's plain value, its white one (the core's, issue #165). Any other needs one.
+                if not self.name and self.source != "guide":
                     self.report({"WARNING"}, "Name the %s to read" % dict((s[0], s[1].lower()) for s in MAP_SOURCES)[self.source])
                     return {"CANCELLED"}
                 value[self.source] = self.name

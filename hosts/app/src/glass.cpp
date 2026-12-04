@@ -22,6 +22,7 @@
 #include <QFocusEvent>
 #include <QFrame>
 #include <QFontMetrics>
+#include <QGraphicsView>
 #include <QGuiApplication>
 #include <QHelpEvent>
 #include <QToolTip>
@@ -994,6 +995,103 @@ protected:
     }
 };
 
+// dragScroll's filter on the application: Alt + middle drag over a marked panel scrolls it, the
+// content following the pointer (Maya's Attribute Editor's, issue #160). The press goes no further
+// (no field under it takes it) and the fields under it lose their hover look before the drag, none
+// lighting up as if in use; no hover reaches anything until the release.
+class DragScroll : public QObject {
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        const QEvent::Type type = event->type();
+        if (type == QEvent::MouseButtonPress) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            auto* widget = qobject_cast<QWidget*>(watched);
+            if (area_ || !widget || mouse->button() != Qt::MiddleButton || !mouse->modifiers().testFlag(Qt::AltModifier)) return false;
+            QAbstractScrollArea* area = areaAt(widget);
+            if (!area) return false;
+            unhover(widget, area);  // before the drag: its own leave events pass
+            area_ = area;
+            dragging_ = true;
+            startY_ = mouse->globalPosition().y();
+            startValue_ = area->verticalScrollBar()->value();
+            QApplication::setOverrideCursor(Qt::ClosedHandCursor);
+            return true;
+        }
+        if (!dragging_) return false;
+        if (!area_) {  // the panel went mid-drag
+            stop();
+            return false;
+        }
+        switch (type) {
+        case QEvent::MouseMove:
+            area_->verticalScrollBar()->setValue(startValue_ - qRound(static_cast<QMouseEvent*>(event)->globalPosition().y() - startY_));
+            return true;
+        case QEvent::MouseButtonRelease:
+            if (static_cast<QMouseEvent*>(event)->button() != Qt::MiddleButton) return true;
+            stop();
+            return true;
+        case QEvent::MouseButtonDblClick:
+        case QEvent::Enter:
+        case QEvent::Leave:
+        case QEvent::HoverEnter:
+        case QEvent::HoverMove:
+        case QEvent::HoverLeave:
+            return true;
+        case QEvent::ApplicationDeactivate:
+            stop();
+            return false;
+        default:
+            return false;
+        }
+    }
+
+private:
+    // The nearest area round `widget` that can scroll up and down, inside a marked panel (a list in
+    // the panel scrolls itself while it can); none outside them (the graph's canvas keeps its own).
+    static QAbstractScrollArea* areaAt(QWidget* widget) {
+        QAbstractScrollArea* found = nullptr;
+        for (QWidget* w = widget; w; w = w->parentWidget()) {
+            auto* area = qobject_cast<QAbstractScrollArea*>(w);
+            if (!area || qobject_cast<QGraphicsView*>(w)) continue;
+            const QScrollBar* bar = area->verticalScrollBar();
+            if (!found && bar && bar->maximum() > bar->minimum()) found = area;
+            if (area->property("groomlabDragScroll").toBool()) return found;
+        }
+        return nullptr;
+    }
+    // `widget` and its parents up to `stop` as the pointer left them: a leave each (a widget's own
+    // hover flag, ValueSlider's), Qt's under-the-mouse state cleared (the style sheet's :hover).
+    static void unhover(QWidget* widget, QWidget* stop) {
+        for (QWidget* w = widget; w; w = w->parentWidget()) {
+            if (w->testAttribute(Qt::WA_UnderMouse)) {
+                w->setAttribute(Qt::WA_UnderMouse, false);
+                QEvent leave(QEvent::Leave);
+                QApplication::sendEvent(w, &leave);
+                if (w->testAttribute(Qt::WA_Hover)) {
+                    const QPointF nowhere(-1.0, -1.0);
+                    QHoverEvent hover(QEvent::HoverLeave, nowhere, nowhere, nowhere);
+                    QApplication::sendEvent(w, &hover);
+                }
+                w->update();
+            }
+            if (w == stop) break;
+        }
+    }
+    void stop() {
+        if (!dragging_) return;
+        dragging_ = false;
+        area_ = nullptr;
+        QApplication::restoreOverrideCursor();
+    }
+    QPointer<QAbstractScrollArea> area_;
+    qreal startY_ = 0.0;
+    int startValue_ = 0;
+    bool dragging_ = false;
+};
+
 }  // namespace
 
 bool wheelGuarded(const QWidget* widget) {
@@ -1011,6 +1109,15 @@ void guardWheel() {
     for (QWidget* widget : QApplication::allWidgets()) {
         if (wheelGuarded(widget) && widget->focusPolicy() == Qt::WheelFocus) widget->setFocusPolicy(Qt::StrongFocus);
     }
+}
+
+void dragScroll(QAbstractScrollArea* area) {
+    if (!area) return;
+    area->setProperty("groomlabDragScroll", true);
+    static QPointer<DragScroll> filter;
+    if (filter || !qApp) return;
+    filter = new DragScroll(qApp);
+    qApp->installEventFilter(filter);
 }
 
 void ValueSlider::wheelEvent(QWheelEvent* event) {

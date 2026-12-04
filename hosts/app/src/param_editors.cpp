@@ -616,6 +616,7 @@ MapSourceEditor::MapSourceEditor(QWidget* constant, QWidget* parent) : QWidget(p
     constant_->setParent(pages_);
     pages_->addWidget(constant_);
     painted_ = new QComboBox(pages_);
+    painted_->setPlaceholderText(tr("pick a painted map"));  // none picked yet: applies as no map (#165)
     pages_->addWidget(painted_);
     texture_ = new QLineEdit(pages_);
     texture_->setPlaceholderText(tr("image file"));
@@ -689,10 +690,17 @@ MapSourceEditor::MapSourceEditor(QWidget* constant, QWidget* parent) : QWidget(p
             return;
         }
         // A map source: the map kept from before comes back when it is of this source, else the
-        // first choice of the source (a blank file or expression waits for the user).
+        // first choice of the source (a painted map, file or expression waits for the user: a
+        // painted map not picked yet applies as none, the param its plain value, issue #165).
         if (sourceOfMap(lastMap_) != chosen) {
             updating_ = true;
-            if (chosen == Source::Painted && painted_->count() > 0) painted_->setCurrentIndex(0);
+            if (chosen == Source::Painted) painted_->setCurrentIndex(-1);
+            // Its white the param's value until now (as Maya's: a map at 1, or none picked yet,
+            // gives what the param was), its black 0.
+            if (lastConstant_.is_number() && !lastMap_.is_object()) {
+                min_->setValue(0.0);
+                max_->setValue(lastConstant_.get<double>());
+            }
             if (chosen == Source::ColorSet && colorSet_->count() > 0) colorSet_->setCurrentIndex(0);
             if (chosen == Source::Texture) texture_->clear();
             if (chosen == Source::Expression) expression_->clear();
@@ -737,7 +745,7 @@ void MapSourceEditor::setChoices(const Choices& choices) {
     }
     colorSet_->clear();
     for (const std::string& s : choices_.colorSets) colorSet_->addItem(QString::fromStdString(s));
-    if (!painted.isEmpty()) painted_->setCurrentIndex(std::max(0, painted_->findData(painted)));
+    painted_->setCurrentIndex(painted.isEmpty() ? -1 : std::max(0, painted_->findData(painted)));
     if (!colorSet.isEmpty()) colorSet_->setCurrentIndex(std::max(0, colorSet_->findText(colorSet)));
     updating_ = false;
 }
@@ -784,8 +792,8 @@ void MapSourceEditor::setValue(const json& value, bool exposed, const std::strin
                     }
                 }
             }
-            int index = painted_->findData(QString::fromStdString(name));
-            if (index < 0) {
+            int index = name.empty() ? -1 : painted_->findData(QString::fromStdString(name));
+            if (index < 0 && !name.empty()) {
                 // A map the groom no longer has: listed as it is named, so nothing is lost.
                 painted_->addItem(QString::fromStdString(name) + tr("  (missing)"), QString::fromStdString(name));
                 index = painted_->count() - 1;
@@ -843,7 +851,10 @@ json MapSourceEditor::mapJson() const {
     switch (source_) {
         case Source::Painted: {
             const std::string name = painted_->currentData().toString().toStdString();
-            if (name.empty()) return nullptr;
+            if (name.empty()) {  // none picked yet: applies as no map (the core's)
+                out["guide"] = "";
+                break;
+            }
             std::string key = "colorSet", stored = name;
             for (const Choices::Map& m : choices_.maps) {
                 if (m.name != name) continue;
