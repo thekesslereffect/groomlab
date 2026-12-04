@@ -441,6 +441,7 @@ public:
     // What the live evaluation scales the groom by with its scalp (GroomSession::groomScale).
     double groomScale() const { return session_.groomScale(); }
     PartsPtr evaluatedParts();  // null without parts
+    PartsPtr evaluatedFoundParts();  // the lines auto Part nodes found (ViewResult::foundParts); null without
     FlowPtr evaluatedFlow();    // null without flow arrows
     // The Cards nodes' cards (laid out in one atlas) while displayCards is on
     // or outCards is connected; null otherwise.

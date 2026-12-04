@@ -883,6 +883,7 @@ void GroomSubSceneOverride::updateGuarded(MHWRender::MSubSceneContainer& contain
     in.scalp = shape_->evaluatedScalp();
     in.hierarchy = shape_->drawnHierarchy();
     in.parts = shape_->evaluatedParts();
+    in.foundParts = shape_->evaluatedFoundParts();  // (those auto Part nodes found: drawn alike)
     in.flow = shape_->evaluatedFlow();
     in.cards = shape_->evaluatedCards();
     in.strandMeshes = shape_->evaluatedStrandMeshes();

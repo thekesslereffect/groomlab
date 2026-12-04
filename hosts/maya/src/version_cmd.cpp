@@ -276,7 +276,7 @@ MStatus GraphStatsCmd::doIt(const MArgList& args) {
         }
         if (db.isFlagSet("-overlays")) {
             // The parts and flow of the frame drawn (world space, on the scalp as evaluated):
-            // {"parts": [[[x, y, z], ...], ...], "pins": [[x, y, z], ...], "directions": [...],
+            // {"parts": [[[x, y, z], ...], ...], "foundParts": [...], "pins": [[x, y, z], ...], "directions": [...],
             // "sinks": [...], "clumpCenters": [...]}, what the viewport draws them from.
             const FramePtr frame = shape->frame();
             std::string out = "{\"parts\": [";
@@ -289,14 +289,17 @@ MStatus GraphStatsCmd::doIt(const MArgList& args) {
                 out += std::string("], \"") + key + "\": [";
                 for (std::size_t i = 0; i < list.size(); ++i) point(list[i], i == 0);
             };
-            if (frame && frame->view.parts) {
-                const auto& lines = frame->view.parts->lines();
+            auto partLines = [&](const PartsPtr& parts) {
+                const auto& lines = parts ? parts->lines() : std::vector<std::vector<Vec3f>>{};
                 for (std::size_t l = 0; l < lines.size(); ++l) {
                     out += l == 0 ? "[" : ", [";
                     for (std::size_t i = 0; i < lines[l].size(); ++i) point(lines[l][i], i == 0);
                     out += "]";
                 }
-            }
+            };
+            partLines(frame ? frame->view.parts : nullptr);
+            out += "], \"foundParts\": [";  // (those auto Part nodes found, drawn alike)
+            partLines(frame ? frame->view.foundParts : nullptr);
             const FlowPtr flow = frame ? frame->view.flow : nullptr;
             points("pins", flow ? flow->positions() : std::vector<Vec3f>{});
             points("directions", flow ? flow->directions() : std::vector<Vec3f>{});

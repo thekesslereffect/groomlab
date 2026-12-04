@@ -2653,6 +2653,7 @@ json display(ToolState& t, const json& args) {
     DisplayInputs in;
     in.scalp = session.scalp();
     in.parts = last.parts;
+    in.foundParts = last.foundParts;  // (those auto Part nodes found: drawn alike)
     in.flow = last.flow;
     in.clumpCenters = last.clumpCenters;  // a viewed Clump's centers: dots
     // A viewed Scatter's roots: dots in the clump centers' color (as Maya and the app), the hair

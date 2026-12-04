@@ -2026,6 +2026,7 @@ DisplayInputs DisplayInputs::fromView(const ViewResult& view, bool stroke) {
     in.scalp = view.scalp;
     in.hierarchy = view.drawn();  // (issue 130: guides the graph shapes, as shaped)
     in.parts = view.parts;
+    in.foundParts = view.foundParts;
     in.flow = view.flow;
     in.cards = view.cards;
     in.strandsVersion = view.versions.strands;
@@ -2843,9 +2844,14 @@ void DisplayBuilder::buildOverlays(const DisplayInputs& in, const DisplaySetting
     // Parts with the guides.
     item(DisplayItemId::Parts).color = s.theme.parts;
     item(DisplayItemId::Parts).lineWidth = 2.0f;
-    if (rebuild(DisplayPart::Parts, hashCombine(in.parts ? in.parts->contentHash() : 0, (s.guides ? 1u : 0u) + (s.parts ? 2u : 0u)))) {
+    // (The painted parts and those found, one set of lines.)
+    const std::uint64_t partsKey = hashCombine(in.parts ? in.parts->contentHash() : 0, in.foundParts ? in.foundParts->contentHash() : 0);
+    if (rebuild(DisplayPart::Parts, hashCombine(partsKey, (s.guides ? 1u : 0u) + (s.parts ? 2u : 0u)))) {
         DisplayGeometry lines;
-        if (in.parts && s.guides && s.parts) appendPartLines(lines, *in.parts);
+        if (s.guides && s.parts) {
+            if (in.parts) appendPartLines(lines, *in.parts);
+            if (in.foundParts) appendPartLines(lines, *in.foundParts);
+        }
         lines.overlay = true;
         put(DisplayItemId::Parts, std::move(lines));
     }

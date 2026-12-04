@@ -445,16 +445,28 @@ void bindGraph(py::module_& m) {
                  PartsPtr lines;
                  {
                      py::gil_scoped_release release;
-                     const StrandsPtr in = valueAs<StrandsPtr>(g.evaluateOutput(src, output, c));
+                     const Value fed = g.evaluateOutput(src, output, c);
+                     StrandsPtr in = valueAs<StrandsPtr>(fed);
+                     if (const GuidesPtr guides = valueAs<GuidesPtr>(fed)) {  // (on the guides: as it takes them)
+                         auto strands = std::make_shared<StrandSet>();
+                         for (const Guide& guide : guides->guides()) strands->addStrand(guide.id, guide.points, {}, guide.root);
+                         in = strands;
+                     }
                      const MeshPtr scalp = valueAs<MeshPtr>(c.external("scalp"));
-                     if (in && scalp) lines = partLinesFor(g.node(id).params(), *in, *scalp, valueAs<PartsPtr>(c.external("parts")));
+                     PartsPtr painted = valueAs<PartsPtr>(c.external("parts"));
+                     if (g.node(id).params().getString("partsFrom") != "auto" && g.handsOnParts(src)) {
+                         g.evaluate(id, c);  // (the parts found before it too: those it read)
+                         painted = g.partsRead(id);
+                     }
+                     if (in && scalp) lines = partLinesFor(g.node(id).params(), *in, *scalp, painted);
                  }
                  if (!lines) return py::none();
                  return py::cast(std::const_pointer_cast<PartLines>(lines));
              },
              py::arg("id"), py::arg("ctx") = nullptr,
              "The parts a Part node opens (PartLines, None without any): with partsFrom auto the ones found in "
-             "the strands it takes, else the groom's painted ones. For drawing a selected Part's parts.")
+             "the strands (or guides) it takes, else the groom's painted ones with those auto Part nodes before "
+             "it found. For drawing a selected Part's parts.")
         .def("braid_tubes",
              [](Graph& g, NodeId id, const PyEvalContext* ctx, int around) {
                  BraidTubes tubes;

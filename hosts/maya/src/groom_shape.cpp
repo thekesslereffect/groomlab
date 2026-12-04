@@ -2825,6 +2825,11 @@ PartsPtr GroomShape::evaluatedParts() {
     return f ? f->view.parts : nullptr;
 }
 
+PartsPtr GroomShape::evaluatedFoundParts() {
+    const FramePtr f = frame();
+    return f ? f->view.foundParts : nullptr;
+}
+
 MeshPtr GroomShape::evaluatedScalp() {
     const FramePtr f = frame();
     return f ? f->view.scalp : nullptr;

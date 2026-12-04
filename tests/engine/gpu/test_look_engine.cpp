@@ -3094,6 +3094,49 @@ TEST_P(LookEngineTest, AnAutoPartOpensTheLinesItFoundAsTheCpuDoes) {
     expectClose(runAndCompare(none, {}, none, "interpolate"));
 }
 
+// autoPartGroom's guides with an auto Part finding alone on them before Interpolate ("find"), the
+// nodes after it keeping to what it finds (Interpolate, Clump), and a Part opening those lines
+// after the look (`openParams`: its params).
+GroomData autoPartOnGuidesGroom(const std::string& openParams = R"("params": {"width": 1.5})") {
+    LookGraph g;
+    g.guides = true;
+    g.after = "Part";
+    g.afterParams = openParams;
+    nlohmann::json graph = nlohmann::json::parse(g.json());
+    graph["nodes"].push_back({{"name", "find"}, {"type", "Part"}, {"params", {{"partsFrom", "auto"}, {"strength", 0.0}}}});
+    for (auto& c : graph["connections"]) {
+        if (c["to"] == "interpolate" && c["input"] == "guides") c["from"] = "find";
+    }
+    graph["connections"].push_back({{"from", "guides"}, {"to", "find"}, {"input", "strands"}});
+    GroomData data = groom(graph.dump());
+    data.guides = partedGuides(*data.scalp);
+    return data;
+}
+
+TEST_P(LookEngineTest, TheNodesAfterAnAutoPartOnTheGuidesKeepToItsLinesAsTheCpuDoes) {
+    // The lines an auto Part on the guides found reach the nodes after it (Graph::handOnFoundParts):
+    // the Part after the look opens them on the GPU (LookInputs::read: the parts each node read),
+    // from it, from Clump and from Interpolate, and a drag of its width; the groom's own parts none.
+    GroomData data = autoPartOnGuidesGroom();
+    GroomSession session(data);
+    ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+    ASSERT_FALSE(session.last().parts);
+    ASSERT_TRUE(session.last().foundParts);
+    {
+        const Prepared p = prepare(session, {}, "after");
+        ASSERT_EQ(p.chain.stages.size(), 1u);
+        std::size_t parted = 0;
+        for (std::size_t s = 0; s < p.base->strandCount(); ++s) parted += (*p.run.inputs[0].part->sides)[s * 4 + 3] >= 0.0f;
+        EXPECT_GT(parted, 50u);
+    }
+    expectPointsClose(runAndCompare(session, {}, session, "after"));
+    expectClose(runAndCompare(session, {}, session, "clump"));
+    expectClose(runAndCompare(session, {}, session, "interpolate"));
+    GroomSession committed(autoPartOnGuidesGroom(R"("params": {"width": 0.8})"));
+    ASSERT_TRUE(committed.evaluate(ViewRequest{}).strands);
+    expectPointsClose(runAndCompare(session, {{"after", {{"width", 0.8}}}}, committed));
+}
+
 TEST_P(LookEngineTest, ADabUpstreamOfAnAutoPartOpensTheLinesItFound) {
     // A dab combing the guides' parting over: Interpolate's strands blended again on the GPU, the
     // Part opening the lines its last evaluation found (the release finds them again). Against a

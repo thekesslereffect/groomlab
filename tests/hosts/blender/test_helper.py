@@ -367,6 +367,38 @@ class GroomTest(HelperTestCase):
         np.testing.assert_allclose(host, np.stack([groom_normals[:, 0], -groom_normals[:, 2], groom_normals[:, 1]], 1),
                                    atol=1e-6)
 
+    def test_an_auto_part_on_the_guides_draws_the_lines_it_finds(self):
+        # A parting combed into the guides (leaning apart either side of the head's middle) and a
+        # Part of partsFrom auto on them before Interpolate: the lines it finds draw with the parts
+        # (none drawn), and go with it.
+        s = self.head_session(preset=None)
+        points = to_blender(HEAD[0])
+        center = points.mean(axis=0)
+        picked = [i for i in range(len(points)) if points[i, 2] > center[2] + 0.02][::6]
+        self.assertGreater(len(picked), 30)
+        curves = []
+        for i in picked:
+            side = 1.0 if points[i, 0] > center[0] else -1.0
+            lean = np.array([0.1 * side, 0.0, 0.03])
+            curves.append([points[i] + lean * (k / 4.0) for k in range(5)])
+        flat = np.array(curves, dtype=np.float32).reshape(-1, 3)
+        self.h.call("set_guides", session=s, **self.h.put(points=flat, counts=np.full(len(curves), 5, np.int32)))
+        self.h.call("evaluate", session=s, density=0.05)
+        self.assertEqual(self.h.call("display", session=s)["items"]["parts"]["vertexCount"], 0)
+        graph = self.h.call("get_graph", session=s)["graph"]
+        graph["nodes"].append({"name": "find", "type": "Part", "params": {"partsFrom": "auto", "strength": 0.0}})
+        for c in graph["connections"]:
+            if c["to"] == "interpolate" and c["input"] == "guides":
+                c["from"] = "find"
+        graph["connections"].append({"from": "guides", "to": "find", "input": "strands"})
+        self.h.call("set_graph", session=s, graph=graph)
+        self.h.call("evaluate", session=s, density=0.05)
+        self.assertGreater(self.h.call("display", session=s)["items"]["parts"]["vertexCount"], 0)
+        graph["nodes"][-1]["bypass"] = True
+        self.h.call("set_graph", session=s, graph=graph)
+        self.h.call("evaluate", session=s, density=0.05)
+        self.assertEqual(self.h.call("display", session=s)["items"]["parts"]["vertexCount"], 0)
+
     def test_guides_from_the_host_drive_the_groom_and_edit_incrementally(self):
         s = self.head_session()
         points = to_blender(HEAD[0])

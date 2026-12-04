@@ -176,6 +176,10 @@ struct ViewResult {
     HierarchyPtr drawn() const { return drawnHierarchy ? drawnHierarchy : hierarchy; }
     HierarchyPtr authoredHierarchy;  // as stored, rooted on the scalp (null without guide data)
     PartsPtr parts;                  // bound to the scalp (the preview's while set); null without
+    // The lines the Part nodes of partsFrom auto making the strands shown found in them (Graph::
+    // foundParts), drawn as `parts` are (every host's viewport). Null without; while a host runs
+    // the strands itself (a stroke, ViewRequest::stopAt), the last evaluation's.
+    PartsPtr foundParts;
     FlowPtr flow;
     std::shared_ptr<const CardMesh> cards;  // wantCards: the Cards nodes' cards, laid out (null without)
     StrandsPtr cardStrands;                 // what they were built from

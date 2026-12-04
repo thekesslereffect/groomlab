@@ -1858,6 +1858,19 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
     guidesMade_ = 0;
     std::vector<StageInputs> out(chain.stages.size());
     std::set<NodeId> before = changed;  // the stages before the current one (and changed): what the run moves
+    // The parts node `id` reads: the groom's, or with a node before it handing on the parts it found
+    // (Graph::handOnFoundParts: an auto Part on the guides), those it read as it last ran, found as
+    // its last evaluation found them (a run upstream moves the guides, the release finds them again).
+    std::map<NodeId, PartsPtr> partsRead;
+    auto partsAt = [&](NodeId id) -> const PartLines* {
+        for (std::size_t slot = 0; slot < graph.inputSpecs(id).size(); ++slot) {
+            NodeId src = 0;
+            if (graph.inputSource(id, slot, &src, nullptr) && graph.handsOnParts(src)) {
+                return (partsRead[id] = graph.partsRead(id)).get();
+            }
+        }
+        return parts;
+    };
     for (std::size_t k = 0; k < chain.stages.size(); ++k) {
         const LookStage& stage = chain.stages[k];
         const NodeId id = stage.node;
@@ -1975,7 +1988,7 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
                     auto bound = std::make_shared<InterpolateState>(*memo.current);
                     std::vector<StrandRoot> guideRoots(kept.size());
                     for (std::size_t g = 0; g < kept.size(); ++g) guideRoots[g] = kept[g]->root;
-                    if (!interpolateRebind(graph.node(id), parts, roots, guideRoots, weights, bound.get())) {
+                    if (!interpolateRebind(graph.node(id), partsAt(id), roots, guideRoots, weights, bound.get())) {
                         *why = name + ": its guides could not be bound again";
                         return false;
                     }
@@ -2390,7 +2403,7 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
                 *why = name + " keeps no parts found in the hair's flow for its result";
                 return false;
             }
-            const PartLines* lines = flow ? found.get() : parts;
+            const PartLines* lines = flow ? found.get() : partsAt(id);
             PartMemo& memo = part_[id];
             if (memo.in != in || memo.parts != lines || memo.found != found || memo.scalp != groomScalp || !memo.inputs) {
                 const std::shared_ptr<PartInputs> made = partInputs(*in, lines, groomScalp, flow ? std::string() : own.getString("part"));

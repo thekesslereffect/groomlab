@@ -32,7 +32,8 @@ namespace {
 // when none.
 PartsPtr autoPartLines(const ParamSet& params, const StrandSet& strands, const ScalpMesh& scalp) {
     const PartSet found = findAutoParts(strands, scalp, static_cast<float>(params.getDouble("splitAngle")),
-                                        static_cast<float>(params.getDouble("minPartLength")));
+                                        static_cast<float>(params.getDouble("minPartLength")),
+                                        static_cast<float>(params.getDouble("smoothness")));
     return found.empty() ? nullptr : std::make_shared<const PartLines>(found, scalp);
 }
 
@@ -206,15 +207,19 @@ private:
     }
 };
 
-// Opens the parts: strands near a part lean away from it, on their own side,
+// Opens the parts: strands (or guides) near a part lean away from it, on their own side,
 // fading out over `width` (rest-pose distance from the line), keeping lengths.
 // The parts are the groom's painted ones (the "parts" external), or with partsFrom auto the ones
 // found where the strands it takes split on the scalp (findAutoParts, parts.h), opened the same
 // way. Auto parts are found anew from the whole input on every evaluation (no incremental run): a
-// brushed strand can move them. Interpolate and Clump upstream never see auto parts (they are
-// found after them): their respectParts keeps to painted parts only. The lines found are kept with
-// the result (operator_state.h autoPartState): the GPU preview opens those while a drag or a
-// stroke upstream moves the strands, until the release evaluates here and finds them again.
+// brushed strand can move them. From version 3 the nodes after it read the parts it finds as
+// theirs too (Graph::handOnFoundParts): on the guides, before Interpolate, it finds the parting
+// combed into them and Interpolate, Clump and BlendNeighbors keep to it, and a Part after them on
+// the strands opens it; strength 0 then finds alone (its input handed on as it came). Nodes before
+// it never see what it finds. Every host draws the lines found (Operator::partsFound). The lines
+// found are kept with the result (operator_state.h autoPartState): the GPU preview opens those
+// while a drag or a stroke upstream moves the strands, until the release evaluates here and finds
+// them again.
 class PartOp : public Operator {
 public:
     std::string typeName() const override { return op::kPart; }
@@ -223,10 +228,13 @@ public:
     // own toward the way away, flattening them); its profile by arc length (version 1: by point
     // index); and, with painted parts, its strength sets how firm they are where it reads it
     // (Graph::softenedParts: Interpolate, Clump and BlendNeighbors before it blend across a part
-    // that much; version 1 left every drawn part hard).
-    int version() const override { return 2; }
+    // that much; version 1 left every drawn part hard). 3: with partsFrom auto the nodes after it
+    // read the parts it finds (handsOnParts), and strength 0 hands its input on as it came (version
+    // 2: the nodes after it saw only the painted parts).
+    int version() const override { return 3; }
     std::string category() const override { return "shape"; }
-    std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
+    std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
+    PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"partsFrom", std::string("painted"),
@@ -254,6 +262,10 @@ public:
                 .range(0, 1)
                 .renamed("minLength")
                 .when("partsFrom", {"auto"}),
+            ParamSpec{"smoothness", 0.25, "How smooth the parts found are, 0-1: 0 as the hair splits from root to root, "
+                                          "higher evens out their wiggles (1 four times as smooth as the default)", "fraction"}
+                .range(0, 1)
+                .when("partsFrom", {"auto"}),
         };
     }
     std::vector<std::string> externalInputs() const override {
@@ -277,6 +289,12 @@ public:
                              Value* out, StrandChanges* changed) const override {
         return run(ctx, inputs, &incremental, out, changed);
     }
+
+    PartsPtr partsFound() const override {
+        const std::lock_guard<std::mutex> lock(keptMutex_);
+        return kept_.found ? kept_.lines : nullptr;
+    }
+    bool handsOnParts() const override { return nodeVersion() >= 3 && params().getString("partsFrom") == "auto"; }
 
     // operator_state.h autoPartState.
     bool autoLines(const StrandsPtr& output, PartsPtr* lines) const {
@@ -332,6 +350,11 @@ private:
         }
         const ScalarField strength(params(), "strength", scalp);
         strength.validate(*in);
+        if (flow && nodeVersion() >= 3 && strength.isConstant() && strength.maximum() <= 0.0f) {
+            *result = in;  // found alone (the nodes after it read the parts): handed on as it came
+            remember(*result, true, parts);
+            return true;
+        }
         const ScalarField widthField(params(), "width", scalp);
         widthField.validate(*in);
         // The sides found within the width (mapped: every strand's, the kernel's falloff its own).

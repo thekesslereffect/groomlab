@@ -4086,6 +4086,38 @@ class GroomingTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             cmds.groomLabTransfer(self.groom, scalp=sculpt)  # already there
 
+    def test_an_auto_part_on_the_guides_draws_the_lines_it_finds(self):
+        # A parting combed into the guides (leaning apart either side of x = 0 over the top) and a
+        # Part of partsFrom auto on them before Interpolate: the lines it finds draw with the parts
+        # (groomLabGraphStats -overlays: foundParts), along the parting; none drawn.
+        groomlab.clear_guides(self.groom)
+        curves = []
+        for z in [0.1 * i - 0.5 for i in range(11)]:
+            for x in (-0.4, -0.25, -0.1, 0.1, 0.25, 0.4):
+                length = math.sqrt(x * x + 1.0 + z * z)
+                n = (x / length, 1.0 / length, z / length)
+                lean = (0.6 if x > 0 else -0.6, 0.3, 0.0)
+                curves.append(cmds.curve(degree=1, point=[n, tuple(n[i] + 0.5 * lean[i] for i in range(3)),
+                                                          tuple(n[i] + lean[i] for i in range(3))]))
+        groomlab.guides_from_curves(self.groom, curves)
+        overlays = json.loads(cmds.groomLabGraphStats(self.groom, overlays=True))
+        self.assertEqual((overlays["parts"], overlays["foundParts"]), ([], []))
+        graph = groomlab.get_graph(self.groom, expand_default=True)
+        graph["nodes"].append({"name": "find", "type": "Part", "params": {"partsFrom": "auto", "strength": 0.0}})
+        for c in graph["connections"]:
+            if c["to"] == "interpolate" and c["input"] == "guides":
+                c["from"] = "find"
+        graph["connections"].append({"from": "guides", "to": "find", "input": "strands"})
+        groomlab.set_graph(self.groom, graph)
+        self.assertEqual(groomlab.errors(self.groom), [])
+        overlays = json.loads(cmds.groomLabGraphStats(self.groom, overlays=True))
+        self.assertEqual(overlays["parts"], [])
+        self.assertEqual(len(overlays["foundParts"]), 1)
+        line = overlays["foundParts"][0]
+        self.assertGreater(len(line), 4)
+        for p in line:
+            self.assertLess(abs(p[0]), 0.1, p)
+
     def test_parts_from_curves(self):
         groomlab.clear_guides(self.groom)
         # Two guides either side of x = 0 near the top, leaning apart.
