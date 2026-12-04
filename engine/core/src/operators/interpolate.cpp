@@ -287,7 +287,7 @@ float swingTurns(const std::vector<Vec3f>& way, const std::vector<Vec3f>& low) {
             continue;
         }
         const Vec3f unit = across * (1.0f / a);
-        if (had) angle += std::acos(std::clamp(unit.dot(before), -1.0f, 1.0f));
+        if (had) angle += pm::acos(std::clamp(unit.dot(before), -1.0f, 1.0f));
         before = unit;
         had = true;
     }

@@ -34,6 +34,7 @@
 #include "groomlab/operators.h"
 #include "groomlab/parallel.h"
 #include "groomlab/paths.h"
+#include "groomlab/portable_math.h"
 #include "groomlab/random.h"
 #include "groomlab/texture.h"
 #include "incremental.h"
@@ -519,7 +520,7 @@ private:
                         }
                         float mi = m, ri = r;
                         if (bleached) {
-                            const float b = sunBleach * (1.0f - std::exp(-age / bleachLength));
+                            const float b = sunBleach * (1.0f - pm::exp(-age / bleachLength));
                             mi = m * (1.0f - b);
                             ri = r + (1.0f - r) * 0.5f * b;
                         }

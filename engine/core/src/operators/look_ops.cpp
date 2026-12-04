@@ -242,7 +242,7 @@ void keepTubeThickness(const StrandSet& in, StrandSet& out, const std::vector<fl
             const float x = o.dot(across[j]), y = o.dot(through[j]);
             *r = std::sqrt(x * x + y * y);
             constexpr float kHalfTurn = 3.14159265358979f;
-            const float turn = (std::atan2(y, x) + kHalfTurn) / (2.0f * kHalfTurn);  // 0-1 round the section
+            const float turn = (pm::atan2(y, x) + kHalfTurn) / (2.0f * kHalfTurn);  // 0-1 round the section
             return turn * static_cast<float>(kWedges);
         };
         std::vector<float> wasOut(stations * kWedges, 0.0f), nowOut(stations * kWedges, 0.0f);

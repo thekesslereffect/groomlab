@@ -2570,7 +2570,7 @@ Along alongOf(const Guide& g, std::size_t count, const Settings& b, const Ramp& 
     if (!freqFlat || !freqLayer.empty()) {
         out.frequency.resize(count);
         for (std::size_t k = 0; k < count; ++k) {
-            float f = std::exp2(2.0f * (frequencyProfile(u(k)) - 0.5f));
+            float f = pm::exp2(2.0f * (frequencyProfile(u(k)) - 0.5f));
             if (!freqLayer.empty()) f *= freqLayer[k];
             out.frequency[k] = std::max(f, 0.05f);
         }
