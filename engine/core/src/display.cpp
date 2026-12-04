@@ -2299,7 +2299,8 @@ void DisplayBuilder::buildInstances(const DisplayInputs& in, const DisplaySettin
     };
     // The strands they sit on: their points as at the last build (the same strands, or later ones
     // holding the very same points: a Width or HairColor edit, StrandChanges::pointsKept) keep the
-    // instances as built; with instances scaled by their strand's width, its widths too. Strands
+    // instances as built; with instances sized by their strand's width (scaled by it, fitted round
+    // it, or a scale: as broad as its root's width, issue 165), its widths too. Strands
     // of no known serial (a host's own, or at rest while it carries them) key by their version.
     const std::shared_ptr<const InstanceSet>& set = in.strands ? in.strands->instances() : instancesOf_;
     std::uint64_t points = hashCombine(hash64(in.strandsVersion), 0x1A5u);
@@ -2308,7 +2309,9 @@ void DisplayBuilder::buildInstances(const DisplayInputs& in, const DisplaySettin
                                 ((in.strandsSerial == instancesSerial_ && in.strandsVersion == instancesVersion_) ||
                                  (in.changesBase == instancesSerial_ && in.strandsChanges && in.strandsChanges->pointsKept));
         const bool byWidth = std::any_of(instances->instances.begin(), instances->instances.end(),
-                                         [](const InstanceSet::Instance& i) { return i.scaleByWidth; });
+                                         [](const InstanceSet::Instance& i) {
+                                             return i.scaleByWidth || i.onSkin || (i.fitStrand && i.fitWidth);
+                                         });
         const std::vector<float>& widths = in.strands->widths();
         const std::uint64_t widthsDigest =
             byWidth && in.strandsSerial != instancesSerial_ ? parallelDigest(widths.data(), widths.size()) : instancesWidths_;

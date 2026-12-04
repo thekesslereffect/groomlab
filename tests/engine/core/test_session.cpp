@@ -1448,5 +1448,42 @@ TEST(Session, AScalpDisplacementMapRootsTheHairOnTheDisplacedSurface) {
     fs::remove_all(dir);
 }
 
+TEST(Session, APaintedMapPickedForAParamTakesAtOnce) {
+    // Issue 165: Width's width switched from a value to a painted map (a vertex map), then to
+    // another map: each evaluation the graph's as set, with no other edit needed to see it.
+    const MeshPtr scalp = sphere();
+    std::vector<float> right(scalp->pointCount()), top(scalp->pointCount());
+    for (std::size_t i = 0; i < right.size(); ++i) {
+        right[i] = scalp->points()[i].x > 0.0f ? 1.0f : 0.0f;
+        top[i] = scalp->points()[i].y > 0.0f ? 1.0f : 0.0f;
+    }
+    ScalpMaps maps;
+    maps.maps["right"] = ScalpMapEntry{"vertices", right, "", 1};
+    maps.maps["top"] = ScalpMapEntry{"vertices", top, "", 1};
+    auto graphWith = [](const std::string& width) {
+        std::string g = kGraph;
+        const std::string node = R"({"name": "width", "type": "Width"})";
+        g.replace(g.find(node), node.size(), R"({"name": "width", "type": "Width", "params": {"width": )" + width + "}}");
+        return g;
+    };
+    auto fresh = [&](const std::string& graph) {
+        GroomSession s(groomData(graph));
+        s.setScalpMapsJson(maps.toJson());
+        return s.evaluate(ViewRequest{}).strands;
+    };
+    GroomSession session(groomData(graphWith("0.01")));
+    session.setScalpMapsJson(maps.toJson());
+    const auto plain = session.evaluate(ViewRequest{}).strands;
+    ASSERT_TRUE(plain);
+    for (const std::string map : {"right", "top"}) {
+        const std::string graph = graphWith(R"({"guide": ")" + map + R"(", "component": "r", "min": 0.0, "max": 0.02})");
+        session.setGraphJson(graph);
+        const ViewResult& view = session.evaluate(ViewRequest{});
+        ASSERT_TRUE(view.strands) << (view.errors.empty() ? "" : view.errors.front());
+        EXPECT_NE(view.strands->widths(), plain->widths()) << map;
+        expectSameStrands(*view.strands, *fresh(graph));
+    }
+}
+
 }  // namespace
 }  // namespace groomlab
