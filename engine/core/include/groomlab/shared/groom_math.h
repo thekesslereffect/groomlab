@@ -495,6 +495,35 @@ inline float curlLocalFrequency(float frequency, float profileValue, float w, fl
     return frequency * p * (1.0f + spacingRandom * n);
 }
 
+// A draw in [0, 1) of a curl's key, salted (its switchbacks', skips' and lock's numbers: none of
+// the four draws of their own).
+inline float curlDraw(uint key, uint salt) { return float(curlHash(key ^ salt) >> 8) * (1.0f / 16777216.0f); }
+
+// ---- Switchbacks: the curl's hand flips along the hair (Curl's switchbacks) ----------------------
+//
+// The hand goes from +1 to -1 by smoothstep over `width` turns from `at` (turns from the root,
+// unsigned), and back to +1 over `width` from `back` (a double switchback; back below 0: never).
+// The curl winds by G(T) = ∫0^T hand: in closed form, I(x) = ∫0^x smoothstep(y / width) dy being
+// width (u³ - u⁴/2) at u = x / width within the flip and x - width / 2 past it. Where the hand is 0
+// the angle stands: the hair runs straight a moment, then winds the other way.
+inline float curlFlipIntegral(float x, float width) {
+    if (!(x > 0.0f)) return 0.0f;
+    if (x >= width) return x - 0.5f * width;
+    const float u = x / width;
+    return width * u * u * u * (1.0f - 0.5f * u);
+}
+inline float curlSwitchbackTurns(float turns, float at, float back, float width) {
+    float g = turns - 2.0f * curlFlipIntegral(turns - at, width);
+    if (back >= 0.0f) g += 2.0f * curlFlipIntegral(turns - back, width);
+    return g;
+}
+// The hand at `turns` (+1 before the flip, -1 past it; G's slope).
+inline float curlSwitchbackHand(float turns, float at, float back, float width) {
+    float hand = 1.0f - 2.0f * smoothstepStd(0.0f, 1.0f, (turns - at) / width);
+    if (back >= 0.0f) hand += 2.0f * smoothstepStd(0.0f, 1.0f, (turns - back) / width);
+    return hand;
+}
+
 #ifndef __SLANG__
 }  // namespace groomlab::shared
 #endif

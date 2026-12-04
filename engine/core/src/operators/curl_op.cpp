@@ -110,7 +110,13 @@ public:
     // frequency counted along the hair, 0.25 by default (the curl 0.4 a unit of reach made at
     // radius 0.5); nodes saved before keep both as they were (ParamSpec::formerDefault). Its weight
     // as real hair's (by the hair below times the radius squared; version 1: by the turns below).
-    int version() const override { return 2; }
+    // 3: coily hair's lock, switchbacks and skips (Pernin, Davison and Andrus, "Practical Methods for
+    // Kinky-Coily Hair in Animation Production", SIGGRAPH Talks 2026, after Curly-Cue, Wu et al.
+    // 2024): by clump, strands curl on their own near the root and lock into their clump's curl by
+    // lockAt (new nodes 0.35; saved nodes 0, locked from the root as before); the hand flips along
+    // the hair (switchbacks); a strand leaves its curl for a turn and rejoins (skips). look.slang
+    // says how.
+    int version() const override { return 3; }
     // The scalp's normal at each root seeds the frames the curls turn in.
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::string typeName() const override { return op::kCurl; }
@@ -169,6 +175,77 @@ public:
             {"coherence", std::string("strand"),
              "strand: each strand curls on its own; clump: the strands of a clump curl together around its middle, with "
              "one phase, frequency and plane (ringlets; after a Clump)", "", {"strand", "clump"}},
+            ParamSpec{"lockAt", 0.35,
+                      "Coherence clump: how far along the hair, a share of its length, each strand locks into its clump's curl. "
+                      "Before it each strand curls on its own (its own phase, radius and frequency), as coily hair's strands "
+                      "leave the scalp out of step and fall into one ringlet further out; 0: locked from the root",
+                      "fraction"}
+                .range(0, 1)
+                .addedIn(3)
+                .formerDefault(3, 0.0)
+                .when("coherence", {"clump"}),
+            ParamSpec{"lockBlend", 0.25, "Coherence clump: over how much of the length before lockAt each strand blends into its clump's curl",
+                      "fraction"}
+                .range(0, 1)
+                .addedIn(3)
+                .adv()
+                .when("coherence", {"clump"}),
+            ParamSpec{"lockAtRandom", 0.3, "Coherence clump: how much each strand's lockAt varies, a share of it, 0-1", "fraction"}
+                .range(0, 1)
+                .addedIn(3)
+                .adv()
+                .when("coherence", {"clump"}),
+            ParamSpec{"switchbacks", 0.0,
+                      "Helix and coil: the share of the strands (each clump's with coherence clump) whose curl changes hand along "
+                      "the hair, 0-1 (mappable): it runs straight a moment and winds the other way, as coily hair does",
+                      "fraction"}
+                .range(0, 1)
+                .addedIn(3)
+                .when("shape", {"helix", "coil"}),
+            ParamSpec{"switchbackAt", 0.5, "Helix and coil: where along the hair a switchback comes, a share of its length", "fraction"}
+                .range(0, 1)
+                .addedIn(3)
+                .adv()
+                .when("shape", {"helix", "coil"}),
+            ParamSpec{"switchbackAtRandom", 0.3, "Helix and coil: how far each switchback's place varies, a share of the length either way",
+                      "fraction"}
+                .range(0, 1)
+                .addedIn(3)
+                .adv()
+                .when("shape", {"helix", "coil"}),
+            ParamSpec{"switchbackTurns", 0.75, "Helix and coil: how many turns a switchback takes to change hand (its straight run)", "turns"}
+                .atLeast(0.05)
+                .soft(0.1, 3)
+                .addedIn(3)
+                .adv()
+                .when("shape", {"helix", "coil"}),
+            ParamSpec{"doubleSwitchbacks", 0.3,
+                      "Helix and coil: the share of switchbacks that change hand back again, one to three turns later",
+                      "fraction"}
+                .range(0, 1)
+                .addedIn(3)
+                .adv()
+                .when("shape", {"helix", "coil"}),
+            ParamSpec{"skips", 0.0,
+                      "Helix and coil: the chance each turn that a strand leaves its curl (its clump's ringlet with coherence "
+                      "clump) for a turn, bowing out, and rejoins it, 0-1 (mappable)",
+                      "fraction"}
+                .range(0, 1)
+                .soft(0, 0.3)
+                .addedIn(3)
+                .when("shape", {"helix", "coil"}),
+            ParamSpec{"skipOffset", 1.0, "Helix and coil: how far a skipping strand bows out, a share of its curl's radius"}
+                .atLeast(0)
+                .soft(0, 3)
+                .addedIn(3)
+                .adv()
+                .when("shape", {"helix", "coil"}),
+            ParamSpec{"skipTurns", 1.0, "Helix and coil: how many turns a skip leaves the curl for", "turns"}
+                .atLeast(0.1)
+                .soft(0.5, 3)
+                .addedIn(3)
+                .adv()
+                .when("shape", {"helix", "coil"}),
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Coherence clump: the channel naming each strand's clump (Clump writes clumpId)"}
                 .when("coherence", {"clump"})
@@ -344,7 +421,7 @@ StrandsPtr curlDensified(const StrandSet& in, const std::vector<std::size_t>& co
 }
 
 // The params Curl reads per strand besides its radius (look.slang curlNumbersAt).
-constexpr const char* kCurlMapped[] = {"frequency", "randomness", "phase", "phaseRandom", "spacingRandom", "weight"};
+constexpr const char* kCurlMapped[] = {"frequency", "randomness", "phase", "phaseRandom", "spacingRandom", "weight", "switchbacks", "skips"};
 
 float CurlOp::PointsPlan::turnsAt(const StrandSet& in, std::size_t s) const {
     if (!frequency) return turns;

@@ -2899,6 +2899,43 @@ TEST_P(LookEngineTest, CurlsEachClumpAsOneAsTheCpuDoes) {
     expectClose(runAndCompare(preview, {}, preview, "clump"));
 }
 
+TEST_P(LookEngineTest, CurlLockSwitchbacksAndSkipsAsTheCpuDoes) {
+    // Curl version 3 (coily hair): by clump, strands curling on their own near the root and
+    // locking into their clump's curl; switchbacks, double or not; skips; a helix and a coil, each
+    // strand on its own and by clump, keeping the length or not, from Clump; switchbacks by an
+    // expression per strand; then drags of lockAt, switchbacks and skips.
+    for (const char* coherence : {"strand", "clump"}) {
+        for (const char* shape : {"helix", "coil"}) {
+            for (const char* keep : {"true", "false"}) {
+                SCOPED_TRACE(std::string(coherence) + " " + shape + " keepLength " + keep);
+                LookGraph g;
+                g.curl = std::string(R"("params": {"radius": 0.1, "coilWidths": 0.08, "frequency": 1.6, "randomness": 0.3, "coherence": ")") + coherence +
+                         R"(", "shape": ")" + shape + R"(", "keepLength": )" + keep +
+                         R"(, "lockAt": 0.45, "switchbacks": 0.6, "doubleSwitchbacks": 0.5, "skips": 0.2, "skipOffset": 1.2})";
+                GroomSession session(groom(g.json()));
+                ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+                expectClose(runAndCompare(session, {}, session, "clump"));
+                expectClose(runAndCompare(session, {}, session, "curl"));
+            }
+        }
+    }
+    LookGraph mapped;
+    mapped.curl = R"("params": {"radius": 0.1, "frequency": 1.6, "coherence": "clump", "switchbacks": {"expression": "rand", "min": 0.0, "max": 1.0},
+                                "skips": {"expression": "rand", "min": 0.0, "max": 0.3}})";
+    GroomSession session(groom(mapped.json()));
+    ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+    expectClose(runAndCompare(session, {}, session, "clump"));
+    LookGraph g;
+    g.curl = R"("params": {"radius": 0.1, "frequency": 1.6, "coherence": "clump", "lockAt": 0.2, "switchbacks": 0.3, "skips": 0.05})";
+    for (const auto& [param, value] : std::vector<std::pair<std::string, double>>{{"lockAt", 0.6}, {"switchbacks", 0.9}, {"skips", 0.25}}) {
+        SCOPED_TRACE(param);
+        LookGraph c = g;
+        c.curl = R"("params": {"radius": 0.1, "frequency": 1.6, "coherence": "clump", "lockAt": )" + std::string(param == "lockAt" ? "0.6" : "0.2") +
+                 R"(, "switchbacks": )" + (param == "switchbacks" ? "0.9" : "0.3") + R"(, "skips": )" + (param == "skips" ? "0.25" : "0.05") + "}";
+        EXPECT_GPU_MATCHES(g.json(), (gpu::Overrides{{"curl", {{param, value}}}}), c.json());
+    }
+}
+
 TEST_P(LookEngineTest, FieldsAfterInterpolateAsTheCpuMakesThem) {
     // Mapped params of nodes after a running Interpolate: of the strands' shapes ($length /
     // $longest: made on the GPU from the run's points, the longest of the core strands), of the

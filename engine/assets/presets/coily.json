@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "size": 20.0,
+  "about": {"title": "Coily", "description": "Tightly coiled 4C hair: small coils curled together by clump (Curl with clump coherence), each strand coiling on its own near the root and locking into its coil further out (lockAt), coils that change hand (switchbacks) and strands that skip a turn of their coil and rejoin it (skips), frizz on many strands.", "category": "Hair"},
+  "exposed": [
+    {"node": "clump", "param": "size", "name": "coilSize"},
+    {"node": "curl", "param": "radius", "name": "coilRadius"},
+    {"node": "curl", "param": "frequency", "name": "coilFrequency"},
+    {"node": "curl", "param": "lockAt", "name": "lockAt"},
+    {"node": "curl", "param": "switchbacks", "name": "switchbacks"},
+    {"node": "curl", "param": "skips", "name": "skips"},
+    {"node": "frizzNoise", "param": "amplitude", "name": "frizzAmount"},
+    {"node": "width", "param": "width", "name": "width"}
+  ],
+  "nodes": [
+    {"name": "scalp", "type": "Scalp", "ui": {"x": 0, "y": 0}},
+    {"name": "guides", "type": "Guides", "ui": {"x": 0, "y": 180}},
+    {"name": "scatter", "type": "Scatter", "params": {"density": 80.0, "length": 9.0}, "ui": {"x": 240, "y": 0}},
+    {"name": "interpolate", "type": "Interpolate", "ui": {"x": 480, "y": 0}},
+    {"name": "clump", "type": "Clump", "params": {"clumpBy": "size", "size": 0.4, "strength": 0.7, "profile": [[0, 0.15], [0.35, 0.85], [1, 1]]}, "ui": {"x": 960, "y": 0}},
+    {"name": "curl", "type": "Curl", "params": {"radius": 0.16, "frequency": 1.6, "randomness": 0.35, "spacingRandom": 0.3, "coherence": "clump", "lockAt": 0.35, "switchbacks": 0.5, "skips": 0.05, "profile": [[0, 0.1], [0.12, 1], [1, 1]]}, "ui": {"x": 1200, "y": 0}},
+    {"name": "frizzNoise", "type": "Noise", "params": {"fraction": 0.2, "amplitude": 0.05, "frequency": 2.5, "octaves": 1}, "ui": {"x": 1440, "y": 0}},
+    {"name": "width", "type": "Width", "params": {"width": 0.006}, "ui": {"x": 1920, "y": 0}},
+    {"name": "color", "type": "HairColor", "params": {"melanin": 0.95, "redness": 0.1, "melaninRandom": 0.05}, "ui": {"x": 1680, "y": 0}},
+    {"name": "resample", "type": "Resample", "params": {"segments": 160}, "ui": {"x": 2160, "y": 0}},
+    {"name": "output", "type": "Output", "ui": {"x": 2400, "y": 0}}
+  ],
+  "connections": [
+    {"from": "scalp", "to": "scatter", "input": "scalp"},
+    {"from": "scatter", "to": "interpolate", "input": "strands"},
+    {"from": "guides", "to": "interpolate", "input": "guides"},
+    {"from": "scalp", "to": "interpolate", "input": "scalp"},
+    {"from": "interpolate", "to": "clump", "input": "strands"},
+    {"from": "clump", "to": "curl", "input": "strands"},
+    {"from": "curl", "to": "frizzNoise", "input": "strands"},
+    {"from": "frizzNoise", "to": "color", "input": "strands"},
+    {"from": "width", "to": "resample", "input": "strands"},
+    {"from": "resample", "to": "output", "input": "strands"},
+    {"from": "color", "to": "width", "input": "strands"}
+  ],
+  "output": "output"
+}

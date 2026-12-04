@@ -1075,6 +1075,10 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         "CurlCoil.radius",
         // No braided strands to resample.
         "Resample.braidSegments", "Resample.braidMinSegments", "Resample.braidMaxAngle",
+        // Switchbacks and skips are a helix's or coil's; skips start past a strand's first turn, and these
+        // curls (the default frequency) turn under twice along the strands.
+        "CurlWave.switchbacks", "CurlWave.skips", "CurlZigzag.switchbacks", "CurlZigzag.skips", "Curl.skips", "CurlFlat.skips",
+        "CurlClumps.skips",
         // Points added (a zigzag's corners, a coil's turns, subdivisions): no mix of what came in.
         "CurlZigzag.affect", "CurlCoil.affect",
         // Length's set length with mode keep; its keep with mode set.

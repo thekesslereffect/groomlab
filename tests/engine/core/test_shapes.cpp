@@ -34,9 +34,11 @@ constexpr float kTwoPi = 6.28318530718f;
 // A Curl's params as a node saved before version 2 has them where a test leaves them out: the
 // curl wound about the strand where it lies (keepLength off) at 0.4 turns a unit of reach, which
 // these tests measure against the strands they curl. The tests of keepLength set it.
+// Version 3's lock likewise (by clump, locked from the root): the tests of the lock set it.
 std::map<std::string, ParamValue> curlAsBefore(std::map<std::string, ParamValue> params) {
     params.emplace("keepLength", false);
     params.emplace("frequency", 0.4);
+    params.emplace("lockAt", 0.0);
     return params;
 }
 
@@ -1312,6 +1314,236 @@ TEST(Curl, ClumpCoherenceCurlsAClumpAsOne) {
     // No clumps to curl with: an error naming what to do.
     const NodeId lost = sg.add(op::kCurl, sg.scatter, coherent);
     EXPECT_THROW(sg.eval(lost), GraphError);
+}
+
+// ---- Curl version 3: the lock, switchbacks and skips (coily hair) ----------------------------------
+
+// FNV-1a over a set's positions, as hex.
+std::string positionsDigest(const StrandSet& s) {
+    std::uint64_t h = 0xcbf29ce484222325ull;
+    const auto* bytes = reinterpret_cast<const unsigned char*>(s.positions().data());
+    for (std::size_t k = 0; k < s.positions().size() * sizeof(Vec3f); ++k) {
+        h ^= bytes[k];
+        h *= 0x100000001b3ull;
+    }
+    char text[17];
+    std::snprintf(text, sizeof text, "%016llx", static_cast<unsigned long long>(h));
+    return text;
+}
+
+// Strands frizzed, clumped and given widths on an 8-cell plane, then six Curls saved at version 2
+// (each shape; by strand and by clump; keeping the length or not; spaced, profiled, weighted).
+constexpr const char* kVersion2Curls = R"({"version": 1, "output": "a", "nodes": [
+ {"name": "scalp", "type": "Scalp"},
+ {"name": "scatter", "type": "Scatter", "params": {"density": 120.0}},
+ {"name": "noise", "type": "Noise", "params": {"amplitude": 0.08, "frequency": 2.0}},
+ {"name": "clump", "type": "Clump", "params": {"strength": 0.7}},
+ {"name": "width", "type": "Width", "params": {"width": 0.004}},
+ {"name": "a", "type": "Curl", "version": 2, "params": {"radius": 0.05, "frequency": 3.0}},
+ {"name": "b", "type": "Curl", "version": 2, "params": {"radius": 0.05, "frequency": 3.0, "randomness": 0.4, "coherence": "clump"}},
+ {"name": "c", "type": "Curl", "version": 2, "params": {"shape": "wave", "radius": 0.04, "frequency": 2.5, "coherence": "clump", "keepLength": false, "spacingRandom": 0.5}},
+ {"name": "d", "type": "Curl", "version": 2, "params": {"shape": "coil", "coilWidths": 3.0, "frequency": 8.0, "flatness": 0.3, "leftHanded": 0.5, "coherence": "clump"}},
+ {"name": "e", "type": "Curl", "version": 2, "params": {"shape": "zigzag", "radius": 0.03, "frequency": 4.0, "weight": 1.0}},
+ {"name": "f", "type": "Curl", "version": 2, "params": {"radius": 0.05, "frequency": 3.0, "coherence": "clump", "weight": 0.5, "frequencyProfile": [[0, 0.4], [1, 1]]}}],
+ "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "noise", "input": "strands"},
+  {"from": "noise", "to": "clump", "input": "strands"}, {"from": "clump", "to": "width", "input": "strands"},
+  {"from": "width", "to": "a", "input": "strands"}, {"from": "width", "to": "b", "input": "strands"}, {"from": "width", "to": "c", "input": "strands"},
+  {"from": "width", "to": "d", "input": "strands"}, {"from": "width", "to": "e", "input": "strands"}, {"from": "width", "to": "f", "input": "strands"}]})";
+
+std::map<std::string, std::string> curlDigests(const std::string& graph) {
+    GraphDocument doc = loadGraphJson(graph);
+    ExternalInputs ext;
+    ext.set("scalp", test::makePlane(8), 1);
+    EvalContext ctx;
+    ctx.externals = &ext;
+    std::map<std::string, std::string> out;
+    for (const char* name : {"a", "b", "c", "d", "e", "f"}) out[name] = positionsDigest(*doc.graph.evaluateStrands(doc.node(name), ctx));
+    return out;
+}
+
+TEST(Curl, Version2MakesTheBitsItMadeAndLockAtZeroIsTheClumpCurlAsBefore) {
+    // Curls saved at version 2 make the bits they made before version 3 (recorded from dev
+    // be5848f4 through the Python bindings, the same graph): the lock, switchbacks and skips do
+    // nothing on them, even set. Version 3 with lockAt 0 (and no switchbacks or skips) is the curl
+    // as before, by strand and by clump.
+    const std::map<std::string, std::string> recorded{{"a", "4cf73ebd595d1e32"}, {"b", "721372ff6233bc40"}, {"c", "29bede99e8fe34c9"},
+                                                      {"d", "afcc93277e8c8380"}, {"e", "f3af2aad0fa1f4e7"}, {"f", "0adc33e92298c2e2"}};
+    EXPECT_EQ(curlDigests(kVersion2Curls), recorded);
+    auto replaced = [](std::string text, const std::string& from, const std::string& to) {
+        for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) text.replace(at, from.size(), to);
+        return text;
+    };
+    const std::string base = kVersion2Curls;
+    EXPECT_EQ(curlDigests(replaced(base, R"("version": 2, "params": {)", R"("version": 2, "params": {"lockAt": 0.6, "switchbacks": 1.0, "skips": 0.5, )")),
+              recorded);
+    EXPECT_EQ(curlDigests(replaced(base, R"("version": 2, "params": {)", R"("version": 3, "params": {"lockAt": 0.0, )")), recorded);
+    // A new node locks by 0.35 of the length; one saved before, from the root.
+    GraphDocument doc = loadGraphJson(base);
+    EXPECT_DOUBLE_EQ(doc.graph.node(doc.node("b")).params().getDouble("lockAt"), 0.0);
+    EXPECT_DOUBLE_EQ(OperatorRegistry::instance().create(op::kCurl)->params().getDouble("lockAt"), 0.35);
+}
+
+// Strand s's turning about the axis -y at point i: the sign of the turn its offset (from `before`)
+// makes from point i to i + 1.
+float handAt(const StrandSet& out, const StrandSet& before, std::size_t s, std::size_t i) {
+    const Vec3f a = moved(out, before, s, i), b = moved(out, before, s, i + 1);
+    return a.cross(b).dot(Vec3f(0.0f, -1.0f, 0.0f)) > 0.0f ? 1.0f : -1.0f;
+}
+// The mean hand of strand s over the shares [from, to] of its n points.
+float meanHand(const StrandSet& out, const StrandSet& before, std::size_t s, float from, float to) {
+    const std::size_t n = out.strandPointCount(s);
+    float sum = 0.0f;
+    int count = 0;
+    for (std::size_t i = static_cast<std::size_t>(from * (n - 1)); i < static_cast<std::size_t>(to * (n - 1)); ++i, ++count) sum += handAt(out, before, s, i);
+    return sum / static_cast<float>(count);
+}
+
+TEST(Curl, SwitchbacksFlipTheHandOnceOrTwice) {
+    // Twenty turns down a straight hair, every strand switching back halfway: wound one way before
+    // the flip, the other way after; a double switchback winds back again within four turns.
+    const StrandsPtr in = hanging(801, 10.0f);
+    std::map<std::string, ParamValue> params{{"radius", 0.3},       {"frequency", 2.0},       {"randomness", 0.0}, {"tolerance", 0.0},
+                                             {"switchbacks", 1.0},  {"switchbackAt", 0.5},    {"switchbackAtRandom", 0.0},
+                                             {"doubleSwitchbacks", 0.0}, {"switchbackTurns", 0.75}};
+    for (const bool keep : {false, true}) {
+        SCOPED_TRACE(keep ? "keeping the length" : "off");
+        params["keepLength"] = keep;
+        params["doubleSwitchbacks"] = 0.0;
+        const StrandsPtr once = curled(in, params);
+        params["doubleSwitchbacks"] = 1.0;
+        const StrandsPtr twice = curled(in, params);
+        params["switchbacks"] = 0.0;
+        const StrandsPtr never = curled(in, params);
+        params["switchbacks"] = 1.0;
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            const float before = meanHand(*once, *in, s, 0.1f, 0.4f), after = meanHand(*once, *in, s, 0.6f, 0.95f);
+            EXPECT_GT(std::fabs(before), 0.95f) << s;
+            EXPECT_LT(before * after, -0.9f) << "strand " << s << ": the hand flips";
+            EXPECT_GT(meanHand(*never, *in, s, 0.1f, 0.4f) * meanHand(*never, *in, s, 0.6f, 0.95f), 0.9f) << "strand " << s << ": none";
+            EXPECT_GT(meanHand(*twice, *in, s, 0.1f, 0.4f) * meanHand(*twice, *in, s, keep ? 0.85f : 0.75f, 0.98f), 0.9f) << "strand " << s
+                                                                                                                             << ": back again";
+            // Before the flip, the curl as without one, to the bit (keeping the length: its reach too).
+            for (std::size_t i = 0; i < 300; ++i) ASSERT_EQ(once->strandPoints(s)[i], never->strandPoints(s)[i]) << s << " at " << i;
+            if (keep) EXPECT_NEAR(lengthOf(*once, s) / lengthOf(*in, s), 1.0f, 0.01f) << s;
+        }
+    }
+}
+
+TEST(Curl, TheLockLetsStrandsCurlOnTheirOwnNearTheRoot) {
+    // By clump, lockAt 0.5 over a blend of 0.2: past half the length every member of a clump
+    // takes its clump's curl to the bit (as lockAt 0 does everywhere); near the root each curls on
+    // its own; across the blend no point jumps (no segment longer than the curl's own).
+    const StrandsPtr in = hanging(401, 10.0f);
+    std::map<std::string, ParamValue> params{{"radius", 0.3},       {"frequency", 1.2},   {"randomness", 0.4}, {"tolerance", 0.0},
+                                             {"coherence", std::string("clump")}, {"keepLength", false}};
+    const StrandsPtr locked = curled(in, params);  // (lockAt 0: curlAsBefore)
+    params["lockAt"] = 0.5;
+    params["lockBlend"] = 0.2;
+    params["lockAtRandom"] = 0.0;
+    const StrandsPtr loose = curled(in, params);
+    float longest = 0.0f, longestLocked = 0.0f;
+    for (std::size_t s = 0; s < in->strandCount(); ++s) {
+        for (std::size_t i = 1; i < 401; ++i) {
+            longest = std::max(longest, (loose->strandPoints(s)[i] - loose->strandPoints(s)[i - 1]).length());
+            longestLocked = std::max(longestLocked, (locked->strandPoints(s)[i] - locked->strandPoints(s)[i - 1]).length());
+        }
+        for (std::size_t i = 200; i < 401; ++i) ASSERT_EQ(loose->strandPoints(s)[i], locked->strandPoints(s)[i]) << s << " at " << i;
+    }
+    for (const std::size_t first : {0u, 3u}) {  // (each clump: strands 0-2 and 3-5)
+        float apart = 0.0f;
+        for (std::size_t i = 10; i < 100; ++i) apart = std::max(apart, (moved(*loose, *in, first, i) - moved(*loose, *in, first + 1, i)).length());
+        EXPECT_GT(apart, 0.15f) << "clump of " << first << ": its strands curl on their own near the root";
+    }
+    EXPECT_LT(longest, 1.3f * longestLocked);
+    // Keeping the length too: below the lock each hair reaches as its own curl does (its radius at
+    // its clump's pitch), past it as its clump's (where its clump-mates lie: as lockAt 0 keeping the
+    // length), the reach blended across the lock (where the unwinding turns the hair more): each
+    // hair's length within a few hundredths.
+    params["keepLength"] = true;
+    const StrandsPtr kept = curled(in, params);
+    params["lockAt"] = 0.0;
+    const StrandsPtr keptLocked = curled(in, params);
+    for (std::size_t s = 0; s < in->strandCount(); ++s) {
+        EXPECT_NEAR(lengthOf(*kept, s) / lengthOf(*in, s), 1.0f, 0.05f) << s;
+        float worst = 0.0f;
+        for (std::size_t i = 240; i < 401; ++i) worst = std::max(worst, (kept->strandPoints(s)[i] - keptLocked->strandPoints(s)[i]).length());
+        EXPECT_LT(worst, 2e-3f) << s << ": past the lock where its clump-mates lie";
+    }
+}
+
+TEST(Curl, SkipsLeaveTheCurlAndRejoinItKeepingTheLength) {
+    // A fifth of the turns skipped (each strand's own; by clump out of its clump's curl): off the
+    // curl in whole-turn windows only (every other point the curl's own, to the bit, without
+    // keepLength), back on it after. Keeping the length: each strand's own, its hair's length kept;
+    // by clump the reach its clump's ringlet's (so it rejoins the ringlet where its clump-mates
+    // are): every point outside the windows as without skips, to the bit, the hair shorter by its
+    // chords.
+    const StrandsPtr in = hanging(801, 10.0f, 0.5f);
+    for (const char* coherence : {"strand", "clump"}) {
+        SCOPED_TRACE(coherence);
+        std::map<std::string, ParamValue> params{{"radius", 0.25}, {"frequency", 1.5}, {"tolerance", 0.0}, {"keepLength", false},
+                                                 {"coherence", std::string(coherence)}};
+        const StrandsPtr plain = curled(in, params);
+        params["skips"] = 0.2;
+        const StrandsPtr skipping = curled(in, params);
+        std::size_t off = 0, total = 0;
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            for (std::size_t i = 0; i < 801; ++i, ++total) {
+                const float d = (skipping->strandPoints(s)[i] - plain->strandPoints(s)[i]).length();
+                off += d > 0.0f;
+                EXPECT_LT(d, 2.0f * 2.0f * 0.25f * 1.3f) << s << " at " << i;  // (chord and bow, at most two radii each)
+            }
+        }
+        EXPECT_GT(off, total / 20) << "some turns skip";
+        EXPECT_LT(off, total / 2) << "most do not";
+        params["keepLength"] = true;
+        const StrandsPtr kept = curled(in, params);
+        if (std::string(coherence) == "strand") {
+            for (std::size_t s = 0; s < in->strandCount(); ++s) EXPECT_NEAR(lengthOf(*kept, s) / lengthOf(*in, s), 1.0f, 0.01f) << s;
+            continue;
+        }
+        params["skips"] = 0.0;
+        const StrandsPtr keptPlain = curled(in, params);
+        for (std::size_t s = 0; s < in->strandCount(); ++s) {
+            for (std::size_t i = 0; i < 801; ++i) {
+                if (skipping->strandPoints(s)[i] == plain->strandPoints(s)[i]) ASSERT_EQ(kept->strandPoints(s)[i], keptPlain->strandPoints(s)[i]) << s << " at " << i;
+            }
+            const float share = lengthOf(*kept, s) / lengthOf(*keptPlain, s);
+            EXPECT_LE(share, 1.0f) << s;
+            EXPECT_GT(share, 0.8f) << s;
+        }
+    }
+}
+
+TEST(Curl, SwitchbacksSkipsAndTheLockConvergeAtAnyPointCount) {
+    // As every curl (ConvergesToOneCurveAtAnyPointCount): the same strands at 65 or 129 points lie
+    // on the curl made at 257, switching back, skipping and locking alike; keeping the length, their
+    // tips reach alike.
+    for (const char* coherence : {"strand", "clump"}) {
+        const std::map<std::string, ParamValue> params{{"radius", 0.1},      {"frequency", 2.0},       {"coherence", std::string(coherence)},
+                                                       {"tolerance", 0.0},   {"switchbacks", 1.0},     {"doubleSwitchbacks", 0.5},
+                                                       {"skips", 0.3},       {"lockAt", 0.4},          {"profile", Ramp{{0.0f, 0.2f}, {0.3f, 1.0f}}}};
+        const StrandsPtr dense = curledBends(257, params);
+        for (const std::size_t n : {65u, 129u}) {
+            const StrandsPtr coarse = curledBends(n, params);
+            const std::size_t step = 256 / (n - 1);
+            double worst = 0.0;
+            for (std::size_t s = 0; s < coarse->strandCount(); ++s) {
+                for (std::size_t i = 0; i < n; ++i) worst = std::max(worst, double((coarse->strandPoints(s)[i] - dense->strandPoints(s)[i * step]).length()));
+            }
+            const double chord = 0.1 * (1.0 - std::cos(3.14159265 * 4.4 / double(n - 1)));
+            EXPECT_LT(worst, 0.25 * chord) << coherence << " at " << n << " points";
+        }
+        auto keep = params;
+        keep["keepLength"] = true;
+        keep["radius"] = 0.3;
+        keep["frequency"] = 0.5;
+        const StrandsPtr far = curled(hanging(257, 10.0f, 0.5f), keep);
+        for (const std::size_t n : {65u, 129u}) {
+            const StrandsPtr near = curled(hanging(n, 10.0f, 0.5f), keep);
+            for (std::size_t s = 0; s < near->strandCount(); ++s) EXPECT_NEAR(reachOf(*near, s), reachOf(*far, s), 0.1f) << coherence << " " << n << " " << s;
+        }
+    }
 }
 
 
