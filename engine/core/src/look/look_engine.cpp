@@ -65,6 +65,7 @@ KernelSet kernelsOf(const LookParams& params, const std::vector<StageInputs>& in
             case StageKind::Length: set |= bit(K::Length); break;
             case StageKind::Clump:
                 set |= bit(K::Clump) | bit(K::Centers) | bit(K::Share);
+                if (stages[k].value[3] > 1.5f) set |= bit(K::ClumpWalk);  // (keepLength version 4)
                 if (in && in->clump && in->clump->centersRun) {
                     const LookCentersRun& centers = *in->clump->centersRun;
                     set |= kernelsOf(centers.params, centers.inputs);
@@ -2315,6 +2316,7 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
         b.out[0] = to;
         Kernel kernel = Kernel::Noise;
         std::size_t groups = strandGroups;
+        bool clumpWalks = false;  // (a Clump keeping length along its pull: ClumpWalkCS after it)
         switch (p.stage.kind) {
             case StageKind::Interpolate:
                 kernel = Kernel::Interpolate;
@@ -2329,6 +2331,15 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
             case StageKind::Length: kernel = Kernel::Length; break;
             case StageKind::Clump: {
                 kernel = Kernel::Clump;
+                if (p.value[3] > 1.5f) {
+                    // keepLength along the pull (version 4): the pull into aux 3, past its points a
+                    // word a strand (flag2 1, the word it starts at), ClumpWalkCS after it walking
+                    // each strand along it into the stage's result.
+                    clumpWalks = true;
+                    b.out[0] = auxBuffer(k, 3);
+                    allocate(b.out[0], bytes + n * 4);
+                    c.flag2[1] = static_cast<std::uint32_t>(bytes / 4);
+                }
                 const ClumpInputs& in = *r.inputs[k].clump;
                 c.flag2[3] = in.spots ? 1u : 0u;  // centers on the scalp (ClumpInputs::spots)
                 const bool made = !in.curves;
@@ -2512,7 +2523,15 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
         // Collide softness (value2 1): a second dispatch on the first's points (look.slang CollideCS,
         // flag 1), the stage's time stamped after it.
         const bool collideTwice = kernel == Kernel::Collide && p.value2[1] > 0.0f && !sharesBase();  // (the CPU: one, look.slang CollideCS)
-        steps.push_back({kernel, b, groups, false, collideTwice ? -3 : static_cast<int>(p.stage.kind)});
+        steps.push_back({kernel, b, groups, false, collideTwice || clumpWalks ? -3 : static_cast<int>(p.stage.kind)});
+        if (clumpWalks) {
+            Binding walk;
+            walk.in = input;
+            walk.out[0] = to;
+            walk.aux[0] = b.out[0];
+            slots.push_back(c);
+            steps.push_back({Kernel::ClumpWalk, walk, groups, false, static_cast<int>(p.stage.kind)});
+        }
         if (collideTwice) {
             StageConstants second = c;
             second.flag[1] = 1u;

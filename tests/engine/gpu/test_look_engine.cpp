@@ -2318,7 +2318,12 @@ TEST_P(LookEngineTest, InterpolateFollowsBendsAsTheCpuDoes) {
         data.guides = guides;
         GroomSession session(data);
         ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
-        expectClose(runAndCompare(session, {}, session, "interpolate"));
+        // (The Clump keeping length walks each strand along its pull's shape, a rounding from the
+        // CPU's on a GPU, about 1e-6 on OpenGL; the Noise after it turns one strand here by a
+        // decision on those points, 3.7e-4 from the CPU's there: within what the CPU's own Noise
+        // does with what it takes shaken by as much.)
+        const Compared c = runAndCompare(session, {}, session, "interpolate");
+        expectGridShakenClose(c, cpuShake(session, "noise", 1e-6f), true);
         // (It moves them: the same groom without it differs.)
         GroomData flat = data;
         LookGraph none = g;
