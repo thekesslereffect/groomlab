@@ -465,6 +465,28 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
                 s->more[0] = std::clamp(static_cast<float>(number("flatness")), 0.0f, 1.0f);
                 s->more[1] = std::clamp(static_cast<float>(number("leftHanded")), 0.0f, 1.0f);
             }
+            // Version 3 (look.slang curlMore): the lock (coherence clump), switchbacks and skips
+            // (helix and coil; their shares fields 7 and 8, mapped: these their multipliers). A node
+            // saved before does nothing with them until upgraded (ParamSpec::addedIn).
+            float switchbacks = 0.0f, skips = 0.0f;
+            if (!mappable("switchbacks", &switchbacks) || !mappable("skips", &skips)) return false;
+            if (r.nodeVersion == 0 || r.nodeVersion >= 3) {  // (0: the newest)
+                if (s->flag[2] != 0) {
+                    s->more[2] = std::clamp(static_cast<float>(number("lockAt")), 0.0f, 1.0f);
+                    s->more[3] = std::clamp(static_cast<float>(number("lockBlend")), 0.0f, 1.0f);
+                    s->more[4] = std::clamp(static_cast<float>(number("lockAtRandom")), 0.0f, 1.0f);
+                }
+                if (shape == "helix" || shape == "coil") {
+                    s->more[5] = std::clamp(static_cast<float>(number("switchbackAt")), 0.0f, 1.0f);
+                    s->more[6] = std::clamp(static_cast<float>(number("switchbackAtRandom")), 0.0f, 1.0f);
+                    s->more[7] = std::max(static_cast<float>(number("switchbackTurns")), 0.05f);
+                    s->more[8] = std::clamp(static_cast<float>(number("doubleSwitchbacks")), 0.0f, 1.0f);
+                    s->more[9] = std::max(static_cast<float>(number("skipOffset")), 0.0f);
+                    s->more[10] = std::max(static_cast<float>(number("skipTurns")), 0.1f);
+                    s->more[11] = std::max(switchbacks, 0.0f);
+                    s->more[12] = std::max(skips, 0.0f);
+                }
+            }
             s->ramp2 = r.ramp("frequencyProfile");
             s->flag2[0] = std::any_of(s->ramp2.keys.begin(), s->ramp2.keys.end(), [](const auto& k) { return k.second != 1.0f; }) ? 1 : 0;
             s->hasRamp2 = s->flag2[0] != 0;

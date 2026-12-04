@@ -3492,12 +3492,27 @@ Frame reflectFrameBy(Frame f, float3 v1, float3 t1) {
 }
 // Frame f at x0 carried to x1.
 Frame reflectFrame(float3 x0, Frame f, float3 x1, float3 t1) { return reflectFrameBy(f, x1 - x0, t1); }
-// Curl's numbers at strand s: frequency, randomness, phase, phaseRandom, spacingRandom and the weight
-// over kWeightTurns (fields 1-6, per strand; each in its param's range, a map's values too). By
-// clump, read at the clump's first core strand (look_run.h CurlInputs: its clump's one curl).
+// Curl's numbers at strand s: frequency, randomness, phase, phaseRandom, spacingRandom, the weight
+// over kWeightTurns, and (version 3) the share of switchbacks and the skips' chance a turn (fields
+// 1-8, per strand; each in its param's range, a map's values too). By clump, read at the clump's
+// first core strand (look_run.h CurlInputs: its clump's one curl).
 struct CurlNumbers {
-    float frequency, randomness, phase, phaseRandom, spacing, weight;
+    float frequency, randomness, phase, phaseRandom, spacing, weight, switchbacks, skips;
 }
+// Version 3's numbers (gOctaveSeeds after flatness and leftHanded, look_stage_params.cpp: more[2-12]):
+// lockAt, lockBlend, lockAtRandom, switchbackAt, switchbackAtRandom, switchbackTurns,
+// doubleSwitchbacks, skipOffset, skipTurns, then switchbacks' and skips' multipliers (fields 7, 8).
+float curlMore(uint i) {
+    const uint4 row = gOctaveSeeds[i >> 2];
+    const uint j = i & 3u;
+    return asfloat(j == 0u ? row.x : j == 1u ? row.y : j == 2u ? row.z : row.w);
+}
+bool curlFlips() { return curlMore(11) > 0.0f; }
+bool curlSkips() { return curlMore(12) > 0.0f; }
+// By clump, its strands curl on their own near the root, locked into the clump's curl by lockAt.
+bool curlLocks() { return gFlag.z != 0u && curlMore(2) > 0.0f; }
+// Any of version 3's: each strand curled alone (curlStrandAs), never four side by side.
+bool curlVersion3() { return curlLocks() || curlFlips() || curlSkips(); }
 CurlNumbers curlNumbersAt(uint s) {
     CurlNumbers c;
     c.frequency = fieldAt(1, gValue.y, s, 0);
@@ -3506,6 +3521,8 @@ CurlNumbers curlNumbersAt(uint s) {
     c.phaseRandom = clamp(fieldAt(4, asfloat(gFlag.y), s, 0), 0.0f, 1.0f);
     c.spacing = clamp(fieldAt(5, gValue2.x, s, 0), 0.0f, 1.0f);
     c.weight = max(fieldAt(6, gValue2.y, s, 0), 0.0f);
+    c.switchbacks = curlFlips() ? clamp(fieldAt(7, curlMore(11), s, 0), 0.0f, 1.0f) : 0.0f;
+    c.skips = curlSkips() ? clamp(fieldAt(8, curlMore(12), s, 0), 0.0f, 1.0f) : 0.0f;
     return c;
 }
 
@@ -3921,12 +3938,17 @@ float3 curlOffset(uint s, uint begin, uint i, uint n, Frame fr, float w, float p
                   uint key, float strandRadius, float stretch, float spacing) {
     return curlOffsetOf(fr, curlTurnOf(s, begin, i, n, w, phase, vary, frequency, key, strandRadius, stretch, spacing), plane, key);
 }
-// The curl's radius and angle at point i (curlOffset's, before the frame).
+// The curl's radius and angle at point i (curlOffset's, before the frame); with skips, its turns
+// there (unsigned, before any switchback: where its skip windows are).
 struct CurlTurn {
-    float r, angle;
+    float r, angle, turns;
 }
 CurlTurn curlTurnOf(uint s, uint begin, uint i, uint n, float w, float phase, float vary, float frequency, uint key, float strandRadius,
                     float stretch, float spacing) {
+    return curlTurnFlipped(s, begin, i, n, w, phase, vary, frequency, key, strandRadius, stretch, spacing, kNoFlip);
+}
+CurlTurn curlTurnFlipped(uint s, uint begin, uint i, uint n, float w, float phase, float vary, float frequency, uint key, float strandRadius,
+                         float stretch, float spacing, CurlFlip flip) {
     const float t = paramAt(i, n);
     // Per point: the field's value there (as the CPU reads it before the point moves); a coil's:
     // the width there (gAux0 where a Width before it made them in the run) times coilWidths.
@@ -3940,9 +3962,301 @@ CurlTurn curlTurnOf(uint s, uint begin, uint i, uint n, float w, float phase, fl
     }
     CurlTurn c;
     c.r = r;
-    c.angle = curlAngle(frequency, w, phase, spacing, key);
+    c.angle = curlAngleFlipped(frequency, w, phase, spacing, key, flip);
+    c.turns = curlSkips() ? abs(curlTurns(frequency, w, spacing, key)) : 0.0f;
     return c;
 }
+
+// ---- Curl version 3: switchbacks, the lock, skips ------------------------------------------------
+//
+// Switchbacks (switchbacks: the share of strands, or clumps with coherence clump, that flip): the
+// curl's hand flips from +1 to -1 over switchbackTurns turns at a share of the strand, switchbackAt
+// give or take switchbackAtRandom, and with doubleSwitchbacks' chance back again 1 to 3 turns
+// later; the angle is phase + 2π G(T) (shared/groom_math.h curlSwitchbackTurns), T the curl's
+// turns from the root as ever. Its numbers drawn from the curl's key (curlDraw), salted.
+//
+// The lock (coherence clump, lockAt above 0): near the root each strand curls on its own, with the
+// numbers a strand curling alone has (its own draw: phase, radius and frequency; its own
+// switchbacks) but about its clump's axis, then by lock(t) = smoothstep over lockBlend up to its
+// lockAt (lockAt give or take lockAtRandom of it) it takes its clump's curl: its radius and angle
+// r = rc + (1 - lock)(ro - rc), θ = θc + (1 - lock)(θo - θc - 2πk), k the whole turns between
+// them at its lockAt (so they meet less than half a turn apart there: the blend never winds back).
+//
+// Skips (skips: a chance a turn, per strand): windows of skipTurns turns along the curl it follows
+// (its clump's by clump), at an offset of the strand's own; in a skipped one (none before a turn
+// from the root) the strand leaves its curl for the chord (the curl at the window's start angle,
+// whole turns later the same) and bows out by skipOffset of its radius, sin(πu) across the window,
+// by share(u) = smoothstep(u / 0.35) smoothstep((1 - u) / 0.35) (times lock: a strand skips out of
+// its clump's curl), so the strand leaves and rejoins smoothly (C¹). Keeping the length, a skipped
+// window's reach is the run its offsets actually take (curlStrandKeepingLength).
+
+#define CURL_SALT_FLIP 0x51F7C4A1u
+#define CURL_SALT_FLIP_AT 0x2C6B9E37u
+#define CURL_SALT_FLIP_GAP 0x7A3D15F3u
+#define CURL_SALT_FLIP_BACK 0x6E2B8D09u
+#define CURL_SALT_LOCK 0x3F8A6C25u
+#define CURL_SALT_SKIP 0x4D1E9B73u
+#define CURL_SALT_SKIP_HIT 0x1B5C7E39u
+#define CURL_SALT_SKIP_TOWARD 0x68D2A4F1u
+#define CURL_SKIP_EDGE 0.35f
+#define CURL_SKIP_SPREAD 0.7f  // radians either side of the chord the bow points
+#define CURL_LOCK_TIE 0.1f     // turns either side of half a turn apart the lock unwinds both ways
+
+// Where a curl flips (in turns from the root, unsigned) and back (below 0: never); at below 0: none.
+struct CurlFlip {
+    float at, back, width;
+}
+static const CurlFlip kNoFlip = { -1.0f, -1.0f, 1.0f };
+// The share of the strand a curl of key `key` flips at (below 0: it does not), at `chance`.
+float curlFlipShare(uint key, float chance) {
+    if (!(chance > 0.0f) || curlDraw(key, CURL_SALT_FLIP) >= chance) return -1.0f;
+    return clamp(curlMore(5) + curlMore(6) * (2.0f * curlDraw(key, CURL_SALT_FLIP_AT) - 1.0f), 0.02f, 0.98f);
+}
+// Its flip at `turns` (its turns at that share), and with doubleSwitchbacks' chance back again.
+CurlFlip curlFlipAt(uint key, float turns) {
+    CurlFlip f;
+    f.width = max(curlMore(7), 0.05f);
+    f.at = turns;
+    f.back = curlDraw(key, CURL_SALT_FLIP_BACK) < curlMore(8) ? turns + f.width + 1.0f + 2.0f * curlDraw(key, CURL_SALT_FLIP_GAP) : -1.0f;
+    return f;
+}
+// The angle at profiled arc w (curlAngle's), its hand flipping as `flip` says.
+float curlAngleFlipped(float frequency, float w, float phase, float spacing, uint key, CurlFlip flip) {
+    if (flip.at < 0.0f) return curlAngle(frequency, w, phase, spacing, key);
+    const float g = curlSwitchbackTurns(abs(curlTurns(frequency, w, spacing, key)), flip.at, flip.back, flip.width);
+    return phase + kTwoPi * (frequency < 0.0f ? -g : g);
+}
+// The angle at `turns` (unsigned) of a curl of start `phase`, its hand flipping as `flip` says.
+float curlAngleAtTurns(float turns, float frequency, float phase, CurlFlip flip) {
+    const float g = flip.at < 0.0f ? turns : curlSwitchbackTurns(turns, flip.at, flip.back, flip.width);
+    return phase + kTwoPi * (frequency < 0.0f ? -g : g);
+}
+
+// A strand's curl: the draw's numbers (its clump's by clump), its switchbacks, its own curl near
+// the root (the lock: by clump) and its skips' key and chance (its own).
+struct CurlPlan {
+    CurlNumbers cn;
+    float phase, vary, frequency, plane;
+    uint key;
+    CurlFlip flip;
+    bool own;  // locking: its own curl (below), into the clump's by lockAt
+    float ownPhase, ownVary, ownFrequency, lockAt, k;
+    float other, otherShare;  // near a tie (half a turn apart): the turns the other way (k + other), its share
+    uint ownKey;
+    CurlFlip ownFlip;
+    uint skipKey;
+    float skipChance;
+}
+// From the draw `u` and numbers `cn` (the strand's, or by clump the clump's), for strand s.
+CurlPlan curlPlanOf(uint s, float4 u, CurlNumbers cn) {
+    CurlPlan p;
+    p.cn = cn;
+    p.phase = kTwoPi * (cn.phase + cn.phaseRandom * u.x);
+    p.vary = 1.0f + cn.randomness * (-1.0f + 2.0f * u.y);
+    p.frequency = cn.frequency * (1.0f + 0.5f * cn.randomness * (-1.0f + 2.0f * u.z));
+    p.plane = kTwoPi * u.w;
+    p.key = curlSpacingKey(u);
+    p.flip = kNoFlip;
+    p.own = false;
+    p.ownPhase = 0.0f;
+    p.ownVary = 1.0f;
+    p.ownFrequency = 0.0f;
+    p.lockAt = 0.0f;
+    p.k = 0.0f;
+    p.other = 0.0f;
+    p.otherShare = 0.0f;
+    p.ownKey = p.key;
+    p.ownFlip = kNoFlip;
+    p.skipKey = 0u;
+    p.skipChance = 0.0f;
+    return p;
+}
+// Clump c's profiled arc at share t.
+float clumpParcAt(uint c, float t) {
+    Frame unused;
+    float parc, stretch;
+    clumpAxisAt(c, t, unused, parc, stretch);
+    return parc;
+}
+// A strand's own axis's profiled arc at share t: the walk `w` (from the root, or behind t) copied
+// on to it (`stretch` its stretch at each sample, weighted).
+float ownParcAt(AxisWalk w, uint begin, uint n, float t, float stretch[CURL_SAMPLES], bool weighed) {
+    const float xs = t * float(w.samples - 1u);
+    const uint k = min(uint(max(xs, 0.0f)), w.samples - 2u);
+    while (w.k < k) w = ownAxisStep(w, begin, n, weighed ? float2(stretch[w.k], stretch[w.k + 1u]) : kNoStretch);
+    Frame unused;
+    float parc;
+    axisWalkAt(w, xs - float(k), unused, parc, weighed ? float2(stretch[k], stretch[k + 1u]) : kNoStretch);
+    return parc;
+}
+// Strand s alone: its switchbacks (`parcThere` its profiled arc at the share they would flip at,
+// curlFlipShare's), and its skips.
+void curlPlanAlone(inout CurlPlan p, uint s, float flipShare, float parcThere) {
+    if (flipShare >= 0.0f) p.flip = curlFlipAt(p.key, abs(curlTurns(p.frequency, parcThere, p.cn.spacing, p.key)));
+    p.skipKey = p.key ^ CURL_SALT_SKIP;
+    p.skipChance = p.cn.skips;
+}
+// Strand s of clump c: the clump's switchbacks, and the strand's own curl near the root and its
+// skips (its own numbers' chance, its own draw's key).
+void curlPlanClump(inout CurlPlan p, uint s, uint c) {
+    const float share = curlFlipShare(p.key, p.cn.switchbacks);
+    if (share >= 0.0f) p.flip = curlFlipAt(p.key, abs(curlTurns(p.frequency, clumpParcAt(c, share), p.cn.spacing, p.key)));
+    if (!curlLocks() && !curlSkips()) return;
+    const float4 u = strandData(s);
+    const CurlNumbers mine = curlNumbersAt(s);
+    p.ownKey = curlSpacingKey(u);
+    p.skipKey = p.ownKey ^ CURL_SALT_SKIP;
+    p.skipChance = mine.skips;
+    if (!curlLocks()) return;
+    // Its own curl: a lone strand's numbers from its own draw (the clump's params), about the
+    // clump's axis; its own switchbacks.
+    p.own = true;
+    p.ownPhase = kTwoPi * (p.cn.phase + p.cn.phaseRandom * u.x);
+    p.ownFrequency = p.cn.frequency * (1.0f + 0.5f * p.cn.randomness * (-1.0f + 2.0f * u.z));
+    // Its radius the clump's at the clump's pitch (radius times frequency: a turn's run per unit of
+    // hair alike), so its hair reaches as far as its clump's by the lock, the length kept: tighter
+    // coils narrower.
+    p.ownVary = p.vary * clamp(abs(p.frequency) / max(abs(p.ownFrequency), 1e-6f), 0.5f, 2.0f);
+    const float ownShare = curlFlipShare(p.ownKey, mine.switchbacks);
+    if (ownShare >= 0.0f) p.ownFlip = curlFlipAt(p.ownKey, abs(curlTurns(p.ownFrequency, clumpParcAt(c, ownShare), p.cn.spacing, p.ownKey)));
+    p.lockAt = clamp(curlMore(2) * (1.0f + curlMore(4) * (2.0f * curlDraw(p.ownKey, CURL_SALT_LOCK) - 1.0f)), 0.0f, 1.0f);
+    // The whole turns between the two at its lockAt.
+    const float there = clumpParcAt(c, p.lockAt);
+    const float clumpAngle = curlAngleFlipped(p.frequency, there, p.phase, p.cn.spacing, p.key, p.flip);
+    const float ownAngle = curlAngleFlipped(p.ownFrequency, there, p.ownPhase, p.cn.spacing, p.ownKey, p.ownFlip);
+    // Near half a turn apart either way would do: the two blended, alike at the tie (half each),
+    // so a rounding of the angles there (the GPU's from the CPU's) moves the strand by as little.
+    const float apart = (ownAngle - clumpAngle) / kTwoPi;
+    p.k = round(apart);
+    const float off = apart - p.k;
+    p.other = off >= 0.0f ? 1.0f : -1.0f;
+    p.otherShare = 0.5f * smoothstepStd(0.0f, 1.0f, (abs(off) - (0.5f - CURL_LOCK_TIE)) / CURL_LOCK_TIE);
+}
+// How locked into its clump's curl strand point at share t is (1: wholly; no lock: 1).
+float curlLockAt(CurlPlan p, float t) {
+    if (!p.own) return 1.0f;
+    const float blend = max(curlMore(3), 1e-3f);
+    return smoothstepStd(0.0f, 1.0f, (t - (p.lockAt - blend)) / blend);
+}
+
+// A skip at a point: its share of the way to the chord (0: none), the bow's sin(πu), the angle
+// of the window's start and the way the bow points.
+struct CurlSkip {
+    float share, bow, start, toward;
+}
+// At turns + along (along small: a difference taken at a point, its window's u from the
+// window's start without the rounding of turns + along).
+CurlSkip curlSkipNear(CurlPlan p, float turns, float along, float lock) {
+    CurlSkip k;
+    k.share = 0.0f;
+    k.bow = 0.0f;
+    k.start = 0.0f;
+    k.toward = 0.0f;
+    if (!(p.skipChance > 0.0f) || !(lock > 0.0f)) return k;
+    const float span = max(curlMore(10), 0.1f), offset = curlDraw(p.skipKey, CURL_SALT_SKIP);
+    const float x = turns / span + offset, more = along / span;
+    const float m = floor(x + more);
+    const float start = (m - offset) * span;  // the window's start, in turns
+    const uint window = curlHash(uint(m) ^ p.skipKey);
+    if (start < 1.0f || curlDraw(window, CURL_SALT_SKIP_HIT) >= p.skipChance) return k;
+    const float u = (x - m) + more;
+    k.share = smoothstepStd(0.0f, 1.0f, u / CURL_SKIP_EDGE) * smoothstepStd(0.0f, 1.0f, (1.0f - u) / CURL_SKIP_EDGE) * lock;
+    k.bow = sin(0.5f * kTwoPi * u);
+    k.start = curlAngleAtTurns(start, p.frequency, p.phase, p.flip);
+    k.toward = k.start + CURL_SKIP_SPREAD * (2.0f * curlDraw(window, CURL_SALT_SKIP_TOWARD) - 1.0f);
+    return k;
+}
+CurlSkip curlSkipOf(CurlPlan p, float turns, float lock) {
+    return curlSkipNear(p, turns, 0.0f, lock);
+}
+
+// Point i of n of strand s under plan p: its turn (the lock's blend done) at profiled arc w, its
+// skip, and the frequency it turns at (keepLength's width).
+struct CurlAt {
+    CurlTurn c;
+    CurlSkip skip;
+    float frequency, lock;
+    float otherAngle, otherShare;  // near a tie: the angle unwound the other way, its share
+    CurlTurn clump;  // the clump's own turn there (locking: keepLength's reach past the lock)
+}
+CurlAt curlAtPoint(CurlPlan p, uint s, uint begin, uint i, uint n, float w, float strandRadius, float stretch) {
+    CurlAt a;
+    a.c = curlTurnFlipped(s, begin, i, n, w, p.phase, p.vary, p.frequency, p.key, strandRadius, stretch, p.cn.spacing, p.flip);
+    a.clump = a.c;
+    a.frequency = p.frequency;
+    const float lock = curlLockAt(p, paramAt(i, n));
+    a.lock = lock;
+    a.otherAngle = a.c.angle;
+    a.otherShare = 0.0f;
+    if (lock < 1.0f) {
+        const CurlTurn o = curlTurnFlipped(s, begin, i, n, w, p.ownPhase, p.ownVary, p.ownFrequency, p.ownKey, strandRadius, stretch,
+                                           p.cn.spacing, p.ownFlip);
+        const float loose = 1.0f - lock;
+        a.c.r = a.c.r + loose * (o.r - a.c.r);
+        a.c.angle = a.c.angle + loose * (o.angle - a.c.angle - kTwoPi * p.k);
+        a.frequency = p.frequency + loose * (p.ownFrequency - p.frequency);
+        a.otherAngle = a.c.angle - loose * kTwoPi * p.other;
+        a.otherShare = p.otherShare;
+    }
+    a.skip = curlSkipOf(p, a.c.turns, lock);
+    return a;
+}
+// The offset of a point's turn in frame fr, with its skip.
+float3 curlSkipped(Frame fr, CurlTurn c, float plane, uint key, CurlSkip k) {
+    const float3 offset = curlOffsetOf(fr, c, plane, key);
+    if (!(k.share > 0.0f)) return offset;
+    CurlTurn chord = c, bow = c;
+    chord.angle = k.start;
+    bow.r = curlMore(9) * c.r * k.bow;
+    bow.angle = k.toward;
+    return offset + (curlOffsetOf(fr, chord, plane, key) + curlOffsetOf(fr, bow, plane, key) - offset) * k.share;
+}
+// With the lock's other way near a tie (curlPlanClump's): its share of the offset unwound so.
+float3 curlLockedOffset(Frame fr, CurlTurn c, float otherAngle, float otherShare, float plane, uint key, CurlSkip k) {
+    const float3 offset = curlSkipped(fr, c, plane, key, k);
+    if (!(otherShare > 0.0f)) return offset;
+    CurlTurn other = c;
+    other.angle = otherAngle;
+    return offset + (curlSkipped(fr, other, plane, key, k) - offset) * otherShare;
+}
+// The share of a segment's hair (ds) its reach keeps where it skips or the lock blends both ways
+// (curlReachShare's, the run that of those offsets): its radius, angle, turns and lock each linear along the hair from
+// `a` (and lock0) to `b` (lock1), the run at two-point Gauss from the offset's slope there (a
+// central difference of its closed form, so alike at any point count). The difference is taken
+// near the segment's start: its angles less a whole number of turns there (a winding's angle is
+// a hundred radians: the float of a + (b - a) v would round off the difference's few thousandths),
+// its turns from a's.
+float curlSkippedReachShare(CurlPlan p, float ds, CurlTurn a, float lock0, CurlTurn b, float lock1, float plane, uint key, bool skipping) {
+    Frame local;
+    local.t = float3(0.0f, 0.0f, 1.0f);
+    local.n = float3(1.0f, 0.0f, 0.0f);
+    local.b = float3(0.0f, 1.0f, 0.0f);
+    const float floorShare = 1.0f - 0.99f * 0.99f, h = 2e-3f;  // (CURL_MOST_RUN's floor, curlReachShare's)
+    const float whole = kTwoPi * floor(a.angle / kTwoPi + 0.5f);
+    const float angle0 = a.angle - whole, angles = b.angle - a.angle, turns = b.turns - a.turns;
+    float share = 0.0f;
+    for (uint g = 0u; g < 2u; ++g) {
+        const float u = g == 0u ? CURL_GAUSS0 : CURL_GAUSS1;
+        float3 o[2];
+        for (uint e = 0u; e < 2u; ++e) {
+            const float v = u + (e == 0u ? -h : h);
+            CurlTurn c;
+            c.r = a.r + (b.r - a.r) * v;
+            c.angle = angle0 + angles * v;
+            c.turns = a.turns;
+            const float lock = lock0 + (lock1 - lock0) * v;
+            CurlSkip k = curlSkipNear(p, a.turns, turns * v, lock);
+            if (!skipping) k.share = 0.0f;
+            k.start -= whole;
+            k.toward -= whole;
+            o[e] = curlLockedOffset(local, c, c.angle - (1.0f - lock) * kTwoPi * p.other, lock < 1.0f ? p.otherShare : 0.0f, plane, key, k);
+        }
+        const float3 side = (o[1] - o[0]) * (1.0f / (2.0f * h * ds));
+        share += 0.5f * sqrt(max(1.0f - dot(side, side), floorShare));
+    }
+    return share;
+}
+
 float3 curlOffsetOf(Frame fr, CurlTurn c, float plane, uint key) {
     if (gFlag.x == 0u || gFlag.x == 3u) {
         const float flat = curlFlatness(), hand = curlHand(key);
@@ -4032,6 +4346,16 @@ float curlRadiusWithin(float r0, float r1, float ds, float turned) {
     if (sum * sum + grow * grow <= most) return r1;
     const float a = m * m + e * e, b = 2.0f * r0 * (m * m - e * e), c = r0 * r0 * a - most;
     const float disc = b * b - 4.0f * a * c;
+    if (curlVersion3()) {
+        // Version 3: the nearest radius within (r1 clamped between the roots; none within, as
+        // turning too fast at r0: the one that runs least, where they meet). Before it: growing,
+        // the root above; shrinking, the root below; none, r0. A radius past both at r0 jumped as
+        // r1 went from just above r0 to just below it (as where the lock's blend turns fast).
+        const float least = -b / (2.0f * a);
+        if (disc < 0.0f) return least;
+        const float root = sqrt(disc) / (2.0f * a);
+        return clamp(r1, least - root, least + root);
+    }
     if (disc < 0.0f) return r0;
     const float root = sqrt(disc);
     return r1 > r0 ? min(r1, (-b + root) / (2.0f * a)) : max(r1, (-b - root) / (2.0f * a));
@@ -4107,9 +4431,43 @@ void curlStrandKeepingLength(uint s, uint begin, uint n) {
             curlStretchOf(stretch, turns, v.samples, curlLoadScale(cn.weight, abs(curlRootRadius(s, begin, strandRadius) * vary), frequency));
         }
     }
+    // Version 3's switchbacks, lock and skips (curlPlan*): its own axis's profiled arc where it flips.
+    const bool more = curlVersion3();
+    CurlPlan plan = curlPlanOf(s, u, cn);
+    if (more) {
+        if (byClump) {
+            curlPlanClump(plan, s, clump);
+        } else {
+            const float share = curlFlipShare(plan.key, cn.switchbacks);
+            curlPlanAlone(plan, s, share, share >= 0.0f ? ownParcAt(w, begin, n, share, stretch, weighed) : 0.0f);
+        }
+    }
+    const bool skips = curlSkips();
+    CurlTurn turnBefore;  // (skips: the last point's turn and lock, and whether it skipped)
+    turnBefore.r = 0.0f;
+    turnBefore.angle = phase;
+    turnBefore.turns = 0.0f;
+    float lockBefore = curlLockAt(plan, 0.0f);
+    bool skippedBefore = false;
     PointWalk walk = pointWalkStart(begin, n);
     float3 x0 = loadPoint(begin), d0 = strandSlope(begin, n, 0u);
     float hair = 0.0f, reach = 0.0f, hairBefore = 0.0f, rBefore = 0.0f, angleBefore = phase;
+    float otherBefore = phase;  // (near a tie: the other way's angle at the last point)
+    // Locking: the reach its clump's curl would take besides its own (the lock's unwinding turns
+    // the hair more across the blend), the point placed at its own reach below the lock and its
+    // clump's past it (where its clump-mates lie), blended by the lock: the length kept but across
+    // the blend.
+    const bool locking = more && plan.own;
+    float clumpReach = 0.0f, clumpRBefore = 0.0f, clumpAngleBefore = phase, placedBefore = 0.0f;
+    if (more && plan.own) {
+        // Locking: the root's turn is its own curl's, less the whole turns it unwinds (not the
+        // strand's phase: the first segment would sweep those turns).
+        const CurlAt root = curlAtPoint(plan, s, begin, 0u, n, 0.0f, strandRadius, 0.0f);
+        turnBefore.angle = root.c.angle;
+        turnBefore.turns = root.c.turns;
+        angleBefore = root.c.angle;
+        otherBefore = root.otherAngle;
+    }
     for (uint i = 1; i < n; ++i) {
         // The hair to point i, along the strand's own curve.
         const float3 x1 = loadPoint(begin + i), d1 = strandSlope(begin, n, i);
@@ -4131,16 +4489,65 @@ void curlStrandKeepingLength(uint s, uint begin, uint n) {
             axisWalkAt(w, xs - float(k), unused, parc, weighed ? float2(stretch[k], stretch[k + 1u]) : kNoStretch);
             if (weighed) pointStretch = stretch[k] + (stretch[k + 1u] - stretch[k]) * (xs - float(k));
         }
-        CurlTurn c = curlTurnOf(s, begin, i, n, parc, phase, vary, frequency, key, strandRadius, pointStretch, cn.spacing);
+        CurlTurn c;
+        CurlSkip skip;
+        skip.share = 0.0f;
+        float turning = frequency, lock = 1.0f, otherAngle = 0.0f, otherShare = 0.0f;
+        CurlTurn clumpTurn;
+        clumpTurn.r = 0.0f;
+        clumpTurn.angle = phase;
+        clumpTurn.turns = 0.0f;
+        if (more) {
+            const CurlAt a = curlAtPoint(plan, s, begin, i, n, parc, strandRadius, pointStretch);
+            c = a.c;
+            skip = a.skip;
+            turning = a.frequency;
+            lock = a.lock;
+            otherAngle = a.otherAngle;
+            otherShare = a.otherShare;
+            clumpTurn = a.clump;
+        } else {
+            c = curlTurnOf(s, begin, i, n, parc, phase, vary, frequency, key, strandRadius, pointStretch, cn.spacing);
+        }
         // No wider than its hair allows.
-        const float most = curlRateAt(t, parc, frequency, cn.spacing, key, pointStretch) * curlSlopeShare();
+        const float most = curlRateAt(t, parc, turning, cn.spacing, key, pointStretch) * curlSlopeShare();
         if (most > 0.0f) c.r = clamp(c.r, -CURL_MOST_SLOPE / most, CURL_MOST_SLOPE / most);
         const float ds = hair - hairBefore;
-        c.r = curlRadiusWithin(rBefore, c.r, ds, c.angle - angleBefore);
+        // Near a tie: as far as each way's turn allows, blended as the offsets are (alike at the tie).
+        const float within = curlRadiusWithin(rBefore, c.r, ds, c.angle - angleBefore);
+        c.r = otherShare > 0.0f ? within + (curlRadiusWithin(rBefore, c.r, ds, otherAngle - otherBefore) - within) * otherShare : within;
+        otherBefore = otherShare > 0.0f ? otherAngle : c.angle;
         // Its reach, and the point there on the strand's own curve, with the frame of the axis there.
-        reach += ds * curlReachShare(ds, rBefore, angleBefore, c.r, c.angle);
+        // Skipping (this point, the last or between them): the run its skipped offsets take across
+        // the segment.
+        // Blending both ways (near a tie, not yet locked): likewise.
+        // By clump a skip takes no reach of its own: its strand lies where its clump's ringlet does
+        // after it (a skipping strand a little shorter by its chords).
+        const bool skipping = skips && !byClump &&
+                              (skip.share > 0.0f || skippedBefore ||
+                               curlSkipOf(plan, 0.5f * (turnBefore.turns + c.turns), 0.5f * (lockBefore + lock)).share > 0.0f);
+        if (skipping || (plan.otherShare > 0.0f && (lock < 1.0f || lockBefore < 1.0f))) {
+            if (ds > 0.0f) reach += ds * curlSkippedReachShare(plan, ds, turnBefore, lockBefore, c, lock, plane, key, skipping);
+        } else {
+            reach += ds * curlReachShare(ds, rBefore, angleBefore, c.r, c.angle);
+        }
+        turnBefore = c;
+        lockBefore = lock;
+        skippedBefore = skip.share > 0.0f;
         float share;
-        const float3 at = pointWalkAt(walk, begin, n, reach, share);
+        float placed = reach;
+        if (locking) {
+            CurlTurn k = clumpTurn;
+            const float mostThere = curlRateAt(t, parc, plan.frequency, cn.spacing, key, pointStretch) * curlSlopeShare();
+            if (mostThere > 0.0f) k.r = clamp(k.r, -CURL_MOST_SLOPE / mostThere, CURL_MOST_SLOPE / mostThere);
+            k.r = curlRadiusWithin(clumpRBefore, k.r, ds, k.angle - clumpAngleBefore);
+            clumpReach += ds * curlReachShare(ds, clumpRBefore, clumpAngleBefore, k.r, k.angle);
+            clumpRBefore = k.r;
+            clumpAngleBefore = k.angle;
+            placed = max(clumpReach + (1.0f - lock) * (reach - clumpReach), placedBefore);
+            placedBefore = placed;
+        }
+        const float3 at = pointWalkAt(walk, begin, n, placed, share);
         Frame fr;
         if (byClump) {
             float parcThere, stretchThere;
@@ -4152,7 +4559,8 @@ void curlStrandKeepingLength(uint s, uint begin, uint n) {
             float parcThere;
             axisWalkAt(wa, xs - float(k), fr, parcThere, kNoStretch);
         }
-        storePoint(gOut, begin + i, at + curlOffsetOf(fr, c, plane, key));
+        storePoint(gOut, begin + i, at + (skips || otherShare > 0.0f ? curlLockedOffset(fr, c, otherAngle, otherShare, plane, key, skip)
+                                                                     : curlOffsetOf(fr, c, plane, key)));
         hairBefore = hair;
         rBefore = c.r;
         angleBefore = c.angle;
@@ -4183,6 +4591,18 @@ void curlStrandAs(uint s, bool keeping) {
         const float frequency = cn.frequency * (1.0f + 0.5f * randomness * (-1.0f + 2.0f * u.z));
         const float plane = kTwoPi * u.w;
         const uint key = curlSpacingKey(u);
+        if (curlVersion3()) {
+            CurlPlan plan = curlPlanOf(s, u, cn);
+            curlPlanClump(plan, s, clump);
+            for (uint i = 1; i < n; ++i) {
+                Frame fr;
+                float parc, stretch;
+                clumpAxisAt(clump, paramAt(i, n), fr, parc, stretch);
+                const CurlAt a = curlAtPoint(plan, s, begin, i, n, parc, strandRadius, stretch);
+                storePoint(gOut, begin + i, loadPoint(begin + i) + curlLockedOffset(fr, a.c, a.otherAngle, a.otherShare, plane, key, a.skip));
+            }
+            return;
+        }
         for (uint i = 1; i < n; ++i) {
             Frame fr;
             float parc, stretch;
@@ -4220,6 +4640,13 @@ void curlStrandAs(uint s, bool keeping) {
         }
         curlStretchOf(stretch, turns, v.samples, curlLoadScale(cn.weight, abs(curlRootRadius(s, begin, strandRadius) * vary), frequency));
     }
+    // Version 3's switchbacks and skips (curlPlanAlone).
+    const bool more = curlVersion3();
+    CurlPlan plan = curlPlanOf(s, u, cn);
+    if (more) {
+        const float share = curlFlipShare(plan.key, cn.switchbacks);
+        curlPlanAlone(plan, s, share, share >= 0.0f ? ownParcAt(w, begin, n, share, stretch, weighed) : 0.0f);
+    }
     for (uint i = 1; i < n; ++i) {
         Frame fr;
         float parc;
@@ -4247,6 +4674,11 @@ void curlStrandAs(uint s, bool keeping) {
             const float xs = paramAt(i, n) * float(w.samples - 1u);
             const uint k = min(uint(max(xs, 0.0f)), w.samples - 2u);
             pointStretch = stretch[k] + (stretch[k + 1u] - stretch[k]) * (xs - float(k));
+        }
+        if (more) {
+            const CurlAt a = curlAtPoint(plan, s, begin, i, n, parc, strandRadius, pointStretch);
+            storePoint(gOut, begin + i, loadPoint(begin + i) + curlLockedOffset(fr, a.c, a.otherAngle, a.otherShare, plane, key, a.skip));
+            continue;
         }
         storePoint(gOut, begin + i,
                    loadPoint(begin + i) +
@@ -4423,7 +4855,7 @@ Lanes3 hermiteLanes(Lanes3 p0, Lanes3 p1, Lanes3 d0, Lanes3 d1, float4 h, float 
 // CURL_KEEP_POINTS points, all of one axis kind. False: left to curlStrand.
 #define CURL_KEEP_POINTS 128
 bool curlFourKeeping(uint first) {
-    if (first + 4u > gStrandCount || curlSpaced()) return false;
+    if (first + 4u > gStrandCount || curlSpaced() || curlVersion3()) return false;
     const uint n = strandCountOf(first);
     if (n < 3u || n > uint(CURL_KEEP_POINTS)) return false;
     const bool byClump = gFlag.z != 0u;
@@ -4579,7 +5011,7 @@ bool curlFourKeeping(uint first) {
 
 // Strands first to first + 3 curled side by side, or false (left to curlStrand) where they can't be.
 bool curlFour(uint first) {
-    if (first + 4u > gStrandCount || gFlag.z != 0u || curlSpaced() || curlKeepsLength()) return false;
+    if (first + 4u > gStrandCount || gFlag.z != 0u || curlSpaced() || curlKeepsLength() || curlVersion3()) return false;
     const uint n = strandCountOf(first);
     if (n < 3u || n > uint(CURL_SAMPLES)) return false;
     uint begin[4];
