@@ -321,8 +321,11 @@ class ArnoldTest(unittest.TestCase):
 
     def test_scales_presets_render_and_spikes_follow_their_strands(self):
         # The scales presets driven by guides and flow, rendered by kick (the pictures' paths
-        # printed); Swept spikes' plates bend along the guides out past the sphere (follow strand),
-        # covering more of the frame than the same plates flat on the skin.
+        # printed); Swept spikes' plates bend along the guides out past the sphere (follow strand):
+        # nearly all of their points well off the unit sphere, where the same plates on the skin
+        # keep many on it. (Not by the frame they cover: plates on the skin stack since #161, each
+        # tilted and raised clear of those under it, and these plates, far longer than the sphere
+        # is round, stand off it as far as the frame's edge too.)
         from groomlab import presets
         for sky in cmds.ls(type="aiSkyDomeLight"):
             cmds.setAttr(sky + ".camera", 0)  # a black background
@@ -338,8 +341,20 @@ class ArnoldTest(unittest.TestCase):
         with open(os.path.splitext(ASS_PATH)[0] + "_scales_swept_spikes.ass") as f:
             self.assertRegex(f.read(), r"\npolymesh\s*\n\{\s*\n\s*name\s+\S*scales\b")
         groomlab.set_param(self.groom, "spikes", "follow", "skin")
-        flat = sum(1 for p in self.render("swept_spikes_flat", kind="scales") if max(p) > 0.002)
-        self.assertGreater(covered["swept_spikes"], 1.15 * flat, covered)
+        self.render("swept_spikes_flat", kind="scales")
+
+        def off_skin(name):  # the share of the scales' points over 1.5 from the sphere's center
+            with open(os.path.splitext(ASS_PATH)[0] + "_scales_%s.ass" % name) as f:
+                text = f.read()
+            start = text.index(" vlist ", text.index("/groomLab1Shape/scales"))
+            numbers = text[start:text.index(" nlist ", start)].split()[4:]
+            points = [[float(v) for v in numbers[i:i + 3]] for i in range(0, len(numbers) - 2, 3)]
+            self.assertGreater(len(points), 1000, name)
+            return sum(1 for p in points if p[0] * p[0] + p[1] * p[1] + p[2] * p[2] > 2.25) / float(len(points))
+
+        swept, flat = off_skin("swept_spikes"), off_skin("swept_spikes_flat")
+        self.assertGreater(swept, 0.95, (swept, flat))
+        self.assertLess(flat, 0.8, (swept, flat))
         self.assertGreater(min(covered.values()), 3000, covered)
 
     def test_alembic_guides_render(self):
