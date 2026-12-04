@@ -56,7 +56,8 @@ The **Groom Tools** (first item in the menu; `groomlab.ui.palette.show(tab=...)`
 grooming hub, docked beside the viewport. One model on every tab: **pick a tool, pick what it
 works on in the list right under the tool grid, set the tool in its card under the list.**
 
-- **At the top** (the whole panel scrolls): the header, the tabs and the tool grid. The
+- **At the top** (the whole panel scrolls: the wheel, the scroll bar, or Alt + middle drag as in
+  Maya's Attribute Editor, which works on the node params panel too): the header, the tabs and the tool grid. The
   header picks what the tools work on: the groom (the selected one, or one picked to stay on it),
   its eyes (the hair, the guides), a Graph Editor button and a **...** menu (Create Groom from
   Selection, Theme). With no groom to work on, a **Start a groom** card takes the panel's place:

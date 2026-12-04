@@ -532,6 +532,7 @@ class ReferenceWindow(QtWidgets.QWidget):
         # Right: the settings, in a scroll area (small screens).
         scroll = QtWidgets.QScrollArea()
         scroll.setObjectName("referenceSidePanel")
+        widgets.drag_scroll(scroll)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)

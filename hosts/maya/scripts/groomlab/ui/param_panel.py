@@ -43,6 +43,7 @@ class ParamPanel(QtWidgets.QScrollArea):
         self.setMinimumWidth(theme.px(300))
         # The params shrink to the panel's width (shrinkable()); a scroll bar only if something can't.
         self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
+        widgets.drag_scroll(self)  # Alt + middle drag scrolls it (issue #160)
         self.selected_layers = {}  # Layers / ColorLayers node -> the layer its layer panel selects (unset: the top)
         self.show_node(None)
 

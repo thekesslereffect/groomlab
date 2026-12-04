@@ -1240,6 +1240,7 @@ class ToolPalette(QtWidgets.QWidget):
         scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.scroll = scroll
+        widgets.drag_scroll(scroll)  # Alt + middle drag scrolls it (issue #160)
         frame.addWidget(scroll, 1)
         content = QtWidgets.QWidget()
         content.setObjectName("groomToolsContent")
