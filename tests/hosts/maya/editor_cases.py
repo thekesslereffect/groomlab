@@ -3877,6 +3877,64 @@ class ToolScrollTest(unittest.TestCase):
             tools.deleteLater()
 
 
+class DragScrollTest(unittest.TestCase):
+    """Issue 160: Alt + middle drag over a panel widgets.drag_scroll marked scrolls it, over its
+    fields too (the field takes no press); a panel not marked and Maya's viewport keep the press,
+    and the viewport's Python wrapper lives on (a parentWidget() walk from it in the filter left it
+    dead in PySide2)."""
+
+    def test_alt_middle_drag(self):
+        from maya import OpenMayaUI as omui
+        from groomlab.ui import widgets
+        from groomlab.ui.qt import QtCore, QtGui, QtWidgets, shiboken
+        alt, middle = QtCore.Qt.AltModifier, QtCore.Qt.MiddleButton
+
+        def column():
+            area = QtWidgets.QScrollArea()
+            area.setWidgetResizable(True)
+            inner = QtWidgets.QWidget()
+            layout = QtWidgets.QVBoxLayout(inner)
+            field = QtWidgets.QSpinBox()
+            layout.addWidget(field)
+            layout.addSpacing(2000)
+            area.setWidget(inner)
+            area.resize(200, 300)
+            area.show()
+            return area, field
+
+        def drag(widget, dy):
+            at = QtCore.QPoint(5, 5)
+            for kind, pos, buttons in ((QtCore.QEvent.MouseButtonPress, at, middle),
+                                       (QtCore.QEvent.MouseMove, at + QtCore.QPoint(0, dy), middle),
+                                       (QtCore.QEvent.MouseButtonRelease, at + QtCore.QPoint(0, dy), QtCore.Qt.NoButton)):
+                QtWidgets.QApplication.sendEvent(widget, QtGui.QMouseEvent(
+                    kind, QtCore.QPointF(pos), QtCore.QPointF(widget.mapToGlobal(pos)), middle, buttons, alt))
+
+        marked, field = column()
+        loose, loose_field = column()
+        try:
+            widgets.drag_scroll(marked)
+            wait(50)
+            bar = marked.verticalScrollBar()
+            self.assertGreater(bar.maximum(), 100)
+            drag(field, -60)
+            self.assertEqual(bar.value(), 60, "the content follows the pointer up")
+            self.assertEqual(QtWidgets.QApplication.overrideCursor(), None, "the release ends the drag")
+            drag(field, 25)
+            self.assertEqual(bar.value(), 35)
+            drag(loose_field, -60)
+            self.assertEqual(loose.verticalScrollBar().value(), 0, "a panel not marked keeps the press")
+            view = omui.M3dView.active3dView()
+            port = shiboken.wrapInstance(int(view.widget()), QtWidgets.QWidget)
+            drag(port, 0)
+            self.assertTrue(shiboken.isValid(port), "Maya's viewport: its wrapper lives on")
+            self.assertEqual(bar.value(), 35)
+        finally:
+            for area in (marked, loose):
+                area.close()
+                area.deleteLater()
+
+
 class TransferWindowTest(unittest.TestCase):
     """Utilities > Transfer Groom to Scalp...: the Wrap-style window (never modal). Two embedded Maya
     views, each with its own camera and isolated to its mesh; marker points placed through the

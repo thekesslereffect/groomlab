@@ -324,19 +324,27 @@ def guard_wheel(root):
 def _drag_scroll_area(widget):
     """The scrolling area an Alt + middle drag at `widget` moves: the nearest one round it that can
     scroll up and down, inside a panel drag_scroll marked (a list in the panel scrolls itself while
-    it can); None outside them."""
-    area, marked = None, False
-    w = widget
-    while w is not None:
-        if isinstance(w, QtWidgets.QAbstractScrollArea) and not isinstance(w, QtWidgets.QGraphicsView):
+    it can); None outside them.
+
+    Only the marked panels are looked through (Qt's isAncestorOf), never `widget`'s own parents: a
+    parentWidget() walk up from one of Maya's widgets inside the application's filter left PySide2
+    wrappers of it dead (the viewport's, held by the photo view's 2D gestures)."""
+    _drag_areas[:] = [a for a in _drag_areas if alive(a)]
+    for marked in _drag_areas:
+        if not marked.isAncestorOf(widget):  # (true of the panel itself too)
+            continue
+        area = None
+        for w in [marked] + marked.findChildren(QtWidgets.QAbstractScrollArea):
+            if isinstance(w, QtWidgets.QGraphicsView) or not w.isAncestorOf(widget):
+                continue
             bar = w.verticalScrollBar()
-            if area is None and bar is not None and bar.maximum() > bar.minimum():
-                area = w
-            if w.property("groomlabDragScroll"):
-                marked = True
-                break
-        w = w.parentWidget()
-    return area if marked else None
+            if bar is not None and bar.maximum() > bar.minimum() and (area is None or area.isAncestorOf(w)):
+                area = w  # the nearest round `widget`
+        return area
+    return None
+
+
+_drag_areas = []  # the panels drag_scroll marked (deleted ones dropped as found)
 
 
 _HOVER_EVENTS = (QtCore.QEvent.Enter, QtCore.QEvent.Leave, QtCore.QEvent.HoverEnter, QtCore.QEvent.HoverMove,
@@ -424,7 +432,9 @@ def drag_scroll(area):
     lists in it. The application's filter is installed once (one left by a reloaded GroomLab is
     replaced)."""
     area.setProperty("groomlabDragScroll", True)
-    app = QtWidgets.QApplication.instance()
+    if not any(a is area for a in _drag_areas):
+        _drag_areas.append(area)
+    app =QtWidgets.QApplication.instance()
     if app is None:
         return
     current = _drag_filter[0]
