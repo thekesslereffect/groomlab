@@ -954,6 +954,14 @@ public:
     // The painted parts it softens for the nodes before it (a Part; a Compound's Part nodes), with
     // its params as they are now. Adds to `out`.
     virtual void softParts(const EvalContext& /*ctx*/, std::vector<SoftPart>* /*out*/) const {}
+    // The part lines its last evaluation found (a Part of partsFrom auto: findAutoParts, parts.h;
+    // a Compound: its inner graph's, Graph::foundParts), which every host draws as it draws the
+    // painted ones. Null: none. Asked right after it runs (Graph keeps the answer with the result).
+    virtual PartsPtr partsFound() const { return nullptr; }
+    // Whether the nodes after it read the parts it finds as theirs too, with the painted ones (the
+    // "parts" external: Interpolate, Clump, BlendNeighbors, a Part opening them), with its params
+    // as they are now: a Part of partsFrom auto at version 3, a Compound holding one before its output.
+    virtual bool handsOnParts() const { return false; }
 
     // The strand channels (attributes) this node writes as set: each param marked writesChannel
     // holding a name (the default), and whatever an operator writes under fixed names or only in
@@ -1212,6 +1220,16 @@ public:
     void adoptCache(const Graph& previous);
     // The painted parts softened by the nodes making `output` (a compound's inner graph: Operator::softParts).
     std::vector<SoftPart> softParts(NodeId output, const EvalContext& ctx);
+    // The part lines the nodes making `output` (it too) found in their last evaluations
+    // (Operator::partsFound: Part nodes of partsFrom auto), upstream first: for drawing them. Only
+    // nodes on (not bypassed, an affect of some). Null: none found.
+    PartsPtr foundParts(NodeId output) const;
+    // Whether a node making `output` (it too) hands the parts it finds on (Operator::handsOnParts).
+    bool handsOnParts(NodeId output) const;
+    // The parts node `id` read in its last evaluation (the "parts" external as it had it: the painted
+    // ones as the Part nodes after it soften them, with what Part nodes before it found). Null:
+    // none, or it reads none.
+    PartsPtr partsRead(NodeId id) const;
     // Another graph's cached results offered to this graph's next evaluation by their keys alone:
     // a node keyed as one of them (the same operator, params, inputs and external data) takes its
     // result instead of running, as with adoptCache; a node whose own result is keyed as asked
@@ -1325,6 +1343,9 @@ private:
         std::vector<ChangesPtr> changes;  // per output (missing: unknown)
         std::uint64_t changesBase = 0;
         bool passedOn = false;
+        // With its result: the part lines it found (Operator::partsFound) and the parts it read
+        // (the "parts" external), as its operator ran.
+        PartsPtr found, partsRead;
         // Whether the result's points are an array the node made (not one of its inputs'), and the
         // points of its result before (IncrementalInputs::spare) with how the result differs from
         // them: kept after an incremental evaluation that left the last result its points.
@@ -1372,9 +1393,16 @@ private:
     // blend across (Interpolate, Clump, BlendNeighbors): in keys.externals, the nodes before no such
     // Part node the parts as they are. With an Output node, only the Part nodes on the way to it count.
     void softenParts(const EvalContext& ctx, Keys& keys);
-    // `base` as firm as `softs` make it, found by its key in `made` or the last evaluation's.
-    PartsPtr softenedParts(const PartsPtr& base, const std::vector<const SoftPart*>& softs, const EvalContext& ctx,
-                           std::map<std::uint64_t, PartsPtr>* made) const;
+    // The nodes after a node handing on the parts it finds (Operator::handsOnParts) read those too,
+    // after the painted ones (PartLines::joined), as firm as the Part nodes after them make them:
+    // each such node making `target` is evaluated first (upstream first), then the nodes after it
+    // are given what it found in keys.externals (their keys made again).
+    void handOnFoundParts(NodeId target, const EvalContext& ctx, Keys& keys, Transient* transient);
+    // The nodes making the output (nodesReachingOutput) that hand on the parts they find, on.
+    bool anyHandsOnParts(const EvalContext& ctx) const;
+    // `base` (keyed `baseKey`) as firm as `softs` make it, found by its key in `made` or the last evaluation's.
+    PartsPtr softenedParts(const PartsPtr& base, std::uint64_t baseKey, const std::vector<const SoftPart*>& softs,
+                           const EvalContext& ctx, std::map<std::uint64_t, PartsPtr>* made) const;
     std::map<std::uint64_t, PartsPtr> softParts_;  // the last evaluation's, by key
     // Puts back the own value of each param no Value input sets any more (its link cut).
     void releaseDriven(Node& node);
@@ -1392,6 +1420,8 @@ private:
         // the others read the context's.
         std::list<ExternalInputs> softened;
         std::map<NodeId, const ExternalInputs*> externals;
+        // The Part nodes softening parts in this evaluation (softPartNodes), for handOnFoundParts.
+        std::vector<std::pair<NodeId, SoftPart>> softs;
     };
     // The context node `id` is evaluated (and keyed) with: its own strand segments and painted parts.
     EvalContext nodeContext(NodeId id, const EvalContext& ctx, const Keys& keys) const;
@@ -1425,6 +1455,7 @@ private:
         std::uint64_t serial = 0;
         std::vector<std::uint64_t> consumed;
         bool passedOn = false;
+        PartsPtr found, partsRead;
     };
     std::unordered_map<std::uint64_t, Adopted> adopted_;
     static void adopt(Node& node, const Adopted& adopted, std::uint64_t key, std::uint64_t ownKey);

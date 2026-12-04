@@ -9,6 +9,7 @@
 #include <limits>
 #include <queue>
 #include <stdexcept>
+#include <tuple>
 
 #include <nlohmann/json.hpp>
 
@@ -295,6 +296,42 @@ std::shared_ptr<const PartLines> PartLines::withFirmness(Firmness firmness, std:
     return made;
 }
 
+std::shared_ptr<const PartLines> PartLines::joined(const std::vector<std::shared_ptr<const PartLines>>& sets) {
+    std::vector<std::shared_ptr<const PartLines>> some;
+    for (const auto& set : sets) {
+        if (set && !set->empty()) some.push_back(set);
+    }
+    if (some.empty()) return nullptr;
+    if (some.size() == 1) return some[0];
+    std::shared_ptr<PartLines> out(new PartLines());
+    out->hash_ = 0x701Bu;
+    out->sideHash_ = 0x701Bu;
+    // Each set's firmness, asked of its own parts (by their index in it): [begin, end) here.
+    std::vector<std::tuple<int, int, Firmness>> firm;
+    for (const auto& set : some) {
+        const auto begin = static_cast<int>(out->rest_.size());
+        out->names_.insert(out->names_.end(), set->names_.begin(), set->names_.end());
+        out->strengths_.insert(out->strengths_.end(), set->strengths_.begin(), set->strengths_.end());
+        out->rest_.insert(out->rest_.end(), set->rest_.begin(), set->rest_.end());
+        out->restNormals_.insert(out->restNormals_.end(), set->restNormals_.begin(), set->restNormals_.end());
+        out->current_.insert(out->current_.end(), set->current_.begin(), set->current_.end());
+        out->trees_.insert(out->trees_.end(), set->trees_.begin(), set->trees_.end());
+        out->extent_ = std::max(out->extent_, set->extent_);
+        out->hash_ = hashCombine(out->hash_, set->hash_);
+        out->sideHash_ = hashCombine(out->sideHash_, set->sideHash_);
+        if (set->firmness_) firm.emplace_back(begin, static_cast<int>(out->rest_.size()), set->firmness_);
+    }
+    if (!firm.empty()) {
+        out->firmness_ = [firm = std::move(firm)](int part, const Vec3f& q) {
+            for (const auto& [begin, end, firmness] : firm) {
+                if (part >= begin && part < end) return firmness(part - begin, q);
+            }
+            return -1.0f;
+        };
+    }
+    return out;
+}
+
 Vec3f PartLines::awayFrom(const Side& side, const Vec3f& currentNormal) const {
     if (side.part < 0 || side.side == 0) return {};
     const auto& line = current_[static_cast<std::size_t>(side.part)];
@@ -311,7 +348,7 @@ constexpr float kFlowRadius = 0.05f;         // R: a share of the scalp's size (
 constexpr float kFlowRadiusSpacings = 3.0f;  // R at least this many root spacings
 constexpr float kFlowCoherence = 0.2f;       // each side's mean direction at least this long
 constexpr float kFlowGuard = 0.25f;          // the band either side of a crossing left out of its sides, x R
-constexpr int kFlowSmoothPasses = 4;
+constexpr float kFlowSmoothPasses = 16.0f;  // passes of smoothing at a smoothness of 1
 
 // Points bucketed in cubic cells of one size from a corner (integer cell coordinates, so a groom
 // k times as big buckets alike), sorted by cell: the points in a cell are a contiguous run.
@@ -372,7 +409,8 @@ Vec3f tangential(const Vec3f& v, const Vec3f& n) { return v - n * n.dot(v); }
 
 }  // namespace
 
-PartSet findAutoParts(const StrandSet& strands, const ScalpMesh& scalp, float splitAngleDegrees, float minLength) {
+PartSet findAutoParts(const StrandSet& strands, const ScalpMesh& scalp, float splitAngleDegrees, float minLength,
+                      float smoothness) {
     PartSet out;
     const auto& points = scalp.points();
     const auto& triangles = scalp.triangles();
@@ -681,18 +719,27 @@ PartSet findAutoParts(const StrandSet& strands, const ScalpMesh& scalp, float sp
         *offset = std::clamp(0.5f * (low(first) + high(last)), -0.5f * radius, 0.5f * radius);
         return true;
     };
-    auto smooth = [](std::vector<Vec3f>& line, int passes) {
-        std::vector<Vec3f> was(line.size());
-        for (int pass = 0; pass < passes; ++pass) {
-            was = line;
-            for (std::size_t i = 1; i + 1 < line.size(); ++i) line[i] = was[i - 1] * 0.25f + was[i] * 0.5f + was[i + 1] * 0.25f;
-        }
+    // Passes of 1/4, 1/2, 1/4 (`passes` of them, a share of one the last: that pass's way there).
+    const float passes = std::max(smoothness, 0.0f) * kFlowSmoothPasses;
+    auto eachPass = [passes](auto&& pass) {
+        const auto whole = static_cast<int>(std::floor(passes));
+        for (int k = 0; k < whole; ++k) pass(1.0f);
+        if (passes > static_cast<float>(whole)) pass(passes - static_cast<float>(whole));
+    };
+    auto smooth = [&](std::vector<Vec3f>& line) {
+        eachPass([&](float share) {
+            const std::vector<Vec3f> was = line;
+            for (std::size_t i = 1; i + 1 < line.size(); ++i) {
+                const Vec3f smoothed = was[i - 1] * 0.25f + was[i] * 0.5f + was[i + 1] * 0.25f;
+                line[i] = share < 1.0f ? was[i] + (smoothed - was[i]) * share : smoothed;
+            }
+        });
     };
     for (const auto& chain : chains) {
         const float length = arcLength(chain);
         const auto count = static_cast<std::size_t>(std::clamp(std::ceil(length / (0.5f * radius)) + 1.0f, 2.0f, 256.0f));
         std::vector<Vec3f> line = resampleByArcLength(chain.data(), chain.size(), count);
-        smooth(line, kFlowSmoothPasses);
+        smooth(line);
         std::vector<Vec3f> across(line.size());
         std::vector<float> offset(line.size(), 0.0f);
         std::vector<std::uint8_t> split(line.size(), 0);
@@ -719,12 +766,13 @@ PartSet findAutoParts(const StrandSet& strands, const ScalpMesh& scalp, float sp
         // The offsets smoothed as the line was, the ends too (as if the line went on as it ends):
         // a part's end, where the roots are few and the split's gap wide, pulls its neighbours no
         // more than they pull it.
-        for (int pass = 0; pass < kFlowSmoothPasses; ++pass) {
+        eachPass([&](float share) {
             const std::vector<float> was = by;
             for (std::size_t i = 0; i < by.size(); ++i) {
-                by[i] = was[i > 0 ? i - 1 : 0] * 0.25f + was[i] * 0.5f + was[std::min(i + 1, by.size() - 1)] * 0.25f;
+                const float smoothed = was[i > 0 ? i - 1 : 0] * 0.25f + was[i] * 0.5f + was[std::min(i + 1, by.size() - 1)] * 0.25f;
+                by[i] = share < 1.0f ? was[i] + (smoothed - was[i]) * share : smoothed;
             }
-        }
+        });
         for (std::size_t i = 0; i < line.size(); ++i) line[i] += across[i] * by[i];
         try {
             out.parts.push_back(PartSet::fromPoints("auto" + std::to_string(out.parts.size() + 1), line, scalp));

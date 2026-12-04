@@ -1939,6 +1939,7 @@ const ViewResult& GroomSession::evaluate(const ViewRequest& request) {
             phase.next("session.graph");
             StrandsPtr strands = viewed->graph.evaluateStrands(shown, ctx);
             phase.next("session.after");
+            out.foundParts = viewed->graph.foundParts(shown);
             const StrandsPtr evaluated = strands;  // the node's result (before pinning or carrying)
             StrandsPtr pinned;  // it with its instances pinned to rest (the same points)
             out.movingGuides = movingGuidesOf(viewed->graph, shown, ctx);

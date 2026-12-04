@@ -509,7 +509,7 @@ struct DisplaySettings {
     // renders and exports never read it.
     bool hair = true;
     // Guides (off: their part lines and flow arrows hidden with them); `parts`: the part lines
-    // (the Part tool's), shown with the guides.
+    // (the Part tool's, and those auto Part nodes found), shown with the guides.
     bool guides = true, parts = true;
     // The brushes' hover outline of the guides a press would touch (the guides display's Highlight;
     // StrokeHost::highlightsGuides): hosts hand it to their brushes, the builder draws nothing of it.
@@ -596,6 +596,8 @@ struct DisplayInputs {
     MeshPtr scalp;
     HierarchyPtr hierarchy;
     PartsPtr parts;
+    // The lines Part nodes of partsFrom auto found (ViewResult::foundParts): drawn with `parts`, alike.
+    PartsPtr foundParts;
     FlowPtr flow;
     std::shared_ptr<const CardMesh> cards;
     std::vector<StrandMeshSource> strandMeshes;  // ViewResult::strandMeshes

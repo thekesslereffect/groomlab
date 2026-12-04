@@ -2517,7 +2517,7 @@ TEST(NodeVersions, AChangedDefaultKeepsTheFormerOneForNodesSavedBefore) {
     const nlohmann::json written = nlohmann::json::parse(saveGraphJson(doc));
     for (const nlohmann::json& n : written["nodes"]) {
         EXPECT_EQ(n["params"]["blend"].get<std::string>(), n["name"] == "old" ? "offsets" : "directions") << n["name"];
-        EXPECT_EQ(n["version"].get<int>(), n["name"] == "new" ? 3 : 1) << n["name"];
+        EXPECT_EQ(n["version"].get<int>(), n["name"] == "new" ? 4 : 1) << n["name"];
     }
     // An editor completing the params (what a host saves) gives the same.
     GraphEdit edit(saved);

@@ -1384,6 +1384,27 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
         self.assertEqual(drawn.content_hash(), gl.PartLines(gl.auto_parts(interpolated, head, 90.0, 0.15), head).content_hash())
         # (Below the cap's rim, with no guides, the strands blend the nearest ones: a softer split.)
         self.assertTrue(all(abs(q.x) < (0.08 if q.y > 0.3 else 0.15) for q in drawn.lines[0]))
+        # On the guides before Interpolate (finding alone): it finds them in the guides, and a painted
+        # Part after Interpolate opens those (the painted parts with what auto Parts before it found).
+        on_guides = gl.load_graph_json({
+            "version": 1,
+            "nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "guides", "type": "Guides"},
+                      {"name": "find", "type": "Part", "params": {"partsFrom": "auto", "strength": 0.0}},
+                      {"name": "scatter", "type": "Scatter", "params": {"density": 600.0}},
+                      {"name": "interpolate", "type": "Interpolate"},
+                      {"name": "part", "type": "Part"}, {"name": "output", "type": "Output"}],
+            "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},
+                            {"from": "scatter", "to": "interpolate", "input": "strands"},
+                            {"from": "guides", "to": "find", "input": "strands"},
+                            {"from": "find", "to": "interpolate", "input": "guides"},
+                            {"from": "scalp", "to": "interpolate", "input": "scalp"},
+                            {"from": "interpolate", "to": "part", "input": "strands"},
+                            {"from": "part", "to": "output", "input": "strands"}],
+            "output": "output"})
+        found = on_guides.graph.part_lines(on_guides.nodes_by_name["find"], ctx)
+        opened = on_guides.graph.part_lines(on_guides.nodes_by_name["part"], ctx)
+        self.assertIsInstance(found, gl.PartLines)
+        self.assertEqual(opened.content_hash(), found.content_hash())
 
     def test_flow(self):
         flow = gl.FlowSet()

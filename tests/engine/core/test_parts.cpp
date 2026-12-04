@@ -9,14 +9,18 @@
 #include <string>
 
 #include "groomlab/brush.h"
+#include "groomlab/display.h"
 #include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
 #include "groomlab/groom_file.h"
 #include "groomlab/groom_session.h"
 #include "groomlab/operator_state.h"
 #include "groomlab/operators.h"
+#include "groomlab/param_conditions.h"
 #include "groomlab/parts.h"
 #include "test_helpers.h"
+
+#include <nlohmann/json.hpp>
 
 namespace groomlab {
 namespace {
@@ -355,6 +359,170 @@ TEST(Parts, InterpolateFindsThePartingInItsGuides) {
     EXPECT_NEAR(found, drawn, 0.1f);
 }
 
+// The scene's guides into Interpolate, then Output: `onGuides` nodes (JSON, each named, taking
+// "strands") on the guides in turn before it, `onStrands` on its strands after it.
+std::string partedGraph(const std::vector<std::string>& onGuides, const std::string& interpolateParams,
+                        const std::vector<std::string>& onStrands = {}) {
+    std::string nodes = R"({"name": "scalp", "type": "Scalp"}, {"name": "guides", "type": "Guides"},
+        {"name": "scatter", "type": "Scatter", "params": {"density": 3000.0}},
+        {"name": "interpolate", "type": "Interpolate", )" + interpolateParams + R"(}, {"name": "output", "type": "Output"})";
+    std::string connections = R"({"from": "scalp", "to": "scatter", "input": "scalp"},
+        {"from": "scatter", "to": "interpolate", "input": "strands"}, {"from": "scalp", "to": "interpolate", "input": "scalp"})";
+    auto chain = [&](const std::vector<std::string>& list, std::string from) {
+        for (const std::string& node : list) {
+            nodes += ", " + node;
+            const std::string name = nlohmann::json::parse(node).at("name").get<std::string>();
+            connections += R"(, {"from": ")" + from + R"(", "to": ")" + name + R"(", "input": "strands"})";
+            from = name;
+        }
+        return from;
+    };
+    connections += R"(, {"from": ")" + chain(onGuides, "guides") + R"(", "to": "interpolate", "input": "guides"})";
+    connections += R"(, {"from": ")" + chain(onStrands, "interpolate") + R"(", "to": "output", "input": "strands"})";
+    return R"({"version": 1, "nodes": [)" + nodes + R"(], "connections": [)" + connections + R"(], "output": "output"})";
+}
+
+// The guides as strands (as a Curves node on them takes them).
+StrandSet guidesStrands(const GuideSet& guides) {
+    StrandSet out;
+    for (const Guide& g : guides.guides()) out.addStrand(g.id, g.points, {}, g.root);
+    return out;
+}
+
+StrandsPtr evaluateGraph(const Scene& scene, const std::string& graph, const std::string& partsJson = {}) {
+    GroomData d;
+    d.scalp = scene.plane;
+    d.guides = scene.guides;
+    d.partsJson = partsJson;
+    d.graphJson = graph;
+    return Groom(d).evaluate(1.0f, 0.0);
+}
+
+const char* kAutoPartOnGuides = R"({"name": "find", "type": "Part", "params": {"partsFrom": "auto", "strength": 0.0}})";
+
+TEST(Parts, AnAutoPartOnTheGuidesHandsWhatItFindsToInterpolate) {
+    // A Part of partsFrom auto on the guides, finding alone (strength 0), before an Interpolate
+    // keeping to the parts: the same strands as a version 3 Interpolate finding them itself (the
+    // same lines, the Part's defaults its fixed ones).
+    Scene scene;
+    const StrandsPtr own = evaluateGraph(scene, partedGraph({}, R"("version": 3, "params": {"neighbors": 6, "partsFrom": "auto"})"));
+    const StrandsPtr handed = evaluateGraph(scene, partedGraph({kAutoPartOnGuides}, R"("params": {"neighbors": 6})"));
+    const StrandsPtr none = evaluateGraph(scene, partedGraph({}, R"("params": {"neighbors": 6})"));
+    EXPECT_EQ(handed->contentHash(), own->contentHash());
+    EXPECT_LT(leftOfPartLean(*handed), leftOfPartLean(*none) - 0.1f) << "the parting found keeps the sides apart";
+    // Strength 0 hands the guides on as they came; above it, it leans them apart too.
+    const StrandsPtr leaned = evaluateGraph(
+        scene, partedGraph({R"({"name": "find", "type": "Part", "params": {"partsFrom": "auto", "width": 0.5}})"}, R"("params": {"neighbors": 6})"));
+    EXPECT_NE(leaned->contentHash(), handed->contentHash());
+    // Respecting no parts, Interpolate reads none of them.
+    const StrandsPtr ignored =
+        evaluateGraph(scene, partedGraph({kAutoPartOnGuides}, R"("params": {"neighbors": 6, "respectParts": false})"));
+    EXPECT_EQ(ignored->contentHash(), evaluateGraph(scene, partedGraph({}, R"("params": {"neighbors": 6, "respectParts": false})"))->contentHash());
+}
+
+TEST(Parts, TheNodesAfterAnAutoPartKeepToWhatItFound) {
+    // Clump (respecting parts always) and a Part opening the parts after an auto Part on the guides
+    // keep to the lines it found as to the same lines drawn.
+    Scene scene;
+    const PartSet found = findAutoParts(guidesStrands(*scene.guides), *scene.plane, 90.0f, 0.15f);
+    ASSERT_EQ(found.parts.size(), 1u);
+    const std::string drawn = found.toJson();
+    const std::string blend = R"("params": {"neighbors": 6, "respectParts": false})";
+    const std::string clump = R"({"name": "clump", "type": "Clump", "params": {"count": 200}})";
+    const std::string open = R"({"name": "open", "type": "Part", "params": {"width": 0.3}})";
+    for (const std::string& after : {clump, open}) {
+        const float handed = leftOfPartLean(*evaluateGraph(scene, partedGraph({kAutoPartOnGuides}, blend, {after})));
+        const float asDrawn = leftOfPartLean(*evaluateGraph(scene, partedGraph({}, blend, {after}), drawn));
+        const float without = leftOfPartLean(*evaluateGraph(scene, partedGraph({}, blend, {after})));
+        EXPECT_NEAR(handed, asDrawn, 1e-3f) << after;
+        EXPECT_GT(std::abs(handed - without), 0.02f) << after << ": no parts there";
+    }
+    // Drawn parts too: both kept to (the found ones after the drawn ones).
+    PartSet other;
+    other.parts.push_back(PartSet::fromPoints("other", {{0.1f, 0.0f, 0.2f}, {0.1f, 0.0f, 0.8f}}, *scene.plane));
+    PartSet both = other;
+    both.parts.push_back(found.parts[0]);
+    const float handedWithDrawn = leftOfPartLean(*evaluateGraph(scene, partedGraph({kAutoPartOnGuides}, blend, {open}), other.toJson()));
+    EXPECT_NEAR(handedWithDrawn, leftOfPartLean(*evaluateGraph(scene, partedGraph({}, blend, {open}), both.toJson())), 1e-3f);
+}
+
+TEST(Parts, AnAutoPartInACompoundHandsItsPartsOn) {
+    // Inside a compound on the guides: the nodes after the compound read what it found.
+    Scene scene;
+    const std::string compound = R"({"name": "find", "type": "Compound", "params": {"definition": {"graph": {"version": 1, "output": "p",
+        "nodes": [{"name": "in", "type": "Input", "params": {"name": "strands", "type": "Curves"}},
+                  {"name": "p", "type": "Part", "params": {"partsFrom": "auto", "strength": 0.0}}],
+        "connections": [{"from": "in", "to": "p", "input": "strands"}]}}}})";
+    const StrandsPtr inCompound = evaluateGraph(scene, partedGraph({compound}, R"("params": {"neighbors": 6})"));
+    const StrandsPtr alone = evaluateGraph(scene, partedGraph({kAutoPartOnGuides}, R"("params": {"neighbors": 6})"));
+    EXPECT_EQ(inCompound->contentHash(), alone->contentHash());
+    // Bypassed, it hands on nothing.
+    const StrandsPtr none = evaluateGraph(scene, partedGraph({}, R"("params": {"neighbors": 6})"));
+    const std::string bypassed = R"({"name": "find", "type": "Part", "bypass": true, "params": {"partsFrom": "auto", "strength": 0.0}})";
+    EXPECT_EQ(evaluateGraph(scene, partedGraph({bypassed}, R"("params": {"neighbors": 6})"))->contentHash(), none->contentHash());
+}
+
+TEST(Parts, AVersion2AutoPartHandsNothingOn) {
+    // Saved at version 2, an auto Part's lines stay its own: the nodes after it see the painted parts alone.
+    Scene scene;
+    const std::string open = R"({"name": "open", "type": "Part", "params": {"width": 0.3}})";
+    const std::string old = R"({"name": "find", "type": "Part", "version": 2, "params": {"partsFrom": "auto", "width": 1e-6}})";
+    const std::string blend = R"("params": {"neighbors": 6, "respectParts": false})";
+    EXPECT_EQ(evaluateGraph(scene, partedGraph({}, blend, {old, open}))->contentHash(),
+              evaluateGraph(scene, partedGraph({}, blend, {old}))->contentHash());
+}
+
+TEST(Parts, AVersion3InterpolateFindingItsOwnPartsKeepsItsResult) {
+    // Interpolate 4 retires partsFrom (an auto Part before it finds them): a groom saved with a
+    // version 3 Interpolate finding its own parts evaluates as it did, to the bit, and still shows it.
+    Scene scene;
+    const std::string saved = partedGraph({}, R"("version": 3, "params": {"neighbors": 6, "partsFrom": "auto"})");
+    const StrandsPtr strands = evaluateGraph(scene, saved);
+    if constexpr (test::kRecordedMath) EXPECT_EQ(strands->contentHash(), 0xe8f96d3370006fa4ull);
+    const GraphDocument doc = loadGraphJson(saved);
+    EXPECT_EQ(doc.graph.node(doc.nodesByName.at("interpolate")).nodeVersion(), 3);
+    // Shown on the saved node, not on a new one (param_conditions.h paramInVersion).
+    const nlohmann::json specs = nlohmann::json::parse(operatorSpecsJson());
+    bool seen = false;
+    for (const auto& op : specs) {
+        if (op.value("type", std::string()) != "Interpolate") continue;
+        seen = true;
+        EXPECT_EQ(op["version"], 4);
+        for (const auto& spec : op["params"]) {
+            if (spec["name"] != "partsFrom") continue;
+            EXPECT_TRUE(paramInVersion(spec, 3));
+            EXPECT_FALSE(paramInVersion(spec, 4));
+        }
+    }
+    EXPECT_TRUE(seen);
+}
+
+TEST(Parts, TheSessionShowsTheLinesAnAutoPartFound) {
+    // Every host draws ViewResult::foundParts with the painted parts (DisplayItemId::Parts).
+    Scene scene;
+    GroomData d;
+    d.scalp = scene.plane;
+    d.guides = scene.guides;
+    d.graphJson = partedGraph({kAutoPartOnGuides}, R"("params": {"neighbors": 6})");
+    GroomSession session(d);
+    ViewRequest request;
+    const ViewResult& view = session.evaluate(request);
+    EXPECT_FALSE(view.parts);
+    ASSERT_TRUE(view.foundParts);
+    ASSERT_EQ(view.foundParts->lines().size(), 1u);
+    for (const Vec3f& p : view.foundParts->lines()[0]) EXPECT_NEAR(p.x, 0.5f, 0.05f);
+    DisplayInputs in = DisplayInputs::fromView(view);
+    DisplaySettings settings;
+    DisplayBuilder builder;
+    const DisplayFrame& frame = builder.update(in, settings);
+    EXPECT_TRUE(frame.item(DisplayItemId::Parts).shown);
+    ASSERT_TRUE(frame.item(DisplayItemId::Parts).geometry);
+    EXPECT_FALSE(frame.item(DisplayItemId::Parts).geometry->positions.empty());
+    // Viewed before the Part: nothing found shows.
+    request.viewNode = "scatter";
+    EXPECT_FALSE(session.evaluate(request).foundParts);
+}
+
 TEST(Parts, PartOperatorOpensTheGap) {
     const auto plane = test::makePlane(8);
     auto strands = std::make_shared<StrandSet>();
@@ -648,6 +816,34 @@ TEST(FlowParts, APartFoundInFewGuidesRunsBetweenThem) {
         for (const auto& r : right) wrong += PartLines::separated(r, left[0]) ? 0 : 1;
         EXPECT_EQ(wrong, 0) << count << " guides: " << left.size() + right.size() << " near the part";
     }
+}
+
+TEST(FlowParts, SmoothnessEvensOutTheLines) {
+    // A parting combed with a wiggle (in x, the part running along z over the top): the smoother,
+    // the less the line found wiggles across; the default (0.25) the four passes it always made, and
+    // the Part node's own param.
+    const auto head = weldedSphere(40, 80, 1.0f);
+    const auto strands = combedStrands(*head, 1.0f, [](const Vec3f& p) {
+        return Vec3f(p.x < 0.08f * std::sin(9.0f * p.z) ? -1.0f : 1.0f, 0.0f, 0.3f);
+    }, 1200);
+    auto turning = [&](float smoothness) {
+        const PartSet found = findAutoParts(*strands, *head, 90.0f, 0.15f, smoothness);
+        EXPECT_EQ(found.parts.size(), 1u) << smoothness;
+        if (found.parts.empty()) return 0.0f;
+        const PartLines lines(found, *head);
+        const auto& line = lines.lines()[0];
+        float wiggle = 0.0f;  // (second differences across)
+        for (std::size_t i = 1; i + 1 < line.size(); ++i) wiggle += std::abs(line[i - 1].x - 2.0f * line[i].x + line[i + 1].x);
+        return wiggle;
+    };
+    const float rough = turning(0.0f), usual = turning(0.25f), smooth = turning(1.0f);
+    EXPECT_GT(rough, usual);
+    EXPECT_GT(usual, smooth);
+    EXPECT_EQ(findAutoParts(*strands, *head, 90.0f, 0.15f).contentHash(), findAutoParts(*strands, *head, 90.0f, 0.15f, 0.25f).contentHash());
+    EXPECT_NE(findAutoParts(*strands, *head, 90.0f, 0.15f, 0.3f).contentHash(), findAutoParts(*strands, *head, 90.0f, 0.15f).contentHash())
+        << "a share of a pass counts";
+    auto part = OperatorRegistry::instance().create(op::kPart);
+    EXPECT_DOUBLE_EQ(part->params().getDouble("smoothness"), 0.25);
 }
 
 TEST(FlowParts, HairCombedOneWayOrGatheredHasNoPart) {

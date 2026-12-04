@@ -242,14 +242,17 @@ and **Hide Guides** its guides; the other grooms stay as they are.
 - **Part:** pick **Part** and draw along the parting on the scalp; it is added when you release.
   Hair stops blending across the line, and a Part node opens the gap (its `width` sets how far).
   The Parts box lists and removes parts; **From Curves** makes parts from selected curves.
-- **Parts from the comb:** if you combed the parting into the guides, set the Part node's
-  `partsFrom` to `auto` instead of drawing. It finds the lines the hair flows away from on both
-  sides and opens them like drawn parts. Raise `splitAngle` (90 degrees) to find only sharp
-  partings, lower it for soft ones; `minPartLength` drops short splits like the center of a whorl.
-  These parts only open the gap: Interpolate and Clump still blend across them (set Interpolate's
-  own `partsFrom` to `auto` too, or draw the part, if they must not). Nothing found, the node
-  says so in its note: the split may be softer than `splitAngle`, or the roots stand almost
-  straight up (the flow is each strand's first segment along the scalp).
+- **Parts from the comb:** if you combed the parting into the guides, add a Part node on the
+  guides, before Interpolate, and set its `partsFrom` to `auto` instead of drawing. It finds the
+  lines the hair flows away from on both sides and draws them in red like drawn parts. Every node
+  after it keeps to them: Interpolate and Clump stop blending across the parting, and a second Part
+  node on the strands (`partsFrom` `painted`) opens the gap. The Part on the guides leans the guides
+  apart too; set its `strength` to 0 to only find the parts. Raise `splitAngle` (90 degrees) to find
+  only sharp partings, lower it for soft ones; `minPartLength` drops short splits like the center
+  of a whorl; `smoothness` evens out the lines. Nothing found, the node says so in its note: the
+  split may be softer than `splitAngle`, or the roots stand almost straight up (the flow is each
+  strand's first segment along the scalp). Interpolates in grooms saved before this that found
+  their own parts (`partsFrom` `auto`) still do.
 - **Regions:** to keep whole areas apart (bangs from the sides, modeled tubes), give each group of
   guides a value of its own in a guide map (Tubes to Curves does it a tube at a time), or paint a
   color map on the scalp, one color per region, and name it in Interpolate's `regionMap` (or plug a

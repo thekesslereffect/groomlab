@@ -153,9 +153,11 @@ groomlab.set_part_strength(groom, "crown", 0.5)           # a soft part (1: hard
   BlendNeighbors' neighbours across it weigh that share, a Clump's centers across it are as many times
   as far, and the Part node opens it that much. 0 is no part. Stored on the part (`strength` in its
   JSON, only below 1), so saved parts stay hard (`groomLabParts -strength name 0.5` in Maya).
-- **Parts found in the guides:** Interpolate's `partsFrom` `auto` (advanced, with `respectParts`)
-  keeps the hair apart where its guides split (flowing away to both sides of a line, as the Part
-  node's `partsFrom` auto finds them), with no part drawn.
+- **Parts found in the guides:** a Part node set to `partsFrom` `auto` on the guides, before
+  Interpolate, finds where they split (flowing away to both sides of a line), and every node after it
+  keeps to those parts as to drawn ones: Interpolate and Clump never blend across them, and a Part
+  node on the strands opens them. Interpolates saved before version 4 that find their own
+  (`partsFrom` `auto`) keep doing so; new ones have no `partsFrom` (`retiredIn` 4).
 
 - **No mixing:** `Interpolate` and `Clump` never take a guide or a clump center from the other
   side of a part. Their `respectParts` parameter is on by default. To keep whole areas apart
@@ -167,19 +169,25 @@ groomlab.set_part_strength(groom, "crown", 0.5)           # a soft part (1: hard
   `strength` and `width` parameters are mappable, `profile` sets the lean root to tip, and `part`
   limits it to one part.
 - **Auto parts:** set the Part node's `partsFrom` to `auto` and it finds the parts
-  itself, where the hair it takes flows away to both sides of a line (a parting combed into the
-  guides), and opens them as it opens drawn ones (`width`, `strength`, `profile`). `splitAngle`
-  (degrees, 90) is how sharply the hair must split, between its flow on the two sides; lower finds
-  softer partings. `minPartLength` (a share of the scalp's size, 0.15) drops shorter splits, such as a
-  whorl's center. The flow is the strands' own: each one's first segment along the scalp,
-  smoothed over 5% of the scalp's size, so the parts move smoothly as you groom. Found parts are
-  the node's alone: Interpolate and Clump keep to drawn parts (they run before Part); to keep
-  Interpolate's blend apart too, set its own `partsFrom` to `auto` (it finds them in the guides).
-  The GPU preview opens the parts an auto Part found at its last evaluation: while you drag or
-  brush upstream of it they stay where they were, and the release finds them again (dragging
-  `splitAngle` or `minPartLength` previews on the CPU). Scripted,
+  itself, where the hair it takes (strands or guides) flows away to both sides of a line (a parting
+  combed into the guides), and opens them as it opens drawn ones (`width`, `strength`, `profile`).
+  `splitAngle` (degrees, 90) is how sharply the hair must split, between its flow on the two sides;
+  lower finds softer partings. `minPartLength` (a share of the scalp's size, 0.15) drops shorter
+  splits, such as a whorl's center. `smoothness` (0-1, 0.25) evens out the lines' wiggles: 0 keeps
+  them as the hair splits from root to root, 1 is four times as smooth. The flow is the strands'
+  own: each one's first segment along the scalp, smoothed over 5% of the scalp's size, so the parts
+  move smoothly as you groom. Every host draws the lines found in red with the drawn parts (with the
+  guides). The nodes after it keep to what it finds, as to drawn parts (Part nodes from version 3):
+  put it on the guides, before Interpolate, and Interpolate, Clump and BlendNeighbors never blend
+  across the parting, and a Part node on the strands after them (`partsFrom` `painted`: the drawn
+  parts and those found) opens it. On the guides it also leans them apart like the strands; at
+  `strength` 0 it only finds the parts and hands the guides on as they came. Nodes before it never
+  see what it finds, and Part nodes saved at version 2 keep what they find to themselves. The GPU
+  preview opens the parts an auto Part found at its last evaluation: while you drag or brush
+  upstream of it they stay where they were, and the release finds them again (dragging
+  `splitAngle`, `minPartLength` or `smoothness` previews on the CPU). Scripted,
   `graph.part_lines(node_id, ctx)` gives the lines a Part node opens and
-  `groomlab_core.auto_parts(strands, scalp, split_angle, min_length)` finds them.
+  `groomlab_core.auto_parts(strands, scalp, split_angle, min_length, smoothness)` finds them.
 - **Storage:** parts are stored bound to the scalp (face and barycentric coordinates). They
   follow a deforming scalp, draw red with the guides, and travel in groom files.
 - **Sides:** sides are measured on the rest pose. Hair past either end of a part has no side, so

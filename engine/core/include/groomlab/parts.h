@@ -109,6 +109,10 @@ public:
     // `key` too (contentHash, sideHash): a Part node's strength, number or map, softening them. Made
     // firmer by firmness given before (a compound's Part nodes and those after it): the firmest counts.
     std::shared_ptr<const PartLines> withFirmness(Firmness firmness, std::uint64_t key) const;
+    // The lines of every set in `sets` as one, in their order (each keeps its parts' names, strengths
+    // and firmness): the painted parts and those Part nodes of partsFrom auto found before a node
+    // (Graph: the "parts" external). Null without any line; the one set itself when only it has some.
+    static std::shared_ptr<const PartLines> joined(const std::vector<std::shared_ptr<const PartLines>>& sets);
     // Part `part`'s strength (Part::strength), 1 for none.
     float strengthOf(int part) const {
         return part >= 0 && static_cast<std::size_t>(part) < strengths_.size() ? strengths_[static_cast<std::size_t>(part)] : 1.0f;
@@ -127,6 +131,7 @@ public:
     std::uint64_t sideHash() const { return sideHash_; }
 
 private:
+    PartLines() = default;
     // A box over the rest segments [first, last) of a part's line; leaves hold a few segments,
     // inner nodes two children (indices into the part's tree, root first).
     struct SegmentNode {
@@ -177,7 +182,8 @@ using PartsPtr = std::shared_ptr<const PartLines>;
 //     coarse scalp); in each joined set the longest path (two sweeps of shortest paths) is a
 //     part, the split edges joined to it dropped, until what is left is shorter than `minLength`
 //     (a share of the scalp's size). A whorl's center splits over a few edges only.
-//  5. Each part is resampled every R/2 and smoothed (four passes of 1/4, 1/2, 1/4, the ends kept).
+//  5. Each part is resampled every R/2 and smoothed (`smoothness` x 16 passes of 1/4, 1/2, 1/4, a
+//     share of one the last, the ends kept: four at the default 0.25).
 //     Each point then moves across the line onto the split between the roots near it (within R/2
 //     along the line and R of it): the offset, within R/2, that best divides those flowing back
 //     from those flowing on, each weighed by how much it flows across (the middle of the best
@@ -189,6 +195,7 @@ using PartsPtr = std::shared_ptr<const PartLines>;
 // Pure and deterministic: the same strands and scalp give the same parts, at any thread count,
 // and k times as big a groom gives the same parts k times as big. Empty without strands rooted on
 // the scalp or without a split.
-PartSet findAutoParts(const StrandSet& strands, const ScalpMesh& scalp, float splitAngleDegrees, float minLength);
+PartSet findAutoParts(const StrandSet& strands, const ScalpMesh& scalp, float splitAngleDegrees, float minLength,
+                      float smoothness = 0.25f);
 
 }  // namespace groomlab
