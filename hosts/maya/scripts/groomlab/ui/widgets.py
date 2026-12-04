@@ -312,6 +312,137 @@ def guard_wheel(root):
         widget.setProperty("groomlabWheelGuard", True)
 
 
+# -- Alt + middle drag scrolls ------------------------------------------------------------------
+#
+# As in Maya's Attribute Editor (issue #160): holding Alt and the middle button anywhere over a
+# panel's scrolling area (the tools window, the graph's params, a list in them) drags it, the
+# content following the pointer up and down, over its fields too. One filter on the application
+# serves every panel drag_scroll marked; a panel not marked (the graph's canvas, Maya's own) keeps
+# Alt + middle for itself.
+
+
+def _drag_scroll_area(widget):
+    """The scrolling area an Alt + middle drag at `widget` moves: the nearest one round it that can
+    scroll up and down, inside a panel drag_scroll marked (a list in the panel scrolls itself while
+    it can); None outside them."""
+    area, marked = None, False
+    w = widget
+    while w is not None:
+        if isinstance(w, QtWidgets.QAbstractScrollArea) and not isinstance(w, QtWidgets.QGraphicsView):
+            bar = w.verticalScrollBar()
+            if area is None and bar is not None and bar.maximum() > bar.minimum():
+                area = w
+            if w.property("groomlabDragScroll"):
+                marked = True
+                break
+        w = w.parentWidget()
+    return area if marked else None
+
+
+_HOVER_EVENTS = (QtCore.QEvent.Enter, QtCore.QEvent.Leave, QtCore.QEvent.HoverEnter, QtCore.QEvent.HoverMove,
+                 QtCore.QEvent.HoverLeave)
+
+
+def _unhover(widget, stop):
+    """`widget` and its parents up to `stop` shown as the pointer left them (their hover look: a
+    field, drop-down or slider under an Alt + middle drag is not being used): a leave event each
+    (a widget's own hover flag) and Qt's under-the-mouse state cleared (the theme's :hover)."""
+    w = widget
+    while w is not None:
+        if w.testAttribute(QtCore.Qt.WA_UnderMouse):
+            w.setAttribute(QtCore.Qt.WA_UnderMouse, False)
+            QtWidgets.QApplication.sendEvent(w, QtCore.QEvent(QtCore.QEvent.Leave))
+            if w.testAttribute(QtCore.Qt.WA_Hover):
+                try:
+                    zero = QtCore.QPointF(-1, -1)
+                    hover = QtGui.QHoverEvent(QtCore.QEvent.HoverLeave, zero, zero, zero)
+                except TypeError:  # PySide2: (type, pos, oldPos)
+                    hover = QtGui.QHoverEvent(QtCore.QEvent.HoverLeave, QtCore.QPoint(-1, -1), QtCore.QPoint(-1, -1))
+                QtWidgets.QApplication.sendEvent(w, hover)
+            w.update()
+        if w is stop:
+            break
+        w = w.parentWidget()
+
+
+class _DragScroll(QtCore.QObject):
+    """The application's filter drag_scroll installs: a press of the middle button with Alt in a
+    marked panel starts a drag (the press goes no further: no field under it takes it, and none
+    stays highlighted as if in use, nor lights up as the drag passes it), the moves scroll it, the
+    release ends it (Qt then gives the hover to whatever is under the pointer)."""
+
+    def __init__(self, parent=None):
+        super(_DragScroll, self).__init__(parent)
+        self.setObjectName("groomlabDragScroll")
+        self.area = None  # the area being dragged
+        self.start_y = 0
+        self.start_value = 0
+
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if kind == QtCore.QEvent.MouseButtonPress:
+            if (self.area is None and event.button() == QtCore.Qt.MiddleButton
+                    and qt.to_int(event.modifiers()) & qt.to_int(QtCore.Qt.AltModifier)
+                    and isinstance(obj, QtWidgets.QWidget)):
+                area = _drag_scroll_area(obj)
+                if area is not None:
+                    _unhover(obj, area)  # before the drag starts: its own leave events pass
+                    self.area = area
+                    self.start_y = qt.event_global_pos(event).y()
+                    self.start_value = area.verticalScrollBar().value()
+                    QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.ClosedHandCursor)
+                    return True
+            return False
+        if self.area is None:
+            return False
+        if kind in _HOVER_EVENTS:
+            return True
+        if kind == QtCore.QEvent.MouseMove:
+            if not alive(self.area):
+                self.stop()
+                return False
+            bar = self.area.verticalScrollBar()
+            bar.setValue(self.start_value - (qt.event_global_pos(event).y() - self.start_y))
+            return True
+        if kind == QtCore.QEvent.MouseButtonRelease and event.button() == QtCore.Qt.MiddleButton:
+            self.stop()
+            return True
+        if kind == QtCore.QEvent.MouseButtonDblClick:
+            return True
+        if kind in (QtCore.QEvent.ApplicationDeactivate, QtCore.QEvent.WindowDeactivate):
+            self.stop()
+        return False
+
+    def stop(self):
+        if self.area is not None:
+            self.area = None
+            QtWidgets.QApplication.restoreOverrideCursor()
+
+
+def drag_scroll(area):
+    """Alt + middle drag scrolls `area` (a QAbstractScrollArea: a panel's scrolling column) and the
+    lists in it. The application's filter is installed once (one left by a reloaded GroomLab is
+    replaced)."""
+    area.setProperty("groomlabDragScroll", True)
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        return
+    current = _drag_filter[0]
+    if current is not None and alive(current):
+        return
+    for old in app.findChildren(QtCore.QObject, "groomlabDragScroll"):
+        try:
+            app.removeEventFilter(old)
+            old.deleteLater()
+        except RuntimeError:
+            pass
+    _drag_filter[0] = _DragScroll(app)
+    app.installEventFilter(_drag_filter[0])
+
+
+_drag_filter = [None]
+
+
 # -- Maya quitting -------------------------------------------------------------------------------
 #
 # Maya does not delete its docks' widgets when it quits, nor finalize Python: the panels' wrappers

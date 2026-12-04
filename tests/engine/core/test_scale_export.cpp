@@ -252,6 +252,16 @@ TEST(ScaleExport, BakedMapsHoldTheScalesHeightsAndNormals) {
     std::size_t checked = 0;
     for (const ScaleMesh::Scale& s : mesh->scales) {
         const Vec3f middle = s.origin + s.y * 0.5f;
+        // (Not one a neighbour overlaps near its middle: the stacking raises one of the two.)
+        const float near = s.x.length();
+        bool overlapped = false;
+        for (const ScaleMesh::Scale& o : mesh->scales) {
+            if (o.id == s.id || (o.origin - s.origin).length() > 2.0f * (o.y.length() + s.y.length())) continue;
+            for (std::uint32_t v = o.firstVertex; v < o.firstVertex + o.vertexCount && !overlapped; ++v) {
+                overlapped = (mesh->points[v] - middle).length() < near;
+            }
+        }
+        if (overlapped) continue;
         const SurfacePoint under = sc.skin->closestPoint(middle);
         const ScalpMesh::UV uv = sc.skin->uvAt(under.root);
         if (uv[1] < 0.15f || uv[1] > 0.85f) continue;  // (the poles squeeze the uvs)

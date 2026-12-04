@@ -1721,5 +1721,44 @@ TEST(Display, HiddenGroupsAndHiddenGuidesAreNotDrawn) {
     EXPECT_EQ(drawn("bangs nape"), 0u);
 }
 
+TEST(Display, ScalesFollowAWidthEditThatKeepsThePoints) {
+    // Issue 165: a scale's breadth is its strand's root width, though not scaled by width as an
+    // instance is (scaleByWidth): a Width edit (a value, a painted map picked) keeps every point
+    // (StrandChanges::pointsKept), and the scales must still be built again, as wide as the width.
+    auto graph = [](const std::string& width) {
+        return std::string(R"({"version": 1, "nodes": [
+            {"name": "scalp", "type": "Scalp"},
+            {"name": "scatter", "type": "Scatter", "params": {"density": 40.0, "length": 0.3}},
+            {"name": "width", "type": "Width", "params": {"width": )") + width + R"(}},
+            {"name": "scales", "type": "Scales"},
+            {"name": "output", "type": "Output"}],
+          "connections": [
+            {"from": "scalp", "to": "scatter", "input": "scalp"},
+            {"from": "scatter", "to": "width", "input": "strands"},
+            {"from": "width", "to": "scales", "input": "strands"},
+            {"from": "scales", "to": "output", "input": "strands"}],
+          "output": "output"})";
+    };
+    GroomData data;
+    data.scalp = test::makeSphere(16, 32, 1.0f);
+    data.graphJson = graph("0.05");
+    GroomSession session(data);
+    DisplaySettings settings;
+    DisplayBuilder builder;
+    const ViewResult& first = session.evaluate(ViewRequest{});
+    ASSERT_TRUE(first.strands && first.strands->instances()) << (first.errors.empty() ? "" : first.errors.front());
+    const DisplayFrame& shown = builder.update(DisplayInputs::fromView(first), settings);
+    ASSERT_TRUE(shown.item(DisplayItemId::Scales).geometry && shown.item(DisplayItemId::Scales).shown);
+    const auto before = shown.item(DisplayItemId::Scales).geometry;
+    const std::vector<float> positions = before->positions;
+    session.setGraphJson(graph("0.1"));
+    const ViewResult& wider = session.evaluate(ViewRequest{});
+    ASSERT_TRUE(wider.strands);
+    const DisplayFrame& again = builder.update(DisplayInputs::fromView(wider), settings);
+    EXPECT_TRUE(again.item(DisplayItemId::Scales).rebuilt);
+    ASSERT_TRUE(again.item(DisplayItemId::Scales).geometry);
+    EXPECT_NE(again.item(DisplayItemId::Scales).geometry->positions, positions);
+}
+
 }  // namespace
 }  // namespace groomlab

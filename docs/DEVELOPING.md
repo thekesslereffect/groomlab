@@ -1283,7 +1283,7 @@ scrubs relative to the press (the field's width is the range; Shift a tenth as f
 of ten; the drag stays in the range); a click opens the inline edit with the number selected
 (Enter, Tab or clicking away sets, Escape restores; it takes arithmetic, `parseNumberExpression`:
 `0.5*2`, `1/3`, `,` as the decimal point); focused, Enter or F2 types and the arrows nudge a step
-(Shift ten), and the wheel steps only a focused field (it never steals a panel's scrolling). A
+(Shift ten), and the wheel steps only a focused field (it never steals a panel's scrolling); Alt + middle drag over a panel scrolls it, the content following the pointer (Maya: `widgets.drag_scroll`, issue #160). A
 number typed past the range widens it within the limits (a Maya soft range: the node panel's
 ranges fit each param's default). A driven param's field takes `ui.driven` (`setStateColor`). `overlay.h`'s
 `OverlayHost` is the central widget: the

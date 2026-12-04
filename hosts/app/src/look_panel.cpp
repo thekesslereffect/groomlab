@@ -50,6 +50,7 @@ LookPanel::LookPanel(QWidget* parent) : QWidget(parent) {
     outer->setContentsMargins(0, 0, 0, 0);
     auto* scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
+    dragScroll(scroll);
     scroll->setFrameShape(QFrame::NoFrame);
     auto* host = new QWidget(scroll);
     auto* layout = new QVBoxLayout(host);

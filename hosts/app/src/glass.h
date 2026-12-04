@@ -40,6 +40,11 @@ namespace groomlab::app {
 void guardWheel();
 // A field guardWheel covers: a spin box, combo box or slider (a scroll bar is not: it scrolls).
 bool wheelGuarded(const QWidget* widget);
+// Alt + middle drag over `area` (a panel's scrolling column) scrolls it, the content following the
+// pointer, as Maya's Attribute Editor does (issue #160): over its fields too, which neither take
+// the press nor light up; a list in it scrolls itself while it can. One filter on the application,
+// installed by the first call. Maya: widgets.drag_scroll.
+void dragScroll(QAbstractScrollArea* area);
 
 // An icon from the resources (hosts/app/icons/*.svg) tinted to one color (its own colors become
 // alpha), `size` pixels square at the device pixel ratio.

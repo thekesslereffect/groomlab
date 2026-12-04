@@ -171,6 +171,7 @@ class TubesWindow(QtWidgets.QWidget):
         self.status.setStyleSheet("background: transparent;")
         scroll = QtWidgets.QScrollArea()
         scroll.setObjectName("tubesStatusScroll")
+        widgets.drag_scroll(scroll)
         scroll.setWidget(self.status)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.NoFrame)

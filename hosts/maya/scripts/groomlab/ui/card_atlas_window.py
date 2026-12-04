@@ -213,6 +213,7 @@ class CardAtlasPanel(QtWidgets.QWidget):
         # ---- The side column (right): the atlas, its blocks, the picked block, the exports.
         scroll = QtWidgets.QScrollArea()
         scroll.setObjectName("cardAtlasSide")
+        widgets.drag_scroll(scroll)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)

@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <set>
 
@@ -19,6 +20,7 @@
 #include "groomlab/groom_session.h"
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/operators.h"
+#include "groomlab/random.h"
 #include "groomlab/scales.h"
 #include "test_helpers.h"
 
@@ -239,7 +241,7 @@ TEST(Scales, ConformKeepsEveryVertexAboveTheSkin) {
     float highestRigid = 0.0f;
     for (const Vec3f& p : rigid->points) highestRigid = std::max(highestRigid, heightAbove(*sg.skin, p));
     const float plate = 0.8f * 0.14f;  // the plate's height at its root width (the dome and keel)
-    EXPECT_LT(highestBent, 0.02f + 1.5f * plate);
+    EXPECT_LT(highestBent, 0.02f + 4.5f * plate);  // (where plates overlap, tipped up over a few)
     EXPECT_GT(highestRigid, highestBent + 0.05f);
     // Normals still face out.
     std::size_t outward = 0;
@@ -288,6 +290,263 @@ TEST(Scales, TileAndLiftRaiseTheTips) {
     const float plateHeight = 0.5f * 0.14f;
     EXPECT_NEAR(tiled.first - flat.first, plateHeight, 0.4f * plateHeight);
     EXPECT_GT(lifted.first, tiled.first + 0.1f);  // 10 degrees more over a length of 1
+}
+
+// The Scales node on strands made by hand (on `skin`), flat (no tile, lift, stack or randomness).
+std::shared_ptr<const ScaleMesh> scalesOn(const MeshPtr& skin, const StrandsPtr& strands, double tile = 0.0, double lift = 0.0) {
+    auto op = OperatorRegistry::instance().create(op::kScales);
+    op->params().set("prototype", std::string("groomlab:scale"));
+    op->params().set("scaleRandom", 0.0);
+    op->params().set("spinRandom", 0.0);
+    op->params().set("stack", 0.0);
+    op->params().set("tile", tile);
+    op->params().set("lift", lift);
+    ExternalInputs ext;
+    ext.set("scalp", skin, skin->surfaceHash());
+    EvalContext ctx;
+    ctx.externals = &ext;
+    const StrandsPtr out = valueAs<StrandsPtr>(op->evaluate(ctx, {Value(strands)}));
+    return buildScaleMesh(*out, skin);
+}
+
+// Straight strands along `dir` on the plane (normal +Y), each `length` long and `width` wide.
+StrandsPtr strandsOnPlane(const ScalpMesh& plane, const std::vector<Vec3f>& roots, Vec3f dir, float length, float width) {
+    auto strands = std::make_shared<StrandSet>();
+    StrandId id = 1;
+    for (const Vec3f& root : roots) {
+        strands->addStrand(id++, {root, root + dir * (0.5f * length), root + dir * length}, {width, width, width}, plane.closestPoint(root).root);
+    }
+    return strands;
+}
+
+TEST(Scales, APlateOverTheSkinsEdgeKeepsItsShape) {
+    // The same plate in the middle of a plane and hanging off its edge (x 4): past the edge it
+    // carries on flat, as long and as high as in the middle, not crushed onto the edge.
+    const MeshPtr plane = test::makePlane(8, 4.0f);
+    const float length = 1.5f;
+    auto extent = [&](const Vec3f& root) {
+        const auto mesh = scalesOn(plane, strandsOnPlane(*plane, {root}, {1, 0, 0}, length, 0.6f));
+        float far = -1e9f, high = -1e9f, low = 1e9f;
+        for (const Vec3f& p : mesh->points) {
+            far = std::max(far, p.x - root.x);
+            high = std::max(high, p.y);
+            low = std::min(low, p.y);
+        }
+        return std::array<float, 3>{far, high, low};
+    };
+    const auto inside = extent({1.0f, 0.0f, 2.0f});
+    const auto overEdge = extent({3.3f, 0.0f, 2.0f});
+    EXPECT_NEAR(inside[0], length, 0.02f);
+    EXPECT_NEAR(overEdge[0], inside[0], 1e-3f);  // as long
+    EXPECT_NEAR(overEdge[1], inside[1], 1e-3f);  // as high
+    EXPECT_GT(overEdge[2], -1e-4f);              // never under the skin's plane
+}
+
+// Each scale's bounding sphere (middle, radius), for rays to pass the scales they miss.
+std::vector<std::pair<Vec3f, float>> scaleBounds(const ScaleMesh& mesh) {
+    std::vector<std::pair<Vec3f, float>> out;
+    for (const ScaleMesh::Scale& sc : mesh.scales) {
+        Vec3f lo = mesh.points[sc.firstVertex], hi = lo;
+        for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) {
+            const Vec3f& p = mesh.points[v];
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        }
+        out.push_back({(lo + hi) * 0.5f, 0.5f * (hi - lo).length() + 1e-5f});
+    }
+    return out;
+}
+
+// Where a ray from `origin` along unit `dir` passes through each scale: the scale's first and last hit.
+std::map<std::uint32_t, std::pair<float, float>> throughScales(const ScaleMesh& mesh, const std::vector<std::pair<Vec3f, float>>& bounds,
+                                                               const Vec3f& origin, const Vec3f& dir) {
+    std::map<std::uint32_t, std::pair<float, float>> out;
+    for (std::uint32_t k = 0; k < mesh.scales.size(); ++k) {
+        const Vec3f m = bounds[k].first - origin;
+        if ((m - dir * m.dot(dir)).length() > bounds[k].second) continue;
+        const ScaleMesh::Scale& sc = mesh.scales[k];
+        for (std::size_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
+            const Vec3f& a = mesh.points[mesh.triangles[3 * t]];
+            const Vec3f e1 = mesh.points[mesh.triangles[3 * t + 1]] - a, e2 = mesh.points[mesh.triangles[3 * t + 2]] - a;
+            const Vec3f pv = dir.cross(e2);
+            const float det = e1.dot(pv);
+            if (std::abs(det) < 1e-14f) continue;
+            const Vec3f tv = origin - a;
+            const float u = tv.dot(pv) / det;
+            if (u < 0.0f || u > 1.0f) continue;
+            const Vec3f qv = tv.cross(e1);
+            const float v = dir.dot(qv) / det;
+            if (v < 0.0f || u + v > 1.0f) continue;
+            const float d = e2.dot(qv) / det;
+            auto [it, fresh] = out.try_emplace(k, d, d);
+            if (!fresh) {
+                it->second.first = std::min(it->second.first, d);
+                it->second.second = std::max(it->second.second, d);
+            }
+        }
+    }
+    return out;
+}
+
+// The deepest any two scales pass into each other along the rays (0: none do).
+float deepestOverlap(const ScaleMesh& mesh, const std::vector<std::pair<Vec3f, Vec3f>>& rays, std::size_t* crossing = nullptr) {
+    const auto bounds = scaleBounds(mesh);
+    float deepest = 0.0f;
+    if (crossing) *crossing = 0;
+    for (const auto& [origin, dir] : rays) {
+        const auto hits = throughScales(mesh, bounds, origin, dir);
+        bool crossed = false;
+        for (auto a = hits.begin(); a != hits.end(); ++a) {
+            for (auto b = std::next(a); b != hits.end(); ++b) {
+                const float depth = std::min(a->second.second - b->second.first, b->second.second - a->second.first);
+                if (depth > 0.0f) {
+                    deepest = std::max(deepest, depth);
+                    crossed = true;
+                }
+            }
+        }
+        if (crossing && crossed) ++*crossing;
+    }
+    return deepest;
+}
+
+TEST(Scales, OverlappingScalesStackWithoutCuttingThrough) {
+    const MeshPtr plane = test::makePlane(8, 4.0f);
+    std::vector<std::pair<Vec3f, Vec3f>> rays;  // straight down through the plane's middle
+    for (int i = 0; i < 80; ++i) {
+        for (int j = 0; j < 80; ++j) rays.push_back({Vec3f{0.5f + 0.0375f * static_cast<float>(i), 1.0f, 0.5f + 0.0375f * static_cast<float>(j)}, Vec3f{0, -1, 0}});
+    }
+    const float plateHeight = 0.8f * 0.14f;
+    // Side by side, half overlapping.
+    const auto beside = scalesOn(plane, strandsOnPlane(*plane, {{1.0f, 0, 2.0f}, {1.0f, 0, 2.35f}}, {1, 0, 0}, 1.5f, 0.8f));
+    EXPECT_LT(deepestOverlap(*beside, rays), 0.02f * plateHeight);
+    float highest = 0.0f;
+    for (const Vec3f& p : beside->points) highest = std::max(highest, p.y);
+    EXPECT_LT(highest, 2.5f * plateHeight);  // one just over the other, no higher
+    // One behind the other: the one upstream (nearer the roots along the flow) lies on top, its
+    // tip over the other's base.
+    const auto inLine = scalesOn(plane, strandsOnPlane(*plane, {{1.0f, 0, 2.0f}, {2.0f, 0, 2.1f}}, {1, 0, 0}, 1.5f, 0.8f));
+    EXPECT_LT(deepestOverlap(*inLine, rays), 0.02f * plateHeight);
+    const auto over = throughScales(*inLine, scaleBounds(*inLine), {2.3f, 1.0f, 2.05f}, {0, -1, 0});
+    ASSERT_EQ(over.size(), 2u);
+    const auto upstream = inLine->scales[0].strand == 1 ? 0u : 1u;
+    EXPECT_LT(over.at(upstream).second, over.at(1u - upstream).first);  // hit first from above
+    // Many, crowded at random on the plane, in a few directions: none through another.
+    std::vector<Vec3f> roots;
+    for (int k = 0; k < 60; ++k) {
+        roots.push_back({0.4f + 2.4f * unitFloat(hash64(static_cast<std::uint64_t>(k))), 0.0f,
+                         0.4f + 3.2f * unitFloat(hash64(static_cast<std::uint64_t>(k) + 1000))});
+    }
+    const Vec3f along = Vec3f{1.0f, 0.0f, 0.2f}.normalized();
+    const auto crowd = scalesOn(plane, strandsOnPlane(*plane, roots, along, 1.2f, 0.6f), 1.0, 4.0);
+    std::size_t crossing = 0;
+    const float deepest = deepestOverlap(*crowd, rays, &crossing);
+    EXPECT_LT(crossing, rays.size() / 200) << "deepest " << deepest;
+    EXPECT_LT(deepest, 0.1f * 0.6f * 0.14f);
+    // Each keeps its shape (moved as one plate: on a plane, the same distances between its
+    // vertices as it has alone), so none warps.
+    float warp = 0.0f;
+    for (std::size_t k = 0; k < 12; ++k) {
+        const ScaleMesh::Scale& sc = crowd->scales[k];
+        const auto alone = scalesOn(plane, strandsOnPlane(*plane, {roots[sc.strand - 1]}, along, 1.2f, 0.6f), 1.0, 4.0);
+        ASSERT_EQ(alone->vertexCount(), sc.vertexCount);
+        for (std::uint32_t v = 1; v < sc.vertexCount; v += 3) {
+            const float stacked = (crowd->points[sc.firstVertex + v] - crowd->points[sc.firstVertex]).length();
+            const float own = (alone->points[v] - alone->points[0]).length();
+            warp = std::max(warp, std::abs(stacked - own));
+        }
+    }
+    EXPECT_LT(warp, 1e-3f);
+}
+
+// Omar_Test_014_scales (issue 161): a sheet 76 units square standing up (Y), bowed out along X
+// across Z, scales scattered at random down it, randomness off: none cuts through another, none
+// stands off the skin more than a few plates deep.
+TEST(Scales, TheIssueSceneStacksCleanly) {
+    const float xs[11] = {-2.737f, -1.55f, -0.49f, 0.34f, 0.85f, 1.041f, 0.85f, 0.34f, -0.49f, -1.55f, -2.737f};
+    std::vector<Vec3f> points;
+    std::vector<ScalpMesh::Triangle> tris;
+    for (int r = 0; r <= 10; ++r) {  // r across (z), c down (y)
+        for (int c = 0; c <= 10; ++c) points.push_back({xs[r], 171.496f - 7.6353f * static_cast<float>(c), 38.176f - 7.6353f * static_cast<float>(r)});
+    }
+    auto at = [](int r, int c) { return r * 11 + c; };
+    for (int r = 0; r < 10; ++r) {
+        for (int c = 0; c < 10; ++c) {
+            tris.push_back({at(r, c), at(r, c + 1), at(r + 1, c)});
+            tris.push_back({at(r + 1, c), at(r, c + 1), at(r + 1, c + 1)});
+        }
+    }
+    MeshPtr sheet = std::make_shared<const ScalpMesh>(std::move(points), std::move(tris));
+    if (sheet->normal(sheet->closestPoint({1.0f, 133.0f, 0.0f}).root).x < 0.0f) {  // facing out (+X)
+        std::vector<ScalpMesh::Triangle> flipped(sheet->triangles().begin(), sheet->triangles().end());
+        for (auto& t : flipped) std::swap(t[1], t[2]);
+        sheet = std::make_shared<const ScalpMesh>(std::vector<Vec3f>(sheet->points().begin(), sheet->points().end()), std::move(flipped));
+    }
+    Graph g;
+    ExternalInputs ext;
+    ext.set("scalp", sheet, sheet->surfaceHash());
+    const NodeId scalp = g.addNode(op::kScalp), scatter = g.addNode(op::kScatter), bend = g.addNode(op::kBend),
+                 flow = g.addNode(op::kFlow), transform = g.addNode(op::kTransform), width = g.addNode(op::kWidth),
+                 scales = g.addNode(op::kScales);
+    g.node(scatter).params().set("density", 0.5);
+    g.node(scatter).params().set("length", 6.2);
+    g.node(bend).params().set("angle", 180.0);
+    g.node(bend).params().set("end", 0.0);
+    g.node(bend).params().set("along", std::string("direction"));
+    g.node(bend).params().set("direction", Vec3f{0, -1, 0});
+    g.node(flow).params().set("lift", 2.0);
+    g.node(flow).params().set("rollRandom", 0.0);
+    g.node(transform).params().set("scale", 0.62);
+    g.node(transform).params().set("scaleRandom", 0.0);
+    g.node(width).params().set("width", 1.8);
+    auto& p = g.node(scales).params();
+    p.set("prototype", std::string("groomlab:scaleRound"));
+    p.set("lift", 4.0);
+    p.set("tile", 1.0);
+    p.set("stack", 0.0);
+    p.set("scaleRandom", 0.0);
+    p.set("spinRandom", 0.0);
+    g.connect(scalp, scatter, 0);
+    g.connect(scatter, bend, 0);
+    g.connect(bend, flow, 0);
+    g.connect(flow, transform, 0);
+    g.connect(transform, width, 0);
+    g.connect(width, scales, 0);
+    EvalContext ctx;
+    ctx.externals = &ext;
+    const StrandsPtr s = g.evaluateStrands(scales, ctx);
+    ASSERT_TRUE(s->instances());
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto mesh = buildScaleMesh(*s, sheet);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    ASSERT_TRUE(mesh);
+    // Rays at the sheet over its middle, along its normal there.
+    std::vector<std::pair<Vec3f, Vec3f>> rays;
+    for (int i = 0; i < 60; ++i) {
+        for (int j = 0; j < 60; ++j) {
+            const Vec3f onSheet{0.0f, 160.0f - 0.9f * static_cast<float>(i), -27.0f + 0.9f * static_cast<float>(j)};
+            const SurfacePoint sp = sheet->closestPoint(onSheet + Vec3f{2.0f, 0.0f, 0.0f});
+            rays.push_back({sp.position + sp.normal * 20.0f, sp.normal * -1.0f});
+        }
+    }
+    std::size_t crossing = 0;
+    const float deepest = deepestOverlap(*mesh, rays, &crossing);
+    const float plate = 1.8f * 0.1f;  // the round plate's height at its width
+    float highest = 0.0f;
+    for (const ScaleMesh::Scale& sc : mesh->scales) {
+        float top = 0.0f;
+        for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) {
+            const Vec3f& q = mesh->points[v];
+            const SurfacePoint sp = sheet->closestPoint(q);
+            top = std::max(top, (q - sp.position).dot(sp.normal));
+        }
+        highest = std::max(highest, top);
+    }
+    std::printf("[ issue161 ] %zu scales, %.0f ms, %zu of %zu rays through two, deepest %.3f, highest %.2f (%.1f plates)\n",
+                mesh->scales.size(), ms, crossing, rays.size(), deepest, highest, highest / plate);
+    EXPECT_LT(crossing, rays.size() / 200);
+    EXPECT_LT(deepest, 0.1f * plate);
+    EXPECT_LT(highest, 22.0f * plate);  // shingles a few deep, tipped up over the ones under each, not piled up
 }
 
 TEST(Scales, PerScaleShaderData) {

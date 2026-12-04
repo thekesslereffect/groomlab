@@ -313,6 +313,7 @@ GroomTools::GroomTools(QWidget* parent) : QWidget(parent) {
     // the tabs and the tool grid on top, then the empty state, the tab's list and the card.
     scroll_ = new QScrollArea(this);
     scroll_->setObjectName(QStringLiteral("groomToolsScroll"));
+    dragScroll(scroll_);  // Alt + middle drag scrolls it (issue #160)
     scroll_->setWidgetResizable(true);
     scroll_->setFrameShape(QFrame::NoFrame);
     scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

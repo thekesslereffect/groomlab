@@ -9,7 +9,12 @@
 // scale's prototype (a scene mesh, or one of the built-in plates below) tilted up along the flow
 // so its tip rests over the next scale's base (lift, tile), raised a little of its own against
 // z-fighting (stack), then bent onto the skin (conform: each vertex laid onto the surface below
-// it, along the normal, at its height above the skin plus the offset, never inside it), with
+// it, along the normal, at its height above the skin plus the offset, never inside it; past an
+// open edge of the skin, onto the skin carried on along its slope there, so a plate hanging over
+// the edge keeps its shape), then stacked (of two overlapping scales the one upstream along their
+// flow lies on top, side by side the one with the larger hashed ID; each settled over those under
+// it as one rigid plate, tilted and raised the least on average that clears them, so none cuts
+// through another, none is bent out of shape and the layers stay a few plates deep), with
 // per-scale data for shaders (color, a random ID, the root's uv, the variant). The viewport draws
 // the mesh (DisplayBuilder's scales item), Arnold renders it as one polymesh with that data as
 // user data (arnold_curves.h setScaleMesh), and exports to engines read it from here.
@@ -140,6 +145,12 @@ private:
     };
     std::shared_ptr<const ScaleMesh> last_;
     std::unordered_map<std::uint64_t, Kept> kept_;  // by scale ID
+    // The last build's vertices as bent, before the stacking (points, normals, tangents), and their
+    // heights above the skin (in last_'s order): what a kept scale is copied from, stacked again
+    // with its neighbours.
+    std::vector<Vec3f> bent_, bentNormals_, bentTangents_;
+    std::vector<float> lift_;
+    std::uint64_t layout_ = 0;  // its scales and their keys, in order
     Stats stats_;
 };
 

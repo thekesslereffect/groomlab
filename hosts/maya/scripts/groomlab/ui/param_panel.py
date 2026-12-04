@@ -43,6 +43,7 @@ class ParamPanel(QtWidgets.QScrollArea):
         self.setMinimumWidth(theme.px(300))
         # The params shrink to the panel's width (shrinkable()); a scroll bar only if something can't.
         self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
+        widgets.drag_scroll(self)  # Alt + middle drag scrolls it (issue #160)
         self.selected_layers = {}  # Layers / ColorLayers node -> the layer its layer panel selects (unset: the top)
         self.show_node(None)
 
@@ -1926,8 +1927,9 @@ class MappableEditor(QtWidgets.QWidget):
             top = float(plain) if isinstance(plain, (int, float)) and not isinstance(plain, bool) else 1.0
             self.value = {source: "", "component": "r", "min": 0.0, "max": top or 1.0}
         self.build(source)
-        # The model takes the change at once, even a map without a name yet: validate() flags
-        # it (the status bar says so, and nothing is applied) until a name is given.
+        # The model takes the change at once, even a map without a name yet: a painted map not
+        # picked yet applies as none (the param's plain value: the core's); any other source is
+        # flagged by validate() (the status bar says so, nothing applied) until a name is given.
         self.commit()
 
     def build(self, source):
@@ -1962,7 +1964,10 @@ class MappableEditor(QtWidgets.QWidget):
             name = QtWidgets.QComboBox()
             name.setEditable(True)
             name.addItems(self.layers(source))
-            name.setCurrentText(self.value.get(source, ""))
+            current = self.value.get(source, "")
+            # None picked yet: no item current, so picking the first one is a change too.
+            name.setCurrentIndex(name.findText(current) if current else -1)
+            name.setCurrentText(current)
             name.lineEdit().setPlaceholderText("painted map" if source == "guide" else "strand channel or painted map")
             name.lineEdit().editingFinished.connect(lambda: self.set_field(source, name.currentText()))
             name.activated.connect(lambda _: self.set_field(source, name.currentText()))

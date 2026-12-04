@@ -167,6 +167,7 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     outer->setSpacing(0);
     scroll_ = new QScrollArea(this);
     scroll_->setObjectName(QStringLiteral("propertiesScroll"));
+    dragScroll(scroll_);
     scroll_->setWidgetResizable(true);
     scroll_->setFrameShape(QFrame::NoFrame);
     scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

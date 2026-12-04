@@ -953,13 +953,13 @@ QSlider::groove:horizontal { height: 6px; border-radius: 3px; background: @track
 QSlider::sub-page:horizontal { background: @slider@; border-radius: 3px; }
 QSlider::handle:horizontal { width: 14px; height: 14px; margin: -4px 0; border-radius: 7px; background: @text@; }
 QScrollArea { border: none; }
-QScrollBar:vertical { width: 8px; background: transparent; margin: 0; }
-QScrollBar::handle:vertical { background: @scroll@; border-radius: 3px; min-height: 24px; margin: 1px 1px 1px 2px; }
+QScrollBar:vertical { width: 14px; background: transparent; margin: 0; }
+QScrollBar::handle:vertical { background: @scroll@; border-radius: 5px; min-height: 32px; margin: 2px; }
 QScrollBar::add-page, QScrollBar::sub-page { background: none; }
 QScrollBar::handle:vertical:hover { background: @scrollHover@; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QScrollBar:horizontal { height: 8px; background: transparent; margin: 0; }
-QScrollBar::handle:horizontal { background: @scroll@; border-radius: 4px; min-width: 24px; }
+QScrollBar:horizontal { height: 14px; background: transparent; margin: 0; }
+QScrollBar::handle:horizontal { background: @scroll@; border-radius: 5px; min-width: 32px; margin: 2px; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 QTreeWidget, QListWidget { background: @list@; border: 1px solid @fieldEdge@; border-radius: @radiusLarge@px; padding: 4px; outline: none; alternate-background-color: transparent; }
 *[role="popup"] QListWidget, *[role="popup"] QTreeWidget { background: @field@; border: 1px solid @popupEdge@; }

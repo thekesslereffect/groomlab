@@ -929,12 +929,12 @@ QSlider::sub-page:horizontal:disabled, QSlider[accent]::sub-page:horizontal:disa
 QSlider::handle:horizontal:disabled { background: %(dim)s; }
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled, QCheckBox:disabled { color: %(disabled)s; }
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled { background: %(panel)s; }
-QScrollBar:vertical { background: transparent; width: {{8}}px; margin: 0; }
-QScrollBar::handle:vertical { background: %(scroll)s; border-radius: {{3}}px; min-height: {{24}}px; margin: {{1}}px {{1}}px {{1}}px {{2}}px; }
+QScrollBar:vertical { background: transparent; width: {{14}}px; margin: 0; }
+QScrollBar::handle:vertical { background: %(scroll)s; border-radius: {{5}}px; min-height: {{32}}px; margin: {{2}}px {{2}}px {{2}}px {{2}}px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: none; }
-QScrollBar:horizontal { background: transparent; height: {{8}}px; margin: 0; }
-QScrollBar::handle:horizontal { background: %(scroll)s; border-radius: {{3}}px; min-width: {{24}}px; margin: {{2}}px {{1}}px {{1}}px {{1}}px; }
+QScrollBar:horizontal { background: transparent; height: {{14}}px; margin: 0; }
+QScrollBar::handle:horizontal { background: %(scroll)s; border-radius: {{5}}px; min-width: {{32}}px; margin: {{2}}px {{2}}px {{2}}px {{2}}px; }
 QScrollBar::handle:hover { background: %(scrollHover)s; }
 QScrollBar::handle:pressed { background: %(accent)s; }
 QMenu { background: %(raised)s; border: {{1}}px solid %(popupEdge)s; border-radius: %(panel_r)dpx; padding: {{4}}px; }
