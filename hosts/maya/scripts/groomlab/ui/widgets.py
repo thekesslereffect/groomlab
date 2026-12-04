@@ -339,10 +339,37 @@ def _drag_scroll_area(widget):
     return area if marked else None
 
 
+_HOVER_EVENTS = (QtCore.QEvent.Enter, QtCore.QEvent.Leave, QtCore.QEvent.HoverEnter, QtCore.QEvent.HoverMove,
+                 QtCore.QEvent.HoverLeave)
+
+
+def _unhover(widget, stop):
+    """`widget` and its parents up to `stop` shown as the pointer left them (their hover look: a
+    field, drop-down or slider under an Alt + middle drag is not being used): a leave event each
+    (a widget's own hover flag) and Qt's under-the-mouse state cleared (the theme's :hover)."""
+    w = widget
+    while w is not None:
+        if w.testAttribute(QtCore.Qt.WA_UnderMouse):
+            w.setAttribute(QtCore.Qt.WA_UnderMouse, False)
+            QtWidgets.QApplication.sendEvent(w, QtCore.QEvent(QtCore.QEvent.Leave))
+            if w.testAttribute(QtCore.Qt.WA_Hover):
+                try:
+                    zero = QtCore.QPointF(-1, -1)
+                    hover = QtGui.QHoverEvent(QtCore.QEvent.HoverLeave, zero, zero, zero)
+                except TypeError:  # PySide2: (type, pos, oldPos)
+                    hover = QtGui.QHoverEvent(QtCore.QEvent.HoverLeave, QtCore.QPoint(-1, -1), QtCore.QPoint(-1, -1))
+                QtWidgets.QApplication.sendEvent(w, hover)
+            w.update()
+        if w is stop:
+            break
+        w = w.parentWidget()
+
+
 class _DragScroll(QtCore.QObject):
     """The application's filter drag_scroll installs: a press of the middle button with Alt in a
-    marked panel starts a drag (the press goes no further), the moves scroll it, the release ends
-    it."""
+    marked panel starts a drag (the press goes no further: no field under it takes it, and none
+    stays highlighted as if in use, nor lights up as the drag passes it), the moves scroll it, the
+    release ends it (Qt then gives the hover to whatever is under the pointer)."""
 
     def __init__(self, parent=None):
         super(_DragScroll, self).__init__(parent)
@@ -359,6 +386,7 @@ class _DragScroll(QtCore.QObject):
                     and isinstance(obj, QtWidgets.QWidget)):
                 area = _drag_scroll_area(obj)
                 if area is not None:
+                    _unhover(obj, area)  # before the drag starts: its own leave events pass
                     self.area = area
                     self.start_y = qt.event_global_pos(event).y()
                     self.start_value = area.verticalScrollBar().value()
@@ -367,6 +395,8 @@ class _DragScroll(QtCore.QObject):
             return False
         if self.area is None:
             return False
+        if kind in _HOVER_EVENTS:
+            return True
         if kind == QtCore.QEvent.MouseMove:
             if not alive(self.area):
                 self.stop()
