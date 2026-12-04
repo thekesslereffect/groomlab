@@ -16,6 +16,7 @@
 
 #include "groomlab/noise.h"
 #include "groomlab/portable_math.h"
+#include "groomlab/shared/groom_math.h"
 
 #if defined(_MSC_VER)
 #include <intrin.h>
@@ -135,6 +136,8 @@ inline double groomlab_floor64(double x) {
     const double t = static_cast<double>(static_cast<std::int64_t>(x));  // toward zero
     return t > x ? t - 1.0 : t;
 }
+// groom_math.h rampBezierU on the CPU: the core's (ramp.cpp rampBezierUTable), the halving's bits.
+inline float groomlab_ramp_bezier_u(float f, float x1, float x2) { return groomlab::shared::rampBezierUTable(f, x1, x2); }
 inline float groomlab_min(float a, float b) { return b < a ? b : a; }
 inline float groomlab_max(float a, float b) { return a < b ? b : a; }
 

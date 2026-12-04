@@ -2,10 +2,96 @@
 #include "groomlab/ramp.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <vector>
 
 #include "groomlab/shared/groom_math.h"
 
 namespace groomlab {
+
+namespace shared {
+
+namespace {
+
+// The halvings a table answers: the first kTableSteps of rampBezierU's kRampBezierSteps.
+constexpr uint kTableSteps = 12u;
+constexpr std::size_t kTableNodes = (std::size_t{1} << kTableSteps) - 1;
+constexpr std::size_t kTablesKept = 8;  // a thread's spans (a few profiles' keys)
+
+// A span's halvings: the Bezier's x at every u the first kTableSteps halvings may try, in the
+// order they try them (node k's children 2k + 1 and 2k + 2: x below f takes the upper half), each
+// the very sum rampBezierU makes there (rampBezierX) at the very u (the middle of the same lo and
+// hi, halved the same way), so walking it takes each halving's way exactly as the halving does.
+struct BezierTable {
+    std::uint32_t x1 = 0, x2 = 0;  // the span's inner points' x, as bits (the key)
+    bool made = false;
+    std::vector<float> x;  // kTableNodes
+};
+
+void makeTable(BezierTable& table, float x1, float x2) {
+    table.x.resize(kTableNodes);
+    // Each node's lo and hi, level by level (u = 0.5 (lo + hi), as rampBezierU).
+    std::vector<float> lo(kTableNodes), hi(kTableNodes);
+    lo[0] = 0.0f;
+    hi[0] = 1.0f;
+    for (std::size_t k = 0; k < kTableNodes; ++k) {
+        const float u = 0.5f * (lo[k] + hi[k]);
+        table.x[k] = rampBezierX(u, x1, x2);
+        const std::size_t below = 2 * k + 1, above = 2 * k + 2;
+        if (above < kTableNodes) {
+            lo[below] = lo[k];
+            hi[below] = u;
+            lo[above] = u;
+            hi[above] = hi[k];
+        }
+    }
+    table.x1 = asuint(x1);
+    table.x2 = asuint(x2);
+    table.made = true;
+}
+
+const BezierTable& tableFor(float x1, float x2) {
+    thread_local BezierTable tables[kTablesKept];
+    thread_local std::size_t next = 0;
+    const std::uint32_t a = asuint(x1), b = asuint(x2);
+    for (const BezierTable& t : tables) {
+        if (t.made && t.x1 == a && t.x2 == b) return t;
+    }
+    BezierTable& t = tables[next];
+    next = (next + 1) % kTablesKept;
+    makeTable(t, x1, x2);
+    return t;
+}
+
+}  // namespace
+
+float rampBezierUTable(float f, float x1, float x2) {
+    const BezierTable& table = tableFor(x1, x2);
+    float lo = 0.0f, hi = 1.0f;
+    std::size_t k = 0;
+    for (uint i = 0u; i < kTableSteps; ++i) {
+        const float u = 0.5f * (lo + hi);
+        if (table.x[k] < f) {
+            lo = u;
+            k = 2 * k + 2;
+        } else {
+            hi = u;
+            k = 2 * k + 1;
+        }
+    }
+    for (uint i = kTableSteps; i < kRampBezierSteps; ++i) {
+        const float u = 0.5f * (lo + hi);
+        const float x = rampBezierX(u, x1, x2);
+        if (x < f) {
+            lo = u;
+        } else {
+            hi = u;
+        }
+    }
+    return 0.5f * (lo + hi);
+}
+
+}  // namespace shared
 
 void Ramp::sort() {
     if (!hasHandles()) {

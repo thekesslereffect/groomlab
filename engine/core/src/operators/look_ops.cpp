@@ -1583,6 +1583,8 @@ private:
         // Per center: the way across it its strands' sideChannel was measured by (a dab turning a
         // guide places all its strands again).
         std::vector<Vec3f> across;
+        // within (version 4, picking): the groups' hash (hashChannel; 0: none) its centers were picked by.
+        std::uint64_t groupsHash = 0;
     };
     // A plan of its own centers (planClumpCenters: the even centers and their ways to their random
     // spots). Kept by pickKey, so a run that reads the same picks nothing again (three passes over
@@ -1760,6 +1762,7 @@ private:
         // the whole scalp's spacing apart, so the count is shared out by area and no group is left
         // unclumped; the groups within the regions below (regionChannel, tubes).
         std::vector<float> pickGroups;
+        std::uint64_t groupsHash = 0;
         if (own && upstream && nodeVersion() >= 4 && !hasVanes(*in)) {
             const std::vector<float>* base = regionsOf(*in, regionName);
             std::vector<float> withTubes;
@@ -1771,8 +1774,18 @@ private:
                 }
                 base = &withTubes;
             }
+            const ProfileScope groupsScope("clump.groups");
             pickGroups = withinGroups(*in, valueAs<StrandsPtr>(inputs.at(1)).get(), within, base);
-            if (!pickGroups.empty() && incremental) return false;  // (the groups read a channel: in full)
+            // Incrementally, only by the groups the last run picked by: a dab moves no root and renumbers
+            // no group, and addGroupCenters reads only the rest roots, IDs, groups and seed, so the
+            // same groups pick the same centers (each center's curve compared below).
+            if (!pickGroups.empty()) {
+                groupsHash = hashChannel(pickGroups);
+                if (incremental) {
+                    const std::lock_guard<std::mutex> lock(madeMutex_);
+                    if (made_.groupsHash != groupsHash) return false;
+                }
+            }
         }
         if (own && !in->empty() && !sizing.none()) {
             const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
@@ -1789,8 +1802,11 @@ private:
                 // Version 2: centers on the scalp (CenterPlan::onSpots); 1 (saved before, a Wet's
                 // levels): among the strands, as many as the preview core holds at most.
                 const bool spots = nodeVersion() >= 2;
-                const std::uint64_t key =
-                    keyed ? hashCombine(pickKey(*in, scalpOf(ctx), sizing, weight.maximum(), seed), spots ? 2u : 1u) : 0;
+                std::uint64_t key = 0;
+                if (keyed) {
+                    const ProfileScope keyScope("clump.pickKey");
+                    key = hashCombine(pickKey(*in, scalpOf(ctx), sizing, weight.maximum(), seed), spots ? 2u : 1u);
+                }
                 std::shared_ptr<const Pick> pick = keyed ? findPick(key) : nullptr;
                 // A dab moves no root: incrementally, only a kept pick by roots (the same centers,
                 // as they come now); anything else picks in full.
@@ -1808,6 +1824,7 @@ private:
                 std::vector<StrandId> nowIds = pick->ids;
                 std::size_t planned = now.size();  // the plan's (the rest a tube's, followTubes)
                 if (!pickGroups.empty()) {
+                    const ProfileScope groupScope("clump.groupCenters");
                     addGroupCenters(*in, pickGroups, scalpOf(ctx), pick->spacing, sizing.randomness, weight, seed, ctx.scale, now,
                                     nowIds, pickedAt, true);
                     planned = now.size();  // (each axis moved to its spot, as the plan's)
@@ -1818,12 +1835,15 @@ private:
                 strandCenters(in, now, &nowIds);
                 // Each axis its strand moved from the strand's root to the center's spot (its curve
                 // resampled, then moved: as look.slang CentersCS makes it).
+                const ProfileScope axesScope("clump.axes");
                 if (pick->onSpots && !alongBraid) axisOffsets = clumpAxisOffsets(*in, scalpOf(ctx), now, pickedAt, planned);
                 for (ClumpCenter& c : given) c.region = c.feather = c.side = std::numeric_limits<float>::quiet_NaN();  // (a pick's carry none)
                 if (pick->byRoots && !tubeIds && pickGroups.empty()) chosen = now;
                 picked = now;
                 if (pickedAxes) {
-                    if (incremental) return false;  // (the centers input may have changed: in full)
+                    // (Incrementally too: the curve each center takes is the one rooted nearest its spot
+                    // on the rest scalp, the same while no root moves; the centers whose curves the
+                    // centers input moved, and their strands, are made again below.)
                     takeAxesFromCenters(ctx, *in, inputs.at(1), now, pickedAt, given, axisOffsets);
                 }
             }
@@ -2442,6 +2462,7 @@ private:
             made_.regionHash = regionHash;
             made_.centerRegions = std::move(centerRegions);
             made_.regionsFromStrands = regionsFromStrands;
+            made_.groupsHash = groupsHash;
         };
         // look.slang's ClumpCS, the GPU preview's own (look_cpu.h), on the centers chosen here
         // (following tubes: each tube's own, picked here): in full, or the strands to make again

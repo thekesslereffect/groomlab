@@ -32,6 +32,7 @@
 #include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
 #include "groomlab/noise.h"
+#include "groomlab/shared/groom_math.h"
 #include "groomlab/operator_state.h"
 #include "groomlab/operators.h"
 #include "groomlab/point_index.h"
@@ -257,6 +258,38 @@ TEST(Ramp, AHandlesLengthHoldsItsSlopeFurtherOrTurnsSooner) {
     EXPECT_NE(text.find(",0.3333"), std::string::npos) << text;  // (both lengths written: the six-number form)
     EXPECT_EQ(rampFromJson(text), longer);
     EXPECT_EQ(rampToJson(same), "[[0.0,0.0,0.0],[1.0,1.0]]");  // (default lengths: the short form)
+}
+
+TEST(Ramp, AHandlesBezierFromItsTableIsTheHalvingsToTheBit) {
+    // Issue 163: rampBezierU on the CPU walks a table of the first halvings' x (made of the same
+    // sums at the same u) and halves the rest: the very parameter the plain halving finds, for any
+    // handles (each span its own table, more spans than a thread keeps) and any f, NaN included.
+    auto halved = [](float f, float x1, float x2) {
+        float lo = 0.0f, hi = 1.0f;
+        for (std::uint32_t i = 0; i < shared::kRampBezierSteps; ++i) {
+            const float u = 0.5f * (lo + hi);
+            if (shared::rampBezierX(u, x1, x2) < f) {
+                lo = u;
+            } else {
+                hi = u;
+            }
+        }
+        return 0.5f * (lo + hi);
+    };
+    std::uint32_t state = 12345u;
+    auto next = [&] {
+        state = state * 1664525u + 1013904223u;
+        return static_cast<float>(state >> 8) / 16777216.0f;
+    };
+    for (int span = 0; span < 24; ++span) {
+        const float x1 = next(), x2 = 1.0f - next() * (1.0f - x1);
+        for (int k = 0; k < 4000; ++k) {
+            const float f = k < 3990 ? next() : std::array<float, 10>{0.0f, 1.0f, -0.5f, 1.5f, 1e-9f, 1.0f - 1e-7f, 0.5f,
+                                                                          std::nanf(""), 0.25f, 0.75f}[k - 3990];
+            const float a = shared::rampBezierU(f, x1, x2), b = halved(f, x1, x2);
+            ASSERT_EQ(std::memcmp(&a, &b, sizeof a), 0) << "span " << span << " f " << f;
+        }
+    }
 }
 
 TEST(Ramp, EditorsKeepAnEndAtZeroAndOneWithTheCurveUnchanged) {
