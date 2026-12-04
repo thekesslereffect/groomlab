@@ -190,6 +190,34 @@ class SessionTest(unittest.TestCase):
         self.assertNotIn("strands", builder.rebuilt_parts)
         self.assertIn("braidTubes", builder.rebuilt_parts)
 
+    def test_show_guides_on_a_to_guides_node(self):
+        # Show Guides (a To Guides node's Show Tubes, an eye in every host's graph editor) through the
+        # bindings: the core's rule for the eye, the session's guides of the node, the builder's guides.
+        session, _points, _values = self.make()
+        graph = json.loads(json.dumps(LOOK_GRAPH))
+        graph["nodes"].append({"name": "made", "type": "ToGuides", "params": {"by": "count", "count": 10,
+                                                                             "color": [1.0, 0.0, 0.0]}})
+        graph["connections"].append({"from": "interpolate", "to": "made", "input": "strands"})
+        session.set_graph_json(graph)
+        edit = gl.GraphEdit(json.dumps(graph))
+        self.assertTrue(edit.braid_tubes_offered("made"))
+        self.assertTrue(edit.braid_tubes_as_guides("made"))
+        self.assertFalse(edit.braid_tubes_as_guides("guides"))
+        view = session.view(want_strands=False, braid_tubes="made")
+        self.assertEqual(view.errors, [])
+        self.assertIsNone(session.braid_tube_mesh("made"))
+        shown = session.shown_node_guides("made")
+        self.assertEqual(len(shown), 1)
+        self.assertEqual(len(shown[0]), 10)
+
+        builder = gl.DisplayBuilder()
+        settings = gl.DisplaySettings()
+        before = builder.update(view, settings, session=session)["guides"].vertex_count
+        settings.braid_tubes = "made"
+        items = builder.update(view, settings, session=session)
+        self.assertIn("guides", builder.rebuilt_parts)
+        self.assertGreater(items["guides"].vertex_count, before)
+
     def test_inputs_from_buffers_and_setters_that_change_nothing(self):
         session, points, values = self.make()
         first = session.view()

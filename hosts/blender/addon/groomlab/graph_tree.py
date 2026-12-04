@@ -450,7 +450,8 @@ class GroomLabNodeBase(object):
             op.node = self.gl_name
         if braid:  # Show Tubes: this node's section tubes (a Braid's) or its guides' tubes drawn in the viewport
             scalp = getattr(self.id_data, "gl_scalp", None)
-            op = row.operator("groomlab.graph_braid_tubes", text="", icon="MESH_CYLINDER",
+            op = row.operator("groomlab.graph_braid_tubes", text="",
+                              icon="HIDE_OFF" if tubes_as_guides(self) else "MESH_CYLINDER",
                               depress=braid_tubes_shown(scalp, self))
             op.node = self.gl_name
         if clump:  # Clump Colors: the strands colored by this node's clumps
@@ -2069,6 +2070,12 @@ def tube_nodes(scalp):
     return frozenset(name for name, f in node_facts(scalp).items() if f.get("tubes"))
 
 
+def tubes_as_guides(node):
+    """Whether the node's Show Tubes is Show Guides, an eye: its guides drawn as guides (they carry no
+    tubes: a To Guides node's; the core's GraphEdit::braidTubesAsGuides, node_facts)."""
+    return _fact(node, "tubesAsGuides")
+
+
 def viewable(node):
     """Whether View Up to Here takes the node: an output giving strands as connected (the core's
     GraphEdit::viewable, every host's eye button and V key)."""
@@ -2150,7 +2157,8 @@ def braid_tubes_shown(scalp, node):
 
 
 def toggle_braid_tubes(scalp, name):
-    """A click on a Braid's Show Tubes: its section tubes drawn in the viewport, or (lit) no more.
+    """A click on a node's Show Tubes: a Braid's section tubes, a node's guides' tubes, or (Show
+    Guides: tubes_as_guides) its guides drawn in the viewport, or (lit) no more.
     True when they show now. Display only: nothing evaluates again."""
     rt = groom.ensure(scalp)
     d = scalp.groomlab_tools

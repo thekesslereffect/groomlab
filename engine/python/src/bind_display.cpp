@@ -314,6 +314,17 @@ void bindDisplay(py::module_& m) {
         "the last view left them, a BraidTubeMesh where the strands are drawn; None when nothing is shown. The same "
         "object until a node's params, its inputs or the scalp change. around: the points round a ring (0: 12, or 24 "
         "for a version 2 node's pressed sections).");
+    session.def(
+        "shown_node_guides",
+        [](const GroomSession& s, const std::string& shown) {
+            std::vector<GuidesPtr> sets = s.shownNodeGuides(shown);
+            std::vector<std::shared_ptr<GuideSet>> out;
+            for (const GuidesPtr& g : sets) out.push_back(std::const_pointer_cast<GuideSet>(g));
+            return out;
+        },
+        py::arg("shown"),
+        "Show Guides: the guides of the nodes `shown` names that carry no tubes (a To Guides node's), as the last "
+        "view left them, a GuideSet each; the same objects until their results or the scalp change.");
     session.def_property_readonly("braid_tube_builds", &GroomSession::braidTubeBuilds,
                                   "How many times braid_tube_mesh built a mesh (a cache hit leaves it).");
 

@@ -218,6 +218,12 @@ public:
     // nodes that have no button now (a node deleted, or made another type: what a host stores after
     // an edit). Both keep the other names' order. A rename: renamedBraidTubes.
     bool braidTubesOffered(const std::string& node) const;
+    // Show Guides: whether the node's button (braidTubesOffered) draws its guides as guides rather
+    // than tubes, an eye on its header: guides that carry no tubes, made from strands (a To Guides
+    // node, a Curl or Sculpt on one; up the guides' chain no Guides node, whose guides carry their
+    // tubes). What it draws is decided by the guides themselves (GroomSession::shownNodeGuides);
+    // this is the button's look. False for a node without the button.
+    bool braidTubesAsGuides(const std::string& node) const;
     // Show on Scalp (every host's eye on a Layers or ColorLayers node, issue #124): whether the node
     // has it. Lit, the scalp shows the node's maps combined (GroomSession::scalpMapView with
     // kNodeMapPrefix + its name), and stays on it while other maps are picked and painted.

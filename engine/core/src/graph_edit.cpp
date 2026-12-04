@@ -1814,6 +1814,32 @@ bool GraphEdit::braidTubesOffered(const std::string& node) const {
     }
 }
 
+bool GraphEdit::braidTubesAsGuides(const std::string& node) const {
+    if (!braidTubesOffered(node)) return false;
+    // Up the guides' chain (each node's first input of guides or curves) to what made them.
+    std::set<std::string> seen;
+    for (std::string at = node; !at.empty() && seen.insert(at).second;) {
+        const nlohmann::json* n = impl_->find(at);
+        if (!n) return true;
+        const std::string type = n->value("type", std::string());
+        if (type == "Guides" || type == "Braid") return false;  // (their tubes)
+        if (type == "ToGuides") return true;
+        std::string next;
+        try {
+            for (const nlohmann::json& port : impl_->spec(at)["inputs"]) {
+                const std::string kind = port.value("type", std::string());
+                if (kind != "Guides" && kind != "Curves") continue;
+                next = impl_->sourceOf(at, port.value("name", std::string()));
+                break;
+            }
+        } catch (const std::exception&) {
+            return true;  // (a node no operator makes)
+        }
+        at = next;
+    }
+    return true;
+}
+
 bool GraphEdit::braidTubesShown(const std::string& node, const std::string& shown) const {
     if (!braidTubesOffered(node)) return false;
     const std::vector<std::string> names = braidTubeNames(shown);

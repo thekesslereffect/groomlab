@@ -450,6 +450,7 @@ private:
         std::string libraryLabel;      // a node from the node library: its label
         bool updateAvailable = false;  // the library has a newer copy of it
         bool tubes = false;            // Show Tubes on its header (GraphEdit::braidTubesOffered)
+        bool tubesAsGuides = false;    // ... an eye, Show Guides (GraphEdit::braidTubesAsGuides: a To Guides node)
         bool scalpView = false;        // Show on Scalp on its header (GraphEdit::scalpViewOffered)
         bool viewable = false;         // View Up to Here (GraphEdit::viewable)
         int foldedIn = -1;             // the folded backdrop hiding it (an index into backdrops_)

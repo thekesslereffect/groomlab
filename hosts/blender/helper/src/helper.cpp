@@ -2113,7 +2113,8 @@ json Helper::run(const std::string& cmd, const json& args) {
     if (cmd == "graph_nodes") {
         // What each node of the groom's graph is to the editors (the core's rules, graph_edit.h): its
         // outputs' types as connected (outputTypes), View Up to Here (viewable), Bake Node to Guides
-        // (bakeable), Show Tubes (braidTubesOffered), Show on Scalp (scalpViewOffered).
+        // (bakeable), Show Tubes (braidTubesOffered; Show Guides, an eye: braidTubesAsGuides), Show on
+        // Scalp (scalpViewOffered).
         Session& s = session(args);
         const GraphEdit edit(viewGraphText(s));
         json nodes = json::object();
@@ -2125,7 +2126,8 @@ json Helper::run(const std::string& cmd, const json& args) {
                 // (a node no operator makes: no outputs said)
             }
             nodes[name] = {{"outputs", outputs}, {"viewable", edit.viewable(name)}, {"bakeable", edit.bakeable(name)},
-                           {"tubes", edit.braidTubesOffered(name)}, {"scalpView", edit.scalpViewOffered(name)}};
+                           {"tubes", edit.braidTubesOffered(name)}, {"tubesAsGuides", edit.braidTubesAsGuides(name)},
+                           {"scalpView", edit.scalpViewOffered(name)}};
         }
         return {{"nodes", nodes}};
     }
