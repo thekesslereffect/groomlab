@@ -554,9 +554,9 @@ constexpr float kFieldTrust = 0.7071f;
 // Each scale bends onto the skin on its own, so two that overlap sit at about the same height and
 // cut through each other. The stacking orders them as shingles: of two overlapping scales the one
 // upstream along their flow (its tip over the other's base) lies on top, however little (level, the
-// larger hashed ID). From the bottom up, each scale drapes over those under it (raised just clear of
-// their tops where it lies over them, eased off no steeper than a shingle: settle); its own
-// footprint and heights are then what the scales over it settle on.
+// larger hashed ID). From the bottom up, each scale settles over those under it as one rigid plate
+// (tilted and raised the least on average that clears their tops: settle), so it keeps its shape;
+// its own footprint and heights are then what the scales over it settle on.
 
 // A scale lying on the skin, as the stacking sees it: its root, the skin's normal there, its frame
 // on the skin (across, along) and its plate's height and length.
@@ -746,19 +746,21 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
     }
     std::vector<StackGrid> grids(count);
 
-    // Settles scale k over those under it (already settled): raised where it lies over their tops,
-    // just clear of them, and eased off from there no steeper than kDrape (it drapes over them like
-    // a shingle: where nothing lies under it, it stays on the skin). A plate tipped whole instead
-    // would lift its far end over nothing, and every scale over that end further: piled up on one
-    // another, their heights would grow with every layer. Checked at its vertices and over its
-    // underside between them (an underside's quads are large: a dome under one, between its
-    // corners). Its normals and tangents follow the bend; raised only, it never goes under the skin.
-    constexpr float kDrape = 0.4f;  // the steepest it rises over another, in height over distance
+    // Settles scale k over those under it (already settled), as one rigid plate: tilted and raised
+    // (a plane of rise over its frame: so much at its root, so much more per unit across and
+    // along), the least it can rise on average that clears their tops a little everywhere it lies
+    // over them and keeps it off the skin. Least on average, not least at its root: a shingle over
+    // the next one's base tips its tip up, base on the skin; one over a bump under its middle rises
+    // flat rather than levering its far end up (which every scale over that end would pile onto).
+    // Checked at its vertices and over its underside between them (an underside's quads are large:
+    // a dome under one, between its corners); whatever the turn leaves (it moves its points a
+    // little across) raises it whole. Its normals and tangents turn with it.
+    constexpr float kMaxTilt = 0.7f;  // the steepest rise per unit across or along (about 35 degrees)
     auto settle = [&](std::size_t k) {
         const StackScale& st = info[k];
         ScaleMesh::Scale& sc = mesh.scales[k];
         const std::size_t first = sc.firstVertex, n = sc.vertexCount;
-        const float gap = 0.3f * std::max(st.plateHeight, 1e-3f * st.plateLength);
+        const float gap = 0.12f * std::max(st.plateHeight, 1e-3f * st.plateLength);
         auto inFrame = [&](const Vec3f& w) { return Vec3f{w.dot(st.across), w.dot(st.along), w.dot(st.normal)}; };
         auto toWorld = [&](const Vec3f& f) { return st.across * f.x + st.along * f.y + st.normal * f.z; };
         // The highest top under a point of it (in its frame), -infinity over none.
@@ -771,102 +773,126 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             }
             return top;
         };
+        std::vector<Vec3f> q(n);
+        for (std::size_t v = 0; v < n; ++v) q[v] = inFrame(mesh.points[first + v] - st.root);
+        // What it must rise by where: over the tops under it (and a little), and never under the
+        // skin (nor its offset off it), at its vertices and at the middles of a grid over its
+        // underside.
+        struct Need {
+            float x, y, rise;
+        };
+        std::vector<Need> needs;
+        needs.reserve(n + static_cast<std::size_t>(kStackColumns * kStackRows));
+        bool held = false;
         std::vector<std::array<float, 2>> local(n);
+        float mx = 0.0f, my = 0.0f, reach = 1e-6f;
         for (std::size_t v = 0; v < n; ++v) {
-            const Vec3f d = mesh.points[first + v] - st.root;
-            local[v] = {d.dot(st.across), d.dot(st.along)};
+            local[v] = {q[v].x, q[v].y};
+            mx += q[v].x;
+            my += q[v].y;
+            reach = std::max({reach, std::abs(q[v].x), std::abs(q[v].y)});
+            const float l = lift[first + v], top = topUnder(q[v].x, q[v].y);
+            if (top > kNoTop) {
+                needs.push_back({q[v].x, q[v].y, std::max(st.floor - l, top + gap - l)});
+                held = held || top + gap - l > 0.0f;
+            } else if (l < st.floor + st.plateHeight) {  // near the skin (its top's vertices never are)
+                needs.push_back({q[v].x, q[v].y, st.floor - l});
+            }
         }
-        // Its own grid: how far each middle must rise (none: kNoTop), then raised (round them, no
-        // steeper than kDrape), read back between the middles at each vertex.
-        StackGrid need, under;
-        need.frame(local);
-        under = need;
+        mx /= static_cast<float>(std::max<std::size_t>(n, 1));
+        my /= static_cast<float>(std::max<std::size_t>(n, 1));
+        StackGrid under;
+        under.frame(local);
         for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
             const std::uint32_t* tri = &mesh.triangles[static_cast<std::size_t>(t) * 3];
             under.raster(local[tri[0] - first], local[tri[1] - first], local[tri[2] - first], -lift[tri[0]], -lift[tri[1]], -lift[tri[2]]);
         }
-        bool any = false;
         for (int r = 0; r < kStackRows; ++r) {
             for (int c = 0; c < kStackColumns; ++c) {
-                if (!(under.at(c, r) > kNoTop)) continue;  // off it
-                const float top = topUnder(need.x0 + (static_cast<float>(c) + 0.5f) * need.dx, need.y0 + (static_cast<float>(r) + 0.5f) * need.dy);
-                if (top > kNoTop && top + gap + under.at(c, r) > 0.0f) {  // its underside there: -under
-                    need.at(c, r) = std::max(need.at(c, r), top + gap + under.at(c, r));
-                    any = true;
+                const float low = -under.at(c, r);  // its underside there
+                if (!(low < std::numeric_limits<float>::infinity())) continue;  // off it
+                const float x = under.x0 + (static_cast<float>(c) + 0.5f) * under.dx, y = under.y0 + (static_cast<float>(r) + 0.5f) * under.dy;
+                const float top = topUnder(x, y);
+                if (!(top > kNoTop)) continue;  // over the skin alone: its vertices keep it off that
+                held = held || top + gap - low > 0.0f;
+                needs.push_back({x, y, top + gap - low});
+            }
+        }
+        if (!held) return;
+        // The tilt (b across, c along) of least rise on average, by a search narrowing in on it (the
+        // average rise is convex in the tilt); the rise at its root, the least that meets every need.
+        auto riseAt = [&](float b, float c) {
+            float a = kNoTop;
+            for (const Need& nd : needs) a = std::max(a, nd.rise - b * nd.x - c * nd.y);
+            return a;
+        };
+        auto cost = [&](float b, float c) {  // its average rise, and a little for tilting at all
+            return riseAt(b, c) + b * mx + c * my + 0.02f * reach * (std::abs(b) + std::abs(c));
+        };
+        float bestB = 0.0f, bestC = 0.0f, best = cost(0.0f, 0.0f);
+        float step = kMaxTilt / 3.0f;
+        int span = 3;
+        for (int pass = 0; pass < 4; ++pass) {
+            const float b0 = bestB, c0 = bestC;
+            for (int i = -span; i <= span; ++i) {
+                for (int j = -span; j <= span; ++j) {
+                    const float b = std::clamp(b0 + step * static_cast<float>(i), -kMaxTilt, kMaxTilt);
+                    const float c = std::clamp(c0 + step * static_cast<float>(j), -kMaxTilt, kMaxTilt);
+                    const float e = cost(b, c);
+                    if (e < best - 1e-7f) {
+                        best = e;
+                        bestB = b;
+                        bestC = c;
+                    }
                 }
             }
+            step /= 3.0f;
+            span = 2;
         }
-        // Each vertex's own shortfall, on every middle its reading takes (so the reading is at least
-        // it).
-        auto corner = [&](float x, float y, int& c, int& r, float& u, float& w) {
-            const float fx = std::clamp((x - need.x0) / need.dx - 0.5f, 0.0f, static_cast<float>(kStackColumns - 1));
-            const float fy = std::clamp((y - need.y0) / need.dy - 0.5f, 0.0f, static_cast<float>(kStackRows - 1));
-            c = std::min(static_cast<int>(fx), kStackColumns - 2);
-            r = std::min(static_cast<int>(fy), kStackRows - 2);
-            u = fx - static_cast<float>(c);
-            w = fy - static_cast<float>(r);
+        // Turned so its normal is the plane's (z up to (-b, -c, 1)) about its root, then raised.
+        const Vec3f m = Vec3f{-bestB, -bestC, 1.0f}.normalized();
+        Vec3f u{bestC, -bestB, 0.0f};
+        const float su = u.length();
+        Vec3f r0{1, 0, 0}, r1{0, 1, 0}, r2{0, 0, 1};
+        if (su > 1e-9f) {
+            u = u / su;
+            const float cs = m.z, sn = std::sqrt(std::max(0.0f, 1.0f - cs * cs)), t = 1.0f - cs;
+            r0 = {cs + t * u.x * u.x, t * u.x * u.y - sn * u.z, t * u.x * u.z + sn * u.y};
+            r1 = {t * u.x * u.y + sn * u.z, cs + t * u.y * u.y, t * u.y * u.z - sn * u.x};
+            r2 = {t * u.x * u.z - sn * u.y, t * u.y * u.z + sn * u.x, cs + t * u.z * u.z};
+        }
+        auto turn = [&](const Vec3f& f) { return Vec3f{r0.dot(f), r1.dot(f), r2.dot(f)}; };
+        float raise = riseAt(bestB, bestC);
+        std::vector<Vec3f> moved(n);
+        for (std::size_t v = 0; v < n; ++v) moved[v] = turn(q[v]) + Vec3f{0.0f, 0.0f, raise};
+        // What the turn left (its points moved a little across, the plane's rise met at first
+        // order): checked again at its vertices and its triangles' middles.
+        float still = 0.0f;
+        auto check = [&](const Vec3f& f, float l) {
+            const float top = topUnder(f.x, f.y);
+            if (top > kNoTop) still = std::max(still, top + gap - l);
+            still = std::max(still, st.floor - l);
         };
+        for (std::size_t v = 0; v < n; ++v) check(moved[v], lift[first + v] + moved[v].z - q[v].z);
+        for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
+            const std::uint32_t* tri = &mesh.triangles[static_cast<std::size_t>(t) * 3];
+            const std::size_t a = tri[0] - first, b = tri[1] - first, c = tri[2] - first;
+            float l = 0.0f;
+            for (const std::size_t v : {a, b, c}) l += lift[first + v] + moved[v].z - q[v].z;
+            check((moved[a] + moved[b] + moved[c]) / 3.0f, l / 3.0f);
+        }
+        raise += still;
         for (std::size_t v = 0; v < n; ++v) {
-            const float top = topUnder(local[v][0], local[v][1]);
-            const float short_ = top + gap - lift[first + v];
-            if (!(top > kNoTop) || !(short_ > 0.0f)) continue;
-            int c, r;
-            float u, w;
-            corner(local[v][0], local[v][1], c, r, u, w);
-            for (int dr = 0; dr < 2; ++dr) {
-                for (int dc = 0; dc < 2; ++dc) need.at(c + dc, r + dr) = std::max(need.at(c + dc, r + dr), short_);
-            }
-            any = true;
+            const Vec3f f = moved[v] + Vec3f{0.0f, 0.0f, still};
+            mesh.points[first + v] = st.root + toWorld(f);
+            lift[first + v] += f.z - q[v].z;
+            mesh.normals[first + v] = toWorld(turn(inFrame(mesh.normals[first + v])));
+            mesh.tangents[first + v] = toWorld(turn(inFrame(mesh.tangents[first + v])));
         }
-        if (!any) return;
-        // Eased off round each: two sweeps (each middle at least its neighbours' less the slope over
-        // the step to them).
-        const float sx = kDrape * need.dx, sy = kDrape * need.dy, sd = kDrape * std::sqrt(need.dx * need.dx + need.dy * need.dy);
-        auto pull = [&](int c, int r, int cc, int rr, float step) {
-            if (cc < 0 || rr < 0 || cc >= kStackColumns || rr >= kStackRows) return;
-            need.at(c, r) = std::max(need.at(c, r), need.at(cc, rr) - step);
-        };
-        for (int r = 0; r < kStackRows; ++r) {
-            for (int c = 0; c < kStackColumns; ++c) {
-                pull(c, r, c - 1, r, sx);
-                pull(c, r, c, r - 1, sy);
-                pull(c, r, c - 1, r - 1, sd);
-                pull(c, r, c + 1, r - 1, sd);
-            }
-        }
-        for (int r = kStackRows - 1; r >= 0; --r) {
-            for (int c = kStackColumns - 1; c >= 0; --c) {
-                pull(c, r, c + 1, r, sx);
-                pull(c, r, c, r + 1, sy);
-                pull(c, r, c + 1, r + 1, sd);
-                pull(c, r, c - 1, r + 1, sd);
-            }
-        }
-        for (float& h : need.cells) h = std::max(h, 0.0f);
-        // How far a point of it rises, and how fast that changes across and along.
-        auto rise = [&](float x, float y, float* gx, float* gy) {
-            int c, r;
-            float u, w;
-            corner(x, y, c, r, u, w);
-            const float a = need.at(c, r), b = need.at(c + 1, r), d = need.at(c, r + 1), e = need.at(c + 1, r + 1);
-            if (gx) *gx = ((b - a) * (1.0f - w) + (e - d) * w) / need.dx;
-            if (gy) *gy = ((d - a) * (1.0f - u) + (e - b) * u) / need.dy;
-            return (a * (1.0f - u) + b * u) * (1.0f - w) + (d * (1.0f - u) + e * u) * w;
-        };
-        for (std::size_t v = 0; v < n; ++v) {
-            float gx = 0.0f, gy = 0.0f;
-            const float h = rise(local[v][0], local[v][1], &gx, &gy);
-            if (!(h > 0.0f)) continue;
-            mesh.points[first + v] += st.normal * h;
-            lift[first + v] += h;
-            Vec3f nf = inFrame(mesh.normals[first + v]), tf = inFrame(mesh.tangents[first + v]);
-            nf = Vec3f{nf.x - gx * nf.z, nf.y - gy * nf.z, nf.z};
-            tf = Vec3f{tf.x, tf.y, tf.z + gx * tf.x + gy * tf.y};
-            if (nf.length() > 1e-12f) mesh.normals[first + v] = toWorld(nf.normalized());
-            if (tf.length() > 1e-12f) mesh.tangents[first + v] = toWorld(tf.normalized());
-        }
-        const Vec3f o = sc.origin - st.root;
-        sc.origin += st.normal * rise(o.dot(st.across), o.dot(st.along), nullptr, nullptr);
+        sc.x = toWorld(turn(inFrame(sc.x)));
+        sc.y = toWorld(turn(inFrame(sc.y)));
+        sc.z = toWorld(turn(inFrame(sc.z)));
+        sc.origin = st.root + toWorld(turn(inFrame(sc.origin - st.root)) + Vec3f{0.0f, 0.0f, raise});
     };
 
     std::size_t done = 0;

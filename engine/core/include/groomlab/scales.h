@@ -12,9 +12,9 @@
 // it, along the normal, at its height above the skin plus the offset, never inside it; past an
 // open edge of the skin, onto the skin carried on along its slope there, so a plate hanging over
 // the edge keeps its shape), then stacked (of two overlapping scales the one upstream along their
-// flow lies on top, side by side the one with the larger hashed ID; each draped over those under
-// it: raised just clear of them where it covers them, eased off no steeper than a shingle, so none
-// cuts through another and the layers stay a few plates deep), with
+// flow lies on top, side by side the one with the larger hashed ID; each settled over those under
+// it as one rigid plate, tilted and raised the least on average that clears them, so none cuts
+// through another, none is bent out of shape and the layers stay a few plates deep), with
 // per-scale data for shaders (color, a random ID, the root's uv, the variant). The viewport draws
 // the mesh (DisplayBuilder's scales item), Arnold renders it as one polymesh with that data as
 // user data (arnold_curves.h setScaleMesh), and exports to engines read it from here.
