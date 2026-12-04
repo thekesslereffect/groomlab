@@ -259,6 +259,85 @@ TEST(Ramp, AHandlesLengthHoldsItsSlopeFurtherOrTurnsSooner) {
     EXPECT_EQ(rampToJson(same), "[[0.0,0.0,0.0],[1.0,1.0]]");  // (default lengths: the short form)
 }
 
+TEST(Ramp, EditorsKeepAnEndAtZeroAndOneWithTheCurveUnchanged) {
+    // The curve editors' ends: withEnds() adds a key at 0 and at 1 where a ramp has none, the
+    // curve the same over 0..1 (smooth or straight, handles or not).
+    const auto sameCurve = [](const Ramp& a, const Ramp& b) {
+        for (int i = 0; i <= 200; ++i) {
+            const float t = i / 200.0f;
+            EXPECT_NEAR(a(t), b(t), 1e-5f) << t;
+        }
+    };
+    const auto fromJson = [](const char* text) { return rampFromJson(text); };
+    for (const char* text : {"[[0, 1], [0.2, 0]]", "[[0.3, 0.2], [0.6, 1], [0.8, 0.4]]", "[[0.25, 0.5], [0.75, 0.1]]",
+                             "[[0.2, 0], [0.5, 1, 2, -1], [0.9, 0.3, 0.5, 0.5, 0.2, 0.7]]", "[[0.1, 0.5, 3], [1, 1]]",
+                             R"({"keys": [[0.2, 0], [0.7, 1]], "linear": true})", "[[0, 0.5], [0.5, 0.5], [0.7, 0.5]]",
+                             "[[0, 0], [0.5, 1], [1, 0.2]]"}) {
+        const Ramp ramp = fromJson(text);
+        const Ramp ends = ramp.withEnds();
+        EXPECT_TRUE(ends.hasEnds()) << text;
+        EXPECT_EQ(ends.straight, ramp.straight) << text;
+        sameCurve(ends, ramp);
+        EXPECT_EQ(ends.withEnds(), ends) << text;  // (once is enough)
+    }
+    // A ramp with its ends already is itself; a key added at an end holds the value there.
+    const Ramp full = fromJson("[[0, 0], [0.5, 1], [1, 0.2]]");
+    EXPECT_EQ(full.withEnds(), full);
+    const Ramp cut = fromJson("[[0, 1], [0.2, 0]]").withEnds();  // (a core default: no key at 1)
+    ASSERT_EQ(cut.keys.size(), 3u);
+    EXPECT_EQ(cut.keys[2], std::make_pair(1.0f, 0.0f));
+    // The key beside the new end: flat toward it, its slope on the other side the one it had.
+    EXPECT_TRUE(cut.handle(1).set);
+    EXPECT_NEAR(cut.tangentIn(1), -5.0f, 1e-4f);
+    EXPECT_EQ(cut.tangentOut(1), 0.0f);
+    EXPECT_FALSE(cut.handle(0).set);
+    EXPECT_FALSE(cut.handle(2).set);
+    // A flat key beside a new end needs no handle (its automatic slope is the same).
+    const Ramp flat = fromJson("[[0, 0.5], [0.5, 0.5], [0.7, 0.5]]").withEnds();
+    EXPECT_FALSE(flat.hasHandles());
+    // One key (a constant), or none: two ends at its value.
+    EXPECT_EQ(rampToJson(fromJson("[[0, 0.5]]").withEnds()), "[[0.0,0.5],[1.0,0.5]]");
+    EXPECT_EQ(fromJson("[[0.4, 0.3]]").withEnds(), (Ramp{{0.0f, 0.3f}, {1.0f, 0.3f}}));
+    EXPECT_EQ(Ramp{}.withEnds(), Ramp::linear(1.0f, 1.0f));
+    // Keys past 0..1 dropped, the ends at the values the ramp had there.
+    const Ramp past = Ramp{{-0.5f, 0.0f}, {0.5f, 1.0f}, {1.5f, 0.0f}};
+    const Ramp clipped = past.withEnds();
+    ASSERT_EQ(clipped.keys.size(), 3u);
+    EXPECT_FLOAT_EQ(clipped.keys[0].second, past(0.0f));
+    EXPECT_FLOAT_EQ(clipped.keys[2].second, past(1.0f));
+    // Read from a file, a ramp is as saved: an end off 0 or 1 holds its value past it.
+    EXPECT_EQ(fromJson("[[0, 1], [0.2, 0]]").keys.size(), 2u);
+
+    // Editing: a key added between the ends (never past one, even at 0 or 1); an end never removed.
+    Ramp edit = fromJson("[[0, 0], [1, 1]]");
+    EXPECT_EQ(edit.addKey(0.5f, 0.2f), 1u);
+    EXPECT_EQ(edit.addKey(0.0f, 0.4f), 1u);  // (at 0: after the end there)
+    EXPECT_EQ(edit.addKey(1.0f, 0.6f), 3u);  // (at 1: before the end there)
+    EXPECT_EQ(edit.addKey(2.0f, 0.6f), 4u);  // (past 1: at 1, before the end)
+    ASSERT_EQ(edit.keys.size(), 6u);
+    EXPECT_EQ(edit.keys.front(), std::make_pair(0.0f, 0.0f));
+    EXPECT_EQ(edit.keys.back(), std::make_pair(1.0f, 1.0f));
+    EXPECT_TRUE(edit.isEnd(0));
+    EXPECT_TRUE(edit.isEnd(5));
+    EXPECT_FALSE(edit.isEnd(2));
+    EXPECT_FALSE(edit.removeKey(0));
+    EXPECT_FALSE(edit.removeKey(5));
+    EXPECT_FALSE(edit.removeKey(6));
+    EXPECT_TRUE(edit.removeKey(1));
+    EXPECT_EQ(edit.keys.size(), 5u);
+    // Handles stay with their keys when keys come and go.
+    Ramp handled = fromJson("[[0, 0], [0.5, 1, 2, 0], [1, 1]]");
+    EXPECT_EQ(handled.addKey(0.25f, 0.5f), 1u);
+    EXPECT_FALSE(handled.handle(1).set);
+    EXPECT_EQ(handled.handle(2), (RampHandle{true, 2.0f, 0.0f}));
+    EXPECT_TRUE(handled.removeKey(2));
+    EXPECT_FALSE(handled.hasHandles());
+    EXPECT_TRUE(handled.handles.empty());
+    Ramp two = Ramp::linear(0.0f, 1.0f);
+    EXPECT_FALSE(two.removeKey(0));
+    EXPECT_FALSE(two.removeKey(1));
+}
+
 TEST(PointIndex, MatchesBruteForce) {
     Rng rng(5);
     std::vector<Vec3f> pts;

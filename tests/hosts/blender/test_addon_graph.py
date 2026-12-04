@@ -342,6 +342,32 @@ class GraphEditorTest(unittest.TestCase):
         self.assertEqual([len(k) for k in read], [2, 4, 2])
         self.assertAlmostEqual(read[1][2], 2.0, 4)
         self.assertAlmostEqual(read[1][3], -0.4, 4)
+        # The curve's ends (the core's Ramp::withEnds, as Maya and the app): a point at 0 and at 1,
+        # added where the value has none (the value as it came until edited), an end dragged
+        # sideways goes back (its height kept), a removed end comes back; one key: two ends, saved
+        # as two once edited.
+        gt.write_ramp(noise, "profile", [[0.0, 1.0], [0.2, 0.0]])
+        curve = gt.ramp_node(noise, "profile")
+        points = curve.mapping.curves[0].points
+        self.assertEqual([tuple(round(c, 4) for c in p.location) for p in points], [(0.0, 1.0), (0.2, 0.0), (1.0, 0.0)])
+        self.assertEqual(gt.ramp_value(curve), [[0.0, 1.0], [0.2, 0.0]])
+        points[0].location = (0.1, 0.7)
+        curve.mapping.update()
+        read = gt.ramp_value(curve)
+        self.assertEqual((read[0][0], round(read[0][1], 4), read[-1][0]), (0.0, 0.7, 1.0))
+        curve["gl_written"] = json.dumps(gt._curve_points(curve))
+        points.remove(points[2])
+        curve.mapping.update()
+        read = gt.ramp_value(curve)
+        self.assertEqual(len(read), 3)
+        self.assertEqual((read[-1][0], read[-1][1]), (1.0, 0.0))
+        gt.write_ramp(noise, "profile", [[0.0, 0.5]])
+        curve = gt.ramp_node(noise, "profile")
+        self.assertEqual(len(curve.mapping.curves[0].points), 2)
+        self.assertEqual(gt.ramp_value(curve), [[0.0, 0.5]])
+        curve.mapping.curves[0].points[1].location = (1.0, 0.25)
+        curve.mapping.update()
+        self.assertEqual([[k[0], round(k[1], 4)] for k in gt.ramp_value(curve)], [[0.0, 0.5], [1.0, 0.25]])
         groom.flush()
         self.assertEqual(groom.runtime(head).errors, [])
 

@@ -323,6 +323,53 @@ TEST(AppPanels, ParamEditorsRoundTripEveryKindWithoutLosingMaps) {
     EXPECT_NEAR(longer[4].get<double>(), 1.0 / 3.0, 1e-6) << longer.dump();
     EXPECT_EQ(RampEditor::flipped(json::parse("[[0, 0], [0.5, 1, 2, 0, 0.25, 0.75], [1, 1]]")),
               json::parse("[[0, 1], [0.5, 1, 0, -2, 0.75, 0.25], [1, 0]]"));
+    // The curve's ends (ramp.h withEnds()): a key at 0 and at 1, added where the value has none
+    // (the value as it came until an edit), dragged up and down only, never removed, one handle
+    // each (the one into the curve).
+    ramp->setValue(json::parse("[[0, 1], [0.2, 0]]"));
+    EXPECT_EQ(ramp->keyCount(), 3u);
+    EXPECT_EQ(ramp->key(2), std::make_pair(1.0f, 0.0f));
+    EXPECT_EQ(ramp->value(), json::parse("[[0, 1], [0.2, 0]]"));
+    ramp->setValue(json::parse("[[0, 0.5]]"));
+    EXPECT_EQ(ramp->keyCount(), 2u);
+    EXPECT_EQ(ramp->value(), json::parse("[[0, 0.5]]"));
+    ramp->setValue(json::parse("[[0, 0], [0.5, 1], [1, 0.5]]"));
+    const QPointF first = ramp->keyPoint(0), last = ramp->keyPoint(2);
+    drag(first, first + QPointF(60, -20), Qt::NoModifier);  // right and up: only up
+    EXPECT_EQ(ramp->key(0).first, 0.0f);
+    EXPECT_GT(ramp->key(0).second, 0.05f);
+    drag(last, last + QPointF(-60, 20), Qt::NoModifier);  // left and down: only down
+    EXPECT_EQ(ramp->key(2).first, 1.0f);
+    EXPECT_LT(ramp->key(2).second, 0.45f);
+    ASSERT_EQ(ramp->keyCount(), 3u);
+    const QPointF inner = ramp->keyPoint(1);
+    drag(inner, inner + QPointF(30, 0), Qt::NoModifier);  // an inner key slides
+    EXPECT_GT(ramp->key(1).first, 0.55f);
+    // One handle at an end: out of the first key, into the last; both at an inner key.
+    EXPECT_FALSE(ramp->handleShown(0, 0));
+    EXPECT_TRUE(ramp->handleShown(0, 1));
+    EXPECT_TRUE(ramp->handleShown(2, 0));
+    EXPECT_FALSE(ramp->handleShown(2, 1));
+    EXPECT_TRUE(ramp->handleShown(1, 0) && ramp->handleShown(1, 1));
+    ramp->select(0);
+    const QPointF endHandle = ramp->handlePoints(0).second;
+    drag(endHandle, endHandle - QPointF(0, 25), Qt::AltModifier);
+    ASSERT_GE(ramp->value()[0].size(), 3u) << ramp->value().dump();  // (its slope set)
+    // An end is never removed (Delete, a double click); an inner key is.
+    ramp->select(0);
+    QKeyEvent del(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+    QApplication::sendEvent(ramp, &del);
+    EXPECT_EQ(ramp->keyCount(), 3u);
+    const QPointF end = ramp->keyPoint(2);
+    QMouseEvent twice(QEvent::MouseButtonDblClick, end, ramp->mapToGlobal(end), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(ramp, &twice);
+    EXPECT_EQ(ramp->keyCount(), 3u);
+    ramp->select(1);
+    QKeyEvent delInner(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+    QApplication::sendEvent(ramp, &delInner);
+    EXPECT_EQ(ramp->keyCount(), 2u);
+    EXPECT_EQ(ramp->key(0).first, 0.0f);
+    EXPECT_EQ(ramp->key(1).first, 1.0f);
 
     // A mappable param holding a map: shown as its source, never replaced by the number editor.
     // (Scatter's density is a port on the node from the start, ParamSpec::shownAsInput: with nothing
