@@ -13,6 +13,64 @@ version. While GroomLab is in early access, a node's params can still change bet
 param renamed, or two merged into one); the entries below say when one does and what to set. Once
 it leaves early access, saved grooms will keep their look across updates.
 
+## 0.53.0 (December 4, 2026)
+
+The node review: every node checked against XGen, Yeti, Blender, Houdini and how real hair behaves.
+New nodes get the fixes; **grooms saved before keep their look** (each changed node keeps its old
+version until you **Upgrade** it). The shipped presets use the newest nodes, so some look a little
+different from 0.52.
+
+- **Hair keeps its length.** New Curl, Noise, Clump, Twist, Displace and Braid nodes have
+  `keepLength` on: a curl or a wave shortens the hair's reach instead of stretching the hair, and a
+  Clump keeps the uneven ends a Length before it made. Curly presets are shorter for it, as real
+  curly hair is.
+- **Physics on real lengths.** Gravity 2, Jiggle 2, Wind 2 and Wet 2 read each hair's length in
+  centimetres: short hair stands, long hair falls, fur jiggles fast and long hair slowly. A groom
+  built at another scale sets `hairScale` once. `byWidth` (Gravity, Wind, Jiggle) makes thicker hair
+  stiffer; Simulate's `realHair` and `plasticity` give guides real hair's bending and set.
+- **Curl 3 for coily hair** (from a SIGGRAPH 2026 talk on kinky-coily hair):
+  - `lockAt`: near the scalp each strand coils on its own, then locks into its clump's ringlet
+    (0.35 for new nodes; clump coherence).
+  - `switchbacks`: a share of strands reverse their coil partway along.
+  - `skips`: a strand loops out of its coil for a turn and rejoins.
+  - Also `flatness`, `leftHanded`, and `weight` as real hair. New preset: **Coily**.
+- **Clump 4:** `clumpBy` centers, `within` for nested levels, `packing` (a lock is never thinner
+  than its hairs), and new compounds **Clump Levels** and **Clumps with Strays**.
+- **Auto parts in the Part node.** A Part node set to auto on the guides finds the parts, draws
+  them, and every node after it keeps to them (Interpolate, Clump, a later Part). New `smoothness`,
+  `splitAngle` and `minPartLength` sliders; `strength` softens a part (0 finds it only). Interpolate
+  4 no longer has its own auto parts: add a Part node before it (saved Interpolates keep theirs).
+- **New nodes:** Lay (hair laid onto the scalp or a mesh), Roll (ends rolled into flat curls),
+  MeshDistance (a field by distance to a mesh, with its normal); Repel (from Clump), PressLocks
+  (from SelfCollide's locks mode) and GuideLength (from Interpolate's take: length) are nodes of
+  their own now.
+- **More looks:** Noise `coherence` clump, Wind gusts per clump, Length modes (extend, set, a
+  minimum, new growth), Width 2 (a constant shaft and a tip taper), HairColor sun bleach, grey tint
+  and coat, RenderData ellipticity, ToGuides by shape, Merge with four inputs, Cards triangle budget
+  and LODs sharing one atlas, the `curvature` expression variable.
+- **Faster brushing** (#163): about 2x quicker dabs. While a stroke is live strands use 32 points
+  (**Strand points** under Display while sculpting; 0 turns it off); letting go gives the full groom.
+- **Graph Editor:**
+  - A row of node buttons for the common nodes (#162); the menus are unchanged.
+  - **Upgrade Nodes** in every host; Layers and ColorLayers show a layer panel (#149).
+  - To Guides has a **Show Guides** eye.
+  - Curve profiles keep their end points at 0 and 1 (up and down only, one handle).
+  - The wheel scrolls the panel, not the field under the pointer.
+- **Scales, scroll bars and painted maps** (thanks to Omar Hesham, #166):
+  - Stacked scales no longer clip through each other or squash at the scalp's border (#161).
+  - **Alt + middle drag** scrolls the node settings, the Tools palette and other panels without
+    touching the field under the pointer (#160); scroll bars are wider (#158).
+  - Choosing **Painted map** for a param waits for you to pick the map, and the pick applies at
+    once; a Width edit redraws scales right away (#165).
+- **Fixes:** upgrading an old Noise keeps its look (#164; new advanced `frequencyPer`); Paint opens
+  on a groom with frozen guides (#156); Whole Faces fills whole guides on a guide map (#157);
+  inflating a braid's tube keeps its hair; a graph saved with old param names keeps their values.
+
+**Params renamed** (old names still load): Noise `space` is `coherence`, Direction `inclination` is
+`lift` (90 less), Flyaway `distance`, Simulate `hold`, Wind `gustSize`, Merge `seamWidth`,
+`preserveLength` is `keepLength`, Part `minLength` is `minPartLength`, Braid `tightness` is
+`frequency`. Many rarely used params moved under **Advanced**.
+
 ## 0.52.1 (November 29, 2026)
 
 - **Grooms with a Sculpt node open again** (#141). 0.52.0 renamed the node to SculptGuides; a groom
