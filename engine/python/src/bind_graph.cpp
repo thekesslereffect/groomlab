@@ -1300,6 +1300,9 @@ void bindGraph(py::module_& m) {
              "Show on Scalp: whether the node has the eye (a Layers or ColorLayers node).")
         .def("braid_tubes_offered", &GraphEdit::braidTubesOffered, py::arg("node"),
              "Show Tubes: whether the node has the button (a Braid node).")
+        .def("braid_tubes_as_guides", &GraphEdit::braidTubesAsGuides, py::arg("node"),
+             "Show Guides: whether the node's Show Tubes button draws its guides as guides (an eye: guides made "
+             "from strands, a To Guides node's, which carry no tubes).")
         .def("braid_tubes_shown", &GraphEdit::braidTubesShown, py::arg("node"), py::arg("shown"),
              "Whether the node's Show Tubes is lit: a Braid node named in `shown` (names, one a line).")
         .def("braid_tubes_toggled", &GraphEdit::braidTubesToggled, py::arg("node"), py::arg("shown"),

@@ -645,6 +645,8 @@ class NodeItem(QtWidgets.QGraphicsItem):
         spec = model.node_spec(name)
         # Show Tubes on its header: a Braid's section tubes, a node giving guides the tubes they carry.
         self.tubes = model.braid_tubes_offered(name)
+        # ... an eye, Show Guides, on a node whose guides carry no tubes (a To Guides node's).
+        self.tubes_as_guides = bool(self.tubes) and model.braid_tubes_as_guides(name)
         # Show on Scalp on its header (issue #124): a Layers node's maps combined, on the scalp.
         self.scalp_view = model.scalp_view_offered(name)
         self.can_view = model.viewable(name)  # View Up to Here (the core's rule, every host's)
@@ -963,7 +965,7 @@ class NodeItem(QtWidgets.QGraphicsItem):
                         painter.setPen(QtGui.QPen(color, 1.2))
                         painter.setBrush(QtCore.Qt.NoBrush)
                     painter.drawRect(cell)
-            elif kind in ("focus", "scalpView"):  # an eye
+            elif kind in ("focus", "scalpView") or (kind == "braidTubes" and self.tubes_as_guides):  # an eye
                 path = QtGui.QPainterPath(c + QtCore.QPointF(-6.5, 0))
                 path.quadTo(c + QtCore.QPointF(0, -6), c + QtCore.QPointF(6.5, 0))
                 path.quadTo(c + QtCore.QPointF(0, 6), c + QtCore.QPointF(-6.5, 0))
@@ -1079,7 +1081,9 @@ class NodeItem(QtWidgets.QGraphicsItem):
                          "dots" % shortcut_keys("graph.view"),
                 "inputs": "Expand Inputs: show or hide all connectable parameter ports",
                 "clumpColors": "Clump Colors: color the strands by this node's clumps (its clumpChannel); again: as they were",
-                "braidTubes": ("Show Tubes: draws the braid's section tubes in the viewport" if self.op_type == "Braid" else
+                "braidTubes": ("Show Guides: draws the guides this node makes in the viewport, in its color"
+                               if self.tubes_as_guides else
+                               "Show Tubes: draws the braid's section tubes in the viewport" if self.op_type == "Braid" else
                                "Show Tubes: draws the tubes of the guides this node gives in the viewport"),
                 "scalpView": ("Show on Scalp: the scalp shows this node's maps combined, and stays on it while "
                               "you pick and paint other maps; again: off"),
@@ -4199,7 +4203,8 @@ class GraphEditor(QtWidgets.QWidget):
             self.report(str(e))
             return
         self._set_braid_tubes(shown)
-        self.report("%s's tubes %s" % (name, "shown" if self.braid_tubes_shown(name) else "hidden"))
+        what = "guides" if self.model.braid_tubes_as_guides(name) else "tubes"
+        self.report("%s's %s %s" % (name, what, "shown" if self.braid_tubes_shown(name) else "hidden"))
 
     def set_bypass(self, names, on):
         for name in names:

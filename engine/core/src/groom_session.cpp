@@ -2232,7 +2232,8 @@ const ViewResult& GroomSession::evaluate(const ViewRequest& request) {
                 }
             } catch (const std::exception&) {  // (what fails before a Braid: the evaluation says so itself)
             }
-            source = braidTubesSource(request.braidTubes, nullptr);
+            std::vector<GuidesPtr> lines;  // (Show Guides' nodes too: their guides drawn)
+            source = braidTubesSource(request.braidTubes, nullptr, nullptr, &lines);
         }
         tubesChanged = source != braidTubesShown_;
         braidTubesShown_ = source;
@@ -4049,7 +4050,7 @@ std::shared_ptr<const std::vector<float>> GroomSession::nodeStrandChannel(const 
 
 std::uint64_t GroomSession::braidTubesSource(const std::string& shown,
                                              std::vector<std::pair<const Operator*, std::vector<Value>>>* nodes,
-                                             std::vector<GuidesPtr>* guides) const {
+                                             std::vector<GuidesPtr>* guides, std::vector<GuidesPtr>* lines) const {
     const GraphDocument* doc = viewDoc();
     if (!doc || shown.empty()) return 0;
     const Graph& graph = doc->graph;
@@ -4080,7 +4081,14 @@ std::uint64_t GroomSession::braidTubesSource(const std::string& shown,
             if (!given) continue;
             bool tubed = false;
             for (const Guide& g : given->guides()) tubed = tubed || g.hasTube;
-            if (!tubed && !(given->levelTubes() && !given->levelTubes()->empty())) continue;
+            if (!tubed && !(given->levelTubes() && !given->levelTubes()->empty())) {
+                // No tubes (a To Guides node's): the guides themselves, drawn as guides.
+                if (!lines || given->empty()) continue;
+                key = hashCombine(hashString(hashCombine(key, 0x6D1DE5ull), name), identity(Value(given)));
+                ++count;
+                lines->push_back(given);
+                continue;
+            }
             key = hashCombine(hashString(key, name), identity(Value(given)));
             ++count;
             if (guides) guides->push_back(given);
@@ -4200,6 +4208,34 @@ std::shared_ptr<const BraidTubeMesh> GroomSession::braidTubeMesh(const std::stri
     braidTubesKey_ = key;
     braidTubes_ = mesh->empty() ? nullptr : std::shared_ptr<const BraidTubeMesh>(std::move(mesh));
     return braidTubes_;
+}
+
+std::vector<GuidesPtr> GroomSession::shownNodeGuides(const std::string& shown) const {
+    std::vector<GuidesPtr> lines;
+    std::uint64_t key = braidTubesSource(shown, nullptr, nullptr, &lines);
+    if (lines.empty()) {
+        shownNodeGuides_.clear();
+        shownNodeGuidesKey_ = 0;
+        return {};
+    }
+    key = hashCombine(key, 0x5B0E6u);
+    if (key == shownNodeGuidesKey_) return shownNodeGuides_;
+    // Carried with their roots as the strands are, while following the scalp (the graph ran at rest).
+    const bool carried = following_ && followRest_ && scalp_ && followRest_ != scalp_;
+    if (carried) {
+        for (GuidesPtr& given : lines) {
+            auto moved = std::make_shared<GuideSet>(*given);
+            for (Guide& g : moved->guides()) {
+                const RootMotion motion = rootMotion(*followRest_, *scalp_, g.root);
+                if (motion.still()) continue;
+                for (Vec3f& p : g.points) p = motion.point(p);
+            }
+            given = std::move(moved);
+        }
+    }
+    shownNodeGuidesKey_ = key;
+    shownNodeGuides_ = std::move(lines);
+    return shownNodeGuides_;
 }
 
 }  // namespace groomlab

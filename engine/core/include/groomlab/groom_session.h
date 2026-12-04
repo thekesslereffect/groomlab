@@ -843,6 +843,12 @@ public:
     static constexpr std::size_t kBraidTubePoints = 400000;
     // `around`: the points round a ring (0: each node's own, braidTubesAround).
     std::shared_ptr<const BraidTubeMesh> braidTubeMesh(const std::string& shown, int around = 0) const;
+    // Show Guides: the guides of the nodes `shown` names (DisplaySettings::braidTubes) that give
+    // guides carrying no tubes (a To Guides node, a Curl on one: GraphEdit::braidTubesAsGuides), as
+    // their last results left them (read, never evaluated), each set carried to the scalp now while
+    // following it: what a host draws as guides (DisplayInputs::shownGuides, in each set's display
+    // color). Kept while those results and the scalp stay (the same sets handed back). Empty: none.
+    std::vector<GuidesPtr> shownNodeGuides(const std::string& shown) const;
     // How many times braidTubeMesh built a mesh (tests and profiles: a cache hit leaves it).
     std::size_t braidTubeBuilds() const { return braidTubeBuilds_; }
     // The braids' parent tubes (issue 148, braid_tubes.h braidPathTubes): every Braid node of the
@@ -1222,9 +1228,14 @@ private:
     // params and node versions, their inputs as last evaluated, the scalp; 0: no such node with
     // strands): braidTubeMesh's key and what evaluate moves ViewVersions::braidTubes by. `nodes`:
     // each node and its inputs.
-    // (`guides`: the nodes shown that give guides, their last results: their tubes, guideTubes.)
+    // (`guides`: the nodes shown that give guides, their last results: their tubes, guideTubes.
+    // `lines`: those whose guides carry no tubes, drawn as guides (shownNodeGuides); keyed only
+    // when asked for, so the tube mesh is not built again when only they change.)
     std::uint64_t braidTubesSource(const std::string& shown, std::vector<std::pair<const Operator*, std::vector<Value>>>* nodes,
-                                   std::vector<GuidesPtr>* guides = nullptr) const;
+                                   std::vector<GuidesPtr>* guides = nullptr, std::vector<GuidesPtr>* lines = nullptr) const;
+    // shownNodeGuides as last made, and its key (braidTubesSource's with `lines`).
+    mutable std::vector<GuidesPtr> shownNodeGuides_;
+    mutable std::uint64_t shownNodeGuidesKey_ = 0;
     std::uint64_t braidTubesShown_ = 0;  // braidTubesSource at the last evaluation
     mutable std::size_t braidTubeBuilds_ = 0;
     mutable std::shared_ptr<const BraidPathTubes> braidParentTubes_;  // braidParentTubes as last made

@@ -425,7 +425,13 @@ void NodeColorChannel::fill(const DisplaySettings& settings, DisplayInputs& in, 
 }
 
 void fillBraidTubes(const DisplaySettings& settings, DisplayInputs& in, const std::function<const GroomSession&()>& session) {
-    in.braidTubes = settings.braidTubes.empty() ? nullptr : session().braidTubeMesh(settings.braidTubes);
+    in.braidTubes = nullptr;
+    in.shownGuides.clear();
+    if (!settings.braidTubes.empty()) {
+        const GroomSession& shown = session();  // (asked once)
+        in.braidTubes = shown.braidTubeMesh(settings.braidTubes);
+        in.shownGuides = shown.shownNodeGuides(settings.braidTubes);  // Show Guides: guides with no tubes
+    }
     // (The tubes drawn: a braid's parent guides as their braids, issue 148, in every host.)
     in.braidParentTubes = settings.tubes ? session().braidParentTubes() : nullptr;
 }
@@ -2409,6 +2415,13 @@ void DisplayBuilder::buildGuides(const DisplayInputs& in, const DisplaySettings&
         key = hashCombine(key, in.movingGuides->contentHash());
         for (const float c : theme.movingGuides) key = hashFloat(key, c);
     }
+    // Show Guides: the shown nodes' guides (their content and color).
+    for (const GuidesPtr& shown : in.shownGuides) {
+        if (!shown) continue;
+        key = hashCombine(key, shown->contentHash());
+        const Vec3f c = shown->hasDisplayColor() ? shown->displayColor() : Vec3f(theme.movingGuides[0], theme.movingGuides[1], theme.movingGuides[2]);
+        key = hashFloat(hashFloat(hashFloat(key, c.x), c.y), c.z);
+    }
     if (!rebuild(DisplayPart::Guides, key)) return;
     // By group (or by a layer, black to white), other levels dimmed when one is isolated, frozen
     // ones in the theme's color. Each group in its automatic color; its own (the host's, or a
@@ -2637,6 +2650,41 @@ void DisplayBuilder::buildGuides(const DisplayInputs& in, const DisplaySettings&
             if (pointMode != 0) {
                 dots.points.push_back(g.points.back());
                 dots.colors.push_back(theme.movingGuides);
+            }
+        }
+    }
+    // Show Guides: the shown nodes' guides (a To Guides node's), each set in its own color with its
+    // points as the guides' are, whether the groom's guides show or not (the node's own button).
+    for (const GuidesPtr& shown : in.shownGuides) {
+        if (!shown) continue;
+        const Vec3f own = shown->hasDisplayColor() ? shown->displayColor()
+                                                  : Vec3f(theme.movingGuides[0], theme.movingGuides[1], theme.movingGuides[2]);
+        const std::array<float, 3> color{own.x, own.y, own.z};
+        std::size_t every = 1;  // ("all" points within the budget, as the groom's guides)
+        if (pointMode == 2) {
+            std::size_t total = 0;
+            for (const Guide& g : shown->guides()) total += g.points.size();
+            every = std::max<std::size_t>(1, (total + kPointBudget - 1) / kPointBudget);
+        }
+        for (const Guide& g : shown->guides()) {
+            if (g.points.size() < 2) continue;
+            const std::size_t first = guides.positions.size() / 3;
+            const std::size_t drawn = appendGuideCurve(guides, g.points, smoothing);
+            guides.colors.resize((first + drawn) * 4);
+            for (float* out = guides.colors.data() + first * 4; out < guides.colors.data() + guides.colors.size(); out += 4) {
+                out[0] = color[0];
+                out[1] = color[1];
+                out[2] = color[2];
+                out[3] = 1.0f;
+            }
+            if (pointMode != 0) {
+                const std::size_t n = g.points.size();
+                for (std::size_t k = 0; k < n; ++k) {
+                    const bool end = k == 0 || k + 1 == n;
+                    if (pointMode == 1 ? !end : !(end || k % every == 0)) continue;
+                    dots.points.push_back(g.points[k]);
+                    dots.colors.push_back(color);
+                }
             }
         }
     }

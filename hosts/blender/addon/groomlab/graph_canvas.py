@@ -915,6 +915,8 @@ def _draw_toggle(p, t, box, ident, r, viewed):
         for dy in (5.0, 9.0, 13.0):
             yy = r[1] + r[3] - dy * k
             p.lines([(r[0] + 4 * k, yy), (r[0] + r[2] - 4 * k, yy)], col, width)
+    elif ident == "tubes" and graph_tree.tubes_as_guides(node):  # Show Guides (a To Guides node's): an eye
+        _eye(p, c, 6.5 * k, col, width, 2.2 * k)
     elif ident == "tubes":  # a short tube: its far end's half, its two sides, its open near end
         top, bottom = c[1] + 4.0 * k, c[1] - 4.0 * k
         far, near = c[0] - 4.4 * k, c[0] + 4.4 * k

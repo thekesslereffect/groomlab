@@ -578,8 +578,10 @@ private:
 
 // The tubes Show Tubes draws (DisplaySettings::braidTubes), handed on in a host's DisplayInputs
 // (braidTubes) before building: the session's mesh of the nodes shown (GroomSession::braidTubeMesh,
-// kept there while the nodes' params and inputs stay), none while no node is shown. `session` is
-// asked for only while one is (Maya waits for a pending commit there).
+// kept there while the nodes' params and inputs stay), none while no node is shown. With them the
+// guides of the nodes shown whose guides carry no tubes (Show Guides, a To Guides node's:
+// GroomSession::shownNodeGuides, DisplayInputs::shownGuides). `session` is asked for only while
+// one is (Maya waits for a pending commit there).
 void fillBraidTubes(const DisplaySettings& settings, DisplayInputs& in, const std::function<const GroomSession&()>& session);
 
 struct DisplayInputs {
@@ -630,6 +632,10 @@ struct DisplayInputs {
     bool recolorable = true;
     // Show Tubes' mesh (fillBraidTubes); null: none shown.
     std::shared_ptr<const BraidTubeMesh> braidTubes;
+    // Show Guides (fillBraidTubes): the guides of the nodes shown that carry no tubes (a To Guides
+    // node's, GroomSession::shownNodeGuides), drawn with the guides (DisplayItemId::Guides) in each
+    // set's display color (else the theme's movingGuides), whether the groom's guides show or not.
+    std::vector<GuidesPtr> shownGuides;
     // A braid's parent guides' tubes as their braids shape them (GroomSession::braidParentTubes,
     // fillBraidTubes while the tubes show): the Tube brush's tubes draw them so. Null: as stored.
     std::shared_ptr<const BraidPathTubes> braidParentTubes;

@@ -762,6 +762,113 @@ TEST(Session, ShowTubesOnANodeGivingGuidesDrawsTheTubesItGives) {
     EXPECT_EQ(session.braidTubeMesh("guides\ncurl")->tubes, 16u) << "both nodes' tubes";
 }
 
+TEST(Session, ShowGuidesOnAToGuidesNodeDrawsItsGuides) {
+    // Show Guides: a To Guides node's guides carry no tubes, so its header's Show Tubes button is an
+    // eye (GraphEdit::braidTubesAsGuides, a Curl on it too) and draws the guides themselves, in the
+    // node's color, with the groom's guides (DisplayItemId::Guides), whether those show or not;
+    // evaluated to though nothing else reads the node and the hair is hidden.
+    std::string graph = kGraph;
+    const std::string output = R"({"name": "output", "type": "Output"})";
+    graph.replace(graph.find(output), output.size(),
+                  R"({"name": "made", "type": "ToGuides", "params": {"by": "count", "count": 12, "color": [1.0, 0.0, 0.0]}}, )"
+                  R"({"name": "made curl", "type": "Curl", "params": {"frequency": 6.0, "radius": 0.08, "profile": [[0.0, 1.0]]}}, )" +
+                      output);
+    const std::string link = R"({"from": "width", "to": "output", "input": "strands"})";
+    graph.replace(graph.find(link), link.size(),
+                  link + R"(, {"from": "interpolate", "to": "made", "input": "strands"}, {"from": "made", "to": "made curl", "input": "strands"})");
+    const GraphEdit edit(graph);
+    EXPECT_TRUE(edit.braidTubesOffered("made"));
+    EXPECT_TRUE(edit.braidTubesAsGuides("made"));
+    EXPECT_TRUE(edit.braidTubesAsGuides("made curl")) << "shaping a To Guides node's guides: no tubes either";
+    EXPECT_FALSE(edit.braidTubesAsGuides("guides")) << "a Guides node's guides carry their tubes";
+    EXPECT_FALSE(edit.braidTubesAsGuides("interpolate")) << "no button";
+    EXPECT_FALSE(edit.braidTubesAsGuides("nope"));
+    EXPECT_EQ(edit.braidTubesToggled("made", ""), "made");
+
+    GroomSession session(groomData(graph));
+    ViewRequest request;
+    request.density = 0.5f;
+    request.viewport = true;
+    request.wantStrands = false;  // the hair hidden
+    EXPECT_TRUE(session.evaluate(request).errors.empty());
+    EXPECT_TRUE(session.shownNodeGuides("made").empty()) << "not evaluated yet: nothing to draw";
+    request.braidTubes = "made";
+    const ViewResult first = session.evaluate(request);
+    ASSERT_TRUE(first.errors.empty());
+    EXPECT_GT(first.versions.braidTubes, 0u) << "the hosts draw again";
+    EXPECT_FALSE(session.braidTubeMesh("made")) << "no tubes";
+    const std::vector<GuidesPtr> shown = session.shownNodeGuides("made");
+    ASSERT_EQ(shown.size(), 1u);
+    EXPECT_EQ(shown[0]->size(), 12u);
+    EXPECT_EQ(session.shownNodeGuides("made"), shown) << "kept while the node's result stays";
+    EXPECT_EQ(session.evaluate(request).versions.braidTubes, first.versions.braidTubes);
+    EXPECT_EQ(session.shownNodeGuides("made\nguides").size(), 1u) << "a Guides node's tubed guides: its tubes, not lines";
+
+    // Every host's display: the guides drawn with the groom's, in the node's color (red), points too.
+    DisplaySettings settings;
+    settings.guidePoints = 1;
+    DisplayBuilder builder;
+    auto sessionOf = [&]() -> const GroomSession& { return session; };
+    auto reds = [](const DisplayGeometry& g) {
+        std::size_t n = 0;
+        for (std::size_t v = 0; v + 3 < g.colors.size(); v += 4) {
+            if (g.colors[v] == 1.0f && g.colors[v + 1] == 0.0f && g.colors[v + 2] == 0.0f) ++n;
+        }
+        return n;
+    };
+    DisplayInputs off = DisplayInputs::fromView(session.last(), false);
+    fillBraidTubes(settings, off, sessionOf);
+    EXPECT_TRUE(off.shownGuides.empty());
+    const DisplayFrame& before = builder.update(off, settings);
+    ASSERT_TRUE(before.item(DisplayItemId::Guides).geometry);
+    const std::size_t groomed = before.item(DisplayItemId::Guides).geometry->vertexCount();
+    const std::size_t groomedDots = before.dots.points.size();
+    EXPECT_EQ(reds(*before.item(DisplayItemId::Guides).geometry), 0u);
+    settings.braidTubes = "made";
+    DisplayInputs on = DisplayInputs::fromView(session.last(), false);
+    fillBraidTubes(settings, on, sessionOf);
+    ASSERT_EQ(on.shownGuides.size(), 1u);
+    const DisplayFrame& frame = builder.update(on, settings);
+    const DisplayItem& guides = frame.item(DisplayItemId::Guides);
+    EXPECT_TRUE(guides.rebuilt);
+    ASSERT_TRUE(guides.geometry);
+    EXPECT_GT(guides.geometry->vertexCount(), groomed);
+    EXPECT_EQ(reds(*guides.geometry), guides.geometry->vertexCount() - groomed) << "each in the node's color";
+    EXPECT_EQ(frame.dots.points.size(), groomedDots + 24u) << "a root and a tip a guide";
+    // The same guides again: not rebuilt. The groom's guides hidden: these still show.
+    DisplayInputs again = DisplayInputs::fromView(session.last(), false);
+    fillBraidTubes(settings, again, sessionOf);
+    EXPECT_FALSE(builder.update(again, settings).item(DisplayItemId::Guides).rebuilt);
+    settings.guides = false;
+    const DisplayGeometry& alone = *builder.update(again, settings).item(DisplayItemId::Guides).geometry;
+    EXPECT_GT(alone.vertexCount(), 0u);
+    EXPECT_EQ(reds(alone), alone.vertexCount());
+    // Off: gone.
+    settings.braidTubes.clear();
+    DisplayInputs gone = DisplayInputs::fromView(session.last(), false);
+    fillBraidTubes(settings, gone, sessionOf);
+    EXPECT_TRUE(gone.shownGuides.empty());
+    const DisplayItem& none = builder.update(gone, settings).item(DisplayItemId::Guides);
+    EXPECT_TRUE(!none.geometry || none.geometry->vertexCount() == 0u);
+
+    // A Curl on it: its guides as the Curl shaped them.
+    request.braidTubes = "made curl";
+    ASSERT_TRUE(session.evaluate(request).errors.empty());
+    const std::vector<GuidesPtr> curled = session.shownNodeGuides("made curl");
+    ASSERT_EQ(curled.size(), 1u);
+    EXPECT_EQ(curled[0]->size(), 12u);
+    EXPECT_NE(curled[0]->contentHash(), shown[0]->contentHash());
+    // Bypassed: nothing.
+    nlohmann::json bypassed = nlohmann::json::parse(graph);
+    for (nlohmann::json& n : bypassed["nodes"]) {
+        if (n["name"] == "made") n["bypass"] = true;
+    }
+    session.setGraphJson(bypassed.dump());
+    request.braidTubes = "made";
+    session.evaluate(request);
+    EXPECT_TRUE(session.shownNodeGuides("made").empty());
+}
+
 TEST(Session, ShownTubesAreEvaluatedToThoughTheHairIsHiddenOrANodeBeforeThemIsViewed) {
     // ViewRequest::braidTubes names the Braid nodes whose tubes the host draws: their inputs are
     // evaluated whatever else is asked (no strands wanted: a host's hair hidden; a node before the

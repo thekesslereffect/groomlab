@@ -462,16 +462,27 @@ class GROOMLAB_OT_graph_braid_tubes(_GraphOperator):
     bl_idname = "groomlab.graph_braid_tubes"
     bl_label = "Show Tubes"
 
-    node: StringProperty(options={"SKIP_SAVE"}, description="The Braid node")
+    node: StringProperty(options={"SKIP_SAVE"}, description="The node (a Braid, or a node giving guides)")
+
+    @classmethod
+    def description(cls, context, properties):
+        scalp = context_groom(context)
+        node = graph_tree.node_named(graph_tree.tree_of(scalp), properties.node) if scalp else None
+        if node is not None and graph_tree.tubes_as_guides(node):
+            return "Show Guides: draws the guides this node makes in the viewport, in its color"
+        if node is not None and node.gl_type != "Braid":
+            return "Show Tubes: draws the tubes of the guides this node gives in the viewport"
+        return cls.__doc__
 
     def execute(self, context):
         scalp = context_groom(context)
         tree = graph_tree.tree_of(scalp)
         node = graph_tree.node_named(tree, self.node)
-        if node is None or node.gl_type != "Braid":
+        if node is None or not graph_tree.shows_tubes(node):
             return {"CANCELLED"}
         shown = graph_tree.toggle_braid_tubes(scalp, node.gl_name)
-        self.report({"INFO"}, "%s's tubes %s" % (node.gl_name, "shown" if shown else "hidden"))
+        what = "guides" if graph_tree.tubes_as_guides(node) else "tubes"
+        self.report({"INFO"}, "%s's %s %s" % (node.gl_name, what, "shown" if shown else "hidden"))
         return {"FINISHED"}
 
 

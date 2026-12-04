@@ -463,7 +463,7 @@ the next `display`):
   {`shown`, `toggle`?, `old`?, `new`?, `keep`?} -> {`shown`, `lit`, `offered`: the nodes with the
   button (Braids, and nodes giving guides: the tubes those guides carry)}. The graph editor asks
   `graph_nodes` once per graph: {`nodes`: {name: {`outputs` (their types as connected),
-  `viewable` (View Up to Here), `bakeable` (Bake Node to Guides), `tubes` (Show Tubes)}}}, and
+  `viewable` (View Up to Here), `bakeable` (Bake Node to Guides), `tubes` (Show Tubes), `tubesAsGuides` (Show Guides: the button an eye)}}}, and
   `port_types` once: {`matches`: {output type: [input types it feeds]}} (the core's
   portTypesMatch), the canvas's wire checks.
 - `brush`: the overlay `hover` and the strokes build: the ring (`brushRingColor`: yellow, red for

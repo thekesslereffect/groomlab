@@ -1251,6 +1251,11 @@ class GraphModel(object):
         the scalp (the core's GraphEdit.scalp_view_offered)."""
         return name in self.nodes and self._query().scalp_view_offered(name)
 
+    def braid_tubes_as_guides(self, name):
+        """Whether the node's Show Tubes is Show Guides, an eye: its guides drawn as guides (they carry
+        no tubes: a To Guides node's; the core's GraphEdit.braid_tubes_as_guides)."""
+        return name in self.nodes and self._query().braid_tubes_as_guides(name)
+
     def braid_tubes_offered(self, name):
         """Whether the node has Show Tubes: a Braid (its section tubes), or a node giving guides (the
         tubes they carry; the core's GraphEdit.braid_tubes_offered)."""

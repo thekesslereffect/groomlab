@@ -306,6 +306,7 @@ void NodeGraphView::rebuild() {
         node.name = info.name;
         node.type = info.type;
         node.tubes = edit.braidTubesOffered(info.name);
+        node.tubesAsGuides = node.tubes && edit.braidTubesAsGuides(info.name);
         node.scalpView = edit.scalpViewOffered(info.name);
         node.viewable = edit.viewable(info.name);
         node.bypass = info.bypass;
@@ -1242,7 +1243,31 @@ void NodeGraphView::drawNode(QPainter& painter, const Node& node, bool selected)
     }
     // Show Tubes (a short tube: its open end and its two sides): a Braid's section tubes, or the
     // tubes of the guides a node gives, drawn in the viewport; dim until they are, then lit on a tile.
-    if (showsTubes(node)) {
+    // Show Guides (an eye) on a node whose guides carry no tubes (a To Guides node): its guides drawn.
+    if (showsTubes(node) && node.tubesAsGuides) {
+        const QRectF button = braidTubesButtonRect(node);
+        const bool on = braidTubesShown(node.name);
+        QColor ink = filled ? headerText(color) : (on ? theme::uiColor("accent") : theme::textDim());
+        if (on) {
+            QColor tile = ink;
+            tile.setAlpha(60);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(tile);
+            painter.drawRoundedRect(button, 4.0, 4.0);
+        } else {
+            ink.setAlpha(filled ? 140 : 170);
+        }
+        const QPointF c = button.center();
+        QPainterPath eye(c + QPointF(-6.5, 0.0));
+        eye.quadTo(c + QPointF(0.0, -6.0), c + QPointF(6.5, 0.0));
+        eye.quadTo(c + QPointF(0.0, 6.0), c + QPointF(-6.5, 0.0));
+        painter.setPen(QPen(ink, on ? 1.8 : 1.6));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(eye);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(ink);
+        painter.drawEllipse(c, 2.2, 2.2);
+    } else if (showsTubes(node)) {
         const QRectF tube = braidTubesButtonRect(node);
         const bool on = braidTubesShown(node.name);
         QColor ink = filled ? headerText(color) : (on ? theme::uiColor("accent") : theme::textDim());
@@ -2864,7 +2889,10 @@ bool NodeGraphView::event(QEvent* event) {
         } else if (clumpColorsButtonAt(scene, &node)) {
             tip = tr("Clump Colors: color the strands by this node's clumps (its clumpChannel); again: as they were");
         } else if (braidTubesButtonAt(scene, &node)) {
-            tip = tr("Show Tubes: draws the braid's section tubes in the viewport");
+            const Node& n = nodes_[node];
+            tip = n.tubesAsGuides ? tr("Show Guides: draws the guides this node makes in the viewport, in its color")
+                  : n.type == "Braid" ? tr("Show Tubes: draws the braid's section tubes in the viewport")
+                                      : tr("Show Tubes: draws the tubes of the guides this node gives in the viewport");
         } else if (scalpViewButtonAt(scene, &node)) {
             tip = tr("Show on Scalp: the scalp shows this node's maps combined, and stays on it while you pick and "
                      "paint other maps; again: off");
