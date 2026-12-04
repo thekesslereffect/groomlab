@@ -407,15 +407,17 @@ TEST(Presets, FittingScalesVectorsConditionalUnitsAndExpressionVariables) {
 
     // Noise's frequency is per scene unit in both spaces from version 3: it scales; a node saved
     // before keeps its conditional unit (unitWhenBefore), per scene unit in world space only, per
-    // strand length in strand space (not scaled).
+    // strand length in strand space (not scaled); so does one counting per strand (frequencyPer
+    // strand: what Upgrade Node sets on those, issue 164).
     const json* frequency = operatorParamSpecForTest("Noise", "frequency");
     ASSERT_TRUE(frequency);
     EXPECT_EQ((*frequency)["unit"], "perLength");
-    EXPECT_FALSE(frequency->contains("unitWhen"));
+    EXPECT_EQ((*frequency)["unitWhen"], json({{"param", "frequencyPer"}, {"in", {"unit"}}}));
     EXPECT_EQ((*frequency)["unitWhenBefore"], json({{"before", 3}, {"param", "coherence"}, {"in", {"world"}}}));
     json noise = {{"size", 1.0},
                   {"nodes", json::array({{{"name", "w"}, {"type", "Noise"}, {"params", {{"space", "world"}, {"frequency", 4.0}}}},
                                          {{"name", "s"}, {"type", "Noise"}, {"params", {{"frequency", 4.0}}}},
+                                         {{"name", "perStrand"}, {"type", "Noise"}, {"params", {{"frequency", 4.0}, {"frequencyPer", "strand"}}}},
                                          {{"name", "old"}, {"type", "Noise"}, {"version", 2}, {"params", {{"frequency", 4.0}}}},
                                          {{"name", "oldWorld"}, {"type", "Noise"}, {"version", 2},
                                           {"params", {{"space", "world"}, {"frequency", 4.0}}}}})}};
@@ -423,6 +425,7 @@ TEST(Presets, FittingScalesVectorsConditionalUnitsAndExpressionVariables) {
     EXPECT_DOUBLE_EQ(nodeNamed(fitted, "w")["params"]["frequency"].get<double>(), 2.0);
     EXPECT_DOUBLE_EQ(nodeNamed(fitted, "s")["params"]["frequency"].get<double>(), 2.0) << "strand space: per scene unit along the hair";
     EXPECT_DOUBLE_EQ(nodeNamed(fitted, "old")["params"]["frequency"].get<double>(), 4.0) << "version 2: per strand length";
+    EXPECT_DOUBLE_EQ(nodeNamed(fitted, "perStrand")["params"]["frequency"].get<double>(), 4.0) << "per strand: not a length";
     EXPECT_DOUBLE_EQ(nodeNamed(fitted, "oldWorld")["params"]["frequency"].get<double>(), 2.0);
     EXPECT_DOUBLE_EQ(nodeNamed(fitted, "s")["params"]["amplitude"].get<double>(), 0.4) << "the default amplitude, fitted";
     // A new node's default frequency is fitted in either space.

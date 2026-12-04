@@ -368,6 +368,11 @@ Add a **Clump**. By default it picks its own clump centers on the scalp (`clumpB
 
 - **Noise** for waves and frizz: a small `fraction` with a high `frequency` gives frizz;
   `mode` `kinky` makes sharp random kinks.
+- **Noise frequency** counts waves per scene unit along the hair, so longer hair gets more waves.
+  `frequencyPer` `strand` (Advanced) gives every strand `frequency` waves whatever its length, as
+  Noise nodes saved by an earlier GroomLab (before Noise 3) did. **Upgrade Node** on such a node sets
+  it, and keeps its `frequency`, `octaves` and `keepLength`, so it looks as it did (new nodes start
+  at 1 octave, keepLength on).
 - **Curl:** `shape` makes helixes, waves, zigzags (kinky hair) or coils (coily hair, a few strand
   widths across: put a Width before it). `coherence` `clump` curls each clump as one (ringlets,
   after a Clump). `frequencyProfile` tightens or loosens the curls along the strand; `spacingRandom`

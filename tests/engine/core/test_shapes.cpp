@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The textured-hair and shaping nodes: Curl's shapes, phase and clump coherence; Clump's twist
-// and flatness; Gravity, Displace and Mirror; Noise's kinky mode; Width's randomness.
+// and flatness; Gravity, Displace and Mirror; Noise's kinky mode and its upgrade; Width's randomness.
 
 #include <gtest/gtest.h>
 
@@ -11,10 +11,13 @@
 #include <map>
 #include <set>
 
+#include <nlohmann/json.hpp>
+
 #include "groomlab/curl_phase.h"
 #include "groomlab/curve.h"
 #include "groomlab/distance_field.h"
 #include "groomlab/graph.h"
+#include "groomlab/graph_edit.h"
 #include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
 #include "groomlab/groom_session.h"
@@ -1735,6 +1738,133 @@ TEST(Noise, ANoteSaysWhenTheFrequencyOutrunsTheSegments) {
     // Kinky noise draws its own knots: nothing fades, no note.
     const NodeId kinky = sg.add(op::kNoise, sg.scatter, {{"frequency", 40.0 / longest}, {"mode", std::string("kinky")}});
     EXPECT_TRUE(sg.note(kinky).empty()) << sg.note(kinky);
+}
+
+// A Noise saved at version 1 (as a groom from before Noise 2 holds it: "space", two octaves by
+// default, no keepLength), fed strands `length` long (a number, or a map as JSON) on a plane
+// `size` across, and the strands it makes before and after Upgrade Node; also what the upgrade
+// did before issue 164 (the frequency's number kept, as waves per unit, and the params at their
+// former defaults moved to the new ones: one octave, keepLength on), and the upgraded node's params.
+// Also a new Noise's strands with the same params (frequencyPer left out, and set to unit).
+struct UpgradedNoise {
+    StrandsPtr old, upgraded, before164, fresh, freshUnit;
+    nlohmann::json params;
+};
+UpgradedNoise upgradeOldNoise(const nlohmann::json& length, float size) {
+    nlohmann::json graph = nlohmann::json::parse(R"({"output": "out", "nodes": [
+        {"name": "scalp", "type": "Scalp"},
+        {"name": "scatter", "type": "Scatter", "params": {"density": 60.0, "segments": 31}},
+        {"name": "noise", "type": "Noise", "version": 1, "params": {"amplitude": 0.3, "frequency": 2.22, "seed": 3,
+            "space": "strand", "profile": [[0.0, 0.0], [0.12, 0.48], [0.43, 0.88], [1.0, 1.0]]}},
+        {"name": "out", "type": "Output"}],
+      "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "noise", "input": "strands"},
+        {"from": "noise", "to": "out", "input": "strands"}]})");
+    graph["nodes"][1]["params"]["length"] = length;
+    GroomData data;
+    data.scalp = test::makePlane(8);
+    data.graphJson = graph.dump();
+    GroomSession session(data);
+    if (size != 1.0f) {  // (the groom grows with its scalp: k from the size it was first measured at)
+        session.evaluate(ViewRequest{});
+        session.setScalp(test::makePlane(8, size));
+    }
+    auto evaluated = [&](const std::string& text) {
+        session.setGraphJson(text);
+        const ViewResult& view = session.evaluate(ViewRequest{});
+        EXPECT_TRUE(view.errors.empty()) << view.errors.front();
+        return view.strands;
+    };
+    UpgradedNoise out;
+    out.old = evaluated(data.graphJson);
+    EXPECT_NEAR(session.groomScale(), size, 1e-4) << "the groom at k times its size";
+    GraphEdit edit(data.graphJson);
+    EXPECT_TRUE(edit.upgradeNode("noise"));
+    EXPECT_FALSE(edit.upgradeNode("noise"));
+    EXPECT_EQ(edit.nodeVersion("noise"), 3);
+    nlohmann::json upgraded = nlohmann::json::parse(edit.toJson());
+    for (nlohmann::json& n : upgraded["nodes"]) {
+        if (n["name"] == "noise") out.params = n["params"];
+    }
+    out.upgraded = evaluated(upgraded.dump());
+    for (nlohmann::json& n : upgraded["nodes"]) {
+        if (n["name"] != "noise") continue;
+        n["params"]["frequencyPer"] = "unit";
+        n["params"]["octaves"] = 1;
+        n["params"]["keepLength"] = true;
+    }
+    out.before164 = evaluated(upgraded.dump());
+    for (nlohmann::json& n : upgraded["nodes"]) {
+        if (n["name"] == "noise") n["params"].erase("frequencyPer");
+    }
+    out.fresh = evaluated(upgraded.dump());
+    for (nlohmann::json& n : upgraded["nodes"]) {
+        if (n["name"] == "noise") n["params"]["frequencyPer"] = "unit";
+    }
+    out.freshUnit = evaluated(upgraded.dump());
+    return out;
+}
+
+// The largest and the mean distance between the points of two sets of the same strands.
+std::pair<float, float> pointDistances(const StrandSet& a, const StrandSet& b) {
+    EXPECT_EQ(a.pointCount(), b.pointCount());
+    float most = 0.0f;
+    double sum = 0.0;
+    const std::size_t n = std::min(a.pointCount(), b.pointCount());
+    for (std::size_t i = 0; i < n; ++i) {
+        const float d = (a.positions()[i] - b.positions()[i]).length();
+        most = std::max(most, d);
+        sum += d;
+    }
+    return {most, n ? static_cast<float>(sum / static_cast<double>(n)) : 0.0f};
+}
+
+TEST(Noise, UpgradeKeepsAnOldNodesLook) {
+    // Issue 164: an old Noise upgraded changed its look completely. Before version 3 its strand
+    // space frequency was waves per strand (each strand `frequency` waves whatever its length);
+    // from 3, waves per scene unit. Upgrade sets frequencyPer strand and keeps the number, every
+    // strand its own waves again, and keeps what its other params meant (two octaves, keepLength
+    // off: only new nodes' defaults changed). Strands of one length or of many, the groom at its
+    // size or grown with a scalp twice as big: the same strands, to float rounding (the profile
+    // read by arc length where the old node counted points: the same on evenly spaced points).
+    for (const float size : {1.0f, 2.0f}) {
+        for (const nlohmann::json& length : {nlohmann::json(3.0), nlohmann::json{{"expression", "2 + 2 * rand"}}}) {
+            const UpgradedNoise noise = upgradeOldNoise(length, size);
+            EXPECT_DOUBLE_EQ(noise.params["frequency"].get<double>(), 2.22);
+            EXPECT_EQ(noise.params["frequencyPer"].get<std::string>(), "strand");
+            EXPECT_EQ(noise.params["octaves"].get<int>(), 2);
+            EXPECT_FALSE(noise.params["keepLength"].get<bool>());
+            EXPECT_EQ(noise.params["coherence"].get<std::string>(), "strand");
+            const auto [most, mean] = pointDistances(*noise.old, *noise.upgraded);
+            const float before = pointDistances(*noise.old, *noise.before164).second;
+            std::printf("  plane %g, strands %s long: upgraded within %.2e (mean %.2e); before the fix, mean %.3f\n", size,
+                        length.dump().c_str(), most, mean, before);
+            EXPECT_LT(most, 1e-5f * size) << length.dump();
+            EXPECT_GT(before, 0.1f * 0.3f * size) << "the look changed before the fix";
+            // A new Noise counts per scene unit, as before frequencyPer: left out or set to unit.
+            EXPECT_EQ(noise.fresh->contentHash(), noise.freshUnit->contentHash());
+            EXPECT_EQ(noise.fresh->contentHash(), noise.before164->contentHash());
+        }
+    }
+    // World space was per unit already: upgraded, it stays so. Version 2's octaves (1) stay.
+    const std::string saved = R"({"nodes": [{"name": "world", "type": "Noise", "version": 2, "params": {"coherence": "world", "frequency": 1.5}},
+        {"name": "clump", "type": "Noise", "version": 2, "params": {"coherence": "clump", "frequency": 4.0}}], "output": "world"})";
+    GraphEdit edit(saved);
+    EXPECT_EQ(edit.upgradeNodes(), (std::vector<std::string>{"world", "clump"}));
+    const nlohmann::json upgraded = nlohmann::json::parse(edit.toJson());
+    for (const nlohmann::json& n : upgraded["nodes"]) {
+        EXPECT_EQ(n["params"]["frequencyPer"].get<std::string>(), n["name"] == "world" ? "unit" : "strand") << n["name"];
+        EXPECT_DOUBLE_EQ(n["params"]["frequency"].get<double>(), n["name"] == "world" ? 1.5 : 4.0) << n["name"];
+        EXPECT_EQ(n["params"]["octaves"].get<int>(), 1) << n["name"];
+        EXPECT_FALSE(n["params"]["keepLength"].get<bool>()) << n["name"];
+    }
+    // A new node: per unit, an advanced param, not on a node saved before version 3.
+    const nlohmann::json spec = nlohmann::json::parse(GraphEdit(saved).nodeSpecJson("world"));
+    for (const nlohmann::json& p : spec["params"]) {
+        if (p["name"] != "frequencyPer") continue;
+        EXPECT_EQ(p["default"].get<std::string>(), "unit");
+        EXPECT_TRUE(p.value("advanced", false));
+        EXPECT_EQ(p.value("addedIn", 0), 3);
+    }
 }
 
 TEST(Noise, KinkyIsStraightBetweenRandomKnots) {

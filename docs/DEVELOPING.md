@@ -3605,7 +3605,11 @@ centers relax apart over the scalp, so a re-made scalp moves their far strands a
 the param, so every host's panel leaves it out until Upgrade (`param_conditions.h`
 `paramInVersion`; the attribute listing's `shown`), as Braid's `separate` and `inflate` are on a
 version 1 node. The node
-version joins the cache key. `NodeVersions.OldNodesKeepTheirBehaviourUntilUpgraded`
+version joins the cache key. Upgrade moves a param still at its former default to the new one
+(`formerDefault`), except where a node's own upgrade keeps its look: a Noise from before version 3
+keeps its octaves and keepLength, and its strand space frequency (waves per strand) by
+`frequencyPer` `strand` (`upgradeNoiseParams`; `Noise.UpgradeKeepsAnOldNodesLook`, issue 164).
+`NodeVersions.OldNodesKeepTheirBehaviourUntilUpgraded`
 shows the mechanism with a test operator at version 2. The groom file has a format version of its
 own (`schema.h`): a newer file than the build reads is refused with "update GroomLab".
 

@@ -2900,7 +2900,8 @@ public:
     // on by default (nodes saved before keep the hair the noise lengthened), and its profile by arc
     // length, each point's share of its strand's length (before: by point index); in strand space its
     // frequency per scene unit along the hair, by arc length (before: per strand length, by point
-    // index: every strand the same number of waves whatever its length).
+    // index: every strand the same number of waves whatever its length; frequencyPer strand keeps
+    // that count, by arc length: what Upgrade Node sets on an older node, issue 164).
     int version() const override { return 3; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
@@ -2909,11 +2910,21 @@ public:
         return {
             ParamSpec{"amplitude", 0.2, "Displacement size, scene units (mappable, per point)", "length"}.soft(0, 1),
             ParamSpec{"frequency", 0.5, "Features per scene unit, along the hair (strand) or through space (world) "
-                                        "(mappable). Nodes saved before version 3: per strand length in strand space",
+                                        "(mappable); per strand with frequencyPer strand. Nodes saved before version 3: "
+                                        "per strand in strand space",
                       "perLength"}
                 .unitsWhenBefore(3, "coherence", {"world"})
+                .unitsWhen("frequencyPer", {"unit"})
                 .soft(0, 2)
                 .formerDefault(3, 3.0),
+            ParamSpec{"frequencyPer", std::string("unit"),
+                      "Along the hair (strand, clump coherence): unit, frequency waves per scene unit (longer hair, "
+                      "more waves); strand, frequency waves on every strand whatever its length (how nodes saved "
+                      "before version 3 read it: Upgrade Node keeps their look with it)", "",
+                      {"unit", "strand"}}
+                .addedIn(3)
+                .when("coherence", {"strand", "clump"})
+                .adv(),
             ParamSpec{"octaves", std::int64_t{1}, "Fractal octaves"}.range(1, 8).adv().formerDefault(2, std::int64_t{2}),
             {"profile", Ramp::linear(0.0f, 1.0f), "Amplitude along the length, root to tip"},
             ParamSpec{"coherence", std::string("strand"), "strand: each strand its own noise; world: one noise through "
@@ -2999,7 +3010,7 @@ private:
         // strand. (Kinky noise draws its knots `frequency` apart itself: nothing to fade.)
         if (!kinky && !last && !gpu::mappedParam(params(), "frequency") && frequency > 0.0f &&
             !(amplitudeField.isConstant() && amplitudeField.maximum() == 0.0f)) {
-            const NoiseFade fade = noiseFade(*in, frequency, !strandSpace || nodeVersion() >= 3);
+            const NoiseFade fade = noiseFade(*in, frequency, !strandSpace || (nodeVersion() >= 3 && !gpu::noisePerStrand(params())));
             if (fade.faded > 0) {
                 char text[320];
                 std::snprintf(text, sizeof text,

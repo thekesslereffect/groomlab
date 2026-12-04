@@ -144,6 +144,9 @@ std::shared_ptr<const std::vector<float>> widthBendScales(const StrandSet& in, d
 // A param holding a map of its own, or that or a field plugged in (as its node's evaluation reads it).
 bool ownMap(const ParamSet& params, const std::string& name);
 bool mappedParam(const ParamSet& params, const std::string& name);
+// A Noise counting its frequency per strand (frequencyPer strand), not per scene unit, along the
+// hair: each strand `frequency` waves whatever its length (look.slang noisePerLength off).
+bool noisePerStrand(const ParamSet& params);
 // Direction's mapped params of inclination, roll, strength, inclinationRandom and rollRandom (its
 // fields holding their values, in this order); a param of none: kDirectionNumber (look.slang
 // directionParam).
