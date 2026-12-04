@@ -177,11 +177,33 @@ void upgradeClumpChoices(json& params) {
     params.erase("upstreamChannel");
 }
 
+// A Noise raised from before version 3 keeps its look (issue 164). Its params are written first as
+// it was saved (completeNode at its own version: two octaves before version 2, keepLength off) and
+// keep those values: octaves and keepLength mean what they meant, only new nodes' defaults changed.
+// In strand space (clump too) its frequency was waves per strand, each strand `frequency` waves
+// whatever its length; from version 3 it is waves per scene unit unless frequencyPer is strand:
+// set so, the number stays and every strand keeps its waves. (One number per unit cannot keep it:
+// a groom's strands are not one length.) The noise and profile read along the strand by arc length
+// from version 3 (by point index before): the same on evenly spaced points. World space was per
+// unit already.
+void upgradeNoiseParams(json& node, const json& spec) {
+    completeNode(node);  // (the node's version still the one it was saved with)
+    json& params = node["params"];
+    if (storedVersion(node, spec) >= 3 || params.value("coherence", std::string("strand")) == "world") return;
+    params["frequencyPer"] = "strand";
+}
+
 // Raises a node saved with an older behaviour to its operator's newest. False when it has it already.
 bool upgradeNodeJson(json& node, const json& spec) {
     const int newest = spec.value("version", 1);
     const int stored = storedVersion(node, spec);
     if (stored >= newest) return false;
+    if (node.value("type", std::string()) == op::kNoise) {
+        upgradeNoiseParams(node, spec);
+        node["version"] = newest;
+        completeNode(node);  // params the newer version added
+        return true;
+    }
     // A param whose default changed since, still at the former one, takes the new default (as a
     // new node has it); one set to anything else stays.
     if (node.contains("params") && node["params"].is_object()) {

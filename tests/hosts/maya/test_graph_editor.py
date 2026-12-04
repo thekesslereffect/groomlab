@@ -184,10 +184,12 @@ class GraphApiTest(unittest.TestCase):
         self.assertIsNone(self.catalog.param_spec("Clump", "axisFrom"))
         self.assertIsNone(self.catalog.param_spec("Clump", "shapeFrom"))
         self.assertTrue(ge.shown_when(self.catalog.param_spec("Merge", "seamWidth"), {}.get))
-        # Noise's frequency per scene unit in either space (version 3: along the hair in strand space).
+        # Noise's frequency per scene unit in either space (version 3: along the hair in strand space),
+        # unitless counted per strand (frequencyPer strand: an old Noise upgraded, issue 164).
         frequency = self.catalog.param_spec("Noise", "frequency")
-        self.assertEqual(ge.unit_of(frequency, {"coherence": "world"}.get), "perLength")
-        self.assertEqual(ge.unit_of(frequency, {"coherence": "strand"}.get), "perLength")
+        self.assertEqual(ge.unit_of(frequency, {"coherence": "world", "frequencyPer": "unit"}.get), "perLength")
+        self.assertEqual(ge.unit_of(frequency, {"coherence": "strand", "frequencyPer": "unit"}.get), "perLength")
+        self.assertEqual(ge.unit_of(frequency, {"coherence": "strand", "frequencyPer": "strand"}.get), "")
         self.assertEqual(ge.unit_of(self.catalog.param_spec("Transform", "translate"), {}.get), "length")
         self.assertEqual(self.catalog.param_spec("Width", "randomness")["default"], 0.2)
         self.assertTrue(self.catalog.param_spec("Gravity", "strength")["mappable"])
