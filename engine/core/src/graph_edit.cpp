@@ -2007,7 +2007,8 @@ std::vector<std::string> GraphEdit::problems(bool feedingOutput) const {
             if (!value.is_object()) continue;
             for (const auto& [key, label] : mapSources) {
                 if (!value.contains(key)) continue;
-                if (unset(value[key])) found.push_back(name + "." + param + ": the " + label + " has no name");
+                // (A painted map not picked yet is none: the param's plain value, graph_io's paramFromJson.)
+                if (unset(value[key]) && std::string(key) != "guide") found.push_back(name + "." + param + ": the " + label + " has no name");
                 break;
             }
         }

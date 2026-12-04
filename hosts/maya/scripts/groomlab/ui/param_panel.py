@@ -1925,16 +1925,11 @@ class MappableEditor(QtWidgets.QWidget):
             if isinstance(plain, (list, tuple)) and plain:  # a color: white is the map at full
                 plain = 1.0
             top = float(plain) if isinstance(plain, (int, float)) and not isinstance(plain, bool) else 1.0
-            # A painted map picked: the groom's first painted map at once (issue #165: an unnamed
-            # map applied nothing, so the first pick seemed not to take); the list picks another.
-            name = ""
-            if source == "guide":
-                maps = self.layers("guide")
-                name = maps[0] if maps else ""
-            self.value = {source: name, "component": "r", "min": 0.0, "max": top or 1.0}
+            self.value = {source: "", "component": "r", "min": 0.0, "max": top or 1.0}
         self.build(source)
-        # The model takes the change at once, even a map without a name yet: validate() flags
-        # it (the status bar says so, and nothing is applied) until a name is given.
+        # The model takes the change at once, even a map without a name yet: a painted map not
+        # picked yet applies as none (the param's plain value: the core's); any other source is
+        # flagged by validate() (the status bar says so, nothing applied) until a name is given.
         self.commit()
 
     def build(self, source):

@@ -1483,6 +1483,14 @@ TEST(Session, APaintedMapPickedForAParamTakesAtOnce) {
         EXPECT_NE(view.strands->widths(), plain->widths()) << map;
         expectSameStrands(*view.strands, *fresh(graph));
     }
+    // The map's name cleared (or none picked yet): no map, the param its plain value (the map's
+    // white one), no problem stopping the graph applying.
+    const std::string cleared = graphWith(R"({"guide": "", "component": "r", "min": 0.0, "max": 0.01})");
+    EXPECT_TRUE(GraphEdit(cleared).problems().empty());
+    session.setGraphJson(cleared);
+    const ViewResult& none = session.evaluate(ViewRequest{});
+    ASSERT_TRUE(none.strands) << (none.errors.empty() ? "" : none.errors.front());
+    expectSameStrands(*none.strands, *plain);
 }
 
 }  // namespace
