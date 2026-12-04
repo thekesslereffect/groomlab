@@ -100,6 +100,9 @@ public:
     // made, hidden (the Edit menu's Align and Wire Style do it on the bar).
     QToolButton* graphWireButton() const { return graphWire_; }
     const std::vector<QToolButton*>& graphAlignButtons() const { return graphAlign_; }
+    // The row of node buttons after Presets (node_catalog.h quickNodeTypes), each named
+    // "graphQuick_<Type>", its type in the "nodeType" property: the window adds that node on a click.
+    const std::vector<QToolButton*>& graphQuickButtons() const { return graphQuick_; }
     QLabel* graphStatus() const { return graphStatus_; }
     void setGraphStatus(const QString& text);  // what the last graph edit did
 
@@ -185,6 +188,7 @@ private:
     QLineEdit* graphFind_ = nullptr;
     QToolButton* graphWire_ = nullptr;
     std::vector<QToolButton*> graphAlign_;
+    std::vector<QToolButton*> graphQuick_;
     QLabel* graphStatus_ = nullptr;
     QLabel* graphCount_ = nullptr;  // "17 nodes" in the bar (the docked dock shows no title)
     // The pieces.

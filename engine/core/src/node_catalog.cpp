@@ -31,6 +31,14 @@ int nodeCategoryOrder(const std::string& id) {
     return static_cast<int>(categories.size());
 }
 
+const std::vector<std::string>& quickNodeTypes() {
+    // Grow, shape, look, color, then the fields that drive them (issue 162: Yeti's row).
+    static const std::vector<std::string> types = {
+        "Scatter", "Interpolate", "Clump", "Noise", "Curl", "Length", "Width", "HairColor", "Map", "Expression",
+    };
+    return types;
+}
+
 const NodeInfo* nodeInfo(const std::string& type) { return OperatorRegistry::instance().info(type); }
 
 const std::vector<std::string>& builtinNodeTypes() {

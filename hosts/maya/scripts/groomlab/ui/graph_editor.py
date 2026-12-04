@@ -457,6 +457,15 @@ def describe(op_type, catalog):
         return ""
 
 
+def quick_types(catalog):
+    """The bar's node buttons in order: the types whose spec has a "quick" place (node_catalog.h
+    quickNodeTypes, every host's row) that the plugin has."""
+    if catalog is None:
+        return []
+    specs = [catalog.spec(t) for t in catalog.types()]
+    return [s["type"] for s in sorted((s for s in specs if "quick" in s), key=lambda s: s["quick"])]
+
+
 def refresh_library(catalog):
     """The node library's compound nodes (groomlab.nodes) put in the catalog as Add Node entries
     ("node:<id>"), read afresh; a stamp of them (None when the library cannot be read)."""
@@ -3217,6 +3226,16 @@ class GraphEditor(QtWidgets.QWidget):
         popup("Presets  ▾", self.preset_menu,
               "Start from a look (hair, fur, feathers), a technique to learn from (blending, layers, maps, "
               "motion...), save this graph as a preset, or copy and paste the whole graph as text to share it")
+        # The node buttons (node_catalog.h quickNodeTypes, every host's): each type's glyph in its
+        # category's color, a click adding it as Add Node does. Made once the catalog is here.
+        self.quick_bar = QtWidgets.QWidget()
+        self.quick_bar.setObjectName("graphQuickNodes")
+        quick_row = QtWidgets.QHBoxLayout(self.quick_bar)
+        quick_row.setContentsMargins(theme.px(4), 0, theme.px(4), 0)
+        quick_row.setSpacing(0)
+        self.quick_buttons = []
+        toolbar.addWidget(self.quick_bar)
+        self.fill_quick_nodes()
         # The wire style and the Align buttons: in the ⋯ menu (graph_ui.json's editMenu has both), not
         # on the bar (the Simple layout: Groom, Pin, Add Node, Presets, ⋯). Made and kept here, hidden:
         # scripts and the menu's checks read them.
@@ -3386,6 +3405,7 @@ class GraphEditor(QtWidgets.QWidget):
         for button in self.findChildren(QtWidgets.QToolButton):
             if getattr(button, "glyph", None):
                 button.setIcon(widgets.glyph(button.glyph))
+        self.fill_quick_nodes()  # in the theme's category colors
         self.scene.setBackgroundBrush(CANVAS)
         if self.model is not None:
             self.rebuild()  # links take their colors when made
@@ -3865,6 +3885,8 @@ class GraphEditor(QtWidgets.QWidget):
         self.catalog = self.catalog or gm.OperatorCatalog.from_maya()
         if getattr(self.add_menu, "filled_from", None) is not self.catalog:
             self.fill_add_menu(self.add_menu)
+        if getattr(self.quick_bar, "filled_from", None) is not self.catalog:
+            self.fill_quick_nodes()
         self.scope = []  # another groom: its whole graph
         self.model = load_model(groom, self.catalog)
         self._watch_graph()
@@ -5478,6 +5500,30 @@ class GraphEditor(QtWidgets.QWidget):
         from groomlab import nodes
         definition = nodes.next_version(self.model.param(name, "definition") or {})
         return self.save_script_node(name, definition)
+
+    def fill_quick_nodes(self):
+        """(Re)make the bar's node buttons from the catalog (quick_types), each named
+        "graphQuick_<Type>" with its type as the "nodeType" property: a click adds it as the bar's Add
+        Node menu does (after the selected node, else in the middle of the view)."""
+        layout = self.quick_bar.layout()
+        for button in self.quick_buttons:
+            layout.removeWidget(button)
+            button.deleteLater()
+        self.quick_buttons = []
+        self.quick_bar.filled_from = self.catalog
+        for op_type in quick_types(self.catalog):
+            button = QtWidgets.QToolButton(self.quick_bar)
+            button.setObjectName("graphQuick_" + op_type)
+            button.setProperty("nodeType", op_type)
+            button.setIcon(widgets.node_glyph(op_type, CATEGORY_COLORS.get(category_of(op_type, self.catalog), MUTED).name()))
+            button.setIconSize(QtCore.QSize(theme.px(18), theme.px(18)))
+            button.setAutoRaise(True)
+            description = describe(op_type, self.catalog)
+            label = label_of(op_type, self.catalog)
+            button.setToolTip("Add %s: %s" % (label, description) if description else "Add " + label)
+            button.clicked.connect(lambda _=False, t=op_type: self.add_node(t))
+            layout.addWidget(button)
+            self.quick_buttons.append(button)
 
     def add_node(self, op_type, at=None, wire=None, params=None, name=None, on_link=None):
         """Add a node at `at` (a scene point; the view's center by default); with one node selected

@@ -652,6 +652,15 @@ void AppActions::wireGraphEditor(MainWindow& w) {
         wire->setMenu(styles);
         QObject::connect(styles, &QMenu::aboutToShow, wire, showStyle);
         QTimer::singleShot(0, wire, showStyle);
+        // The node buttons: their type added as the bar's Add Node menu adds it (after the
+        // selected node, else in the middle of the view).
+        for (QToolButton* b : m->shell_->graphQuickButtons()) {
+            const std::string type = b->property("nodeType").toString().toStdString();
+            QObject::connect(b, &QToolButton::clicked, b, [m, type] {
+                if (!m->graphShown()) m->setGraphShown(true);
+                m->graph_->addNodeOfType(type, QPointF(std::numeric_limits<qreal>::quiet_NaN(), 0.0), true);
+            });
+        }
         for (QToolButton* b : m->shell_->graphAlignButtons()) {
             const std::string mode = b->objectName().mid(QStringLiteral("graphAlign_").size()).toStdString();
             QObject::connect(b, &QToolButton::clicked, b, [m, mode] { m->graph_->alignSelected(mode); });

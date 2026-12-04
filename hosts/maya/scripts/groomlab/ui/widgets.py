@@ -1461,6 +1461,29 @@ class ElidedLabel(QtWidgets.QLabel):
         self.setText(self.fontMetrics().elidedText(self._full, QtCore.Qt.ElideRight, max(0, self.width())))
 
 
+def app_icon_dir():
+    """The app's icons (hosts/app/icons: its mono ui_*.svg glyphs, the node buttons' ui_node_*),
+    installed beside the shared definitions as ui/icons; "" when neither is there."""
+    from groomlab.ui import definitions
+    for folder in (os.path.join(definitions.folder(), "icons"),
+                   os.path.normpath(os.path.join(definitions.folder(), os.pardir, os.pardir, "hosts", "app", "icons"))):
+        if os.path.isdir(folder):
+            return folder
+    return ""
+
+
+def node_glyph(op_type, color, size=48):
+    """A QIcon of a node type's glyph (the app's ui_node_<Type>.svg, written by tools/make_icons.py)
+    in `color` (its category's): the Graph Editor bar's node buttons. Empty when it has none."""
+    path = os.path.join(app_icon_dir(), "ui_node_%s.svg" % op_type)
+    if not os.path.isfile(path):
+        return QtGui.QIcon()
+    if path not in _svg_cache:
+        with open(path, encoding="utf-8") as f:
+            _svg_cache[path] = f.read()
+    return QtGui.QIcon(_pixmap(_svg_cache[path].replace("#FFFFFF", color), size))
+
+
 def glyph(name, color=None, size=48):
     """A QIcon of a line glyph (GLYPHS) in `color` (default: the theme's text color)."""
     from groomlab.ui import theme

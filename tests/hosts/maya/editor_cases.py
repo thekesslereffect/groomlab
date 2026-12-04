@@ -125,6 +125,26 @@ class GraphEditorTest(unittest.TestCase):
         cmds.undo()  # the whole edit is one undo step
         self.assertNotIn(name, [n["name"] for n in groomlab.get_graph(self.groom, expand_default=True)["nodes"]])
 
+    def test_bar_node_buttons_add_their_node(self):
+        # Issue 162: the bar's row of node buttons (node_catalog.h quickNodeTypes, each spec's
+        # "quick"), each adding its node as Add Node does: after the selected node.
+        buttons = self.editor.quick_buttons
+        self.assertEqual([b.property("nodeType") for b in buttons], self.ge.quick_types(self.editor.catalog))
+        self.assertEqual([b.property("nodeType") for b in buttons][:3], ["Scatter", "Interpolate", "Clump"])
+        for b in buttons:
+            self.assertFalse(b.icon().isNull(), b.property("nodeType") + ": no ui_node_ glyph")
+            self.assertTrue(b.toolTip().startswith("Add "))
+        noise = next(b for b in buttons if b.property("nodeType") == "Noise")
+        before = set(self.editor.model.order)
+        self.editor.items["length"].setSelected(True)
+        noise.click()
+        made = set(self.editor.model.order) - before
+        self.assertEqual(len(made), 1)
+        name = made.pop()
+        self.assertEqual(self.editor.model.node_type(name), "Noise")
+        self.assertEqual(self.editor.model.source_of(name, "strands"), "length")
+        self.assertEqual(groomlab.errors(self.groom), [])
+
     def test_param_panel_follows_selection_and_edits(self):
         self.editor.items["scatter"].setSelected(True)
         self.assertEqual(self.editor.params.node, "scatter")
