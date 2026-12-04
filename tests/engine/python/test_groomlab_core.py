@@ -1353,7 +1353,9 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
         self.assertEqual(len(found), 1)
         lines = gl.PartLines(found, head)
         self.assertEqual(lines.names, ["auto1"])
-        self.assertTrue(all(abs(q.x) < 0.06 for q in lines.lines[0]))
+        # On the center line between the two sides' roots over the cap; past its rim (y 0.3), where
+        # the part ends among few roots, nearly.
+        self.assertTrue(all(abs(q.x) < (0.03 if q.y > 0.3 else 0.08) for q in lines.lines[0]))
         # The strands as guides, interpolated, into a Part node in flow mode: part_lines gives the
         # lines it opens (what a host draws for it), found in the strands it takes.
         guides = gl.GuideSet()
@@ -1380,7 +1382,8 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
         self.assertIsInstance(drawn, gl.PartLines)
         interpolated = doc.graph.evaluate_strands(doc.nodes_by_name["interpolate"], ctx)
         self.assertEqual(drawn.content_hash(), gl.PartLines(gl.auto_parts(interpolated, head, 90.0, 0.15), head).content_hash())
-        self.assertTrue(all(abs(q.x) < 0.1 for q in drawn.lines[0]))
+        # (Below the cap's rim, with no guides, the strands blend the nearest ones: a softer split.)
+        self.assertTrue(all(abs(q.x) < (0.08 if q.y > 0.3 else 0.15) for q in drawn.lines[0]))
 
     def test_flow(self):
         flow = gl.FlowSet()

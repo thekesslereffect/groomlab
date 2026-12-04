@@ -170,13 +170,14 @@ groomlab.set_part_strength(groom, "crown", 0.5)           # a soft part (1: hard
   itself, where the hair it takes flows away to both sides of a line (a parting combed into the
   guides), and opens them as it opens drawn ones (`width`, `strength`, `profile`). `splitAngle`
   (degrees, 90) is how sharply the hair must split, between its flow on the two sides; lower finds
-  softer partings. `minLength` (a share of the scalp's size, 0.15) drops shorter splits, such as a
+  softer partings. `minPartLength` (a share of the scalp's size, 0.15) drops shorter splits, such as a
   whorl's center. The flow is the strands' own: each one's first segment along the scalp,
   smoothed over 5% of the scalp's size, so the parts move smoothly as you groom. Found parts are
-  the node's alone: Interpolate's and Clump's `respectParts` keep to drawn parts (they run before
-  Part). The GPU preview opens the parts an auto Part found at its last evaluation: while you
-  drag or brush upstream of it they stay where they were, and the release finds them again
-  (dragging `splitAngle` or `minLength` previews on the CPU). Scripted,
+  the node's alone: Interpolate and Clump keep to drawn parts (they run before Part); to keep
+  Interpolate's blend apart too, set its own `partsFrom` to `auto` (it finds them in the guides).
+  The GPU preview opens the parts an auto Part found at its last evaluation: while you drag or
+  brush upstream of it they stay where they were, and the release finds them again (dragging
+  `splitAngle` or `minPartLength` previews on the CPU). Scripted,
   `graph.part_lines(node_id, ctx)` gives the lines a Part node opens and
   `groomlab_core.auto_parts(strands, scalp, split_angle, min_length)` finds them.
 - **Storage:** parts are stored bound to the scalp (face and barycentric coordinates). They

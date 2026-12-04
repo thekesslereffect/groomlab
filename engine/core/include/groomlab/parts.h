@@ -177,8 +177,13 @@ using PartsPtr = std::shared_ptr<const PartLines>;
 //     coarse scalp); in each joined set the longest path (two sweeps of shortest paths) is a
 //     part, the split edges joined to it dropped, until what is left is shorter than `minLength`
 //     (a share of the scalp's size). A whorl's center splits over a few edges only.
-//  5. Each part is resampled every R/2 and smoothed (four passes of 1/4, 1/2, 1/4, the ends kept),
-//     then bound to the scalp's closest points.
+//  5. Each part is resampled every R/2 and smoothed (four passes of 1/4, 1/2, 1/4, the ends kept).
+//     Each point then moves across the line onto the split between the roots near it (within R/2
+//     along the line and R of it): the offset, within R/2, that best divides those flowing back
+//     from those flowing on, each weighed by how much it flows across (the middle of the best
+//     gap), since step 3's smoothed field can lean a root spacing to one side where the strands
+//     are few (guides). The offsets smoothed as the line was (its ends too), the part is bound to the
+//     scalp's closest points.
 // The radius is the whole scalp's: a small patch of hair on a big scalp (a head's on a body) is
 // smoothed at the big scalp's scale. Parts closer together than about R merge.
 // Pure and deterministic: the same strands and scalp give the same parts, at any thread count,

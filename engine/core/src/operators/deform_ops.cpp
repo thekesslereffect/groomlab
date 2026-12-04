@@ -322,7 +322,7 @@ private:
         if (!parts || parts->empty() || !scalp) {
             if (incremental) return false;  // the input handed on: the graph passes its changes on
             if (flow && scalp) {
-                ctx.note("no parts found: the hair it takes splits nowhere by splitAngle over minLength; the strands pass through");
+                ctx.note("no parts found: the hair it takes splits nowhere by splitAngle over minPartLength; the strands pass through");
             } else if (!flow && (!parts || parts->empty())) {
                 ctx.note("no parts drawn: draw some with the Part tool; the strands pass through");
             }
