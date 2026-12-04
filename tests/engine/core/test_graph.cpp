@@ -459,6 +459,25 @@ TEST(Graph, NodeCatalogIsEveryHostsAddNodeMenu) {
         EXPECT_FALSE(s["description"].get<std::string>().empty()) << type;
         EXPECT_EQ(s["order"].get<int>(), nodeMenuOrder(type)) << type;
     }
+    // The bar's node buttons: each a type the menu offers, once.
+    const std::set<std::string> quick(quickNodeTypes().begin(), quickNodeTypes().end());
+    EXPECT_EQ(quick.size(), quickNodeTypes().size()) << "a type twice in quickNodeTypes()";
+    EXPECT_FALSE(quick.empty());
+    for (const std::string& type : quickNodeTypes()) {
+        const NodeInfo* info = nodeInfo(type);
+        ASSERT_NE(info, nullptr) << type << " in quickNodeTypes() is not a registered type";
+        EXPECT_FALSE(info->hidden) << type << " in quickNodeTypes() is hidden from the menu";
+    }
+    // The hosts read the row from the specs: each one's place as "quick", no other type with one.
+    for (const nlohmann::json& s : nlohmann::json::parse(operatorSpecsJson())) {
+        const std::string type = s["type"].get<std::string>();
+        const auto at = std::find(quickNodeTypes().begin(), quickNodeTypes().end(), type);
+        if (at == quickNodeTypes().end()) {
+            EXPECT_FALSE(s.contains("quick")) << type;
+        } else {
+            EXPECT_EQ(s.value("quick", -1), static_cast<int>(at - quickNodeTypes().begin())) << type;
+        }
+    }
     EXPECT_EQ(nodeLabel("Reference"), "Linked Groom");  // the type stays "Reference" in files
     EXPECT_EQ(nodeLabel("BlendNeighbors"), "Blend Neighbors");
     EXPECT_EQ(nodeLabel("HairColor"), "Hair Color");

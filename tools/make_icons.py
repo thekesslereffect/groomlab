@@ -61,6 +61,48 @@ ICONS = {
     ],
 }
 
+# The Graph Editor bar's node buttons (node_catalog.h quickNodeTypes): mono line glyphs as the app's
+# ui_*.svg (24 x 24, white, tinted when drawn: each in its node's category color), written to
+# hosts/app/icons/ui_node_<Type>.svg, which every host reads (Maya: the app's icons; Blender: their
+# PNGs, tools/make_blender_icons.py). Absolute path commands only (make_blender_icons' subset).
+NODE_HEAD = ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" '
+             'stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">')
+
+
+def dot(x, y, r=1.7):
+    return '<circle cx="%s" cy="%s" r="%s" fill="#FFFFFF" stroke="none"/>' % (x, y, r)
+
+
+NODE_GLYPHS = {
+    # Roots spread over the scalp.
+    "Scatter": ['<path d="M3 20.5 Q12 15 21 20.5"/>', dot(6, 14), dot(11.5, 10.5), dot(17, 13.5), dot(8, 6.5),
+                dot(15, 5.5), dot(19.5, 8.5)],
+    # Two guides (their tips dotted), strands grown between them.
+    "Interpolate": ['<path d="M5 21 C5 15 6.5 10 5.5 5"/>', '<path d="M19 21 C19 15 17.5 10 18.5 5"/>',
+                    dot(5.5, 3.6, 1.8), dot(18.5, 3.6, 1.8),
+                    '<path d="M10 21 C10 16 11 12 10.5 7" stroke-width="1.5"/>',
+                    '<path d="M14 21 C14 16 13 12 13.5 7" stroke-width="1.5"/>'],
+    # Strands gathered to one tip.
+    "Clump": ['<path d="M4.5 21 C5.5 14 10 9 12 3"/>', '<path d="M12 21 L12 3"/>', '<path d="M19.5 21 C18.5 14 14 9 12 3"/>'],
+    # Strands jittered.
+    "Noise": ['<path d="M8 21 L6 17 L9 13.5 L6 10 L9 6.5 L7 3"/>', '<path d="M16 21 L18 17 L15 13.5 L18 10 L15 6.5 L17 3"/>'],
+    # A strand coiled.
+    "Curl": ['<path d="M12 21.5 C12 19 7 19 7 16.5 C7 14 17 14 17 11.5 C17 9 7 9 7 6.5 C7 4 12 4 12 2.5"/>'],
+    # A strand's length, arrows at its ends.
+    "Length": ['<path d="M12 4 L12 20"/>', '<path d="M8.5 7.5 L12 4 L15.5 7.5"/>', '<path d="M8.5 16.5 L12 20 L15.5 16.5"/>'],
+    # A strand's width, thick at the root, arrows across it.
+    "Width": ['<path d="M9.5 21 C9.5 14 11 8 12 3 C13 8 14.5 14 14.5 21 Z"/>', '<path d="M2.5 14 L6 14"/>',
+              '<path d="M4 12 L2 14 L4 16"/>', '<path d="M21.5 14 L18 14"/>', '<path d="M20 12 L22 14 L20 16"/>'],
+    # A drop of pigment.
+    "HairColor": ['<path d="M12 3 C12 3 5.5 10.5 5.5 14.5 A6.5 6.5 0 0 0 18.5 14.5 C18.5 10.5 12 3 12 3 Z"/>',
+                  '<path d="M9 15 A3 3 0 0 0 11.5 18" stroke-width="1.6"/>'],
+    # A painted map: a stroke on a square.
+    "Map": ['<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/>', '<path d="M7.5 16 C9.5 10 13 15 16.5 8"/>'],
+    # f(x): a per-strand expression.
+    "Expression": ['<path d="M14 4 C11.5 4 11 5.5 10.5 8.5 L9 17 C8.5 19.5 8 20 5.5 20"/>', '<path d="M7 10 L13 10"/>',
+                   '<path d="M14.5 12.5 L19.5 19 M19.5 12.5 L14.5 19"/>'],
+}
+
 HEAD = ('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none" '
         'stroke-linecap="round" stroke-linejoin="round">')
 # These SVGs are authored directly in hosts/maya/icons. Keep their outlined artwork intact.
@@ -78,7 +120,10 @@ def main():
     for name in DESIGNED_ICONS:
         file = "groomLab_%s.svg" % name
         shutil.copyfile(os.path.join(OUT, file), os.path.join(app, file))
-    print(len(ICONS), "generated icons;", len(DESIGNED_ICONS), "authored icons synced to app")
+    for name, parts in NODE_GLYPHS.items():
+        with open(os.path.join(app, "ui_node_%s.svg" % name), "w", newline="\n") as f:
+            f.write(NODE_HEAD + "".join(parts) + "</svg>\n")
+    print(len(ICONS), "generated icons;", len(DESIGNED_ICONS), "authored icons synced to app;", len(NODE_GLYPHS), "node glyphs")
 
 
 if __name__ == "__main__":

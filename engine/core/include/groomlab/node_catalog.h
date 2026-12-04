@@ -10,7 +10,8 @@ namespace groomlab {
 // editor): its categories in the order a groom is built, each node type's category, its display
 // label, a line on what it does and the words a search finds it by. operatorSpecsJson writes
 // these into each spec ("category", "categoryTitle", "categoryOrder", "order", "label",
-// "keywords", "hidden", "description"), so no host keeps its own list.
+// "keywords", "hidden", "description", and "quick" for quickNodeTypes()' place), so no host keeps
+// its own list.
 //
 // Each type gives its own (NodeInfo) where it registers (OperatorRegistry::registerType, in the
 // operator's source file); the menu's order within a category is builtin_operators.inc's.
@@ -38,6 +39,12 @@ struct NodeInfo {
     std::string label;        // what every host shows ("Linked Groom"); empty: the type's words spaced
     bool hidden = false;      // not in the add-node menu: made by grouping or by a compound, or kept for saved grooms
 };
+
+// The Graph Editor bar's row of node buttons (every host's, beside Add Node): the types placed most
+// often, in the order shown. A click adds one as the Add Node menu does (after the selected node);
+// the menu keeps them too. Each button shows the type's glyph (ui_node_<Type>.svg, written by
+// tools/make_icons.py) in its category's color. Each one's spec carries its place as "quick".
+const std::vector<std::string>& quickNodeTypes();
 
 // The registered type's info, or null for a type the registry does not know.
 const NodeInfo* nodeInfo(const std::string& type);

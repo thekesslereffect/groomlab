@@ -27,6 +27,7 @@
 #include "groom_tools.h"
 #include "definitions.h"
 #include "glass.h"
+#include "groomlab/node_catalog.h"
 #include "icon_rail.h"
 #include "node_graph.h"
 #include "theme.h"
@@ -289,6 +290,38 @@ AppShell::AppShell(QMainWindow* window, OverlayHost* overlay) : QObject(window),
         graphPresets_ = menuButton(tr("Presets  \u25BE"), "graphPresetsButton",
                                    tr("Start from a look (hair, fur, feathers), a technique to learn from (blending, layers, maps, motion...), "
                                       "save this graph as a preset, or copy and paste the whole graph as text to share it"));
+        // The node buttons (node_catalog.h quickNodeTypes, every host's): each type's glyph in its
+        // category's color; a click adds it as Add Node does (the window wires them). The row gives
+        // way in a narrow bar (clipped, never widening the dock).
+        {
+            auto* quick = new QWidget(graphBar_);
+            quick->setObjectName(QStringLiteral("graphQuickNodes"));
+            auto* quickRow = new QHBoxLayout(quick);
+            quickRow->setContentsMargins(0, 0, 0, 0);
+            quickRow->setSpacing(0);
+            for (const std::string& type : groomlab::quickNodeTypes()) {
+                const groomlab::NodeInfo* info = groomlab::nodeInfo(type);
+                const QString label = QString::fromStdString(groomlab::nodeLabel(type));
+                auto* b = new QToolButton(quick);
+                b->setObjectName(QStringLiteral("graphQuick_") + QString::fromStdString(type));
+                b->setProperty("nodeType", QString::fromStdString(type));
+                b->setToolTip(info && !info->description.empty() ? tr("Add %1: %2").arg(label, QString::fromStdString(info->description))
+                                                                 : tr("Add %1").arg(label));
+                b->setIcon(QIcon(tintedIcon(QStringLiteral(":/groomlab/icons/ui_node_%1.svg").arg(QString::fromStdString(type)),
+                                            theme::nodeCategoryColor(info ? info->category : std::string()), 18, graphBar_->devicePixelRatioF())));
+                b->setIconSize(QSize(18, 18));
+                b->setAutoRaise(true);
+                b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+                quickRow->addWidget(b);
+                graphQuick_.push_back(b);
+            }
+            // (A minimum of its own: else its layout's, every button's, would widen the bar.)
+            quick->setMinimumWidth(28);
+            quick->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+            row->addSpacing(4);
+            row->addWidget(quick);
+            row->addSpacing(4);
+        }
         // Find: a node by name (Enter: the first match picked and framed).
         graphFind_ = new QLineEdit(graphBar_);
         graphFind_->setObjectName(QStringLiteral("graphFind"));
@@ -351,6 +384,7 @@ AppShell::AppShell(QMainWindow* window, OverlayHost* overlay) : QObject(window),
                                                 "#graphBar QToolButton:disabled { color: %6; }"
                                                 "#graphBar QToolButton:checked { background: %4; color: %7; }"
                                                 "#graphBar QToolButton::menu-indicator { image: none; width: 0px; }"
+                                                "#graphQuickNodes QToolButton { padding: 3px 4px; }"
                                                 "#graphBar QLabel { color: %6; }")
                                      .arg(theme::uiColor("panel").name(), theme::divider().name(), theme::textSoft().name(), chip,
                                           theme::text().name(), theme::textMuted().name(), theme::nodeSelected().name()));
@@ -583,6 +617,7 @@ void AppShell::refreshEnabled() {
     // Nothing to add or edit in the graph yet: its bar waits for a groom (Presets too: Apply on
     // a Mesh starts one).
     graphAdd_->setEnabled(open);
+    for (QToolButton* b : graphQuick_) b->setEnabled(open);
     graphEdit_->setEnabled(open);
     // The Groom Tools show how to start a groom until one is open (palette.empty).
     groomToolsWidget_->setGroomName(name_);

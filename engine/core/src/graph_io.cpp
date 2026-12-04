@@ -802,6 +802,10 @@ std::string operatorSpecsJson() {
                        {"output", portJson(out, false)},
                        {"outputs", outputs},
                        {"params", params}});
+        // Its place in the Graph Editor bar's row of node buttons (quickNodeTypes), when it has one.
+        const std::vector<std::string>& quick = quickNodeTypes();
+        const auto at = std::find(quick.begin(), quick.end(), type);
+        if (at != quick.end()) ops.back()["quick"] = static_cast<int>(at - quick.begin());
     }
     return ops.dump();
 }

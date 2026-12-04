@@ -1288,6 +1288,42 @@ class GraphEditorTest(unittest.TestCase):
         self.assertEqual([i[0] for i in canvas._matches(items, "noi")], ["Noise", "Frizz Noise"])
         self.assertEqual([i[0] for i in canvas._matches(items, "shape wid")], ["Width"])
 
+    def test_8ea_canvas_node_buttons_add_their_node(self):
+        """Issue 162: the top bar's node buttons (node_catalog.h quickNodeTypes, each spec's
+        "quick"), before Blender Nodes, each with its glyph; a click adds its node after the selected
+        one, wired into its chain, as GroomLab's Add Node does."""
+        import os
+        import types
+        canvas = importlib.import_module(bu.MODULE + ".graph_canvas")
+        uikit = importlib.import_module(bu.MODULE + ".uikit")
+        tree = gt.rebuild(self.head)
+        quick = canvas.quick_types()
+        self.assertEqual(quick[:3], ["Scatter", "Interpolate", "Clump"])
+        self.assertIn("Curl", quick)
+        region = types.SimpleNamespace(width=2000, height=1200)
+        bar, button = canvas._top_bar_rects(region, 1.0)
+        rects = canvas.quick_rects(region, 1.0)
+        self.assertEqual([t for t, _r in rects], quick)
+        for op_type, r in rects:
+            self.assertTrue(uikit.contains(bar, r[0] + r[2] / 2, r[1] + r[3] / 2), op_type)
+            self.assertLess(r[0] + r[2], button[0], op_type)
+            self.assertTrue(os.path.isfile(os.path.join(uikit.ICON_DIR, "ui_node_%s.png" % op_type)), op_type)
+        width = next(n for n in tree.nodes if gt.ours(n) and n.gl_type == "Width")
+        after = width.gl_name
+        canvas._select_only(tree, [width])
+        tree.nodes.active = width
+        before = {n["name"] for n in helper_graph(self.head)["nodes"]}
+        made = canvas.add_quick(bpy.context, tree, region, "Curl")
+        data = helper_graph(self.head)
+        self.assertEqual({n["name"] for n in data["nodes"]} - before, {made})
+        self.assertEqual(next(n["type"] for n in data["nodes"] if n["name"] == made), "Curl")
+        self.assertIn((after, made), {(c["from"], c["to"]) for c in data["connections"]})
+        node = node_of(gt.tree_of(self.head), made)
+        self.assertIsNotNone(node, "the tree follows")
+        self.assertTrue(node.select)
+        graph.remove_node(self.head, made)
+        gt.flush()
+
     def test_8f_canvas_pins_backdrops_and_compounds(self):
         """The canvas' double-click (graph_canvas.double_click): on a wire a pin, the wire through it
         and the graph keeping it; on a Compound its nodes back in the graph. A drag carries a

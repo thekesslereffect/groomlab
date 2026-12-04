@@ -1363,11 +1363,7 @@ _server = None
 def _app_icons():
     """The app's icons (hosts/app/icons, installed beside the page as ui/icons): every icon a menu
     item can name, the Maya module's icons being only the tools'."""
-    for folder in (os.path.join(definitions.folder(), "icons"),
-                   os.path.normpath(os.path.join(definitions.folder(), os.pardir, os.pardir, "hosts", "app", "icons"))):
-        if os.path.isdir(folder):
-            return folder
-    return ""
+    return widgets.app_icon_dir()
 
 
 def editor_catalog():

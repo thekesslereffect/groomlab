@@ -31,6 +31,7 @@
 #include "app_actions.h"
 #include "groomlab/braid_tubes.h"
 #include "groomlab/display.h"
+#include "groomlab/node_catalog.h"
 #include "app_shell.h"
 #include "groom_document.h"
 #include "main_window.h"
@@ -148,6 +149,43 @@ TEST(AppGraphEditor, TheBarsMenusComeFromTheDefinitions) {
     ASSERT_GE(items.size(), 5u);
     EXPECT_EQ(std::vector<std::string>(items.end() - 5, items.end()),
               (std::vector<std::string>{"-", "Save as Preset...", "-", "Copy Graph", "Paste Graph"}));
+}
+
+TEST(AppGraphEditor, TheBarsNodeButtonsAddTheirNode) {
+    // Issue 162: a row of node buttons after Presets (node_catalog.h quickNodeTypes, every host's),
+    // each adding its node as Add Node does: after the selected node, wired into its chain.
+    Window w;
+    const std::vector<QToolButton*>& buttons = w.window.shell()->graphQuickButtons();
+    ASSERT_EQ(buttons.size(), quickNodeTypes().size());
+    for (std::size_t i = 0; i < buttons.size(); ++i) {
+        EXPECT_EQ(buttons[i]->property("nodeType").toString().toStdString(), quickNodeTypes()[i]);
+        EXPECT_FALSE(buttons[i]->icon().isNull()) << quickNodeTypes()[i] << ": no ui_node_ glyph";
+        EXPECT_TRUE(buttons[i]->isEnabled());
+        EXPECT_TRUE(buttons[i]->isVisible());
+    }
+    const auto clump = std::find_if(buttons.begin(), buttons.end(), [](QToolButton* b) { return b->property("nodeType").toString() == QLatin1String("Clump"); });
+    ASSERT_NE(clump, buttons.end());
+    const std::string interpolate = nodeOf(*w.doc(), "Interpolate");
+    ASSERT_FALSE(interpolate.empty());
+    w.graph()->selectNode(interpolate);
+    const std::size_t before = w.doc()->nodes().size();
+    std::size_t clumps = 0;
+    for (const GroomDocument::NodeInfo& n : w.doc()->nodes()) clumps += n.type == "Clump" ? 1 : 0;
+    (*clump)->click();
+    QCoreApplication::processEvents();
+    ASSERT_EQ(w.doc()->nodes().size(), before + 1);
+    const std::string made = w.graph()->selectedNode();
+    std::size_t clumpsNow = 0;
+    std::string madeType;
+    for (const GroomDocument::NodeInfo& n : w.doc()->nodes()) {
+        clumpsNow += n.type == "Clump" ? 1 : 0;
+        if (n.name == made) madeType = n.type;
+    }
+    EXPECT_EQ(clumpsNow, clumps + 1);
+    EXPECT_EQ(madeType, "Clump") << "the new node is selected";
+    bool fed = false;
+    for (const GroomDocument::ConnectionInfo& c : w.doc()->connections()) fed = fed || (c.from == interpolate && c.to == made);
+    EXPECT_TRUE(fed) << "wired after the selected node";
 }
 
 TEST(AppGraphEditor, TheNodeMenuFollowsTheNodesKind) {

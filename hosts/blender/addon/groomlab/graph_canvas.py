@@ -48,6 +48,7 @@ BACKDROP_HEADER = 28.0
 GRIP = 14.0         # a backdrop's corner grip (graph units)
 PANEL_W = 300.0     # the params' dock (unscaled pixels, the UI scale's)
 TOP_BAR = 40.0
+QUICK = 28.0        # a node button on the top bar (unscaled pixels)
 DRAG_START = 3.0    # pixels a press moves before it drags
 CLASSIC_PROP = "groomlab_graph_classic"
 
@@ -946,6 +947,68 @@ def _top_bar_rects(region, s):
     return bar, button
 
 
+def quick_types(specs=None):
+    """The top bar's node buttons in order: the types whose spec has a "quick" place (node_catalog.h
+    quickNodeTypes, every host's row)."""
+    specs = specs if specs is not None else graph_tree._specs()
+    return [t for t, spec in sorted(((t, sp) for t, sp in (specs or {}).items() if "quick" in sp), key=lambda e: e[1]["quick"])]
+
+
+def quick_rects(region, s, specs=None):
+    """[(type, rect)]: the node buttons, left to right, ending a gap before Blender Nodes."""
+    _bar, button = _top_bar_rects(region, s)
+    types = quick_types(specs)
+    size = QUICK * s
+    x = button[0] - 12 * s - size * len(types)
+    y = button[1] + (button[3] - size) / 2.0
+    return [(t, (x + i * size, y, size, size)) for i, t in enumerate(types)]
+
+
+def _quick_color(t, op_type):
+    category = graph_tree.category_of(op_type)
+    if category in t["categories"]:
+        return t["categories"][category]
+    rgb = graph_tree.CATEGORY_COLORS.get(category, (142, 150, 158))
+    return uikit._linear_rgba(tuple(c / 255.0 for c in rgb))
+
+
+def add_quick(context, tree, region, op_type):
+    """A node button's type added to `tree` (the canvas' in `region`) as GroomLab's Add Node adds it
+    (graph.add_node, every host's: after the selected node, wired into its chain; else before the
+    output), then selected; inside a compound, where the canvas' add puts it (the middle of the
+    view). One undo step. Its name (None: not added)."""
+    from . import graph
+    scalp = getattr(tree, "gl_scalp", None)
+    if tree is None or scalp is None:
+        return None
+    s = context.preferences.system.ui_scale
+    if graph_tree.scope_of(scalp):
+        cls = graph_tree.node_class(op_type)
+        if cls is None:
+            return None
+        middle = ((region.width - PANEL_W * s) / 2.0, (region.height - TOP_BAR * s) / 2.0)
+        _search.clear()  # (no wire to feed it from)
+        node = _add_node(context, (graph_tree.label_of(op_type), "", cls.bl_idname, {}), middle)
+        return node.gl_name if node is not None else None
+    active = tree.nodes.active
+    after = active.gl_name if active is not None and active.select and graph_tree.ours(active) and active.gl_name else None
+    try:
+        made, error = graph.add_node(scalp, op_type, after=after)
+    except HelperError as e:
+        print("GroomLab:", e)
+        return None
+    if error:
+        print("GroomLab:", error)
+    graph_tree.flush()  # (graph.add_node's refresh asked the tree to follow)
+    tree = graph_tree.tree_of(scalp)
+    node = graph_tree.node_named(tree, made)
+    if node is not None:
+        _select_only(tree, [node])
+        tree.nodes.active = node
+    _push_undo("Add Node")
+    return made
+
+
 def path_crumbs(p, tree, bar, s):
     """The path bar: the groom's graph, then each compound the editor is inside, as (text, path,
     rect) left to right; a click on one goes to that graph (U goes up one)."""
@@ -973,6 +1036,11 @@ def _draw_top_bar(p, context, region, tree, s):
         p.text(text, r, ui.text if last else ui.textDim, size=ui.font_size + (2 if i == 0 else 1), bold=last)
         if not last:
             p.text(">", (r[0] + r[2], r[1], p.text_size(" > ", 13), r[3]), ui.textMuted, size=ui.font_size, align="center")
+    t = theme()
+    for op_type, r in quick_rects(region, s):
+        if _hover[0] == "quick:" + op_type:
+            p.rect(r, ui.hover, (ui.radius - 2) * s)
+        p.glyph("ui_node_" + op_type, uikit.inset(r, 5 * s, 5 * s), _quick_color(t, op_type))
     hover = _hover[0] == "classic"
     p.rect(button, ui.hover if hover else ui.raised, ui.radius * s, ui.outline, 1.0 * s)
     p.text("Blender Nodes", button, ui.textDim if not hover else ui.text, align="center")
@@ -1138,6 +1206,9 @@ class GROOMLAB_GT_graph_canvas(bpy.types.Gizmo):
                 panel_state.hover = None
             bar, button = _top_bar_rects(region, s)
             over = "classic" if uikit.contains(button, x, y) else None
+            for op_type, r in quick_rects(region, s) if uikit.contains(bar, x, y) else ():
+                if uikit.contains(r, x, y):
+                    over = "quick:" + op_type
             if over != _hover[0]:
                 _hover[0] = over
                 region.tag_redraw()
@@ -1197,6 +1268,11 @@ class GROOMLAB_OT_graph_canvas_press(bpy.types.Operator):
             _redraw()
             return {"FINISHED"}
         if uikit.contains(bar, x, y):
+            for op_type, r in quick_rects(region, s):
+                if uikit.contains(r, x, y):  # a node button: its node added
+                    add_quick(context, tree_here(context), region, op_type)
+                    _redraw()
+                    return {"FINISHED"}
             tree = tree_here(context)
             painter = uikit.Painter(uikit._theme(), s)
             for _text, path, r in path_crumbs(painter, tree, bar, s)[:-1]:
