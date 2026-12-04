@@ -580,6 +580,7 @@ ViewRequest MainWindow::viewRequest() const {
     request.density = static_cast<float>(density_->value());
     request.pointBudget = budget_->value() * 1000.0;
     request.sculptDensity = brush_.sculptDensity;
+    request.sculptSegments = brush_.sculptSegments;
     // The cards are built (at full density, on the session's own card document) while they
     // show, or while Cards mode is up so its panel's numbers are live.
     const CardsPanel* cardsPanel = shell_->cardsPanel();
@@ -722,7 +723,7 @@ bool MainWindow::commitAsync(const ViewRequest& request) {
     // A GPU drag or stroke in flight plans from the session's document: commits wait for its end.
     if (gpu_.dragging() || gpu_.strokeArmed()) return false;
     if (!lastRequest_ || lastRequest_->density != request.density || lastRequest_->pointBudget != request.pointBudget ||
-        lastRequest_->sculptDensity != request.sculptDensity || lastRequest_->viewNode != request.viewNode ||
+        lastRequest_->sculptDensity != request.sculptDensity || lastRequest_->sculptSegments != request.sculptSegments || lastRequest_->viewNode != request.viewNode ||
         lastRequest_->time != document_->time() || lastRequest_->wantCards != request.wantCards) {
         return false;
     }
@@ -860,6 +861,7 @@ void MainWindow::warmStroke() {
     request.density = static_cast<float>(density_->value());
     request.pointBudget = budget_->value() * 1000.0;
     request.sculptDensity = brush_.sculptDensity;
+    request.sculptSegments = brush_.sculptSegments;
     // With commits off the UI thread the warm goes there too (after any commit: they run in
     // order), taken in by landCommit; a stroke pressed first takes it in at its first dab.
     if (asyncCommits_ && !headless_) {

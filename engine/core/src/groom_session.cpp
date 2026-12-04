@@ -1844,11 +1844,13 @@ const ViewResult& GroomSession::evaluate(const ViewRequest& request) {
     // document of their own (the view's cache stays for the release); so too a live param drag of
     // a groom bigger than the request's dragStrands (setCpuDrag: a drag the GPU preview does not take).
     if (hasPreview()) ctx.previewDensity *= request.sculptDensity;
+    // ... and fewer points along each (request.sculptSegments), on that document too.
+    if (hasPreview()) ctx.strokeSegments = strokeSegmentsFor(request);
     if (liveStroke_) strokeDensityUsed_ = true;
     if (cpuDrag_ && !hasPreview() && request.dragStrands > 0 && fullViewStrands_ > request.dragStrands) {
         ctx.previewDensity *= static_cast<float>(static_cast<double>(request.dragStrands) / static_cast<double>(fullViewStrands_));
     }
-    const bool sculpting = (hasPreview() || cpuDrag_) && ctx.previewDensity != request.density && doc_;
+    const bool sculpting = (hasPreview() || cpuDrag_) && (ctx.previewDensity != request.density || ctx.strokeSegments > 0) && doc_;
     if (sculpting && !sculptDoc_) {
         sculptDoc_ = std::make_unique<GraphDocument>(parsed_->clone());
         sculptDoc_->graph.setCacheIntermediates(cacheIntermediates_);
@@ -1867,6 +1869,7 @@ const ViewResult& GroomSession::evaluate(const ViewRequest& request) {
     ctx.buildCards = request.buildCards;
     lastViewContext_ = ctx;
     lastViewContext_.previewDensity = request.density;  // the view's (a stroke's density aside)
+    lastViewContext_.strokeSegments = 0;                // (and its segments)
     lastViewContext_.externals = nullptr;
     lastViewContext_.paths = nullptr;
 
@@ -2483,6 +2486,7 @@ GroomSession::WarmedFor GroomSession::warmAsk(const ViewRequest& request, std::u
     ask.evaluation = evaluation;
     ask.strokeDoc = strokeDocGeneration_;
     ask.density = request.density * request.sculptDensity;
+    ask.segments = strokeSegmentsFor(request);
     ask.budget = request.pointBudget;
     ask.time = request.time;
     ask.node = flat_.result(request.viewNode);
@@ -2497,10 +2501,27 @@ bool GroomSession::warmedAlready(const ViewRequest& request) const {
            sculptDoc_->graph.evaluationCount() == warmedFor_.evaluations;
 }
 
+int GroomSession::strokeSegmentsFor(const ViewRequest& request) const {
+    const int cap = request.sculptSegments;
+    if (cap <= 0 || !doc_) return 0;
+    // Only when it lowers something: else the stroke evaluates as the view does (its own document
+    // only for sculptDensity), and the release has nothing to make again.
+    const Graph& graph = doc_->graph;
+    for (const NodeId id : graph.nodeIds()) {
+        const Operator& node = graph.node(id);
+        const std::string type = node.typeName();
+        if (type != op::kResample && type != op::kScatter) continue;
+        if (type == op::kResample && node.params().getString("mode") == "subdivide") continue;
+        if (node.params().getInt("segments") > cap) return cap;
+    }
+    return 0;
+}
+
 bool GroomSession::warmStroke(const ViewRequest& request) {
     const float density = request.density * request.sculptDensity;
+    const int segments = strokeSegmentsFor(request);
     // (Nothing evaluated yet: no inputs bound to warm it with.)
-    if (!doc_ || hasPreview() || density == request.density || view_.versions.evaluation == 0) return false;
+    if (!doc_ || hasPreview() || (density == request.density && segments == 0) || view_.versions.evaluation == 0) return false;
     if (warmedAlready(request)) return false;  // (nothing changed since it last warmed)
     if (!sculptDoc_) {
         sculptDoc_ = std::make_unique<GraphDocument>(parsed_->clone());
@@ -2513,6 +2534,7 @@ bool GroomSession::warmStroke(const ViewRequest& request) {
     fillExternals(externals);
     EvalContext ctx;
     ctx.previewDensity = density;
+    ctx.strokeSegments = segments;
     ctx.maxPoints = request.pointBudget;
     ctx.time = request.time;
     ctx.framesPerSecond = fps_;
@@ -2544,7 +2566,8 @@ bool GroomSession::warmStroke(const ViewRequest& request) {
 
 std::shared_ptr<DetachedEvaluation> GroomSession::detachWarm(const ViewRequest& request) {
     const float density = request.density * request.sculptDensity;
-    if (!doc_ || hasPreview() || density == request.density || view_.versions.evaluation == 0) return nullptr;
+    const int segments = strokeSegmentsFor(request);
+    if (!doc_ || hasPreview() || (density == request.density && segments == 0) || view_.versions.evaluation == 0) return nullptr;
     if (warmedAlready(request)) return nullptr;  // (nothing changed since it last warmed: no copy, no run)
     if (!sculptDoc_) {
         sculptDoc_ = std::make_unique<GraphDocument>(parsed_->clone());
@@ -2556,6 +2579,7 @@ std::shared_ptr<DetachedEvaluation> GroomSession::detachWarm(const ViewRequest& 
     job->paths_ = paths() ? paths_ : nullptr;
     EvalContext& ctx = job->ctx_;
     ctx.previewDensity = density;
+    ctx.strokeSegments = segments;
     ctx.maxPoints = request.pointBudget;
     ctx.time = request.time;
     ctx.framesPerSecond = fps_;
@@ -2604,7 +2628,8 @@ std::shared_ptr<DetachedEvaluation> GroomSession::detachStroke(const ViewRequest
         return nullptr;
     }
     const float density = request.density * request.sculptDensity;
-    if (density == request.density) return nullptr;  // the view's own document: nothing to lend
+    const int segments = strokeSegmentsFor(request);
+    if (density == request.density && segments == 0) return nullptr;  // the view's own document: nothing to lend
     // The inputs as evaluate(request) binds them now, the preview a copy of the tool's guides as
     // they are (they go on changing between dabs); the active hierarchy as the session had it
     // after, so nothing the session's caller reads meanwhile is the run's.
@@ -2626,6 +2651,7 @@ std::shared_ptr<DetachedEvaluation> GroomSession::detachStroke(const ViewRequest
     job->paths_ = paths() ? paths_ : nullptr;
     EvalContext& ctx = job->ctx_;
     ctx.previewDensity = density;
+    ctx.strokeSegments = segments;
     ctx.maxPoints = request.pointBudget;
     ctx.time = request.time;
     ctx.framesPerSecond = fps_;

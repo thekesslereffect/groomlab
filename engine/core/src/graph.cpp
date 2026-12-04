@@ -1230,6 +1230,13 @@ EvalContext Graph::nodeContext(NodeId id, const EvalContext& ctx, const Keys& ke
         out.strandSegments = it == keys.segments.end() ? 0 : it->second.segments;
     }
     out.guidesBraided = guidesBraided(id, ctx.viewport);
+    if (ctx.strokeSegments > 0 && nodeRecord(id).op->typeName() == op::kResample) {
+        // A stroke's cap is the strands' only: guides resampled keep their points.
+        try {
+            if (outputType(id) == PortType::Guides) out.strokeSegments = 0;
+        } catch (const GraphError&) {
+        }
+    }
     if (const auto it = keys.externals.find(id); it != keys.externals.end()) out.externals = it->second;
     return out;
 }

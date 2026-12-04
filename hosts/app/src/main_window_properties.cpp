@@ -453,6 +453,10 @@ void MainWindow::buildProperties() {
     sculptDensity_->setLimits(0.01, 1.0);
     sculptDensity_->setValue(brush_.sculptDensity);
     keep("sculptDensity", sculptDensity_);
+    sculptSegments_ = rowSlider(0.0, 64.0, 0, 1.0, theme::emerald());
+    sculptSegments_->setLimits(0.0, 1024.0);
+    sculptSegments_->setValue(brush_.sculptSegments);
+    keep("sculptSegments", sculptSegments_);
 
     // ---- The cards (the Cards node's; Cards mode shows them).
     cardsView_ = check(false);
@@ -595,6 +599,7 @@ void MainWindow::buildProperties() {
         redisplay();
     });
     connect(sculptDensity_, &ValueSlider::valueChanged, this, [this](double v) { brush_.sculptDensity = static_cast<float>(v); });
+    connect(sculptSegments_, &ValueSlider::valueChanged, this, [this](double v) { brush_.sculptSegments = static_cast<int>(std::lround(v)); });
     connect(cardDensitySlider_, &ValueSlider::valueChanged, this, [this](double v) { cardDensity_ = static_cast<float>(v); });
     connect(cardDensitySlider_, &ValueSlider::released, this, [this] {
         if (document_ && settings_.cardsView) reevaluate();
@@ -730,6 +735,7 @@ void MainWindow::refreshProperties() {
         guideColorLayer_->setCurrentIndex(std::max(0, guideColorLayer_->findData(QString::fromStdString(settings_.guideColorLayer))));
         sculptDisplay_->setCurrentIndex(std::clamp(settings_.sculptDisplay, 0, std::max(0, sculptDisplay_->count() - 1)));
         if (!sculptDensity_->editing()) sculptDensity_->setValue(brush_.sculptDensity);
+        if (!sculptSegments_->editing()) sculptSegments_->setValue(brush_.sculptSegments);
     }
     // Source applies to the modes that read one (a color set, a channel).
     const int mode = colorMode_->currentData().toInt();

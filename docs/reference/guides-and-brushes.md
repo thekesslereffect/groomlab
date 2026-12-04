@@ -296,6 +296,9 @@ groomlab.brush_tool("place", length=0.6)                        # click the scal
   strands stay as they are, every strand of the preview (`sculptDisplay` normal, **Sculpt
   Density** `sculptDensity` 1; Blender: **Full density** on). Dim or hide them, or lower Sculpt
   Density (Blender: Full density off, 0.35 × the preview density) to keep heavy grooms fast.
+  **Strand points** (`sculptSegments`, 32) caps the segments each strand carries while a stroke
+  is live, so a groom resampled to 100 segments evaluates its dabs at 32; the guides you brush keep
+  all their points, and every point comes back when the stroke ends. 0 keeps all of them.
 - **Isolate** (the eye in the Guide groups header): the brushed group and its child groups stay at full
   color and the rest dim (`groomlab.isolate_group`).
 - **Guides by map:** guides can be colored by a painted map, black 0 to white 1

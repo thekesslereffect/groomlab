@@ -729,6 +729,11 @@ bool MainWindow::setBrushText(const QString& text) {
         else if (name == QStringLiteral("stretch")) flag(&s.brush.stretch);
         else if (name == QStringLiteral("stretchaddspoints")) flag(&s.brush.stretchAddsPoints);
         else if (name == QStringLiteral("sculptdensity")) number(&brush_.sculptDensity);
+        else if (name == QStringLiteral("sculptsegments")) {
+            const int v = value.toInt(&ok);
+            if (ok && v >= 0) brush_.sculptSegments = v;
+            ok = ok && v >= 0;
+        }
         else if (name == QStringLiteral("length")) number(&s.place.length);
         else if (name == QStringLiteral("spacing")) number(&s.place.spacing);
         else if (name == QStringLiteral("solonewguides")) flag(&s.place.soloNewGuides);

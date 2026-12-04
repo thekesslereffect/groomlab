@@ -544,7 +544,8 @@ def evaluate_live(scalp):
     rt = groom.ensure(scalp, scene)
     density = 1.0 if scene.groomlab_tools.full_density else LIVE_DENSITY
     try:
-        groom.evaluate(scalp, rt, "preview", sculptDensity=density)
+        groom.evaluate(scalp, rt, "preview", sculptDensity=density,
+                       sculptSegments=int(scene.groomlab_tools.sculpt_segments))
     except HelperError as e:
         rt.error = e.message
 

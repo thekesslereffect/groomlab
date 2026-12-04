@@ -2089,6 +2089,13 @@ class CorrectivesBox(_GroomTab):
                                        "back when it ends)")
         self.sculpt_density.committed.connect(self.set_sculpt_density)
         rows.addWidget(self.sculpt_density)
+        self.sculpt_segments = widgets.SoftSlider(32, 0, 64, integer=True, minimum=0, maximum=1024, key=None,
+                                                  default=32, label="Strand points")
+        self.sculpt_segments.setObjectName("sculptSegments")
+        self.sculpt_segments.setToolTip("The most segments each strand carries while a stroke is live, so dabs "
+                                        "evaluate faster (every point comes back when it ends; 0: all of them)")
+        self.sculpt_segments.committed.connect(self.set_sculpt_segments)
+        rows.addWidget(self.sculpt_segments)
         self.display_section = widgets.Section("Display while sculpting", display, expanded=False)
         self.display_section.setObjectName("sculptDisplaySection")
         column.addWidget(self.display_section)
@@ -2191,13 +2198,14 @@ class CorrectivesBox(_GroomTab):
             QtCore.QTimer.singleShot(0, self._changed)
 
     def sync_display(self):
-        """Display while sculpting: the groom's sculptDisplay and sculptDensity."""
+        """Display while sculpting: the groom's sculptDisplay, sculptDensity and sculptSegments."""
         from maya import cmds
         if not self.groom:
             return
         try:
             mode = cmds.getAttr(self.groom + ".sculptDisplay")
             density = cmds.getAttr(self.groom + ".sculptDensity")
+            segments = cmds.getAttr(self.groom + ".sculptSegments")
         except (RuntimeError, ValueError, TypeError):
             return
         values = [c["value"] for c in definitions.choices("sculptDisplay")]
@@ -2207,6 +2215,8 @@ class CorrectivesBox(_GroomTab):
             self.sculpt_display.blockSignals(False)
         if density is not None and not self.sculpt_density.busy():
             self.sculpt_density.setValue(float(density))
+        if segments is not None and not self.sculpt_segments.busy():
+            self.sculpt_segments.setValue(int(segments))
 
     def set_sculpt_display(self):
         if self.groom:
@@ -2217,6 +2227,11 @@ class CorrectivesBox(_GroomTab):
         if self.groom:
             from maya import cmds
             self.run(cmds.setAttr, self.groom + ".sculptDensity", float(value))
+
+    def set_sculpt_segments(self, value):
+        if self.groom:
+            from maya import cmds
+            self.run(cmds.setAttr, self.groom + ".sculptSegments", int(round(value)))
 
     def clear_node_edits(self, node=None):
         """A Sculpt node's row: drop the strokes kept in it (the picked row's node by default)."""

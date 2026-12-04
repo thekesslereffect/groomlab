@@ -992,6 +992,7 @@ private:
     PaintView paintShown_;
     QComboBox* sculptDisplay_ = nullptr;
     ValueSlider* sculptDensity_ = nullptr;
+    ValueSlider* sculptSegments_ = nullptr;
     ValueSlider* cardDensitySlider_ = nullptr;
     QWidget* inputsBlock_ = nullptr;
     QWidget* controlsBlock_ = nullptr;

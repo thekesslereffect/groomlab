@@ -52,10 +52,20 @@ class TexturePreview;  // scalp_paint.h: a texture map's live image
 // cardDensity plus the cards) took no longer than this; slower grooms catch up at the end.
 constexpr double kLiveCardBuildBudgetMs = 250.0;
 
+// The segments a strand carries at most while a brush stroke is live, unless the host asks
+// otherwise (ViewRequest::sculptSegments).
+constexpr int kSculptSegments = 32;
+
 // What to evaluate.
 struct ViewRequest {
     float density = 1.0f;        // the graph's preview density (EvalContext::previewDensity)
     float sculptDensity = 1.0f;  // multiplies `density` while a stroke is live (hasPreview)
+    // While a stroke is live, each strand carries at most this many segments (EvalContext::
+    // strokeSegments: every Scatter and every Resample of strands capped; the guides the brush
+    // edits keep theirs), evaluated on the stroke's document of its own (as for sculptDensity), so
+    // the release evaluates the view's document at the graph's own resolution, as before the stroke.
+    // 0: the graph's own throughout. A graph asking for no more than this evaluates as it is.
+    int sculptSegments = kSculptSegments;
     // While a drag the CPU evaluates is on (setCpuDrag), the view holds about this many strands at most:
     // a groom whose last full view showed more is evaluated thinned for the drag (its density
     // times this over that count), on a document of its own (the view's cache stays for the
@@ -953,19 +963,23 @@ private:
         bool valid = false;
         std::uint64_t doc = 0, evaluation = 0, strokeDoc = 0;
         float density = 0.0f;
+        int segments = 0;
         double budget = 0.0, time = 0.0;
         std::string node;
         bool viewport = false, liveDrag = false;
         std::size_t evaluations = 0;
         bool sameAsks(const WarmedFor& o) const {
             return valid && o.valid && doc == o.doc && evaluation == o.evaluation &&
-                   strokeDoc == o.strokeDoc && density == o.density && budget == o.budget && time == o.time &&
+                   strokeDoc == o.strokeDoc && density == o.density && segments == o.segments && budget == o.budget && time == o.time &&
                    node == o.node && viewport == o.viewport && liveDrag == o.liveDrag;
         }
     };
     WarmedFor warmedFor_;
     WarmedFor warmAsk(const ViewRequest& request, std::uint64_t doc, std::uint64_t evaluation) const;
     bool warmedAlready(const ViewRequest& request) const;
+    // A live stroke's segment cap for this request (EvalContext::strokeSegments): its sculptSegments
+    // when the graph asks for more somewhere (a Resample of strands, a Scatter's own), else 0.
+    int strokeSegmentsFor(const ViewRequest& request) const;
     bool viewSculpt_ = false;                   // the last view evaluated sculptDoc_
     bool strokeLent_ = false;                   // sculptDoc_ is a dab's run's (detachStroke)
     std::uint64_t graphGeneration_ = 0;         // each graph set (what a lent stroke document was made of)

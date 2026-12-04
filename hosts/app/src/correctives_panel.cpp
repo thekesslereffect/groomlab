@@ -163,7 +163,7 @@ CorrectivesPanel::CorrectivesPanel(QWidget* parent) : QWidget(parent) {
     setEnabled(false);
 }
 
-void CorrectivesPanel::setSculptDisplay(QComboBox* strands, ValueSlider* density) {
+void CorrectivesPanel::setSculptDisplay(QComboBox* strands, ValueSlider* density, ValueSlider* segments) {
     auto* name = new QLabel(tr("Strands"), displaySection_->content());
     name->setProperty("role", "propLabel");
     strands->setToolTip(qs(defs().get("choices/sculptDisplay").value("tip", std::string("The strands while a stroke is live"))));
@@ -173,8 +173,14 @@ void CorrectivesPanel::setSculptDisplay(QComboBox* strands, ValueSlider* density
     density->setCaption(tr("Strand density"));
     density->setToolTip(tr("The share of the strands evaluated while a stroke is live (all of them again when it ends)"));
     displayRows_->addWidget(density);
+    segments->setParent(displaySection_->content());
+    segments->setCaption(tr("Strand points"));
+    segments->setToolTip(tr("The most segments each strand carries while a stroke is live, so dabs evaluate faster (every "
+                            "point comes back when it ends; 0: all of them)"));
+    displayRows_->addWidget(segments);
     strands->show();
     density->show();
+    segments->show();
     displaySection_->show();
 }
 

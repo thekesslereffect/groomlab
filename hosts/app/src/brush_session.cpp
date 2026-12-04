@@ -368,6 +368,7 @@ void BrushSession::warm(const ViewRequest& request) {
     if (!document_) return;
     ViewRequest r = request;
     r.sculptDensity = sculptDensity;
+    r.sculptSegments = sculptSegments;
     document_->session().warmStroke(r);
 }
 

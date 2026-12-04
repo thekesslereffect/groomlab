@@ -1035,6 +1035,7 @@ class VIEW3D_PT_groomlab_tools(bpy.types.Panel):
         if body is not None:
             body.prop(t, "sculpt_display", text="Strands")
             body.prop(t, "full_density")
+            body.prop(t, "sculpt_segments")
 
     def draw_maps(self, layout, context, t):
         """The maps (under the Paint card: what it paints): the Paint toggle, + and Import in the
