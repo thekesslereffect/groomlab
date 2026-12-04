@@ -71,6 +71,26 @@ struct Ramp {
     std::vector<float> tangents() const;
     float at(float t, const float* tangents) const;
 
+    // The curve editors' ends (every host's: the app, Maya and Blender): a curve is edited with
+    // its first key at 0 and its last at 1, an end moved only up and down and never removed, and
+    // an end shows one handle, the one into the curve (its slope out of the curve does nothing).
+    //
+    // withEnds(): the ramp so, the same curve over 0..1. An end missing (the first key past 0, the
+    // last short of 1) is added holding the value the ramp held there, the key beside it given the
+    // handles it had (flat toward the new end: a corner when it had a slope) so nothing moves; a
+    // ramp of one key (or none) two ends at its value. Keys past 0..1 are dropped (the end added at
+    // the value the ramp had at 0 or 1). A ramp read from a file is never changed: only an edit in
+    // an editor saves it with its ends.
+    Ramp withEnds() const;
+    bool hasEnds() const;  // two keys or more, the first at 0 and the last at 1
+    // Whether key k is an end (the first or the last of two keys or more).
+    bool isEnd(std::size_t k) const { return keys.size() >= 2 && (k == 0 || k + 1 == keys.size()); }
+    // An inner key at (t, v) on a ramp withEnds() gave: after any key already at t, never past an
+    // end (t kept within them); automatic handles. Returns the new key's index.
+    std::size_t addKey(float t, float v);
+    // Key k out, with its handles; false (nothing done) for an end, or past the keys.
+    bool removeKey(std::size_t k);
+
     bool operator==(const Ramp& o) const;
     bool operator!=(const Ramp& o) const { return !(*this == o); }
 };

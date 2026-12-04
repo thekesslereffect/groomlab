@@ -120,6 +120,87 @@ float Ramp::tangentOut(std::size_t k) const {
     return h.set ? h.out : tangent(k);
 }
 
+bool Ramp::hasEnds() const { return keys.size() >= 2 && keys.front().first == 0.0f && keys.back().first == 1.0f; }
+
+Ramp Ramp::withEnds() const {
+    if (hasEnds()) return *this;
+    Ramp out;
+    out.straight = straight;
+    if (keys.size() < 2) {
+        const float v = keys.empty() ? 1.0f : keys.front().second;
+        out.keys = {{0.0f, v}, {1.0f, v}};
+        return out;
+    }
+    // The keys within 0..1 (where each came from), their handles with them.
+    std::vector<std::size_t> from;
+    for (std::size_t k = 0; k < keys.size(); ++k) {
+        if (keys[k].first >= 0.0f && keys[k].first <= 1.0f) from.push_back(k);
+    }
+    const float at0 = (*this)(0.0f), at1 = (*this)(1.0f);
+    if (from.empty()) {
+        out.keys = {{0.0f, at0}, {1.0f, at1}};
+        return out;
+    }
+    for (std::size_t k : from) out.keys.push_back(keys[k]);
+    if (hasHandles()) {
+        for (std::size_t k : from) out.handles.push_back(handle(k));
+    }
+    const std::size_t first = from.front(), last = from.back();
+    const bool addFirst = out.keys.front().first > 0.0f, addLast = out.keys.back().first < 1.0f;
+    if (addFirst) {
+        out.keys.insert(out.keys.begin(), {0.0f, at0});
+        if (!out.handles.empty()) out.handles.insert(out.handles.begin(), RampHandle{});
+    }
+    if (addLast) {
+        out.keys.emplace_back(1.0f, at1);
+        if (!out.handles.empty()) out.handles.emplace_back();
+    }
+    // The curve kept: flat out to a new end (the ramp held its value past the key), the key's
+    // slope on its other side the one it had. Only where nothing was dropped beside it (a key past
+    // 0..1 bent the curve there) and the key is not both ends' neighbor alone.
+    if (!straight && from.size() >= 2) {
+        const auto keep = [&](std::size_t k, std::size_t was, bool left) {
+            RampHandle h{true, tangentIn(was), tangentOut(was), lengthIn(was), lengthOut(was)};
+            if (left) {
+                h.in = 0.0f;
+                h.inLength = 1.0f / 3.0f;
+            } else {
+                h.out = 0.0f;
+                h.outLength = 1.0f / 3.0f;
+            }
+            const bool same = out.tangentIn(k) == h.in && out.tangentOut(k) == h.out && out.lengthIn(k) == h.inLength &&
+                              out.lengthOut(k) == h.outLength;
+            if (!same) out.setHandle(k, h);
+        };
+        // (Both worked out before either is set: a key's automatic slope never reads a handle.)
+        const bool keepFirst = addFirst && first == 0, keepLast = addLast && last + 1 == keys.size();
+        const std::size_t firstAt = addFirst ? 1 : 0, lastAt = out.keys.size() - (addLast ? 2 : 1);
+        if (keepFirst) keep(firstAt, first, true);
+        if (keepLast) keep(lastAt, last, false);
+    }
+    return out;
+}
+
+std::size_t Ramp::addKey(float t, float v) {
+    if (!keys.empty()) t = std::clamp(t, keys.front().first, keys.back().first);
+    const auto it = std::upper_bound(keys.begin(), keys.end(), t, [](float x, const auto& k) { return x < k.first; });
+    std::size_t k = static_cast<std::size_t>(it - keys.begin());
+    if (keys.size() >= 2) k = std::clamp<std::size_t>(k, 1, keys.size() - 1);
+    const bool handled = hasHandles();
+    if (handled) handles.resize(keys.size());
+    keys.insert(keys.begin() + static_cast<std::ptrdiff_t>(k), {t, v});
+    if (handled) handles.insert(handles.begin() + static_cast<std::ptrdiff_t>(k), RampHandle{});
+    return k;
+}
+
+bool Ramp::removeKey(std::size_t k) {
+    if (k >= keys.size() || isEnd(k) || keys.size() < 2) return false;
+    if (k < handles.size()) handles.erase(handles.begin() + static_cast<std::ptrdiff_t>(k));
+    keys.erase(keys.begin() + static_cast<std::ptrdiff_t>(k));
+    if (!hasHandles()) handles.clear();
+    return true;
+}
+
 float Ramp::tangent(std::size_t k) const {
     auto secant = [&](std::size_t s) {  // slope of span s (keys s to s + 1)
         return shared::rampSecant(keys[s].first, keys[s].second, keys[s + 1].first, keys[s + 1].second);

@@ -2970,9 +2970,69 @@ def ramp_at(keys, handles, linear, t):
     return (2 * f3 - 3 * f2 + 1) * y0 + (f3 - 2 * f2 + f) * m0 + (-2 * f3 + 3 * f2) * y1 + (f3 - f2) * m1
 
 
+def _ramp_slopes(keys, handles, k):
+    """Key k's slopes (in, out) and handle lengths (in, out): its handles', else automatic."""
+    h = handles[k] if k < len(handles) else None
+    if h is not None:
+        return h[0], h[1], h[2], h[3]
+    s = ramp_auto_slope(keys, k)
+    return s, s, _THIRD, _THIRD
+
+
+def ramp_with_ends(keys, handles, linear):
+    """(keys, handles) with the curve's ends, a key at 0 and at 1: the core's Ramp::withEnds
+    (ramp.h), as every host's curve editor shows a ramp. An end missing is added holding the value
+    the ramp held there, the key beside it given the handles it had (flat toward the new end) so the
+    curve is the same; one key (or none): two ends at its value. (The keys here are in 0..1 already:
+    ramp_entries.)"""
+    keys, handles = [list(k) for k in keys], [None if h is None else list(h) for h in handles]
+    if len(keys) >= 2 and keys[0][0] == 0.0 and keys[-1][0] == 1.0:
+        return keys, handles
+    if len(keys) < 2:
+        v = keys[0][1] if keys else 1.0
+        return [[0.0, v], [1.0, v]], [None, None]
+    out_keys, out_handles = list(keys), list(handles)
+    add_first, add_last = keys[0][0] > 0.0, keys[-1][0] < 1.0
+    if add_first:
+        out_keys.insert(0, [0.0, keys[0][1]])
+        out_handles.insert(0, None)
+    if add_last:
+        out_keys.append([1.0, keys[-1][1]])
+        out_handles.append(None)
+    if not linear:
+        def keep(k, was, left):
+            s_in, s_out, l_in, l_out = _ramp_slopes(keys, handles, was)
+            want = [0.0, s_out, _THIRD, l_out] if left else [s_in, 0.0, l_in, _THIRD]
+            if list(_ramp_slopes(out_keys, out_handles, k)) != want:
+                out_handles[k] = want
+        first_at, last_at = (1 if add_first else 0), len(out_keys) - (2 if add_last else 1)
+        if add_first:
+            keep(first_at, 0, True)
+        if add_last:
+            keep(last_at, len(keys) - 1, False)
+    return out_keys, out_handles
+
+
+def ramp_add_key(keys, handles, p, v):
+    """An inner key at (p, v) on a ramp with its ends: after any key at p, never past an end (the
+    core's Ramp::addKey). Returns its index."""
+    if keys:
+        p = min(max(p, keys[0][0]), keys[-1][0])
+    k = len([key for key in keys if key[0] <= p])
+    if len(keys) >= 2:
+        k = min(max(k, 1), len(keys) - 1)
+    keys.insert(k, [p, v])
+    handles.insert(k, None)
+    return k
+
+
 class RampEditor(QtWidgets.QWidget):
     """A curve editor for ramp params: [[position, value], ...], a smooth curve through the keys
     (as the core evaluates them), or {"keys": [...], "linear": true} for straight segments.
+
+    The curve has its ends, a key at 0 and at 1 (ramp_with_ends: added where a value has none, the
+    curve the same; the value as it came until an edit), dragged up and down only and never
+    removed, each showing one handle (the one into the curve).
 
     Drag a key to move it; click empty space to add one. The key last picked shows its handles
     (issue #102): drag one to set the key's slope (both sides) and that handle's length (farther out
@@ -3013,6 +3073,24 @@ class RampEditor(QtWidgets.QWidget):
             self.linear = linear
         self.keys, self.handles = keys, handles
         self._sort()
+        # With its ends (the core's Ramp::withEnds); value() gives the value as it came until the
+        # curve is edited.
+        read = bool(self.keys)
+        self.keys, self.handles = ramp_with_ends(self.keys, self.handles, self.linear)
+        self._loaded = (value, self._state()) if read else None
+
+    def _state(self):
+        return [list(k) for k in self.keys], [None if h is None else list(h) for h in self.handles], self.linear
+
+    def is_end(self, k):
+        """Whether key k is an end (at 0 or 1: moved up and down only, never removed)."""
+        return len(self.keys) >= 2 and k in (0, len(self.keys) - 1)
+
+    def handle_shown(self, k, side):
+        """Whether key k's handle on that side (0 in, 1 out) shows: an end's one, into the curve."""
+        if not self.is_end(k):
+            return True
+        return side == (1 if k == 0 else 0)
 
     def _sort(self, follow=None):
         """The keys in order, each with its handles; returns where key `follow` (an index) went."""
@@ -3101,7 +3179,7 @@ class RampEditor(QtWidgets.QWidget):
         if k is None or self.linear or k >= len(self.keys):
             return None
         for side, at in enumerate(self.handle_points(k)):
-            if QtCore.QLineF(at, point).length() < 7:
+            if self.handle_shown(k, side) and QtCore.QLineF(at, point).length() < 7:
                 return k, side
         return None
 
@@ -3159,6 +3237,8 @@ class RampEditor(QtWidgets.QWidget):
             at = self.to_screen(*self.keys[picked])
             set_ = self.handles[picked] is not None
             for side, end in enumerate(self.handle_points(picked)):
+                if not self.handle_shown(picked, side):
+                    continue
                 hot = self._handle == (picked, side)
                 painter.setPen(QtGui.QPen(t.qcolor("ui.textDim"), 1))
                 painter.drawLine(at, end)
@@ -3187,12 +3267,13 @@ class RampEditor(QtWidgets.QWidget):
     # -- Editing ---------------------------------------------------------------------
 
     def value(self):
+        loaded = getattr(self, "_loaded", None)
+        if loaded is not None and loaded[1] == self._state():
+            return loaded[0]  # (not edited: as it came)
         return ramp_value(self.keys, self.handles, self.linear)
 
     def setValue(self, keys):
         self._set(keys or [])
-        if not self.keys:
-            self.keys, self.handles = [[0.0, 1.0]], [None]
         if self._picked is not None and self._picked >= len(self.keys):
             self._picked = None
         self.update()
@@ -3238,9 +3319,7 @@ class RampEditor(QtWidgets.QWidget):
             return
         if i is None:
             p, v = self.from_screen(pos)
-            self.keys.append([p, v])
-            self.handles.append(None)
-            i = self._sort(len(self.keys) - 1)
+            i = ramp_add_key(self.keys, self.handles, p, v)  # (between the ends)
         self._drag = i
         self._picked = i
         self.update()
@@ -3252,6 +3331,7 @@ class RampEditor(QtWidgets.QWidget):
             slope, length = self.slope_toward(k, side, pos)
             h = self.handles[k]
             alone = bool(event.modifiers() & QtCore.Qt.AltModifier) or (h is not None and h[0] != h[1])
+            alone = alone and not self.is_end(k)  # (an end's one handle: both sides, the outer doing nothing)
             slopes, lengths = list(self.slopes(k)), list(self.lengths(k))
             if alone:
                 slopes[side] = slope
@@ -3270,6 +3350,8 @@ class RampEditor(QtWidgets.QWidget):
                 self.update()
             return
         p, v = self.from_screen(pos)
+        if self.is_end(self._drag):
+            p = self.keys[self._drag][0]  # (an end stays at 0 or 1: up and down only)
         self.keys[self._drag] = [p, v]
         self._drag = self._sort(self._drag)
         self._picked = self._drag
@@ -3294,6 +3376,8 @@ class RampEditor(QtWidgets.QWidget):
         menu = QtWidgets.QMenu(self)
 
         def remove():
+            if self.is_end(i):
+                return
             del self.keys[i]
             del self.handles[i]
             self._picked = None
@@ -3310,7 +3394,9 @@ class RampEditor(QtWidgets.QWidget):
             self.committed.emit(self.value())
 
         remove_action = menu.addAction("Remove Key", remove)
-        remove_action.setEnabled(len(self.keys) > 2)
+        remove_action.setEnabled(not self.is_end(i))
+        if self.is_end(i):
+            remove_action.setToolTip("The curve's ends stay (at 0 and 1: drag them up and down)")
         menu.addAction("Corner", corner).setToolTip("Straight toward each neighbor: a sharp turn at the key")
         auto_action = menu.addAction("Auto Handles", auto)
         auto_action.setToolTip("The key's slope worked out from its neighbors again")

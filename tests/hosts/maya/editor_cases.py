@@ -3712,6 +3712,87 @@ class PaletteTickBudgetTest(unittest.TestCase):
             tools.deleteLater()
 
 
+class RampEndsTest(unittest.TestCase):
+    """The curve editor's ends (the core's Ramp::withEnds, as the app's and Blender's): a key at 0
+    and at 1, added where a value has none with the curve the same, dragged up and down only, never
+    removed, one handle each (the one into the curve)."""
+
+    def test_ends(self):
+        from groomlab.ui import widgets
+        from groomlab.ui.qt import QtCore
+
+        def same_curve(value):
+            keys, handles, linear = widgets.ramp_entries(value)
+            ends, end_handles = widgets.ramp_with_ends(keys, handles, linear)
+            self.assertEqual((ends[0][0], ends[-1][0]), (0.0, 1.0), value)
+            for i in range(101):
+                t = i / 100.0
+                self.assertAlmostEqual(widgets.ramp_at(ends, end_handles, linear, t),
+                                       widgets.ramp_at(keys, handles, linear, t), places=5, msg=(value, t))
+            return ends, end_handles
+
+        for value in ([[0, 1], [0.2, 0]], [[0.3, 0.2], [0.6, 1], [0.8, 0.4]], [[0.25, 0.5], [0.75, 0.1]],
+                      [[0.2, 0], [0.5, 1, 2, -1], [0.9, 0.3, 0.5, 0.5, 0.2, 0.7]], [[0.1, 0.5, 3], [1, 1]],
+                      {"keys": [[0.2, 0], [0.7, 1]], "linear": True}, [[0, 0.5], [0.5, 0.5], [0.7, 0.5]]):
+            same_curve(value)
+        # As the core: the key beside a new end flat toward it, its other slope kept.
+        ends, handles = same_curve([[0, 1], [0.2, 0]])
+        self.assertEqual(ends, [[0.0, 1.0], [0.2, 0.0], [1.0, 0.0]])
+        self.assertAlmostEqual(handles[1][0], -5.0, places=5)
+        self.assertEqual(handles[1][1], 0.0)
+        self.assertEqual((handles[0], handles[2]), (None, None))
+        self.assertEqual(same_curve([[0, 0.5], [0.5, 0.5], [0.7, 0.5]])[1], [None] * 4)
+        self.assertEqual(widgets.ramp_with_ends([[0.0, 0.5]], [None], False), ([[0.0, 0.5], [1.0, 0.5]], [None, None]))
+        full = [[0.0, 0.0], [0.5, 1.0], [1.0, 0.2]]
+        self.assertEqual(widgets.ramp_with_ends(full, [None] * 3, False), (full, [None] * 3))
+        # Keys added between the ends, even at 0 or 1 (the core's Ramp::addKey).
+        keys, handles = [[0.0, 0.0], [1.0, 1.0]], [None, None]
+        self.assertEqual(widgets.ramp_add_key(keys, handles, 0.5, 0.2), 1)
+        self.assertEqual(widgets.ramp_add_key(keys, handles, 0.0, 0.4), 1)
+        self.assertEqual(widgets.ramp_add_key(keys, handles, 1.0, 0.6), 3)
+        self.assertEqual((keys[0], keys[-1], len(handles)), ([0.0, 0.0], [1.0, 1.0], 5))
+
+        editor = widgets.RampEditor([[0, 1], [0.2, 0]])
+        try:
+            editor.resize(300, 140)
+            editor.show()
+            wait(20)
+            self.assertEqual(len(editor.keys), 3)
+            self.assertEqual(editor.value(), [[0, 1], [0.2, 0]])  # (as it came until edited)
+            editor.setValue([[0, 0.5]])
+            self.assertEqual(editor.keys, [[0.0, 0.5], [1.0, 0.5]])
+            self.assertEqual(editor.value(), [[0, 0.5]])
+            editor.setValue([[0, 0.0], [0.5, 1.0], [1, 0.5]])
+
+            def at(k):
+                p = editor.to_screen(*editor.keys[k])
+                return QtCore.QPoint(int(round(p.x())), int(round(p.y())))
+
+            drag(editor, at(0), at(0) + QtCore.QPoint(60, -20))  # right and up: only up
+            self.assertEqual(editor.keys[0][0], 0.0)
+            self.assertGreater(editor.keys[0][1], 0.05)
+            drag(editor, at(2), at(2) + QtCore.QPoint(-60, 20))  # left and down: only down
+            self.assertEqual(editor.keys[2][0], 1.0)
+            self.assertLess(editor.keys[2][1], 0.45)
+            self.assertEqual(len(editor.keys), 3)
+            # One handle at an end: out of the first key, into the last.
+            self.assertEqual([editor.handle_shown(0, s) for s in (0, 1)], [False, True])
+            self.assertEqual([editor.handle_shown(2, s) for s in (0, 1)], [True, False])
+            self.assertEqual([editor.handle_shown(1, s) for s in (0, 1)], [True, True])
+            editor._picked = 0
+            self.assertNotEqual(editor.handle_at(editor.handle_points(0)[0]), (0, 0))
+            self.assertEqual(editor.handle_at(editor.handle_points(0)[1]), (0, 1))
+            # An end is never removed; the menu's Remove Key is off on it.
+            self.assertFalse(editor.is_end(1))
+            self.assertTrue(editor.is_end(0) and editor.is_end(2))
+            # The value saved once edited: with its ends.
+            value = editor.value()
+            self.assertEqual((value[0][0], value[-1][0]), (0.0, 1.0))
+        finally:
+            editor.close()
+            editor.deleteLater()
+
+
 class ToolScrollTest(unittest.TestCase):
     """Issue 114: each tool's card in the Groom Tools panel comes back where it was left scrolled
     (palette.ToolPalette.keep_scroll); a tool not shown before starts at the top."""
