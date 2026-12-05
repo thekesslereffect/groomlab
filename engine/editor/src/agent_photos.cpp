@@ -24,19 +24,6 @@ const Rgb kMeshPoint{1.0f, 0.3f, 0.25f};
 const Rgb kFlow{1.0f, 0.55f, 0.1f};
 const Rgb kWire{0.3f, 0.8f, 1.0f};
 
-std::optional<RefCamera> cameraFrom(const json& j, int width, int height) {
-    if (!j.is_object() || !j.contains("rotation") || !j.contains("position")) return std::nullopt;
-    RefCamera c;
-    for (std::size_t i = 0; i < 3; ++i) {
-        for (std::size_t k = 0; k < 3; ++k) c.pose.rotation[i][k] = j["rotation"].at(i).at(k).get<double>();
-    }
-    for (std::size_t i = 0; i < 3; ++i) c.pose.position[i] = j["position"].at(i).get<double>();
-    c.focalPx = j.value("focal_px", 0.0);
-    c.width = width;
-    c.height = height;
-    return c;
-}
-
 // The scale that fits `w` x `h` within `maxSize` (never up).
 float fitScale(int w, int h, int maxSize) {
     const int larger = std::max(w, h);
@@ -68,12 +55,25 @@ std::vector<AgentPhoto> photosFromJson(const std::string& text) {
         p.width = j.value("width", 0);
         p.height = j.value("height", 0);
         p.mask = j.contains("mask") && j["mask"].is_string() ? j["mask"].get<std::string>() : std::string();
-        p.camera = cameraFrom(j.value("camera", json()), p.width, p.height);
+        p.camera = cameraFromJson(j.value("camera", json()), p.width, p.height);
         p.state = referencePhotoStateFromJson(j.contains("state") ? j["state"].dump() : std::string());
         if (j.contains("display")) p.display = j["display"];
         out.push_back(std::move(p));
     }
     return out;
+}
+
+std::optional<RefCamera> cameraFromJson(const json& j, int width, int height) {
+    if (!j.is_object() || !j.contains("rotation") || !j.contains("position")) return std::nullopt;
+    RefCamera c;
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t k = 0; k < 3; ++k) c.pose.rotation[i][k] = j["rotation"].at(i).at(k).get<double>();
+    }
+    for (std::size_t i = 0; i < 3; ++i) c.pose.position[i] = j["position"].at(i).get<double>();
+    c.focalPx = j.value("focal_px", 0.0);
+    c.width = width;
+    c.height = height;
+    return c;
 }
 
 json cameraToJson(const RefCamera& c) {

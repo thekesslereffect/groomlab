@@ -40,6 +40,9 @@ struct AgentPhoto {
 std::vector<AgentPhoto> photosFromJson(const std::string& text);
 std::string photosToJson(const std::vector<AgentPhoto>& photos);
 nlohmann::json cameraToJson(const RefCamera& camera);
+// A photo's camera as cameraToJson writes it, for an image `width` x `height`; none for no camera
+// (not an object with a rotation and a position). Throws nlohmann::json's errors for a malformed one.
+std::optional<RefCamera> cameraFromJson(const nlohmann::json& camera, int width, int height);
 
 // Focal lengths: millimeters on a 36 mm wide film back <-> pixels of an image `width` wide.
 double focalMmToPixels(double mm, double width);
