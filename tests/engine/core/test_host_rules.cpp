@@ -75,6 +75,29 @@ TEST(HostRules, TheAddNodeSearchRanksAsEveryHost) {
     EXPECT_NE(words.params.find("clump by"), std::string::npos) << "a param's name as labelled too";
 }
 
+TEST(HostRules, FindCommandRanksAsEveryHost) {
+    // The match: the start best, then a word's start, then anywhere, then the letters in order.
+    EXPECT_EQ(commandMatchScore("exp", "Export Alembic"), 3.0);
+    EXPECT_EQ(commandMatchScore("ALE", "Export Alembic"), 2.5);
+    EXPECT_EQ(commandMatchScore("port", "Export Alembic"), 2.0);
+    EXPECT_EQ(commandMatchScore("eab", "Export Alembic"), 1.0);
+    EXPECT_EQ(commandMatchScore("zebra", "Export Alembic"), 0.0);
+    EXPECT_EQ(commandMatchScore("alembic exp", "Export Alembic"), 2.5) << "several words: the worst";
+    EXPECT_EQ(commandMatchScore("alembic zebra", "Export Alembic"), 0.0);
+    EXPECT_EQ(commandMatchScore("  ", "Export Alembic"), 1.0);
+    // The list: the label weighs more than the detail; ties keep the list's order; at most 12.
+    const std::vector<CommandEntry> entries = {{"Comb", "Brush strands along the stroke", true},
+                                               {"Bake Maps", "Bake the cards' maps", false},
+                                               {"Export Alembic", "Write the strands as Alembic", false},
+                                               {"Smooth", "Smooth the strands", true},
+                                               {"Export glTF", "Write the cards as glTF", false}};
+    EXPECT_EQ(findCommandShown("export", entries), (std::vector<std::size_t>{2, 4}));
+    EXPECT_EQ(findCommandShown("strands", entries), (std::vector<std::size_t>{0, 2, 3})) << "found by the detail alone";
+    EXPECT_EQ(findCommandShown("", entries), (std::vector<std::size_t>{0, 3, 1, 2, 4})) << "nothing typed: brushes first";
+    std::vector<CommandEntry> many(20, CommandEntry{"Export", "", false});
+    EXPECT_EQ(findCommandShown("ex", many).size(), kCommandsShown);
+}
+
 TEST(HostRules, CardAtlasNamesAndBandChanges) {
     CardBlockAtlas atlas;
     atlas.blocks.resize(2);

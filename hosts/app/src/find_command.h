@@ -33,9 +33,6 @@ public:
 
     explicit FindCommand(std::vector<Entry> entries, QWidget* parent = nullptr);
 
-    // How well `text` matches `query` (0: not at all): a word start best, then anywhere, then the
-    // query's letters in order; every word of a query of several must match.
-    static double score(const QString& query, const QString& text);
     // Opened over `window` (centered near its top), the box focused.
     void openOver(QWidget* window);
     void filter(const QString& text);  // the list for what is typed

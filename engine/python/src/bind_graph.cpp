@@ -713,6 +713,18 @@ void bindGraph(py::module_& m) {
         "The Add Node search's rank of an entry ({name, label, keywords, params, about, details}, lower case), "
         "None for no match (node_catalog.h nodeSearchRank, every host's).");
     m.def(
+        "find_command_shown",
+        [](const std::string& query, const std::vector<std::tuple<std::string, std::string, bool>>& entries) {
+            std::vector<CommandEntry> all;
+            all.reserve(entries.size());
+            for (const auto& [label, detail, brush] : entries) all.push_back({label, detail, brush});
+            return findCommandShown(query, all);
+        },
+        py::arg("query"), py::arg("entries"),
+        "Find Command's list for `query`: the indices of `entries` ((label, detail, is_brush) each) it shows, best "
+        "first (node_catalog.h findCommandShown, every host's).");
+    m.attr("COMMANDS_SHOWN") = kCommandsShown;  // the most find_command_shown lists
+    m.def(
         "node_search_words",
         [](const std::string& specJson) {
             const NodeSearchWords w = nodeSearchWords(specJson);
