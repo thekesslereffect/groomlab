@@ -517,12 +517,6 @@ inline float curlSwitchbackTurns(float turns, float at, float back, float width)
     if (back >= 0.0f) g += 2.0f * curlFlipIntegral(turns - back, width);
     return g;
 }
-// The hand at `turns` (+1 before the flip, -1 past it; G's slope).
-inline float curlSwitchbackHand(float turns, float at, float back, float width) {
-    float hand = 1.0f - 2.0f * smoothstepStd(0.0f, 1.0f, (turns - at) / width);
-    if (back >= 0.0f) hand += 2.0f * smoothstepStd(0.0f, 1.0f, (turns - back) / width);
-    return hand;
-}
 
 #ifndef __SLANG__
 }  // namespace groomlab::shared

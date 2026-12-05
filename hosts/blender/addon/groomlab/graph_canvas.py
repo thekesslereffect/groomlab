@@ -44,7 +44,6 @@ HEADER = 28.0
 ROW = 18.0
 PAD = 8.0
 PORT_R = 5.0
-BACKDROP_HEADER = 28.0
 GRIP = 14.0         # a backdrop's corner grip (graph units)
 PANEL_W = 300.0     # the params' dock (unscaled pixels, the UI scale's)
 TOP_BAR = 40.0

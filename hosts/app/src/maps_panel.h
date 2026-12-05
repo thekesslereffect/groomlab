@@ -120,7 +120,6 @@ public:
     // The pieces (tests, screenshots).
     QListWidget* list() const { return list_; }
     ListBar* bar() const { return bar_; }  // the header's: + New Map, Import...
-    ListBar* paintBar() const { return paintBar_; }  // the header's Paint toggle (lists.json's maps header)
     void refreshPaintToggle();                       // pressed while Paint is the brush (the window calls it)
     QFrame* infoBlock() const { return infoBlock_; }  // the picked map's: Read by, Use for, Show on (under the list)
     QFrame* mapBox() const { return box_; }           // (the info block)

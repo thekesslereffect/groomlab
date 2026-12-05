@@ -96,7 +96,6 @@ public:
     void setFoldable(bool folded);
     void setFolded(bool folded);
     bool folded() const { return folded_; }
-    QPushButton* foldHeader() const { return fold_; }
     // The words the title shows ("Selected tubes · 12"); title() stays the word it was given.
     void setHeading(const QString& text);
 

@@ -880,10 +880,6 @@ void ReferenceWindow::refreshTabTexts() {
     }
 }
 
-bool ReferenceWindow::anyLinedUp() const {
-    return std::any_of(photos_.begin(), photos_.end(), [](const auto& p) { return p->camera.has_value(); });
-}
-
 QString ReferenceWindow::photoText() const { return photoLabel_->text(); }
 
 int ReferenceWindow::importPhoto(const QString& path) {

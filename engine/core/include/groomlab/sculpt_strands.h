@@ -67,10 +67,6 @@ ResolvedStrandSculpts resolveStrandSculpts(const StrandSet& input, const SculptE
 // no strand has an edit.
 StrandsPtr applyResolvedStrandSculpts(const StrandsPtr& input, const ResolvedStrandSculpts& resolved, float strength);
 
-// The edit strand `s` of `input` gets now (its own, or with `fill` its neighbours' blend); empty when
-// none reaches it. What applyStrandSculpts lays on it.
-GuideSculpt strandSculptAt(const StrandSet& input, std::size_t s, const SculptEdits& edits, const ScalpMesh* scalp, bool fill = true);
-
 // A stroke's result recorded into `edits`: `sculpted` holds every strand the stroke reached (by its
 // index in `input`, the node's input), changed or not, with its points after the stroke (the same
 // point count). Each gets an edit of its own taking its input to those points at `strength` (none

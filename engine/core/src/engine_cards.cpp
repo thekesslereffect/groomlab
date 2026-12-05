@@ -21,7 +21,6 @@ const char* const kCardTintNote =
     "as light), linear: its own strands' color over the color its shared texture was baked from, root to tip "
     "(textures are shared by shape; the tint gives each card its own color, tips and bands included). "
     "In the material, multiply the Color map's RGB by 2 x the vertex color's RGB (read unconverted, as linear).";
-// (Maya's groomlab/game.py AO_WORLD_NOTE.)
 const char* const kAoWorldNote =
     "R (gray): ambient occlusion of the whole groom (1 open), linear, in the second UV set (UV1, aoWorld: each card "
     "its own island), so it varies card to card where the shared maps can't";

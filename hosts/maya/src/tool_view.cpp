@@ -78,34 +78,4 @@ ToolView toolView(const M3dView& view) {
     return out;
 }
 
-SelectionProjector selectionProjector(const M3dView& view) {
-    SelectionProjector out;
-    out.project = [view](const Vec3f& p, std::array<float, 2>* at) {
-        short x = 0, y = 0;
-        const bool visible = worldToView(view, p, x, y);
-        *at = {float(x), float(y)};
-        return visible;
-    };
-    const ViewProjection candidate = matrixOf(view);
-    if (!candidate.valid()) return out;
-    // The matrix answers as worldToView does (inside the view, the same whole pixels) at points
-    // across the view and in depth, or it is not used.
-    M3dView v(view);
-    const float w = static_cast<float>(v.portWidth()), h = static_cast<float>(v.portHeight());
-    for (const auto& [fx, fy] : {std::pair{0.5f, 0.5f}, std::pair{0.21f, 0.77f}, std::pair{0.83f, 0.31f}}) {
-        Vec3f nearPoint, farPoint;
-        if (!candidate.unproject(fx * w, fy * h, nearPoint, farPoint)) return out;
-        for (const float t : {0.001f, 0.05f, 0.3f}) {
-            const Vec3f p = nearPoint + (farPoint - nearPoint) * t;
-            short sx = 0, sy = 0;
-            int x = 0, y = 0;
-            const bool maya = worldToView(view, p, sx, sy);
-            if (maya != candidate.projectPixel(p, x, y) || (maya && (x != sx || y != sy))) return out;
-        }
-    }
-    out.matrix = candidate;
-    out.project = pixelProjector(candidate);
-    return out;
-}
-
 }  // namespace groomlab::maya

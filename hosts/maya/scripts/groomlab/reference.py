@@ -1002,7 +1002,6 @@ def photos_from_file(groom, photos, directory="", copy=True):
     strokes and mask touch-ups kept for `groom`, shown as the file says. A photo whose camera is
     in the scene already (its name or its file's) is left as it is; one whose file is missing is
     skipped with a warning. Relative files are the file's `directory`'s. Returns the cameras made."""
-    from groomlab import from_reference
     made = []
     scene = list_references()
     names, images = {_short(c) for c in scene}, {image_path(c) for c in scene}

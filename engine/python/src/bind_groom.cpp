@@ -134,10 +134,6 @@ void bindGroom(py::module_& m) {
         .def_readwrite("root", &FlowSink::root)
         .def_readwrite("angle", &FlowSink::angle)
         .def_readwrite("radius", &FlowSink::radius);
-    m.def("rename_sculpt_node", &renameSculptNode, py::arg("json"), py::arg("old"), py::arg("new"),
-          "A sculpts text with node `old`'s edits under `new`.");
-    m.def("copy_sculpt_node", &copySculptNode, py::arg("json"), py::arg("source"), py::arg("copy"),
-          "A sculpts text with `copy` given a copy of `source`'s edits.");
     m.def(
         "follow_graph_edit",
         [](const std::string& graphAfter, const std::string& sculpts, const std::string& sculptTarget, const std::string& braidTubes,
@@ -157,9 +153,6 @@ void bindGroom(py::module_& m) {
         py::arg("moved") = std::vector<std::pair<std::string, std::string>>{}, py::arg("copied") = std::map<std::string, std::string>{},
         "What follows a graph edit, every host's (engine/editor graph_edits.h): {sculpts, sculpt_target, braid_tubes, "
         "view_node} after renames (`moved`, in order), copies ({copy: source}) and removals.");
-    m.def("move_sculpt_nodes", &moveSculptNodes, py::arg("json"), py::arg("moves"),
-          "A sculpts text with each (old, new) node move applied in order (GraphEdit.moved_nodes), a compound's "
-          "inner nodes' edits with it.");
     m.def("clear_sculpt_node", &clearSculptNode, py::arg("json"), py::arg("node"), "A sculpts text without `node`'s edits.");
     m.def("sculpted_nodes", &sculptedNodes, py::arg("json"), "The nodes holding edits in a sculpts text.");
     m.def("flow_sink_angle", &flowSinkAngle, py::arg("kind"), "The angle of a sink kind: whorl, whorlcw, converge, part.");
@@ -333,7 +326,6 @@ void bindGroom(py::module_& m) {
         .def_static("read", &readGroomFile, py::arg("path"), "Raises GroomFileError.");
     m.def("groom_file_to_json", &groomFileToJson, py::arg("file"));
     m.def("groom_file_from_json", &groomFileFromJson, py::arg("text"), py::arg("base_dir") = std::string{});
-    m.def("write_groom_file", &writeGroomFile, py::arg("path"), py::arg("file"));
     m.def("read_groom_file", &readGroomFile, py::arg("path"), "The file's first groom. Raises GroomFileError.");
     m.def("read_groom_files", &readGroomFiles, py::arg("path"),
           "Every groom of a file (one, or several: the first, then those in \"grooms\"). Raises GroomFileError.");
@@ -622,8 +614,6 @@ void bindGroom(py::module_& m) {
           "The color source reading `channel` as node `node` leaves it (Color by Channel).");
     m.def("channel_colored_at", &channelColoredAt, py::arg("source"), py::arg("node"),
           "The channel a color source reads of node `node` (\"\" when none of its).");
-    m.def("param_map_name", &paramMapName, py::arg("node"), py::arg("param"),
-          "The map a param's own map is named (<node>_<param>, sanitized); one of that name already is linked again.");
     m.def(
         "refit_vertex_maps",
         [](const std::string& mapsJson, const ScalpCounts& before, const ScalpCounts& after) {
@@ -675,9 +665,6 @@ void bindGroom(py::module_& m) {
           py::arg("graph_json"), py::arg("name"),
           "(graph_json, changed, [(node, param)]): every reader of map `name` letting go of it, as when the map is removed "
           "(scalp_maps.h unlinkMapReaders).");
-    m.def("renamed_map_image", &renamedMapImage, py::arg("full"), py::arg("old"), py::arg("new"), py::arg("folder"),
-          "Where a texture map's image goes on a rename (asset_files.h, every host's rule): named after the map, inside the "
-          "groom's maps folder `folder`, to a free name; \"\" when it stays.");
     m.def("renamed_map_texture", &renamedMapTexture, py::arg("stored"), py::arg("old"), py::arg("new"),
           "A texture map's file renamed with its map (\"\" when the file is not named after it).");
     // Ptex files (ptex.h): XGen's paint maps read into maps at a scalp's UVs or vertices.

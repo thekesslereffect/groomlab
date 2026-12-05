@@ -3,25 +3,20 @@
 mappable value editor, on their own beside graph_editor.py (E6). graph_editor imports them at its
 end, so these read its helpers; import groomlab.ui.graph_editor, not this module, first."""
 
-import json
-import math
 import os
 import re
-import sys
-from groomlab.base import no_undo
 from groomlab.ui import qt
 from groomlab.ui.qt import QtCore, QtGui, QtWidgets
 from groomlab import graph as gm
 from groomlab.ui import definitions, theme, widgets
 from groomlab.ui.messages import plain as plain_message
-from groomlab.ui.shortcuts import keys as shortcut_keys
 from groomlab.ui.widgets import shrinkable
 
 from groomlab.ui import graph_editor as _ge  # (the theme it applies: its colors)
 from groomlab.ui.graph_editor import (ADVANCED, ATTRIBUTE_TIPS, CATEGORY_COLORS, KEYABLE_KINDS,
     MeshCombo, PLUMBING, SCATTER_LENGTH_TIP, category_of, describe, file_filter, guides_shape,
     key_state, later, library_category, names_editor, paint_key_state, param_sections, pretty,
-    readable_on, show, show_value, shown_when, suggest_box, unit_of)
+    readable_on, show_value, shown_when, suggest_box, unit_of)
 
 LAYER_TYPES = ("Layers", "ColorLayers")  # the stacks the panel lists as a paint program's layers
 

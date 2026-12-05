@@ -69,14 +69,6 @@ float smoothstep(float x) {
 
 }  // namespace
 
-const std::vector<std::string>& faceLandmarkNames() {
-    static const std::vector<std::string> names = {
-        "nose_tip",         "chin",           "left_eye",          "right_eye",          "left_eye_inner",  "left_eye_outer",
-        "right_eye_inner",  "right_eye_outer", "left_mouth_corner", "right_mouth_corner", "left_ear_top",    "left_earlobe",
-        "right_ear_top",    "right_earlobe",  "hairline_middle",   "crown",              "nape"};
-    return names;
-}
-
 const FaceLandmark* FaceLandmarks::find(const std::string& name) const {
     for (const FaceLandmark& l : points) {
         if (l.name == name) return &l;

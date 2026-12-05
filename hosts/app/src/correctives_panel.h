@@ -104,7 +104,6 @@ public:
     QTreeWidget* tree() const { return tree_; }
     ListBar* bar() const { return bar_; }  // the header's: Fix Frame, + New
     PopupPanel* weightPopup() const { return weightPopup_; }  // a row's weight icon's: the weight and its key
-    ValueSlider* weightSlider() const { return weight_; }
     // Display while sculpting (folded under the list): the window's controls of the strands while a
     // stroke is live and the share of them evaluated.
     void setSculptDisplay(QComboBox* strands, ValueSlider* density, ValueSlider* segments);

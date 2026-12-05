@@ -4232,16 +4232,6 @@ std::vector<NodeGraphView::PortalDot> NodeGraphView::portalDots() const {
     return out;
 }
 
-QPointF NodeGraphView::portPoint(const std::string& node, const std::string& port, bool output) const {
-    const int i = nodeIndex(node);
-    if (i < 0) return QPointF(std::nan(""), 0.0);
-    const std::vector<Port>& ports = output ? nodes_[i].outputs : nodes_[i].inputs;
-    for (std::size_t p = 0; p < ports.size(); ++p) {
-        if (ports[p].name == port) return toWidget(output ? outputPos(nodes_[i], static_cast<int>(p)) : inputPos(nodes_[i], static_cast<int>(p)));
-    }
-    return QPointF(std::nan(""), 0.0);
-}
-
 // ---- The properties of a selected backdrop or dot (a glass card at the top right) -----------------
 
 void NodeGraphView::updateProperties() {

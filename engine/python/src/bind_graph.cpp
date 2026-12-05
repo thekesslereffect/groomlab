@@ -888,11 +888,6 @@ void bindGraph(py::module_& m) {
               return alignBoxes(boxesOf(boxes), mode, gap);
           },
           py::arg("boxes"), py::arg("mode"), py::arg("gap") = 40.0, "{name: (x, y)}: each box's top-left aligned (graph_arrange.h).");
-    m.def("arrange_selection",
-          [boxesOf](const GraphEdit& edit, const std::vector<std::tuple<std::string, double, double, double, double>>& boxes, double column,
-                    double row) { return arrangeSelection(edit, boxesOf(boxes), column, row); },
-          py::arg("edit"), py::arg("boxes"), py::arg("column"), py::arg("row"),
-          "Tidy Selection: {name: (x, y)} for the selected nodes laid out where they were.");
     m.def("clear_backdrop_title",
           [boxesOf](const std::string& graphJson, int index, const std::vector<std::tuple<std::string, double, double, double, double>>& boxes,
                     double margin) { return clearBackdropTitle(nlohmann::json::parse(graphJson), index, boxesOf(boxes), margin).dump(); },
@@ -1578,7 +1573,6 @@ void bindGraph(py::module_& m) {
           "An id for a new node: author.label as lowercase words joined by _.");
     m.def("node_user_dir", &nodeUserDir, "The user's node folder (GROOMLAB_USER_NODES, else Documents/GroomLab/nodes).");
     m.def("set_shipped_node_dir", &setShippedNodeDir, py::arg("dir"), "The folder of nodes shipped with this host.");
-    m.def("shipped_node_dir", &shippedNodeDir);
     m.def("refresh_node_library", &refreshNodeLibrary, "Reads the node folders again at the next look.");
     m.def("node_search_dirs", &nodeSearchDirs, "GROOMLAB_NODE_PATH's folders, the user's folder, the shipped folder.");
     m.def("library_nodes", [] { return jsonLoads(libraryNodesJson()); },
@@ -1619,8 +1613,6 @@ void bindGraph(py::module_& m) {
           "The functions a script has beyond an expression's: [{'name', 'arguments', 'about'}].");
     m.attr("SCRIPT_STEP_BUDGET") = kScriptStepBudget;
 
-    m.def("starter_look_given", &starterLookGiven, py::arg("graph_json"), py::arg("look_types"),
-          "The first-groom card's look step (presets.h): a look node beyond the default graph's own.");
     m.def("with_script_definition", &withScriptDefinition, py::arg("graph_json"), py::arg("node"), py::arg("definition_json"),
           "The graph with script node `node` given an edited definition (node_library.h: every host's Edit Script); "
           "ValueError listing what does not check.");
