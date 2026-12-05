@@ -3346,6 +3346,7 @@ bool runToolCommandIn(Session& s, ToolState& t, const std::string& cmd, const js
             pick.clickPixels = static_cast<float>(optNumber(args, "clickPixels", 12.0));
             const MeshPtr scalp = s.groom->scalp();
             pick.symmetry = StrokeSymmetry::of(st.brush, scalp.get());
+            pick.frontFacingOnly = st.maskByScalp;  // (the brushes' Front facing only, issue 169)
             picked = pickGuidesInView(*h, t.view, scalp, pixels, pick);
         }
         pruneSelection(t);

@@ -20,8 +20,8 @@ std::vector<GuideId> pickGuidesInView(const GuideHierarchy& h, const ToolView& v
     const ViewProjector project = matrix ? pixelProjector(view.projection) : ViewProjector([&view](const Vec3f& p, std::array<float, 2>* out) {
         return view.project(p, (*out)[0], (*out)[1]);
     });
-    // Only what the view shows: guide points behind the scalp are not picked.
-    const ViewProjector visible = visibleProjector(project, scalpVisibility(scalp, view));
+    // Only what the view shows: guide points behind the scalp are not picked (frontFacingOnly off: they are).
+    const ViewProjector visible = visibleProjector(project, pick.frontFacingOnly ? scalpVisibility(scalp, view) : nullptr);
     std::vector<GuideId> picked = pickGuides(h, candidates, visible, polygon, pick.rootsOnly, pick.clickPixels, matrix ? &view.projection : nullptr);
     if (pick.symmetry.on() && !picked.empty()) picked = withMirrorGuides(h, picked, pick.symmetry);
     return picked;

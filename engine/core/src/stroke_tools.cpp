@@ -272,6 +272,7 @@ namespace {
 PlaceSettings placeSettings(GuideHierarchy& h, const BrushToolSettings& s) {
     PlaceSettings p = s.place;
     p.group = placeGroup(h, s.brush);
+    p.collide = s.brush.collide;  // (Place's and Draw's Keep off scalp: the brushes' one setting)
     return p;
 }
 

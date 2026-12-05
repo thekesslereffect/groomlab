@@ -1560,8 +1560,8 @@ class ToolPalette(QtWidgets.QWidget):
         # The stroke's toggles as switch rows, in a fixed order (a row never moves between tools):
         # Pressure, Keep off scalp, Stretch (Comb: lengths change with the pull), Straighten (Smooth: toward the
         # straight line); then the brush's curves as chips (each off until its chip is on, then
-        # drawn in a curve editor under the chips; right-click: presets). Selected only and Front
-        # only are not in the panel: the brushes keep their defaults (off and on).
+        # drawn in a curve editor under the chips; right-click: presets). Selected only is not in
+        # the panel: the brushes keep its default (off). Front facing only is Select's too.
         # The stroke's switches: one row of chips under the brush's numbers (Mirror first; the
         # card's toggles row, self.toggles, holds them below the tool's own block).
         self.pressure = self.toggle_chip(CHIP_LABELS["pressure"], _setting("pressure", "hint"), _default("pressure"),
@@ -1570,6 +1570,9 @@ class ToolPalette(QtWidgets.QWidget):
         self.collide = self.toggle_chip(CHIP_LABELS["collide"], _setting("collide", "hint"), _default("collide"),
                                         "chip_collide")
         self.collide.toggled.connect(lambda on: self.push(collide=on))
+        self.front_facing = self.toggle_chip(_setting("frontFacingOnly", "label"), _setting("frontFacingOnly", "hint"),
+                                             _default("frontFacingOnly"), "chip_frontFacingOnly")
+        self.front_facing.toggled.connect(lambda on: self.push(maskByScalp=on))
         self.stretch = self.toggle_chip("Stretch", _setting("stretch", "hint"), _default("stretch"), "stretch")
         self.stretch.toggled.connect(lambda on: self.push(stretch=on))
         # Stretch's points: added and taken out as a guide grows and shrinks (Snake Hook), or kept.
@@ -1888,7 +1891,7 @@ class ToolPalette(QtWidgets.QWidget):
         targets_label.setToolTip(self.target_box.toolTip())
         # The toggles row, then More settings: Falloff, Smooth, Mirror across, Applies to, the
         # curves, the stamp, Spacing, Solo new.
-        self.toggles = widgets.pill_row((self.symmetry, self.pressure, self.collide, self.stretch,
+        self.toggles = widgets.pill_row((self.symmetry, self.pressure, self.collide, self.front_facing, self.stretch,
                                          self.stretch_points,
                                          self.straighten, self.paint_tab.whole_faces))
         self.toggles.setObjectName("brushToggles")
@@ -2996,7 +2999,7 @@ class ToolPalette(QtWidgets.QWidget):
             self.status.setText("Select a groom to use the tools.")
         if tool == "select":
             groomlab.select_tool(level=max(self.level.currentData() or 0, 0), group=self.current_group(),
-                                 symmetry=self.symmetry_name())
+                                 symmetry=self.symmetry_name(), front_facing=self.front_facing.isChecked())
             self.show_tool_settings()
             return
         if tool == "freeze":
@@ -3030,7 +3033,7 @@ class ToolPalette(QtWidgets.QWidget):
             return
         kwargs = dict(strength=self.strengths.get(tool, 1.0),
                       level=self.level.currentData() if self.level.currentData() is not None else 0,
-                      # Selected only and Front only are not in the panel: the brushes' defaults.
+                      # Selected only is not in the panel: the brushes' default.
                       group=self.current_group(), selected_only=False,
                       erase_guides=self.erase_guides.isChecked(), erase_parts=self.erase_parts.isChecked(),
                       erase_flow=self.erase_flow.isChecked(), stretch=self.stretch.isChecked(),
@@ -3039,7 +3042,7 @@ class ToolPalette(QtWidgets.QWidget):
                       tube_channel=self.tube_channel_name(),
                       flow_sink=self.flow_sink.currentData() or "",
                       symmetry=self.symmetry_name(), pressure=self.pressure.isChecked(),
-                      collide=self.collide.isChecked(), mask_by_scalp=True,
+                      collide=self.collide.isChecked(), mask_by_scalp=self.front_facing.isChecked(),
                       match_neighbors=self.match.isChecked(), solo_new_guides=self.solo_new.isChecked(),
                       clone_replace=self.clone_replace.isChecked(),
                       length=self.length.value() / self.length_factor, segments=self.segments.value(),
@@ -3123,6 +3126,7 @@ class ToolPalette(QtWidgets.QWidget):
         self.pressure.row.setVisible("pressure" in uses)
         self.pressure.setEnabled("pressure" in uses)
         self.collide.row.setVisible("collide" in uses)
+        self.front_facing.row.setVisible("frontFacingOnly" in uses)
         for chip_, editor, setting in ((self.falloff_curve_box, self.falloff_curve, "falloffProfile"),
                                        (self.strength_curve_box, self.strength_curve, "strengthProfile")):
             chip_.setVisible(setting in uses)
@@ -3174,8 +3178,8 @@ class ToolPalette(QtWidgets.QWidget):
         self.targets_row.setVisible("targets" in uses and not tube_card)
         self.paint_tab.whole_faces.setVisible(paints)
         self.toggles.setVisible(any(b.isVisibleTo(self.toggles) for b in (
-            self.symmetry, self.pressure, self.collide, self.stretch, self.stretch_points, self.straighten,
-            self.paint_tab.whole_faces)) and tool is not None)
+            self.symmetry, self.pressure, self.collide, self.front_facing, self.stretch, self.stretch_points,
+            self.straighten, self.paint_tab.whole_faces)) and tool is not None)
         self.more_section.setVisible(tool is not None and (brush or "symmetry" in uses or "targets" in uses
                                                            or "newGuides" in uses or "map" in uses))
         self.applies_block.setVisible(False)
@@ -3337,9 +3341,9 @@ class ToolPalette(QtWidgets.QWidget):
         from maya import cmds
         ctx = groomlab.BRUSH_CONTEXT
         if self.tool in (None, "select") or not cmds.contextInfo(ctx, exists=True):
-            if self.tool == "select" and ("level" in flags or "symmetry" in flags):
+            if self.tool == "select" and ("level" in flags or "symmetry" in flags or "maskByScalp" in flags):
                 groomlab.select_tool(level=max(self.level.currentData() or 0, 0), group=self.current_group(),
-                                     symmetry=self.symmetry_name())
+                                     symmetry=self.symmetry_name(), front_facing=self.front_facing.isChecked())
             return
         card = self.card_tool()
         if card is not None and card != self.tool and not set(flags) & {"level", "group", "symmetry"}:

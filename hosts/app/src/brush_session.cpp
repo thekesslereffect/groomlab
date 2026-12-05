@@ -339,6 +339,7 @@ std::size_t BrushSession::select(const std::vector<QPointF>& lasso, SelectMode m
     pick.hiddenGroups = document_->hiddenGroups();
     const MeshPtr scalp = host_->scalp();
     pick.symmetry = StrokeSymmetry::of(s.brush, scalp.get());
+    pick.frontFacingOnly = s.maskByScalp;  // (the brushes' Front facing only, issue 169)
     std::vector<std::array<float, 2>> pixels;
     for (const QPointF& p : lasso) pixels.push_back(port(p));
     const std::vector<GuideId> picked = pickGuidesInView(*h, view_, scalp, pixels, pick);

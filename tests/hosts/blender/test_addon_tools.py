@@ -385,8 +385,8 @@ class ToolsTest(unittest.TestCase):
         self.assertNotIn(("prop", "stretch"), log)
         self.assertTrue(any(e[0] == "label" and e[1] == "Lift" for e in log))  # the card's header names the brush
         self.assertIn("B + drag", tool_ops.GROOMLAB_OT_tool.description(bpy.context, types.SimpleNamespace(tool="lift")))  # the tile's tooltip
-        for gone in ("selected_only", "front_facing"):  # not in the panel: the brushes' defaults
-            self.assertNotIn(("prop", gone), log)
+        self.assertNotIn(("prop", "selected_only"), log)  # not in the panel: the brushes' default
+        self.assertIn(("prop", "front_facing"), log)  # Front facing only: shown, Select's too (issue 169)
         bpy.ops.groomlab.tool(tool="place")
         log = draw_classes([palette.VIEW3D_PT_groomlab_tools])
         self.assertNotIn(("prop", "radius"), log)

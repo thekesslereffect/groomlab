@@ -237,7 +237,7 @@ def set_soft_selection(groom, radius):
 
 
 def select_tool(level=0, group="", roots_only=False, solo=True, symmetry=None, activate=True, hide=False,
-                any_group=False):
+                any_group=False, front_facing=True):
     """The lasso tool for guides of the selected groom (Shift: toggle, Ctrl: deselect, Ctrl+Shift: add).
     With `solo` every pick also freezes the guides not selected, in the same undo step, so the
     brushes work on the selection; a pick of nothing unfreezes every guide. With `hide` (the radial
@@ -245,13 +245,14 @@ def select_tool(level=0, group="", roots_only=False, solo=True, symmetry=None, a
     hide (the "hidden" layer), the selection is left alone, and a pick of nothing shows all.
     `symmetry` ("x" or "topology", as the brushes take it) picks each guide's mirror guide too.
     With `any_group` (the radial menu's Selects) a pick takes any guide shown, whatever `level` and
-    `group` say."""
+    `group` say. With `front_facing` (the brushes' Front facing only) guides behind the scalp are not
+    picked; off, a pick goes through the head."""
     ensure_plugin()
     if not cmds.contextInfo(SELECT_CONTEXT, exists=True):
         cmds.groomLabSelectCtx(SELECT_CONTEXT)
     cmds.groomLabSelectCtx(SELECT_CONTEXT, edit=True, level=level, group=group, rootsOnly=roots_only,
                            soloSelection=bool(solo), hideOthers=bool(hide), anyGroup=bool(any_group),
-                           symmetry=symmetry or "none")
+                           symmetry=symmetry or "none", frontFacingOnly=bool(front_facing))
     if activate:
         cmds.setToolTo(SELECT_CONTEXT)
     return SELECT_CONTEXT

@@ -105,7 +105,7 @@ std::vector<BrushEntry> makeCatalog() {
         {"select", "Select", C::Guides, 0, "select", 1.0f, false,
          "Lasso guides (Shift: toggle, Ctrl: deselect, Ctrl+Shift: add): the rest freeze, so brushes work on the "
          "selection; a pick of nothing unfreezes every guide. With symmetry, the mirror guides are picked too.",
-         {"symmetry", "selection"}},
+         {"symmetry", "frontFacingOnly", "selection"}},
         {"freeze", "Freeze", C::Guides, 0, "freeze", 1.0f, false,
          "Paint the freeze mask: brushes leave frozen guides alone (they draw blue). Ctrl: unfreeze.",
          with(without(kBrushCommon, {"collide"}), {"freezeMask"})},
@@ -213,7 +213,9 @@ const std::vector<BrushSettingSpec>& brushSettingSpecs() {
         flag({"pressure", "Pen pressure", "A tablet's pressure scales the strength"}, true),
         flag({"collide", "Keep off scalp", "Guides never dip into the scalp"}, true),
         flag({"frontFacingOnly", "Front facing only", "What the scalp hides from the camera gets no weight: a stroke never reaches "
-                                                      "guides, parts, flow arrows or paint on the far side of the head"},
+                                                      "guides, parts, flow arrows or paint on the far side of the head, and "
+                                                      "Select picks no guide behind it. Off: through the head (X-ray shading "
+                                                      "shows what is behind)"},
              true),
         flag({"stretch", "Stretch", "On: guides get longer (or shorter) as you pull them, like ZBrush's Snake Hook: points are added or "
                    "removed so the segments keep their length. Off: they keep their length"}, false),

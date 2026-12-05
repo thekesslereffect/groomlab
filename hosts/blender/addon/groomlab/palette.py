@@ -605,11 +605,12 @@ class VIEW3D_PT_groomlab_tools(bpy.types.Panel):
 
     def draw_toggles(self, card, context, t, uses):
         """The stroke's switches, one row in one order whatever the tool: Mirror first, Pressure, Keep
-        off scalp, then the brush's own (Comb's Stretch, Smooth's Straighten; Paint: Whole faces, on a
+        off scalp, Front facing only (Select's too), then the brush's own (Comb's Stretch, Smooth's Straighten; Paint: Whole faces, on a
         guide map Whole guides: the same setting, issue 157)."""
         toggles = [(p, text) for k, p, text in (("symmetry", "symmetry", "Mirror"),
                                                 ("pressure", "pressure", "Pressure"),
                                                 ("collide", "collide", "Keep off scalp"),
+                                                ("frontFacingOnly", "front_facing", "Front facing only"),
                                                 ("stretch", "stretch", "Stretch"),
                                                 ("straighten", "straighten", "Straighten"))
                    if k in uses]

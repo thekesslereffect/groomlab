@@ -25,6 +25,7 @@ struct GuidePick {
     bool solo = true;
     bool hide = false;  // the pick decides what shows, the selection left alone (groomLabGuides -hideOthers)
     std::string symmetry = "none";
+    bool frontFacingOnly = true;  // guides behind the scalp not picked (off: through the head)
 };
 // Selects the active groom's guides in a lasso (or, with one point, a click) in view coordinates,
 // as the Select tool does: mode "replace", "add", "toggle" or "deselect", through `groomLabGuides
@@ -73,6 +74,9 @@ public:
     // Symmetry ("none", "x" or "topology", as the brushes name it): a pick takes each picked
     // guide's mirror guide too.
     std::string symmetry = "none";
+    // Front facing only (the brushes' too): guides behind the scalp are not picked; off, a pick
+    // goes through the head.
+    bool frontFacingOnly = true;
 
 private:
     std::vector<std::array<float, 2>> lasso_;
@@ -80,7 +84,7 @@ private:
 };
 
 // groomLabSelectCtx: creates and edits guide selection contexts.
-//   groomLabSelectCtx -e [-level l | -group g] [-rootsOnly b] [-soloSelection b] [-hideOthers b] [-anyGroup b] [-symmetry s] ctxName
+//   groomLabSelectCtx -e [-level l | -group g] [-rootsOnly b] [-soloSelection b] [-hideOthers b] [-anyGroup b] [-symmetry s] [-frontFacingOnly b] ctxName
 //   groomLabSelectCtx -e -debugLasso "x y x y ..." [-debugMode add] ctxName   (tests)
 class GuideSelectContextCmd : public MPxContextCommand {
 public:

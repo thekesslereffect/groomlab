@@ -236,6 +236,62 @@ TEST(Symmetry, MirroredStrokesKeepAGroomSymmetric) {
     EXPECT_TRUE(moved);
 }
 
+TEST(Brush, KeepOffScalpOffLetsACombPushGuidesIn) {
+    // Keep off scalp on: a comb pushing a guide into the head slides it along; off: it goes in.
+    for (const bool collide : {true, false}) {
+        Scene s(false);
+        BrushSettings b;
+        b.radius = 5.0f;
+        b.strength = 1.0f;
+        b.collide = collide;
+        const HierarchyGuide& g = *s.h.guide(s.h.guidesInGroup(s.primary).front());
+        const Vec3f tip = g.points.back();
+        applyBrushStroke(s.h, s.scalp.get(), b, {tip, tip * 0.2f});  // pushed toward the center
+        float lowest = 10.0f;
+        for (const Vec3f& p : s.h.guide(g.id)->points) lowest = std::min(lowest, p.length());
+        if (collide) EXPECT_GT(lowest, 0.99f);
+        else EXPECT_LT(lowest, 0.95f);
+    }
+    // Draw too (issue 169: it kept its guides off the scalp with the setting off): off, only the
+    // root sits on the scalp and the rest stays as drawn.
+    for (const bool collide : {true, false}) {
+        Scene s(false);
+        PlaceSettings p;
+        p.collide = collide;
+        p.matchNeighbors = false;
+        const GuideId id = drawGuide(s.h, *s.scalp, p, {{0.0f, 1.0f, 0.0f}, {0.5f, 0.6f, 0.0f}, {1.0f, 0.0f, 0.0f}});
+        float lowest = 10.0f;
+        for (const Vec3f& q : s.h.guide(id)->points) lowest = std::min(lowest, q.length());
+        if (collide) EXPECT_GT(lowest, 0.99f);
+        else EXPECT_LT(lowest, 0.9f);
+        EXPECT_NEAR(s.h.guide(id)->points.front().length(), 1.0f, 0.01f);
+    }
+}
+
+TEST(Selection, ANarrowBoxAcrossASegmentPicksTheGuide) {
+    // Issue 169: a narrow box dragged across a guide between its points picks it.
+    GuideHierarchy h;
+    const GroupId group = h.addGroup("primary");
+    const GuideId id = h.addGuide(group, {{0.0f, 1.0f, 0.0f}, {1.0f, 1.0f, 0.0f}, {2.0f, 1.0f, 0.0f}});
+    const ViewProjector top = [](const Vec3f& p, std::array<float, 2>* v) {
+        *v = {p.x, p.z};
+        return true;
+    };
+    const std::vector<std::array<float, 2>> across = {{0.4f, -0.1f}, {0.6f, -0.1f}, {0.6f, 0.1f}, {0.4f, 0.1f}};
+    EXPECT_EQ(guidesInLasso(h, {id}, top, across, false), std::vector<GuideId>{id});
+    EXPECT_TRUE(guidesInLasso(h, {id}, top, across, true).empty());  // by its root only: no
+    const std::vector<std::array<float, 2>> beside = {{0.4f, 0.2f}, {0.6f, 0.2f}, {0.6f, 0.4f}, {0.4f, 0.4f}};
+    EXPECT_TRUE(guidesInLasso(h, {id}, top, beside, false).empty());
+    // A segment with an end the view does not show (behind the scalp) does not pick.
+    const ViewProjector middleHidden = [](const Vec3f& p, std::array<float, 2>* v) {
+        *v = {p.x, p.z};
+        return std::abs(p.x - 1.0f) > 1e-3f;
+    };
+    EXPECT_TRUE(guidesInLasso(h, {id}, middleHidden, across, false).empty());
+    // The selection tool's pick, a box from two corners as a polygon, the same.
+    EXPECT_EQ(pickGuides(h, {id}, top, across, false, 12.0f), std::vector<GuideId>{id});
+}
+
 TEST(Selection, ByLevelGroupLassoSoftAndMirror) {
     Scene s;
     EXPECT_EQ(guidesAt(s.h, 0).size(), 6u);

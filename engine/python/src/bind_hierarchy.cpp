@@ -915,6 +915,7 @@ void bindHierarchy(py::module_& m) {
         .def_readwrite("segments", &PlaceSettings::segments)
         .def_readwrite("tube", &PlaceSettings::tube)
         .def_readwrite("match_neighbors", &PlaceSettings::matchNeighbors)
+        .def_readwrite("collide", &PlaceSettings::collide)
         .def_readwrite("spacing", &PlaceSettings::spacing);
     m.def("place_guide",
           [](GuideHierarchy& h, const ScalpMesh& scalp, const PlaceSettings& s, const SurfacePoint& at) {
