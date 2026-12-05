@@ -1327,6 +1327,7 @@ TEST_P(LookEngineTest, MappedParamsPerStrandAndPerPoint) {
 
 gpu::PointError cpuShake(GroomSession& session, const std::string& name, float by);
 void expectGridShakenClose(const Compared& c, const gpu::PointError& shake, bool widths);
+void printShake(const std::string& api, const char* type, const gpu::PointError& shake);
 
 TEST_P(LookEngineTest, MoreMappedParamsPerStrand) {
     // Each by an expression per strand (reading no positions): the Clump's flatness and
@@ -2963,7 +2964,12 @@ TEST_P(LookEngineTest, FieldsAfterInterpolateAsTheCpuMakesThem) {
         const Prepared p = prepare(session, {}, "interpolate");
         ASSERT_GE(p.run.fields.stages.size(), 2u);
         EXPECT_TRUE(p.run.fields.stages[1].field[0].program) << "Clump's strength made on the GPU";
-        expectClose(runAndCompare(session, {}, session, "interpolate"));
+        // Clump on the GPU's Interpolate takes points within its roundings of the CPU's, and its
+        // tangents (a point's move over a short segment: Metal's 0.0025 off) turn further than the
+        // usual frame tolerance: compared as the hair grid's nodes are.
+        const gpu::PointError shake = cpuShake(session, "clump", 1e-5f);
+        printShake(GetParam(), "Clump", shake);
+        expectGridShakenClose(runAndCompare(session, {}, session, "interpolate"), shake, true);
         // A dab: the guides bent (their roots kept).
         const StrandsPtr before = session.last().strands;
         const GuidesPtr bent = guideSet(*data.scalp, 1.4f);
@@ -2975,7 +2981,7 @@ TEST_P(LookEngineTest, FieldsAfterInterpolateAsTheCpuMakesThem) {
         after.guides = bent;
         GroomSession fresh(after);
         ASSERT_TRUE(fresh.evaluate(ViewRequest{}).strands);
-        expectClose(runAndCompare(session, {}, fresh, "interpolate"));
+        expectGridShakenClose(runAndCompare(session, {}, fresh, "interpolate"), cpuShake(fresh, "clump", 1e-5f), true);
     }
     // The influence's radius dragged: the strength read from it made again (no centerWeight).
     LookGraph reach = influenced;
