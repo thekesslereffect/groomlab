@@ -221,15 +221,33 @@ bool upgradeNodeJson(json& node, const json& spec) {
     return true;
 }
 
-// The outdated nodes of a node list and of the compounds in it, each a path from the list ("clump",
-// "locks/clump"), raised to their newest with `upgrade`.
-void eachOutdated(json& nodes, bool upgrade, std::vector<std::string>& found, const std::string& path = {}, int depth = 0) {
-    for (json& n : nodes) {
+// Whether node `node` of `graph` (a graph's JSON) keeps its older version, there being no newer one
+// it can be where it is: a Part before version 4 fed guides (on the guides, before an Interpolate:
+// a Part 4 takes strands only, issue 168).
+bool heldBack(const json& graph, const json& node) {
+    if (node.value("type", std::string()) != op::kPart || storedVersion(node, operatorSpec(op::kPart)) >= 4) return false;
+    try {
+        const GraphDocument doc = loadGraphJson(graph.dump());
+        const NodeId id = doc.nodesByName.at(node.value("name", std::string()));
+        NodeId source = 0;
+        std::size_t output = 0;
+        return doc.graph.inputSource(id, 0, &source, &output) && doc.graph.outputType(source, output) == PortType::Guides;
+    } catch (const std::exception&) {  // (a graph that does not load: loading says why)
+        return false;
+    }
+}
+
+// The outdated nodes of a graph's node list and of the compounds in it, each a path from the list
+// ("clump", "locks/clump"), raised to their newest with `upgrade` (heldBack ones are not outdated).
+void eachOutdated(json& graph, bool upgrade, std::vector<std::string>& found, const std::string& path = {}, int depth = 0) {
+    if (!graph.contains("nodes") || !graph["nodes"].is_array()) return;
+    const json before = graph;  // (heldBack reads the graph as it was)
+    for (json& n : graph["nodes"]) {
         if (!n.is_object()) continue;
         const auto it = catalog().find(n.value("type", std::string()));
         if (it == catalog().end()) continue;  // unknown: loading reports it
         const std::string name = path + n.value("name", std::string());
-        if (storedVersion(n, it->second) < it->second.value("version", 1)) {
+        if (storedVersion(n, it->second) < it->second.value("version", 1) && !heldBack(before, n)) {
             if (upgrade) upgradeNodeJson(n, it->second);
             found.push_back(name);
         }
@@ -238,9 +256,9 @@ void eachOutdated(json& nodes, bool upgrade, std::vector<std::string>& found, co
         if (!d.contains("graph") || !d["graph"].is_object()) continue;
         json& inner = d["graph"];
         if (!inner.contains("nodes") || !inner["nodes"].is_array()) continue;
-        const std::size_t before = found.size();
-        eachOutdated(inner["nodes"], upgrade, found, name + "/", depth + 1);
-        if (!upgrade || found.size() == before) continue;
+        const std::size_t count = found.size();
+        eachOutdated(inner, upgrade, found, name + "/", depth + 1);
+        if (!upgrade || found.size() == count) continue;
         json& definition = n["params"]["definition"];
         definition = definition.is_string() ? json(d.dump()) : d;
     }
@@ -274,6 +292,21 @@ json specOfNode(const json& node) {
     spec["nodeVersion"] = stored;
     spec["outdated"] = stored < spec.value("version", 1);
     if (!spec.contains("outputs")) spec["outputs"] = json::array({spec["output"]});
+    if (spec["outdated"].get<bool>()) {  // its ports as its version has them (a Part 3 takes guides too)
+        if (auto op = OperatorRegistry::instance().create(type)) {
+            op->setNodeVersion(stored);
+            auto retype = [](json& ports, const std::vector<PortSpec>& own) {
+                for (json& port : ports) {
+                    for (const PortSpec& p : own) {
+                        if (port.value("name", std::string()) == p.name) port["type"] = portTypeName(p.type);
+                    }
+                }
+            };
+            retype(spec["inputs"], op->inputs());
+            retype(spec["outputs"], op->outputs());
+            if (spec.contains("output") && !spec["outputs"].empty()) spec["output"] = spec["outputs"][0];
+        }
+    }
     const json params = node.value("params", json::object());
     // A Value output of a kind no spec can say (any): an Input's, a compound's.
     auto anyValue = [](json& port) {
@@ -494,7 +527,11 @@ struct GraphEdit::Impl {
         return *n;
     }
 
-    json spec(const std::string& name) const { return specOfNode(node(name)); }
+    json spec(const std::string& name) const {
+        json s = specOfNode(node(name));
+        if (s.value("outdated", false) && heldBack(graph, node(name))) s["outdated"] = false;  // (nothing newer it can be)
+        return s;
+    }
 
     json inputSpec(const std::string& name, const std::string& input) const {
         const json s = spec(name);
@@ -902,8 +939,10 @@ void GraphEdit::moveLayer(const std::string& node, int from, int to) {
 
 bool GraphEdit::upgradeNode(const std::string& name) {
     impl_->node(name);
+    const nlohmann::json graph = impl_->graph;
     for (nlohmann::json& n : impl_->nodes()) {
         if (!n.is_object() || n.value("name", std::string()) != name) continue;
+        if (heldBack(graph, n)) return false;
         return upgradeNodeJson(n, operatorSpec(n.value("type", std::string())));
     }
     return false;
@@ -911,14 +950,15 @@ bool GraphEdit::upgradeNode(const std::string& name) {
 
 std::vector<std::string> GraphEdit::outdatedNodes() const {
     std::vector<std::string> found;
-    nlohmann::json nodes = impl_->nodes();
-    eachOutdated(nodes, false, found);
+    nlohmann::json graph = impl_->graph;
+    eachOutdated(graph, false, found);
     return found;
 }
 
 std::vector<std::string> GraphEdit::upgradeNodes() {
     std::vector<std::string> found;
-    eachOutdated(impl_->nodes(), true, found);
+    impl_->nodes();  // (a graph without a node list gets an empty one)
+    eachOutdated(impl_->graph, true, found);
     return found;
 }
 

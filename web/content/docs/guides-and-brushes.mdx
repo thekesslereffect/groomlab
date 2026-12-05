@@ -775,11 +775,11 @@ Selection** and **Clear Selection**.
 
 Pick **Part** and draw along the parting on the scalp. Interpolation no longer blends guides
 across the line, and a **Part** node opens the gap (its `width` sets how far). If the parting is
-already combed into the guides, add a Part node on the guides, before Interpolate, and set its
-`partsFrom` to `auto` instead; it detects the parts where the hair splits, with no drawing needed,
-draws them in red, and every node after it keeps to them (Interpolate and Clump stop blending
-across them, and a Part node on the strands opens them). On the guides it leans them apart too;
-its `strength` at 0 only finds the parts. The Part node's `strength` softens the part: 1 (the default) is a hard
+already combed into the guides, set the Part node's `partsFrom` to `auto` instead; it detects the
+parts where the hair splits (each hair judged over its whole length), with no drawing needed, draws them in red, and they work exactly like
+drawn parts: Interpolate and Clump stop blending across them, and the Part node opens them. Hair
+from a few guides blends smoothly from side to side, so lower `splitAngle` until the part shows.
+The Part node takes strands; a Part node on the guides in a groom saved before 0.54 keeps working. The Part node's `strength` softens the part: 1 (the default) is a hard
 part, 0 makes it go away (the hair blends across the line again), and between it lets that share of
 the blend across. Paint a map on `strength` to soften the part along its length. A single part can
 also be softened on its own: `groomlab.set_part_strength(groom, "crown", 0.5)`.

@@ -321,11 +321,11 @@ bool previewableOverrides(const GraphDocument& doc, const Overrides& overrides, 
                 *why = node + "." + param + " is the CPU's";
                 return false;
             }
-            // A Part's strength (version 2, painted parts) softens the drawn parts for every node
-            // reading them (Graph::softenedParts): with one (Interpolate, Clump, BlendNeighbors), the
-            // CPU's, which evaluates them again.
+            // A Part's strength (version 2, painted parts; version 4, the parts it finds too) softens
+            // the parts for every node reading them (Graph::softenedParts): with one (Interpolate,
+            // Clump, BlendNeighbors), the CPU's, which evaluates them again.
             if (type == op::kPart && param == "strength" && doc.graph.node(it->second).nodeVersion() >= 2 &&
-                doc.graph.node(it->second).params().getString("partsFrom") != "auto") {
+                (doc.graph.node(it->second).params().getString("partsFrom") != "auto" || doc.graph.node(it->second).findsFirst())) {
                 bool read = false;
                 for (const NodeId other : doc.graph.nodeIds()) {
                     if (doc.graph.node(other).typeName() == op::kPart) continue;

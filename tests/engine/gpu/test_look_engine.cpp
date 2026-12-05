@@ -3088,7 +3088,9 @@ GroomData autoPartGroom(const std::string& partParams = "", float x0 = 0.0f) {
     g.interpolate = R"("params": {"respectParts": false})";
     g.clump = R"("params": {"strength": 0.8, "respectParts": false})";
     g.after = "Part";
-    g.afterParams = R"("params": {"partsFrom": "auto")" + (partParams.empty() ? "" : ", " + partParams) + "}";
+    // (Version 3: opening what it finds as the nodes before it made the strands; version 4 has
+    // them keep to it, tested in AnAutoPartAfterTheLookActsAsTheSameLinesPainted.)
+    g.afterParams = R"("version": 3, "params": {"partsFrom": "auto")" + (partParams.empty() ? "" : ", " + partParams) + "}";
     GroomData data = groom(g.json());
     data.guides = partedGuides(*data.scalp, x0);
     return data;
@@ -3151,7 +3153,7 @@ GroomData autoPartOnGuidesGroom(const std::string& openParams = R"("params": {"w
     g.after = "Part";
     g.afterParams = openParams;
     nlohmann::json graph = nlohmann::json::parse(g.json());
-    graph["nodes"].push_back({{"name", "find"}, {"type", "Part"}, {"params", {{"partsFrom", "auto"}, {"strength", 0.0}}}});
+    graph["nodes"].push_back({{"name", "find"}, {"type", "Part"}, {"version", 3}, {"params", {{"partsFrom", "auto"}, {"strength", 0.0}}}});
     for (auto& c : graph["connections"]) {
         if (c["to"] == "interpolate" && c["input"] == "guides") c["from"] = "find";
     }
@@ -3226,6 +3228,69 @@ TEST_P(LookEngineTest, ADabUpstreamOfAnAutoPartOpensTheLinesItFound) {
     EXPECT_TRUE(!refound || refound->contentHash() != kept->contentHash());
 }
 
+TEST_P(LookEngineTest, AnAutoPartAfterTheLookActsAsTheSameLinesPainted) {
+    // Issue 168: a Part 4 of partsFrom auto after the look finds the parts where the strands it
+    // takes split, as the look makes them with none (Graph::handOnFoundParts), and they act as
+    // painted ones: Interpolate and Clump make them again keeping to them and the Part opens them,
+    // on the GPU as on the CPU (from Part, Clump and Interpolate), the same strands as those lines
+    // painted.
+    LookGraph g;
+    g.guides = true;
+    g.clump = R"("params": {"strength": 0.8})";
+    g.after = "Part";
+    g.afterParams = R"("params": {"partsFrom": "auto"})";
+    GroomData data = groom(g.json());
+    data.guides = partedGuides(*data.scalp);
+    GroomSession session(data);
+    ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+    PartsPtr kept;
+    ASSERT_TRUE(keptAutoParts(session, &kept));
+    ASSERT_TRUE(kept && !kept->empty()) << "the parting found";
+    GroomData unparted = data;
+    unparted.graphJson = withParam(data.graphJson, "after", "partsFrom", "painted");
+    GroomSession plain(unparted);
+    ASSERT_TRUE(plain.evaluate(ViewRequest{}).strands);
+    const StrandsPtr made = valueAs<StrandsPtr>(plain.evaluateNode("resample", 1.0f, 0.0));  // (what it takes)
+    ASSERT_TRUE(made);
+    const PartSet found = findAutoParts(*made, *data.scalp, 90.0f, 0.15f, 0.25f, true, true);
+    EXPECT_EQ(PartLines(found, *data.scalp).contentHash(), kept->contentHash()) << "found in the strands it takes";
+    {
+        const Prepared p = prepare(session, {}, "after");
+        ASSERT_EQ(p.chain.stages.size(), 1u);
+        std::size_t parted = 0;
+        for (std::size_t s = 0; s < p.base->strandCount(); ++s) parted += (*p.run.inputs[0].part->sides)[s * 4 + 3] >= 0.0f;
+        EXPECT_GT(parted, 50u);
+    }
+    expectPointsClose(runAndCompare(session, {}, session, "after"));
+    expectClose(runAndCompare(session, {}, session, "clump"));
+    expectClose(runAndCompare(session, {}, session, "interpolate"));
+    GroomData painted = data;
+    painted.graphJson = withParam(data.graphJson, "after", "partsFrom", "painted");
+    painted.partsJson = found.toJson();
+    GroomSession drawn(painted);
+    ASSERT_TRUE(drawn.evaluate(ViewRequest{}).strands);
+    EXPECT_LT(gpu::compareVectors(session.last().strands->positions(), drawn.last().strands->positions()).max, 1e-4);
+    // A drag of its params shows what the release makes: previewed on the GPU what only the Part
+    // opens (width, affect), the CPU's what the nodes before it keep to (strength).
+    for (const auto& [param, value] : std::vector<std::pair<std::string, double>>{{"width", 0.8}, {"affect", 0.5}, {"strength", 0.4}}) {
+        SCOPED_TRACE(param);
+        GroomData released = data;
+        released.graphJson = withParam(data.graphJson, "after", param, value);
+        GroomSession committed(released);
+        ASSERT_TRUE(committed.evaluate(ViewRequest{}).strands);
+        std::string why;
+        const bool previewed = gpu::previewableOverrides(*session.viewDocument(), {{"after", {{param, value}}}}, &why);
+        EXPECT_EQ(previewed, param != "strength") << why;
+        if (previewed) expectPointsClose(runAndCompare(session, {{"after", {{param, value}}}}, committed));
+        // Released: the same session made again with it (its caches) as a fresh one makes it.
+        GroomSession edited(data);
+        ASSERT_TRUE(edited.evaluate(ViewRequest{}).strands);
+        edited.setGraphJson(released.graphJson);
+        ASSERT_TRUE(edited.evaluate(ViewRequest{}).strands);
+        EXPECT_LT(gpu::compareVectors(edited.last().strands->positions(), committed.last().strands->positions()).max, 1e-5);
+    }
+}
+
 // ---- Gravity, Flyaway, Collide, Curl's coil (B4b) ----------------------------------------------------
 
 // Scatter's strands shaped by Interpolate from the guides, then `nodes` in order (type, then its
@@ -3263,6 +3328,52 @@ std::string chainGraph(const std::vector<std::pair<std::string, std::string>>& n
         last = "width";
     }
     return j + R"(, {"from": ")" + last + R"(", "to": "output", "input": "strands"}], "output": "output"})";
+}
+
+TEST_P(LookEngineTest, DraggingAnAutoPartRightAfterInterpolateShowsWhatTheReleaseMakes) {
+    // Issue 168, as a groom has it: Interpolate, an auto Part 4, then Length and Noise. A drag of
+    // the Part's width or affect previewed (from the Part, and from the Interpolate, the chain's
+    // start) shows what the release evaluates; its strength the CPU's. Evaluated again first (as
+    // a host does as a drag starts): the nodes before the Part keep their results made keeping to
+    // what it found (Graph::foundFirst_), which the drag starts from, not those made without them.
+    GroomData data = groom(chainGraph({{"Part", R"("params": {"partsFrom": "auto", "width": 1.0})"},
+                                       {"Length", R"("params": {"scale": 0.9})"},
+                                       {"Noise", R"("params": {"amplitude": 0.05})"}}));
+    data.guides = partedGuides(*data.scalp);
+    GroomSession session(data);
+    ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+    const StrandsPtr first = session.last().strands;
+    ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+    EXPECT_EQ(session.last().strands->positions(), first->positions());
+    PartsPtr kept;
+    {
+        const GraphDocument& doc = *session.viewDocument();
+        const NodeId part = doc.nodesByName.at("n0");
+        ASSERT_TRUE(autoPartState(doc.graph.node(part), valueAs<StrandsPtr>(doc.graph.cachedValue(part)), &kept));
+        ASSERT_TRUE(kept && !kept->empty()) << "the parting found";
+    }
+    for (const auto& [param, value] : std::vector<std::pair<std::string, double>>{{"width", 1.6}, {"affect", 0.5}, {"strength", 0.4}}) {
+        SCOPED_TRACE(param);
+        GroomData released = data;
+        released.graphJson = withParam(data.graphJson, "n0", param, value);
+        GroomSession committed(released);
+        ASSERT_TRUE(committed.evaluate(ViewRequest{}).strands);
+        for (const std::string from : {"", "n0", "interpolate"}) {
+            SCOPED_TRACE("from " + from);
+            std::string why;
+            const bool previewed = gpu::previewableOverrides(*session.viewDocument(), {{"n0", {{param, value}}}}, &why);
+            if (param == "strength") {
+                EXPECT_FALSE(previewed);
+                continue;
+            }
+            Prepared p;
+            if (!previewed || !prepareRun(session, {{"n0", {{param, value}}}}, from, &p)) {
+                ADD_FAILURE() << why << p.why;
+                continue;
+            }
+            expectPointsClose(runAndCompare(session, {{"n0", {{param, value}}}}, committed, from));
+        }
+    }
 }
 
 // `graphJson` with node `name`'s param set to `value` (what a drag's release commits).

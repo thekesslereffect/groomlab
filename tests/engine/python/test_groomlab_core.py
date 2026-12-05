@@ -1367,7 +1367,8 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
             "nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "guides", "type": "Guides"},
                       {"name": "scatter", "type": "Scatter", "params": {"density": 600.0}},
                       {"name": "interpolate", "type": "Interpolate"},
-                      {"name": "part", "type": "Part", "params": {"partsFrom": "auto"}}, {"name": "output", "type": "Output"}],
+                      {"name": "part", "type": "Part", "version": 3, "params": {"partsFrom": "auto"}},
+                      {"name": "output", "type": "Output"}],
             "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},
                             {"from": "scatter", "to": "interpolate", "input": "strands"},
                             {"from": "guides", "to": "interpolate", "input": "guides"},
@@ -1389,7 +1390,7 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
         on_guides = gl.load_graph_json({
             "version": 1,
             "nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "guides", "type": "Guides"},
-                      {"name": "find", "type": "Part", "params": {"partsFrom": "auto", "strength": 0.0}},
+                      {"name": "find", "type": "Part", "version": 3, "params": {"partsFrom": "auto", "strength": 0.0}},
                       {"name": "scatter", "type": "Scatter", "params": {"density": 600.0}},
                       {"name": "interpolate", "type": "Interpolate"},
                       {"name": "part", "type": "Part"}, {"name": "output", "type": "Output"}],
@@ -1405,6 +1406,23 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
         opened = on_guides.graph.part_lines(on_guides.nodes_by_name["part"], ctx)
         self.assertIsInstance(found, gl.PartLines)
         self.assertEqual(opened.content_hash(), found.content_hash())
+        # A Part 4 set to auto after Interpolate (issue 168) finds them where the strands it takes
+        # split (the flow gathered at the roots), as Interpolate makes them with none.
+        after = gl.load_graph_json({
+            "version": 1,
+            "nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "guides", "type": "Guides"},
+                      {"name": "scatter", "type": "Scatter", "params": {"density": 600.0}},
+                      {"name": "interpolate", "type": "Interpolate"},
+                      {"name": "part", "type": "Part", "params": {"partsFrom": "auto"}}, {"name": "output", "type": "Output"}],
+            "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},
+                            {"from": "scatter", "to": "interpolate", "input": "strands"},
+                            {"from": "guides", "to": "interpolate", "input": "guides"},
+                            {"from": "scalp", "to": "interpolate", "input": "scalp"},
+                            {"from": "interpolate", "to": "part", "input": "strands"},
+                            {"from": "part", "to": "output", "input": "strands"}],
+            "output": "output"})
+        split = gl.PartLines(gl.auto_parts(interpolated, head, 90.0, 0.15, 0.25, True, True), head)
+        self.assertEqual(after.graph.part_lines(after.nodes_by_name["part"], ctx).content_hash(), split.content_hash())
 
     def test_flow(self):
         flow = gl.FlowSet()

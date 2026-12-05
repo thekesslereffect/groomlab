@@ -410,7 +410,7 @@ Vec3f tangential(const Vec3f& v, const Vec3f& n) { return v - n * n.dot(v); }
 }  // namespace
 
 PartSet findAutoParts(const StrandSet& strands, const ScalpMesh& scalp, float splitAngleDegrees, float minLength,
-                      float smoothness) {
+                      float smoothness, bool atRoots, bool wholeLength) {
     PartSet out;
     const auto& points = scalp.points();
     const auto& triangles = scalp.triangles();
@@ -422,16 +422,20 @@ PartSet findAutoParts(const StrandSet& strands, const ScalpMesh& scalp, float sp
     // 1. Each strand's direction on the scalp, spread to its root triangle's corners.
     std::vector<Vec3f> flow(points.size());
     std::vector<float> weight(points.size(), 0.0f);
-    std::vector<Vec3f> rootAt, rootFlow;  // each rooted strand's root and flow (step 5's sides)
+    std::vector<Vec3f> rootAt, rootFlow, rootNormal;  // each rooted strand's root and flow (step 5's sides)
     std::size_t rooted = 0;
     for (std::size_t s = 0; s < strands.strandCount(); ++s) {
         const StrandRoot& root = strands.roots()[s];
         if (strands.strandPointCount(s) < 2 || !scalp.contains(root)) continue;
         const Vec3f* p = strands.strandPoints(s);
-        const Vec3f seg = p[1] - p[0];
-        const float len = seg.length();
+        const std::size_t count = strands.strandPointCount(s);
+        // Its first segment, or (wholeLength) root to tip over its length: hair leaving the scalp
+        // together and combed apart along its length flows apart.
+        const Vec3f seg = wholeLength ? p[count - 1] - p[0] : p[1] - p[0];
+        const float len = wholeLength ? arcLength(p, count) : seg.length();
         if (!(len > 0.0f)) continue;
-        const Vec3f along = tangential(seg, scalp.normal(root)) / len;  // the share of it along the scalp
+        const Vec3f normal = scalp.normal(root);
+        const Vec3f along = tangential(seg, normal) / len;  // the share of it along the scalp
         const auto& t = triangles[static_cast<std::size_t>(root.face)];
         const float w[3] = {1.0f - root.u - root.v, root.u, root.v};
         for (int k = 0; k < 3; ++k) {
@@ -441,6 +445,7 @@ PartSet findAutoParts(const StrandSet& strands, const ScalpMesh& scalp, float sp
         }
         rootAt.push_back(scalp.position(root));
         rootFlow.push_back(along);
+        rootNormal.push_back(normal);
         ++rooted;
     }
     if (rooted == 0) return out;
@@ -452,8 +457,8 @@ PartSet findAutoParts(const StrandSet& strands, const ScalpMesh& scalp, float sp
         return x * x;
     };
 
-    // The vertices with hair gathered into cells of an eighth of R: each cell's weighted center,
-    // summed direction, weight and mean normal.
+    // The vertices with hair (atRoots: the roots themselves) gathered into cells of an eighth of R:
+    // each cell's weighted center, summed direction, weight and mean normal.
     Vec3f lo = points[0], hi = points[0];
     for (const Vec3f& p : points) {
         lo = minPerAxis(lo, p);
@@ -464,7 +469,26 @@ PartSet findAutoParts(const StrandSet& strands, const ScalpMesh& scalp, float sp
         float weight = 0.0f;
     };
     std::vector<Cell> cells;
-    {
+    if (atRoots) {
+        const CellGrid fine(rootAt, lo, hi, 0.125f * radius);
+        const auto& entries = fine.entries();
+        for (std::size_t a = 0; a < entries.size();) {
+            std::size_t b = a;
+            Cell c;
+            Vec3f centerSum;
+            for (; b < entries.size() && entries[b].first == entries[a].first; ++b) {
+                const std::size_t r = entries[b].second;
+                centerSum += rootAt[r];
+                c.flow += rootFlow[r];
+                c.normal += rootNormal[r];
+                c.weight += 1.0f;
+            }
+            a = b;
+            c.center = centerSum / c.weight;
+            c.normal = c.normal.normalized();
+            cells.push_back(c);
+        }
+    } else {
         const CellGrid fine(points, lo, hi, 0.125f * radius);
         const auto& entries = fine.entries();
         for (std::size_t a = 0; a < entries.size();) {

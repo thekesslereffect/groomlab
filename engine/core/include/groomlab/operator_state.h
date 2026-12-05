@@ -320,8 +320,9 @@ bool collideMeshPush(const ScalpMesh& mesh, Vec3f& p, float to, float maxDepth, 
 // The part lines a Part node with params `part` opens on `strands` (the strands it takes) on
 // `scalp`: with partsFrom auto the ones findAutoParts finds there (parts.h), else `painted` (the
 // groom's "parts" external). What PartOp opens, for a host drawing a selected Part's parts. Null
-// without any.
-PartsPtr partLinesFor(const ParamSet& part, const StrandSet& strands, const ScalpMesh& scalp, const PartsPtr& painted);
+// without any. `version`: the node's (from 4 found with the flow gathered at the roots).
+PartsPtr partLinesFor(const ParamSet& part, const StrandSet& strands, const ScalpMesh& scalp, const PartsPtr& painted,
+                      int version);
 // The part lines a Part of partsFrom auto found in the strands it took for `output` (its last
 // result, or what the graph handed on of it with no strand hidden), into *lines: null when it
 // found none (or had no scalp) and handed its strands on as they came. A host opening the parts

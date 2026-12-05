@@ -386,7 +386,7 @@ class GroomTest(HelperTestCase):
         self.h.call("evaluate", session=s, density=0.05)
         self.assertEqual(self.h.call("display", session=s)["items"]["parts"]["vertexCount"], 0)
         graph = self.h.call("get_graph", session=s)["graph"]
-        graph["nodes"].append({"name": "find", "type": "Part", "params": {"partsFrom": "auto", "strength": 0.0}})
+        graph["nodes"].append({"name": "find", "type": "Part", "version": 3, "params": {"partsFrom": "auto", "strength": 0.0}})
         for c in graph["connections"]:
             if c["to"] == "interpolate" and c["input"] == "guides":
                 c["from"] = "find"

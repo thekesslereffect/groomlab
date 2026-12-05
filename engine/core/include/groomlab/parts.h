@@ -165,6 +165,11 @@ using PartsPtr = std::shared_ptr<const PartLines>;
 // it, however it was made (guides interpolated, a Flow node along painted arrows, brushes).
 //  1. Each strand's direction is spread to its root triangle's corners (barycentric weights), and
 //     the vertices' sums are gathered into small cells of the scalp (an eighth of the radius R).
+//     `atRoots`: the roots themselves are gathered instead (a Part 4's), so dense hair on a scalp
+//     coarser than R is seen (spread to vertices farther apart than R, no crossing has hair near
+//     it on both sides). `wholeLength`: each strand's direction is root to tip on the tangent
+//     plane over its length rather than its first segment's (a Part 4's), so hair leaving the
+//     scalp together and combed apart along its length splits.
 //  2. The field at every vertex is the cells' sums within R, weighted (1 - d^2/R^2)^2 and by how
 //     much their normals face the vertex's, laid on its tangent plane: smooth, so a small edit of
 //     the hair moves it a little. R is 5% of the scalp's size (the square root of its area), at
@@ -196,6 +201,6 @@ using PartsPtr = std::shared_ptr<const PartLines>;
 // and k times as big a groom gives the same parts k times as big. Empty without strands rooted on
 // the scalp or without a split.
 PartSet findAutoParts(const StrandSet& strands, const ScalpMesh& scalp, float splitAngleDegrees, float minLength,
-                      float smoothness = 0.25f);
+                      float smoothness = 0.25f, bool atRoots = false, bool wholeLength = false);
 
 }  // namespace groomlab

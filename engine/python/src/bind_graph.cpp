@@ -458,7 +458,12 @@ void bindGraph(py::module_& m) {
                          g.evaluate(id, c);  // (the parts found before it too: those it read)
                          painted = g.partsRead(id);
                      }
-                     if (in && scalp) lines = partLinesFor(g.node(id).params(), *in, *scalp, painted);
+                     if (g.node(id).findsFirst()) {  // (Part 4 auto: found by the graph, as it opens them)
+                         g.evaluate(id, c);
+                         lines = g.node(id).partsFound();
+                     } else if (in && scalp) {
+                         lines = partLinesFor(g.node(id).params(), *in, *scalp, painted, g.node(id).nodeVersion());
+                     }
                  }
                  if (!lines) return py::none();
                  return py::cast(std::const_pointer_cast<PartLines>(lines));

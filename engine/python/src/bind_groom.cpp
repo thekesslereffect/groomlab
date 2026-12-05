@@ -117,7 +117,7 @@ void bindGroom(py::module_& m) {
         .def_property_readonly("names", [](const PartLines& p) { return p.names(); })
         .def("content_hash", &PartLines::contentHash);
     m.def("auto_parts", &findAutoParts, py::arg("strands"), py::arg("scalp"), py::arg("split_angle"), py::arg("min_length"),
-          py::arg("smoothness") = 0.25f, py::call_guard<py::gil_scoped_release>(),
+          py::arg("smoothness") = 0.25f, py::arg("at_roots") = false, py::arg("whole_length") = false, py::call_guard<py::gil_scoped_release>(),
           "The parts where the strands' flow splits on the scalp (a Part node's partsFrom auto): a PartSet "
           "named auto1, auto2... split_angle in degrees, min_length a share of the scalp's size, smoothness "
           "0-1 how smooth the lines are (the Part node's).");

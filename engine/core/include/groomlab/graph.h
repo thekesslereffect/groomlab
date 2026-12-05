@@ -688,6 +688,10 @@ struct SoftPart {
     std::string part;       // only this part; empty: every part
     ParamSet strength;      // "strength": a number or map, and the field plugged into it
     std::uint64_t key = 0;  // the plugged field's key
+    // Of the parts the node finds itself, not the painted ones (a Part 4 of partsFrom auto: the
+    // nodes between the guides it finds them in and it blend across them that much, as across a
+    // painted part; Graph::handOnFoundParts).
+    bool found = false;
 };
 
 struct EvalContext {
@@ -968,6 +972,13 @@ public:
     // "parts" external: Interpolate, Clump, BlendNeighbors, a Part opening them), with its params
     // as they are now: a Part of partsFrom auto at version 3, a Compound holding one before its output.
     virtual bool handsOnParts() const { return false; }
+    // Whether the parts it finds act as painted ones (a Part of partsFrom auto at version 4):
+    // Graph::handOnFoundParts finds them first, with findParts in the strands it takes as the nodes
+    // before it make them, then has those nodes (Interpolate, Clump, BlendNeighbors) make them again
+    // keeping to them as to painted parts, and hands them to it in the "foundParts" external.
+    virtual bool findsFirst() const { return false; }
+    // The parts it finds in `strands` with its params as they are now.
+    virtual PartsPtr findParts(const StrandSet& /*strands*/, const ScalpMesh& /*scalp*/) const { return nullptr; }
 
     // The strand channels (attributes) this node writes as set: each param marked writesChannel
     // holding a name (the default), and whatever an operator writes under fixed names or only in
@@ -1410,6 +1421,11 @@ private:
     PartsPtr softenedParts(const PartsPtr& base, std::uint64_t baseKey, const std::vector<const SoftPart*>& softs,
                            const EvalContext& ctx, std::map<std::uint64_t, PartsPtr>* made) const;
     std::map<std::uint64_t, PartsPtr> softParts_;  // the last evaluation's, by key
+    // What each node finding first (Operator::findsFirst) last found, by what it found it in (its
+    // input as made with none of it kept to, its finding params, the scalp): found again only when
+    // that changes, so the nodes before it are made without the parts only then and keep their
+    // results made with them (what a drag previewed after them starts from).
+    std::map<NodeId, std::pair<std::uint64_t, PartsPtr>> foundFirst_;
     // Puts back the own value of each param no Value input sets any more (its link cut).
     void releaseDriven(Node& node);
     // Whether the node's param slot `slot` (after its operator's inputs) takes a Value port.

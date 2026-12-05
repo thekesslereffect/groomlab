@@ -4103,7 +4103,7 @@ class GroomingTest(unittest.TestCase):
         overlays = json.loads(cmds.groomLabGraphStats(self.groom, overlays=True))
         self.assertEqual((overlays["parts"], overlays["foundParts"]), ([], []))
         graph = groomlab.get_graph(self.groom, expand_default=True)
-        graph["nodes"].append({"name": "find", "type": "Part", "params": {"partsFrom": "auto", "strength": 0.0}})
+        graph["nodes"].append({"name": "find", "type": "Part", "version": 3, "params": {"partsFrom": "auto", "strength": 0.0}})
         for c in graph["connections"]:
             if c["to"] == "interpolate" and c["input"] == "guides":
                 c["from"] = "find"

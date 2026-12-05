@@ -242,12 +242,15 @@ and **Hide Guides** its guides; the other grooms stay as they are.
 - **Part:** pick **Part** and draw along the parting on the scalp; it is added when you release.
   Hair stops blending across the line, and a Part node opens the gap (its `width` sets how far).
   The Parts box lists and removes parts; **From Curves** makes parts from selected curves.
-- **Parts from the comb:** if you combed the parting into the guides, add a Part node on the
-  guides, before Interpolate, and set its `partsFrom` to `auto` instead of drawing. It finds the
-  lines the hair flows away from on both sides and draws them in red like drawn parts. Every node
-  after it keeps to them: Interpolate and Clump stop blending across the parting, and a second Part
-  node on the strands (`partsFrom` `painted`) opens the gap. The Part on the guides leans the guides
-  apart too; set its `strength` to 0 to only find the parts. Raise `splitAngle` (90 degrees) to find
+- **Parts from the comb:** if you combed the parting into the guides, set the Part node's
+  `partsFrom` to `auto` instead of drawing. It finds the lines the hair flows away from on both
+  sides, judging each hair over its whole length (hair that leaves the scalp together and is
+  combed apart further along still parts), and draws them in red; they work exactly like drawn parts: Interpolate and Clump stop
+  blending across the parting (as firmly as `strength` says) and the Part node opens the gap. Hair
+  from a few guides blends smoothly from one side to the other, so it may turn less than
+  `splitAngle` anywhere: lower it until the part shows. The Part node takes strands; grooms saved
+  before 0.54 with a Part node on the guides (finding the parts there, its `strength` at 0 to only
+  find them) keep working. Raise `splitAngle` (90 degrees) to find
   only sharp partings, lower it for soft ones; `minPartLength` drops short splits like the center
   of a whorl; `smoothness` evens out the lines. Nothing found, the node says so in its note: the
   split may be softer than `splitAngle`, or the roots stand almost straight up (the flow is each
