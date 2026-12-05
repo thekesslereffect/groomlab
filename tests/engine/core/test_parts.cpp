@@ -538,8 +538,8 @@ TEST(Parts, AVersion2AutoPartHandsNothingOn) {
               evaluateGraph(scene, partedGraph({}, blend, {old}))->contentHash());
 }
 
+TEST(Parts, APart4TakesStrandsOnly) {
     // Part 4 takes strands (the parts it finds act as drawn ones in the nodes before it): on the guides it does
-    // Part 4 takes strands (it finds the parts in Interpolate's guides itself): on the guides it does
     // not connect. A Part 3 there keeps its version: Upgrade leaves it, and it is not outdated (its
     // ports, Curves, as its version has them); one on the strands upgrades.
     const std::string onGuides = partedGraph({R"({"name": "find", "type": "Part", "params": {"partsFrom": "auto"}})"}, R"("params": {})");
