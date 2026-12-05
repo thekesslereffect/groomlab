@@ -682,6 +682,11 @@ void bindGraph(py::module_& m) {
         py::arg("params_json"),
         "The Node panel's section of each param of a spec's params (param_conditions.h, every host's): "
         "'Advanced', its group when there are two groups or more, else ''.");
+    m.def(
+        "param_in_version", [](py::handle spec, int nodeVersion) { return paramInVersion(nlohmann::json::parse(jsonText(spec)), nodeVersion); },
+        py::arg("spec"), py::arg("node_version"),
+        "Whether a node at `node_version` has the param of `spec` (a param's spec, a dict or JSON text): not one a later "
+        "version added, nor one its version retired (param_conditions.h, every host's).");
     m.def("param_label", &paramLabel, py::arg("name"),
           "A param's display label, every host's (node_catalog.h): \"guideRadius\" -> \"Guide radius\", \"rootUV\" -> \"Root UV\".");
     m.def(

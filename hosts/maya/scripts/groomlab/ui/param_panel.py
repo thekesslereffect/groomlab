@@ -5,6 +5,8 @@ end, so these read its helpers; import groomlab.ui.graph_editor, not this module
 
 import os
 import re
+
+import groomlab_core
 from groomlab.ui import qt
 from groomlab.ui.qt import QtCore, QtGui, QtWidgets
 from groomlab import graph as gm
@@ -128,8 +130,8 @@ class ParamPanel(QtWidgets.QScrollArea):
             # A layer stack: its layers in a layer panel (add_layer_panel), not a section each.
             count = self.layer_count(name) if op_type in LAYER_TYPES else 0
             for spec in model.node_spec(name)["params"]:
-                if spec.get("addedIn", 0) > saved_version or 0 < spec.get("retiredIn", 0) <= saved_version:
-                    continue  # added by a later version (nothing here until Upgrade), or retired at this one (the core's paramInVersion)
+                if not groomlab_core.param_in_version(spec, saved_version):
+                    continue  # added by a later version (nothing here until Upgrade), or retired at this one
                 part = layer_part(spec["name"]) if count else None
                 if count and (spec["name"] == "layers" or (part and part[0] > count)):
                     continue  # the count is the panel's list (+ and − change it); a layer past it isn't in the stack

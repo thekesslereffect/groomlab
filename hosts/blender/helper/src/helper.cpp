@@ -41,6 +41,7 @@
 #include "groomlab/graph_edit.h"
 #include "groomlab/graph_io.h"
 #include "groomlab/graph_pins.h"
+#include "groomlab/param_conditions.h"
 #include "groomlab/groom_file.h"
 #include "groomlab/groom_package.h"
 #include "groomlab/retriangulate.h"
@@ -2168,7 +2169,16 @@ json Helper::run(const std::string& cmd, const json& args) {
         const GraphEdit edit(viewGraphText(s));
         const std::string node = needString(args, "node");
         if (!edit.hasNode(node)) fail("not_found", "no node '" + node + "'");
-        return {{"spec", json::parse(edit.nodeSpecJson(node))}};
+        json spec = json::parse(edit.nodeSpecJson(node));
+        // A param the node's version does not have (paramInVersion: added later, or retired there):
+        // "inVersion" false, so the panels leave it out.
+        const int version = spec.value("nodeVersion", 1 << 30);
+        if (spec.contains("params") && spec["params"].is_array()) {
+            for (json& p : spec["params"]) {
+                if (!paramInVersion(p, version)) p["inVersion"] = false;
+            }
+        }
+        return {{"spec", spec}};
     }
     if (cmd == "get_param") {
         Session& s = session(args);
