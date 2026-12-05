@@ -139,10 +139,73 @@ CardMesh::Card carryCard(const CardMesh::Card& card, const RootMotion& m) {
 
 }  // namespace
 
+std::shared_ptr<const SkinStuck> skinStuck(const StrandSet& strands, const ScalpMesh& from) {
+    const std::vector<float>* weights = strands.pointChannel(kSkinStickChannel);
+    const std::size_t n = strands.strandCount();
+    if (!weights || weights->size() != strands.pointCount() || from.triangleCount() == 0) return nullptr;
+    const std::vector<std::size_t>& offsets = strands.offsets();
+    const std::vector<Vec3f>& positions = strands.positions();
+    auto out = std::make_shared<SkinStuck>();
+    out->strandBegin.assign(n + 1, 0);
+    parallelFor(0, n, [&](std::size_t s) {
+        std::uint32_t count = 0;
+        for (std::size_t k = offsets[s]; k < offsets[s + 1]; ++k) count += (*weights)[k] > 0.0f && finite(positions[k]) ? 1 : 0;
+        out->strandBegin[s + 1] = count;
+    }, 1024);
+    for (std::size_t s = 0; s < n; ++s) out->strandBegin[s + 1] += out->strandBegin[s];
+    const std::size_t total = out->strandBegin[n];
+    if (total == 0) return nullptr;
+    out->points.resize(total);
+    out->weights.resize(total);
+    out->under.resize(total);
+    out->edges.resize(total);
+    out->frames.resize(total);
+    parallelFor(0, n, [&](std::size_t s) {
+        std::size_t j = out->strandBegin[s];
+        for (std::size_t k = offsets[s]; k < offsets[s + 1]; ++k) {
+            const float w = (*weights)[k];
+            if (!(w > 0.0f) || !finite(positions[k])) continue;
+            const SurfacePoint hit = from.closestPoint(positions[k]);
+            const int edge = longestEdge(from, hit.root);
+            out->points[j] = static_cast<std::uint32_t>(k);
+            out->weights[j] = std::min(w, 1.0f);
+            out->under[j] = hit.root;
+            out->edges[j] = static_cast<std::int8_t>(edge);
+            out->frames[j] = rootFrameOn(from, hit.root, edge);
+            ++j;
+        }
+    }, 64);
+    return out;
+}
+
 StrandsPtr carryStrands(const StrandsPtr& strands, const ScalpMesh& from, const ScalpMesh& to, const StrandBoxes* boxes) {
     if (!strands) return strands;
     std::vector<RootMotion> motions;
     const bool strandsMove = strandMotions(*strands, from, to, boxes, motions);
+
+    // Points stuck to the skin: each by the motion of the scalp point under it (its frame on `from`
+    // found once with the boxes, else now).
+    std::shared_ptr<const SkinStuck> stuckMade;
+    const SkinStuck* stuck = nullptr;
+    if (strands->pointChannel(kSkinStickChannel)) {
+        if (boxes && boxes->frames.size() == strands->strandCount()) {
+            stuck = boxes->stuck.get();
+        } else {
+            stuckMade = skinStuck(*strands, from);
+            stuck = stuckMade.get();
+        }
+    }
+    std::vector<RootMotion> skin;
+    bool skinMoves = false;
+    if (stuck) {
+        skin.resize(stuck->points.size());
+        std::vector<char> moved(skin.size(), 0);
+        parallelFor(0, skin.size(), [&](std::size_t j) {
+            skin[j] = RootMotion{stuck->frames[j], rootFrameOn(to, stuck->under[j], stuck->edges[j])};
+            moved[j] = skin[j].still() ? 0 : 1;
+        }, 1024);
+        skinMoves = std::find(moved.begin(), moved.end(), char{1}) != moved.end();
+    }
 
     // Card layers: each card by its first strand's root (its source's, for baking, carried too).
     std::map<const StrandSet*, StrandsPtr> carriedSources;
@@ -216,9 +279,9 @@ StrandsPtr carryStrands(const StrandsPtr& strands, const ScalpMesh& from, const 
         instances = turned;
     }
 
-    if (!strandsMove && !cardsMove && !feathersMove) return strands;
+    if (!strandsMove && !skinMoves && !cardsMove && !feathersMove) return strands;
     auto out = std::make_shared<StrandSet>(*strands);
-    if (strandsMove) {
+    if (strandsMove || skinMoves) {
         // Every point written into an array of its own (not the input's cloned first, then moved),
         // a strand at a time, in parallel.
         const std::vector<Vec3f>& from = strands->positions();
@@ -227,11 +290,33 @@ StrandsPtr carryStrands(const StrandsPtr& strands, const ScalpMesh& from, const 
         parallelFor(0, out->strandCount(), [&](std::size_t s) {
             const RootMotion& m = motions[s];
             const std::size_t begin = offsets[s], end = offsets[s + 1];
-            if (m.still()) {
-                std::copy(from.begin() + static_cast<std::ptrdiff_t>(begin), from.begin() + static_cast<std::ptrdiff_t>(end), to + begin);
+            std::size_t j = stuck ? stuck->strandBegin[s] : 0;
+            const std::size_t jEnd = stuck ? stuck->strandBegin[s + 1] : 0;
+            if (j == jEnd) {
+                if (m.still()) {
+                    std::copy(from.begin() + static_cast<std::ptrdiff_t>(begin), from.begin() + static_cast<std::ptrdiff_t>(end), to + begin);
+                    return;
+                }
+                for (std::size_t k = begin; k < end; ++k) to[k] = m.point(from[k]);
                 return;
             }
-            for (std::size_t k = begin; k < end; ++k) to[k] = m.point(from[k]);
+            // Root to tip: a point stuck to the skin rides it by its weight, the ones before it
+            // counted (w + (1 - w) * before), and the points after it ride the last one's skin by that.
+            float share = 0.0f;
+            const RootMotion* last = nullptr;
+            for (std::size_t k = begin; k < end; ++k) {
+                if (j < jEnd && stuck->points[j] == k) {
+                    const RootMotion& sm = skin[j];
+                    if (sm.from.valid && sm.to.valid) {  // (a point over no face of the scalp: by its root)
+                        const float w = stuck->weights[j];
+                        share = w + (1.0f - w) * share;
+                        last = &sm;
+                    }
+                    ++j;
+                }
+                const Vec3f rigid = m.point(from[k]);
+                to[k] = last && share > 0.0f ? rigid + (last->point(from[k]) - rigid) * share : rigid;
+            }
         }, 256);
         out->setInstances(instances);
     }
@@ -247,6 +332,7 @@ bool carriesPointsAndInstances(const StrandSet& strands) {
     for (const auto& layer : strands.featherLayers()) {
         if (layer && !layer->rings.empty()) return false;
     }
+    if (strands.pointChannel(kSkinStickChannel)) return false;  // (points stuck to the skin: not by their roots)
     return !strands.instances() || !strands.instances()->hasMeshes();
 }
 
@@ -284,6 +370,7 @@ std::shared_ptr<const StrandBoxes> strandBoxes(const StrandSet& strands, const S
     }, 1024);
     for (const char f : pointsFinite) out->finite = out->finite && f;
     out->longestStrand = strands.extent().longestStrand;
+    out->stuck = skinStuck(strands, from);
     return out;
 }
 

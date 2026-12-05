@@ -14,6 +14,12 @@
 // a rotation and a translation: no scale, so a strand keeps its rest shape and length however
 // the skin under it stretches (only its root's place and turn follow). A root whose frame is
 // the same on both scalps (that part did not move) keeps its points to the bit.
+//
+// Points stuck to the skin (kSkinStickChannel, Lay's stick, above 0) are carried by the skin
+// under them instead: each by the motion of the frame of the scalp point nearest it on `from`,
+// by its weight, and the points after it along the strand by the last such point's motion (a
+// tip past the part laid down follows that part, not the root): a point's weight is the most
+// of its own and the ones before it, w + (1 - w) * before.
 
 #include <cstdint>
 #include <memory>
@@ -27,6 +33,10 @@
 namespace groomlab {
 
 class GuideHierarchy;
+
+// The point channel saying how much each point rides the skin under it when the strands are
+// carried (Lay's stick): 0 by its root alone, 1 by the skin.
+constexpr const char* kSkinStickChannel = "skinStick";
 
 struct RootFrame {
     Vec3f origin, x, y, z;
@@ -63,8 +73,20 @@ RootMotion rootMotion(const ScalpMesh& from, const ScalpMesh& to, const StrandRo
 struct StrandBoxes;
 StrandsPtr carryStrands(const StrandsPtr& strands, const ScalpMesh& from, const ScalpMesh& to, const StrandBoxes* boxes = nullptr);
 
-// Whether carryStrands moves nothing of `strands` but each strand's points (no card layers or
-// rachis rings ride on them), or instances ride on them too, each placed by a matrix on its strand
+// The points of `strands` stuck to the skin (kSkinStickChannel above 0), each with the scalp point
+// under it on `from` and that point's frame there; null when none is.
+struct SkinStuck {
+    std::vector<std::uint32_t> strandBegin;  // strand s's points are [strandBegin[s], strandBegin[s + 1])
+    std::vector<std::uint32_t> points;       // each one's index among the strands' points, in order
+    std::vector<float> weights;
+    std::vector<StrandRoot> under;
+    std::vector<std::int8_t> edges;   // the edge each frame's x runs along (the face's longest on `from`)
+    std::vector<RootFrame> frames;    // on `from`
+};
+std::shared_ptr<const SkinStuck> skinStuck(const StrandSet& strands, const ScalpMesh& from);
+
+// Whether carryStrands moves nothing of `strands` but each strand's points by its root (no card
+// layers or rachis rings ride on them, no point is stuck to the skin), or instances ride on them too, each placed by a matrix on its strand
 // alone (no scale or instance bent onto the skin or along its strand: InstanceSet::hasMeshes): placing them on
 // their strands carried (carryStrands of those strands, then InstanceSet::resolve) gives what
 // placing them on all the strands carried does.
@@ -79,9 +101,11 @@ struct StrandBoxes {
     std::vector<std::int8_t> edges;      // the edge each frame's x runs along
     bool finite = true;                  // every point finite (StrandSet::Extent::finite)
     float longestStrand = 0.0f;
+    std::shared_ptr<const SkinStuck> stuck;  // the points stuck to the skin (skinStuck), null for none
 };
 std::shared_ptr<const StrandBoxes> strandBoxes(const StrandSet& strands, const ScalpMesh& from);
-// A box holding every point of carryStrands(strands, from, to) (the strands and rest pose `boxes` were made from):
+// A box holding every point of carryStrands(strands, from, to) (the strands and rest pose `boxes` were made from,
+// none stuck to the skin: carriesPointsAndInstances):
 // each strand's box at rest turned and moved by its root's motion, the boxes' union (a little more
 // than the carried points' extent, never less; a pass over the strands, not their points).
 StrandSet::Extent carriedBounds(const StrandSet& strands, const StrandBoxes& boxes, const ScalpMesh& to);

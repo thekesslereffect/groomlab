@@ -6,6 +6,9 @@
 // With `keepLength` the strand is walked from its root, each point laid where its segment reaches
 // and put back to its segment's length along the way to it (the hair does not stretch to reach
 // the surface: it lies down from where it can). Blender's Shrinkwrap Hair Curves, Yeti's surface attraction.
+// With `stick` (laid on the scalp) each point writes how much it rides the skin under it
+// (follow_scalp.h kSkinStickChannel): when the groom follows a moving scalp it is carried by the
+// skin where it lies, not by its root alone, so hair laid on a face stays on it as the face moves.
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +16,7 @@
 #include <vector>
 
 #include "groomlab/field.h"
+#include "groomlab/follow_scalp.h"
 #include "groomlab/graph.h"
 #include "groomlab/operators.h"
 #include "groomlab/parallel.h"
@@ -50,6 +54,11 @@ public:
             ParamSpec{"keepLength", true, "Keep each hair's length: rebuilt from its root after laying, so it lies down "
                                           "from where it can instead of stretching to reach the surface"}
                 .adv(),
+            ParamSpec{"stick", 0.0, "How firmly the laid hair sticks to the skin under it when the groom follows a moving "
+                                    "scalp, 0-1 (0: carried by its root alone; 1: riding the skin where it lies, as wet or "
+                                    "gelled hair does). Laid on the scalp only",
+                      "fraction"}
+                .range(0, 1),
         };
     }
 
@@ -67,9 +76,24 @@ public:
         const Ramp profile = params().getRamp("profile");
         const bool keepLength = params().getBool("keepLength");
         const float full = reach * (1.0f - softness);  // (within it: laid fully)
+        // Sticking to the skin: each point's laid weight by `stick`, the most of this Lay's and an
+        // earlier one's (only on the scalp: the skin a following groom is carried by).
+        const float stick = surface == scalp ? std::clamp(static_cast<float>(params().getDouble("stick")), 0.0f, 1.0f) : 0.0f;
 
         auto out = std::make_shared<StrandSet>(*in);
         out->mutablePositions();
+        std::vector<float>* stuck = nullptr;
+        if (stick > 0.0f) {
+            stuck = out->mutablePointChannel(kSkinStickChannel);
+            if (!stuck) stuck = &out->addPointChannel(kSkinStickChannel, 0.0f);
+        }
+        const std::vector<std::size_t>& offsets = out->offsets();
+        auto stickAt = [&](std::size_t s, std::size_t i, float w) {
+            if (stuck && w > 0.0f) {
+                float& g = (*stuck)[offsets[s] + i];
+                g = std::max(g, std::min(stick * w, 1.0f));
+            }
+        };
         parallelFor(0, out->strandCount(), [&](std::size_t s) {
             const std::size_t n = in->strandPointCount(s);
             if (n < 2) return;
@@ -107,6 +131,7 @@ public:
                     Vec3f target, normal;
                     const float w = pull(from[i], i, &target, &normal);
                     p[i] = w > 0.0f ? from[i] + (target - from[i]) * w : from[i];
+                    stickAt(s, i, w);
                 }
                 return;
             }
@@ -118,10 +143,12 @@ public:
             for (std::size_t i = 1; i < n; ++i) {
                 const float l = lengths[i];
                 Vec3f q = p[i - 1] + (from[i] - from[i - 1]);
+                float laid = 0.0f;
                 for (int pass = 0; pass < kLayPasses && l > 0.0f; ++pass) {
                     Vec3f target, normal;
                     const float w = pull(q, i, &target, &normal);
                     if (!(w > 0.0f)) break;
+                    laid = std::max(laid, w);
                     const Vec3f dir = q - p[i - 1];
                     Vec3f along = dir - normal * dir.dot(normal);
                     const float a = along.length();
@@ -136,6 +163,7 @@ public:
                     q = p[i - 1] + way * (l / wl);
                 }
                 p[i] = q;
+                stickAt(s, i, laid);
             }
         }, 64);
         return StrandsPtr(out);
