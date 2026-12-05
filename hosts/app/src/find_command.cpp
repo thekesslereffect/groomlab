@@ -11,13 +11,14 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "groomlab/node_catalog.h"
 #include "theme.h"
 
 namespace groomlab::app {
 
 namespace {
 
-constexpr int kMaxShown = 12;
+constexpr int kMaxShown = static_cast<int>(groomlab::kCommandsShown);
 constexpr int kEntryRole = Qt::UserRole;
 
 }  // namespace
@@ -63,55 +64,17 @@ FindCommand::FindCommand(std::vector<Entry> entries, QWidget* parent)
     filter({});
 }
 
-double FindCommand::score(const QString& query, const QString& text) {
-    const QString q = query.trimmed().toLower();
-    if (q.isEmpty()) return 1.0;
-    const QStringList words = q.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    if (words.size() > 1) {
-        double worst = 1e9;
-        for (const QString& w : words) worst = std::min(worst, score(w, text));
-        return worst;
-    }
-    const QString t = text.toLower();
-    const int at = t.indexOf(q);
-    if (at == 0) return 3.0;
-    if (at > 0) return t[at - 1].isLetterOrNumber() ? 2.0 : 2.5;
-    int k = 0;
-    for (const QChar c : t) {
-        if (k < q.size() && c == q[k]) ++k;
-    }
-    return k == q.size() ? 1.0 : 0.0;
-}
-
 void FindCommand::filter(const QString& text) {
     list_->clear();
-    std::vector<int> shown;
-    if (text.trimmed().isEmpty()) {
-        // Nothing typed: a few brushes, then a few commands.
-        int brushes = 0, commands = 0;
-        for (int i = 0; i < static_cast<int>(entries_.size()); ++i) {
-            const bool brush = entries_[static_cast<std::size_t>(i)].kind == tr("Brush");
-            if (brush && brushes < 4) shown.push_back(i), ++brushes;
-            else if (!brush && commands < 6) shown.push_back(i), ++commands;
-        }
-    } else {
-        std::vector<std::pair<double, int>> ranked;
-        for (int i = 0; i < static_cast<int>(entries_.size()); ++i) {
-            const Entry& e = entries_[static_cast<std::size_t>(i)];
-            const double s = std::max(score(text, e.label) * 2.0, score(text, e.detail) * 0.6);
-            if (s > 0.0) ranked.emplace_back(-s, i);
-        }
-        std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        for (const auto& [s, i] : ranked) {
-            if (static_cast<int>(shown.size()) >= kMaxShown) break;
-            shown.push_back(i);
-        }
-    }
-    for (const int i : shown) {
-        const Entry& e = entries_[static_cast<std::size_t>(i)];
+    // The core's ranking (node_catalog.h findCommandShown: Maya's too).
+    std::vector<groomlab::CommandEntry> all;
+    all.reserve(entries_.size());
+    for (const Entry& e : entries_) all.push_back({e.label.toStdString(), e.detail.toStdString(), e.kind == tr("Brush")});
+    for (const std::size_t i : groomlab::findCommandShown(text.toStdString(), all)) {
+        const Entry& e = entries_[i];
         auto* item = new QListWidgetItem(QStringLiteral("%1    · %2").arg(e.label, e.kind), list_);
         item->setToolTip(e.detail);
-        item->setData(kEntryRole, i);
+        item->setData(kEntryRole, static_cast<int>(i));
     }
     if (list_->count() > 0) list_->setCurrentRow(0);
     const int rows = std::clamp(list_->count(), 1, kMaxShown);

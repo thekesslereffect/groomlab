@@ -34,6 +34,7 @@
 
 #include "glass.h"
 #include "groom_document.h"
+#include "groomlab/editor/agent_photos.h"
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/texture.h"
 #include "main_window.h"
@@ -103,24 +104,6 @@ void drawGuideLine(QPainter& painter, const ReferenceArrow& arrow, double width 
         painter.setPen(pen);
         painter.drawLine(QPointF(pts[i][0], pts[i][1]), QPointF(pts[i + 1][0], pts[i + 1][1]));
     }
-}
-
-json cameraJson(const RefCamera& c) {
-    json rot = json::array();
-    for (const auto& row : c.pose.rotation) rot.push_back({row[0], row[1], row[2]});
-    return {{"rotation", rot}, {"position", {c.pose.position[0], c.pose.position[1], c.pose.position[2]}}, {"focal_px", c.focalPx}};
-}
-
-std::optional<RefCamera> cameraFrom(const json& j, int width, int height) {
-    if (!j.is_object() || !j.contains("rotation") || !j.contains("position")) return std::nullopt;
-    RefCamera c;
-    for (std::size_t i = 0; i < 3; ++i)
-        for (std::size_t k = 0; k < 3; ++k) c.pose.rotation[i][k] = j["rotation"].at(i).at(k).get<double>();
-    for (std::size_t i = 0; i < 3; ++i) c.pose.position[i] = j["position"].at(i).get<double>();
-    c.focalPx = j.value("focal_px", 0.0);
-    c.width = width;
-    c.height = height;
-    return c;
 }
 
 }  // namespace
@@ -833,7 +816,7 @@ void ReferenceWindow::loadPhotos() {
                 p->mask = j.contains("mask") && j["mask"].is_string() ? QString::fromStdString(j["mask"].get<std::string>()) : QString();
                 try {
                     p->editor.reset(referencePhotoStateFromJson(j.contains("state") ? j["state"].dump() : std::string()));
-                    p->camera = cameraFrom(j.value("camera", json()), p->width, p->height);
+                    p->camera = agent::cameraFromJson(j.value("camera", json()), p->width, p->height);
                 } catch (const std::exception&) {
                 }
                 p->picture = QImage(QString::fromStdString(doc->referenceImageFile(p->image.toStdString())));
@@ -852,7 +835,7 @@ void ReferenceWindow::store() {
     for (const auto& p : photos_) {
         json j = {{"name", p->name.toStdString()}, {"image", p->image.toStdString()}, {"width", p->width}, {"height", p->height}};
         j["mask"] = p->mask.isEmpty() ? json() : json(p->mask.toStdString());
-        j["camera"] = p->camera ? cameraJson(*p->camera) : json();
+        j["camera"] = p->camera ? agent::cameraToJson(*p->camera) : json();
         j["state"] = json::parse(referencePhotoStateToJson(p->editor.state()));
         if (!p->display.empty()) j["display"] = json::parse(p->display, nullptr, false);
         all.push_back(std::move(j));
@@ -878,10 +861,6 @@ void ReferenceWindow::refreshTabTexts() {
         if (tabs_->tabText(i) != text) tabs_->setTabText(i, text);
         tabs_->setTabToolTip(i, off ? tr("Not lined up yet: Align it first (Guides from Photos leaves it out)") : p.name);
     }
-}
-
-bool ReferenceWindow::anyLinedUp() const {
-    return std::any_of(photos_.begin(), photos_.end(), [](const auto& p) { return p->camera.has_value(); });
 }
 
 QString ReferenceWindow::photoText() const { return photoLabel_->text(); }
@@ -941,7 +920,7 @@ void ReferenceWindow::selectPhoto(int index) {
 }
 
 double ReferenceWindow::focalGuess(const ReferencePhoto& p) const {
-    return p.camera && p.camera->focalPx > 0.0 ? p.camera->focalPx : p.width * 50.0 / 36.0;
+    return p.camera && p.camera->focalPx > 0.0 ? p.camera->focalPx : agent::focalMmToPixels(50.0, p.width);
 }
 
 void ReferenceWindow::solve(bool findBad) {
@@ -1113,7 +1092,7 @@ bool ReferenceWindow::setFocal(double mm) {
         return false;
     }
     if (!p->camera) p->camera = placedReferenceCamera(main_ ? main_->document() : nullptr, p->width, p->height);
-    p->camera->focalPx = std::clamp(mm, 9.0, 1080.0) * p->width / 36.0;  // (the solve's plausible lenses, 0.25 to 30 photo widths)
+    p->camera->focalPx = agent::focalMmToPixels(std::clamp(mm, 9.0, 1080.0), p->width);  // (the solve's plausible lenses, 0.25 to 30 photo widths)
     setDisplayFlag("keepFocal", true);  // (the solve keeps the focal length set by hand)
     edited();
     return true;
@@ -1352,7 +1331,7 @@ void ReferenceWindow::refreshPanel() {
     keepFocal_->setEnabled(p != nullptr);
     lock_->setEnabled(p != nullptr);
     focal_->setEnabled(p && !displayFlag(*p, "locked"));
-    if (p && p->width > 0 && !focal_->editing()) focal_->setValue(focalGuess(*p) * 36.0 / p->width);
+    if (p && p->width > 0 && !focal_->editing()) focal_->setValue(agent::focalPixelsToMm(focalGuess(*p), p->width));
     updatingCamera_ = false;
     pairs_->clear();
     if (p) {
@@ -1381,7 +1360,7 @@ void ReferenceWindow::refreshPanel() {
             solveLabel_->setText(tr("%1; camera lined up: %2 px error, %3 mm%4.%5")
                                      .arg(summary)
                                      .arg(p->solve.rms, 0, 'f', 2)
-                                     .arg(p->solve.camera.focalPx * 36.0 / std::max(1, p->width), 0, 'f', 0)
+                                     .arg(agent::focalPixelsToMm(p->solve.camera.focalPx, std::max(1, p->width)), 0, 'f', 0)
                                      .arg(p->solve.focalSolved ? tr(" (solved)") : tr(" (kept)"))
                                      .arg(bad ? tr(" %n pair(s) in red to fix first.", nullptr, static_cast<int>(bad)) : QString()));
         } else {

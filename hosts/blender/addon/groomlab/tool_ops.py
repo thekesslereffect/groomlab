@@ -2293,7 +2293,6 @@ class GROOMLAB_OT_tube_shape_new(TubeOperator):
     def execute(self, context):
         scalp = active(context)
         scene = context.scene
-        t = scene.groomlab_tools
         try:
             if self.duplicate:
                 picked = _library_pick(context)

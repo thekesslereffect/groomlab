@@ -585,7 +585,6 @@ void bindStroke(py::module_& m) {
     // Brush alphas (brush_alpha.h): the library every host's alpha picker lists.
     m.def("brush_alpha_user_dir", &brushAlphaUserDir, "The user's alpha folder (GROOMLAB_USER_ALPHAS, else Documents/GroomLab/alphas).");
     m.def("set_shipped_brush_alpha_dir", &setShippedBrushAlphaDir, py::arg("dir"), "The folder of alphas shipped with this host.");
-    m.def("shipped_brush_alpha_dir", &shippedBrushAlphaDir);
     m.def("brush_alpha_dirs", &brushAlphaDirs, "Where alphas are found: GROOMLAB_ALPHA_PATH's folders, the user's, the shipped.");
     m.def(
         "list_brush_alphas",

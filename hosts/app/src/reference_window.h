@@ -144,7 +144,6 @@ public:
     // The photo view's tool; one of Guides' moves to the Guides stage.
     void setMode(Mode mode);
     Mode mode() const { return mode_; }
-    bool anyLinedUp() const;  // a photo with a camera (Guides from Photos has one to grow from)
     std::size_t addLandmark(MarkerSide side, const Vec3f& point);  // photo: (u, v, 0); mesh: snapped
     std::vector<std::size_t> deleteLandmark(MarkerSide side, std::size_t index);
     void moveLandmark(MarkerSide side, std::size_t index, const Vec3f& point, bool newStep = true);

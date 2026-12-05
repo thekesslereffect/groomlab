@@ -36,7 +36,6 @@ description (the panel's top, the search) is its spec's.
 
 import json
 import math
-import os
 import sys
 
 from groomlab.base import no_undo
@@ -45,9 +44,7 @@ from groomlab.ui.qt import QtCore, QtGui, QtWidgets
 
 from groomlab import graph as gm
 from groomlab.ui import definitions, theme, widgets
-from groomlab.ui.messages import plain as plain_message
 from groomlab.ui.shortcuts import keys as shortcut_keys
-from groomlab.ui.widgets import shrinkable
 
 
 _SLIDER_PRESSED = [True]  # timeControl -pressed: newer Mayas only (Maya 2022 has no such flag)
@@ -4644,13 +4641,6 @@ class GraphEditor(QtWidgets.QWidget):
             with groomlab.undo_chunk(label):
                 text = self.model.save_layout(self.groom)
         self._layout_text = text if text != before else None
-
-    def layout_nodes(self):
-        self.model.auto_layout()
-        self.rebuild()
-        self.view.frame_all()
-        if self.groom:
-            self._save_layout("tidy layout")
 
     # -- Arranging by hand, portals, pass-through, compounds (the core's: graph_arrange.h,
     # graph_portals.h, graph_edit.h; the app's too) ----------------------------------------------

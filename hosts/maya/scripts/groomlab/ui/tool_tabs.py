@@ -926,7 +926,6 @@ class GuidesTab(_GroomTab):
 # Paint
 
 
-KIND_LABELS = {"guides": "guides", "vertices": "vertices", "texture": "texture"}
 # The map kinds and values (engine/ui/choices.json's mapKind, mapValues): what each is, said in the
 # New Map dialog, the list's tooltips and Convert to.
 KIND_TIPS = dict((c["value"], c["tip"]) for c in definitions.choices("mapKind"))
@@ -2441,7 +2440,6 @@ class ReferenceTab(_GroomTab):
         super(ReferenceTab, self).__init__(owner)
         from groomlab import reference
         self.ref = reference
-        self._thumbs = {}   # (path, mtime) -> QIcon
         self._rows = None   # what the list shows
         self._shown = None  # what the controls and pairs show
         # No scroll area of its own: the Groom Tools' column scrolls (a second one inside it clipped
@@ -2561,20 +2559,6 @@ class ReferenceTab(_GroomTab):
                 self.list.setCurrentRow(i)
                 return True
         return False
-
-    def _thumbnail(self, path):
-        from groomlab.ui.qt import QtGui
-        try:
-            key = (path, os.path.getmtime(path))
-        except OSError:
-            return QtGui.QIcon()
-        if key not in self._thumbs:
-            size = self.list.iconSize()
-            image = QtGui.QImage(path)
-            pixmap = QtGui.QPixmap.fromImage(image.scaled(size, QtCore.Qt.KeepAspectRatio,
-                                                          QtCore.Qt.SmoothTransformation)) if not image.isNull() else None
-            self._thumbs[key] = QtGui.QIcon(pixmap) if pixmap is not None else QtGui.QIcon()
-        return self._thumbs[key]
 
     def refresh(self):
         """The list of references (rebuilt when they change), then the picked one's controls."""

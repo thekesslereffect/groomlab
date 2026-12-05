@@ -274,13 +274,6 @@ std::string outFile(const std::string& directory, const std::string& file) {
     return (fs::u8path(directory) / fs::u8path(file)).generic_u8string();
 }
 
-void writeJsonFile(const std::string& path, const json& value) {
-    std::ofstream f(fs::u8path(path), std::ios::binary | std::ios::trunc);
-    if (!f) fail("io", "cannot write '" + path + "'");
-    f << value.dump(2) << "\n";
-    if (!f) fail("io", "cannot write '" + path + "'");
-}
-
 std::string baseName(const std::string& path) { return fs::u8path(path).filename().u8string(); }
 
 // ---- glTF cards (Maya's export_cards_gltf, groomLabExportGltf) ----------------------------------

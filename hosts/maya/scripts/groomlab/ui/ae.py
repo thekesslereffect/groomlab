@@ -5,7 +5,6 @@ to, with Reload and Save), its controls (the sliders Control nodes add) and the 
 source and range (Auto Range). AEgroomLabShapeTemplate.mel calls these.
 """
 
-import json
 
 from maya import cmds
 

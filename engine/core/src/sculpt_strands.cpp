@@ -130,13 +130,6 @@ GuideSculpt editOf(const StrandSet& input, std::size_t s, const SculptEdits& edi
 
 }  // namespace
 
-GuideSculpt strandSculptAt(const StrandSet& input, std::size_t s, const SculptEdits& edits, const ScalpMesh* scalp, bool fill) {
-    if (s >= input.strandCount()) return {};
-    if (!fill) return editOf(input, s, edits, scalp, nullptr);
-    const FillIndex index(edits, scalp);
-    return editOf(input, s, edits, scalp, &index);
-}
-
 ResolvedStrandSculpts resolveStrandSculpts(const StrandSet& in, const SculptEdits& edits, const ScalpMesh* scalp, bool fill) {
     ResolvedStrandSculpts r;
     const std::size_t count = in.strandCount();

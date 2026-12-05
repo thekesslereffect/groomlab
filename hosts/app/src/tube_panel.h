@@ -188,9 +188,6 @@ public:
     void makeBraid(bool on);
     void braidLevel();
     bool braidSculpting() const { return braidSculpting_; }
-    QAbstractButton* makeBraidButton() const;
-    QAbstractButton* unbraidButton() const;
-    QAbstractButton* braidLevelButton() const;
     const std::string& levelBase() const { return levelBase_; }
     const std::vector<std::string>& levels() const { return levels_; }
     int shownLevel() const { return shownLevel_; }
@@ -203,8 +200,6 @@ public:
     QAbstractButton* selectRootButton() const { return selectRoot_; }
     QAbstractButton* deleteRootsButton() const { return deleteRoots_; }
     QAbstractButton* duplicateRootsButton() const { return duplicateRoots_; }
-    QToolButton* levelMenuButton() const { return levelMenu_; }    // the levels' ⋯: Lock view, Mixed view, Colors per level
-    QToolButton* libraryMenuButton() const { return libraryMenu_; }  // the library's ⋯
     QLabel* profileNote() const { return profileNote_; }  // what the targets keep (root tubes, split levels)
     QToolButton* profileTile(int profile) const { return profileButtons_[static_cast<std::size_t>(profile)]; }
     // The ⋯ menus as they open (tests).

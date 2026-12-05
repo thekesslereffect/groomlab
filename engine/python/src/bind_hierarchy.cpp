@@ -263,8 +263,6 @@ void bindHierarchy(py::module_& m) {
     m.attr("SUBDIVISION_DENSITY_MAP") = kSubdivisionDensityMap;
     m.attr("DEFAULT_SUBDIVISION_DENSITY") = kDefaultSubdivisionDensity;
     m.attr("MAX_TUBE_LEVELS") = kMaxTubeLevels;
-    m.def("root_tube_color", [](std::size_t k) { const auto c = rootTubeColor(k); return py::make_tuple(c[0], c[1], c[2]); },
-          py::arg("k"), "Root tube k's color, as every host draws it (guide_hierarchy.h rootTubeColor).");
     m.def(
         "tube_card_values",
         [](const std::vector<float>& width, const std::vector<float>& aspect, const std::vector<float>& twist) {
@@ -1052,8 +1050,6 @@ void bindHierarchy(py::module_& m) {
     m.def("resample_polyline", &resamplePolyline, py::arg("points"), py::arg("count"), "`count` points evenly along a polyline.");
     m.def("polyline_turning", &polylineTurning, py::arg("points"), "How far (radians) a polyline turns, all told.");
     m.def("lean_off", &leanOff, py::arg("direction"), py::arg("normal"), "How far (radians) a direction leans off a normal.");
-    m.def("root_path_spans", &rootPathSpans, py::arg("points"), py::arg("size"), py::arg("density") = 1.0f,
-          "How many spans a drawn root tube guide gets.");
     m.def("root_tube_guide_path", &rootTubeGuidePath, py::arg("root"), py::arg("normal"), py::arg("path"), py::arg("length"),
           py::arg("segments"), py::arg("size"), py::arg("density") = 1.0f, py::arg("scalp") = nullptr,
           "A root tube's guide points: along a drawn path (smoothed, evenly spaced, clear of the scalp when given) or "
@@ -1090,8 +1086,6 @@ void bindHierarchy(py::module_& m) {
           py::arg("on_scalp") = true, "A root tube's root footprint: its shape placed in its root section.");
     m.def("carry_outline", &carryOutline, py::arg("scalp"), py::arg("outline"), py::arg("start"), py::arg("to"),
           py::arg("held") = std::set<int>{}, "An outline carried over the scalp from `start` to `to`, `held` CVs kept.");
-    m.def("sealed_cvs", &sealedCvs, py::arg("outline"), py::arg("others"), py::arg("tolerance") = -1.0f,
-          "The indices of an outline's CVs lying on one of `others`.");
     m.def(
         "snap_root_cv",
         [](const Vec3f& p, const std::vector<std::vector<Vec3f>>& outlines, const py::function& toScreen, float pixels) {
@@ -1121,7 +1115,6 @@ void bindHierarchy(py::module_& m) {
           "Root tubes removed with their tube hierarchy; returns how many guides went.");
     m.def("root_footprint_error", &rootFootprintError, py::arg("hierarchy"), py::arg("scalp"), py::arg("guide"),
           "How far a root tube's footprint lies off its kept outline (a share of its size).");
-    m.def("tube_level_group", &tubeLevelGroup, py::arg("base"), py::arg("level"), "Level `level`'s group in `base`'s hierarchy.");
     m.def(
         "tube_levels",
         [](const GuideHierarchy& h, const std::vector<GuideId>& guides, const std::string& picked) {

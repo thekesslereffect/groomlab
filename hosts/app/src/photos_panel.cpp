@@ -20,6 +20,7 @@
 #include <QVector3D>
 #include <QVBoxLayout>
 
+#include "groomlab/editor/agent_photos.h"
 #include "groomlab/pin_morph.h"
 #include "groomlab/reference_edit.h"
 
@@ -39,28 +40,6 @@ using nlohmann::json;
 const ui::Definitions& defs() { return ui::Definitions::shipped(); }
 QString qs(const std::string& s) { return QString::fromStdString(s); }
 
-json cameraJson(const RefCamera& c) {
-    json rot = json::array();
-    for (const auto& row : c.pose.rotation) rot.push_back({row[0], row[1], row[2]});
-    return {{"rotation", rot}, {"position", {c.pose.position[0], c.pose.position[1], c.pose.position[2]}}, {"focal_px", c.focalPx}};
-}
-
-std::optional<RefCamera> cameraFrom(const json& j, int width, int height) {
-    if (!j.is_object() || !j.contains("rotation") || !j.contains("position")) return std::nullopt;
-    try {
-        RefCamera c;
-        for (std::size_t i = 0; i < 3; ++i)
-            for (std::size_t k = 0; k < 3; ++k) c.pose.rotation[i][k] = j["rotation"].at(i).at(k).get<double>();
-        for (std::size_t i = 0; i < 3; ++i) c.pose.position[i] = j["position"].at(i).get<double>();
-        c.focalPx = j.value("focal_px", 0.0);
-        c.width = width;
-        c.height = height;
-        return c;
-    } catch (const std::exception&) {
-        return std::nullopt;
-    }
-}
-
 ReferencePhotoEditor::State stateOf(const json& photo) {
     try {
         return referencePhotoStateFromJson(photo.contains("state") && photo["state"].is_object() ? photo["state"].dump() : std::string());
@@ -71,7 +50,7 @@ ReferencePhotoEditor::State stateOf(const json& photo) {
 
 // The focal length guessed for a photo never lined up: a 50 mm lens on a 36 mm film back.
 constexpr double kDefaultFocalMm = 50.0;
-double focalGuess(double width) { return std::max(width, 1.0) * kDefaultFocalMm / 36.0; }
+double focalGuess(double width) { return agent::focalMmToPixels(kDefaultFocalMm, std::max(width, 1.0)); }
 
 QLabel* hint(QWidget* parent, const char* role = "hint") {
     auto* l = new QLabel(parent);
@@ -169,7 +148,7 @@ PhotosPanel::PhotosPanel(QWidget* parent) : QWidget(parent) {
         std::optional<RefCamera> c = camera(i);
         if (!c && placeCamera(i)) c = camera(i);
         if (!c || size.isEmpty()) return;
-        c->focalPx = mm * size.width() / 36.0;
+        c->focalPx = agent::focalMmToPixels(mm, size.width());
         setCamera(i, *c);
         if (Display d = display(i); !d.keepFocal) {  // (the alignment keeps the focal length set by hand)
             d.keepFocal = true;
@@ -463,13 +442,17 @@ QImage PhotosPanel::picture(int index) const {
 std::optional<RefCamera> PhotosPanel::camera(int index) const {
     const json all = photos();
     if (index < 0 || index >= static_cast<int>(all.size())) return std::nullopt;
-    return cameraFrom(all[index].value("camera", json()), all[index].value("width", 0), all[index].value("height", 0));
+    try {
+        return agent::cameraFromJson(all[index].value("camera", json()), all[index].value("width", 0), all[index].value("height", 0));
+    } catch (const std::exception&) {
+        return std::nullopt;  // (a camera that does not read: none)
+    }
 }
 
 void PhotosPanel::setCamera(int index, const RefCamera& c) {
     json all = photos();
     if (index < 0 || index >= static_cast<int>(all.size())) return;
-    all[index]["camera"] = cameraJson(c);
+    all[index]["camera"] = agent::cameraToJson(c);
     store(all);
 }
 
@@ -528,7 +511,7 @@ int PhotosPanel::importPhoto(const QString& path) {
                   {"width", image.width()},
                   {"height", image.height()},
                   {"mask", nullptr}};
-    photo["camera"] = cameraJson(placedReferenceCamera(document_, image.width(), image.height()));
+    photo["camera"] = agent::cameraToJson(placedReferenceCamera(document_, image.width(), image.height()));
     photo["state"] = json::parse(referencePhotoStateToJson({}));
     photo["display"] = {{"opacity", 0.6}, {"depth", "front"}, {"locked", false}, {"visible", true}};
     json all = photos();
@@ -621,7 +604,7 @@ QString PhotosPanel::alignText() const {
             return tr("Lined up by %1 pairs: %2 px off on average, %3 mm.")
                 .arg(complete)
                 .arg(s.rms, 0, 'f', 2)
-                .arg((was ? was->focalPx : s.camera.focalPx) * 36.0 / std::max(width, 1), 0, 'f', 1);
+                .arg(agent::focalPixelsToMm(was ? was->focalPx : s.camera.focalPx, std::max(width, 1)), 0, 'f', 1);
         }
     }
     if (complete > 0) {
@@ -713,7 +696,7 @@ void PhotosPanel::refreshControls() {
     if (!opacity_->editing()) opacity_->setValue(d.opacity);
     focal_->setEnabled(on && !d.locked);  // (a locked camera keeps its focal length: greyed)
     if (const std::optional<RefCamera> c = on ? camera(i) : std::nullopt; c && c->focalPx > 0.0 && !focal_->editing()) {
-        focal_->setValue(c->focalPx * 36.0 / std::max(imageSize(i).width(), 1));
+        focal_->setValue(agent::focalPixelsToMm(c->focalPx, std::max(imageSize(i).width(), 1)));
     }
     updating_ = false;
     bar_->refresh();

@@ -2023,19 +2023,6 @@ class ToolPalette(QtWidgets.QWidget):
         return chip
 
     @staticmethod
-    def setting_box(setting):
-        """A checkbox for one of the catalog's settings: its label and hint."""
-        box = QtWidgets.QCheckBox(SETTINGS[setting]["label"])
-        box.setToolTip(SETTINGS[setting]["hint"])
-        return box
-
-    @staticmethod
-    def setting_switch(setting, on=False):
-        """A switch row for one of the catalog's settings: its short name (CHIP_LABELS) and hint."""
-        return widgets.switch(CHIP_LABELS.get(setting, SETTINGS[setting]["label"]), SETTINGS[setting]["hint"], on,
-                              "chip_" + setting)
-
-    @staticmethod
     def toggle_chip(text, tip, on, name):
         """A stroke switch as a chip in the card's toggles row (its `.row` is itself: shown and hidden
         as the switch rows were)."""
