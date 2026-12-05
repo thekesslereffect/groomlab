@@ -446,6 +446,7 @@ driven by the same HairColor, Bands, FeatherColor and RenderData nodes:
   pigment's look then varies in hue, saturation and value per strand as the RGB does.
 - **Iridescence**: the structural color shifting with the viewing angle, mixed in where the
   Feather Color node puts it.
+- **Underside**: a Feather Color node's under color, where the camera sees a vane from below.
 - **Highlight**: HairColor's specular and roughness (roughness per strand where it
   varies), and its opacity.
 
@@ -465,7 +466,8 @@ Per-strand values use Blender's **Curve** domain, per-point values the **Point**
 | `groomlab_color` | Curve, color | Linear RGB per strand |
 | `groomlab_point_color` | Point, color | Linear RGB per point, when the color varies along the strand |
 | `melanin`, `melaninRedness`, `specular`, `roughness`, `opacity`, `iridescence` | Curve or Point (as the graph wrote them), float | HairColor, RenderData and FeatherColor values, when the graph writes them |
-| `groomlab_root_normal` | Curve, vector | The root normal used for iridescence (only with FeatherColor iridescence) |
+| `groomlab_under_color`, `underMix` | Point, color and float | FeatherColor's underside color and its amount (only with an underside) |
+| `groomlab_root_normal` | Curve, vector | The root normal used for iridescence and the underside (only with either) |
 
 Only the attributes in this table reach Blender. Other strand attributes (`clumpId`, Group masks,
 Attribute node output) are not written to the hair object yet; export Alembic or USD to get them.

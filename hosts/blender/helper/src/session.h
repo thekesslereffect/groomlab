@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "groomlab/card_coverage.h"
 #include "groomlab/groom_file.h"
 #include "groomlab/groom_session.h"
 #include "groomlab/scales.h"
@@ -72,6 +73,8 @@ struct Session {
     HostSpace space;
     GroomFile file;  // what the groom carries besides the session's data (file.data unused)
     std::unique_ptr<GroomSession> groom = std::make_unique<GroomSession>();
+    // The cards' coverage error card_view last measured (its "coverage"; on demand).
+    CardCoverageCache cardCoverage;
     double seconds = 0.0;
     Arena strands, guides, scalp;
     StrandsPtr last;  // the last evaluation's strands (sameTopology)

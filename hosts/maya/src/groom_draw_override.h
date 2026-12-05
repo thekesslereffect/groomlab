@@ -118,6 +118,9 @@ private:
         std::unique_ptr<MHWRender::MVertexBuffer> positions;
         std::unique_ptr<MHWRender::MVertexBuffer> colors;
         std::unique_ptr<MHWRender::MVertexBuffer> normals, tangents, bitangents, uvs;
+        // Kind 9 with GroomLab's hair: FeatherColor's underside (packUnder) in a bitangent stream of
+        // its own (technique HairColoredUnder; null: the strands carry none).
+        std::unique_ptr<MHWRender::MVertexBuffer> under;
         std::unique_ptr<MHWRender::MIndexBuffer> indices;
         std::unique_ptr<MHWRender::MIndexBuffer> lineIndices;  // facing ribbons: their thin segments as lines
         MHWRender::MShaderInstance* shader = nullptr;
@@ -158,6 +161,9 @@ private:
         // Kinds 2 and 9 drawn with GroomLab's hair effect (hair_shading.h; displayHairShading 1)
         // rather than Maya's hair tube graph.
         bool hair = false;
+        // Its shader is technique HairColoredUnder (or HairColored where that did not compile):
+        // the strands' colors carry an underside (StrandColors::hasUnder).
+        bool underShaded = false;
         // Strand lines (or the ribbons' lines): their points (the hair's density grid, updateHairGrid).
         std::size_t linePoints = 0;
         bool shown = false;   // has geometry and is enabled
@@ -330,7 +336,8 @@ private:
     std::chrono::steady_clock::time_point lightsChecked_{};
     // The shader the lit strands (kinds 2 and 9) draw with now: GroomLab's hair effect or Maya's
     // hair tube graph (with the coverage callbacks when `coverage`); null where none could be made.
-    MHWRender::MShaderInstance* acquireLitShader(const MHWRender::MShaderManager& shaders, int kind, bool coverage);
+    // `under`: kind 9 with FeatherColor's underside (GroomLab's hair: technique HairColoredUnder).
+    MHWRender::MShaderInstance* acquireLitShader(const MHWRender::MShaderManager& shaders, int kind, bool coverage, bool under = false);
     // The hair's density grid (self-shadowing, displaySelfShadowing) written again by the GPU from
     // the lit strands' points as drawn (theirs, a GPU preview's, the carried ones) when they moved,
     // and set on every hair shader of the groom.

@@ -5164,6 +5164,12 @@ TEST(AppPanels, PropertiesTabsAreTheModesAndHoldRenderAndExport) {
     tabs->setCurrentIndex(static_cast<int>(AppShell::PropertiesTab::Cards));
     EXPECT_EQ(window.shell()->mode(), OverlayHost::Mode::Cards);
     EXPECT_TRUE(window.shell()->cardsPanel()->isVisibleTo(&window));
+    // Every host's Coverage error toggle (definitions' cards.coverage), off until asked.
+    auto* coverage = window.shell()->cardsPanel()->findChild<QAbstractButton*>(QStringLiteral("cardsCoverageButton"));
+    ASSERT_NE(coverage, nullptr);
+    EXPECT_TRUE(coverage->isCheckable());
+    EXPECT_FALSE(window.shell()->cardsPanel()->coverage());
+    EXPECT_FALSE(coverage->toolTip().isEmpty());
     tabs->setCurrentIndex(static_cast<int>(AppShell::PropertiesTab::Export));
     EXPECT_EQ(window.shell()->mode(), OverlayHost::Mode::Export);
     tabs->setCurrentIndex(static_cast<int>(AppShell::PropertiesTab::Material));

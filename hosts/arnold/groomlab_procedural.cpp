@@ -35,6 +35,8 @@
 //   backface_cull, backface_angle
 //                    drop strands rooted facing away from the render camera (the angle: degrees
 //                    of padding past side-on)
+//   refine_angle     points added where a strand turns more than this many degrees, so a tight
+//                    coil renders round (export_view.h planCurveRefinement); 0: off
 //
 // The shape parameters every procedural has (shader, visibility, sidedness,
 // matte, opaque, the shadow flags, light and shadow groups, trace sets, id,
@@ -371,6 +373,7 @@ node_parameters {
     AiParameterFlt("cull_margin", 0.1f);
     AiParameterBool("backface_cull", false);
     AiParameterFlt("backface_angle", 20.0f);
+    AiParameterFlt("refine_angle", groomlab::kDefaultRefineAngle);
 }
 
 procedural_init {
@@ -432,8 +435,11 @@ procedural_init {
         const groomlab::StrandsPtr curveStrands =
             curvesPlan ? std::make_shared<groomlab::StrandSet>(groomlab::applyLod(*first, *curvesPlan)) : nullptr;
         if (lod) first = std::make_shared<groomlab::StrandSet>(groomlab::applyLod(*first, *lod));
-        groomlab::ExportView view =
-            groomlab::describeExport(curveStrands ? *curveStrands : *first, scalp.get(), groomlab::kExportPointColors);
+        // The curves with points where they turn sharply, planned on this key and given to every key.
+        groomlab::CurveRefiner refiner(AiNodeGetFlt(node, AtString("refine_angle")));
+        groomlab::StrandSet refined;
+        groomlab::ExportView view = groomlab::describeExport(refiner.apply(curveStrands ? *curveStrands : *first, refined),
+                                                             scalp.get(), groomlab::kExportPointColors);
 
         AtNode* curves = nullptr;
         unsigned keys = keyCount;
@@ -483,7 +489,7 @@ procedural_init {
                 staticRachis();
                 break;
             }
-            groomlab::arnold::setPointsKey(curves, *strands, k, pointsPlan);
+            groomlab::arnold::setPointsKey(curves, *strands, k, pointsPlan, &refiner.plan());
             if (keyInstances && !groomlab::arnold::setInstancerKey(instancer, layout, *strands, k)) {
                 AiMsgWarning("[groomlab] %s: instances change between motion keys; rendering them without deformation blur",
                              procName);

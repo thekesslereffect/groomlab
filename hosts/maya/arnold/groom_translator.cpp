@@ -267,7 +267,7 @@ public:
             if (strands && groomlab::arnold::sameTopology(*m_full, *strands)) {
                 // The curves' plan (the LOD's, less the strands Arnold cannot take) picks the kept
                 // strands straight into this key: no copy of the set.
-                groomlab::arnold::setPointsKey(node, *strands, GetMotionStep(), curvesPlan());
+                groomlab::arnold::setPointsKey(node, *strands, GetMotionStep(), curvesPlan(), &m_refiner.plan());
                 return;
             }
         } catch (const std::exception& e) {
@@ -424,8 +424,12 @@ private:
             m_curvesPlan ? std::make_shared<groomlab::StrandSet>(groomlab::applyLod(*m_full, *m_curvesPlan)) : m_reference;
 
         // Every key starts as this frame; ExportMotion fills the others. Every array is made in
-        // full from this one evaluation before it is set (the counts all agree).
-        const groomlab::ExportView view = groomlab::describeExport(*curveStrands, scalp.get(), groomlab::kExportPointColors);
+        // full from this one evaluation before it is set (the counts all agree). The curves get
+        // points where they turn sharply, planned on this frame and given to every motion step.
+        m_refiner = groomlab::CurveRefiner();
+        groomlab::StrandSet refined;
+        const groomlab::ExportView view =
+            groomlab::describeExport(m_refiner.apply(*curveStrands, refined), scalp.get(), groomlab::kExportPointColors);
         groomlab::arnold::setCurves(curves, view, motionKeys());
         groomlab::arnold::setStrandData(curves, view, scalp.get(), &m_declared);
         // Strands that only lay scales out render as the scales alone.
@@ -836,6 +840,7 @@ private:
     std::shared_ptr<groomlab::maya::NodeEvaluator> m_evaluator;  // kept across exports (keptEvaluator)
     std::optional<groomlab::LodPlan> m_lod;
     std::optional<groomlab::LodPlan> m_curvesPlan;  // when the curves leave out more than m_lod (curvesPlan)
+    groomlab::CurveRefiner m_refiner;                // the curves' points where they turn sharply (this frame's plan)
     std::vector<std::string> m_declared;             // the curves' user data the last export declared
     bool m_heavyWarned = false;
     bool m_pauseWarned = false;

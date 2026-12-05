@@ -37,6 +37,10 @@ public:
     // The preview switch: the cards shown instead of the strands, and with their baked maps.
     bool showCards() const;
     bool textures() const;
+    // ... colored by their coverage error (every host's Coverage error, card_coverage.h), and the
+    // numbers it shows under the stats (cardCoverageText; empty: none).
+    bool coverage() const;
+    void setCoverageText(const QString& text);
     void setShowCards(bool on);  // no signal
     // What the last view made of the cards: the stats line and the stale note.
     void setStats(std::size_t cards, std::size_t triangles, std::size_t textures, bool stale);
@@ -72,6 +76,8 @@ private:
     RoundButton* add_ = nullptr;
     Segmented* preview_ = nullptr;
     RoundButton* textures_ = nullptr;
+    RoundButton* coverage_ = nullptr;
+    QLabel* coverageText_ = nullptr;
     Segmented* lod_ = nullptr;
     std::vector<Slider> sliders_;
     QComboBox* atlas_ = nullptr;

@@ -45,6 +45,7 @@ namespace groomlab {
 
 // ---- Buffers ----------------------------------------------------------------------------------
 
+struct CardCoverage;
 struct StrandColors;
 struct StrandLines;
 
@@ -427,7 +428,10 @@ void writeOverlayColors(const DisplayGeometry& geometry, const std::vector<float
 // The Cards nodes' cards as a lit surface (normals, tangents up the card, the normals again as
 // bitangents: the card effect's, which two-sided lighting never turns round) with the atlas uvs
 // when `textured` (else zeros) and each card's tint as colors (RGBA: half the tint, alpha 1).
-DisplayGeometry cardGeometry(const CardMesh& cards, bool textured);
+// With `coverage` of these cards (card_coverage.h cardCoverageMatches): the coverage error display,
+// each card in its error's color (cardCoverageVertexColors), lit as the scales are (scaleSurface:
+// no maps, uvs x root to tip), whatever `textured` says.
+DisplayGeometry cardGeometry(const CardMesh& cards, bool textured, const CardCoverage* coverage = nullptr);
 // The edges of cardGeometry's quads (not the diagonals its triangles split them by), each once, as
 // lines over its positions: the cards' wireframe (Maya's wireframe on shaded).
 DisplayGeometry cardWireGeometry(const DisplayGeometry& cards);
@@ -548,6 +552,10 @@ struct DisplaySettings {
     bool flow = true;
     bool drawCards = false;     // the cards draw here (cardsView, and no card mesh draws them)
     bool cardTextures = false;  // ... with their baked maps (loaded by the host)
+    // ... colored by their coverage error instead (every host's Coverage error: the host measures
+    // on demand, card_coverage.h CardCoverageCache, and hands the result in DisplayInputs::
+    // cardCoverage; cards it is not of draw as without it). A viewport toggle.
+    bool cardCoverage = false;
     // The StrandMesh nodes' meshes show instead of the strands (when there are any).
     bool strandMeshView = false;
     bool drawStrandMesh = false;  // ... and draw here (no mesh of the host's shows them)
@@ -600,6 +608,8 @@ struct DisplayInputs {
     PartsPtr foundParts;
     FlowPtr flow;
     std::shared_ptr<const CardMesh> cards;
+    // The cards' coverage error (DisplaySettings::cardCoverage; null: none measured).
+    std::shared_ptr<const CardCoverage> cardCoverage;
     std::vector<StrandMeshSource> strandMeshes;  // ViewResult::strandMeshes
     // Counters that move when the strands, guides, cards or strand meshes changed
     // (ViewResult::versions or the host's own).
@@ -695,6 +705,9 @@ struct StrandColors {
     const std::vector<float>* wetness = nullptr;      // per point, or per strand (wetnessChannel), held by `strands`
     bool wetnessPerPoint = true;
     bool appearance = false;  // channels written as the hair's appearance (hairAppearanceColor)
+    // FeatherColor's underside per point (export_view.h kUnderColorChannels and kUnderMixChannel:
+    // all four, or none), held by `strands` (strandLookColors): the lit strands' second stream.
+    std::array<const std::vector<float>*, 4> under{};
     // A hash of the colors (strandLookColors, and the color modes' one a strand; 0: not known):
     // equal keys, equal colors for the same point counts, so a host holding colors of this key
     // keeps them (a tweak that moves the strands alone).
@@ -710,6 +723,12 @@ struct StrandColors {
     // host writing part of its buffer again, DisplayItem::updated).
     void write(float* rgba, std::size_t first, std::size_t end) const;
     std::vector<float> rgba() const;
+    // Whether the strands carry an underside (`under`): a host then binds writeUnder's stream too.
+    bool hasUnder() const { return under[0] != nullptr; }
+    // The underside per vertex: r, g, b the under color, a its mix (hair_color.h undersideColor);
+    // zeros without one. As write, for every strand or strands [first, end).
+    void writeUnder(float* rgba) const;
+    void writeUnder(float* rgba, std::size_t first, std::size_t end) const;
 };
 
 // Strand lines as a host writes them straight into its own buffers (a GPU buffer's mapped

@@ -93,6 +93,12 @@ vec3 hairHue(vec3 c, float turns) {
     return hi * (1.0 - s + s * k);
 }
 
+// FeatherColor's underside: how much of the under color shows, 0 (the vane's top seen) .. 1 (its
+// underside), by `facing`, the cosine between the way toward the viewer and the strand's root
+// normal (a feather's vane normal, away from the skin): a step softened across +/- 0.1 (core's
+// undersideWeight, hair_color.h kUndersideBand).
+float hairUndersideWeight(float facing) { return 1.0 - smoothstep(-0.1, 0.1, facing); }
+
 // The iridescence (x) and Wet's wetness (y) a look color's fourth float carries (core's packWetLook,
 // hair_color.h), unpacked per vertex: kWetPacked (4) and over, the wetness in thousandths plus half
 // the iridescence; under it, the iridescence plus `dry` (Maya's colors hold 1 + it, the app's it).

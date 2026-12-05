@@ -179,6 +179,7 @@ MSyntax GraphStatsCmd::newSyntax() {
     s.addFlag("-scs", "-strandColorSources");
     s.addFlag("-chr", "-channelRange", MSyntax::kString);
     s.addFlag("-prr", "-profileReport");  // the engine's phase table so far (GROOMLAB_PROFILE=1), then reset
+    s.addFlag("-cco", "-cardCoverage");   // the cards' coverage error (card_coverage.h), measured on demand
     s.setObjectType(MSyntax::kStringObjects, 1, 1);
     return s;
 }
@@ -201,6 +202,22 @@ MStatus GraphStatsCmd::doIt(const MArgList& args) {
             const std::string text = profileReportText();
             profileReset();
             setResult(MString(text.c_str()));
+            return MS::kSuccess;
+        }
+        if (db.isFlagSet("-cardCoverage")) {
+            // The cards' coverage error (card_coverage.h): the cards shown measured now unless the
+            // last measure is theirs; cardCoverageJson with its "text" (cardCoverageText), what the
+            // Cards node's panel shows; {} without cards (the cards view off and no card mesh).
+            MPlug(shape->thisMObject(), GroomShape::aOutStrandCount).asInt();
+            shape->settleCommit("groomLabGraphStats");
+            const std::shared_ptr<const CardMesh> cards = shape->evaluatedCards();
+            const std::shared_ptr<const CardCoverage> coverage = cards && !cards->cards.empty() ? shape->cardCoverage(true) : nullptr;
+            nlohmann::json out = nlohmann::json::object();
+            if (coverage) {
+                out = nlohmann::json::parse(cardCoverageJson(*cards, *coverage));
+                out["text"] = cardCoverageText(*cards, *coverage);
+            }
+            setResult(MString(out.dump().c_str()));
             return MS::kSuccess;
         }
         if (db.isFlagSet("-evaluations")) {

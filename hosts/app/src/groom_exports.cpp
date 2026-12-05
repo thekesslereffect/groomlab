@@ -76,7 +76,9 @@ ExportResult GroomDocument::exportAlembic(const std::string& path, const ExportO
     const double fps = framesPerSecond();
     ExportResult result;
     try {
-        AlembicCurvesWriter writer(path, exportName(path), frameToSeconds(range.first, fps), frameToSeconds(range.step, fps));
+        AlembicCurvesWriter::Options abc;
+        abc.refineAngle = options.refineAngle;
+        AlembicCurvesWriter writer(path, exportName(path), frameToSeconds(range.first, fps), frameToSeconds(range.step, fps), abc);
         const std::size_t count = range.count();
         for (std::size_t i = 0; i < count; ++i) {
             MeshPtr scalp;
@@ -103,7 +105,10 @@ ExportResult GroomDocument::exportGuides(const std::string& path, const std::str
     const double fps = framesPerSecond();
     ExportResult result;
     try {
-        AlembicCurvesWriter writer(path, exportName(path) + "Guides", frameToSeconds(range.first, fps), frameToSeconds(range.step, fps));
+        AlembicCurvesWriter::Options abc;
+        abc.refineAngle = 0.0f;  // the guides as they are: a simulation's start, read back as a guide cache
+        AlembicCurvesWriter writer(path, exportName(path) + "Guides", frameToSeconds(range.first, fps), frameToSeconds(range.step, fps),
+                                   abc);
         const std::size_t count = range.count();
         for (std::size_t i = 0; i < count; ++i) {
             ViewRequest request;
@@ -146,6 +151,7 @@ ExportResult GroomDocument::exportUsd(const std::string& path, const ExportOptio
         };
         usd.prototypes = prototypes;
         usd.scales = options.usdScaleInstancer ? UsdCurvesWriter::Options::Scales::Instancer : UsdCurvesWriter::Options::Scales::Mesh;
+        usd.refineAngle = options.refineAngle;
         ScaleMeshBuilder scales;  // bends only the scales that moved since the last frame
         UsdCurvesWriter writer(path, exportName(path), usd);
         const std::size_t count = range.count();
@@ -221,6 +227,7 @@ EngineExportOptions engineOptions(const ExportOptions& options, EngineExportOpti
     e.shafts = options.shafts;
     e.featherGuides = options.featherGuides;
     e.iridescenceAo = options.iridescenceAo;
+    e.refineAngle = options.refineAngle;
     // The barbs kept and widened as every host sets them (engine_export.h setBarbLod).
     try {
         setBarbLod(e, "", static_cast<double>(options.barbDensity), static_cast<double>(options.barbWidthScale));

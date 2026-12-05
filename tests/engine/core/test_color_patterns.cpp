@@ -12,6 +12,7 @@
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <set>
 
 #include "groomlab/card_files.h"
@@ -813,6 +814,133 @@ TEST(FeatherColor, IridescenceIsAChannelPerPointWhereAsked) {
     EXPECT_EQ(*none->strandChannel("colorG"), *all->strandChannel("colorG"));
 }
 
+// ---- The underside -----------------------------------------------------------------------------
+
+// Every point channel of `s` by name, for comparing two sets whole.
+std::map<std::string, std::vector<float>> pointChannelsOf(const StrandSet& s) {
+    std::map<std::string, std::vector<float>> out;
+    for (const std::string& name : s.pointChannelNames()) out[name] = *s.pointChannel(name);
+    return out;
+}
+
+ParamSpec featherSpec(const std::string& name) {
+    for (const ParamSpec& spec : OperatorRegistry::instance().create(op::kFeatherColor)->paramSpecs()) {
+        if (spec.name == name) return spec;
+    }
+    ADD_FAILURE() << name;
+    return ParamSpec{name, 0.0, ""};
+}
+
+std::map<std::string, std::vector<float>> strandChannelsOf(const StrandSet& s) {
+    std::map<std::string, std::vector<float>> out;
+    for (const std::string& name : s.strandChannelNames()) out[name] = *s.strandChannel(name);
+    return out;
+}
+
+TEST(FeatherColor, AnUndersideOffWritesNothingNew) {
+    const Shafts f(2);
+    const StrandsPtr feathers = f.propagate();
+    auto colored = [&](const std::function<void(ParamSet&)>& extra) {
+        return overHairColor(op::kFeatherColor, feathers, [&](ParamSet& p) {
+            p.set("pattern", std::string("bars"));
+            p.set("iridescence", 0.4);
+            if (extra) extra(p);
+        }, f.scalp);
+    };
+    const StrandsPtr before = colored({});
+    // At its default (0), whatever its color: no channel of its own, everything else the same bits.
+    const StrandsPtr off = colored([](ParamSet& p) { p.set("underColor", Vec3f(0.1f, 0.9f, 0.2f)); });
+    for (const StrandsPtr& s : {before, off}) {
+        for (const char* name : kUnderColorChannels) EXPECT_FALSE(s->pointChannel(name)) << name;
+        EXPECT_FALSE(s->pointChannel(kUnderMixChannel));
+    }
+    EXPECT_EQ(off->positions(), before->positions());
+    EXPECT_EQ(off->ids(), before->ids());
+    EXPECT_EQ(pointChannelsOf(*off), pointChannelsOf(*before));
+    EXPECT_EQ(strandChannelsOf(*off), strandChannelsOf(*before));
+    // A node saved before version 3 loads with the underside at its default: the same.
+    EXPECT_EQ(OperatorRegistry::instance().create(op::kFeatherColor)->version(), 3);
+    EXPECT_EQ(std::get<double>(featherSpec("underStrength").defaultValue), 0.0);
+    // On plain hair (no feathers) even a strong one writes nothing.
+    const StrandsPtr hair = overHairColor(op::kFeatherColor, uprights(3), [](ParamSet& p) { p.set("underStrength", 1.0); });
+    EXPECT_FALSE(hair->pointChannel(kUnderMixChannel));
+}
+
+TEST(FeatherColor, AnUndersideIsItsColorAndMixPerPointOnTheFeathers) {
+    const Shafts f(2);
+    const StrandsPtr feathers = f.propagate();
+    auto colored = [&](const std::function<void(ParamSet&)>& extra) {
+        return overHairColor(op::kFeatherColor, feathers, [&](ParamSet& p) {
+            p.set("pattern", std::string("bars"));
+            if (extra) extra(p);
+        }, f.scalp);
+    };
+    const StrandsPtr top = colored({});
+    const StrandsPtr under = colored([](ParamSet& p) {
+        p.set("underStrength", 0.6);
+        p.set("underColor", Vec3f(0.9f, 0.1f, 0.2f));
+    });
+    const std::size_t points = under->pointCount();
+    std::array<const std::vector<float>*, 3> rgb{};
+    for (int k = 0; k < 3; ++k) {
+        rgb[static_cast<std::size_t>(k)] = under->pointChannel(kUnderColorChannels[k]);
+        ASSERT_TRUE(rgb[static_cast<std::size_t>(k)]) << kUnderColorChannels[k];
+        EXPECT_EQ(rgb[static_cast<std::size_t>(k)]->size(), points);
+    }
+    const std::vector<float>* mix = under->pointChannel(kUnderMixChannel);
+    ASSERT_TRUE(mix);
+    ASSERT_EQ(mix->size(), points);
+    for (std::size_t p = 0; p < points; ++p) {
+        EXPECT_FLOAT_EQ((*mix)[p], 0.6f) << p;  // every strand here a feather's (shafts and barbs)
+        EXPECT_FLOAT_EQ((*rgb[0])[p], 0.9f);
+        EXPECT_FLOAT_EQ((*rgb[1])[p], 0.1f);
+        EXPECT_FLOAT_EQ((*rgb[2])[p], 0.2f);
+    }
+    // The top's colors are as they were: the shading picks the side.
+    for (const char* name : kColorChannels) EXPECT_EQ(*under->pointChannel(name), *top->pointChannel(name)) << name;
+    // Mapped: each strand's own strength (a strand attribute), off the feathers' strands nothing.
+    auto marked = std::make_shared<StrandSet>(*feathers);
+    std::vector<float>& amount = marked->addStrandChannel("amount", 0.0f);
+    for (std::size_t s = 0; s < amount.size(); ++s) amount[s] = (s % 3 == 0) ? 1.0f : 0.25f;
+    MapRef map;
+    map.source = MapRef::Source::Attribute;
+    map.name = "amount";
+    const StrandsPtr mapped = overHairColor(op::kFeatherColor, marked, [&](ParamSet& p) {
+        p.set("pattern", std::string("none"));
+        p.set("underStrength", map);
+    }, f.scalp);
+    const std::vector<float>* mappedMix = mapped->pointChannel(kUnderMixChannel);
+    ASSERT_TRUE(mappedMix);
+    for (std::size_t s = 0; s < mapped->strandCount(); ++s) {
+        for (std::size_t i = 0; i < mapped->strandPointCount(s); ++i) {
+            EXPECT_FLOAT_EQ((*mappedMix)[mapped->strandBegin(s) + i], s % 3 == 0 ? 1.0f : 0.25f) << s;
+        }
+    }
+    // The node's default color where only the strength is set.
+    const Vec3f fallback = std::get<Vec3f>(featherSpec("underColor").defaultValue);
+    EXPECT_FLOAT_EQ((*mapped->pointChannel(kUnderColorChannels[1]))[0], fallback.y);
+    // A HairColor after it sets a look afresh: the underside goes with the rest.
+    const StrandsPtr fresh = valueAs<StrandsPtr>(run(op::kHairColor, {under}, plain, f.scalp));
+    EXPECT_FALSE(fresh->pointChannel(kUnderMixChannel));
+    EXPECT_FALSE(fresh->pointChannel(kUnderColorChannels[0]));
+}
+
+TEST(FeatherColor, TheUndersideShowsFromBelowAcrossANarrowBand) {
+    EXPECT_FLOAT_EQ(undersideWeight(1.0f), 0.0f);    // the vane's top seen face-on
+    EXPECT_FLOAT_EQ(undersideWeight(kUndersideBand), 0.0f);
+    EXPECT_FLOAT_EQ(undersideWeight(-1.0f), 1.0f);   // from below
+    EXPECT_FLOAT_EQ(undersideWeight(-kUndersideBand), 1.0f);
+    EXPECT_FLOAT_EQ(undersideWeight(0.0f), 0.5f);    // edge-on: halfway
+    EXPECT_LT(undersideWeight(0.05f), 0.5f);
+    EXPECT_GT(undersideWeight(-0.05f), 0.5f);
+    const Rgb top{0.1f, 0.2f, 0.8f}, belly{0.9f, 0.9f, 0.9f};
+    EXPECT_LT(distance(undersideColor(top, belly, 1.0f, 0.7f), top), 1e-6f);
+    EXPECT_LT(distance(undersideColor(top, belly, 1.0f, -0.7f), belly), 1e-6f);
+    EXPECT_LT(distance(undersideColor(top, belly, 0.0f, -0.7f), top), 1e-6f);  // no mix: one look both sides
+    const Rgb half = undersideColor(top, belly, 0.5f, -0.7f);
+    for (std::size_t k = 0; k < 3; ++k) EXPECT_FLOAT_EQ(half[k], 0.5f * (top[k] + belly[k]));
+}
+
 TEST(ColorNodes, EachTakesItsOwnParams) {
     auto specsOf = [](const char* type) {
         std::map<std::string, ParamSpec> specs;
@@ -846,10 +974,13 @@ TEST(ColorNodes, EachTakesItsOwnParams) {
     for (const char* name : {"pattern", "strength", "melanin", "redness", "dye", "vanes", "count", "width", "angle", "sharpness",
                              "offset", "profile", "offsetRandom", "scaleRandom", "angleRandom", "texture", "textureRight",
                              "downColor", "downStrength", "iridescence", "iridescenceColor", "iridescenceShift",
-                             "iridescenceOn", "seed"}) {
+                             "iridescenceOn", "underStrength", "underColor", "seed"}) {
         EXPECT_TRUE(feather.count(name)) << name;
     }
-    EXPECT_EQ(feather.size(), 24u);
+    EXPECT_EQ(feather.size(), 26u);
+    EXPECT_EQ(std::get<double>(feather["underStrength"].defaultValue), 0.0);
+    EXPECT_EQ(feather["underColor"].unit, "color");
+    EXPECT_EQ(feather["underStrength"].group, "Underside");
     EXPECT_EQ(std::get<double>(feather["iridescence"].defaultValue), 0.0);
     EXPECT_EQ(feather["iridescenceColor"].unit, "color");
     EXPECT_EQ(feather["iridescenceOn"].choices.size(), 5u);

@@ -31,6 +31,7 @@
 #include <nlohmann/json.hpp>
 
 #include "groomlab/brush_catalog.h"
+#include "groomlab/card_coverage.h"
 #include "groomlab/display.h"
 #include "brush_session.h"
 #include "camera.h"
@@ -3950,6 +3951,19 @@ TEST(AppCards, BuildBakeAndExportCards) {
     const DisplayFrame& frame = doc->updateDisplay(settings);
     EXPECT_TRUE(frame.item(DisplayItemId::Cards).shown);
     EXPECT_FALSE(frame.item(DisplayItemId::Strands).shown) << "the cards stand in for the strands";
+    EXPECT_EQ(doc->cardCoverage(), nullptr) << "measured only when the display asks";
+    // Coverage error: measured on demand, each card in its error's color (a lit surface).
+    settings.cardCoverage = true;
+    const DisplayFrame& byError = doc->updateDisplay(settings);
+    ASSERT_TRUE(doc->cardCoverage());
+    EXPECT_TRUE(cardCoverageMatches(*doc->cardCoverage(), *view.cards));
+    EXPECT_EQ(doc->cardCoverage()->cards.size(), view.cards->cards.size());
+    EXPECT_GT(doc->cardCoverage()->total.iou, 0.0f);
+    ASSERT_TRUE(byError.item(DisplayItemId::Cards).geometry);
+    EXPECT_TRUE(byError.item(DisplayItemId::Cards).geometry->scaleSurface);
+    EXPECT_NE(cardCoverageText(*view.cards, *doc->cardCoverage()).find("Coverage"), std::string::npos);
+    settings.cardCoverage = false;
+    doc->updateDisplay(settings);
 
     // The bake: the eight maps as TGA (Unreal's layout, the Maya host's names), the atlas and
     // the viewport's preview, 64 px square; the session takes it.

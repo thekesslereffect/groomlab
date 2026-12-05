@@ -648,6 +648,23 @@ class PipelineOpsTest(unittest.TestCase):
         t.card_textures = False
         self.assertFalse(any(n.type == "TEX_IMAGE" for n in g.cards.data.materials[0].node_tree.nodes))
         t.card_textures = True
+        # Coverage error: each card in its error's color (the mesh's coverageError colors, the
+        # material reading them instead of the maps), the numbers every host shows.
+        t.card_coverage = True
+        self.assertIn("coverageError", g.cards.data.color_attributes)
+        nodes = g.cards.data.materials[0].node_tree.nodes
+        self.assertFalse(any(n.type == "TEX_IMAGE" for n in nodes))
+        self.assertEqual([n.layer_name for n in nodes if n.type == "VERTEX_COLOR"], ["coverageError"])
+        coverage = rt.cards_view["coverage"]
+        self.assertEqual(coverage["cards"], rt.cards_view["cards"])
+        self.assertEqual(coverage["views"], 13)
+        self.assertTrue(0.0 < coverage["total"]["iou"] <= 1.0)
+        self.assertTrue(coverage["text"].startswith("Coverage "))
+        self.assertTrue(coverage["current"])
+        t.card_coverage = False
+        self.assertNotIn("coverageError", g.cards.data.color_attributes)
+        self.assertIsNone(rt.cards_view["coverage"])
+        self.assertEqual(len([n for n in g.cards.data.materials[0].node_tree.nodes if n.type == "TEX_IMAGE"]), 1)
         # Bake again: the groom's own bake rewritten in place (no Head_2).
         self.assertEqual(bpy.ops.groomlab.cards_bake(resolution=32), {"FINISHED"})
         self.assertFalse(os.path.exists(folder + "/Head_2_Color.tga"))

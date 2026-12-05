@@ -165,12 +165,14 @@ EngineGroomWriter::EngineGroomWriter(const std::string& path, const std::string&
         impl_->unreal = std::make_unique<UnrealGroomWriter>(path, name, name, startSeconds, secondsPerFrame);
         impl_->unreal->setIridescenceAsAo(options.iridescenceAo);
         impl_->unreal->setSourceSpace(options.upAxis, options.centimetersPerUnit);
+        impl_->unreal->setRefineAngle(options.refineAngle);
     } else {
         AlembicCurvesWriter::Options abc;
         abc.scale = options.scale;
         abc.pointsPerStrand = options.pointsPerStrand;
         abc.vertexUVs = true;           // Unity reads curve UVs per point
         abc.positiveRootWidths = true;  // and drops a set's widths for one root at 0
+        abc.refineAngle = options.refineAngle;
         impl_->unity = std::make_unique<AlembicCurvesWriter>(path, name, startSeconds, secondsPerFrame, abc);
     }
 }

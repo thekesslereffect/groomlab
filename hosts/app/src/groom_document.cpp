@@ -2585,6 +2585,12 @@ const DisplayFrame& GroomDocument::updateDisplay(const DisplaySettings& settings
     colorChannel_.fill(settings, inputs, [this]() -> const GroomSession& { return session(); });
     // Show Tubes: the shown Braid nodes' section tubes (the session's mesh, kept while they stay).
     fillBraidTubes(settings, inputs, [this]() -> const GroomSession& { return session(); });
+    // Coverage error: the cards shown measured when they are others than the last measure's (on
+    // demand: the panel's switch on; never while a stroke is live, its cards drawn flat).
+    if (settings.cardCoverage) {
+        const ViewResult& view = lastView();
+        inputs.cardCoverage = cardCoverage_.update(view.cards, view.cardStrands.get(), !inputs.stroke);
+    }
     const bool ownColors = !groupColors_.empty() && settings.guideGroupColors.empty();
     const std::string seed = settings.guideColorSeed.empty() ? guideColorSeed() : std::string();
     if (ownColors || !seed.empty()) {

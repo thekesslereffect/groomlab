@@ -15,6 +15,8 @@
 
 #include "groomlab/card_presets.h"
 
+#include "definitions.h"
+
 #include "groom_document.h"
 #include "theme.h"
 
@@ -103,6 +105,21 @@ CardsPanel::CardsPanel(QWidget* parent) : GlassPanel(parent, 24.0) {
     textures_->setChecked(true);
     textures_->setToolTip(tr("The cards with their baked maps (after a bake), else flat in the theme's card color"));
     previewRow->addWidget(textures_);
+    // Coverage error (the definitions' cards.coverage, Maya's and Blender's checkbox): each card in
+    // its error's color, the worst named under the stats.
+    coverage_ = new RoundButton(previewBox_);
+    coverage_->setObjectName(QStringLiteral("cardsCoverageButton"));
+    coverage_->setText(tr("Coverage"));
+    coverage_->setDiameter(theme::rowHeight() + 6);
+    coverage_->setPadding(12);
+    coverage_->setFontSize(12);
+    coverage_->setFontWeight(600);
+    coverage_->setFill(theme::chip(), theme::checkedFill(theme::emeraldChip()));
+    coverage_->setTextColor(theme::textDim(), theme::checkedText(theme::emeraldSoft()));
+    coverage_->setCheckable(true);
+    coverage_->setChecked(false);
+    coverage_->setToolTip(QString::fromStdString(ui::Definitions::shipped().action("cards.coverage").value("tip", std::string())));
+    previewRow->addWidget(coverage_);
     layout->addWidget(previewBox_);
 
     settings_ = new QWidget(this);
@@ -158,6 +175,13 @@ CardsPanel::CardsPanel(QWidget* parent) : GlassPanel(parent, 24.0) {
     emptyIcon_ = emptyIcon(QStringLiteral("cards"), this);  // (the Cards page's own glyph)
     layout->addWidget(emptyIcon_, 0, Qt::AlignHCenter);
     layout->addWidget(stats_);
+    coverageText_ = new QLabel(this);
+    coverageText_->setFont(theme::uiFont(12, 400));
+    coverageText_->setStyleSheet(QStringLiteral("color: %1;").arg(theme::textDim().name()));
+    coverageText_->setWordWrap(true);
+    coverageText_->setObjectName(QStringLiteral("cardsCoverage"));
+    coverageText_->hide();
+    layout->addWidget(coverageText_);
     // No Cards node yet: the one thing to do, full width.
     add_ = new RoundButton(this);
     add_->setText(tr("Make Cards"));
@@ -214,6 +238,9 @@ CardsPanel::CardsPanel(QWidget* parent) : GlassPanel(parent, 24.0) {
         if (!updating_) emit viewChanged();
     });
     connect(textures_, &QAbstractButton::toggled, this, [this](bool) {
+        if (!updating_) emit viewChanged();
+    });
+    connect(coverage_, &QAbstractButton::toggled, this, [this](bool) {
         if (!updating_) emit viewChanged();
     });
     connect(lod_, &Segmented::changed, this, [this](int index) {
@@ -276,6 +303,13 @@ void CardsPanel::setDocument(GroomDocument* document) {
 bool CardsPanel::showCards() const { return preview_->current() == 1; }
 
 bool CardsPanel::textures() const { return textures_->isChecked(); }
+
+bool CardsPanel::coverage() const { return coverage_->isChecked(); }
+
+void CardsPanel::setCoverageText(const QString& text) {
+    coverageText_->setText(text);
+    coverageText_->setVisible(!text.isEmpty() && !node_.empty());
+}
 
 void CardsPanel::setShowCards(bool on) {
     updating_ = true;

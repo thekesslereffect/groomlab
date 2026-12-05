@@ -220,6 +220,11 @@ struct HairLook {
     bool iridescent = false;
     std::array<float, 3> iridescenceColor{0.05f, 0.55f, 0.2f};
     float iridescenceShift = 0.3f;
+    // Whether a FeatherColor making the output gives the feathers an underside (its underStrength
+    // above 0, or a map): the strands then carry export_view.h's kUnderColorChannels and
+    // kUnderMixChannel, and the hosts' hair shading picks by the side of the vane seen
+    // (hair_color.h undersideWeight; create_hair_shader's underside network).
+    bool underside = false;
     // Whether a color node makes the output (HairColor, Bands, FeatherColor): the strands' RGB
     // (a hair color, hair_color.h: HairColor's pigment and dye already in it) is then the hair's
     // color, as create_hair_shader gives it to aiStandardHair as its base color over no melanin;
@@ -786,7 +791,8 @@ public:
     HairLook hairLook() const;
     // The look as JSON for hosts (Maya's groomLabGraphStats -hairLook, Blender's evaluate): the
     // HairLook's fields (node, specular, roughness, specularRandom, roughnessRandom, tilt, dye,
-    // colorsByRgb, colorBlends, iridescent, iridescenceColor, iridescenceShift, wet),
+    // colorsByRgb, colorBlends, iridescent, iridescenceColor, iridescenceShift, underside, wet;
+    // undersideBand: hair_color.h kUndersideBand),
     // "lobes" (hair_color.h hairLobes: specularTint, roughness, azimuthalRoughness, ior, shift), and
     // the params of the nodes it comes from, inner ones with their compound's exposed params set
     // (graph_io.h paramsJson): "hairColorParams" and "renderDataParams" (the first HairColor and

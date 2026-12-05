@@ -26,6 +26,7 @@
 #include "groomlab/root_tube_tool.h"
 #include "groomlab/async_evaluation.h"
 #include "groomlab/correctives.h"
+#include "groomlab/card_coverage.h"
 #include "groomlab/card_files.h"
 #include "groomlab/cards.h"
 #include "groomlab/graph_io.h"
@@ -278,6 +279,9 @@ public:
     // Cards view: the cards with their baked maps (cut out by the coverage); off, flat in
     // the theme's card color, to look at the geometry.
     static MObject aDisplayCardTextures;
+    // Cards view: each card colored by its coverage error (card_coverage.h; measured on demand,
+    // never while a stroke is live), the worst named in the Cards node's panel.
+    static MObject aDisplayCardCoverage;
     // Guides, parts and flow drawn over the strands, tubes and cards (pulled toward the
     // camera by the hair's depth in the viewport; the head still hides what is behind it).
     static MObject aDisplayOverlaysOnTop;
@@ -447,6 +451,9 @@ public:
     // The Cards nodes' cards (laid out in one atlas) while displayCards is on
     // or outCards is connected; null otherwise.
     std::shared_ptr<const CardMesh> evaluatedCards();
+    // The cards' coverage error (card_coverage.h): the last measured, measured now first when
+    // `measure` and the cards shown are others than it measured (null: none yet, or no cards).
+    std::shared_ptr<const CardCoverage> cardCoverage(bool measure);
     // The ToMesh nodes' strands the viewport shows (displayMesh; empty without), and
     // whether outMesh is connected (a Maya mesh shows them).
     std::vector<StrandMeshSource> evaluatedStrandMeshes();
@@ -790,6 +797,7 @@ private:
     void updateGraph(GroomSession& session, const std::string& text, bool report);  // a graph that does not load is reported
 
     GroomSession session_;  // the groom evaluated live (fed by compute; previews by the tools)
+    CardCoverageCache cardCoverage_;  // the cards' coverage error, measured on demand (cardCoverage)
     Lane live_{session_, true};
     // A commit off the UI thread (expectCommit): the detached evaluations of copies of session_'s
     // document (in order, the last landing), what the evaluation that started the last one read

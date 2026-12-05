@@ -20,7 +20,7 @@ def viewport_points(groom):
 
 
 def export_alembic(groom, path, start=None, end=None, step=1.0, density=1.0, scales="mesh", render_overrides=False,
-                   velocities=False, vertex_data=False):
+                   velocities=False, vertex_data=False, refine_angle=None):
     """Write the groom's strands to an Alembic file as animated curves.
 
     Frames default to the current frame. Density 1.0 exports every strand
@@ -35,6 +35,8 @@ def export_alembic(groom, path, start=None, end=None, step=1.0, density=1.0, sca
     vertex_data: every color and channel per point instead of per strand (Cd, hair_color: the
     hair's own RGB with a tip blend's colors, melanin, melaninRedness...), for renderers reading hair
     user data point by point (Redshift's proxy: groomlab.redshift_hook writes this way).
+    refine_angle: points are added where a strand turns more than this many degrees, so a tight
+    coil renders round instead of as corners (None: the default, 25; 0: the strands' own points).
     """
     kwargs = {"file": path, "step": step, "density": density, "scales": scales, "renderOverrides": bool(render_overrides)}
     if start is not None:
@@ -45,13 +47,16 @@ def export_alembic(groom, path, start=None, end=None, step=1.0, density=1.0, sca
         kwargs["velocities"] = True
     if vertex_data:
         kwargs["vertexData"] = True
+    if refine_angle is not None:
+        kwargs["refineAngle"] = float(refine_angle)
     return cmds.groomLabExportAlembic(groom, **kwargs)
 
 
-def export_usd(groom, path, start=None, end=None, step=1.0, density=1.0, scales="mesh", render_overrides=False):
+def export_usd(groom, path, start=None, end=None, step=1.0, density=1.0, scales="mesh", render_overrides=False,
+               refine_angle=None):
     """Write the groom's strands to a USD layer (.usda) as BasisCurves.
 
-    Same frames, density and render_overrides rules as export_alembic. Returns frames written.
+    Same frames, density, render_overrides and refine_angle rules as export_alembic. Returns frames written.
     scales: "mesh" (default): the scales' bent mesh (exact, with primvars scaleColor per vertex
     and scaleRootColor, scaleId, scaleUV, scaleVariant per face); "instancer": a PointInstancer
     of their prototypes, each placed by its scale's tilted frame, with scaleRootColor, scaleId,
@@ -64,6 +69,8 @@ def export_usd(groom, path, start=None, end=None, step=1.0, density=1.0, scales=
         kwargs["startFrame"] = start
     if end is not None:
         kwargs["endFrame"] = end
+    if refine_angle is not None:
+        kwargs["refineAngle"] = float(refine_angle)
     return cmds.groomLabExportUsd(groom, **kwargs)
 
 

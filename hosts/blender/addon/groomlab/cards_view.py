@@ -7,7 +7,9 @@ cards as a mesh object (<scalp>_cards, role CARDS), rebuilt from the helper's ca
 the groom is evaluated; with Show textures (card_textures, on by default) and a bake, its material
 shows the baked preview map (the color darkened by the occlusion, the coverage cutting out the
 hair's silhouette: Material Preview and renders show it, Solid shading the flat card color), else
-the flat card color. After Bake Scalp, the hair cap (<scalp>_scalpCap, role SCALP_CAP: the scalp
+the flat card color; with Coverage error (card_coverage, off by default) each card in its coverage
+error's color (the mesh's coverageError colors, every view: green fits, red misses its hair or covers
+air), the numbers under the Cards node's actions. After Bake Scalp, the hair cap (<scalp>_scalpCap, role SCALP_CAP: the scalp
 just above itself, textured with ScalpColor and ScalpCoverage) shows under the cards, so low LODs
 show no bare skin between cards. Both objects are the viewport's (hidden in renders), parented to
 the scalp, not selectable, and hidden while the strands show.
@@ -106,10 +108,11 @@ def _cut_out(material):
     material.use_backface_culling = False
 
 
-def _material(name, color=None, alpha=None, alpha_channel=False):
+def _material(name, color=None, alpha=None, alpha_channel=False, attribute=None):
     """A material of the cards view, diffuse only (Maya's lambert: it lights as the viewport's strands
-    do, so the two compare fairly): `color` an image (else the flat card color); its alpha (the color
-    image's own with `alpha_channel`, else the `alpha` image) cuts the surface out."""
+    do, so the two compare fairly): `color` an image (else the flat card color, or the mesh's color
+    `attribute`: the coverage error's); its alpha (the color image's own with `alpha_channel`, else
+    the `alpha` image) cuts the surface out."""
     material = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     material.use_nodes = True
     material.diffuse_color = CARD_COLOR  # Solid shading
@@ -119,7 +122,12 @@ def _material(name, color=None, alpha=None, alpha_channel=False):
     diffuse = tree.nodes.new("ShaderNodeBsdfDiffuse")
     diffuse.location = (-400, 100)
     cover = None
-    if color is None:
+    if color is None and attribute:
+        node = tree.nodes.new("ShaderNodeVertexColor")
+        node.location = (-800, 100)
+        node.layer_name = attribute
+        tree.links.new(node.outputs["Color"], diffuse.inputs["Color"])
+    elif color is None:
         diffuse.inputs["Color"].default_value = CARD_COLOR
     else:
         texture = tree.nodes.new("ShaderNodeTexImage")
@@ -153,11 +161,12 @@ def _hide(obj, hide):
         obj.hide_viewport = hide
 
 
-def refresh(scalp, rt=None):
+def refresh(scalp, rt=None, measure=True):
     """The cards view as the groom is now: the card mesh (and the hair cap after Bake Scalp) rebuilt,
     their materials, the strands hidden; Show cards off: the card objects hidden, the strands back.
-    Returns the helper's card_view answer (None when the view is off). A graph with no Cards node
-    shows the strands (the error kept for the panel)."""
+    With Coverage error the cards measured (unless the last measure is theirs; `measure` False: a
+    live stroke's, never) and colored by it. Returns the helper's card_view answer (None when the
+    view is off). A graph with no Cards node shows the strands (the error kept for the panel)."""
     from . import display
     g, t = scalp.groomlab, scalp.groomlab_tools
     if not t.show_cards:
@@ -168,7 +177,8 @@ def refresh(scalp, rt=None):
     rt = rt or groom.ensure(scalp)
     cap = scalp_maps(scalp)
     try:
-        r = process.call("card_view", session=rt.session, cap=bool(cap))
+        r = process.call("card_view", session=rt.session, cap=bool(cap), coverage=bool(t.card_coverage),
+                         measure=bool(measure))
     except HelperError as e:
         rt.error = e.message
         _hide(g.cards, True)
@@ -176,10 +186,17 @@ def refresh(scalp, rt=None):
         display.apply_strand_visibility(scalp)
         return None
     bake = r.get("bake") or {}
-    textured = bool(t.card_textures and bake.get("preview"))
+    # Coverage error: the cards in their errors' colors (when the measure is of these cards).
+    by_error = bool(t.card_coverage and "coverageError" in (r["meshes"]["cards"].get("colors") or {}))
+    textured = bool(t.card_textures and bake.get("preview")) and not by_error
     cards = _object(scalp, "cards", "cards", "CARDS")
-    material = _material("%s_cards_view" % scalp.name, _image(bake["preview"]) if textured else None, alpha_channel=True)
+    material = _material("%s_cards_view" % scalp.name, _image(bake["preview"]) if textured else None, alpha_channel=True,
+                         attribute="coverageError" if by_error else None)
     _set_mesh(cards, r["meshes"]["cards"], material)
+    if by_error:  # (Solid shading's Attribute color shows it too)
+        attributes = cards.data.color_attributes
+        if "coverageError" in attributes:
+            attributes.active_color = attributes["coverageError"]
     _hide(cards, False)
     if cap and "scalpCap" in r["meshes"]:
         obj = _object(scalp, "scalp_cap", "scalpCap", "SCALP_CAP")
@@ -191,13 +208,13 @@ def refresh(scalp, rt=None):
         _hide(g.scalp_cap, True)
     display.apply_strand_visibility(scalp)
     rt.cards_view = {"stale": bool(r.get("stale")), "baked": bool(bake), "cards": r.get("cards", 0),
-                     "triangles": r.get("triangles", 0)}
+                     "triangles": r.get("triangles", 0), "coverage": r.get("coverage") if t.card_coverage else None}
     return r
 
 
-def refresh_safely(scalp, rt=None):
+def refresh_safely(scalp, rt=None, measure=True):
     try:
-        return refresh(scalp, rt)
+        return refresh(scalp, rt, measure)
     except Exception as e:  # noqa: BLE001 - called from evaluations in timers and handlers
         print("GroomLab: the cards view: %r" % e)
         return None

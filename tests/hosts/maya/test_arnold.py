@@ -719,6 +719,46 @@ class ArnoldTest(unittest.TestCase):
         for shader in ("ramp_rgb", "state_vector", "user_data_float", "dot", "abs"):
             self.assertIn(shader, text)
 
+    def test_a_feather_underside_builds_its_network(self):
+        # FeatherColor's underside: create_hair_shader mixes the base color toward the under_color
+        # user data by under_mix times an aiRange (smoothstep, -band..band) of the camera ray
+        # against the root normal, under the iridescence's mix. (Plain hair, no feathers here: the
+        # strands carry no underside, so the curves declare none and the network mixes nothing.)
+        graph = with_hair_color(self.use_density(150), "color", {"melanin": 0.3})
+        graph = with_hair_color(graph, "under", {"pattern": "none", "underStrength": 0.8, "iridescence": 0.5},
+                                node_type="FeatherColor")
+        groomlab.set_graph(self.groom, graph)
+        self.assertEqual(groomlab.errors(self.groom), [])
+        from groomlab.shading import hair_look_json
+        look = hair_look_json(self.groom)
+        self.assertTrue(look["underside"])
+        self.assertAlmostEqual(look["undersideBand"], groomlab_core.UNDERSIDE_BAND, places=6)
+        hair = groomlab.create_hair_shader(self.groom, name="undersideHair")
+        iridescence = base_color_sources(hair)[0]
+        self.assertEqual(cmds.nodeType(iridescence), "blendColors")  # the iridescence's mix, last
+        under = cmds.listConnections(iridescence + ".color2", source=True, destination=False)[0]
+        self.assertEqual(under, hair + "_underside_base")
+        color = cmds.listConnections(under + ".color1", source=True, destination=False)[0]
+        self.assertEqual(cmds.getAttr(color + ".attribute"), "under_color")
+        amount = cmds.listConnections(under + ".blender", source=True, destination=False)[0]
+        mix = cmds.listConnections(amount + ".input2X", source=True, destination=False)[0]
+        self.assertEqual(cmds.getAttr(mix + ".attribute"), "under_mix")
+        side = cmds.listConnections(amount + ".input1X", source=True, destination=False)[0]
+        self.assertEqual(cmds.nodeType(side), "aiRange")
+        self.assertTrue(cmds.getAttr(side + ".smoothstep"))
+        self.assertAlmostEqual(cmds.getAttr(side + ".inputMin"), -groomlab_core.UNDERSIDE_BAND, places=6)
+        self.assertAlmostEqual(cmds.getAttr(side + ".inputMax"), groomlab_core.UNDERSIDE_BAND, places=6)
+        top = cmds.listConnections(under + ".color2", source=True, destination=False)[0]
+        self.assertEqual(cmds.getAttr(top + ".attribute"), "hair_color")
+        # The core's weight: 1 seen from below, 0 from the top, half edge-on.
+        self.assertEqual(groomlab_core.underside_weight(-1.0), 1.0)
+        self.assertEqual(groomlab_core.underside_weight(1.0), 0.0)
+        self.assertAlmostEqual(groomlab_core.underside_weight(0.0), 0.5, places=6)
+        cmds.arnoldExportAss(filename=ASS_PATH, asciiAss=True)
+        text = open(ASS_PATH).read()
+        self.assertIn("range", text)
+        self.assertNotRegex(block(read_curves_node(ASS_PATH)["text"], "curves"), r"declare under_color")
+
     def test_merged_plain_strands_keep_their_own_color_per_point(self):
         # A Merge of a plain look (first: the main HairColor) and a tipped one: the plain strands'
         # points carry their own color, not HairColor's default, and the shader reads the RGB.

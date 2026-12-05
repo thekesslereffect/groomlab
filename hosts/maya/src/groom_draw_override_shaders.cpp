@@ -1016,11 +1016,11 @@ void GroomSubSceneOverride::hairShaderDefaults(MHWRender::MShaderInstance& shade
     }
 }
 
-MHWRender::MShaderInstance* GroomSubSceneOverride::acquireLitShader(const MHWRender::MShaderManager& shaders, int kind, bool coverage) {
+MHWRender::MShaderInstance* GroomSubSceneOverride::acquireLitShader(const MHWRender::MShaderManager& shaders, int kind, bool coverage, bool under) {
     if (hairShading_) {
         // GroomLab's hair (hair_shading.h): its own draw callbacks (the lights; the coverage's too).
         if (!hairState_) hairState_ = std::make_shared<HairGroomState>();
-        if (MHWRender::MShaderInstance* shader = acquireHairShader(shaders, kind == 9, coverage, hairState_)) return shader;
+        if (MHWRender::MShaderInstance* shader = acquireHairShader(shaders, kind == 9, coverage, hairState_, false, under && kind == 9)) return shader;
     }
     const MHWRender::MShaderInstance::DrawCallback pre = coverage ? coverageSamplesPreDraw : nullptr;
     const MHWRender::MShaderInstance::DrawCallback post = coverage ? coveragePostDraw : nullptr;

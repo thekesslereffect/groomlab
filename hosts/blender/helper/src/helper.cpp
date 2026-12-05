@@ -7,6 +7,7 @@
 #include "helper.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -714,12 +715,30 @@ json writeStrands(Session& s, const ViewResult& view, const json& args, bool gro
         if (view.scalp && view.scalp->hasUVs()) offer("rootUV", 0, 2, nullptr);
         offer("color", 0, 3, nullptr);
     }
-    // With FeatherColor's iridescence: each strand's root normal (a feather's vane normal, else the
-    // scalp's under the root, else its first segment's direction), the normal the iridescence's
-    // angle is taken from (Arnold's root_normal user data, arnold_curves.h setStrandData).
+    // FeatherColor's underside color per point as one RGB attribute, underColor (its mix goes
+    // as the point channel underMix): what the material's underside reads (shading.py).
+    std::vector<float> underColors;
+    std::array<const std::vector<float>*, 3> underRgb{};
+    bool under = P > 0 && st.pointChannel(kUnderMixChannel) && st.pointChannel(kUnderMixChannel)->size() == P;
+    for (int k = 0; k < 3; ++k) {
+        underRgb[static_cast<std::size_t>(k)] = st.pointChannel(kUnderColorChannels[k]);
+        under = under && underRgb[static_cast<std::size_t>(k)] && underRgb[static_cast<std::size_t>(k)]->size() == P;
+    }
+    if (under) {
+        if (all || wanted.count("underColor")) {
+            underColors.resize(P * 3);
+            for (std::size_t i = 0; i < P; ++i) {
+                for (std::size_t k = 0; k < 3; ++k) underColors[i * 3 + k] = (*underRgb[k])[i];
+            }
+        }
+        offer("underColor", 1, 3, underColors.empty() ? nullptr : underColors.data());
+    }
+    // With FeatherColor's iridescence or underside: each strand's root normal (a feather's vane
+    // normal, else the scalp's under the root, else its first segment's direction), the normal the
+    // view's angle is taken from (Arnold's root_normal user data, arnold_curves.h setStrandData).
     std::vector<float> rootNormals;
     const std::vector<float>* iridescence = st.pointChannel(kIridescenceChannel);
-    if (iridescence && iridescence->size() == P && S) {
+    if (((iridescence && iridescence->size() == P) || under) && S) {
         if (all || wanted.count("rootNormal")) {
             rootNormals.resize(S * 3);
             const VaneNormals vanes(st);
@@ -877,6 +896,10 @@ std::unique_ptr<ExportJob> openExport(Session& s, const json& args) {
     const double start = optNumber(args, "startFrame", 1.0);
     const double step = optNumber(args, "step", 1.0);
     if (!(step > 0.0)) fail("bad_request", "step must be above 0");
+    // Points added where a strand turns more than this many degrees, so a tight coil renders round
+    // (export_view.h planCurveRefinement; 0 off): the strands' curves, never the guides.
+    const double refineAngle = optNumber(args, "refineAngle", kDefaultRefineAngle);
+    if (!(refineAngle >= 0.0)) fail("bad_request", "refineAngle must be 0 (off) or more");
     try {
         if (format == "usd") {
             UsdCurvesWriter::Options o;
@@ -896,6 +919,7 @@ std::unique_ptr<ExportJob> openExport(Session& s, const json& args) {
             } else {
                 fail("bad_request", "scales is mesh, instancer, both or none");
             }
+            o.refineAngle = static_cast<float>(refineAngle);
             job->usd = std::make_unique<UsdCurvesWriter>(job->path, name, o);
         } else if (format == "vrscene") {
             VrsceneWriter::Options o;
@@ -927,16 +951,20 @@ std::unique_ptr<ExportJob> openExport(Session& s, const json& args) {
                 const HierarchyPtr h = s.groom->hierarchy();
                 if (!h || h->findGroup(job->guideGroup) == kNoGroup) fail("not_found", "no guide group named " + job->guideGroup);
             }
+            AlembicCurvesWriter::Options guides;
+            guides.refineAngle = 0.0f;  // the guides as they are: read back as a guide cache
             job->abc = std::make_unique<AlembicCurvesWriter>(job->path, name + "Guides", frameToSeconds(start, job->fps),
-                                                             frameToSeconds(step, job->fps));
+                                                             frameToSeconds(step, job->fps), guides);
 #else
             fail("unsupported", "this helper was built without Alembic");
 #endif
         } else if (engine) {
 #if GROOMLAB_HAS_ALEMBIC
             job->unreal = format == "unrealGroom";
+            EngineExportOptions options = engineOptions(args, job->unreal);
+            options.refineAngle = static_cast<float>(refineAngle);
             job->engine = std::make_unique<EngineGroomWriter>(job->path, name, frameToSeconds(start, job->fps),
-                                                              frameToSeconds(step, job->fps), engineOptions(args, job->unreal));
+                                                              frameToSeconds(step, job->fps), options);
 #else
             fail("unsupported", "this helper was built without Alembic");
 #endif
@@ -944,8 +972,10 @@ std::unique_ptr<ExportJob> openExport(Session& s, const json& args) {
             if (scales != "mesh" && scales != "none") fail("bad_request", "scales is mesh or none (an instancer goes to USD)");
             job->withScales = scales == "mesh";
 #if GROOMLAB_HAS_ALEMBIC
+            AlembicCurvesWriter::Options curves;
+            curves.refineAngle = static_cast<float>(refineAngle);
             job->abc = std::make_unique<AlembicCurvesWriter>(job->path, name, frameToSeconds(start, job->fps),
-                                                             frameToSeconds(step, job->fps));
+                                                             frameToSeconds(step, job->fps), curves);
 #else
             fail("unsupported", "this helper was built without Alembic");
 #endif

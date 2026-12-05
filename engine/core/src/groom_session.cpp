@@ -459,6 +459,26 @@ void foldCompoundTimes(const GraphEdit::FlatCompounds& flat, std::map<std::strin
     }
     for (const auto& [compound, ms] : sums) times[compound] = ms;
 }
+// The notes Cards nodes left on the last card evaluation (`cards`: a triangle budget's, a thinned
+// bake's) joined to the view's, by node: the view's evaluation never builds cards, so they are not
+// there. Each part once (the view's own notes for the node are on the card evaluation too).
+void addCardNotes(const GraphDocument* cards, std::map<std::string, std::string>& notes) {
+    if (!cards) return;
+    const auto& cardNotes = cards->graph.lastNotes();
+    for (const auto& [name, id] : cards->nodesByName) {
+        const auto it = cardNotes.find(id);
+        if (it == cardNotes.end() || cards->graph.node(id).typeName() != "Cards") continue;
+        std::string& note = notes[name];
+        for (std::size_t start = 0; start <= it->second.size();) {
+            const std::size_t end = std::min(it->second.find("; ", start), it->second.size());
+            const std::string part = it->second.substr(start, end - start);
+            if (!part.empty() && note.find(part) == std::string::npos) note += (note.empty() ? "" : "; ") + part;
+            start = end + 2;
+        }
+        if (note.empty()) notes.erase(name);
+    }
+}
+
 void foldCompoundNotes(const GraphEdit::FlatCompounds& flat, std::map<std::string, std::string>& notes) {
     std::map<std::string, std::string> joined;
     for (const auto& [compound, output] : flat.output) {
@@ -2824,6 +2844,8 @@ std::string GroomSession::hairLookJson() const {
                           {"iridescent", look.iridescent},
                           {"iridescenceColor", {look.iridescenceColor[0], look.iridescenceColor[1], look.iridescenceColor[2]}},
                           {"iridescenceShift", look.iridescenceShift},
+                          {"underside", look.underside},
+                          {"undersideBand", kUndersideBand},
                           {"wet", look.wet},
                           {"lobes",
                            {{"specularTint", lobes.specularTint},
@@ -2926,7 +2948,8 @@ HairLook GroomSession::hairLook() const {
                 look.iridescenceColor = {c.x, c.y, c.z};
                 look.iridescenceShift = static_cast<float>(p.getDouble("iridescenceShift"));
             }
-            look.colorsByRgb = true;  // a pattern, a down color, iridescence: RGB
+            if (on(p, "underStrength")) look.underside = true;
+            look.colorsByRgb = true;  // a pattern, a down color, iridescence, an underside: RGB
         }
         if (op.typeName() == "Bands") look.colorsByRgb = true;
         if (op.typeName() == "Wet" || (op.typeName() == "Attribute" && p.getString("name") == kWetnessChannel)) look.wet = true;
@@ -3362,6 +3385,7 @@ GroomStats GroomSession::stats() const {
         // Each compound as the one node hosts show (its nodes inline): their times summed, how
         // the last of them ran, their notes, its output node's channels.
         foldCompoundTimes(flat_, out.times);
+        addCardNotes(cardDoc_.get(), out.notes);
         foldCompoundNotes(flat_, out.notes);
         for (const auto& [compound, output] : flat_.output) {
             const std::string prefix = compound + "/";
@@ -3436,6 +3460,7 @@ std::vector<std::pair<std::string, std::string>> GroomSession::nodeNotes() const
         auto it = notes.find(id);
         if (it != notes.end()) byName[name] = it->second;
     }
+    addCardNotes(cardDoc_.get(), byName);
     foldCompoundNotes(flat_, byName);
     out.assign(byName.begin(), byName.end());
     return out;

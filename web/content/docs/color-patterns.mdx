@@ -167,6 +167,20 @@ pattern.
   node exposes). See [Game export](/docs/game-export#color-patterns-in-engines) for the Unreal
   material.
 
+## Underside
+
+Real feathers are often a different color underneath. FeatherColor's **`underStrength`**
+(mappable, per point; 0 by default) and **`underColor`** (mappable) give each vane an underside:
+where the camera looks at a vane from below, the strands take the under color instead of the top
+color, with a short soft band where the vane turns edge-on. At 0 nothing is written, so grooms
+without an underside are unchanged.
+
+- **Shown in** the app, the Maya viewport (with GroomLab hair shading), Arnold (**Create Hair
+  Shader** adds the network: the camera ray against each strand's root normal) and Blender.
+- **Not shown in** V-Ray, RenderMan (it gets `under_color` and `under_mix` primvars to use in
+  your own network) or game cards, which stay one-sided. **Unreal strands** carry
+  `groom_under_color` and `groom_under_mix` per vertex.
+
 The `barred` feather design (`groomlab.add_feathers(groom, "barred")`) is a barred feather with
 a green iridescent outer vane and a white downy base: HairColor, FeatherColor and RenderData
 inside the design's compound.

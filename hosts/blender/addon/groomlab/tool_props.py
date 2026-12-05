@@ -949,6 +949,10 @@ class GroomLabGroomDisplay(bpy.types.PropertyGroup):
                              description=defs.tip("cards.show"))
     card_textures: BoolProperty(name=defs.label("cards.textures"), default=True, update=_cards_view,
                                 description=defs.tip("cards.textures"))
+    # Coverage error (Maya's displayCardCoverage, the app's Coverage; card_coverage.h): each card in
+    # its error's color, the numbers under the Cards node's actions.
+    card_coverage: BoolProperty(name=defs.label("cards.coverage"), default=False, update=_cards_view,
+                                description=defs.tip("cards.coverage"))
     scalp_bake: StringProperty(subtype="FILE_PATH",  # <folder>/<name>_ of the last Bake Scalp: the hair cap's maps
                                description="The prefix of the groom's last scalp bake (<prefix>ScalpColor.tga, "
                                            "<prefix>ScalpCoverage.tga)")

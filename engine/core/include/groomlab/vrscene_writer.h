@@ -41,8 +41,8 @@
 // Every frame should have the same strands and point counts (a rest mesh on a deforming scalp,
 // as for Alembic and USD); V-Ray cannot interpolate between lists of different lengths.
 //
-// Not written: instances and scales (USD carries them), FeatherColor's iridescence (Arnold's
-// network only), per-strand highlight variation (the specular, roughness and tilt channels: the
+// Not written: instances and scales (USD carries them), FeatherColor's iridescence and underside
+// (Arnold's network only), per-strand highlight variation (the specular, roughness and tilt channels: the
 // look's values for the whole groom), cameras, lights and render settings (the file is an asset to
 // include). The file is written to "<path>.tmp" and moved over `path` on close.
 

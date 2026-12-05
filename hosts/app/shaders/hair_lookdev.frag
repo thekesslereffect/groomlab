@@ -20,12 +20,14 @@
 layout(binding = 2) uniform sampler2D pointsTexture;   // (x, y, z, width): hair_points.glsl
 layout(binding = 3) uniform sampler2D strandsTexture;  // (melanin, redness, random, first point), (r, g, b, point count), (root normal, 0)
 layout(binding = 9) uniform sampler2D pointColorsTexture;  // (r, g, b, iridescence) a point, or one texel (hair.vert)
+layout(binding = 41) uniform sampler2D underTexture;  // FeatherColor's underside (r, g, b, mix) a point, or one texel: none
 vec3 vPosition;
 vec3 vTangent;
 vec4 vAttr;
 vec4 vPigment;
 vec3 vColor;
 vec3 vRootNormal;
+vec4 vUnder;
 #else
 layout(location = 0) in vec3 vPosition;
 layout(location = 1) in vec3 vTangent;
@@ -33,6 +35,7 @@ layout(location = 2) in vec4 vAttr;     // side, u, coverage, random
 layout(location = 3) in vec4 vPigment;  // melanin, redness, iridescence, wetness
 layout(location = 4) in vec3 vColor;    // colorR/G/B (the point's)
 layout(location = 5) in vec3 vRootNormal;
+layout(location = 6) in vec4 vUnder;    // FeatherColor's underside: rgb its color, a its mix (0: none)
 #endif
 
 layout(location = 0) out vec4 fragColor;
@@ -133,6 +136,7 @@ void main() {
     vPigment = vec4(d0.x, d0.y, look.x, look.y);
     vColor = own.rgb;
     vRootNormal = d2.xyz;
+    vUnder = textureSize(underTexture, 0).x == 4096 ? fetch(underTexture, point) : vec4(0.0);
 #endif
     float coverage = vAttr.z * specTT.w;
     bool stochastic = mod(specTRT.w, 2.0) >= 1.0;
@@ -182,6 +186,7 @@ void main() {
     h.rgb = vColor;
     h.rootNormal = vRootNormal;
     h.random = vAttr.w;
+    h.under = vUnder;
 
     vec2 shadowJitter = stochastic ? (rnd.yz - 0.5) * 2.0 : vec2(0.0);
     // (The maps count coverage-weighted hairs, 2.55 times the hairs a ray crosses that hair_bsdf.glsl's

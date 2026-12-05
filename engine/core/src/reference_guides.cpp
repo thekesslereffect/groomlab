@@ -28,6 +28,7 @@
 #include "groomlab/guide_rooting.h"
 #include "groomlab/hair_shell.h"
 #include "groomlab/lock_guides.h"
+#include "raster_internal.h"
 
 namespace groomlab {
 
@@ -342,30 +343,14 @@ void rasterize(const ScalpMesh& mesh, const ProjectedMesh& pm, int w, int h, std
         for (const auto& t : tris) {
             const std::size_t i0 = static_cast<std::size_t>(t[0]), i1 = static_cast<std::size_t>(t[1]), i2 = static_cast<std::size_t>(t[2]);
             if (!pm.ok[i0] || !pm.ok[i1] || !pm.ok[i2]) continue;
-            const float x0 = pm.u[i0], y0 = pm.v[i0], x1 = pm.u[i1], y1 = pm.v[i1], x2 = pm.u[i2], y2 = pm.v[i2];
-            const float minY = std::min({y0, y1, y2}), maxY = std::max({y0, y1, y2});
-            if (maxY < static_cast<float>(ylo) - 0.5f || minY > static_cast<float>(yhi) + 0.5f) continue;
-            const float minX = std::min({x0, x1, x2}), maxX = std::max({x0, x1, x2});
-            if (maxX < 0.0f || minX > static_cast<float>(w)) continue;
-            const float area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
-            if (std::abs(area) < 1e-12f) continue;
-            const int px0 = std::max(0, static_cast<int>(std::floor(minX))), px1 = std::min(w - 1, static_cast<int>(std::ceil(maxX)));
-            const int py0 = std::max(ylo, static_cast<int>(std::floor(minY))), py1 = std::min(yhi - 1, static_cast<int>(std::ceil(maxY)));
             const float iz0 = 1.0f / pm.z[i0], iz1 = 1.0f / pm.z[i1], iz2 = 1.0f / pm.z[i2];
-            for (int y = py0; y <= py1; ++y) {
-                const float cy = static_cast<float>(y) + 0.5f;
-                for (int x = px0; x <= px1; ++x) {
-                    const float cx = static_cast<float>(x) + 0.5f;
-                    const float w0 = ((x1 - cx) * (y2 - cy) - (x2 - cx) * (y1 - cy)) / area;
-                    const float w1 = ((x2 - cx) * (y0 - cy) - (x0 - cx) * (y2 - cy)) / area;
-                    const float w2 = 1.0f - w0 - w1;
-                    if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue;
-                    const float z = 1.0f / (w0 * iz0 + w1 * iz1 + w2 * iz2);
-                    const std::size_t at = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
-                    if (z < depth[at]) depth[at] = z;
-                    if (cover) (*cover)[at] = 1;
-                }
-            }
+            detail::rasterTriangle(pm.u[i0], pm.v[i0], pm.u[i1], pm.v[i1], pm.u[i2], pm.v[i2], w, ylo, yhi,
+                                   [&](int x, int y, float w0, float w1, float w2) {
+                                       const float z = 1.0f / (w0 * iz0 + w1 * iz1 + w2 * iz2);
+                                       const std::size_t at = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+                                       if (z < depth[at]) depth[at] = z;
+                                       if (cover) (*cover)[at] = 1;
+                                   });
         }
     }, 1);
 }
@@ -4612,22 +4597,12 @@ PhotoComparison compareToPhoto(const ScalpMesh& scalp, const StrandSet& strands,
         for (std::size_t i = 1; i < count; ++i) {
             float u0 = 0, v0 = 0, z0 = 0, u1 = 0, v1 = 0, z1 = 0;
             if (!camera.project(p[i - 1], u0, v0, &z0) || !camera.project(p[i], u1, v1, &z1)) continue;
-            const float len = std::max(std::abs(u1 - u0), std::abs(v1 - v0));
-            const int steps = std::max(1, static_cast<int>(std::ceil(len)));
-            for (int k = 0; k <= steps; ++k) {
-                const float t = static_cast<float>(k) / static_cast<float>(steps);
-                const float u = u0 + (u1 - u0) * t, v = v0 + (v1 - v0) * t, z = z0 + (z1 - z0) * t;
-                const int r = static_cast<int>(std::ceil(radius));
-                for (int dy = -r; dy <= r; ++dy)
-                    for (int dx = -r; dx <= r; ++dx) {
-                        if (static_cast<float>(dx * dx + dy * dy) > radius * radius + 0.25f) continue;
-                        const int x = static_cast<int>(u) + dx, y = static_cast<int>(v) + dy;
-                        if (x < 0 || y < 0 || x >= w || y >= h) continue;
-                        const std::size_t at = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
-                        if (z > depth[at] + 0.002f * z) continue;  // (behind the head)
-                        drawn[at] = 1;
-                    }
-            }
+            detail::rasterThickSegment(u0, v0, u1, v1, radius, w, h, [&](int x, int y, float t) {
+                const float z = z0 + (z1 - z0) * t;
+                const std::size_t at = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+                if (z > depth[at] + 0.002f * z) return;  // (behind the head)
+                drawn[at] = 1;
+            });
         }
     }
     // The gaps between strands closed (a silhouette, as the photo's mask is one).

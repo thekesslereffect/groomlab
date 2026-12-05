@@ -97,6 +97,7 @@ BINDINGS = {
     "cards.stats": ("groomlab.card_stats", {}),
     "cards.show": ("prop:groom.groomlab_tools.show_cards", {}),
     "cards.textures": ("prop:groom.groomlab_tools.card_textures", {}),
+    "cards.coverage": ("prop:groom.groomlab_tools.card_coverage", {}),
     "cards.bakeMaps": ("groomlab.cards_bake", {}),
     "cards.bakeScalp": ("groomlab.cards_bake_scalp", {}),
     "node.bakeToGuides": ("groomlab.bake_to_guides", {}),

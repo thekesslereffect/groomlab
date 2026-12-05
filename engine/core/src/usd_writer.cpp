@@ -225,6 +225,8 @@ struct UsdCurvesWriter::Impl {
     bool scaleMesh = false, scaleInstancer = false, hideStrands = false;
     std::vector<std::string> scalePrototypes;
     std::size_t scaleStart = 0, scaleInstanceStart = 0;
+    CurveRefiner refiner;  // Options::refineAngle's, planned on the first frame
+    StrandSet refined;     // the frame's strands refined, when they are
     std::size_t frames = 0;
     double firstFrame = 0.0;
     double lastFrame = 0.0;
@@ -262,6 +264,7 @@ UsdCurvesWriter::UsdCurvesWriter(const std::string& path, const std::string& nam
     impl_->tmp = tempPathFor(impl_->path);
     impl_->name = usdIdentifier(name.empty() ? "groom" : name);
     impl_->options = options;
+    impl_->refiner.setRefineAngle(options.refineAngle);
     // Fail now, not after every frame; the target itself is untouched until close().
     std::ofstream probe(impl_->tmp, std::ios::binary | std::ios::trunc);
     if (!probe) throw UsdError("cannot write '" + path + "'");
@@ -278,10 +281,14 @@ UsdCurvesWriter::~UsdCurvesWriter() {
 
 std::size_t UsdCurvesWriter::frameCount() const { return impl_->frames; }
 
-void UsdCurvesWriter::writeFrame(double frame, const StrandSet& strands, const ScalpMesh* scalp, const ScaleMesh* scales) {
+void UsdCurvesWriter::writeFrame(double frame, const StrandSet& input, const ScalpMesh* scalp, const ScaleMesh* scales) {
     Impl& d = *impl_;
     if (d.closed) throw UsdError("writeFrame after close");
     if (d.frames > 0 && frame <= d.lastFrame) throw UsdError("frames must increase");
+
+    // The curves with points where they turn sharply (Options::refineAngle), the same on every
+    // frame; the instances are placed on the strands as they are.
+    const StrandSet& strands = d.refiner.apply(input, d.refined);
 
     // displayColor: the hair's appearance (no per-point colors: not written).
     const ExportView view = describeExport(strands, scalp, kExportBounds | kExportAppearanceColors);
@@ -539,10 +546,10 @@ void UsdCurvesWriter::writeFrame(double frame, const StrandSet& strands, const S
         // Only prototypes known from the first frame; others are left out (and the scales:
         // their own prims).
         std::vector<InstanceSet::Placed> placed;
-        if (strands.instances()) {
-            for (const auto& p : strands.instances()->resolve(strands)) {
+        if (input.instances()) {
+            for (const auto& p : input.instances()->resolve(input)) {
                 if (!p.meshed && p.prototype < d.prototypes.size() &&
-                    strands.instances()->prototypes[p.prototype] == d.prototypes[p.prototype]) {
+                    input.instances()->prototypes[p.prototype] == d.prototypes[p.prototype]) {
                     placed.push_back(p);
                 }
             }

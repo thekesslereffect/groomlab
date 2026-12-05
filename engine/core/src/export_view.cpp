@@ -197,6 +197,202 @@ StrandSet exportCopy(const StrandSet& strands, float scale, std::size_t pointsPe
 
 namespace {
 
+// How far the strand turns at its interior point p[1], in radians, as its cosine first: the angle
+// between the segments in and out of it (0 where either has no length).
+float turnCosine(const Vec3f& a, const Vec3f& b, const Vec3f& c) {
+    const Vec3f in = b - a, out = c - b;
+    const float lengths = in.length() * out.length();
+    return lengths > 0.0f ? std::clamp(in.dot(out) / lengths, -1.0f, 1.0f) : 1.0f;
+}
+
+bool finitePoints(const Vec3f* p, std::size_t n) {
+    for (std::size_t k = 0; k < n; ++k) {
+        if (!std::isfinite(p[k].x) || !std::isfinite(p[k].y) || !std::isfinite(p[k].z)) return false;
+    }
+    return true;
+}
+
+// In double: a circle's center can lie far from its points (a gentle turn), and the arc's points
+// come back to them as a difference of large numbers.
+struct Vec3d {
+    double x = 0.0, y = 0.0, z = 0.0;
+    Vec3d() = default;
+    Vec3d(double a, double b, double c) : x(a), y(b), z(c) {}
+    explicit Vec3d(const Vec3f& v) : x(v.x), y(v.y), z(v.z) {}
+    Vec3d operator+(const Vec3d& o) const { return {x + o.x, y + o.y, z + o.z}; }
+    Vec3d operator-(const Vec3d& o) const { return {x - o.x, y - o.y, z - o.z}; }
+    Vec3d operator*(double s) const { return {x * s, y * s, z * s}; }
+    double dot(const Vec3d& o) const { return x * o.x + y * o.y + z * o.z; }
+    Vec3d cross(const Vec3d& o) const { return {y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x}; }
+};
+
+// The point a share `t` of the way from `from` to `to` (two of a, b, c, next to each other in that
+// order) along the circle through a, b and c, the arc between them that does not pass the third
+// point; along the straight line when the three are in a line (or two coincide).
+Vec3d alongCircle(const Vec3d& a, const Vec3d& b, const Vec3d& c, const Vec3d& from, const Vec3d& to, double t) {
+    const Vec3d ab = b - a, ac = c - a;
+    const Vec3d normal = ab.cross(ac);
+    const double area = normal.dot(normal);
+    // Nearly in a line (a turn of a hundredth of a degree): the circle is a line there.
+    if (!(area > 3e-8 * ab.dot(ab) * ac.dot(ac))) return from + (to - from) * t;
+    const Vec3d center = a + (normal.cross(ab) * ac.dot(ac) + ac.cross(normal) * ab.dot(ab)) * (0.5 / area);
+    const Vec3d axis = normal * (1.0 / std::sqrt(area));
+    const Vec3d start = from - center, end = to - center;
+    // a, b, c go round the axis anticlockwise: so does the arc from `from` to `to`.
+    double angle = std::atan2(start.cross(end).dot(axis), start.dot(end));
+    if (angle < 0.0) angle += 2.0 * 3.14159265358979323846;
+    const double turn = angle * t, cosine = std::cos(turn), sine = std::sin(turn);
+    return center + start * cosine + axis.cross(start) * sine + axis * (axis.dot(start) * (1.0 - cosine));
+}
+
+template <class T>
+void refineLinear(const T* values, std::size_t count, const std::uint8_t* added, T* out) {
+    std::size_t at = 0;
+    for (std::size_t k = 0; k < count; ++k) {
+        out[at++] = values[k];
+        const int extra = added[k];
+        if (extra == 0 || k + 1 >= count) continue;
+        const int pieces = extra + 1;
+        for (int j = 1; j <= extra; ++j) {
+            const float f = static_cast<float>(j) / static_cast<float>(pieces);
+            out[at++] = values[k] * (1.0f - f) + values[k + 1] * f;
+        }
+    }
+}
+
+}  // namespace
+
+CurveRefinement planCurveRefinement(const StrandSet& strands, float refineAngle) {
+    CurveRefinement plan;
+    plan.offsets = strands.offsets();
+    const std::size_t count = strands.strandCount();
+    if (!(refineAngle > 0.0f) || refineAngle >= 180.0f || count == 0) return plan;
+    const float limit = refineAngle * 3.14159265358979f / 180.0f;
+    const float limitCosine = std::cos(limit);
+    plan.added.assign(strands.pointCount(), 0);
+    std::vector<std::size_t> extra(count, 0);  // per strand: the points it gets
+    parallelFor(0, count, [&](std::size_t s) {
+        const std::size_t n = strands.strandPointCount(s);
+        if (n < 3) return;  // a strand of one segment never turns
+        const Vec3f* p = strands.strandPoints(s);
+        std::uint8_t* added = plan.added.data() + strands.strandBegin(s);
+        // A quick pass first: most strands turn under the limit everywhere.
+        bool sharp = false;
+        for (std::size_t k = 1; k + 1 < n && !sharp; ++k) sharp = turnCosine(p[k - 1], p[k], p[k + 1]) < limitCosine;
+        if (!sharp || !finitePoints(p, n)) return;
+        float before = 0.0f;  // the turn at the segment's first point (none at the root)
+        std::size_t total = 0;
+        for (std::size_t k = 0; k + 1 < n; ++k) {
+            const float after = k + 2 < n ? std::acos(turnCosine(p[k], p[k + 1], p[k + 2])) : 0.0f;
+            const float turn = std::max(before, after);
+            if (turn > limit) {
+                const float pieces = std::ceil(turn / limit);
+                added[k] = static_cast<std::uint8_t>(std::min<float>(pieces - 1.0f, static_cast<float>(kMaxRefinePoints)));
+                total += added[k];
+            }
+            before = after;
+        }
+        extra[s] = total;
+    }, 256);
+    std::size_t sum = 0;
+    plan.refinedOffsets.resize(count + 1);
+    plan.refinedOffsets[0] = 0;
+    for (std::size_t s = 0; s < count; ++s) {
+        sum += extra[s];
+        plan.refinedOffsets[s + 1] = plan.offsets[s + 1] + sum;
+    }
+    if (sum == 0) {  // nothing turns enough: the strands as they are
+        plan.added.clear();
+        plan.refinedOffsets.clear();
+    }
+    return plan;
+}
+
+void refineStrandPoints(const Vec3f* p, std::size_t count, const std::uint8_t* added, Vec3f* out) {
+    std::size_t at = 0;
+    for (std::size_t k = 0; k < count; ++k) {
+        out[at++] = p[k];  // the strand's own points exactly
+        const int extra = added[k];
+        if (extra == 0 || k + 1 >= count) continue;
+        // Catmull-Rom's curve is the blend of the parabolas through each three neighbouring points
+        // (Overhauser's construction); this one blends the circles through them, so a coil's
+        // turns come out round however few points a turn it has (a parabola through three points
+        // of a circle cuts well inside it). Past a strand's end, the one circle there is.
+        const Vec3d from(p[k]), to(p[k + 1]);
+        const bool before = k > 0, after = k + 2 < count;  // (a strand gets points only with three or more)
+        for (int j = 1; j <= extra; ++j) {
+            const double t = static_cast<double>(j) / static_cast<double>(extra + 1);
+            const Vec3d in = before ? alongCircle(Vec3d(p[k - 1]), from, to, from, to, t) : Vec3d();
+            const Vec3d on = after ? alongCircle(from, to, Vec3d(p[k + 2]), from, to, t) : Vec3d();
+            const Vec3d q = !before ? on : !after ? in : in * (1.0 - t) + on * t;
+            out[at++] = Vec3f(static_cast<float>(q.x), static_cast<float>(q.y), static_cast<float>(q.z));
+        }
+    }
+}
+
+void refineStrandValues(const float* values, std::size_t count, const std::uint8_t* added, float* out) {
+    refineLinear(values, count, added, out);
+}
+
+StrandSet refineCurves(const StrandSet& strands, const CurveRefinement& plan) {
+    if (plan.empty() || !plan.fits(strands)) return strands;
+    const std::size_t count = strands.strandCount();
+    std::vector<std::size_t> counts(count);
+    for (std::size_t s = 0; s < count; ++s) counts[s] = plan.refinedOffsets[s + 1] - plan.refinedOffsets[s];
+    // The same strands (IDs, roots, strand channels, instances and layers shared) at the new counts.
+    StrandSet out = strands;
+    out.relayout(counts);
+    const bool widths = strands.widths().size() == strands.pointCount();
+    std::vector<std::pair<const float*, float*>> channels;
+    for (const std::string& name : strands.pointChannelNames()) {
+        const std::vector<float>& from = *strands.pointChannel(name);
+        std::vector<float>& to = *out.mutablePointChannel(name);
+        to.resize(plan.pointCount());
+        if (from.size() == strands.pointCount()) {
+            channels.emplace_back(from.data(), to.data());
+        } else {
+            std::fill(to.begin(), to.end(), strands.pointChannelDefault(name));
+        }
+    }
+    Vec3f* points = out.mutablePositions().data();
+    std::vector<float>& outWidths = out.mutableWidths();
+    outWidths.resize(plan.pointCount());
+    if (!widths) std::fill(outWidths.begin(), outWidths.end(), 1.0f);
+    parallelFor(0, count, [&](std::size_t s) {
+        const std::size_t begin = plan.offsets[s], n = plan.offsets[s + 1] - begin, to = plan.refinedOffsets[s];
+        const std::uint8_t* added = plan.added.data() + begin;
+        refineStrandPoints(strands.positions().data() + begin, n, added, points + to);
+        if (widths) refineLinear(strands.widths().data() + begin, n, added, outWidths.data() + to);
+        for (const auto& [from, into] : channels) refineLinear(from + begin, n, added, into + to);
+    }, 256);
+    return out;
+}
+
+std::vector<Vec3f> refinePointValues(const std::vector<Vec3f>& values, const CurveRefinement& plan) {
+    if (plan.empty() || values.size() != plan.offsets.back()) return values;
+    std::vector<Vec3f> out(plan.pointCount());
+    const std::size_t count = plan.offsets.size() - 1;
+    parallelFor(0, count, [&](std::size_t s) {
+        const std::size_t begin = plan.offsets[s];
+        refineLinear(values.data() + begin, plan.offsets[s + 1] - begin, plan.added.data() + begin,
+                     out.data() + plan.refinedOffsets[s]);
+    }, 256);
+    return out;
+}
+
+const StrandSet& CurveRefiner::apply(const StrandSet& strands, StrandSet& held) {
+    if (!(angle_ > 0.0f)) return strands;
+    if (!planned_ || !plan_.fits(strands)) {
+        plan_ = planCurveRefinement(strands, angle_);
+        planned_ = true;
+    }
+    if (plan_.empty()) return strands;
+    held = refineCurves(strands, plan_);
+    return held;
+}
+
+namespace {
+
 constexpr const char* kFeatherIdName = "featherId";
 constexpr const char* kIsShaftName = "isShaft";
 

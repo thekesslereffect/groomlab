@@ -138,11 +138,30 @@ inline void setCurves(AtNode* curves, const ExportView& view, unsigned keys, flo
 
 // Fills one key of the node's points array from `s`, or from the strands an
 // LOD plan keeps of it (`plan` made on the same topology), without copying
-// them into a StrandSet first. False when the topology differs from the
-// array's (the caller keeps the existing key).
-inline bool setPointsKey(AtNode* curves, const StrandSet& s, unsigned key, const LodPlan* plan = nullptr) {
+// them into a StrandSet first; with `refine` (planned on the curves' strands: the kept ones, in
+// order), each strand refined as the curves' first key was (export_view.h planCurveRefinement).
+// False when the topology differs from the array's (the caller keeps the existing key).
+inline bool setPointsKey(AtNode* curves, const StrandSet& s, unsigned key, const LodPlan* plan = nullptr,
+                         const CurveRefinement* refine = nullptr) {
     AtArray* points = AiNodeGetArray(curves, AtString("points"));
     if (!points || key >= AiArrayGetNumKeys(points)) return false;
+    if (refine && !refine->empty()) {
+        const std::size_t count = plan ? plan->kept.size() : s.strandCount();
+        if (refine->offsets.size() != count + 1 || AiArrayGetNumElements(points) != refine->pointCount()) return false;
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::size_t strand = plan ? plan->kept[i] : i;
+            if (strand >= s.strandCount() || s.strandPointCount(strand) != refine->offsets[i + 1] - refine->offsets[i]) return false;
+        }
+        auto* out = static_cast<Vec3f*>(AiArrayMapKey(points, static_cast<uint8_t>(key)));
+        if (!out) return false;
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::size_t strand = plan ? plan->kept[i] : i;
+            refineStrandPoints(s.strandPoints(strand), s.strandPointCount(strand), refine->added.data() + refine->offsets[i],
+                               out + refine->refinedOffsets[i]);
+        }
+        AiArrayUnmap(points);
+        return true;
+    }
     if (!plan) {
         if (AiArrayGetNumElements(points) != s.pointCount()) return false;
         return AiArraySetKey(points, static_cast<uint8_t>(key), s.positions().data());
@@ -181,6 +200,9 @@ inline bool curvesModeKnown(int mode) { return mode == 0 || mode == 1; }
 // RGB holding a direction, as user_data_rgb reads it: a feather's vane normal,
 // else the scalp's at each root, `scalp` given, else each strand's first
 // segment): what create_hair_shader's iridescence network reads. With
+// FeatherColor's underside channels: under_color (varying RGB) and under_mix
+// (varying FLOAT), root_normal with them: create_hair_shader's underside
+// network. With
 // RenderData's opacity channel: opacity (varying FLOAT), the curves not opaque
 // when any point is below 1. With Wet's wetness channel: wetness (varying
 // FLOAT). The view
@@ -255,13 +277,32 @@ inline void setStrandData(AtNode* curves, const ExportView& view, const ScalpMes
     } else if (AiNodeLookUpUserParameter(curves, colorName)) {
         AiNodeResetParameter(curves, colorName.c_str());  // a re-export without color: none left behind
     }
-    // The structural color's share per point, and the normal its angle is taken from.
+    // The structural color's share per point, FeatherColor's underside (its color and mix per
+    // point), and the normal both take the view's angle from.
     const AtString iridescenceName("iridescence"), normalName("root_normal");
+    const AtString underColorName("under_color"), underMixName("under_mix");
     const std::vector<float>* iridescence = view.pointChannel(kIridescenceChannel);
-    if (iridescence && pointCount > 0 &&
-        declare(iridescenceName, "varying FLOAT", AI_USERDEF_VARYING, AI_TYPE_FLOAT) &&
-        declare(normalName, "uniform RGB", AI_USERDEF_UNIFORM, AI_TYPE_RGB)) {
-        AiNodeSetArray(curves, iridescenceName, AiArrayConvert(pointCount, 1, AI_TYPE_FLOAT, iridescence->data()));
+    std::array<const std::vector<float>*, 3> underRgb{};
+    for (int k = 0; k < 3; ++k) underRgb[static_cast<std::size_t>(k)] = view.pointChannel(kUnderColorChannels[k]);
+    const std::vector<float>* underMix = view.pointChannel(kUnderMixChannel);
+    const bool under = underRgb[0] && underRgb[1] && underRgb[2] && underMix && pointCount > 0 &&
+                       declare(underColorName, "varying RGB", AI_USERDEF_VARYING, AI_TYPE_RGB) &&
+                       declare(underMixName, "varying FLOAT", AI_USERDEF_VARYING, AI_TYPE_FLOAT);
+    if (under) {
+        AtArray* colors = AiArrayAllocate(pointCount, 1, AI_TYPE_RGB);
+        auto* c = static_cast<AtRGB*>(AiArrayMap(colors));
+        for (uint32_t i = 0; i < pointCount; ++i) c[i] = AtRGB((*underRgb[0])[i], (*underRgb[1])[i], (*underRgb[2])[i]);
+        AiArrayUnmap(colors);
+        AiNodeSetArray(curves, underColorName, colors);
+        AiNodeSetArray(curves, underMixName, AiArrayConvert(pointCount, 1, AI_TYPE_FLOAT, underMix->data()));
+    } else {
+        for (const AtString& name : {underColorName, underMixName}) {
+            if (!AiNodeEntryLookUpParameter(entry, name) && AiNodeLookUpUserParameter(curves, name)) AiNodeResetParameter(curves, name.c_str());
+        }
+    }
+    const bool iridescent = iridescence && pointCount > 0 && declare(iridescenceName, "varying FLOAT", AI_USERDEF_VARYING, AI_TYPE_FLOAT);
+    if (iridescent) AiNodeSetArray(curves, iridescenceName, AiArrayConvert(pointCount, 1, AI_TYPE_FLOAT, iridescence->data()));
+    if ((iridescent || under) && declare(normalName, "uniform RGB", AI_USERDEF_UNIFORM, AI_TYPE_RGB)) {
         AtArray* normals = AiArrayAllocate(strandCount, 1, AI_TYPE_RGB);
         auto* n = static_cast<AtRGB*>(AiArrayMap(normals));
         const VaneNormals vanes(s);
@@ -274,6 +315,12 @@ inline void setStrandData(AtNode* curves, const ExportView& view, const ScalpMes
     } else {
         for (const AtString& name : {iridescenceName, normalName}) {
             if (!AiNodeEntryLookUpParameter(entry, name) && AiNodeLookUpUserParameter(curves, name)) AiNodeResetParameter(curves, name.c_str());
+        }
+    }
+    if (!iridescent && under) {
+        // (root_normal for the underside alone: the iridescence a re-export left behind goes.)
+        if (!AiNodeEntryLookUpParameter(entry, iridescenceName) && AiNodeLookUpUserParameter(curves, iridescenceName)) {
+            AiNodeResetParameter(curves, iridescenceName.c_str());
         }
     }
     // RenderData's opacity per point (varying FLOAT, what create_hair_shader's aiUserDataFloat

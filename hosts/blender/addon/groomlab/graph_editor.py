@@ -972,8 +972,27 @@ def draw_pinned_actions(layout, context, node):
             graph_ui.draw_prepared(row, graph_ui.prepare([item], ctx, "nodeActions"))
         else:
             menu.draw_action(row, item, context)
+    if node.gl_type == "Cards":
+        _draw_card_coverage(col, node)
     col.separator()
     return [i["id"] for i in items]
+
+
+def _draw_card_coverage(layout, node):
+    """Under a Cards node's actions with Coverage error on: the groom's totals and the worst cards
+    (the helper's card_view "coverage" text, every host's: card_coverage.h cardCoverageText)."""
+    from . import groom
+    scalp = _node_scalp(node)
+    if scalp is None or not scalp.groomlab_tools.card_coverage:
+        return
+    rt = groom.runtime_if_any(scalp)
+    coverage = (rt.cards_view or {}).get("coverage") if rt is not None else None
+    lines = (coverage or {}).get("text", "").splitlines() if coverage else []
+    if not scalp.groomlab_tools.show_cards:
+        lines = ["Show cards to measure the coverage"]
+    box = layout.column(align=True)
+    for line in lines:
+        box.label(text=line)
 
 
 def _preset_entries(entry):

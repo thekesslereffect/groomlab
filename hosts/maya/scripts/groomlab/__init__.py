@@ -104,7 +104,7 @@ from groomlab.transfer import (transfer_groom, get_transfer_markers, set_transfe
                                snap_markers)
 from groomlab.cards import (  # noqa: F401
     CARD_MAPS, CARD_MAP_PRESET, CARD_NORMALS_NOTE, CARD_PRESETS, CARD_TINT_NOTE, FEATHER_CARD_NOTE, FEATHER_CARD_PRESETS,
-    SCALP_MAPS, bake_card_maps, bake_cards, bake_scalp, card_display, card_map_presets, card_map_sources,
+    SCALP_MAPS, bake_card_maps, bake_cards, bake_scalp, card_coverage, card_display, card_map_presets, card_map_sources,
     delete_card_map_preset, save_card_map_preset, card_material, card_mesh, card_node_kind, card_stats, cards_preset,
     compare_cards, create_card_mesh, create_cards, feather_card_triangles, scalp_cap, _card_maps, _preset_params)
 from groomlab.exports import (  # noqa: F401

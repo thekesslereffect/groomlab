@@ -74,6 +74,37 @@ def node_actions(self, name):
         textures.setChecked(bool(groom) and bool(cmds.getAttr(groom + ".displayCardTextures")))
         textures.toggled.connect(lambda on: groom and groomlab.card_display(groom, textures=on))
         buttons.append(textures)
+        # Coverage error (every host's, engine/ui's cards.coverage): each card colored by how well
+        # it covers its strands, the groom's totals and the worst cards on the line under it.
+        coverage = QtWidgets.QCheckBox(definitions.label("cards.coverage"))
+        coverage.setObjectName("nodeAction_ShowCardCoverage")
+        coverage.setToolTip(definitions.tip("cards.coverage"))
+        coverage_on = bool(groom) and bool(cmds.getAttr(groom + ".displayCardCoverage"))
+        coverage.setChecked(coverage_on)
+        coverage_text = QtWidgets.QLabel("")
+        coverage_text.setObjectName("nodeAction_CardCoverage")
+        coverage_text.setWordWrap(True)
+        coverage_text.setStyleSheet("color: %s;" % _ge.MUTED.name())
+        coverage_text.setToolTip("The cards' coverage error (each card's strands against its quads in 13 views): "
+                                 "IoU, excess (card over no hair), see-through (hair no card covers)")
+
+        def show_coverage(on, label=coverage_text, switch=True):
+            # (switch: the attribute set, an undoable edit; the panel's own build only reads.)
+            measured = (groomlab.card_coverage(groom, show=on if switch else None) or {}) if groom else {}
+            label.setText(measured.get("text", "Show cards to measure the coverage") if on else "")
+            label.setVisible(bool(on))
+
+        coverage.toggled.connect(lambda on: show_coverage(on))
+        buttons.append(None)
+        buttons.append(coverage)
+        buttons.append(coverage_text)  # (a row of its own; Density and LOD on the next)
+        if coverage_on and stats["cards"]:
+            try:
+                show_coverage(True, switch=False)
+            except RuntimeError:
+                coverage_text.setVisible(False)
+        else:
+            coverage_text.setVisible(False)
         # The share of the strands the viewport's cards are made from (the groom's cardDensity; it
         # left the Attribute Editor for here, beside the cards it sets).
         density = QtWidgets.QDoubleSpinBox()

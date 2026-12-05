@@ -112,6 +112,7 @@ private:
     QSpinBox* last_ = nullptr;
     QDoubleSpinBox* step_ = nullptr;
     ValueSlider* density_ = nullptr;
+    ValueSlider* refineAngle_ = nullptr;  // points where strands turn sharply (ExportOptions::refineAngle)
     QWidget* engineOptions_ = nullptr;  // Unreal's and Unity's: groups, shafts, barbs
     QCheckBox* groups_ = nullptr;
     QComboBox* shafts_ = nullptr;

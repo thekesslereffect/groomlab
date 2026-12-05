@@ -113,6 +113,9 @@ struct Primvar {
 //   hair_color     uniform color   the RGB (export_view.h strandColors); vertex color with the
 //                                  color nodes' per-point color (a tip, bands, a pattern)
 //   opacity, wetness, iridescence  vertex float, from the point channels of those names
+//   under_color    vertex color    FeatherColor's underside color (kUnderColorChannels), and
+//   under_mix      vertex float    its mix (kUnderMixChannel), when the strands carry them: data
+//                                  only (the network GroomLab makes shades no side of a vane)
 //   rman_melanin, rman_redness     PxrHairColor's pigment (pxrHairColorPigment; vertex with a
 //                                  per-point wetness, else uniform)
 //   rman_dye       constant color  the HairColor's dye

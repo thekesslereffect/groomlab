@@ -22,6 +22,7 @@ std::size_t writeSimulationCache(const GroomSession& session, const std::string&
     }
     AlembicCurvesWriter::Options options;
     options.pointChannels = true;  // the wetness, with water or rain
+    options.refineAngle = 0.0f;    // the guides' own points: the cache is read back as they were
     AlembicCurvesWriter writer(path, node, frameToSeconds(first, fps), frameToSeconds(1.0, fps), options);
     const int count = last - first + 1;
     for (int f = first; f <= last; ++f) {

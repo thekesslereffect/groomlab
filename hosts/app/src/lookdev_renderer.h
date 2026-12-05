@@ -62,6 +62,10 @@ struct HairBuffers {
     // (hairPointColored: a tip color, Bands, FeatherColor's patterns); else empty.
     std::vector<float> pointColors;
     bool pointColored = false;
+    // 4 per point, FeatherColor's underside (r g b its color, its mix), when the strands carry one
+    // (hairUndersided); else empty.
+    std::vector<float> underColors;
+    bool undersided = false;
     std::vector<std::uint32_t> strip, list;
     std::size_t pointCount = 0, strandCount = 0;
     Bounds bounds;
@@ -69,6 +73,9 @@ struct HairBuffers {
 // Whether a strand set has colors of its own per point (HairColor's colorR/G/B point channels)
 // or an iridescence channel: what HairBuffers::pointColors holds.
 bool hairPointColored(const StrandSet& strands);
+// Whether a strand set carries FeatherColor's underside (export_view.h kUnderColorChannels and
+// kUnderMixChannel): what HairBuffers::underColors holds.
+bool hairUndersided(const StrandSet& strands);
 // Builds them from a strand set (parallel over strands): the tangents central differences,
 // the channels melanin / melaninRedness / colorR,G,B (their defaults where the set lacks
 // them: HairColor's brown), the root normals from the scalp (null, or a root off it: the
@@ -81,9 +88,11 @@ HairBuffers buildHairBuffers(const StrandSet& strands, const ScalpMesh* scalp, H
 void buildHairIndices(const StrandSet& strands, HairIndices indices, HairBuffers& b);
 // The same for strands [first, end) alone: their point entries (4 floats a point, from strand
 // `first`'s first point on) and strand entries (12 a strand), as a partial upload writes them
-// (DisplayItem::updated's runs), and with `pointColors` their per-point colors (4 floats a point).
+// (DisplayItem::updated's runs), with `pointColors` their per-point colors (4 floats a point) and
+// with `underColors` their underside (4 floats a point).
 void buildHairRange(const StrandSet& strands, const ScalpMesh* scalp, std::size_t first, std::size_t end, std::vector<float>& points,
-                    std::vector<float>& strandData, Bounds* bounds, std::vector<float>* pointColors = nullptr);
+                    std::vector<float>& strandData, Bounds* bounds, std::vector<float>* pointColors = nullptr,
+                    std::vector<float>* underColors = nullptr);
 
 // How a strand set differs from the one shown before it (ViewResult::strandsSerial,
 // changesBase, strandsChanges): the lookdev textures holding the strands of serial
@@ -320,8 +329,9 @@ private:
     std::size_t drawnStrands_ = 0;
     bool uploadPartial_ = false, uploadedThisFrame_ = false;
     std::size_t uploadStrands_ = 0, uploads_ = 0;
-    QByteArray pointsScratch_, strandsScratch_, pointColorsScratch_;  // the textures' padded rows, kept between whole uploads
+    QByteArray pointsScratch_, strandsScratch_, pointColorsScratch_, underColorsScratch_;  // the textures' padded rows, kept between whole uploads
     bool pointColored_ = false;  // the point colors texture holds a texel a point (HairBuffers::pointColored)
+    bool undersided_ = false;    // the underside texture holds a texel a point (HairBuffers::undersided)
     HairMaterial material_;
     LightingSetup lighting_;
     std::vector<SurfacePtr> surfaces_;

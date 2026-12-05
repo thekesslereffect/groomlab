@@ -185,6 +185,7 @@ MObject GroomShape::aDisplayCards;
 MObject GroomShape::aDisplayMesh;
 MObject GroomShape::aCardMaps;
 MObject GroomShape::aDisplayCardTextures;
+MObject GroomShape::aDisplayCardCoverage;
 MObject GroomShape::aDisplayOverlaysOnTop;
 MObject GroomShape::aRenderMode;
 MObject GroomShape::aStrandColorMode;
@@ -1169,6 +1170,10 @@ MStatus GroomShape::initialize() {
     aDisplayCardTextures = nAttr.create("displayCardTextures", "gldct", MFnNumericData::kBoolean, true, &status);
     CHECK_MSTATUS_AND_RETURN_IT(status);
     nAttr.setStorable(true);
+    aDisplayCardCoverage = nAttr.create("displayCardCoverage", "gldcv", MFnNumericData::kBoolean, false, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    nAttr.setStorable(true);
+    nAttr.setKeyable(false);
     aOutCards = tAttr.create("outCards", "glocd", MFnData::kMesh, MObject::kNullObj, &status);
     CHECK_MSTATUS_AND_RETURN_IT(status);
     tAttr.setWritable(false);
@@ -1209,7 +1214,7 @@ MStatus GroomShape::initialize() {
 
     for (MObject* attr : {&aInMesh, &aRestMesh, &aFollowScalp, &aScalpTopology, &aScalpSplit, &aScaleSource, &aScaleReference, &aScaleTransformReference, &aGroomScale, &aScaleArea, &aScaleTransform, &aColliderMeshes, &aExtraScalps, &aRenderDensity, &aRenderWidthScale, &aRenderLengthScale, &aRenderView, &aSimGuides, &aGuideCache, &aGuideCacheObject, &aSimCaches, &aTransferMarkers, &aGuideCurves, &aDriverCurves, &aDriverTwist, &aDriverBind, &aTime, &aGraph, &aGuideData, &aPartData, &aGraphUi, &aViewNode, &aLocked, &aDisplayInstances, &aGuideSelection, &aSoftSelectRadius, &aStrandColorMode, &aStrandColorSource, &aStrandColorMin, &aStrandColorMax, &aDisplayRibbons, &aRibbonWidthScale, &aDisplayWidthCoverage, &aDisplayCoverageDensity, &aDisplayClumpLod, &aClumpLodError, &aDisplayLighting, &aDisplayShadows, &aDisplayHairShading, &aDisplaySelfShadowing, &aDisplayStrandVariation, &aGuideWidth, &aCorrectiveData, &aCorrectiveWeight, &aSculptData, &aSculptNode, &aFlowData, &aDisplayFlow, &aDisplayParts, &aGuideHighlight, &aShotSculpt, &aShotLayer, &aLodDistance, &aLodNear, &aLodFar, &aLodMinDensity,
                           &aLodWidthCompensation, &aCameraCull, &aCullMargin, &aBackfaceCull, &aBackfaceAngle, &aDisplayColor, &aUseMaterialColor, &aSculptDisplay, &aSculptDensity, &aSculptSegments, &aIsolateGroup, &aGuideColorMode, &aGuideColorLayer, &aGuidePoints, &aGuideSmoothing, &aHiddenGuideGroups, &aTubeViewGroup, &aMixedView, &aGuideGroupColors, &aBraidTubes, &aCardBlock, &aRenderMode, &aGroomFile, &aPreviewDensity, &aPreviewPointBudget, &aDisplayGuides, &aDisplayHair,
-                          &aDisplayTubes, &aBrushTick, &aCardDensity, &aOutCards, &aOutRachis, &aOutMesh, &aDisplayCards, &aDisplayMesh, &aDisplayCardTextures, &aDisplayOverlaysOnTop, &aCardMaps, &aScalpMaps, &aScalpMapDisplay, &aScalpMapChannel, &aOutStrandCount, &aLastError, &aOutVrayPluginData, &aOutFrame}) {
+                          &aDisplayTubes, &aBrushTick, &aCardDensity, &aOutCards, &aOutRachis, &aOutMesh, &aDisplayCards, &aDisplayMesh, &aDisplayCardTextures, &aDisplayCardCoverage, &aDisplayOverlaysOnTop, &aCardMaps, &aScalpMaps, &aScalpMapDisplay, &aScalpMapChannel, &aOutStrandCount, &aLastError, &aOutVrayPluginData, &aOutFrame}) {
         CHECK_MSTATUS_AND_RETURN_IT(addAttribute(*attr));
     }
     // What renders the groom differently (the render's inputs and settings; not the viewport's
@@ -2228,7 +2233,7 @@ MStatus GroomShape::setDependentsDirty(const MPlug& plug, MPlugArray& affected) 
         plug == aGuideWidth || plug == aGuidePoints || plug == aGuideSmoothing || plug == aHiddenGuideGroups || plug == aTubeViewGroup || plug == aMixedView || plug == aGuideGroupColors || plug == aBraidTubes ||
         plug == aDisplayFlow || plug == aDisplayParts || plug == aDisplayColor ||
         plug == aUseMaterialColor || plug == aDisplayGuides || plug == aDisplayHair || plug == aDisplayTubes || plug == aDisplayCards || plug == aDisplayMesh ||
-        plug == aDisplayCardTextures || plug == aDisplayOverlaysOnTop || plug == aCardMaps || plug == aScalpMapDisplay || plug == aScalpMapChannel;
+        plug == aDisplayCardTextures || plug == aDisplayCardCoverage || plug == aDisplayOverlaysOnTop || plug == aCardMaps || plug == aScalpMapDisplay || plug == aScalpMapChannel;
     // Inputs: the groom re-evaluates, then redraws.
     const bool input =
         plug == aInMesh || plug == aRestMesh || plug == aFollowScalp || plug == aScalpTopology || plug == aScaleSource || plug == aScaleReference || plug == aScaleTransformReference || plug == aColliderMeshes ||
@@ -2821,6 +2826,12 @@ bool GroomShape::strandMeshConnected() const { return MPlug(thisMObject(), aOutM
 std::shared_ptr<const CardMesh> GroomShape::evaluatedCards() {
     const FramePtr f = frame();
     return f ? f->view.cards : nullptr;
+}
+
+std::shared_ptr<const CardCoverage> GroomShape::cardCoverage(bool measure) {
+    const FramePtr f = frame();
+    if (!f || !f->view.cards || f->view.cards->cards.empty()) return cardCoverage_.last();
+    return cardCoverage_.update(f->view.cards, f->view.cardStrands.get(), measure);
 }
 
 FlowPtr GroomShape::evaluatedFlow() {

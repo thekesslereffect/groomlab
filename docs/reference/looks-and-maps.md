@@ -128,6 +128,20 @@ so the viewport, the app, Arnold (`hair_color`, varying), the cards' Color bake 
   in the app and the viewport: `aiStandardHair` turns its base color into an absorption and adds
   multiple scattering, where the app's hair shader takes the color as the fiber's transmittance.
   The patterns land in the same places; their contrast is lower.
+- **Underside** (two-sided feathers; FeatherColor version 3). `underStrength` (0-1; mappable, per
+  point; 0, the default, writes nothing) and `underColor` (mappable) write the per-point
+  `underColorR/G/B` and `underMix` channels on the feathers' strands (`kUnderColorChannels`,
+  `kUnderMixChannel`; all four or none; 0 off a feather). The shading mixes the fiber's color
+  toward the under color by `underMix` x `undersideWeight(V . N)` (`hair_color.h`: 1 below the
+  vane, 0 above, a smoothstep across `kUndersideBand` 0.1 of V . N; N the root normal as the
+  iridescence takes it), before the iridescence. The app's hair shader (both paths: the
+  per-point `underTexture`), the Maya viewport's GroomLab hair (technique `HairColoredUnder`: the
+  underside packed into a bitangent stream), Arnold (`create_hair_shader`: `aiStateVector` Rd .
+  `root_normal` through an `aiRange` smoothstep, times the `under_mix` user data, a `blendColors`
+  over the base color with `under_color`) and Blender's material (a Map Range smoothstep on the
+  facing, times the `underMix` attribute, over `groomlab_under_color`) shade it. Maya's hair tube
+  graph (displayHairShading off), V-Ray and RenderMan's shipped network do not; RenderMan gets
+  the `under_color` and `under_mix` primvars as data. Cards stay one-sided.
 
 **What each target gets.** Unreal strands: `groom_color` per vertex, `groom_iridescence` (and
 `groom_ao` with `iridescence_as_ao`; [docs/UNREAL_HAIR_MATERIAL.md](../UNREAL_HAIR_MATERIAL.md)
@@ -135,8 +149,9 @@ is the material). Cards (Unreal, Unity, glTF): the patterns baked into the Color
 card being its vane laid flat; the iridescence in Unreal's Color alpha and Unity's Mask red,
 not in glTF (its `_BaseColor` alpha is the coverage). Unity strands and generic Alembic: `Cd` per
 strand, so bands and patterns along a strand do not travel there, nor the iridescence. USD:
-`displayColor` per strand, and every point channel (`colorR/G/B`, `iridescence`) as a vertex
-primvar.
+`displayColor` per strand, and every point channel (`colorR/G/B`, `iridescence`, `underColorR/G/B`,
+`underMix`) as a vertex primvar. The underside: Unreal strands `groom_under_color` and
+`groom_under_mix` per vertex (with an underside); cards and Unity none.
 
 The presets `agouti_fur` (HairColor -> Bands: banded guard hairs, a black tip, a
 plain undercoat) and `feathers_barred` (HairColor -> FeatherColor inside the design:

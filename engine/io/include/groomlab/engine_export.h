@@ -57,6 +57,9 @@ struct EngineExportOptions {
     std::size_t pointsPerStrand = 0;
     std::size_t barbPoints = 0;
     std::size_t maxStrandsPerGroup = kUnityMaxStrandsPerGroup;
+    // Points added to the strands where they turn more than this many degrees, so a tight coil
+    // renders round (export_view.h planCurveRefinement; before Unity's resampling); 0: off.
+    float refineAngle = kDefaultRefineAngle;
 
     // Why the options cannot be written ("" when they can): a density outside (0, 1], a width
     // scale or a scale of 0 or less, a Unity point count outside 3 to 128 (0: as they are), an up

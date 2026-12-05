@@ -25,6 +25,10 @@ layout(location = 5) out vec3 vRootNormal; // the scalp's normal at the root: wh
 #ifdef HAIR_GOURAUD
 layout(location = 6) out vec3 vShade;      // the point's shaded color (linear HDR)
 layout(binding = 4) uniform sampler2D shadedTexture;  // one texel a point, 4096 wide
+#else
+layout(location = 6) out vec4 vUnder;      // FeatherColor's underside: rgb its color, a its mix (0: none)
+// Its texture (r, g, b, mix) a texel a point where the strands carry one; else a single texel.
+layout(binding = 41) uniform sampler2D underTexture;
 #endif
 
 layout(std140, binding = 1) uniform ViewBlock {
@@ -97,5 +101,7 @@ void main() {
     vRootNormal = d2.xyz;
 #ifdef HAIR_GOURAUD
     vShade = fetch(shadedTexture, point).rgb;
+#else
+    vUnder = textureSize(underTexture, 0).x == 4096 ? fetch(underTexture, point) : vec4(0.0);
 #endif
 }

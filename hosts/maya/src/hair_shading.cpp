@@ -204,11 +204,12 @@ void hairLightUniforms(int i, out float4 lp, out float4 ld, out float4 lc, out f
     }
 }
 
-// The fragment's color: the fiber's color from `strand` (rgb; a: 1 + its iridescence), wet by
+// The fragment's color: the fiber's color from `strand` (rgb; a: 1 + its iridescence), seen from
+// below its vane toward `under`'s rgb by `under`'s a (FeatherColor's underside: none at 0), wet by
 // `wetness` (Wet's channel, hairWet), lit by every light. `rnd`, `rnd2`: the strand's own random
 // numbers in [0, 1) (from its ID: the same at any preview density and level of detail), which vary
 // its highlight's width, tilt and strength and its pigment as strands do (hairVariation).
-float3 hairShade(float3 P, float3 T, float3 N, float4 strand, float wetness, float3 eye, float4 rnd, float4 rnd2) {
+float3 hairShade(float3 P, float3 T, float3 N, float4 strand, float4 under, float wetness, float3 eye, float4 rnd, float4 rnd2) {
     float3 V = normalize(eye - P);
     if (hairDebug > 1.5 && hairDebug < 2.5) return rnd.xyz;
     if (hairDebug > 0.5 && hairDebug < 1.5) return 0.5 + 0.5 * T;
@@ -236,7 +237,11 @@ float3 hairShade(float3 P, float3 T, float3 N, float4 strand, float wetness, flo
     }
     // The hair color (HairColor's RGB, the structural color mixed in: Arnold's base color, the
     // iridescence network's mix), absorbed as aiStandardHair absorbs its base color.
-    float3 look = mix(strand.rgb, tint, iridescent);
+    // FeatherColor's underside: its color where the view comes from below the vane (N: the strand's
+    // root normal, the vane's up), a hard step with a narrow soft band (hairUndersideWeight).
+    float3 top = strand.rgb;
+    if (under.a > 0.0) top = mix(top, under.rgb, under.a * hairUndersideWeight(dot(V, normalize(N))));
+    float3 look = mix(top, tint, iridescent);
     float3 color = hairFiberColor(hairColorSigma(look, hairAzimuthalRoughness) * pigment, float3(1.0, 1.0, 1.0));
     m.weightR = specular * tintR;
     hairWet(wetness, hairWetLook, color, m);
@@ -404,6 +409,17 @@ struct appdataColored {
     float4 Color : COLOR0;
 };
 
+// Technique HairColoredUnder: FeatherColor's underside rides in the bitangent stream (the strands
+// carry no bitangents of their own), packed as hairUnderOf unpacks it.
+struct appdataColoredUnder {
+    float3 Position : POSITION;
+    float3 Normal : NORMAL;
+    float3 Tangent : TANGENT;
+    float2 Uv : TEXCOORD0;
+    float4 Color : COLOR0;
+    float3 Under : BINORMAL;
+};
+
 struct vertexOutput {
     float4 HPosition : SV_Position;
     float4 Color : COLOR0;     // rgb the strand's color; a: 1 + its iridescence
@@ -411,6 +427,7 @@ struct vertexOutput {
     float3 Tw : TEXCOORD1;
     float3 Nw : TEXCOORD2;
     float4 Cover : TEXCOORD3;  // x: the coverage, y: the strand's own (keepShare), z: u plus twice the strand's number, w: the wetness
+    float4 Under : TEXCOORD4;  // FeatherColor's underside: rgb its color, a its mix (0: none)
 };
 
 struct pixelOutput {
@@ -418,7 +435,14 @@ struct pixelOutput {
     uint Mask : SV_Coverage;
 };
 
-vertexOutput hairVertex(float3 position, float3 normal, float3 tangent, float2 uv, float4 color) {
+// The underside's stream unpacked (the Maya plug-in's packUnder): x the mix in thousandths plus
+// the red, y the green, z the blue (each below 1).
+float4 hairUnderOf(float3 packed) {
+    float m = floor(packed.x);
+    return float4(packed.x - m, packed.y, packed.z, m / 1000.0);
+}
+
+vertexOutput hairVertex(float3 position, float3 normal, float3 tangent, float2 uv, float4 color, float4 under) {
     vertexOutput OUT;
     OUT.HPosition = mul(float4(position, 1.0), gWVPXf);
     OUT.Pw = mul(float4(position, 1.0), gWXf).xyz;
@@ -429,11 +453,17 @@ vertexOutput hairVertex(float3 position, float3 normal, float3 tangent, float2 u
     OUT.Color = float4(color.rgb, 1.0 + look.x);
     float2 c = coverage(uv.y, OUT.HPosition.w);
     OUT.Cover = float4(c.x, c.y, uv.x, look.y);
+    OUT.Under = under;
     return OUT;
 }
 
-vertexOutput hairVS(appdata IN) { return hairVertex(IN.Position, IN.Normal, IN.Tangent, IN.Uv, hairColor); }
-vertexOutput hairColoredVS(appdataColored IN) { return hairVertex(IN.Position, IN.Normal, IN.Tangent, IN.Uv, IN.Color); }
+vertexOutput hairVS(appdata IN) { return hairVertex(IN.Position, IN.Normal, IN.Tangent, IN.Uv, hairColor, float4(0.0, 0.0, 0.0, 0.0)); }
+vertexOutput hairColoredVS(appdataColored IN) {
+    return hairVertex(IN.Position, IN.Normal, IN.Tangent, IN.Uv, IN.Color, float4(0.0, 0.0, 0.0, 0.0));
+}
+vertexOutput hairColoredUnderVS(appdataColoredUnder IN) {
+    return hairVertex(IN.Position, IN.Normal, IN.Tangent, IN.Uv, IN.Color, hairUnderOf(IN.Under));
+}
 
 pixelOutput hairPS(vertexOutput IN) {
     float perPixel = length(float2(ddx(IN.Cover.z), ddy(IN.Cover.z)));
@@ -452,7 +482,7 @@ pixelOutput hairPS(vertexOutput IN) {
     // (Straight from the hash, 24 bits each: fractions of sums of them came out 0 under Viewport 2.0's HLSL compiler.)
     float4 rnd = float4(float3(linePcg3d(uint3(strand, 0xA511u, 0x7Bu)) >> 8u) * (1.0 / 16777216.0), 0.0);
     float4 rnd2 = float4(float3(linePcg3d(uint3(strand, 0x51EDu, 0x3Cu)) >> 8u) * (1.0 / 16777216.0), 0.0);
-    OUT.Color = float4(hairShade(IN.Pw, T, IN.Nw, IN.Color, IN.Cover.w, gEye, rnd, rnd2), c / max(keep, 1e-6));
+    OUT.Color = float4(hairShade(IN.Pw, T, IN.Nw, IN.Color, IN.Under, IN.Cover.w, gEye, rnd, rnd2), c / max(keep, 1e-6));
     OUT.Mask = mask;
     return OUT;
 }
@@ -468,6 +498,14 @@ technique11 Hair {
 technique11 HairColored {
     pass p0 {
         SetVertexShader(CompileShader(vs_5_0, hairColoredVS()));
+        SetGeometryShader(NULL);
+        SetPixelShader(CompileShader(ps_5_0, hairPS()));
+    }
+}
+
+technique11 HairColoredUnder {
+    pass p0 {
+        SetVertexShader(CompileShader(vs_5_0, hairColoredUnderVS()));
         SetGeometryShader(NULL);
         SetPixelShader(CompileShader(ps_5_0, hairPS()));
     }
@@ -576,7 +614,7 @@ cardPixel hairCardPS(cardOutput IN) {
     }
     // (No strand of its own: the strands' variation is the bake's.)
     float4 none = float4(0.5, 0.5, 0.5, 0.5);
-    OUT.Color = float4(hairShade(IN.Pw, normalize(IN.Tw), IN.Nw, float4(base, IN.Color.a), 0.0, gEye, none, none), 1.0);
+    OUT.Color = float4(hairShade(IN.Pw, normalize(IN.Tw), IN.Nw, float4(base, IN.Color.a), float4(0.0, 0.0, 0.0, 0.0), 0.0, gEye, none, none), 1.0);
     return OUT;
 }
 
@@ -592,7 +630,12 @@ technique11 HairCard {
 }
 
 const char* kVertexGlsl = R"x(
-    void hairVertex(vec3 position, vec3 normal, vec3 tangent, vec2 uv, vec4 color) {
+    vec4 hairUnderOf(vec3 packed) {  // (the HLSL's notes)
+        float m = floor(packed.x);
+        return vec4(packed.x - m, packed.y, packed.z, m / 1000.0);
+    }
+
+    void hairVertex(vec3 position, vec3 normal, vec3 tangent, vec2 uv, vec4 color, vec4 under) {
         gl_Position = gWVPXf * vec4(position, 1.0);
         vsOut.Pw = (gWXf * vec4(position, 1.0)).xyz;
         vsOut.Tw = (gWXf * vec4(tangent, 0.0)).xyz;
@@ -603,6 +646,7 @@ const char* kVertexGlsl = R"x(
                                                      lineCoverageFloor, lineDensity, lineLod)
                                     : vec2(1.0, 1.0);
         vsOut.Cover = vec4(c.x, c.y, uv.x, look.y);
+        vsOut.Under = under;
     }
 )x";
 
@@ -634,12 +678,22 @@ attribute appdataColored {
     vec4 inColor : COLOR0;
 };
 
+attribute appdataColoredUnder {
+    vec3 inPosition : POSITION;
+    vec3 inNormal : NORMAL;
+    vec3 inTangent : TANGENT;
+    vec2 inUv : TEXCOORD0;
+    vec4 inColor : COLOR0;
+    vec3 inUnder : BINORMAL;
+};
+
 attribute vertexOutput {
     vec4 Color;
     vec3 Pw;
     vec3 Tw;
     vec3 Nw;
     vec4 Cover;
+    vec4 Under;
 };
 
 attribute pixelOutput {
@@ -683,7 +737,7 @@ GLSLShader hairVS {
     text += kHairBsdfText;  // (hairLookAlpha)
     text += kVertexGlsl;
     text += R"x(
-    void main() { hairVertex(inPosition, inNormal, inTangent, inUv, hairColor); }
+    void main() { hairVertex(inPosition, inNormal, inTangent, inUv, hairColor, vec4(0.0)); }
 }
 
 GLSLShader hairColoredVS {
@@ -692,7 +746,16 @@ GLSLShader hairColoredVS {
     text += kHairBsdfText;
     text += kVertexGlsl;
     text += R"x(
-    void main() { hairVertex(inPosition, inNormal, inTangent, inUv, inColor); }
+    void main() { hairVertex(inPosition, inNormal, inTangent, inUv, inColor, vec4(0.0)); }
+}
+
+GLSLShader hairColoredUnderVS {
+)x";
+    text += kLineCoverageText;
+    text += kHairBsdfText;
+    text += kVertexGlsl;
+    text += R"x(
+    void main() { hairVertex(inPosition, inNormal, inTangent, inUv, inColor, hairUnderOf(inUnder)); }
 }
 
 GLSLShader hairPS {
@@ -719,7 +782,7 @@ GLSLShader hairPS {
         vec3 T = normalize(psIn.Tw);
         vec4 rnd = vec4(vec3(linePcg3d(uvec3(strand, 0xA511u, 0x7Bu)) >> 8u) * (1.0 / 16777216.0), 0.0);
         vec4 rnd2 = vec4(vec3(linePcg3d(uvec3(strand, 0x51EDu, 0x3Cu)) >> 8u) * (1.0 / 16777216.0), 0.0);
-        outColor = vec4(hairShade(psIn.Pw, T, psIn.Nw, psIn.Color, psIn.Cover.w, gEye, rnd, rnd2), c / max(keep, 1e-6));
+        outColor = vec4(hairShade(psIn.Pw, T, psIn.Nw, psIn.Color, psIn.Under, psIn.Cover.w, gEye, rnd, rnd2), c / max(keep, 1e-6));
     }
 }
 
@@ -733,6 +796,13 @@ technique Hair {
 technique HairColored {
     pass p0 {
         VertexShader (in appdataColored, out vertexOutput vsOut) = hairColoredVS;
+        PixelShader (in vertexOutput psIn, out pixelOutput) = hairPS;
+    }
+}
+
+technique HairColoredUnder {
+    pass p0 {
+        VertexShader (in appdataColoredUnder, out vertexOutput vsOut) = hairColoredUnderVS;
         PixelShader (in vertexOutput psIn, out pixelOutput) = hairPS;
     }
 }
@@ -796,7 +866,7 @@ GLSLShader hairCardPS {
         }
         gl_SampleMask[0] = int(mask);
         vec4 none = vec4(0.5, 0.5, 0.5, 0.5);
-        outColor = vec4(hairShade(cardIn.Pw, normalize(cardIn.Tw), cardIn.Nw, vec4(base, cardIn.Color.a), 0.0, gEye, none, none), 1.0);
+        outColor = vec4(hairShade(cardIn.Pw, normalize(cardIn.Tw), cardIn.Nw, vec4(base, cardIn.Color.a), vec4(0.0), 0.0, gEye, none, none), 1.0);
     }
 }
 
@@ -1121,15 +1191,23 @@ void hairPostDraw(MHWRender::MDrawContext& context, const MHWRender::MRenderItem
 }  // namespace
 
 MHWRender::MShaderInstance* acquireHairShader(const MHWRender::MShaderManager& shaders, bool colored, bool coverage,
-                                              const std::shared_ptr<HairGroomState>& groom, bool card) {
+                                              const std::shared_ptr<HairGroomState>& groom, bool card, bool under) {
     static int state = 0;  // 0 not tried, 1 compiles, -1 failed
+    static bool underFailed = false;  // HairColoredUnder did not compile: HairColored (said once)
     if (state < 0) return nullptr;
-    const char* technique = card ? "HairCard" : colored ? "HairColored" : "Hair";
+    under = under && colored && !card && !underFailed;
+    const char* technique = card ? "HairCard" : under ? "HairColoredUnder" : colored ? "HairColored" : "Hair";
     const std::string& text = hairEffectText(technique);
     if (text.empty()) return nullptr;
     MHWRender::MShaderInstance* shader = shaders.getEffectsBufferShader(
         text.c_str(), static_cast<unsigned>(text.size()), technique, nullptr, 0, true,
         hairPreDraw, hairPostDraw);
+    if (!shader && under) {
+        underFailed = true;
+        MGlobal::displayWarning(MString("GroomLab: the hair shader's feather underside did not compile, so it is not shown: ") +
+                                MHWRender::MShaderManager::getLastError());
+        return acquireHairShader(shaders, colored, coverage, groom, card, false);
+    }
     if (!shader) {
         state = -1;
         MGlobal::displayWarning(MString("GroomLab: the hair shader did not compile, so the lit strands draw with Maya's hair shading: ") +
@@ -1147,6 +1225,16 @@ MHWRender::MShaderInstance* acquireHairShader(const MHWRender::MShaderManager& s
     entry.coverage = coverage;
     entry.card = card;
     return shader;
+}
+
+void packUnder(const float* rgba, float* packed, std::size_t vertices) {
+    for (std::size_t v = 0; v < vertices; ++v) {
+        const float* in = rgba + v * 4;
+        float* out = packed + v * 3;
+        const float mix = std::round(std::clamp(in[3], 0.0f, 1.0f) * 1000.0f);
+        for (int k = 0; k < 3; ++k) out[k] = std::clamp(in[k], 0.0f, 0.999f);
+        out[0] += mix;
+    }
 }
 
 bool hairShaderGrid(const MHWRender::MShaderInstance* shader, std::uint64_t* volume, std::uint64_t* serial) {

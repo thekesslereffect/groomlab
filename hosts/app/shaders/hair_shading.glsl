@@ -97,7 +97,8 @@ vec3 specularTint = vec3(1.0);
 
 // A point of a strand to shade: where (P), along (T, unit), toward the viewer (V, unit), across the
 // ribbon (side, -1..1: the cylinder's normal there), its pigment (melanin, redness, the point's
-// iridescence share, its wetness), its own RGB, the scalp's normal at its root and the strand's random number.
+// iridescence share, its wetness), its own RGB, the scalp's normal at its root, the strand's random
+// number and FeatherColor's underside (rgb its color, a its mix; 0 without one).
 struct HairPoint {
     vec3 P;
     vec3 T;
@@ -107,6 +108,7 @@ struct HairPoint {
     vec3 rgb;
     vec3 rootNormal;
     float random;
+    vec4 under;
 };
 
 // The fiber's color: the pigment's absorption (eumelanin and pheomelanin at 6.6 x melanin^2 as
@@ -130,15 +132,20 @@ vec3 fiberColor(HairPoint h) {
         tint = hairHue(iridescence.rgb, iridescence.w * (1.0 - abs(dot(h.V, normal))));
         specularTint = mix(vec3(1.0), tint, iridescent);
     }
+    // FeatherColor's underside: the vane seen from below (the view against the root normal) shows
+    // the under color, by the point's mix (Arnold's underside network, before the iridescence's).
+    float under = h.under.a > 0.0 ? h.under.a * hairUndersideWeight(dot(h.V, normalize(h.rootNormal))) : 0.0;
     vec3 color;
     if (pigment > 0.5 && pigment < 1.5) {
-        // The RGB with the structural color mixed in (Arnold's base color: the iridescence
-        // network's mix), absorbed as aiStandardHair absorbs its base color.
-        color = hairFiberColor(hairColorSigma(mix(h.rgb, tint, iridescent), rgbLook.x), vec3(1.0));
+        // The RGB (the underside's mixed in) with the structural color mixed in (Arnold's base
+        // color: the iridescence network's mix), absorbed as aiStandardHair absorbs its base color.
+        vec3 rgb = mix(h.rgb, h.under.rgb, under);
+        color = hairFiberColor(hairColorSigma(mix(rgb, tint, iridescent), rgbLook.x), vec3(1.0));
     } else {
         float melanin = pigment < 0.5 ? h.pigment.x : clamp(mat0.x + mat0.z * (h.random * 2.0 - 1.0), 0.0, 1.0);
         float redness = pigment < 0.5 ? h.pigment.y : mat0.y;
         color = hairFiberColor(hairMelaninSigma(melanin, redness), dye.rgb);
+        if (under > 0.0) color = mix(color, hairFiberColor(hairColorSigma(h.under.rgb, rgbLook.x), vec3(1.0)), under);
         if (iridescent > 0.0) color = mix(color, hairFiberColor(hairColorSigma(tint, rgbLook.x), vec3(1.0)), iridescent);
     }
     return clamp(color, vec3(1e-4), vec3(1.0));

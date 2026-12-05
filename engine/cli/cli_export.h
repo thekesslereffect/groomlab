@@ -8,6 +8,8 @@
 #include <ostream>
 #include <string>
 
+#include "groomlab/export_view.h"
+
 namespace groomlab {
 
 class GroomScene;
@@ -24,6 +26,9 @@ struct ExportOptions {
     bool stats = false;           // the session's stats (GroomStats JSON) after the first frame
     std::string scales = "mesh";  // how scales are written (USD: mesh, instancer, both, none)
     bool velocities = false;      // Alembic: each point's velocity (.velocities), for motion blur
+    // Points added where a strand turns more than this many degrees, so a tight coil renders
+    // round (Alembic, USD; export_view.h planCurveRefinement); 0: the strands' own points only.
+    float refineAngle = kDefaultRefineAngle;
 };
 
 struct ExportReport {

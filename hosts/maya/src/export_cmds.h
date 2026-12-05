@@ -27,7 +27,8 @@ namespace groomlab::maya {
 // groom file's guide cache). Guide curves carry the guide ID as strandId.
 // For an engine's importer (Unity's hair package): -scale s multiplies points and widths,
 // -pointsPerStrand n resamples every strand to n points, -vertexUVs writes the root UV
-// per point (AlembicCurvesWriter::Options).
+// per point (AlembicCurvesWriter::Options). -refineAngle a: points added where a strand turns
+// more than a degrees, so a tight coil renders round (25 unless given, 0 off; never on guides).
 class ExportAlembicCmd : public MPxCommand {
 public:
     static const char* kName;
@@ -40,7 +41,7 @@ public:
 #endif
 
 // groomLabExportUsd -file path.usda [-startFrame f] [-endFrame f] [-step s] [-density d]
-//                   [-scales mesh|instancer|both|none] groom
+//                   [-scales mesh|instancer|both|none] [-refineAngle a] groom
 // A USD BasisCurves prim, one time sample per frame (OR-1), with the scales as their bent mesh,
 // a PointInstancer of their prototypes (the scene's meshes written into it), both or neither
 // (usd_writer.h).

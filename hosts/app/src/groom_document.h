@@ -23,6 +23,7 @@
 
 #include "groomlab/asset_files.h"
 #include "groomlab/card_blocks.h"
+#include "groomlab/card_coverage.h"
 #include "groomlab/card_files.h"
 #include "groomlab/graph_arrange.h"
 #include "groomlab/card_maps.h"
@@ -33,6 +34,7 @@
 #include "groomlab/editor/graph_edits.h"
 #include "groomlab/editor/groom_edit.h"
 #include "groomlab/editor/map_edits.h"
+#include "groomlab/export_view.h"
 #include "groomlab/frame_time.h"
 #include "groomlab/graph_inserts.h"
 #include "groomlab/groom_file.h"
@@ -70,6 +72,9 @@ struct FrameRange {
 struct ExportOptions {
     FrameRange frames;
     float density = 1.0f;  // the share of the strands written (1: every strand)
+    // Points added where a strand turns more than this many degrees, so a tight coil renders round
+    // (Alembic, USD, Unreal, Unity: export_view.h planCurveRefinement); 0: the strands' own points.
+    float refineAngle = kDefaultRefineAngle;
     // Level of detail through a camera (lod.h: Rendering > Level of Detail), for a V-Ray frame:
     // planned on each frame's strands. Unset: every strand.
     std::optional<LodSettings> lod;
@@ -790,6 +795,10 @@ public:
     // preview: DisplayInputs::stroke).
     const DisplayFrame& updateDisplay(const DisplaySettings& settings);
     DisplayBuilder& display() { return display_; }
+    // The cards' coverage error updateDisplay last measured (DisplaySettings::cardCoverage: the
+    // cards shown measured when they are others than the last measure's, never during a stroke);
+    // null: none yet. Of other cards than the view's when they changed since (cardCoverageMatches).
+    std::shared_ptr<const CardCoverage> cardCoverage() const { return cardCoverage_.last(); }
     // The last view's bounds with the scalp's (what frame-all fits).
     Bounds sceneBounds() const;
 
@@ -1176,6 +1185,7 @@ private:
     std::optional<std::string> referencePhotos_;  // set since the scene was made  // set since the scene was made
     DisplayBuilder display_;
     NodeColorChannel colorChannel_;  // a "<channel>@<node>" color source's values (updateDisplay)
+    CardCoverageCache cardCoverage_;  // the cards' coverage error (updateDisplay, on demand)
     std::vector<GuideId> selection_;
     std::uint64_t selectionVersion_ = 1;
     bool tubePreview_ = false;  // previewTubeShape's preview is the session's

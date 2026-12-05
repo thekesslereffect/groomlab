@@ -69,6 +69,7 @@
         {"id": "sim.clear", "needs": ["type.Simulate"]},
         {"id": "cards.show", "needs": ["type.Cards"], "hosts": ["blender"]},
         {"id": "cards.textures", "needs": ["type.Cards"], "hosts": ["blender"]},
+        {"id": "cards.coverage", "needs": ["type.Cards"], "hosts": ["blender"]},
         {"id": "cards.bakeMaps", "needs": ["type.Cards"], "hosts": ["blender"]},
         {"id": "cards.bakeScalp", "needs": ["type.Cards"], "hosts": ["blender"]},
         {"id": "cards.stats", "needs": ["type.Cards"], "hosts": ["blender"]},

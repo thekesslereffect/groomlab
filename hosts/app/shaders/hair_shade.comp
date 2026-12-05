@@ -17,6 +17,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "hair_vis.glsl"
 
 layout(binding = 9) uniform sampler2D pointColorsTexture;  // (r, g, b, iridescence) a point, or one texel (hair.vert)
+layout(binding = 41) uniform sampler2D underTexture;  // FeatherColor's underside (r, g, b, mix) a point, or one texel: none
 layout(rgba16f, binding = 7) uniform writeonly image2D hairImage;
 // The hairs in the way of each light (and of the sky, for the ambient occlusion), from the voxel
 // grid's corner to its far corner (lookdev_renderer.cpp's kVolume*).
@@ -75,6 +76,8 @@ void main() {
     h.rgb = ownRgb;
     h.rootNormal = d2.xyz;
     h.random = d0.z;
+    bool under = textureSize(underTexture, 0).x == 4096;
+    h.under = under ? mix(fetch(underTexture, p), fetch(underTexture, p + 1u), t) : vec4(0.0);
 
     bool stochastic = mod(specTRT.w, 2.0) >= 1.0;
     bool shadows = mod(floor(specTRT.w / 2.0), 2.0) >= 1.0;

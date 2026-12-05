@@ -45,6 +45,16 @@ constexpr const char* kTiltChannel = "tilt";
 // (its color and hue shift are the node's: GroomSession::hairLook). Arnold reads it as varying
 // user data, Unreal as groom_iridescence (and groom_ao), the card bake into the Color map's alpha.
 constexpr const char* kIridescenceChannel = "iridescence";
+// FeatherColor's underside, per point: the color a feather's barbs show from below (linear RGB,
+// its underColor) and how far they go to it there, 0-1 (its underStrength; 0 off a feather). The
+// hair shading takes the strand's own color where the view sees the vane's top (the side its root
+// normal, root_normal, faces: away from the skin) and mixes toward the under color by underMix
+// where it sees the vane from below, across a narrow soft band (hair_color.h kUndersideBand).
+// Written only where a FeatherColor sets an underside, so other grooms carry none. Arnold reads
+// them as varying user data under_color (RGB) and under_mix, RenderMan as vertex primvars of the
+// same names, Blender as attributes, Alembic and Unreal as groom_under_color and groom_under_mix.
+constexpr const char* kUnderColorChannels[3] = {"underColorR", "underColorG", "underColorB"};
+constexpr const char* kUnderMixChannel = "underMix";
 // RenderData's opacity: per point, 0-1, how opaque the strand is there (render-only: the viewport
 // does not draw it; Arnold: varying `opacity` user data, the curves made not opaque when any is
 // below 1). Every strand channel reaches Arnold as uniform user data of its name, and Blender as
@@ -122,6 +132,73 @@ ExportView describeExport(const StrandSet& strands, const ScalpMesh* scalp, unsi
 // spaced evenly by arc length (widths and per-point channels following; a
 // strand of one point repeats it). IDs, roots and per-strand channels stay.
 StrandSet exportCopy(const StrandSet& strands, float scale, std::size_t pointsPerStrand = 0);
+
+// Points added where a strand turns sharply, for the writers of linear curves (Alembic, the
+// Unreal groom, Unity's strands, USD, Arnold, RenderMan): a renderer draws straight spans between
+// a strand's points, so a tight coil of a few points a turn (Curl adds 3 where strands have few)
+// renders as triangles. A segment where the strand turns more than `refineAngle` degrees at either
+// end gets as many points as bring each piece under it (at most kMaxRefinePoints), on a smooth
+// curve through the strand's points: Catmull-Rom's construction (each segment a blend of the
+// curves through it and a neighbour on either side) with circles in place of its parabolas, so a
+// circle or a coil comes out round even at 3 points a turn, where a Catmull-Rom curve cuts a
+// quarter of the radius inside it. The strand's own points stay where they are. Widths and point
+// channels follow linearly along the segment; per-strand data is as it was. Straight and gently
+// curving strands turn less and get none, so their export is the strands as they are, bit for
+// bit. Only what is written changes: the viewport and saved grooms never see it.
+//
+// An export decides once, from its first frame, which segments get points (planCurveRefinement),
+// and gives every later frame the same (CurveRefiner): each strand keeps its point count across
+// the time samples. 25 degrees gives a coil of 3 points a turn 15 a turn. 0 turns it off.
+constexpr float kDefaultRefineAngle = 25.0f;
+constexpr int kMaxRefinePoints = 8;  // added to one segment at most
+
+// Which segments of a strand set get points, and how many.
+struct CurveRefinement {
+    std::vector<std::size_t> offsets;         // the strands it was planned on (StrandSet::offsets)
+    std::vector<std::size_t> refinedOffsets;  // the refined strands' (empty when nothing is added)
+    // Per point of those strands: the points added on the segment from it to the next (0 at a
+    // strand's last point). Empty when nothing is added anywhere.
+    std::vector<std::uint8_t> added;
+
+    bool empty() const { return added.empty(); }
+    // Whether `strands` are laid out as the plan's (the same point count on every strand).
+    bool fits(const StrandSet& strands) const { return strands.offsets() == offsets; }
+    std::size_t pointCount() const { return refinedOffsets.empty() ? 0 : refinedOffsets.back(); }
+};
+
+// The segments of `strands` that turn more than `refineAngle` degrees at either end (0 or less:
+// none). A strand with a point that is not finite gets none.
+CurveRefinement planCurveRefinement(const StrandSet& strands, float refineAngle = kDefaultRefineAngle);
+// One strand's `count` points refined as `added` (`count` values: CurveRefinement::added from the
+// strand's first point) says, into `out` (count plus the sum of `added` points).
+void refineStrandPoints(const Vec3f* points, std::size_t count, const std::uint8_t* added, Vec3f* out);
+// Per-point values of one strand refined the same way, each new one linear between its segment's ends.
+void refineStrandValues(const float* values, std::size_t count, const std::uint8_t* added, float* out);
+// `strands` refined by `plan` (which must fit them): the new points, widths and point channels; IDs,
+// roots, strand channels, instances and layers shared as they are.
+StrandSet refineCurves(const StrandSet& strands, const CurveRefinement& plan);
+// Per-point vectors of the planned strands (velocities) refined the same way: linear.
+std::vector<Vec3f> refinePointValues(const std::vector<Vec3f>& values, const CurveRefinement& plan);
+
+// One export's refinement, frame after frame: the first frame plans it, every later frame laid out
+// the same way gets the same (a frame laid out otherwise, its strands changed, is planned anew:
+// its counts changed anyway).
+class CurveRefiner {
+public:
+    explicit CurveRefiner(float refineAngle = kDefaultRefineAngle) : angle_(refineAngle) {}
+    void setRefineAngle(float refineAngle) { angle_ = refineAngle; }
+    float refineAngle() const { return angle_; }
+    // The strands as the export writes them: `strands` itself when nothing is added (off, or no
+    // segment turns enough), else their refined copy, kept in `held`.
+    const StrandSet& apply(const StrandSet& strands, StrandSet& held);
+    // The plan the last apply used (empty when it added nothing).
+    const CurveRefinement& plan() const { return plan_; }
+
+private:
+    float angle_;
+    bool planned_ = false;
+    CurveRefinement plan_;
+};
 
 // Per-strand linear RGB, the hair's BASE color (what a hair BSDF takes): HairColor's RGB channels
 // (kColorChannels) when the set has all three, else from the melanin channels (hair_color.h); empty

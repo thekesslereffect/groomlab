@@ -142,7 +142,11 @@ void GroomSubSceneOverride::updateItem(MHWRender::MSubSceneContainer& container,
     const bool coverage = batch.lines && !batch.ribbons && widthCoverage_ &&
                           (((kind == 0 || kind == 1) && linesShaderAvailable(*shaders)) || kind == 9 ||
                            (kind == 2 && (hair || plainHairShaderRegistered())));
-    if (!buffers.shader || buffers.shaderKind != kind || buffers.coverage != coverage || buffers.hair != hair) {
+    // FeatherColor's underside (lit strand lines in their own colors, GroomLab's hair): technique
+    // HairColoredUnder, the underside's stream beside the colors (not the ribbons: their vertices are not the lines').
+    const bool underShaded = kind == 9 && hair && batch.lines && !batch.ribbons && batch.lines->colors && batch.lines->colors->hasUnder();
+    if (!buffers.shader || buffers.shaderKind != kind || buffers.coverage != coverage || buffers.hair != hair ||
+        buffers.underShaded != underShaded) {
         MHWRender::MShaderInstance* shader = nullptr;
         if (kind == 7) {  // guides, parts, flow: over the hair
             shader = acquireOverlayShader(*shaders);
@@ -161,7 +165,7 @@ void GroomSubSceneOverride::updateItem(MHWRender::MSubSceneContainer& container,
         } else if (kind == 10) {  // scales: Maya's hair tube shading in their own colors, lit from their normals
             shader = shaders->getFragmentShader("groomLabScaleSurface", "outSurfaceFinal", true);
         } else if (kind == 2 || kind == 9) {  // lit strands: in one color (2) or their own (9, the colors stream)
-            shader = acquireLitShader(*shaders, kind, coverage);
+            shader = acquireLitShader(*shaders, kind, coverage, underShaded);
         } else if (kind == 5) {  // a plain shaded surface (specular off: Lambert-like)
             shader = shaders->getStockShader(MHWRender::MShaderManager::k3dBlinnShader);
         } else if (thick) {
@@ -187,6 +191,7 @@ void GroomSubSceneOverride::updateItem(MHWRender::MSubSceneContainer& container,
             buffers.shaderKind = kind;
             buffers.coverage = coverage;
             buffers.hair = hair;
+            buffers.underShaded = underShaded;
             // The coverage is hashed (its top blended: coveragePreDraw) in the opaque pass: depth written.
             if (coverage) shader->setIsTransparent(false);
         }
@@ -354,13 +359,30 @@ void GroomSubSceneOverride::updateItem(MHWRender::MSubSceneContainer& container,
         // kept while they are the colors the stream holds (a tweak that moves the strands alone
         // writes none); other colors are written whole.
         const StrandColors* own = lines ? lines->colors.get() : nullptr;
-        if (own && own->key != 0 && own->key == buffers.colorsKey && sameLayout && buffers.colors &&
-            buffers.colors->vertexCount() == vertexCount) {
+        const bool kept = own && own->key != 0 && own->key == buffers.colorsKey && sameLayout && buffers.colors &&
+                          buffers.colors->vertexCount() == vertexCount;
+        if (kept) {
             vertexBuffers.addBuffer("colors", buffers.colors.get());
         } else {
             stream(buffers.colors, "colors", MHWRender::MGeometry::kColor, 4,
                    lines ? Writer([lines](float* out) { lines->writeColors(out); }) : copyOf(batch.colors));
         }
+        // FeatherColor's underside, kept and written with the colors it came with.
+        if (buffers.underShaded && own && own->hasUnder()) {
+            if (kept && buffers.under && buffers.under->vertexCount() == vertexCount) {
+                vertexBuffers.addBuffer("under", buffers.under.get());
+            } else {
+                stream(buffers.under, "under", MHWRender::MGeometry::kBitangent, 3, Writer([own, vertexCount](float* out) {
+                    std::vector<float> rgba(static_cast<std::size_t>(vertexCount) * 4);
+                    own->writeUnder(rgba.data());
+                    packUnder(rgba.data(), out, vertexCount);
+                }));
+            }
+        } else {
+            buffers.under.reset();
+        }
+    } else {
+        buffers.under.reset();
     }
     buffers.colorsKey = perVertex && lines && lines->colors ? lines->colors->key : 0;
     // The uvs stream as the hair graph's uvCoord reads it (a float2): the lit strands' and
@@ -465,7 +487,10 @@ bool GroomSubSceneOverride::updateItemPartly(MHWRender::MSubSceneContainer& cont
     // The uvs (u, width) are written with the points where the shader reads their widths (width as
     // coverage; turning it on or off writes the lines whole).
     const bool withUvs = buffers.coverage && buffers.uvs;
-    if ((lines->colors && !lit) || !buffers.shader || !buffers.positions || !buffers.indices ||
+    // FeatherColor's underside: its stream (and the technique) written whole with new colors.
+    const bool underChanged = (colors && colors->hasUnder() && buffers.hair) != (buffers.under != nullptr) ||
+                              (buffers.under && colors && (colors->key == 0 || colors->key != buffers.colorsKey));
+    if (underChanged || (lines->colors && !lit) || !buffers.shader || !buffers.positions || !buffers.indices ||
         buffers.layout != lines->layoutKey() || buffers.positions->vertexCount() != vertexCount || buffers.lit != lit ||
         (lit && (!buffers.normals || !buffers.tangents)) || buffers.vertexColors != (colors != nullptr) ||
         (colors && (!buffers.colors || buffers.colors->vertexCount() != vertexCount)) ||
@@ -630,6 +655,7 @@ void GroomSubSceneOverride::addStreams(MHWRender::MVertexBufferArray& streams, c
     }
     if ((b.lit || b.coverage) && b.uvs) streams.addBuffer("uvs", uvs ? uvs : b.uvs.get());
     if (b.vertexColors && b.colors) streams.addBuffer("colors", b.colors.get());
+    if (b.under) streams.addBuffer("under", b.under.get());
 }
 
 void GroomSubSceneOverride::releaseGeometry(ItemBuffers& buffers) {
@@ -645,6 +671,7 @@ void GroomSubSceneOverride::releaseGeometry(ItemBuffers& buffers) {
     buffers.normals.reset();
     buffers.tangents.reset();
     buffers.bitangents.reset();
+    buffers.under.reset();
     buffers.uvs.reset();
     buffers.indices.reset();
     buffers.lineIndices.reset();

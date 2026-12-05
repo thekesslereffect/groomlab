@@ -22,6 +22,7 @@ add_library(groomlab_core_objects OBJECT
     src/card_blocks.cpp
     src/card_bake.cpp
     src/card_feathers.cpp
+    src/card_coverage.cpp
     src/asset_files.cpp
     src/retriangulate.cpp
     src/root_tubes.cpp

@@ -13,6 +13,7 @@ same graph, node by node, is in [`tools/unreal/groomlab_hair_material.json`](../
 | --- | --- | --- |
 | Strands (`groomlab.export_unreal_groom`, the app's Unreal groom) | `groom_color` | The color per vertex: bands, patterns, tips as the color nodes wrote them (else each strand's color repeated). Unreal's **Hair Attributes > Color**. |
 | | `groom_iridescence` | How much structural color, per vertex (0-1). GroomLab's own attribute: Unreal's importer keeps only the attributes it knows. |
+| | `groom_under_color`, `groom_under_mix` (with a FeatherColor underside) | FeatherColor's underside color (linear RGB) and how much of it shows from below a vane, per vertex (0-1). GroomLab's own attributes, as `groom_iridescence`; this material does not use them. |
 | | `groom_ao` (with `iridescence_as_ao=True`, Maya's `-iridescenceAo`, the app's **Iridescence as AO**) | The same iridescence, where Unreal's **Hair Attributes > AO** hands it to a material. Use it only for this: GroomLab writes no ambient occlusion of its own. |
 | | `groom_roughness` (with a HairColor's roughness set) | HairColor's `roughness` per strand (0-1), which Unreal reads per curve. |
 | Cards (`export_cards_unreal`, a bake) | `_Color` RGB | The strands' color, bands and patterns baked in (sRGB). |

@@ -178,4 +178,17 @@ std::array<float, 4> wetShadingUniform(float roughness);
 constexpr float kWetPacked = 4.0f;
 float packWetLook(float iridescence, float wetness);
 
+// FeatherColor's underside (export_view.h kUnderColorChannels, kUnderMixChannel): how much of the
+// under color shows, 0 (the vane's top seen) .. 1 (its underside seen), by `facing`, the cosine
+// between the way toward the viewer and the strand's root normal (on a feather, the vane's: away
+// from the skin). A step softened across +/- kUndersideBand, so a vane seen edge-on does not
+// flicker between its sides. Every host's hair shading takes the same (the app's
+// hair_shading.glsl, the viewport's hairShade, create_hair_shader's aiRange in Arnold, the
+// Blender material's Map Range: smoothstep from -band to band of the ray's cosine).
+constexpr float kUndersideBand = 0.1f;
+float undersideWeight(float facing);
+// A point's color as it shows from one side: `top` (its own), mixed toward `under` by `mix` (its
+// underMix) times undersideWeight(facing).
+std::array<float, 3> undersideColor(const std::array<float, 3>& top, const std::array<float, 3>& under, float mix, float facing);
+
 }  // namespace groomlab

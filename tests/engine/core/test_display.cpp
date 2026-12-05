@@ -1270,6 +1270,47 @@ TEST(Display, LitLinesTakeTheStrandsOwnColors) {
     }
 }
 
+// FeatherColor's underside rides beside the lit strands' colors (StrandColors::writeUnder: the
+// hosts' second stream), its color and mix per point, and keys them; without one, none.
+TEST(Display, LitLinesCarryTheUndersideBesideTheirColors) {
+    auto strands = std::make_shared<StrandSet>();
+    for (int i = 0; i < 4; ++i) {
+        strands->addStrand(10 + i, test::straightCurve({0.1f * static_cast<float>(i), 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 3));
+    }
+    for (int k = 0; k < 3; ++k) strands->addStrandChannel(kColorChannels[k], 0.2f + 0.1f * static_cast<float>(k));
+    const auto plainColors = strandLookColors(std::make_shared<StrandSet>(*strands));
+    EXPECT_FALSE(plainColors);  // one color, nothing per point: no stream
+    std::array<std::vector<float>*, 4> under{};
+    for (std::size_t k = 0; k < 4; ++k) {
+        under[k] = &strands->addPointChannel(k < 3 ? kUnderColorChannels[k] : kUnderMixChannel, 0.0f);
+        for (std::size_t p = 0; p < under[k]->size(); ++p) (*under[k])[p] = static_cast<float>(p % 5) * 0.1f + 0.01f * static_cast<float>(k);
+    }
+    const auto colors = strandLookColors(strands);
+    ASSERT_TRUE(colors);  // kept for the underside, though the colors do not vary
+    ASSERT_TRUE(colors->hasUnder());
+    std::vector<float> rgba(colors->vertexCount() * 4, -1.0f);
+    colors->writeUnder(rgba.data());
+    for (std::size_t p = 0; p < colors->vertexCount(); ++p) {
+        for (std::size_t k = 0; k < 4; ++k) ASSERT_EQ(rgba[p * 4 + k], (*under[k])[p]) << p;
+    }
+    // A run of strands alone, into an array that starts at its first.
+    std::vector<float> part(colors->vertexCount() * 4, -1.0f);
+    colors->writeUnder(part.data(), 1, 3);
+    for (std::size_t p = strands->strandBegin(1); p < strands->strandBegin(3); ++p) {
+        const std::size_t at = (p - strands->strandBegin(1)) * 4;
+        for (std::size_t k = 0; k < 4; ++k) ASSERT_EQ(part[at + k], (*under[k])[p]) << p;
+    }
+    // Another underside, another key.
+    auto other = std::make_shared<StrandSet>(*strands);
+    (*other->mutablePointChannel(kUnderMixChannel))[0] = 0.9f;
+    EXPECT_NE(strandLookColors(other)->key, colors->key);
+    // Three of the four channels: no underside.
+    auto partial = std::make_shared<StrandSet>(*strands);
+    partial->removePointChannel(kUnderMixChannel);
+    const auto without = strandLookColors(partial);
+    EXPECT_TRUE(!without || !without->hasUnder());
+}
+
 // Flat ribbons in the solid color take the plain lines' one color (the groom's: s.hairColor) on
 // every strand, not the fallback strand color, and a new color builds them again.
 TEST(Display, FlatRibbonsInTheSolidColorTakeTheLinesColor) {

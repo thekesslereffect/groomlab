@@ -1748,6 +1748,19 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
             shutil.rmtree(folder, ignore_errors=True)
         with self.assertRaises(ValueError):
             gl.bake_scalp_textures(strands, self.scalp)  # no UVs
+        # The cards' coverage error: a score per card, the groom's, the worst first, the text hosts show.
+        coverage = gl.measure_card_coverage(cards, strands)
+        self.assertEqual(len(coverage.cards), cards.card_count)
+        self.assertEqual(coverage.views, 13)
+        self.assertEqual(len(gl.card_coverage_views()), 13)
+        self.assertTrue(0.0 < coverage.total.iou <= 1.0)
+        self.assertAlmostEqual(coverage.cards[0].error, 1.0 - coverage.cards[0].iou, places=6)
+        self.assertEqual(sorted(coverage.worst), list(range(cards.card_count)))
+        self.assertTrue(gl.card_coverage_matches(coverage, cards))
+        self.assertIn("Coverage", gl.card_coverage_text(cards, coverage))
+        self.assertEqual(json.loads(gl.card_coverage_json(cards, coverage, 2))["cards"], cards.card_count)
+        self.assertEqual(len(gl.card_coverage_color(0.9)), 3)
+        self.assertGreater(len(gl.card_fit_distances(strands, cards)), 0)
         # Cards through the graph: EvalContext.build_cards.
         doc = gl.load_graph_json(LOOK_GRAPH)
         doc.add_node("cards", "Cards")

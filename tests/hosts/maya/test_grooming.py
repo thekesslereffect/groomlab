@@ -4391,6 +4391,31 @@ class GroomingTest(unittest.TestCase):
         self.assertFalse(cmds.getAttr(self.groom + ".displayCardTextures"))
         self.assertEqual(groomlab.errors(self.groom), [])
 
+    def test_card_coverage(self):
+        # Coverage error (card_coverage.h, every host's): the cards view's cards measured on demand,
+        # each card's score and the groom's, the text the Cards node's panel shows; a display
+        # attribute (off by default) that never upsets the evaluation.
+        self.assertTrue(cmds.attributeQuery("displayCardCoverage", node=self.groom, exists=True))
+        self.assertFalse(cmds.getAttr(self.groom + ".displayCardCoverage"))
+        groomlab.create_cards(self.groom, max_cards=12)  # (shows them: the cards view)
+        count = cmds.getAttr(self.groom + ".outStrandCount")
+        measured = groomlab.card_coverage(self.groom, show=True)
+        self.assertTrue(cmds.getAttr(self.groom + ".displayCardCoverage"))
+        cards = groomlab.card_stats(self.groom)["cards"]
+        self.assertEqual(measured["cards"], cards)
+        self.assertEqual(measured["views"], 13)
+        self.assertTrue(measured["current"])
+        self.assertTrue(0.0 < measured["total"]["iou"] <= 1.0)
+        self.assertEqual(measured["good"] + measured["fair"] + measured["bad"], cards)
+        self.assertEqual(len(measured["worst"]), min(5, cards))
+        self.assertTrue(measured["text"].startswith("Coverage "))
+        # Asked again for the same cards: the same measure (not measured again).
+        self.assertEqual(groomlab.card_coverage(self.groom)["total"], measured["total"])
+        self.assertEqual(cmds.getAttr(self.groom + ".outStrandCount"), count)
+        groomlab.card_coverage(self.groom, show=False)
+        self.assertFalse(cmds.getAttr(self.groom + ".displayCardCoverage"))
+        self.assertEqual(groomlab.errors(self.groom), [])
+
     def test_cards_view_draws_through_every_toggle(self):
         # Drawn, not only evaluated: the viewport (offscreen here) with the cards view and its
         # textures switched on and off in every order. Turning the textured cards off once
@@ -4423,6 +4448,10 @@ class GroomingTest(unittest.TestCase):
         draw("cards once more")
         cmds.setAttr(self.groom + ".cardMaps", "", type="string")  # maps gone while shown
         draw("cards without maps")
+        groomlab.card_coverage(self.groom, show=True)  # each card in its coverage error's color
+        draw("cards by coverage")
+        groomlab.card_coverage(self.groom, show=False)
+        draw("cards flat again")
         # Guides, parts and flow over the hair (the overlay effect's pull), and depth-tested.
         self.assertTrue(cmds.getAttr(self.groom + ".displayOverlaysOnTop"))
         cmds.setAttr(self.groom + ".displayGuides", True)
@@ -6633,7 +6662,9 @@ class MotionTest(unittest.TestCase):
     def assert_export_matches_viewport(self, frames):
         viewport = {f: self.points_at(f) for f in frames}
         path = os.path.join(tempfile.mkdtemp(prefix="groomlab_jiggle_"), "jiggle.abc")
-        self.assertEqual(groomlab.export_alembic(self.groom, path, start=frames[0], end=frames[-1]), frames[-1] - frames[0] + 1)
+        # Point for point: no points added where the simulated strands turn sharply.
+        self.assertEqual(groomlab.export_alembic(self.groom, path, start=frames[0], end=frames[-1], refine_angle=0.0),
+                         frames[-1] - frames[0] + 1)
         before = set(cmds.ls(long=True))
         cmds.loadPlugin("AbcImport", quiet=True)
         cmds.AbcImport(path, mode="import")

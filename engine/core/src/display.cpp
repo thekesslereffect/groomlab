@@ -18,6 +18,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "groomlab/card_coverage.h"
 #include "groomlab/color.h"
 #include "groomlab/color_patterns.h"
 #include "groomlab/curve.h"
@@ -530,6 +531,21 @@ void StrandColors::write(float* rgba) const {
     if (strands) write(rgba, 0, strands->strandCount());
 }
 
+void StrandColors::writeUnder(float* rgba, std::size_t first, std::size_t end) const {
+    if (!strands || first >= end) return;
+    const StrandSet& s = *strands;
+    const std::size_t base = s.strandBegin(first);
+    const std::size_t from = base, to = end < s.strandCount() ? s.strandBegin(end) : s.pointCount();
+    parallelFor(from, to, [&](std::size_t p) {
+        float* out = rgba + (p - base) * 4;
+        for (std::size_t k = 0; k < 4; ++k) out[k] = under[k] ? (*under[k])[p] : 0.0f;
+    }, std::size_t{1} << 14);
+}
+
+void StrandColors::writeUnder(float* rgba) const {
+    if (strands) writeUnder(rgba, 0, strands->strandCount());
+}
+
 std::vector<float> StrandColors::rgba() const {
     std::vector<float> out(vertexCount() * 4);
     write(out.data());
@@ -574,7 +590,18 @@ std::shared_ptr<const StrandColors> strandLookColors(const StrandsPtr& strands, 
     out->wetness = wetness;
     std::uint64_t iridescenceKey = iridescence ? parallelDigest(*iridescence) : 0;
     if (wetness) iridescenceKey = hashCombine(iridescenceKey ^ (out->wetnessPerPoint ? 0x3E7ull : 0x3E8ull), parallelDigest(*wetness));
-    const bool kept = iridescence || wetness;
+    // And FeatherColor's underside, a stream of its own (writeUnder): all four channels, or none.
+    bool underAll = true;
+    for (std::size_t k = 0; k < 4; ++k) {
+        const std::vector<float>* c = s.pointChannel(k < 3 ? kUnderColorChannels[k] : kUnderMixChannel);
+        underAll = underAll && c && c->size() == s.pointCount();
+        out->under[k] = c;
+    }
+    if (!underAll) out->under = {};
+    for (const std::vector<float>* c : out->under) {
+        if (c) iridescenceKey = hashCombine(iridescenceKey ^ 0x0DE5ull, parallelDigest(*c));
+    }
+    const bool kept = iridescence || wetness || out->hasUnder();
     // HairColor's RGB, per point (a tip blend) before per strand, as the render takes them.
     for (const bool perPoint : {true, false}) {
         std::array<const std::vector<float>*, 3> rgb{};
@@ -2880,14 +2907,21 @@ void DisplayBuilder::buildOverlays(const DisplayInputs& in, const DisplaySetting
 void DisplayBuilder::buildCards(const DisplayInputs& in, const DisplaySettings& s) {
     // The Cards nodes' cards in cards view (where no card mesh shows them): hair shading with
     // their baked maps, or solid in the theme's card color without them.
-    item(DisplayItemId::Cards).color = s.theme.cards;
     const int sculpt = hairDisplay(in, s);
     const bool textured = s.drawCards && s.cardTextures;
-    const std::uint64_t key =
+    // Coverage error: each card in its error's color (the result handed in, when it is of these
+    // cards; else they draw as without it), the item's color white (the vertices' own).
+    const CardCoverage* coverage = s.drawCards && s.cardCoverage && in.cards && in.cardCoverage &&
+                                           cardCoverageMatches(*in.cardCoverage, *in.cards)
+                                       ? in.cardCoverage.get()
+                                       : nullptr;
+    item(DisplayItemId::Cards).color = coverage ? DisplayTheme::RGBA{1.0f, 1.0f, 1.0f, 1.0f} : s.theme.cards;
+    std::uint64_t key =
         hashCombine(hash64(in.cardsVersion), (sculpt == 2 ? 1u : 0u) + (s.drawCards ? 2u : 0u) + (textured ? 4u : 0u));
+    if (coverage) key = hashCombine(key, coverage->cardsDigest);
     if (!rebuild(DisplayPart::Cards, key)) return;
     DisplayGeometry cards;
-    if (in.cards && s.drawCards && sculpt != 2) cards = cardGeometry(*in.cards, textured);
+    if (in.cards && s.drawCards && sculpt != 2) cards = cardGeometry(*in.cards, textured, coverage);
     put(DisplayItemId::Cards, std::move(cards));
 }
 

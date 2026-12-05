@@ -64,6 +64,7 @@ constexpr int kBindSamplerNearest = 29, kBindSamplerLinear = 2, kBindSamplerMipR
 constexpr int kBindDomNearest = 10;  // then linear: hair_lookdev.frag's samplers of the deep opacity maps
 constexpr int kBindPointColors = 9;  // the hair's per-point colors (hair.vert, hair_lookdev.frag's per-point pass)
 constexpr int kBindPointStrands = 40;  // each point's strand (hair_points.glsl)
+constexpr int kBindUnderColors = 41;   // FeatherColor's underside per point (hair.vert, hair_lookdev.frag, hair_shade.comp)
 constexpr int kBindVolume0 = 9;      // the hair's voxel volumes in surface_lookdev.frag, four (hair_shade.comp's: 34 on)
 // The separable subsurface blur (sss_blur.frag): its taps, and how far the kernel reaches
 // in diffuse mean free paths (Burley's profile keeps 90 percent of its mass within five of
@@ -120,6 +121,7 @@ struct HairChannels {
     const std::vector<float>* iridescence;     // per point, or null
     bool wetnessPerPoint = true;               // (before `wetness`, which sets it)
     const std::vector<float>* wetness;         // Wet's, per point or per strand (wetnessPerPoint), or null
+    std::array<const std::vector<float>*, 4> under{};  // FeatherColor's underside: r, g, b, mix per point (all, or none)
     std::array<float, 3> brown;
     const std::vector<StrandId>& ids;
     const std::vector<StrandRoot>& roots;
@@ -143,9 +145,23 @@ struct HairChannels {
             if (!c || c->size() != set.pointCount()) pointColors[0] = pointColors[1] = pointColors[2] = nullptr;
         }
         if (iridescence && iridescence->size() != set.pointCount()) iridescence = nullptr;
+        for (std::size_t k = 0; k < 4; ++k) under[k] = set.pointChannel(k < 3 ? kUnderColorChannels[k] : kUnderMixChannel);
+        for (const std::vector<float>* c : under) {
+            if (!c || c->size() != set.pointCount()) under = {};
+        }
     }
 
     bool pointColored() const { return pointColors[0] || iridescence || wetness; }
+    bool undersided() const { return under[0] != nullptr; }
+
+    // Strand i's underside per point (4 floats a point: r g b its color, its mix), `out` at its
+    // first point (undersided() only).
+    void writeUnder(std::size_t i, float* out) const {
+        const std::size_t n = s.strandPointCount(i), begin = s.strandBegin(i);
+        for (std::size_t k = 0; k < n; ++k, out += 4) {
+            for (std::size_t c = 0; c < 4; ++c) out[c] = (*under[c])[begin + k];
+        }
+    }
 
     // Strand i's per-point colors (4 floats a point: r g b and the iridescence, or it and the
     // wetness packed: hair_color.h packWetLook), `out` at its first point: its own per point, else
@@ -231,16 +247,21 @@ std::uint64_t layoutKeyOf(const StrandSet& s) {
 
 bool hairPointColored(const StrandSet& s) { return HairChannels(s, nullptr).pointColored(); }
 
+bool hairUndersided(const StrandSet& s) { return HairChannels(s, nullptr).undersided(); }
+
 void buildHairRange(const StrandSet& s, const ScalpMesh* scalp, std::size_t first, std::size_t end, std::vector<float>& points,
-                    std::vector<float>& strandData, Bounds* bounds, std::vector<float>* pointColors) {
+                    std::vector<float>& strandData, Bounds* bounds, std::vector<float>* pointColors, std::vector<float>* underColors) {
     const HairChannels channels(s, scalp);
     const std::size_t pBegin = s.strandBegin(first), pEnd = s.offsets()[end];
     points.resize((pEnd - pBegin) * 4);
     strandData.resize((end - first) * 12);
     if (pointColors) pointColors->resize((pEnd - pBegin) * 4);
+    if (underColors && !channels.undersided()) underColors = nullptr;
+    if (underColors) underColors->resize((pEnd - pBegin) * 4);
     parallelFor(first, end, [&](std::size_t i) {
         channels.write(i, points.data() + (s.strandBegin(i) - pBegin) * 4, strandData.data() + (i - first) * 12);
         if (pointColors) channels.writePointColors(i, pointColors->data() + (s.strandBegin(i) - pBegin) * 4);
+        if (underColors) channels.writeUnder(i, underColors->data() + (s.strandBegin(i) - pBegin) * 4);
     }, 256);
     if (bounds) {
         for (std::size_t p = pBegin; p < pEnd; ++p) growBounds(*bounds, s.positions()[p]);
@@ -310,10 +331,14 @@ HairBuffers buildHairBuffers(const StrandSet& s, const ScalpMesh* scalp, HairInd
     // Colors per point (one texel each) only where the strands have their own.
     b.pointColored = channels.pointColored();
     if (b.pointColored) b.pointColors.resize(std::max(padded(b.pointCount), std::size_t{kHairTextureWidth * 4}));
+    // FeatherColor's underside per point (one texel each) only where the strands carry one.
+    b.undersided = channels.undersided();
+    if (b.undersided) b.underColors.resize(std::max(padded(b.pointCount), std::size_t{kHairTextureWidth * 4}));
     parallelFor(0, b.strandCount, [&](std::size_t i) {
         const std::size_t begin = s.strandBegin(i);
         channels.write(i, b.points.data() + begin * 4, b.strands.data() + i * 12);
         if (b.pointColored) channels.writePointColors(i, b.pointColors.data() + begin * 4);
+        if (b.undersided) channels.writeUnder(i, b.underColors.data() + begin * 4);
     }, 256);
     buildHairIndices(s, indices, b);
     b.bounds = hairBoundsOf(s);
@@ -473,6 +498,9 @@ struct LookdevRenderer::Gpu {
     // The points' own colors (r g b and the iridescence, a texel each) when the strands carry
     // them; else a single texel, which tells hair.vert to take each strand's color.
     std::unique_ptr<QRhiTexture> pointColors;
+    // FeatherColor's underside (r g b its color, its mix, a texel a point) when the strands carry
+    // one; else a single texel: no underside.
+    std::unique_ptr<QRhiTexture> underColors;
     std::unique_ptr<QRhiBuffer> strip, list;
     std::uint32_t indexCount = 0;
     bool useStrip = false;
@@ -575,7 +603,7 @@ struct LookdevRenderer::Gpu {
         // The objects the bindings name, by QRhi's resource ids rather than their addresses (a
         // buffer freed and the next one made can come back at the same address, and bindings
         // naming the freed objects then draw from freed memory): made again when one of them was.
-        static constexpr std::size_t kBound = 19;
+        static constexpr std::size_t kBound = 20;
         std::array<quint64, kBound> bound{};
         quint64 compositeOn = 0;  // the resolved texture the composite target draws into (its id)
         bool ready = false;
@@ -1004,7 +1032,7 @@ bool LookdevRenderer::ensurePipelines(QRhi* rhi, QRhiRenderTarget* target) {
         const B colorsB = B::sampledTexture(kBindPointColors, vs, g.pointColors.get(), g.nearest.get());
         const B pointStrandsB = B::sampledTexture(kBindPointStrands, vs, g.pointStrands.get(), g.nearest.get());
         std::vector<B> lookdev{B::uniformBuffer(0, fs, g.frame.get()), B::uniformBuffer(1, both, g.pass[0].get()), pointsB, strandsB, colorsB,
-                               pointStrandsB};
+                               pointStrandsB, B::sampledTexture(kBindUnderColors, vs, g.underColors.get(), g.nearest.get())};
         domTextures(lookdev, true);
         shadowTextures(lookdev);
         g.hairLookdevSrb = srbv(lookdev);
@@ -1018,7 +1046,8 @@ bool LookdevRenderer::ensurePipelines(QRhi* rhi, QRhiRenderTarget* target) {
             std::vector<B> shade{B::uniformBuffer(0, fs, g.frame.get()), B::uniformBuffer(1, both, g.pass[kPassShade].get()),
                                  B::sampledTexture(2, fs, g.points.get(), g.nearest.get()), B::sampledTexture(3, fs, g.strands.get(), g.nearest.get()),
                                  B::sampledTexture(kBindPointColors, fs, g.pointColors.get(), g.nearest.get()),
-                                 B::sampledTexture(kBindPointStrands, fs, g.pointStrands.get(), g.nearest.get())};
+                                 B::sampledTexture(kBindPointStrands, fs, g.pointStrands.get(), g.nearest.get()),
+                                 B::sampledTexture(kBindUnderColors, fs, g.underColors.get(), g.nearest.get())};
             domTextures(shade, true);
             shadowTextures(shade);
             g.pointShadeSrb = srbv(shade);
@@ -1032,8 +1061,9 @@ bool LookdevRenderer::ensurePipelines(QRhi* rhi, QRhiRenderTarget* target) {
             g.hairGouraudThinSrb = srbv(gouraud);
         }
         for (int i = 0; i < kDomCount; ++i) {
-            g.hairDepthSrb[i] = srb({B::uniformBuffer(1, both, domView(i)), pointsB, strandsB, colorsB, pointStrandsB});
-            g.hairDomSrb[i] = srb({B::uniformBuffer(1, both, domView(i)), pointsB, strandsB, colorsB, pointStrandsB,
+            const B underB = B::sampledTexture(kBindUnderColors, vs, g.underColors.get(), g.nearest.get());
+            g.hairDepthSrb[i] = srb({B::uniformBuffer(1, both, domView(i)), pointsB, strandsB, colorsB, pointStrandsB, underB});
+            g.hairDomSrb[i] = srb({B::uniformBuffer(1, both, domView(i)), pointsB, strandsB, colorsB, pointStrandsB, underB,
                                    B::sampledTexture(5, fs, g.dom[i].front.get(), g.nearest.get())});
         }
     }
@@ -1310,13 +1340,17 @@ bool LookdevRenderer::heldUpload(QRhiResourceUpdateBatch* batch) {
     timer.start();
     const StrandSet& s = *strands_;
     const HairChannels channels(s, scalp_.get());
-    std::vector<float> strandData(s.strandCount() * 12), pointColors(pointColored_ ? s.pointCount() * 4 : 0);
+    const bool under = undersided_ && channels.undersided();
+    std::vector<float> strandData(s.strandCount() * 12), pointColors(pointColored_ ? s.pointCount() * 4 : 0),
+        underColors(under ? s.pointCount() * 4 : 0);
     parallelFor(0, s.strandCount(), [&](std::size_t i) {
         channels.writeStrand(i, strandData.data() + i * 12);
         if (pointColored_) channels.writePointColors(i, pointColors.data() + s.strandBegin(i) * 4);
+        if (under) channels.writeUnder(i, underColors.data() + s.strandBegin(i) * 4);
     }, 256);
     uploadTexelRange(batch, g.strands.get(), 0, s.strandCount() * 3, strandData.data());
     if (pointColored_) uploadTexelRange(batch, g.pointColors.get(), 0, s.pointCount(), pointColors.data());
+    if (under) uploadTexelRange(batch, g.underColors.get(), 0, s.pointCount(), underColors.data());
     hairBounds_ = hairBoundsOf(s);
     updateBounds();
     uploadMs_ = timer.nsecsElapsed() / 1e6;
@@ -1336,9 +1370,9 @@ HairIndices LookdevRenderer::indicesNeeded() const {
     // writes in place; else the kind drawn, both before the first upload says which.
     const Gpu& g = *gpu_;
     if (!strands_) return HairIndices::None;
-    if (g.points && g.strands && g.pointColors && (g.strip || g.list) && strands_->pointCount() == pointCount_ &&
+    if (g.points && g.strands && g.pointColors && g.underColors && (g.strip || g.list) && strands_->pointCount() == pointCount_ &&
         strands_->strandCount() == strandCount_ && strands_->pointCount() > 0 && layoutKeyOf(*strands_) == uploadedLayout_ &&
-        hairPointColored(*strands_) == pointColored_) {
+        hairPointColored(*strands_) == pointColored_ && hairUndersided(*strands_) == undersided_) {
         return HairIndices::None;
     }
     if (!g.indexKindKnown) return HairIndices::Both;
@@ -1355,7 +1389,8 @@ bool LookdevRenderer::partialUpload() const {
     return partialUploads_ && partialUploadsPreferred() && g.points && g.strands && strands_ && changes_.changes && !changes_.changes->all &&
            uploadedSerial_ != 0 && changes_.changesBase == uploadedSerial_ && strands_->pointCount() == pointCount_ &&
            strands_->strandCount() == strandCount_ && layoutKeyOf(*strands_) == uploadedLayout_ &&
-           changes_.changes->strands.size() * 3 < strandCount_ && hairPointColored(*strands_) == pointColored_;
+           changes_.changes->strands.size() * 3 < strandCount_ && hairPointColored(*strands_) == pointColored_ &&
+           hairUndersided(*strands_) == undersided_;
 }
 
 void LookdevRenderer::uploadHair(QRhi* rhi, QRhiResourceUpdateBatch* batch) {
@@ -1374,10 +1409,10 @@ void LookdevRenderer::uploadHair(QRhi* rhi, QRhiResourceUpdateBatch* batch) {
         // Every run built at once (a dab's runs one after another left the cores waiting), then
         // each uploaded where it goes.
         const std::vector<std::pair<std::size_t, std::size_t>> runs = strandRuns(changes_.changes->strands, 64);
-        std::vector<std::vector<float>> points(runs.size()), strandData(runs.size()), pointColors(runs.size());
+        std::vector<std::vector<float>> points(runs.size()), strandData(runs.size()), pointColors(runs.size()), underColors(runs.size());
         parallelFor(0, runs.size(), [&](std::size_t r) {
             buildHairRange(s, scalp_.get(), runs[r].first, runs[r].second, points[r], strandData[r], nullptr,
-                           pointColored_ ? &pointColors[r] : nullptr);
+                           pointColored_ ? &pointColors[r] : nullptr, undersided_ ? &underColors[r] : nullptr);
         }, 1);
         std::size_t strands = 0;
         for (std::size_t r = 0; r < runs.size(); ++r) {
@@ -1385,6 +1420,9 @@ void LookdevRenderer::uploadHair(QRhi* rhi, QRhiResourceUpdateBatch* batch) {
             const std::size_t pBegin = s.strandBegin(first), pEnd = s.offsets()[end];
             if (pEnd > pBegin) uploadTexelRange(batch, g.points.get(), pBegin, pEnd - pBegin, points[r].data());
             if (pEnd > pBegin && pointColored_) uploadTexelRange(batch, g.pointColors.get(), pBegin, pEnd - pBegin, pointColors[r].data());
+            if (pEnd > pBegin && undersided_ && underColors[r].size() == (pEnd - pBegin) * 4) {
+                uploadTexelRange(batch, g.underColors.get(), pBegin, pEnd - pBegin, underColors[r].data());
+            }
             uploadTexelRange(batch, g.strands.get(), first * 3, (end - first) * 3, strandData[r].data());
             strands += end - first;
         }
@@ -1435,13 +1473,16 @@ void LookdevRenderer::uploadHair(QRhi* rhi, QRhiResourceUpdateBatch* batch) {
     const std::uint64_t layout = strands_ ? layoutKeyOf(*strands_) : 0;
     // (The point colors coming or going changes their texture, and so the bindings: as a new layout.)
     const bool sameLayout = g.points && g.strands && (g.strip || g.list) && layout == uploadedLayout_ && b.pointCount == pointCount_ &&
-                            b.strandCount == strandCount_ && b.pointCount > 0 && b.pointColored == pointColored_ && g.pointColors;
+                            b.strandCount == strandCount_ && b.pointCount > 0 && b.pointColored == pointColored_ && g.pointColors &&
+                            b.undersided == undersided_ && g.underColors;
     uploadedLayout_ = layout;
     pointColored_ = b.pointColored;
+    undersided_ = b.undersided;
     if (!sameLayout) {
         g.points.reset();
         g.strands.reset();
         g.pointColors.reset();
+        g.underColors.reset();
         g.pointStrands.reset();
         g.strip.reset();
         g.list.reset();
@@ -1529,10 +1570,12 @@ void LookdevRenderer::uploadHair(QRhi* rhi, QRhiResourceUpdateBatch* batch) {
         // Without colors of their own the points' colors texture is one texel (hair.vert then
         // reads each strand's).
         static const std::vector<float> noPointColors(4, 0.0f);
-        QByteArray single;
+        QByteArray single, singleUnder;
         const bool ok = uploadTexture(g.points, b.points, pointsScratch_) && uploadTexture(g.strands, b.strands, strandsScratch_) &&
                         (b.pointColored ? uploadTexture(g.pointColors, b.pointColors, pointColorsScratch_)
                                         : uploadSingleTexel(rhi, batch, g.pointColors, noPointColors, single)) &&
+                        (b.undersided ? uploadTexture(g.underColors, b.underColors, underColorsScratch_)
+                                      : uploadSingleTexel(rhi, batch, g.underColors, noPointColors, singleUnder)) &&
                         (sameLayout || ((g.useStrip ? uploadIndices(g.strip, b.strip) : uploadIndices(g.list, b.list)) && uploadPointStrands()));
         if (ok) {
             if (!sameLayout) g.indexCount = static_cast<std::uint32_t>(g.useStrip ? b.strip.size() : b.list.size());
@@ -1559,6 +1602,7 @@ void LookdevRenderer::uploadHair(QRhi* rhi, QRhiResourceUpdateBatch* batch) {
             g.points.reset();
             g.strands.reset();
             g.pointColors.reset();
+            g.underColors.reset();
             g.pointStrands.reset();
         }
     }
@@ -2483,7 +2527,7 @@ bool LookdevRenderer::ensureVis(QRhi* rhi) {
     Gpu& g = *gpu_;
     Gpu::Vis& v = g.vis;
     v.ready = false;
-    if (!visSupported(rhi) || !g.points || !g.strands || !g.pointColors || !g.resolved || g.size.isEmpty()) return false;
+    if (!visSupported(rhi) || !g.points || !g.strands || !g.pointColors || !g.underColors || !g.resolved || g.size.isEmpty()) return false;
     auto fail = [](int line) {
         qWarning("GroomLab: the visibility path could not be made (lookdev_renderer.cpp:%d)", line);
         return false;
@@ -2582,6 +2626,7 @@ bool LookdevRenderer::ensureVis(QRhi* rhi) {
                                                       resourceId(g.pointStrands.get()),
                                                       resourceId(g.strands.get()),
                                                       resourceId(g.pointColors.get()),
+                                                      resourceId(g.underColors.get()),
                                                       resourceId(g.frame.get()),
                                                       resourceId(g.blitTonemap.get()),
                                                       resourceId(v.pixels.get()),
@@ -2616,6 +2661,7 @@ bool LookdevRenderer::ensureVis(QRhi* rhi) {
         v.shadeSrb = srb({B::uniformBuffer(0, cs, g.frame.get()), B::uniformBuffer(1, cs, v.uniforms[1].get()), pointsB, strandsB, pointStrandsB,
                           B::bufferLoadStore(4, cs, v.pixels.get()), B::imageStore(7, cs, v.hairImage.get(), 0),
                           B::sampledTexture(9, cs, g.pointColors.get(), g.nearest.get()),
+                          B::sampledTexture(kBindUnderColors, cs, g.underColors.get(), g.nearest.get()),
                           B::sampledTexture(25, cs, g.shadow[0].distance.get(), g.nearest.get()),
                           B::sampledTexture(26, cs, g.shadow[1].distance.get(), g.nearest.get()),
                           B::sampledTexture(27, cs, g.shadow[2].distance.get(), g.nearest.get()),

@@ -132,7 +132,7 @@ global proc AEgroomLabShapeTemplate(string $nodeName)
                             "displayHair", "displayGuides", "displayFlow", "displayTubes", "displayInstances",
                             "displayOverlaysOnTop", "guideWidth", "guidePoints", "guideSmoothing", "isolateGroup",
                             "guideColorMode", "sculptDisplay", "sculptDensity", "sculptSegments", "softSelectRadius", "displayCards",
-                            "displayCardTextures", "cardDensity", "groomFile"};
+                            "displayCardTextures", "displayCardCoverage", "cardDensity", "groomFile"};
         for ($attr in $hidden) editorTemplate -suppress $attr;
         // Controls show in their own section, not under Extra Attributes.
         for ($attr in $controls) editorTemplate -suppress $attr;

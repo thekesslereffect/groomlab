@@ -211,6 +211,39 @@ TEST_F(ArnoldCurves, AReExportLeavesNothingOfTheLastBehind) {
     EXPECT_EQ(AiArrayGetNumElements(AiNodeGetArray(curves, AtString("num_points"))), 9u);
 }
 
+TEST_F(ArnoldCurves, AnUndersideGoesAsVaryingColorAndMixWithTheRootNormal) {
+    // FeatherColor's underside: under_color (varying RGB) and under_mix (varying FLOAT) per point,
+    // and root_normal (uniform RGB) for create_hair_shader's underside network; a re-export
+    // without it leaves none of them.
+    StrandSet feathers = grid(2, 3, 0.01f);
+    for (std::size_t k = 0; k < 4; ++k) {
+        std::vector<float>& c = feathers.addPointChannel(k < 3 ? kUnderColorChannels[k] : kUnderMixChannel, 0.0f);
+        for (std::size_t p = 0; p < c.size(); ++p) c[p] = 0.1f * static_cast<float>(k + 1);
+    }
+    ExportView view = describeExport(feathers, nullptr);
+    std::vector<std::string> declared;
+    arnold::setCurves(curves, view, 1);
+    arnold::setStrandData(curves, view, nullptr, &declared);
+    const AtUserParamEntry* color = AiNodeLookUpUserParameter(curves, AtString("under_color"));
+    const AtUserParamEntry* mix = AiNodeLookUpUserParameter(curves, AtString("under_mix"));
+    ASSERT_TRUE(color && mix);
+    EXPECT_EQ(AiUserParamGetCategory(color), AI_USERDEF_VARYING);
+    EXPECT_EQ(AiUserParamGetCategory(mix), AI_USERDEF_VARYING);
+    const AtArray* colors = AiNodeGetArray(curves, AtString("under_color"));
+    ASSERT_EQ(AiArrayGetNumElements(colors), 12u);
+    EXPECT_FLOAT_EQ(AiArrayGetRGB(colors, 5).g, 0.2f);
+    EXPECT_FLOAT_EQ(AiArrayGetFlt(AiNodeGetArray(curves, AtString("under_mix")), 7), 0.4f);
+    EXPECT_EQ(AiArrayGetNumElements(AiNodeGetArray(curves, AtString("root_normal"))), 4u);
+    EXPECT_FALSE(AiNodeLookUpUserParameter(curves, AtString("iridescence")));
+
+    view = describeExport(grid(2, 3, 0.01f), nullptr);
+    arnold::setCurves(curves, view, 1);
+    arnold::setStrandData(curves, view, nullptr, &declared);
+    for (const char* name : {"under_color", "under_mix", "root_normal"}) {
+        EXPECT_FALSE(AiNodeLookUpUserParameter(curves, AtString(name))) << name;
+    }
+}
+
 TEST_F(ArnoldCurves, NoRenderNothingToInterrupt) {
     EXPECT_FALSE(arnold::interruptRenderForEdit(universe));  // no render session
     AtRenderSession* session = AiRenderSession(universe, AI_SESSION_INTERACTIVE);

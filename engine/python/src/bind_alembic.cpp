@@ -33,10 +33,15 @@ void bindAlembic(py::module_& m) {
     py::class_<AlembicCurvesWriter>(m, "AlembicCurvesWriter",
                                     "Writes strands as animated Alembic curves: per-point width, per-curve strandId. "
                                     "Frames are uniformly spaced; use as a context manager or call close().")
-        .def(py::init([](const std::string& path, const std::string& name, double start, double step) {
-                 return std::make_unique<AlembicCurvesWriter>(path, name, start, step);
+        .def(py::init([](const std::string& path, const std::string& name, double start, double step, float refineAngle) {
+                 AlembicCurvesWriter::Options options;
+                 options.refineAngle = refineAngle;
+                 return std::make_unique<AlembicCurvesWriter>(path, name, start, step, options);
              }),
-             py::arg("path"), py::arg("name"), py::arg("start_seconds") = 0.0, py::arg("seconds_per_frame") = 1.0 / 24.0)
+             py::arg("path"), py::arg("name"), py::arg("start_seconds") = 0.0, py::arg("seconds_per_frame") = 1.0 / 24.0,
+             py::arg("refine_angle") = kDefaultRefineAngle,
+             "refine_angle: points added where a strand turns more than this many degrees, so a tight coil renders "
+             "round (0: the strands' own points only).")
         .def(
             "write_frame",
             [](AlembicCurvesWriter& w, const StrandSet& strands, const ScalpMesh* scalp, const ScaleMesh* scales,
@@ -61,13 +66,15 @@ void bindAlembic(py::module_& m) {
                                   "(x, y, z) -> (x, z, y), \"Z\" -> (x, -y, z), times `centimeters_per_unit`, so the "
                                   "importer's default conversion lines it up with an FBX of the same scene.")
         .def(py::init([](const std::string& path, const std::string& name, const std::string& group, double start, double step,
-                         const std::string& upAxis, double centimetersPerUnit) {
+                         const std::string& upAxis, double centimetersPerUnit, float refineAngle) {
                  auto w = std::make_unique<UnrealGroomWriter>(path, name, group, start, step);
                  w->setSourceSpace(upAxis, centimetersPerUnit);
+                 w->setRefineAngle(refineAngle);
                  return w;
              }),
              py::arg("path"), py::arg("name"), py::arg("group_name"), py::arg("start_seconds") = 0.0,
-             py::arg("seconds_per_frame") = 1.0 / 24.0, py::arg("up_axis") = "Y", py::arg("centimeters_per_unit") = 1.0)
+             py::arg("seconds_per_frame") = 1.0 / 24.0, py::arg("up_axis") = "Y", py::arg("centimeters_per_unit") = 1.0,
+             py::arg("refine_angle") = kDefaultRefineAngle)
         .def("write_frame", &UnrealGroomWriter::writeFrame, py::arg("strands"), py::arg("guides") = nullptr, py::arg("scalp") = nullptr,
              py::call_guard<py::gil_scoped_release>())
         .def("frame_count", &UnrealGroomWriter::frameCount)

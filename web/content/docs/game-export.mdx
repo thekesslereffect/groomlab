@@ -28,6 +28,18 @@ baking.
   layout.
 - **Stable atlas:** after a bake, cards rebuilt by later edits keep their place in the atlas. A
   node whose maps are out of date shows an orange badge.
+- **Shared textures:** alike cards share one of **Variations** textures, baked from the card whose
+  strands cover the most of it, so no card shows a texture thinner than its own hair. A card
+  shows a shared texture mirrored only where that matches its strands better.
+- **Thin Strands** (Texture section, advanced; 1 pixel by default): a dense groom on a small
+  atlas bakes to solid coverage. A texture whose strands lie closer than this many atlas pixels
+  apart bakes one in 2, 3 or 4 of them instead, the same ones every bake; the cards keep all
+  their strands. The node's note says how many strands the bake keeps; 0 keeps them all. Cards
+  nodes from before GroomLab added it keep 0.
+- **Bake Smoothing** (Shape section, advanced; 0 by default): for curls and waves tighter than a
+  card's segments can follow. Each card runs along the smoothed line of its hair (a share of the
+  card's length, 0.05 to 0.1 for a wave a tenth to a fifth of it long) and the curl is baked into
+  its texture instead of lost between the card's edge loops.
 - **Bake Scalp** bakes the hair near the skin into the scalp's UVs, with a hair cap mesh, so low
   LODs don't show bare skin between cards.
 - **Cards that don't pass through each other** (the Cards node's Separation section): **Feather Separation** (off by default; cards saved before GroomLab 0.34 keep 0.05)
@@ -46,6 +58,26 @@ baking.
   the scalp, a box braid's gather at the root) gets flat cards of its own, from the scalp into the
   braid.
 - Cards are always built from the full groom; the viewport preview density does not affect them.
+
+### Reading the coverage error
+
+**Coverage error** (beside Show cards and Show textures in the Cards node's panel; the app's Cards
+panel has it as **Coverage**) colors each card by how well it covers its own strands and lists the
+worst cards and the groom's totals under it. It measures and changes nothing: each card's strands
+and its quads are drawn as masks from 13 directions round the groom, and per card:
+
+- **Coverage (IoU):** the pixels both cover over the pixels either covers; 1 is a perfect fit.
+- **Excess:** the share of the card with none of its hair under it (too wide, too long, or off its
+  lock).
+- **See-through:** the share of its hair the card misses (too narrow, too short, or a round lock
+  flattened onto one card).
+
+Green fits, yellow is so-so, red misses its hair or covers air. A flat card over a dense lock
+scores about 0.3 to 0.4 error by itself (from the side it is only an edge), so compare cards
+rather than chase zero: fix the red ones and the worst listed with more **Cards per Clump**,
+**Layers**, **Width Scale** or **Fit Twist**. The groom's totals read better than the cards' own,
+because neighbouring cards cover one another's edges. The measure runs when you switch it on and
+when the cards change, never during a brush stroke. In Python: `groomlab_core.measure_card_coverage(cards, strands)`.
 
 ## Export card maps
 
@@ -207,7 +239,8 @@ The Unreal groom export writes the attributes Unreal's groom importer reads, as 
 `groupId` attribute), `groom_id`, `groom_width` (per point), `groom_root_uv` (with scalp UVs),
 `groom_color` (per point, with a color node: the hair's appearance, what it looks like, see
 [Base color and appearance](/docs/rendering#base-color-and-appearance)), `groom_roughness` (with HairColor's roughness),
-`groom_clump_id` (with a Clump), `groom_iridescence` (with FeatherColor iridescence) and
+`groom_clump_id` (with a Clump), `groom_iridescence` (with FeatherColor iridescence),
+`groom_under_color` and `groom_under_mix` (with a FeatherColor underside, per vertex) and
 `groom_guide` on the guide curves. It also writes the 64-bit strand ID as
 `groomlab_strand_id_low` / `groomlab_strand_id_high`. Other GroomLab attributes, including
 Attribute node output, are not written to the Unreal groom file.
