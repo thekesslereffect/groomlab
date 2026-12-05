@@ -310,16 +310,22 @@ groomlab.add_bun(groom, ["bunCurve1"], style="rope", shape="coil")
 ## Scales
 
 Scales (dragons, reptiles, pangolins) are rigid plates, not hair, and the strands lay them out:
-Scatter, Flow, Bend and maps decide where each scale sits and which way it points, the strand's
-length is the scale's length, its root width the scale's breadth, its HairColor its color. Every
-grooming tool works on them unchanged. The `Scales` node (Look) puts one scale at each strand's
-root; the preset `dragon_scales` is the whole chain, `scales_from_guides` and
-`scales_from_flow` point them by guides and by flow arrows, `swept_spikes` bends them along the strands.
+Scatter, Flow, Bend and maps decide where each scale sits and which way it points, its HairColor
+its color. Every grooming tool works on them unchanged. The `Scales` node (Look) holds everything
+else about them: it puts one scale at each strand's root, sized by its own `Length` and `breadth`.
+The preset `dragon_scales` is the whole chain, `scales_from_guides` and `scales_from_flow` point
+them by guides and by flow arrows, `swept_spikes` bends them along the strands, `voronoi_scales`
+fits cells together.
 
+- **Shape:** `plates` (the default: a plate mesh at each root along its strand, overlapping like
+  roof tiles; the rest of this list) or `voronoi` (cells fitted tight round each root: Voronoi
+  scales below).
 - **Placement:** at the root, its **+Y** along the strand's direction laid onto the skin, **+Z**
-  the skin's normal, X across. `size` (mappable) scales the length (the strand's rest length,
-  steady while strands stretch) and the breadth (its root width) together; without widths the
-  breadth is `aspect` of the length. `scaleRandom` varies the size, `spinRandom` turns each about
+  the skin's normal, X across. `sizeBy` `node` (the default) sizes each plate by the node:
+  `plateLength` (Length) along and `breadth` across, scene units, both mappable; `sizeBy`
+  `strands` (Scales nodes saved before version 2) takes the strand's rest length (steady while
+  strands stretch) and its root width instead, so a Width, Transform or guides upstream size them
+  (without widths the breadth is `aspect` of the length). `size` (mappable) scales both. `scaleRandom` varies the size, `spinRandom` turns each about
   the normal (1: half a turn either way). `offset` is the height above the skin. One scale per
   strand. `lift`, `tile`, `stack`, `offset`, `scaleRandom` and `spinRandom` are mappable, read at
   each scale's strand.
@@ -363,6 +369,24 @@ root; the preset `dragon_scales` is the whole chain, `scales_from_guides` and
   and the built-in plates a `standard_surface` reading `scaleColor`.
 - **Strands:** they only lay the scales out, so neither the viewport nor Arnold shows them
   (`showStrands` on: both do).
+- **Voronoi scales:** `shape` `voronoi` makes non-directional cells fitted to their neighbours
+  (a lizard's head, a crocodile's back): each strand's root is a cell's site, and the cells tile
+  the skin (a power diagram on each site's tangent plane, against its 24 nearest sites) with `gap`
+  between them (a share of the distance between neighbours). `size` (mappable) is a cell's weight:
+  a larger one takes room from the smaller ones round it, their shared edges still meeting; how
+  many cells there are is the scatter's density. `cellType` `classic` (straight edges),
+  `stretched` (`stretch` times as long along the flow as across) or `organic` (edges wavering by
+  `wobble`, both sides of an edge alike, so the cells still fit); `relax` evens them out toward a
+  honeycomb (up to 8 Lloyd steps). Each cell is a closed plate: its outline with `corners` rounded
+  (0 sharp to 1 round), a wall `thickness` high (over the cell's radius), a `bevel` cut along the
+  top edge and a top domed by `bulge`, laid onto the skin vertex by vertex; colors run from the
+  strand's root color in the middle to its tip color at the rim. `gap`, `thickness`, `corners`,
+  `bulge`, `bevel` and `size` are mappable. **Symmetry:** with `symmetry` on, the cells on the
+  negative side of `symmetryAxis` mirror those on its positive side (about the plane through the
+  origin); along the plane `centerLine` of the cells sit on it (1: the line is all cells sitting
+  on it), the rest pair across it; `symmetryAffect` (mappable, paintable) is where the symmetry
+  holds (0: random cells there). The cells' mesh is made again only when a cell, the skin or the
+  strands' colors change (about 0.1 s per 1,000 cells).
 - **Viewport:** the scales draw as lit meshes in their own colors (DirectX 11 and OpenGL).
   `preview` `auto` draws flat quads instead past the instances' two-million-triangle budget,
   `quads` always (fast while grooming); renders always take the meshes.

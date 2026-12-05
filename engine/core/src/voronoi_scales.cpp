@@ -1,0 +1,598 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "groomlab/voronoi_scales.h"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <tuple>
+
+#include "groomlab/frames.h"
+#include "groomlab/noise.h"
+#include "groomlab/parallel.h"
+#include "groomlab/point_index.h"
+#include "groomlab/random.h"
+#include "groomlab/scalp_mesh.h"
+
+namespace groomlab {
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+// Neighbours each cell is cut against: enough for a cell among others of very different sizes.
+constexpr std::size_t kNeighbors = 24;
+// A neighbour whose normal turns from the site's more than this (its cosine) is across a thin part
+// of the skin (an ear, a fin), never sharing an edge.
+constexpr float kFacing = 0.3f;
+
+using P2 = std::array<float, 2>;
+using Poly = std::vector<P2>;
+
+// The rotation taking unit vector a onto unit vector b, applied to v.
+Vec3f turnOnto(const Vec3f& a, const Vec3f& b, const Vec3f& v) {
+    const float c = a.dot(b);
+    if (c > 1.0f - 1e-7f) return v;
+    if (c < -1.0f + 1e-6f) {
+        const Vec3f k = anyPerpendicular(a).normalized();
+        return k * (2.0f * k.dot(v)) - v;
+    }
+    const Vec3f k = a.cross(b);
+    return v * c + k.cross(v) + k * (k.dot(v) / (1.0f + c));
+}
+
+float& component(Vec3f& v, int axis) { return axis == 0 ? v.x : axis == 1 ? v.y : v.z; }
+float component(const Vec3f& v, int axis) { return axis == 0 ? v.x : axis == 1 ? v.y : v.z; }
+Vec3f mirror(Vec3f v, int axis) {
+    component(v, axis) = -component(v, axis);
+    return v;
+}
+
+// A cell's site: where it is, the skin's normal there, the flow on the skin (unit), and which input
+// (cells[cell]) it takes its strand and settings from. A mirrored site follows its partner.
+struct Site {
+    Vec3f p, n, along;
+    std::size_t cell = 0;
+    std::uint64_t id = 0;
+    std::int64_t partner = -1;
+    bool centered = false;
+    Vec3f across() const { return along.cross(n); }
+};
+
+// The flow laid onto the plane of normal n (another direction on it when it lies along n).
+Vec3f onPlane(const Vec3f& v, const Vec3f& n) {
+    const Vec3f t = v - n * v.dot(n);
+    return t.length() > 1e-12f ? t.normalized() : anyPerpendicular(n).normalized();
+}
+
+// Keeps the part of convex polygon `poly` where a . x <= c.
+void clip(Poly& poly, float ax, float ay, float c, Poly& scratch) {
+    scratch.clear();
+    const std::size_t n = poly.size();
+    for (std::size_t k = 0; k < n; ++k) {
+        const P2& a = poly[k];
+        const P2& b = poly[(k + 1) % n];
+        const float da = ax * a[0] + ay * a[1] - c, db = ax * b[0] + ay * b[1] - c;
+        if (da <= 0.0f) scratch.push_back(a);
+        if ((da < 0.0f && db > 0.0f) || (da > 0.0f && db < 0.0f)) {
+            const float u = da / (da - db);
+            scratch.push_back({a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u});
+        }
+    }
+    poly.swap(scratch);
+}
+
+// The polygon's area and centroid (counter-clockwise: area > 0).
+float areaOf(const Poly& poly, P2* centroid) {
+    double a = 0.0, cx = 0.0, cy = 0.0;
+    const std::size_t n = poly.size();
+    for (std::size_t k = 0; k < n; ++k) {
+        const P2& p = poly[k];
+        const P2& q = poly[(k + 1) % n];
+        const double cross = static_cast<double>(p[0]) * q[1] - static_cast<double>(q[0]) * p[1];
+        a += cross;
+        cx += (p[0] + q[0]) * cross;
+        cy += (p[1] + q[1]) * cross;
+    }
+    a *= 0.5;
+    if (centroid) {
+        if (std::abs(a) > 1e-30) {
+            *centroid = {static_cast<float>(cx / (6.0 * a)), static_cast<float>(cy / (6.0 * a))};
+        } else {
+            P2 m{0, 0};
+            for (const P2& p : poly) {
+                m[0] += p[0];
+                m[1] += p[1];
+            }
+            if (n) *centroid = {m[0] / static_cast<float>(n), m[1] / static_cast<float>(n)};
+        }
+    }
+    return static_cast<float>(a);
+}
+
+// The node's settings every cell of one node holds (cells of nodes alike tile together).
+struct Settings {
+    std::uint8_t type = 0;
+    int axis = -1;
+    float relax = 0.0f, stretch = 1.0f, wobble = 0.0f, centerLine = 0.0f;
+    auto key() const { return std::make_tuple(type, axis, relax, stretch, wobble, centerLine); }
+    bool operator<(const Settings& o) const { return key() < o.key(); }
+};
+
+class Tiling {
+public:
+    Tiling(const std::vector<InstanceSet::Placed>& cells, const InstanceSet& set, const ScalpMesh* skin, Settings settings,
+           std::vector<std::size_t> members)
+        : cells_(cells), set_(set), skin_(skin), settings_(settings) {
+        sites_.reserve(members.size());
+        for (const std::size_t c : members) {
+            const InstanceSet::Placed& p = cells[c];
+            Site s;
+            s.p = p.origin;
+            s.n = p.z.length() > 0.0f ? p.z.normalized() : Vec3f{0, 0, 1};
+            s.along = onPlane(p.y, s.n);
+            s.cell = c;
+            s.id = p.id;
+            sites_.push_back(s);
+        }
+        measureSpacing();
+    }
+
+    const std::vector<Site>& sites() const { return sites_; }
+    const InstanceSet::Instance& instanceOf(const Site& s) const { return set_.instances[cells_[s.cell].index]; }
+    float spacing() const { return spacing_; }
+
+    void symmetrize() {
+        const int axis = settings_.axis;
+        if (axis < 0 || axis > 2) return;
+        std::vector<Site> out;
+        out.reserve(sites_.size() * 2);
+        for (Site s : sites_) {
+            const InstanceSet::Instance& inst = instanceOf(s);
+            const bool symmetric = unitFloat(hash64(s.id ^ 0x5E3317ull)) < std::clamp(inst.affect, 0.0f, 1.0f);
+            if (!symmetric) {
+                out.push_back(s);
+                continue;
+            }
+            const float a = component(s.p, axis);
+            if (a < 0.0f) continue;  // its place taken by a mirror of the other side's
+            // Along the plane: on it (centerLine of them), else a pair across it far enough apart
+            // to make two whole cells, never two slivers.
+            const float band = 0.5f * spacing_;
+            if (a < band && unitFloat(hash64(s.id ^ 0xCE47E5ull)) < settings_.centerLine) {
+                component(s.p, axis) = 0.0f;
+                snap(s);
+                component(s.p, axis) = 0.0f;
+                s.centered = true;
+                out.push_back(s);
+                continue;
+            }
+            if (a < kPairApart * spacing_) {
+                component(s.p, axis) = kPairApart * spacing_;
+                snap(s);
+            }
+            out.push_back(s);
+            out.push_back(mirrorOf(s, static_cast<std::int64_t>(out.size() - 1)));
+        }
+        sites_ = std::move(out);
+    }
+
+    void relax() {
+        const int iterations = static_cast<int>(std::lround(std::clamp(settings_.relax, 0.0f, 1.0f) * kRelaxSteps));
+        for (int it = 0; it < iterations; ++it) {
+            buildIndex();
+            std::vector<Vec3f> moved(sites_.size());
+            parallelFor(0, sites_.size(), [&](std::size_t i) {
+                const Site& s = sites_[i];
+                moved[i] = s.p;
+                if (s.partner >= 0) return;
+                Poly poly;
+                if (!polygon(i, false, &poly)) return;
+                P2 c;
+                areaOf(poly, &c);
+                moved[i] = s.p + s.across() * c[0] + s.along * c[1];
+            }, 64);
+            const int axis = settings_.axis;
+            for (std::size_t i = 0; i < sites_.size(); ++i) {
+                Site& s = sites_[i];
+                if (s.partner >= 0) continue;
+                s.p = moved[i];
+                if (axis >= 0 && s.centered) component(s.p, axis) = 0.0f;
+                if (axis >= 0 && hasMirror(i)) component(s.p, axis) = std::max(component(s.p, axis), kPairApart * spacing_);
+                snap(s);
+                if (axis >= 0 && s.centered) component(s.p, axis) = 0.0f;
+            }
+            for (std::size_t i = 0; i < sites_.size(); ++i) {
+                if (sites_[i].partner >= 0) sites_[i] = mirrorOf(sites_[static_cast<std::size_t>(sites_[i].partner)], sites_[i].partner);
+            }
+        }
+    }
+
+    void finish() { buildIndex(); }
+
+    // Site i's cell on its tangent plane (x across, y along), with the gaps (`gaps`) or without.
+    bool polygon(std::size_t i, bool gaps, Poly* out) const {
+        const Site& s = sites_[i];
+        const InstanceSet::Instance& inst = instanceOf(s);
+        const Vec3f e1 = s.across(), e2 = s.along;
+        const float stretch = settings_.type == 1 ? std::max(settings_.stretch, 0.05f) : 1.0f;
+        const float wi = weightOf(inst), gap = gaps ? std::clamp(inst.gap, 0.0f, 0.95f) : 0.0f;
+        // Bounded where no neighbour bounds it (an open edge of the skin): a disc about a cell's size.
+        const float bound = kBound * spacing_ * (1.0f + std::max(inst.scale - 1.0f, 0.0f));
+        Poly& poly = *out;
+        poly.clear();
+        for (int k = 0; k < kBoundSides; ++k) {
+            const float a = 2.0f * kPi * static_cast<float>(k) / static_cast<float>(kBoundSides);
+            poly.push_back({bound * std::cos(a), bound * std::sin(a)});
+        }
+        const std::size_t want = std::min(kNeighbors + 1, sites_.size());
+        std::array<std::size_t, kNeighbors + 1> idx{};
+        std::array<float, kNeighbors + 1> d2{};
+        const std::size_t found = index_.kNearest(s.p, want, idx.data(), d2.data());
+        Poly scratch;
+        scratch.reserve(poly.size() + 8);
+        for (std::size_t k = 0; k < found && !poly.empty(); ++k) {
+            const std::size_t j = idx[k];
+            if (j == i) continue;
+            const Site& t = sites_[j];
+            if (t.n.dot(s.n) < kFacing) continue;
+            const Vec3f d = t.p - s.p;
+            const float qx = d.dot(e1), qy = d.dot(e2) / stretch;
+            const float l2 = qx * qx + qy * qy;
+            if (l2 < 1e-20f) continue;
+            const float l = std::sqrt(l2);
+            const float c = (l2 + wi - weightOf(instanceOf(t))) / (2.0f * l) - 0.5f * gap * l;
+            clip(poly, qx / l, qy / l, c, scratch);
+        }
+        if (poly.size() < 3) return false;
+        for (P2& p : poly) p[1] *= stretch;
+        if (settings_.type == 2 && settings_.wobble > 0.0f) waver(s, poly);
+        return areaOf(poly, nullptr) > 1e-12f;
+    }
+
+    // Lays a point of site s's tangent plane (x, y) onto the skin: the surface point under it and the
+    // skin's normal there (past an open edge, the skin carried on along its slope).
+    void lay(const Site& s, float x, float y, float reach, Vec3f* surface, Vec3f* normal) const {
+        const Vec3f w = s.p + s.across() * x + s.along * y;
+        *surface = w;
+        *normal = s.n;
+        if (!skin_) return;
+        const SurfacePoint sp = skin_->closestPoint(w, reach);
+        if (sp.root.face < 0 || sp.normal.length() <= 1e-6f) return;
+        const Vec3f sn = sp.normal.normalized();
+        if (sn.dot(s.n) < kFacing) return;  // the other side of a thin part: stay on the plane
+        const Vec3f d = w - sp.position;
+        *surface = sp.position + (d - sn * d.dot(sn));
+        *normal = sn;
+    }
+
+private:
+    static constexpr float kPairApart = 0.3f;  // a mirrored pair's least distance from the plane, in spacings
+    static constexpr float kRelaxSteps = 8.0f;
+    static constexpr float kBound = 1.2f;
+    static constexpr int kBoundSides = 16;
+
+    const std::vector<InstanceSet::Placed>& cells_;
+    const InstanceSet& set_;
+    const ScalpMesh* skin_;
+    Settings settings_;
+    std::vector<Site> sites_;
+    PointIndex index_;
+    float spacing_ = 1.0f;  // the sites' typical distance to their nearest neighbours
+
+    float weightOf(const InstanceSet::Instance& inst) const {
+        const float r = 0.5f * std::max(inst.scale, 0.0f) * spacing_;
+        return r * r;
+    }
+
+    bool hasMirror(std::size_t i) const {
+        return i + 1 < sites_.size() && sites_[i + 1].partner == static_cast<std::int64_t>(i);
+    }
+
+    Site mirrorOf(const Site& s, std::int64_t partner) const {
+        const int axis = settings_.axis;
+        Site m = s;
+        m.p = mirror(s.p, axis);
+        m.n = mirror(s.n, axis);
+        m.along = mirror(s.along, axis);
+        m.id = hashCombine(s.id, 0x313A0F5ull);
+        m.partner = partner;
+        m.centered = false;
+        snap(m);
+        return m;
+    }
+
+    void snap(Site& s) const {
+        if (!skin_) return;
+        const SurfacePoint sp = skin_->closestPoint(s.p, 4.0f * spacing_);
+        if (sp.root.face < 0 || sp.normal.length() <= 1e-6f) return;
+        s.p = sp.position;
+        s.n = sp.normal.normalized();
+        s.along = onPlane(s.along, s.n);
+    }
+
+    void buildIndex() {
+        std::vector<Vec3f> points(sites_.size());
+        for (std::size_t i = 0; i < sites_.size(); ++i) points[i] = sites_[i].p;
+        index_ = PointIndex(std::move(points));
+    }
+
+    void measureSpacing() {
+        buildIndex();
+        const std::size_t n = sites_.size();
+        if (n < 2) return;
+        std::vector<float> mean(n, 0.0f);
+        parallelFor(0, n, [&](std::size_t i) {
+            std::array<std::size_t, 7> idx{};
+            std::array<float, 7> d2{};
+            const std::size_t found = index_.kNearest(sites_[i].p, std::min<std::size_t>(7, n), idx.data(), d2.data());
+            float sum = 0.0f;
+            int count = 0;
+            for (std::size_t k = 0; k < found; ++k) {
+                if (idx[k] == i || d2[k] <= 0.0f) continue;
+                sum += std::sqrt(d2[k]);
+                ++count;
+            }
+            mean[i] = count ? sum / static_cast<float>(count) : 0.0f;
+        }, 256);
+        std::nth_element(mean.begin(), mean.begin() + static_cast<std::ptrdiff_t>(n / 2), mean.end());
+        spacing_ = mean[n / 2] > 0.0f ? mean[n / 2] : 1.0f;
+    }
+
+    // Organic cells: each edge in a few pieces, every point moved by a noise of where it is on the
+    // skin (the same move for the neighbour's side of the edge: the cells still fit).
+    void waver(const Site& s, Poly& poly) const {
+        constexpr int kPieces = 4;
+        const Vec3f e1 = s.across(), e2 = s.along;
+        const float frequency = 1.0f / (0.6f * spacing_), amount = 0.22f * std::clamp(settings_.wobble, 0.0f, 1.0f) * spacing_;
+        Poly out;
+        out.reserve(poly.size() * kPieces);
+        for (std::size_t k = 0; k < poly.size(); ++k) {
+            const P2& a = poly[k];
+            const P2& b = poly[(k + 1) % poly.size()];
+            for (int j = 0; j < kPieces; ++j) {
+                const float u = static_cast<float>(j) / kPieces;
+                const P2 q{a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u};
+                const Vec3f w = s.p + e1 * q[0] + e2 * q[1];
+                const Vec3f v = vectorNoise(w * frequency, 0x0D6A11Cull, 2);
+                out.push_back({q[0] + v.dot(e1) * amount, q[1] + v.dot(e2) * amount});
+            }
+        }
+        poly.swap(out);
+    }
+};
+
+// One cell's plate, before its vertices join the mesh.
+struct Plate {
+    std::vector<Vec3f> points, normals, tangents;
+    std::vector<std::array<float, 2>> uvs;
+    std::vector<std::array<float, 3>> colors;  // the strand's, from the middle (its root) to the rim (its tip)
+    std::vector<std::uint32_t> triangles;
+    ScaleMesh::Scale scale;
+    bool made = false;
+};
+
+// The outline with its corners rounded: each corner cut back `corners` of half its shorter edge and
+// the cut bridged by a quadratic curve through the corner (`steps` pieces).
+Poly rounded(const Poly& poly, float corners, int steps) {
+    if (corners <= 0.0f || steps < 1) return poly;
+    const std::size_t n = poly.size();
+    Poly out;
+    out.reserve(n * static_cast<std::size_t>(steps + 1));
+    for (std::size_t k = 0; k < n; ++k) {
+        const P2& v = poly[k];
+        const P2& a = poly[(k + n - 1) % n];
+        const P2& b = poly[(k + 1) % n];
+        const float la = std::hypot(a[0] - v[0], a[1] - v[1]), lb = std::hypot(b[0] - v[0], b[1] - v[1]);
+        const float cut = std::clamp(corners, 0.0f, 1.0f) * 0.5f * std::min(la, lb);
+        if (cut <= 1e-9f || la <= 0.0f || lb <= 0.0f) {
+            out.push_back(v);
+            continue;
+        }
+        const P2 p0{v[0] + (a[0] - v[0]) * cut / la, v[1] + (a[1] - v[1]) * cut / la};
+        const P2 p2{v[0] + (b[0] - v[0]) * cut / lb, v[1] + (b[1] - v[1]) * cut / lb};
+        for (int j = 0; j <= steps; ++j) {
+            const float u = static_cast<float>(j) / static_cast<float>(steps), w = 1.0f - u;
+            out.push_back({w * w * p0[0] + 2.0f * w * u * v[0] + u * u * p2[0], w * w * p0[1] + 2.0f * w * u * v[1] + u * u * p2[1]});
+        }
+    }
+    return out;
+}
+
+void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& placed, bool flat, const VoronoiScaleSources& sources,
+               Plate* plate) {
+    const Site& s = tiling.sites()[i];
+    const InstanceSet::Instance& inst = tiling.instanceOf(s);
+    Poly cell;
+    if (!tiling.polygon(i, true, &cell)) return;
+    const int steps = inst.cellType == 2 ? 2 : 4;
+    const Poly outline = rounded(cell, inst.corners, steps);
+    P2 c;
+    const float area = areaOf(outline, &c);
+    if (area <= 0.0f || outline.size() < 3) return;
+    const std::size_t m = outline.size();
+    const float rho = std::sqrt(area / kPi);
+    const float thickness = std::max(inst.thickness, 0.0f) * rho;
+    const float bevel = thickness > 0.0f ? std::clamp(inst.bevel, 0.0f, 1.0f) * std::min(thickness, 0.5f * rho) : 0.0f;
+    const float bulge = std::max(inst.bulge, 0.0f) * 0.5f * rho;
+    const float inner = rho > 0.0f ? std::max(1.0f - bevel / rho, 0.05f) : 1.0f;  // the bevel's inner ring
+    const int domeRings = flat ? 0 : bulge > 0.0f ? 3 : 0;
+
+    // The layers (each a ring of the outline scaled about its middle by `s`, at height z; or the
+    // middle point), and which group (top, wall, bottom: hard edges between) each vertex is in.
+    struct Vertex {
+        float s;
+        int k;  // its place on the outline, -1 the middle
+        float z;
+        int group;
+        float t;
+    };
+    std::vector<Vertex> verts;
+    std::vector<std::uint32_t>& tris = plate->triangles;
+    auto ring = [&](float s, float z, int group) {
+        const auto first = static_cast<std::uint32_t>(verts.size());
+        for (std::size_t k = 0; k < m; ++k) verts.push_back({s, static_cast<int>(k), z, group, 1.0f - s});
+        return first;
+    };
+    auto middle = [&](float z, int group) {
+        verts.push_back({0.0f, -1, z, group, 0.0f});
+        return static_cast<std::uint32_t>(verts.size() - 1);
+    };
+    // Quads between rings a (outer, or lower) and b; a fan from a ring to its middle (`down`: facing down).
+    auto band = [&](std::uint32_t a, std::uint32_t b) {
+        for (std::uint32_t k = 0; k < m; ++k) {
+            const std::uint32_t k1 = (k + 1) % static_cast<std::uint32_t>(m);
+            tris.insert(tris.end(), {a + k, a + k1, b + k1, a + k, b + k1, b + k});
+        }
+    };
+    auto fan = [&](std::uint32_t a, std::uint32_t mid, bool down) {
+        for (std::uint32_t k = 0; k < m; ++k) {
+            const std::uint32_t k1 = (k + 1) % static_cast<std::uint32_t>(m);
+            if (down) {
+                tris.insert(tris.end(), {a + k1, a + k, mid});
+            } else {
+                tris.insert(tris.end(), {a + k, a + k1, mid});
+            }
+        }
+    };
+    if (flat) {
+        fan(ring(1.0f, thickness, 0), middle(thickness, 0), false);
+    } else {
+        // Top: the rim (below the bevel), the bevel's inner ring, the dome's rings, the middle.
+        const float rim = thickness - bevel;
+        std::uint32_t last = ring(1.0f, rim, 0);
+        float top = 1.0f;  // the top's flat ring (inside the bevel)
+        if (bevel > 0.0f) {
+            const std::uint32_t next = ring(inner, thickness, 0);
+            band(last, next);
+            last = next;
+            top = inner;
+        }
+        for (int r = 1; r <= domeRings; ++r) {
+            const float sr = top * (1.0f - static_cast<float>(r) / static_cast<float>(domeRings + 1));
+            const float f = sr / top;
+            const std::uint32_t next = ring(sr, thickness + bulge * (1.0f - f * f), 0);
+            band(last, next);
+            last = next;
+        }
+        fan(last, middle(thickness + bulge, 0), false);
+        // The wall, its own vertices (a hard edge at the top), then the underside.
+        if (rim > 1e-6f * rho) band(ring(1.0f, 0.0f, 1), ring(1.0f, rim, 1));
+        fan(ring(1.0f, 0.0f, 2), middle(0.0f, 2), true);
+    }
+
+    // Normals on the plane (area-weighted, per group: each vertex its own group's faces).
+    auto local = [&](const Vertex& v) {
+        const P2 q = v.k < 0 ? c : P2{c[0] + (outline[static_cast<std::size_t>(v.k)][0] - c[0]) * v.s,
+                                     c[1] + (outline[static_cast<std::size_t>(v.k)][1] - c[1]) * v.s};
+        return Vec3f{q[0], q[1], v.z};
+    };
+    const std::size_t count = verts.size();
+    std::vector<Vec3f> at(count), flatNormals(count, Vec3f{0, 0, 0});
+    for (std::size_t v = 0; v < count; ++v) at[v] = local(verts[v]);
+    for (std::size_t f = 0; f + 2 < tris.size(); f += 3) {
+        const Vec3f fn = (at[tris[f + 1]] - at[tris[f]]).cross(at[tris[f + 2]] - at[tris[f]]);
+        for (int j = 0; j < 3; ++j) flatNormals[tris[f + static_cast<std::size_t>(j)]] = flatNormals[tris[f + static_cast<std::size_t>(j)]] + fn;
+    }
+
+    // Laid onto the skin: each place on the plane once (the rings at the outline share theirs).
+    const Vec3f e1 = s.across(), e2 = s.along;
+    const float reach = 2.0f * rho + tiling.spacing() + std::abs(inst.offset);
+    std::map<std::pair<float, int>, std::pair<Vec3f, Vec3f>> laid;
+    plate->points.resize(count);
+    plate->normals.resize(count);
+    plate->tangents.resize(count);
+    plate->uvs.resize(count);
+    plate->colors.resize(count);
+    float extent = 0.0f;
+    for (const P2& q : outline) extent = std::max({extent, std::abs(q[0] - c[0]), std::abs(q[1] - c[1])});
+    extent = std::max(extent, 1e-12f);
+    for (std::size_t v = 0; v < count; ++v) {
+        const Vertex& vx = verts[v];
+        const Vec3f q = at[v];
+        Vec3f surface, normal;
+        if (inst.conform) {
+            const auto key = std::make_pair(vx.s, vx.k);
+            auto it = laid.find(key);
+            if (it == laid.end()) {
+                Vec3f sp, sn;
+                tiling.lay(s, q.x, q.y, reach, &sp, &sn);
+                it = laid.emplace(key, std::make_pair(sp, sn)).first;
+            }
+            surface = it->second.first;
+            normal = it->second.second;
+        } else {
+            surface = s.p + e1 * q.x + e2 * q.y;
+            normal = s.n;
+        }
+        plate->points[v] = surface + normal * (q.z + inst.offset);
+        const Vec3f fn = flatNormals[v].length() > 1e-30f ? flatNormals[v].normalized() : Vec3f{0, 0, 1};
+        plate->normals[v] = turnOnto(s.n, normal, e1 * fn.x + e2 * fn.y + s.n * fn.z).normalized();
+        plate->tangents[v] = turnOnto(s.n, normal, e2);
+        plate->uvs[v] = {0.5f + 0.5f * (q.x - c[0]) / extent, 0.5f + 0.5f * (q.y - c[1]) / extent};
+        plate->colors[v] = sources.colorAt ? sources.colorAt(inst.strand, vx.t) : std::array<float, 3>{};
+    }
+
+    ScaleMesh::Scale& sc = plate->scale;
+    sc.id = s.id;
+    sc.strand = inst.strand;
+    sc.index = placed.index;
+    sc.prototype = placed.prototype;
+    sc.variant = 0;
+    sc.material = inst.material;
+    sc.random = unitFloat(hash64(s.id ^ 0x5CA1E5EEDull));
+    if (sources.rootUv) sc.rootUv = sources.rootUv(inst.strand);
+    if (sources.colorAt) sc.color = sources.colorAt(inst.strand, 0.0f);
+    const Vec3f middleAt = s.p + e1 * c[0] + e2 * c[1];
+    sc.x = e1 * rho;
+    sc.y = e2 * rho;
+    sc.z = s.n * std::max(thickness, 1e-6f * std::max(rho, 1e-6f));
+    sc.origin = middleAt + s.n * inst.offset;
+    sc.quad = false;
+    plate->made = true;
+}
+
+}  // namespace
+
+ScaleMesh voronoiScaleMesh(const std::vector<InstanceSet::Placed>& cells, const InstanceSet& set, const ScalpMesh* skin, bool flat,
+                           const VoronoiScaleSources& sources) {
+    ScaleMesh mesh;
+    // The cells of each node's settings tile together.
+    std::map<Settings, std::vector<std::size_t>> groups;
+    for (std::size_t k = 0; k < cells.size(); ++k) {
+        const InstanceSet::Instance& inst = set.instances[cells[k].index];
+        Settings st;
+        st.type = inst.cellType;
+        st.axis = inst.symmetryAxis;
+        st.relax = inst.relax;
+        st.stretch = inst.stretch;
+        st.wobble = inst.wobble;
+        st.centerLine = inst.centerLine;
+        groups[st].push_back(k);
+    }
+    for (auto& [settings, members] : groups) {
+        Tiling tiling(cells, set, skin, settings, std::move(members));
+        tiling.symmetrize();
+        tiling.relax();
+        tiling.finish();
+        const std::size_t n = tiling.sites().size();
+        std::vector<Plate> plates(n);
+        parallelFor(0, n, [&](std::size_t i) { makePlate(tiling, i, cells[tiling.sites()[i].cell], flat, sources, &plates[i]); }, 16);
+        for (Plate& plate : plates) {
+            if (!plate.made) continue;
+            ScaleMesh::Scale sc = plate.scale;
+            sc.firstVertex = static_cast<std::uint32_t>(mesh.points.size());
+            sc.vertexCount = static_cast<std::uint32_t>(plate.points.size());
+            sc.firstTriangle = static_cast<std::uint32_t>(mesh.triangles.size() / 3);
+            sc.triangleCount = static_cast<std::uint32_t>(plate.triangles.size() / 3);
+            for (const std::uint32_t v : plate.triangles) mesh.triangles.push_back(sc.firstVertex + v);
+            mesh.points.insert(mesh.points.end(), plate.points.begin(), plate.points.end());
+            mesh.normals.insert(mesh.normals.end(), plate.normals.begin(), plate.normals.end());
+            mesh.tangents.insert(mesh.tangents.end(), plate.tangents.begin(), plate.tangents.end());
+            mesh.uvs.insert(mesh.uvs.end(), plate.uvs.begin(), plate.uvs.end());
+            mesh.colors.insert(mesh.colors.end(), plate.colors.begin(), plate.colors.end());
+            mesh.scales.push_back(sc);
+        }
+    }
+    return mesh;
+}
+
+}  // namespace groomlab

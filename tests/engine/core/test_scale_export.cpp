@@ -72,6 +72,7 @@ struct Scaled {
         g.node(color).params().set("melaninRandom", 0.3);
         ParamSet& p = g.node(scales).params();
         p.set("prototype", std::string("groomlab:scale groomlab:scaleRound"));
+        p.set("sizeBy", std::string("strands"));
         g.connect(scalp, scatter, 0);
         g.connect(scatter, comb, 0);
         g.connect(comb, w, 0);

@@ -21,6 +21,7 @@
 #include "groomlab/random.h"
 #include "groomlab/scalp_mesh.h"
 #include "groomlab/strand_set.h"
+#include "groomlab/voronoi_scales.h"
 
 namespace groomlab {
 
@@ -967,7 +968,82 @@ void ScaleMeshBuilder::clear() {
     bentTangents_.clear();
     lift_.clear();
     layout_ = 0;
+    cells_.reset();
+    cellsKey_ = 0;
     stats_ = {};
+}
+
+namespace {
+
+// `extra`'s scales after `mesh`'s (their vertices and triangles renumbered).
+void appendScales(ScaleMesh& mesh, const ScaleMesh& extra) {
+    const auto v0 = static_cast<std::uint32_t>(mesh.points.size());
+    const auto t0 = static_cast<std::uint32_t>(mesh.triangles.size() / 3);
+    mesh.points.insert(mesh.points.end(), extra.points.begin(), extra.points.end());
+    mesh.normals.insert(mesh.normals.end(), extra.normals.begin(), extra.normals.end());
+    mesh.tangents.insert(mesh.tangents.end(), extra.tangents.begin(), extra.tangents.end());
+    mesh.uvs.insert(mesh.uvs.end(), extra.uvs.begin(), extra.uvs.end());
+    mesh.colors.insert(mesh.colors.end(), extra.colors.begin(), extra.colors.end());
+    mesh.triangles.reserve(mesh.triangles.size() + extra.triangles.size());
+    for (const std::uint32_t v : extra.triangles) mesh.triangles.push_back(v0 + v);
+    for (ScaleMesh::Scale sc : extra.scales) {
+        sc.firstVertex += v0;
+        sc.firstTriangle += t0;
+        mesh.scales.push_back(sc);
+    }
+}
+
+}  // namespace
+
+std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::buildCells(const StrandSet& strands, const InstanceSet& set,
+                                                              const std::vector<InstanceSet::Placed>& cells,
+                                                              const std::shared_ptr<const ScalpMesh>& scalp,
+                                                              const ScaleMeshOptions& options) {
+    if (cells.empty()) {
+        cells_.reset();
+        cellsKey_ = 0;
+        return nullptr;
+    }
+    const ScalpMesh* skin = scalp && scalp->triangleCount() > 0 ? scalp.get() : nullptr;
+    // The viewport's flat cells: preview quads, or auto past the budget (a cell's plate about
+    // kCellTriangles triangles).
+    constexpr std::size_t kCellTriangles = 240;
+    const std::uint8_t preview = set.instances[cells.front().index].preview;
+    const bool flat = options.preview && (preview == 2 || (preview == 0 && options.triangleBudget > 0 &&
+                                                           cells.size() * kCellTriangles > options.triangleBudget));
+    // What the cells are made from: their instances, where they sit, the skin and the strands'
+    // colors (the cells' colors are theirs).
+    std::uint64_t key = hashCombine(hash64(cells.size()), flat ? 1u : 0u);
+    if (skin) key = hashCombine(key, skin->surfaceHash());
+    for (const InstanceSet::Placed& p : cells) {
+        key = InstanceSet::hashInstance(key, set.instances[p.index]);
+        for (const Vec3f& v : {p.origin, p.y, p.z}) key = hashFloat(hashFloat(hashFloat(key, v.x), v.y), v.z);
+    }
+    for (const char* channel : {kColorChannels[0], kColorChannels[1], kColorChannels[2], kMelaninChannel, kMelaninRednessChannel}) {
+        for (const std::vector<float>* values : {strands.pointChannel(channel), strands.strandChannel(channel)}) {
+            if (!values) continue;
+            for (const float f : *values) key = hashFloat(key, f);
+        }
+    }
+    if (cells_ && key == cellsKey_) return cells_;
+    std::unordered_map<std::uint64_t, std::size_t> strandIndex;
+    strandIndex.reserve(strands.strandCount());
+    for (std::size_t s = 0; s < strands.strandCount(); ++s) strandIndex.emplace(strands.ids()[s], s);
+    const StrandColorReader colors(strands);
+    VoronoiScaleSources sources;
+    sources.colorAt = [&](std::uint64_t strand, float t) {
+        const auto found = strandIndex.find(strand);
+        return colors.at(found != strandIndex.end() ? found->second : 0, t);
+    };
+    sources.rootUv = [&](std::uint64_t strand) -> std::array<float, 2> {
+        const auto found = strandIndex.find(strand);
+        if (!skin || found == strandIndex.end()) return {0.0f, 0.0f};
+        const StrandRoot root = strands.roots()[found->second];
+        return skin->contains(root) ? skin->uvAt(root) : std::array<float, 2>{0.0f, 0.0f};
+    };
+    cells_ = std::make_shared<const ScaleMesh>(voronoiScaleMesh(cells, set, skin, flat, sources));
+    cellsKey_ = key;
+    return cells_;
 }
 
 std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strands, const std::shared_ptr<const ScalpMesh>& scalp,
@@ -981,9 +1057,26 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
     const ScalpMesh* skin = scalp && scalp->triangleCount() > 0 ? scalp.get() : nullptr;
     std::vector<InstanceSet::Placed> placed = set->resolve(strands, skin);
     placed.erase(std::remove_if(placed.begin(), placed.end(), [](const InstanceSet::Placed& p) { return !p.meshed; }), placed.end());
+    // The Voronoi cells, made together (voronoi_scales.h); the plates below.
+    std::vector<InstanceSet::Placed> cellsPlaced;
+    for (const InstanceSet::Placed& p : placed) {
+        if (set->instances[p.index].voronoi) cellsPlaced.push_back(p);
+    }
+    if (!cellsPlaced.empty()) {
+        placed.erase(std::remove_if(placed.begin(), placed.end(),
+                                    [&](const InstanceSet::Placed& p) { return set->instances[p.index].voronoi; }),
+                     placed.end());
+    }
+    const std::shared_ptr<const ScaleMesh> cells = buildCells(strands, *set, cellsPlaced, scalp, options);
     if (placed.empty()) {
+        // Cells alone: the plates' kept state let go, the cells' kept.
+        const std::shared_ptr<const ScaleMesh> keptCells = cells_;
+        const std::uint64_t keptKey = cellsKey_;
         clear();
-        return nullptr;
+        cells_ = keptCells;
+        cellsKey_ = keptKey;
+        if (cells) stats_.scales = cells->scales.size();
+        return cells && !cells->scales.empty() ? cells : nullptr;
     }
     // Each prototype once: the built-in plates, else the host's.
     std::vector<Proto> protos(set->prototypes.size());
@@ -1337,6 +1430,13 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
     }
     stats_.scales = count;
     last_ = mesh;
+    if (cells && !cells->scales.empty()) {
+        // (last_ holds the plates alone: what the next build keeps them from.)
+        auto both = std::make_shared<ScaleMesh>(*mesh);
+        appendScales(*both, *cells);
+        stats_.scales += cells->scales.size();
+        return both;
+    }
     return mesh;
 }
 

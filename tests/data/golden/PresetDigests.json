@@ -363,22 +363,22 @@
   },
   "dragon_scales": {
    "channels": {
-    "point.colorB": "07b04bb5ecc639a3",
-    "point.colorG": "59d3d1201b07ffff",
-    "point.colorR": "de27dac5ec18f8dc",
+    "point.colorB": "13550f7785c741a1",
+    "point.colorG": "54f003cce931bc19",
+    "point.colorR": "0be67db94dbc18c3",
     "strand.colorB": "add0b8bd876d9c63",
     "strand.colorG": "05ab2d62404edb1f",
     "strand.colorR": "58235cfdaf88ce57",
     "strand.melanin": "1e8ee2c78a91aaea",
     "strand.melaninRedness": "1e8ee2c78a91aaea"
    },
-   "everything": "dbc5952765b876a3",
+   "everything": "60ca0063bcc6db21",
    "ids": "ab057a6df938e8ba",
    "points": 45252,
-   "positions": "9f8430bdaea7aad3",
+   "positions": "28664b2b3524e242",
    "roots": "aee16fdf76963adf",
    "strands": 5028,
-   "widths": "e8b8371bb4758e0f"
+   "widths": "2884fd8a5348d49a"
   },
   "everyday_sim": {
    "channels": {
@@ -890,60 +890,60 @@
   },
   "scales_from_flow": {
    "channels": {
-    "point.colorB": "69baec9b12e3d0d1",
-    "point.colorG": "68b3ac92400061bb",
-    "point.colorR": "a093864d9d90ba0a",
+    "point.colorB": "b7bf707afb6ff54c",
+    "point.colorG": "4e4fef5852110c97",
+    "point.colorR": "562c995937d9957d",
     "strand.colorB": "be957ec7a9b4a3d1",
     "strand.colorG": "ca241b8ecdc12cde",
     "strand.colorR": "b085bc16129d9885",
     "strand.melanin": "1e8ee2c78a91aaea",
     "strand.melaninRedness": "1e8ee2c78a91aaea"
    },
-   "everything": "5c3adf3342257311",
+   "everything": "b183d75cf183cde9",
    "ids": "ab057a6df938e8ba",
    "points": 45252,
-   "positions": "b437a108c19208e4",
+   "positions": "1424fcda5e42a3a1",
    "roots": "aee16fdf76963adf",
    "strands": 5028,
-   "widths": "42c7bb05c42d461b"
+   "widths": "2884fd8a5348d49a"
   },
   "scales_from_guides": {
    "channels": {
-    "point.colorB": "80335b6480e03c85",
-    "point.colorG": "4d27977c713b135d",
-    "point.colorR": "e4dfc59f4a465e05",
+    "point.colorB": "6a45721f40ce60b6",
+    "point.colorG": "58ffbc13abd0af1a",
+    "point.colorR": "7fd1a5963009503a",
     "strand.colorB": "c99dedfd4a0a6465",
     "strand.colorG": "b65beb206889c60a",
     "strand.colorR": "deb7517d4977611e",
     "strand.melanin": "1e8ee2c78a91aaea",
     "strand.melaninRedness": "1e8ee2c78a91aaea"
    },
-   "everything": "b843f29e7e903c52",
+   "everything": "086d9b92bf7f5558",
    "ids": "ab057a6df938e8ba",
    "points": 45252,
-   "positions": "6a236aca880470e3",
+   "positions": "9fe78c323c980dcc",
    "roots": "aee16fdf76963adf",
    "strands": 5028,
-   "widths": "42c7bb05c42d461b"
+   "widths": "2884fd8a5348d49a"
   },
   "swept_spikes": {
    "channels": {
-    "point.colorB": "60ea370337b944be",
-    "point.colorG": "5d1186b3da09bb4f",
-    "point.colorR": "d296527106bdaef6",
+    "point.colorB": "e0f0094bc8f43019",
+    "point.colorG": "0c28ae5cb2e8044d",
+    "point.colorR": "84eb7f6eec772f3c",
     "strand.colorB": "5b67e4e71bb873b9",
     "strand.colorG": "19407b6b2f9fb173",
     "strand.colorR": "70a1268142333f85",
     "strand.melanin": "6f22559dcefa9ad7",
     "strand.melaninRedness": "6f22559dcefa9ad7"
    },
-   "everything": "5a870dccb6033b36",
+   "everything": "1082238d77d853a0",
    "ids": "5225b8b51b02ca51",
    "points": 28269,
-   "positions": "4d4ee45297d4f211",
+   "positions": "ba1a011dfadc0b59",
    "roots": "59eef25889d7effc",
    "strands": 3141,
-   "widths": "06dd3fa16213cba2"
+   "widths": "b910af27237c727a"
   },
   "tube_locks": {
    "channels": {
@@ -1015,6 +1015,25 @@
    "roots": "5dc722313535672f",
    "strands": 3751,
    "widths": "ebf2b4e2972da228"
+  },
+  "voronoi_scales": {
+   "channels": {
+    "point.colorB": "c746f61f108a1ee9",
+    "point.colorG": "de49121e38cfac79",
+    "point.colorR": "feca214a0237f046",
+    "strand.colorB": "5b5b31064d1afa60",
+    "strand.colorG": "b06345f7e2a49be3",
+    "strand.colorR": "470d1195c48c1e65",
+    "strand.melanin": "1e59a2a96975b482",
+    "strand.melaninRedness": "1e59a2a96975b482"
+   },
+   "everything": "6353ec1574495374",
+   "ids": "10ffb8b7eb21b656",
+   "points": 67473,
+   "positions": "b87e6d975104320e",
+   "roots": "e3dea939605265b0",
+   "strands": 7497,
+   "widths": "1279866f789f94f0"
   },
   "wet": {
    "channels": {

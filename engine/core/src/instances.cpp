@@ -162,6 +162,13 @@ std::uint64_t InstanceSet::hashInstance(std::uint64_t h, const Instance& i) {
                                (i.followStrand ? 1ull << 26 : 0ull) |
                                (static_cast<std::uint64_t>(static_cast<std::uint32_t>(i.material)) << 32));
         h = hashFloat(hashFloat(hashFloat(h, i.lift), i.tile), i.stack);
+        if (i.plateLength >= 0.0f || i.breadth >= 0.0f) h = hashFloat(hashFloat(hashCombine(h, 0x512Eu), i.plateLength), i.breadth);
+        if (i.voronoi) {  // (plates hash as they always did)
+            h = hashCombine(h, 0x7020u + i.cellType + (static_cast<std::uint64_t>(static_cast<std::uint8_t>(i.symmetryAxis)) << 8));
+            for (const float v : {i.relax, i.stretch, i.wobble, i.centerLine, i.gap, i.thickness, i.corners, i.bulge, i.bevel, i.affect}) {
+                h = hashFloat(h, v);
+            }
+        }
     }
     return h;
 }
@@ -247,14 +254,17 @@ InstanceSet::Placed placeScale(const InstanceSet::Instance& i, const StrandSet& 
     const Vec3f x = y.cross(normal).normalized();      // x, y, normal right-handed
     // Along: the rest length (the length now until it is known); across: the root width, or a
     // ratio of the length without widths.
-    const float along = i.scale * (i.restLength >= 0.0f ? i.restLength : length);
+    // The node's own sizes (its sizeBy node: plateLength, breadth) when it gave them.
+    const float along = i.scale * (i.plateLength >= 0.0f ? i.plateLength : i.restLength >= 0.0f ? i.restLength : length);
     const std::vector<float>& widths = strands.widths();
     const std::size_t begin = strands.strandBegin(s);
     const float rootWidth = begin < widths.size() ? widths[begin] : 0.0f;
     // Widths of 1 all along are none set (StrandSet's default, no Width node: not a scene unit).
     bool unset = true;
     for (std::size_t k = 0; unset && k < n && begin + k < widths.size(); ++k) unset = widths[begin + k] == 1.0f;
-    const float across = !unset && rootWidth > 0.0f && std::isfinite(rootWidth) ? i.scale * rootWidth : along * i.aspect;
+    const float across = i.breadth >= 0.0f                                         ? i.scale * i.breadth
+                         : !unset && rootWidth > 0.0f && std::isfinite(rootWidth) ? i.scale * rootWidth
+                                                                                  : along * i.aspect;
     InstanceSet::Placed p;
     p.prototype = i.prototype;
     p.id = i.id;

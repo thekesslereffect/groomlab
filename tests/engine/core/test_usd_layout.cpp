@@ -445,6 +445,7 @@ struct ScaledBody {
         g.node(scatter).params().set("density", 2.0);
         g.node(w).params().set("width", 0.3);
         g.node(out).params().set("prototype", std::string("groomlab:scale"));
+        g.node(out).params().set("sizeBy", std::string("strands"));
         g.connect(scalp, scatter, 0);
         g.connect(scatter, w, 0);
         g.connect(w, color, 0);

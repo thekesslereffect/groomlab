@@ -1730,7 +1730,7 @@ TEST(Display, ScalesFollowAWidthEditThatKeepsThePoints) {
             {"name": "scalp", "type": "Scalp"},
             {"name": "scatter", "type": "Scatter", "params": {"density": 40.0, "length": 0.3}},
             {"name": "width", "type": "Width", "params": {"width": )") + width + R"(}},
-            {"name": "scales", "type": "Scales"},
+            {"name": "scales", "type": "Scales", "params": {"sizeBy": "strands"}},
             {"name": "output", "type": "Output"}],
           "connections": [
             {"from": "scalp", "to": "scatter", "input": "scalp"},

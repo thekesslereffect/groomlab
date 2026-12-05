@@ -228,7 +228,7 @@ std::vector<Case> cases() {
         // A scale at each root, lying on the skin along its strand, as wide as the strand's root.
         {"Scales", "op",
          R"({"name": "wide", "type": "Width", "params": {"width": 0.05}},
-            {"name": "op", "type": "Scales", "params": {"lift": 10.0, "scaleRandom": 0.2, "spinRandom": 0.1, "seed": 2}})",
+            {"name": "op", "type": "Scales", "params": {"sizeBy": "strands", "lift": 10.0, "scaleRandom": 0.2, "spinRandom": 0.1, "seed": 2}})",
          link("interp", "wide", "strands") + "," + link("wide", "op", "strands")},
         // Fitted to the strands (sizeMode fitStrand): a fraction of each strand's length along +Y,
         // aspect of that across, narrowed by the taper where they sit.
@@ -1057,6 +1057,10 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         // One prototype (no variants); fixed sizes (fitScale and aspect fit strands); fitted sizes (no scale).
         "Instance.variant", "Instance.fitScale", "Instance.aspect", "Scales.variant", "InstanceFitStrand.variant",
         "InstanceFitStrand.scale", "InstanceDeform.variant", "InstanceDeform.scale",
+        // Scales sized by the strands (sizeBy strands: no length or breadth of its own), plates (no
+        // Voronoi cells), no symmetry.
+        "Scales.plateLength", "Scales.breadth", "Scales.gap", "Scales.thickness", "Scales.corners", "Scales.bulge",
+        "Scales.bevel", "Scales.symmetryAffect",
         // Strands within the radius take the guides as they are.
         "InterpolateRadius.guideWeight",
         // Joining by tube only (no tube marked as a braid here: test_tube_braids.cpp).

@@ -289,7 +289,8 @@ public:
     std::string typeName() const override { return scales_ ? op::kScales : op::kInstance; }
     std::string category() const override { return "look"; }
     // Instance 2: pinned to the rest pose (version 1: slides as strands stretch); 3: exposure external by default.
-    int version() const override { return scales_ ? 1 : 3; }
+    // Scales 2: sized by the node's own length and breadth (version 1: by the strands').
+    int version() const override { return scales_ ? 2 : 3; }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::vector<PortSpec> inputs() const override {
         if (scales_) return {{"strands", PortType::Strands}};
@@ -299,41 +300,73 @@ public:
         std::vector<ParamSpec> specs;
         if (scales_) {
             specs = {
-                {"prototype", std::string("groomlab:scale"),
-                 "The plate (a mesh's name in the scene); several separated by spaces or commas are variants, one per scale "
-                 "(variantBy). Built in: groomlab:scale, groomlab:scaleRound, groomlab:scaleShield"},
+                ParamSpec{"shape", std::string("plates"),
+                          "plates (a plate mesh at each root, along the strand, overlapping like roof tiles) or voronoi "
+                          "(cells round each root fitted tight to their neighbours, pointing nowhere: a lizard's head, "
+                          "a crocodile's back)",
+                          "", {"plates", "voronoi"}},
+                ParamSpec{"prototype", std::string("groomlab:scale"),
+                          "The plate (a mesh's name in the scene); several separated by spaces or commas are variants, "
+                          "one per scale (variantBy). Built in: groomlab:scale, groomlab:scaleRound, groomlab:scaleShield"}
+                    .when("shape", {"plates"}),
                 ParamSpec{"variantBy", std::string("random"),
                           "With several prototypes: random (by each scale's ID and the seed) or map (the variant param, "
                           "0-1 over the list)", "", {"random", "map"}}
-                    .in("Variants"),
+                    .in("Variants")
+                    .when("shape", {"plates"}),
                 ParamSpec{"variant", 0.0, "variantBy map: which prototype, 0 the first to 1 the last (mappable)"}
                     .range(0, 1)
                     .in("Variants")
                     .when("variantBy", {"map"}),
-                ParamSpec{"size", 1.0, "Each scale's size: times its strand's length along and its root width across "
-                                       "(mappable)"}
+                ParamSpec{"size", 1.0, "Each scale's size: plates times their strand's length along and its root width "
+                                       "across; voronoi cells their room among their neighbours' (a larger one takes "
+                                       "room from smaller ones round it, their edges still meeting; how many cells "
+                                       "there are is the scatter's density) (mappable)"}
                     .soft(0, 2),
-                ParamSpec{"aspect", 0.1, "Width over length for strands without widths (mappable)"}.atLeast(0).soft(0, 1).adv(),
+                ParamSpec{"sizeBy", std::string("node"),
+                          "Plates: sized by this node (length and breadth) or by the strands (each one's length along "
+                          "and root width across: Width, Transform or guides upstream size them)",
+                          "", {"node", "strands"}}
+                    .formerDefault(2, std::string("strands"))
+                    .when("shape", {"plates"}),
+                ParamSpec{"plateLength", 1.0, "Each plate's length, scene units, times size (mappable)", "length"}
+                    .atLeast(0)
+                    .soft(0, 3)
+                    .named("Length")
+                    .when("sizeBy", {"node"}),
+                ParamSpec{"breadth", 0.6, "Each plate's width across, scene units, times size (mappable)", "length"}
+                    .atLeast(0)
+                    .soft(0, 2)
+                    .when("sizeBy", {"node"}),
+                ParamSpec{"aspect", 0.1, "Width over length for strands without widths (mappable)"}
+                    .atLeast(0)
+                    .soft(0, 1)
+                    .adv()
+                    .when("shape", {"plates"}),
                 ParamSpec{"lift", 0.0, "Degrees each tip turns up off the skin, along the flow (on top of tile's rise; mappable)",
                           "angle"}
-                    .soft(-90, 90),
+                    .soft(-90, 90)
+                    .when("shape", {"plates"}),
                 ParamSpec{"tile", 1.0,
                           "How far each tip rises over the next scale's base, in plate heights (1: by its own height, as "
                           "roof tiles; 0: flat; lift turns it further). Overlap comes from the density and the strands' "
                           "length (mappable)"}
                     .atLeast(0)
-                    .soft(0, 2),
+                    .soft(0, 2)
+                    .when("shape", {"plates"}),
                 ParamSpec{"stack", 0.02, "A random height of their own, a fraction of the plate's: overlapping scales "
                                          "never share a depth (no z-fighting; mappable)", "fraction"}
                     .range(0, 1)
                     .soft(0, 0.2)
-                    .adv(),
+                    .adv()
+                    .when("shape", {"plates"}),
                 ParamSpec{"conform", true, "Bend each onto the skin, every vertex at its height above the surface under it"},
                 ParamSpec{"follow", std::string("skin"),
                           "skin (flat on the skin, tilted by lift and tile) or strand (the base on the skin, the rest "
                           "bent along the strand's curve over the plate's length: swept scales, spikes and quills that "
                           "follow the groom)",
-                          "", {"skin", "strand"}},
+                          "", {"skin", "strand"}}
+                    .when("shape", {"plates"}),
                 ParamSpec{"aim", std::string("tip"),
                           "Flat on the skin: which way each points, toward its strand's tip (root to tip) or root (the "
                           "strand's direction near its root: strands that curl back). follow strand always aims by the "
@@ -356,7 +389,78 @@ public:
                 ParamSpec{"spinRandom", 0.0, "Random turn about the skin's normal, either way, 0-1 (1: half a turn; mappable)",
                           "fraction"}
                     .range(0, 1)
-                    .in("Random"),
+                    .in("Random")
+                    .when("shape", {"plates"}),
+                // Voronoi's own.
+                ParamSpec{"cellType", std::string("classic"),
+                          "The cells' kind: classic (straight edges between neighbours), stretched (long along the "
+                          "flow) or organic (edges wavering like pebbles, still fitted to their neighbours)",
+                          "", {"classic", "stretched", "organic"}}
+                    .in("Cells")
+                    .when("shape", {"voronoi"}),
+                ParamSpec{"stretch", 2.0, "Stretched cells: how many times as long along the flow as across"}
+                    .range(1, 8)
+                    .soft(1, 4)
+                    .in("Cells")
+                    .when("cellType", {"stretched"}),
+                ParamSpec{"wobble", 0.5, "Organic cells: how far their edges waver, 0-1", "fraction"}
+                    .range(0, 1)
+                    .in("Cells")
+                    .when("cellType", {"organic"}),
+                ParamSpec{"relax", 0.0, "Evens the cells out: 0 as scattered, 1 near a honeycomb", "fraction"}
+                    .range(0, 1)
+                    .in("Cells")
+                    .when("shape", {"voronoi"}),
+                ParamSpec{"gap", 0.08, "The gap between neighbouring cells, a share of the distance between them (mappable)",
+                          "fraction"}
+                    .range(0, 0.9)
+                    .soft(0, 0.3)
+                    .in("Cells")
+                    .when("shape", {"voronoi"}),
+                ParamSpec{"thickness", 0.3, "How far each cell stands off the skin, over its radius (mappable)"}
+                    .atLeast(0)
+                    .soft(0, 1)
+                    .in("Cells")
+                    .when("shape", {"voronoi"}),
+                ParamSpec{"corners", 0.4, "Each cell's corners: 0 sharp to 1 round (mappable)", "fraction"}
+                    .range(0, 1)
+                    .in("Cells")
+                    .when("shape", {"voronoi"}),
+                ParamSpec{"bulge", 0.3, "The top's dome over the cell's radius: 0 flat, higher rounder (mappable)"}
+                    .atLeast(0)
+                    .soft(0, 1)
+                    .in("Cells")
+                    .when("shape", {"voronoi"}),
+                ParamSpec{"bevel", 0.25, "The top edge cut at a slant: 0 a sharp edge, 1 the widest bevel (mappable)",
+                          "fraction"}
+                    .range(0, 1)
+                    .in("Cells")
+                    .when("shape", {"voronoi"}),
+                ParamSpec{"symmetry", false,
+                          "The cells on the axis' negative side mirror those on its positive side (about the plane "
+                          "through the origin)"}
+                    .in("Symmetry")
+                    .when("shape", {"voronoi"}),
+                ParamSpec{"symmetryAxis", std::string("x"), "The axis across the plane of symmetry", "", {"x", "y", "z"}}
+                    .choicesNamed({"X", "Y", "Z"})
+                    .named("Axis")
+                    .in("Symmetry")
+                    .when("symmetry", {"true"}),
+                ParamSpec{"centerLine", 0.5,
+                          "Of the cells along the plane, the share that sit on it (one cell across the line); the rest "
+                          "pair across it. 1: the line is cells sitting on it",
+                          "fraction"}
+                    .range(0, 1)
+                    .named("Center Line")
+                    .in("Symmetry")
+                    .when("symmetry", {"true"}),
+                ParamSpec{"symmetryAffect", 1.0,
+                          "Where the symmetry holds, 0-1: paint it lower to leave parts of the skin random (mappable)",
+                          "fraction"}
+                    .range(0, 1)
+                    .named("Affect")
+                    .in("Symmetry")
+                    .when("symmetry", {"true"}),
             };
         } else {
             specs = {
@@ -505,6 +609,8 @@ private:
         // Its mapped numbers (each the node's where a number).
         float tMin = 0.0f, tMax = 0.0f, scaleRandom = 0.0f, spinRandom = 0.0f, offset = 0.0f;
         float lift = 0.0f, tile = 0.0f, stack = 0.0f;
+        float gap = 0.0f, thickness = 0.0f, corners = 0.0f, bulge = 0.0f, bevel = 0.0f, affect = 1.0f;  // Voronoi's
+        float plateLength = -1.0f, breadth = -1.0f;  // Scales sized by the node
         std::size_t count = 0;
         std::uint64_t kept = 0;  // which of the node's `count` tries are kept (bit k)
     };
@@ -558,9 +664,27 @@ private:
         const ScalarField axisFalloffField(params(), scales ? "offset" : "axisFalloff", scalp);
         const ScalarField liftField(params(), scales ? "lift" : "offset", scalp), tileField(params(), scales ? "tile" : "offset", scalp);
         const ScalarField stackField(params(), scales ? "stack" : "offset", scalp);
-        const std::array<const ScalarField*, 10> extras = {&offsetField, &scaleRandomField,     &spinRandomField,  &tMinField,
+        // Voronoi scales' (plates and Instance read offset again, unused).
+        const bool voronoi = scales && params().getString("shape") == "voronoi";
+        if (scales && !voronoi && params().getString("shape") != "plates") throw GraphError("Scales: shape must be plates or voronoi");
+        const bool symmetry = voronoi && params().getBool("symmetry");
+        const ScalarField gapField(params(), voronoi ? "gap" : "offset", scalp);
+        const ScalarField thicknessField(params(), voronoi ? "thickness" : "offset", scalp);
+        const ScalarField cornersField(params(), voronoi ? "corners" : "offset", scalp);
+        const ScalarField bulgeField(params(), voronoi ? "bulge" : "offset", scalp);
+        const ScalarField bevelField(params(), voronoi ? "bevel" : "offset", scalp);
+        const ScalarField affectField(params(), symmetry ? "symmetryAffect" : "offset", scalp);
+        // Plates sized by the node.
+        const bool sizeByNode = scales && !voronoi && params().getString("sizeBy") == "node";
+        if (scales && !voronoi && !sizeByNode && params().getString("sizeBy") != "strands") {
+            throw GraphError("Scales: sizeBy must be node or strands");
+        }
+        const ScalarField plateLengthField(params(), sizeByNode ? "plateLength" : "offset", scalp);
+        const ScalarField breadthField(params(), sizeByNode ? "breadth" : "offset", scalp);
+        const std::array<const ScalarField*, 18> extras = {&plateLengthField, &breadthField, &offsetField, &scaleRandomField,     &spinRandomField,  &tMinField,
                                                            &tMaxField,   &exposureFalloffField, &axisFalloffField, &liftField,
-                                                           &tileField,   &stackField};
+                                                           &tileField,   &stackField,           &gapField,         &thicknessField,
+                                                           &cornersField, &bulgeField,          &bevelField,       &affectField};
         bool extrasConstant = true, extrasReadAttributes = false;
         for (const ScalarField* f : extras) {
             f->validate(*in);
@@ -622,7 +746,8 @@ private:
                 if (!spliceFirst || spliceFirst->size() != in->strandCount() + 1 || in->instances() || !last->instances() ||
                     !longest_.local(last, {&probabilityRead, &scale, &aspectRead, &variantRead, &offsetField, &scaleRandomField,
                                            &spinRandomField, &tMinField, &tMaxField, &exposureFalloffField, &axisFalloffField,
-                                           &liftField, &tileField, &stackField})) {
+                                           &liftField, &tileField, &stackField, &gapField, &thicknessField, &cornersField,
+                                           &bulgeField, &bevelField, &affectField, &plateLengthField, &breadthField})) {
                     return false;
                 }
                 spliceChanges = changes;
@@ -667,6 +792,9 @@ private:
         std::uint8_t previewCode = 0;
         bool conform = false, followStrand = false, aimRoot = false, showStrands = false;
         std::string material;
+        std::uint8_t cellType = 0;
+        std::int8_t symmetryAxis = -1;
+        float relax = 0.0f, stretch = 1.0f, wobble = 0.0f, centerLine = 0.0f;
         if (scales) {
             const std::string preview = params().getString("preview");
             if (preview != "auto" && preview != "meshes" && preview != "quads") {
@@ -682,6 +810,22 @@ private:
             aimRoot = aim == "root";
             material = params().getString("material");
             showStrands = params().getBool("showStrands");
+            if (voronoi) {
+                const std::string type = params().getString("cellType");
+                if (type != "classic" && type != "stretched" && type != "organic") {
+                    throw GraphError("Scales: cellType must be classic, stretched or organic");
+                }
+                cellType = static_cast<std::uint8_t>(type == "classic" ? 0 : type == "stretched" ? 1 : 2);
+                relax = static_cast<float>(params().getDouble("relax"));
+                stretch = static_cast<float>(params().getDouble("stretch"));
+                wobble = static_cast<float>(params().getDouble("wobble"));
+                if (symmetry) {
+                    const std::string axisName = params().getString("symmetryAxis");
+                    if (axisName != "x" && axisName != "y" && axisName != "z") throw GraphError("Scales: symmetryAxis must be x, y or z");
+                    symmetryAxis = static_cast<std::int8_t>(axisName[0] - 'x');
+                    centerLine = static_cast<float>(params().getDouble("centerLine"));
+                }
+            }
         } else {
             orient = orientFrom(params().getString("orient"));
             scaleByWidth = params().getBool("scaleByWidth");
@@ -728,6 +872,18 @@ private:
                 d.lift = liftField.at(*in, s) * kDegrees;
                 d.tile = std::max(tileField.at(*in, s), 0.0f);
                 d.stack = std::clamp(stackField.at(*in, s), 0.0f, 1.0f);
+                if (sizeByNode) {
+                    d.plateLength = std::max(plateLengthField.at(*in, s), 0.0f);
+                    d.breadth = std::max(breadthField.at(*in, s), 0.0f);
+                }
+                if (voronoi) {
+                    d.gap = std::clamp(gapField.at(*in, s), 0.0f, 0.9f);
+                    d.thickness = std::max(thicknessField.at(*in, s), 0.0f);
+                    d.corners = std::clamp(cornersField.at(*in, s), 0.0f, 1.0f);
+                    d.bulge = std::max(bulgeField.at(*in, s), 0.0f);
+                    d.bevel = std::clamp(bevelField.at(*in, s), 0.0f, 1.0f);
+                    d.affect = symmetry ? std::clamp(affectField.at(*in, s), 0.0f, 1.0f) : 0.0f;
+                }
             } else {
                 d.tMin = std::clamp(tMinField.at(*in, s), 0.0f, 1.0f);
                 d.tMax = std::max(std::clamp(tMaxField.at(*in, s), 0.0f, 1.0f), d.tMin);  // never before tMin
@@ -785,6 +941,26 @@ private:
                     inst.stack = stack;
                     inst.followStrand = followStrand;
                     inst.aimRoot = aimRoot;
+                    inst.plateLength = d.plateLength;
+                    inst.breadth = d.breadth;
+                    if (voronoi) {
+                        inst.voronoi = true;
+                        inst.followStrand = false;
+                        inst.lift = inst.tile = inst.stack = 0.0f;
+                        inst.spin = 0.0f;
+                        inst.cellType = cellType;
+                        inst.symmetryAxis = symmetryAxis;
+                        inst.relax = relax;
+                        inst.stretch = stretch;
+                        inst.wobble = wobble;
+                        inst.centerLine = centerLine;
+                        inst.gap = d.gap;
+                        inst.thickness = d.thickness;
+                        inst.corners = d.corners;
+                        inst.bulge = d.bulge;
+                        inst.bevel = d.bevel;
+                        inst.affect = d.affect;
+                    }
                     // The normal the node sees, for a host placing it without the scalp.
                     inst.direction = scalp && scalp->contains(root) ? scalp->normal(root) : Vec3f{0, 1, 0};
                     continue;
@@ -948,7 +1124,9 @@ private:
             if (spliceLast && spliceLast->instances() != output->instances()) spareSet_ = spliceLast->instances();
         }
         longest_.made(output, {&probabilityRead, &scale, &aspectRead, &variantRead, &offsetField, &scaleRandomField, &spinRandomField,
-                               &tMinField, &tMaxField, &exposureFalloffField, &axisFalloffField, &liftField, &tileField, &stackField});
+                               &tMinField, &tMaxField, &exposureFalloffField, &axisFalloffField, &liftField, &tileField, &stackField,
+                               &gapField, &thicknessField, &cornersField, &bulgeField, &bevelField, &affectField, &plateLengthField,
+                               &breadthField});
         *result = output;
         return true;
     }

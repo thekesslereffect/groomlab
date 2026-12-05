@@ -99,6 +99,9 @@ public:
         // tilts it (lift, tile), stacks it and bends it onto the skin (conform).
         bool onSkin = false;
         bool conform = true;
+        // The node's own sizes, scene units (its sizeBy node), times `scale`: the plate's length along
+        // +Y and breadth across in place of the strand's rest length and root width. Below 0: unset.
+        float plateLength = -1.0f, breadth = -1.0f;
         std::uint8_t preview = 0;    // the viewport: 0 auto, 1 meshes, 2 flat quads
         std::uint16_t variant = 0;   // which of the node's prototypes (its index in the node's list)
         std::int32_t material = -1;  // index into `materials` (-1: the prototype's own)
@@ -120,6 +123,24 @@ public:
         // feather's vane normal (Propagate's vaneNormalX/Y/Z) or the skin's normal at the root.
         bool deform = false;
         std::uint8_t deformAxis = 1;
+        // A Voronoi cell (the Scales node's shape voronoi; onSkin too): not a prototype bent onto
+        // the skin but a plate cut to its own cell among its neighbours' (voronoi_scales.h), the
+        // cells tiling the skin with `gap` between them. `scale` is its weight among its
+        // neighbours (a power diagram: a larger one takes room from smaller ones round it, their
+        // edges still meeting). The node's settings (each of its cells holds them): cellType 0
+        // classic (straight edges), 1 stretched along the flow (`stretch` times as long as wide),
+        // 2 organic (edges wavering by `wobble`, both sides of an edge alike); `relax` evens the
+        // cells out (0 as scattered, 1 near a honeycomb); symmetryAxis -1 none, else 0-2 (x, y, z):
+        // the cells on the axis' negative side mirror those on its positive side where `affect`
+        // (0-1) has them, `centerLine` (0-1) of those along the plane sitting on it. Per cell: gap
+        // (a share of the distance between neighbours), thickness (over the cell's radius), corners
+        // (0 sharp to 1 round), bulge (the top's dome, over the radius) and bevel (the top edge's
+        // chamfer, 0-1).
+        bool voronoi = false;
+        std::uint8_t cellType = 0;
+        std::int8_t symmetryAxis = -1;
+        float relax = 0.0f, stretch = 1.0f, wobble = 0.0f, centerLine = 0.0f;
+        float gap = 0.0f, thickness = 0.0f, corners = 0.0f, bulge = 0.0f, bevel = 0.0f, affect = 1.0f;
         // Placed as a mesh of its own (a scale, or bent along its strand), not by a matrix.
         bool meshed() const { return onSkin || deform; }
     };

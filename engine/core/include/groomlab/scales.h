@@ -129,7 +129,8 @@ class ScaleMeshBuilder {
 public:
     // The scales among strands.instances() whose strand is in `strands`, on `scalp` (the mesh the
     // strands are rooted on: their normals and the bend; null: flat, the normals the node saw).
-    // A prototype that cannot be found draws as a quad. Null when there are no scales.
+    // A prototype that cannot be found draws as a quad. Voronoi scales (Instance::voronoi) come
+    // after the plates (voronoi_scales.h). Null when there are no scales.
     std::shared_ptr<const ScaleMesh> build(const StrandSet& strands, const std::shared_ptr<const ScalpMesh>& scalp,
                                            const PrototypeLookup& prototypes = {}, const ScaleMeshOptions& options = {});
     struct Stats {
@@ -151,6 +152,12 @@ private:
     std::vector<Vec3f> bent_, bentNormals_, bentTangents_;
     std::vector<float> lift_;
     std::uint64_t layout_ = 0;  // its scales and their keys, in order
+    // The Voronoi cells' mesh (voronoi_scales.h) and what it was made from: the same again is kept.
+    std::shared_ptr<const ScaleMesh> cells_;
+    std::uint64_t cellsKey_ = 0;
+    std::shared_ptr<const ScaleMesh> buildCells(const StrandSet& strands, const InstanceSet& set,
+                                                const std::vector<InstanceSet::Placed>& cells,
+                                                const std::shared_ptr<const ScalpMesh>& scalp, const ScaleMeshOptions& options);
     Stats stats_;
 };
 

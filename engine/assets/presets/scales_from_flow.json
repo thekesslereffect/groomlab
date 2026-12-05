@@ -3,11 +3,11 @@
   "size": 20.0,
   "about": {"title": "Scales from flow", "description": "Scales that point along the direction arrows you paint.", "category": "Scales"},
   "exposed": [
-    {"node": "size", "param": "scaleRandom", "name": "sizeRandomness"},
-    {"node": "breadth", "param": "width", "name": "breadth"},
     {"node": "color", "param": "color", "name": "color"},
     {"node": "color", "param": "tipColor", "name": "tipColor"},
     {"node": "color", "param": "tipStrength", "name": "tipStrength"},
+    {"node": "scales", "param": "plateLength", "name": "scaleLength"},
+    {"node": "scales", "param": "breadth", "name": "breadth"},
     {"node": "scales", "param": "lift", "name": "scaleLift"},
     {"node": "scales", "param": "scaleRandom", "name": "scaleRandom"}
   ],
@@ -16,19 +16,15 @@
     {"name": "scatter", "type": "Scatter", "params": {"density": 4.0, "length": 1.5, "previewAll": true}, "ui": {"x": 240, "y": 0}},
     {"name": "combDown", "type": "Bend", "params": {"angle": 180.0, "start": 0.0, "end": 0.0, "along": "direction", "direction": [0.0, -1.0, 0.0]}, "ui": {"x": 480, "y": 0}},
     {"name": "flow", "type": "Flow", "params": {"lift": 2.0, "bend": 1.0, "rollRandom": 3.0}, "ui": {"x": 720, "y": 0}},
-    {"name": "size", "type": "Transform", "params": {"scale": 1.0, "scaleRandom": 0.1}, "ui": {"x": 960, "y": 0}},
-    {"name": "breadth", "type": "Width", "params": {"width": 0.9, "profile": [[0, 1], [1, 1]], "randomness": 0.0, "tipTaper": 0.0}, "ui": {"x": 1200, "y": 0}},
-    {"name": "color", "type": "HairColor", "params": {"mode": "color", "color": [0.172, 0.19, 0.13], "tipColor": [0.02, 0.03, 0.05], "tipProfile": [[0, 0], [0.55, 0.1], [1, 1]], "hueRandom": 0.04, "valueRandom": 0.28, "tipStrength": 0.5}, "ui": {"x": 1440, "y": 0}},
-    {"name": "scales", "type": "Scales", "params": {"prototype": "groomlab:scaleRound", "size": 1.0, "scaleRandom": 0.1, "spinRandom": 0.02, "offset": 0.01, "lift": 3.0, "tile": 1.0, "stack": 0.02, "conform": true, "preview": "auto"}, "ui": {"x": 1680, "y": 0}},
-    {"name": "output", "type": "Output", "ui": {"x": 1920, "y": 0}}
+    {"name": "color", "type": "HairColor", "params": {"mode": "color", "color": [0.172, 0.19, 0.13], "tipColor": [0.02, 0.03, 0.05], "tipProfile": [[0, 0], [0.55, 0.1], [1, 1]], "hueRandom": 0.04, "valueRandom": 0.28, "tipStrength": 0.5}, "ui": {"x": 960, "y": 0}},
+    {"name": "scales", "type": "Scales", "params": {"prototype": "groomlab:scaleRound", "size": 1.0, "scaleRandom": 0.15, "spinRandom": 0.02, "offset": 0.01, "lift": 3.0, "tile": 1.0, "stack": 0.02, "conform": true, "preview": "auto", "sizeBy": "node", "plateLength": 1.5, "breadth": 0.9}, "ui": {"x": 1200, "y": 0}},
+    {"name": "output", "type": "Output", "ui": {"x": 1440, "y": 0}}
   ],
   "connections": [
     {"from": "scalp", "to": "scatter", "input": "scalp"},
     {"from": "scatter", "to": "combDown", "input": "strands"},
     {"from": "combDown", "to": "flow", "input": "strands"},
-    {"from": "flow", "to": "size", "input": "strands"},
-    {"from": "size", "to": "breadth", "input": "strands"},
-    {"from": "breadth", "to": "color", "input": "strands"},
+    {"from": "flow", "to": "color", "input": "strands"},
     {"from": "color", "to": "scales", "input": "strands"},
     {"from": "scales", "to": "output", "input": "strands"}
   ],

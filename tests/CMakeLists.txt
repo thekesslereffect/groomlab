@@ -118,6 +118,7 @@ add_executable(groomlab_tests
     engine/core/test_scale_invariance.cpp
     engine/core/test_scale_with_scalp.cpp
     engine/core/test_scales.cpp
+    engine/core/test_voronoi_scales.cpp
     engine/core/test_scalp_paint.cpp
     engine/core/test_semver.cpp
     engine/core/test_profile.cpp

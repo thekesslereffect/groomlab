@@ -66,6 +66,7 @@ struct ScaleGraph {
         scales = g.addNode(op::kScales);
         auto& p = g.node(scales).params();
         p.set("prototype", std::string("groomlab:scale"));
+        p.set("sizeBy", std::string("strands"));  // the strands' lengths and widths (the tests below)
         p.set("scaleRandom", 0.0);
         p.set("spinRandom", 0.0);
         g.connect(scalp, scatter, 0);
@@ -196,6 +197,7 @@ TEST(Scales, VariantsByIdAndByMap) {
     auto& zone = strands->addStrandChannel("zone");
     for (int k = 0; k < 40; ++k) zone[static_cast<std::size_t>(k)] = k < 20 ? 0.2f : 0.9f;
     auto op = OperatorRegistry::instance().create(op::kScales);
+    op->params().set("sizeBy", std::string("strands"));
     op->params().set("prototype", std::string("small big"));
     op->params().set("variantBy", std::string("map"));
     MapRef channel;
@@ -259,6 +261,7 @@ TEST(Scales, TileAndLiftRaiseTheTips) {
     strands->addStrand(1, {root, root + Vec3f{0.5f, 0, 0}, root + Vec3f{1.0f, 0, 0}}, {0.5f, 0.5f, 0.5f}, plane->closestPoint(root).root);
     auto tipHeight = [&](double tile, double lift) {
         auto op = OperatorRegistry::instance().create(op::kScales);
+        op->params().set("sizeBy", std::string("strands"));
         op->params().set("prototype", std::string("groomlab:scale"));
         op->params().set("scaleRandom", 0.0);
         op->params().set("spinRandom", 0.0);
@@ -295,6 +298,7 @@ TEST(Scales, TileAndLiftRaiseTheTips) {
 // The Scales node on strands made by hand (on `skin`), flat (no tile, lift, stack or randomness).
 std::shared_ptr<const ScaleMesh> scalesOn(const MeshPtr& skin, const StrandsPtr& strands, double tile = 0.0, double lift = 0.0) {
     auto op = OperatorRegistry::instance().create(op::kScales);
+    op->params().set("sizeBy", std::string("strands"));
     op->params().set("prototype", std::string("groomlab:scale"));
     op->params().set("scaleRandom", 0.0);
     op->params().set("spinRandom", 0.0);
@@ -501,6 +505,7 @@ TEST(Scales, TheIssueSceneStacksCleanly) {
     g.node(width).params().set("width", 1.8);
     auto& p = g.node(scales).params();
     p.set("prototype", std::string("groomlab:scaleRound"));
+    p.set("sizeBy", std::string("strands"));
     p.set("lift", 4.0);
     p.set("tile", 1.0);
     p.set("stack", 0.0);
@@ -709,7 +714,7 @@ std::string scaleGroomGraph(const std::string& shaping, const std::string& conne
         {"name": "scatter", "type": "Scatter", "params": {"density": 30.0, "length": 0.4}},
         )" + shaping + R"(,
         {"name": "width", "type": "Width", "params": {"width": 0.12, "profile": [[0, 1], [1, 1]]}},
-        {"name": "scales", "type": "Scales", "params": {"prototype": "groomlab:scale",
+        {"name": "scales", "type": "Scales", "params": {"prototype": "groomlab:scale", "sizeBy": "strands",
          "scaleRandom": 0.0, "spinRandom": 0.0)" + instanceParams + R"(}},
         {"name": "output", "type": "Output"}],
       "connections": [
