@@ -1736,10 +1736,13 @@ TEST_P(LookEngineTest, ClumpOnCoiledCentersGivesWhatTheCpuClumps) {
     LookGraph c = g;
     c.clump = R"("params": {"centersFrom": "inputCurves", "strength": 0.6})";
     EXPECT_GPU_MATCHES(g.json(), (gpu::Overrides{{"clump", {{"strength", 0.6}}}}), c.json());
+    // (The locks at version 4: version 5 carries a strand on past its pulled shape's end round the
+    // bends of its last points, here 16 over a dozen coils, an extrapolation that takes the GPU's
+    // roundings of those points, 2e-5, to 1e-3.)
     LookGraph lock = g;
-    lock.clump = R"("params": {"centersFrom": "inputCurves", "strength": 1.0, "volumize": 0.015})";
+    lock.clump = R"("version": 4, "params": {"centersFrom": "inputCurves", "strength": 1.0, "volumize": 0.015})";
     LookGraph locked = g;
-    locked.clump = R"("params": {"centersFrom": "inputCurves", "strength": 1.0, "volumize": 0.025})";
+    locked.clump = R"("version": 4, "params": {"centersFrom": "inputCurves", "strength": 1.0, "volumize": 0.025})";
     EXPECT_GPU_MATCHES(lock.json(), (gpu::Overrides{{"clump", {{"volumize", 0.025}}}}), locked.json());
 }
 

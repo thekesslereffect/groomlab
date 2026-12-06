@@ -1332,12 +1332,13 @@ std::string positionsDigest(const StrandSet& s) {
 }
 
 // Strands frizzed, clumped and given widths on an 8-cell plane, then six Curls saved at version 2
-// (each shape; by strand and by clump; keeping the length or not; spaced, profiled, weighted).
+// (each shape; by strand and by clump; keeping the length or not; spaced, profiled, weighted). The
+// Clump at version 4, as it was recorded (version 5 carries strands on round a center's bend).
 constexpr const char* kVersion2Curls = R"({"version": 1, "output": "a", "nodes": [
  {"name": "scalp", "type": "Scalp"},
  {"name": "scatter", "type": "Scatter", "params": {"density": 120.0}},
  {"name": "noise", "type": "Noise", "params": {"amplitude": 0.08, "frequency": 2.0}},
- {"name": "clump", "type": "Clump", "params": {"strength": 0.7}},
+ {"name": "clump", "type": "Clump", "version": 4, "params": {"strength": 0.7}},
  {"name": "width", "type": "Width", "params": {"width": 0.004}},
  {"name": "a", "type": "Curl", "version": 2, "params": {"radius": 0.05, "frequency": 3.0}},
  {"name": "b", "type": "Curl", "version": 2, "params": {"radius": 0.05, "frequency": 3.0, "randomness": 0.4, "coherence": "clump"}},

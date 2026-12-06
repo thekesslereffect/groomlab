@@ -1101,8 +1101,10 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         "ExpressionClump.strengthRandom",
         // A comb's 180 degrees turns every strand onto the direction at any random share of them.
         "BendComb.randomness",
-        // Repelled points are pushed, not pulled into a lock or a ribbon.
-        "ClumpRepel.volumize", "ClumpRepel.flatness",
+        // Repelled points are pushed, not pulled into a lock or a ribbon, nor laid past a center's tip.
+        "ClumpRepel.volumize", "ClumpRepel.flatness", "ClumpRepel.tipContinuity",
+        // Its strength fed by a port: no strand pulled past a center's tip here.
+        "ExpressionClump.tipContinuity",
         // Every strand's partner candidates lie within the radius at these roots' spacing
         // (TangleRadius's is tighter).
         "Tangle.radius",

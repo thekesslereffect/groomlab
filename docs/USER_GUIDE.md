@@ -352,7 +352,11 @@ Add a **Clump**. By default it picks its own clump centers on the scalp (`clumpB
   so a Twist, Cards or HairColor's `clumpShare` can follow the one it names.
 - **Strand length in a clump:** with `keepLength` (on by default) each hair keeps its length as it
   clumps: it follows the shape the profile pulls it to, as tight as the profile says, and a strand
-  pulled far sideways ends a little farther back along its clump. Off, strands take their clump's length, Yeti's and XGen's way (tighter, pointier tips),
+  pulled far sideways ends a little farther back along its clump. A strand longer than its clump's
+  axis goes on past the axis's tip as the axis bends and twists there (coils keep coiling, waves keep
+  their phase), not straight on; `tipContinuity` says how much of that turning it carries on (1 all,
+  0 straight on, 0.5 half: a looser coil, a lower wave). It is mappable: paint a map where tips curl
+  on and where they run straight. Off, strands take their clump's length, Yeti's and XGen's way (tighter, pointier tips),
   and `pastTip` (Advanced) says how: `fit` tip to tip along the axis, `extend` keeping each
   strand's own length past a shorter axis's tip. Clumps stay inside parts, painted regions and
   tube guides on their own.

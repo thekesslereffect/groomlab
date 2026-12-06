@@ -45,8 +45,8 @@
 GROOMLAB_STAGE(Interpolate, "interpolate", "followBends", "falloff", "", "limitDistance followBends")
 GROOMLAB_STAGE(Length, "length", "keep fraction randomness length", "", "",
                "affect keep fraction randomness seed length minLength newGrowth newGrowthLength")
-GROOMLAB_STAGE(Clump, "clump", "strength volumize flatness repelRadius strengthRandom volumizeRandom", "volumizeProfile profile", "",
-               "affect strength repelRadius volumize flatness strengthRandom volumizeRandom seed")
+GROOMLAB_STAGE(Clump, "clump", "strength volumize flatness repelRadius strengthRandom volumizeRandom tipContinuity", "volumizeProfile profile", "",
+               "affect strength repelRadius volumize flatness strengthRandom volumizeRandom tipContinuity seed")
 GROOMLAB_STAGE(Noise, "noise", "amplitude fraction frequency", "profile", "", "affect amplitude frequency fraction octaves seed")
 GROOMLAB_STAGE(Curl, "curl", "radius frequency randomness phase phaseRandom spacingRandom weight switchbacks skips", "frequencyProfile profile",
                "weightDirection",

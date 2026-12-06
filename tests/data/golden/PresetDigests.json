@@ -15,13 +15,13 @@
     "strand.roughness": "d397aa11a38e12da",
     "strand.specular": "9fc1c56b1b4bf4c6"
    },
-   "everything": "0070c6770decbf87",
+   "everything": "778f588ce4fc79a9",
    "ids": "e1d6b354f4cac720",
    "points": 349875,
-   "positions": "017926e5003ba27a",
+   "positions": "1edeeac6e63a245b",
    "roots": "8d07691717968c79",
    "strands": 38875,
-   "widths": "66679d24a15a1d4a"
+   "widths": "e89f4e2692706c0f"
   },
   "blend_two_looks": {
    "channels": {
@@ -33,13 +33,13 @@
     "strand.melanin": "396d5725156e2b56",
     "strand.melaninRedness": "88dc3bf9277a8513"
    },
-   "everything": "7669f1b9190d2d68",
+   "everything": "78e5a28e8f87ba0d",
    "ids": "20ed751c376a9e91",
    "points": 207993,
-   "positions": "ae8db50c299896f9",
+   "positions": "d82445796700bc5d",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "be915e1617e4f910"
+   "widths": "bfe7ec6c39e113fa"
   },
   "braids": {
    "channels": {
@@ -84,13 +84,13 @@
     "strand.tubeU": "9e3893d40d78fcb1",
     "strand.tubeV": "d91df41c1204e5cc"
    },
-   "everything": "dc4bd676f5a99caa",
+   "everything": "c61e4ed182cc325f",
    "ids": "d960092680c33616",
    "points": 756,
-   "positions": "b20c9c85b76a6b8c",
+   "positions": "02cfcfa9b8bffb8d",
    "roots": "d4991a8f008280c4",
    "strands": 84,
-   "widths": "36feb832d7d7846f"
+   "widths": "720da551ca5bb267"
   },
   "braids_basic": {
    "channels": {
@@ -224,13 +224,13 @@
     "strand.melanin": "247dee15d7f5a256",
     "strand.melaninRedness": "ba12ffef6db79a34"
    },
-   "everything": "608389553ddd51c9",
+   "everything": "94cf10d6c3e8e225",
    "ids": "20ed751c376a9e91",
    "points": 532665,
-   "positions": "5015b6b6911d90e1",
+   "positions": "673022c12f024451",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "3965f7fee97346f2"
+   "widths": "f513e4d399a281fc"
   },
   "braids_french": {
    "channels": {
@@ -299,13 +299,13 @@
     "strand.melanin": "a81448c882aba6f0",
     "strand.melaninRedness": "5ec86156f9531dc7"
    },
-   "everything": "0fbb7888f35f52cc",
+   "everything": "ef5a22c6d72d7680",
    "ids": "6c9dd80f03761f4f",
    "points": 40902,
-   "positions": "8146024b1d361c3b",
+   "positions": "a9d8c0038ba572ec",
    "roots": "e6131fd1a27d1940",
    "strands": 2406,
-   "widths": "db2d9c27ac655208"
+   "widths": "6833fe1bd7a17ddc"
   },
   "coily": {
    "channels": {
@@ -316,19 +316,19 @@
     "strand.melanin": "a686618f483764c8",
     "strand.melaninRedness": "014387698f9420a7"
    },
-   "everything": "993267a39618ad20",
+   "everything": "a53f600713afe5b7",
    "ids": "20ed751c376a9e91",
    "points": 816753,
-   "positions": "c1da1bf5b017158f",
+   "positions": "13bfc324a56d2d95",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "53e5cc5f29952adb"
+   "widths": "48525b3ea62853cc"
   },
   "creature_fur": {
    "channels": {
-    "point.colorB": "9f432482e54cbd35",
-    "point.colorG": "9a3376156f586a99",
-    "point.colorR": "dc2412fd1affb2b4",
+    "point.colorB": "f7a328b9fc4d8a08",
+    "point.colorG": "08ff8a984f012a4f",
+    "point.colorR": "085c4518fc1fffbf",
     "strand.clumpId": "5fcec4590dac53f7",
     "strand.colorB": "4b3007129ad1a171",
     "strand.colorG": "f26e866d3367c97f",
@@ -336,13 +336,13 @@
     "strand.melanin": "2068543ef82cb10e",
     "strand.melaninRedness": "d397aa11a38e12da"
    },
-   "everything": "1d30a823255e89cc",
+   "everything": "c15911a3fe00ae06",
    "ids": "e1d6b354f4cac720",
    "points": 349875,
-   "positions": "102d5ecea92dc628",
+   "positions": "3c8f5f910e80e5d5",
    "roots": "8d07691717968c79",
    "strands": 38875,
-   "widths": "48dcc5f4ae38be75"
+   "widths": "337388023f2a373a"
   },
   "curly": {
    "channels": {
@@ -353,13 +353,13 @@
     "strand.melanin": "09d8fc7116b25cf8",
     "strand.melaninRedness": "e10b4fe3f7ad70b5"
    },
-   "everything": "cb7ffe50cf0a9e73",
+   "everything": "3d86e9b29eb1d084",
    "ids": "20ed751c376a9e91",
    "points": 207993,
-   "positions": "498ac95b736b4b72",
+   "positions": "d9926ccaa154b01e",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "7b5dde05c26eafb7"
+   "widths": "adaf607fc5059168"
   },
   "dragon_scales": {
    "channels": {
@@ -390,10 +390,10 @@
     "strand.melaninRedness": "88dc3bf9277a8513",
     "strand.subClumpId": "bc7447e6e031053d"
    },
-   "everything": "43f4780bb0df9056",
+   "everything": "71bf35dcfb77d024",
    "ids": "20ed751c376a9e91",
    "points": 86241,
-   "positions": "cf7e39a4a1af5aa6",
+   "positions": "8488f6a8a06e40ae",
    "roots": "3489599712871aca",
    "strands": 5073,
    "widths": "d9f8239e4fcba9fc"
@@ -407,13 +407,13 @@
     "strand.melanin": "67c35e47ee9f6805",
     "strand.melaninRedness": "e10b4fe3f7ad70b5"
    },
-   "everything": "c6924686be255423",
+   "everything": "b4de574ea3802244",
    "ids": "20ed751c376a9e91",
    "points": 86241,
-   "positions": "93bae9b3445858e8",
+   "positions": "e3c6fbc4792e716c",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "e1c1b852eeba0641"
+   "widths": "948f9ece7126c995"
   },
   "feathered_fur": {
    "channels": {
@@ -427,13 +427,13 @@
     "strand.melaninRedness": "76560ccb15cea3d8",
     "strand.roughness": "76560ccb15cea3d8"
    },
-   "everything": "0deadb28886ddbae",
+   "everything": "83d3000d13a3d633",
    "ids": "3ec2cd84e1cd7985",
    "points": 95991,
-   "positions": "a0302b87b7ed19b8",
+   "positions": "1c9ae2c8f5833a00",
    "roots": "13f596b8962eabe9",
    "strands": 13713,
-   "widths": "a8aef554b5278749"
+   "widths": "73e31f5e8823b3cb"
   },
   "feathers_afterfeather": {
    "channels": {
@@ -693,10 +693,10 @@
     "strand.melanin": "23bdfbab6a5d0047",
     "strand.melaninRedness": "7ca6c66b74842a4a"
    },
-   "everything": "47080c18592857fe",
+   "everything": "c323b1df51d69111",
    "ids": "e1d6b354f4cac720",
    "points": 427625,
-   "positions": "5a4b242f36c8423f",
+   "positions": "aec347c1a22cd035",
    "roots": "8d07691717968c79",
    "strands": 38875,
    "widths": "06473b8be25d8e88"
@@ -732,10 +732,10 @@
     "strand.melanin": "36865de2c86adc38",
     "strand.melaninRedness": "88dc3bf9277a8513"
    },
-   "everything": "700eb589d20997a9",
+   "everything": "70ecf21a2788c267",
    "ids": "20ed751c376a9e91",
    "points": 65949,
-   "positions": "14caf2ce9f339111",
+   "positions": "c3f5282f34dd5d07",
    "roots": "3489599712871aca",
    "strands": 5073,
    "widths": "bd2af89007e371ad"
@@ -759,10 +759,10 @@
     "strand.melanin": "08e5c539007a13a9",
     "strand.melaninRedness": "e10b4fe3f7ad70b5"
    },
-   "everything": "43708a6e4a7ad5a9",
+   "everything": "933cd306179bfaea",
    "ids": "20ed751c376a9e91",
    "points": 86241,
-   "positions": "e65534bd92496ea8",
+   "positions": "67922d27be70f3a9",
    "roots": "3489599712871aca",
    "strands": 5073,
    "widths": "d9f8239e4fcba9fc"
@@ -825,10 +825,10 @@
     "strand.melanin": "8ba4c752e1990a54",
     "strand.melaninRedness": "23466d20c870ab34"
    },
-   "everything": "ed5949ad8c10cb9c",
+   "everything": "29f7afda45350dc5",
    "ids": "883d112633c26dfe",
    "points": 89386,
-   "positions": "718483220f4a9e2d",
+   "positions": "5c0f76febd2d7cd1",
    "roots": "b0518e0aa1a57890",
    "strands": 5258,
    "widths": "e2241f0729915b49"
@@ -842,13 +842,13 @@
     "strand.melanin": "e1a7a57a9c850383",
     "strand.melaninRedness": "88dc3bf9277a8513"
    },
-   "everything": "c94bb7550e93962c",
+   "everything": "0d1fe840af82eda2",
    "ids": "20ed751c376a9e91",
    "points": 86241,
-   "positions": "3b1a758fb18337a4",
+   "positions": "3d7c94a0c0fb2ed6",
    "roots": "3489599712871aca",
    "strands": 5073,
-   "widths": "ba570686c4856d24"
+   "widths": "e44adfcccbc1a2ed"
   },
   "parity_nodes": {
    "channels": {
@@ -880,10 +880,10 @@
     "strand.melanin": "ec29c0a7f311d1e7",
     "strand.melaninRedness": "20d13dd49794de15"
    },
-   "everything": "22ee774dc75d8e52",
+   "everything": "d98f1dac50167bfb",
    "ids": "20ed751c376a9e91",
    "points": 86241,
-   "positions": "32fc7bab13d265c8",
+   "positions": "b4e2e5b1d5e883c0",
    "roots": "3489599712871aca",
    "strands": 5073,
    "widths": "d9f8239e4fcba9fc"
@@ -958,10 +958,10 @@
     "strand.tubeU": "9e3893d40d78fcb1",
     "strand.tubeV": "d91df41c1204e5cc"
    },
-   "everything": "520d0c9dba35c0af",
+   "everything": "2fa22ffbb5ed0db2",
    "ids": "d960092680c33616",
    "points": 1428,
-   "positions": "b9ef0698fc4ed6e5",
+   "positions": "9e0e8544f1e96612",
    "roots": "d4991a8f008280c4",
    "strands": 84,
    "widths": "ca731103ec5c78e7"
@@ -1056,9 +1056,9 @@
   },
   "white_wool": {
    "channels": {
-    "point.colorB": "ebf5b2590dc61553",
-    "point.colorG": "2ab690020229188a",
-    "point.colorR": "75bb8299f903b7f1",
+    "point.colorB": "f9b4099b423fb7a3",
+    "point.colorG": "914e5851964e3149",
+    "point.colorR": "ba297fd111c2ab44",
     "strand.clumpId": "5fcec4590dac53f7",
     "strand.colorB": "53c38a8fded22287",
     "strand.colorG": "799b867fbfc0ae7d",
@@ -1068,13 +1068,13 @@
     "strand.roughness": "cc52282938d3e077",
     "strand.specular": "c8760251671e2efd"
    },
-   "everything": "b0ea0ec92ce6fef5",
+   "everything": "43804b2a42b23fc8",
    "ids": "e1d6b354f4cac720",
    "points": 971875,
-   "positions": "1ca66fde71482292",
+   "positions": "94e9f120d32374e8",
    "roots": "8d07691717968c79",
    "strands": 38875,
-   "widths": "fed9f7f6083ea80e"
+   "widths": "6bbd80e5c950dce4"
   },
   "wind_and_jiggle": {
    "channels": {
@@ -1085,10 +1085,10 @@
     "strand.melanin": "31f0f529ef2668c8",
     "strand.melaninRedness": "df8c93f508ecb802"
    },
-   "everything": "1c4000ba8313897b",
+   "everything": "ea3a93d76951e256",
    "ids": "20ed751c376a9e91",
    "points": 65949,
-   "positions": "e7f9229bf889062b",
+   "positions": "346c2a120cad4750",
    "roots": "3489599712871aca",
    "strands": 5073,
    "widths": "bd2af89007e371ad"

@@ -147,6 +147,9 @@ target_link_libraries(groomlab_tests PRIVATE groomlab::core groomlab::editor gro
 target_include_directories(groomlab_tests SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/stb")
 if(WIN32)
     target_link_libraries(groomlab_tests PRIVATE psapi)  # peak memory in the budget tests
+    if(MSVC)
+        target_compile_options(groomlab_tests PRIVATE /bigobj)  # (test_look.cpp: past the default's sections)
+    endif()
 else()
     # `if (c) EXPECT_...(...) << ...;`: GoogleTest's macros end in an if/else of their own.
     target_compile_options(groomlab_tests PRIVATE -Wno-dangling-else)

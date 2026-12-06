@@ -1256,8 +1256,9 @@ std::vector<float> clumpNumbers(const std::vector<const ClumpCenter*>& centers) 
 // upstreamClump and upstreamClumpCurves: within upstreamChannel; clumpChoices), respectParts,
 // regionChannel and followTubes. keepLength (on) keeps each strand's length; off, pastTip says how a
 // strand lies along its axis: fit, by its share of its length (tip to tip, Yeti's and XGen's way: the strand takes the axis's length as
-// much as it clumps), or extend, by its length from the root and on past a shorter axis's tip along
-// it (the strand keeps its own length). With `volumize` the strands gather into a round lock that thick
+// much as it clumps), or extend, by its length from the root and on past a shorter axis's tip (the
+// strand keeps its own length). Past the tip (keepLength or extend) it goes on as the axis turned
+// toward its tip, bending and twisting on (version 5; before, straight on along its last segment). With `volumize` the strands gather into a round lock that thick
 // (volumizeProfile along it) instead of onto the center (dreads, wet strings). With `flatness` each clump is squashed across into a ribbon
 // (wet hair). What primitive nodes do is theirs: a Twist after it spirals the
 // clumps (ropes, locs), a Noise on guides as its centers waves each clump as one, a
@@ -1285,7 +1286,11 @@ public:
     // connected, each axis the curve rooted nearest (before: the centers input was ignored); centers
     // that are points follow the hair; within picks each group's clumps in it (before: picked over
     // the whole scalp, a group without one left unclumped).
-    int version() const override { return 4; }
+    // 5: a strand longer than its center (keepLength, pastTip extend) goes on past the center's tip
+    // along its bend and twist, coils coiling on and waves keeping their phase (look.slang
+    // tipWalkTo; before: straight on along its last segment, issue #170), as much of it as
+    // tipContinuity says (mappable; saved before version 5: 0).
+    int version() const override { return 5; }
     std::string category() const override { return "look"; }
     std::vector<PortSpec> inputs() const override {
         return {{"strands", PortType::Strands}, {"centers", PortType::Curves, true}};  // guides or strands
@@ -1374,7 +1379,8 @@ public:
                 .adv(),
             ParamSpec{"keepLength", true, "Keep each hair's length: each segment rebuilt from the root with the length it came with, "
                                           "along the way the clump pulls it, so a strand gathers into its lock without stretching "
-                                          "or shrinking and uneven ends stay uneven. Off: the points pulled alone, each strand "
+                                          "or shrinking and uneven ends stay uneven; a strand longer than its axis goes on past "
+                                          "the axis's tip as it bends and twists there. Off: the points pulled alone, each strand "
                                           "taking the length of the way to its center (Yeti's and XGen's clumping: tighter, "
                                           "pointier tips), as pastTip says"}
                 .formerDefault(3, false),
@@ -1382,7 +1388,8 @@ public:
                       "With keepLength off, how a strand lies along its clump's axis. fit: tip to tip, each point at the "
                       "same share of the axis's length as of its own, so the strand takes the axis's length as much as it "
                       "clumps; extend: each point as far along the axis as along the strand, and past a shorter axis's tip "
-                      "on along its last direction, so the strand keeps its own length; nearest: each point toward the "
+                      "on as the axis turned toward its tip (a coil coiling on, a wave keeping its waves), so the strand "
+                      "keeps its own length; nearest: each point toward the "
                       "axis's nearest point, walking along the axis with the strand, so strands winding with their axis "
                       "(a rope's plies, coils) stay with the same stretch of it however long each is. After a Braid "
                       "(within braidSection) fit takes each point toward its center's point at the same spot along the "
@@ -1390,6 +1397,15 @@ public:
                       "", {"fit", "extend", "nearest"}}
                 .when("keepLength", {"false"})
                 .adv(),
+            ParamSpec{"tipContinuity", 1.0, "How much of its clump axis's bend and twist a strand longer than the axis "
+                                            "carries on past the axis's tip (keepLength, or pastTip extend): 1 all of it, "
+                                            "coils coiling on and waves keeping their phase; 0 none, straight on along the "
+                                            "axis's last way (as Clumps before version 5); between, that share of its "
+                                            "turning (mappable: paint where tips curl on and where they run straight)",
+                      "fraction"}
+                .range(0, 1)
+                .addedIn(5)
+                .formerDefault(5, 0.0),
             // Never shown (retired from version 1 on): the real hair's width in scene units, kept so
             // fitting a groom to a scalp scales it with the groom (a width unit).
             ParamSpec{"hairWidth", 0.007, "The hair width packing takes where the strands carry none (no Width before the "
@@ -2057,7 +2073,7 @@ private:
             };
             if (!last || made.output.lock() != last || !made.assigned || made.assigned->size() != in->strandCount() ||
                 !sameBits(made.roots, roots) || vanes.active() || !strength.strandLocal() || !volumize.strandLocal() ||
-                !paramsStrandLocal(params(), {"flatness", "repelRadius", "strengthRandom", "volumizeRandom"}, scalp, *in) ||
+                !paramsStrandLocal(params(), {"flatness", "repelRadius", "strengthRandom", "volumizeRandom", "tipContinuity"}, scalp, *in) ||
                 made.regionHash != regionHash || made.centerRegions.size() != (strandRegions ? roots.size() : 0)) {
                 return false;
             }
