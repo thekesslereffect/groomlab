@@ -4,22 +4,28 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
+#include <sstream>
 
 #include "groomlab/curve.h"
 #include "groomlab/export_view.h"
 #include "groomlab/flow.h"
 #include "groomlab/frames.h"
 #include "groomlab/graph.h"
+#include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
 #include "groomlab/groom_session.h"
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/operators.h"
+#include "groomlab/presets.h"
 #include "groomlab/random.h"
 #include "groomlab/scales.h"
 #include "test_helpers.h"
@@ -547,6 +553,36 @@ TEST(Scales, TheIssueSceneStacksCleanly) {
     EXPECT_LT(crossing, rays.size() / 200);
     EXPECT_LT(deepest, 0.1f * plate);
     EXPECT_LT(highest, 22.0f * plate);  // shingles a few deep, tipped up over the ones under each, not piled up
+}
+
+// Scales from flow on a unit sphere, fitted to it: its scales overlap about five deep and every
+// row of the flow runs round the body. Each one's root is held near the skin, so the stack stands
+// as high as the scales are deep; raised whole without a bound, each stood on the one behind it and
+// the rise added up along the rows (half its points stood 0.84 off the sphere, scales 0.15 long).
+TEST(Scales, OnAClosedBodyTheStackIsAsHighAsTheScalesAreDeep) {
+    std::ifstream in(std::filesystem::u8path(presetPath("scales_from_flow", {GROOMLAB_SHIPPED_PRESETS})));
+    ASSERT_TRUE(in);
+    std::stringstream text;
+    text << in.rdbuf();
+    const auto sphere = test::makeSphere(30, 60, 1.0f);
+    GraphDocument doc = loadGraphJson(fitPresetJson(text.str(), 2.0));
+    ExternalInputs ext;
+    ext.set("scalp", sphere, sphere->surfaceHash());
+    EvalContext ctx;
+    ctx.externals = &ext;
+    const StrandsPtr s = doc.graph.evaluateStrands(doc.output, ctx);
+    ASSERT_TRUE(s->instances());
+    const auto mesh = buildScaleMesh(*s, sphere);
+    ASSERT_TRUE(mesh);
+    ASSERT_GT(mesh->scales.size(), 3000u);
+    std::vector<float> off;
+    for (const Vec3f& p : mesh->points) off.push_back(p.length() - 1.0f);
+    std::sort(off.begin(), off.end());
+    const float length = 0.15f;  // the scales' length, fitted
+    std::printf("[ closed body ] %zu scales: off the skin median %.3f, highest %.3f (scales %.2f long)\n", mesh->scales.size(),
+                off[off.size() / 2], off.back(), length);
+    EXPECT_LT(off[off.size() / 2], 0.6f * length);
+    EXPECT_LT(off.back(), 2.5f * length);
 }
 
 TEST(Scales, PerScaleShaderData) {

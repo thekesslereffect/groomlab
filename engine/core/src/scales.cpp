@@ -556,7 +556,11 @@ constexpr float kFieldTrust = 0.7071f;
 // upstream along their flow (its tip over the other's base) lies on top, however little (level, the
 // larger hashed ID). From the bottom up, each scale settles over those under it as one rigid plate
 // (tilted and raised the least on average that clears their tops: settle), so it keeps its shape;
-// its own footprint and heights are then what the scales over it settle on.
+// its own footprint and heights are then what the scales over it settle on. Its root rises a few
+// plates at most, as a real scale's is held in the skin: raised whole without a bound, each scale
+// stood on the one behind it and the rise added up along every row of the flow (on a closed body,
+// scales a sixth of its radius long stood a whole radius off it). Past that bound it drapes over
+// the tops under it, so the stack is as high as the scales are deep, not as long as the row.
 
 // A scale lying on the skin, as the stacking sees it: its root, the skin's normal there, its frame
 // on the skin (across, along) and its plate's height and length.
@@ -611,6 +615,18 @@ struct StackGrid {
         const float a = val(c, r), b = val(c + 1, r), d = val(c, r + 1), e = val(c + 1, r + 1);
         if (a > kNoTop && b > kNoTop && d > kNoTop && e > kNoTop) return (a * (1.0f - u) + b * u) * (1.0f - v) + (d * (1.0f - u) + e * u) * v;
         return std::max({a, b, d, e});
+    }
+    // The highest of the four middles round (x, y) (0 with none): read at its vertices, a drape
+    // that clears every middle near each one.
+    float highestNear(float x, float y) const {
+        const int c = static_cast<int>(std::floor((x - x0) / dx - 0.5f)), r = static_cast<int>(std::floor((y - y0) / dy - 0.5f));
+        float most = 0.0f;
+        for (int rr = r; rr <= r + 1; ++rr) {
+            for (int cc = c; cc <= c + 1; ++cc) {
+                if (cc >= 0 && rr >= 0 && cc < kStackColumns && rr < kStackRows) most = std::max(most, at(cc, rr));
+            }
+        }
+        return most;
     }
     // The top of a triangle (its corners in the frame and heights) at the middles it covers.
     void raster(const std::array<float, 2>& p0, const std::array<float, 2>& p1, const std::array<float, 2>& p2, float h0, float h1, float h2) {
@@ -754,8 +770,13 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
     // flat rather than levering its far end up (which every scale over that end would pile onto).
     // Checked at its vertices and over its underside between them (an underside's quads are large:
     // a dome under one, between its corners); whatever the turn leaves (it moves its points a
-    // little across) raises it whole. Its normals and tangents turn with it.
-    constexpr float kMaxTilt = 0.7f;  // the steepest rise per unit across or along (about 35 degrees)
+    // little across) raises it whole, up to the most its root may rise (kMaxRootRise plates); what
+    // is left past that drapes it, each column of it raised by what clears the tops under it there.
+    // The tilt is searched with that in mind: a rise past the bound costs kBendCost times as much
+    // as a rise on average, so it tips further before it bends. Its normals and tangents turn with it.
+    constexpr float kMaxTilt = 0.7f;      // the steepest rise per unit across or along (about 35 degrees)
+    constexpr float kMaxRootRise = 3.0f;  // plates
+    constexpr float kBendCost = 2.0f;
     auto settle = [&](std::size_t k) {
         const StackScale& st = info[k];
         ScaleMesh::Scale& sc = mesh.scales[k];
@@ -826,8 +847,10 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             for (const Need& nd : needs) a = std::max(a, nd.rise - b * nd.x - c * nd.y);
             return a;
         };
+        const float most = kMaxRootRise * st.plateHeight;
         auto cost = [&](float b, float c) {  // its average rise, and a little for tilting at all
-            return riseAt(b, c) + b * mx + c * my + 0.02f * reach * (std::abs(b) + std::abs(c));
+            const float a = riseAt(b, c);
+            return std::min(a, most) + b * mx + c * my + 0.02f * reach * (std::abs(b) + std::abs(c)) + kBendCost * std::max(a - most, 0.0f);
         };
         float bestB = 0.0f, bestC = 0.0f, best = cost(0.0f, 0.0f);
         float step = kMaxTilt / 3.0f;
@@ -862,7 +885,7 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             r2 = {t * u.x * u.z - sn * u.y, t * u.y * u.z + sn * u.x, cs + t * u.z * u.z};
         }
         auto turn = [&](const Vec3f& f) { return Vec3f{r0.dot(f), r1.dot(f), r2.dot(f)}; };
-        float raise = riseAt(bestB, bestC);
+        float raise = std::min(riseAt(bestB, bestC), most);
         std::vector<Vec3f> moved(n);
         for (std::size_t v = 0; v < n; ++v) moved[v] = turn(q[v]) + Vec3f{0.0f, 0.0f, raise};
         // What the turn left (its points moved a little across, the plane's rise met at first
@@ -881,9 +904,43 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             for (const std::size_t v : {a, b, c}) l += lift[first + v] + moved[v].z - q[v].z;
             check((moved[a] + moved[b] + moved[c]) / 3.0f, l / 3.0f);
         }
+        still = std::clamp(most - raise, 0.0f, still);
         raise += still;
+        // What the most it may rise leaves: draped over the tops under it, each column of it (its
+        // underside and the top over it) raised by what clears them there.
+        StackGrid low, drape;
+        std::vector<std::array<float, 2>> placedAt(n);
+        for (std::size_t v = 0; v < n; ++v) placedAt[v] = {moved[v].x, moved[v].y};
+        low.frame(placedAt);
+        drape.frame(placedAt);
+        drape.cells.fill(0.0f);
+        for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
+            const std::uint32_t* tri = &mesh.triangles[static_cast<std::size_t>(t) * 3];
+            float h[3];
+            for (int i = 0; i < 3; ++i) h[i] = -(lift[tri[i]] + moved[tri[i] - first].z - q[tri[i] - first].z + still);
+            low.raster(placedAt[tri[0] - first], placedAt[tri[1] - first], placedAt[tri[2] - first], h[0], h[1], h[2]);
+        }
+        bool draped = false;
+        for (int r = 0; r < kStackRows; ++r) {
+            for (int c = 0; c < kStackColumns; ++c) {
+                if (!(low.at(c, r) > kNoTop)) continue;
+                const float top = topUnder(low.x0 + (static_cast<float>(c) + 0.5f) * low.dx, low.y0 + (static_cast<float>(r) + 0.5f) * low.dy);
+                if (top > kNoTop && top + gap + low.at(c, r) > 0.0f) {
+                    drape.at(c, r) = top + gap + low.at(c, r);
+                    draped = true;
+                }
+            }
+        }
+        for (std::size_t v = 0; v < n; ++v) {  // and at its vertices, into the cell each lies in
+            const float top = topUnder(moved[v].x, moved[v].y);
+            const float need = top + gap - (lift[first + v] + moved[v].z - q[v].z + still);
+            if (!(top > kNoTop) || need <= 0.0f) continue;
+            const int c = std::clamp(drape.column(moved[v].x), 0, kStackColumns - 1), r = std::clamp(drape.row(moved[v].y), 0, kStackRows - 1);
+            drape.at(c, r) = std::max(drape.at(c, r), need);
+            draped = true;
+        }
         for (std::size_t v = 0; v < n; ++v) {
-            const Vec3f f = moved[v] + Vec3f{0.0f, 0.0f, still};
+            const Vec3f f = moved[v] + Vec3f{0.0f, 0.0f, still + (draped ? drape.highestNear(moved[v].x, moved[v].y) : 0.0f)};
             mesh.points[first + v] = st.root + toWorld(f);
             lift[first + v] += f.z - q[v].z;
             mesh.normals[first + v] = toWorld(turn(inFrame(mesh.normals[first + v])));
