@@ -453,8 +453,8 @@ public:
     std::string typeName() const override { return op::kCards; }
     std::string category() const override { return "look"; }
     // 2: featherFlatten 1 and featherSeparation 0 by default. 3: hair-card flatten 1 by default.
-    // 42: shared textures grouped with their coverage and baked from the fullest card
-    // (CardSettings::shareByCoverage), and thinStrands 1 by default (0 before).
+    // 42: shared textures grouped with their coverage and baked from the most typical of
+    // the fuller half (CardSettings::shareByCoverage), and thinStrands 1 by default (0 before).
     int version() const override { return 42; }
     // The guides: what cardsFrom guides lays the cards along.
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}, {"guides", PortType::Guides, true}}; }

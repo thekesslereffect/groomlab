@@ -2373,7 +2373,7 @@ TEST(Cards, ACrowdedTextureBakesAStableShareOfItsStrands) {
     EXPECT_NE(summarizeCardNodes(crowded, s.get()).front().bakeHash, summarizeCardNodes(mesh, s.get()).front().bakeHash);
 }
 
-TEST(Cards, SharingByCoverageBakesEachTextureFromItsFullestCard) {
+TEST(Cards, SharingByCoverageBakesEachTextureFromTheTypicalOfItsFullerHalf) {
     const StrandsPtr s = clumpedFur();
     const auto plane = test::makePlane(16);
     CardSettings settings;
@@ -2391,15 +2391,19 @@ TEST(Cards, SharingByCoverageBakesEachTextureFromItsFullestCard) {
         EXPECT_GT(filled[c], 0.0f);
     }
     std::size_t owners = 0;
+    std::map<int, std::vector<float>> groups;  // each owner's group's coverage, the owner's own too
     for (std::size_t c = 0; c < cards.size(); ++c) {
-        if (cards[c].variationOf < 0) {
-            ++owners;
-            continue;
-        }
-        // No card shows a texture covering less than its own strands do.
-        EXPECT_GE(filled[static_cast<std::size_t>(cards[c].variationOf)], filled[c]) << c;
+        const int owner = cards[c].variationOf < 0 ? static_cast<int>(c) : cards[c].variationOf;
+        if (cards[c].variationOf < 0) ++owners;
+        groups[owner].push_back(filled[c]);
     }
     EXPECT_EQ(owners, 4u);
+    // Each texture covers at least its group's median (the fuller half's; not the fullest, which
+    // is the card whose strands stray most across it).
+    for (auto& [owner, group] : groups) {
+        std::sort(group.begin(), group.end());
+        EXPECT_GE(filled[static_cast<std::size_t>(owner)], group[group.size() / 2]) << owner;
+    }
     // Deterministic.
     const std::vector<CardMesh::Card> again = makeCards(*s, plane.get(), settings);
     ASSERT_EQ(again.size(), cards.size());

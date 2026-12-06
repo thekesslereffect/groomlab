@@ -22,7 +22,7 @@ User guide: [Node graph](https://www.getgroomlab.com/docs/node-graph).
   [Buns](feathers-braids-scales.md#buns)), `Noise`, `Curl`, `Roll` (ends rolled into flat curls: pin curls, ends turned under or flipped out), `Flyaway`, `Static` (charged hair puffing out), `Tangle`, `Wet` (wet hair from one slider), `Instance`, `Scales`.
 - **Convert:** `ToGuides`, `ToStrands`, `ToMesh`. **Games:** `Cards` (hair cards and their baked maps, every param in
   [Game export](game-export.md); version 42: shared textures grouped by their strands' coverage and baked from
-  the fullest card, `thinStrands` thinning crowded bakes (1 by default, 0 on nodes saved before), `bakeSmoothing`
+  the most typical of the fuller half, `thinStrands` thinning crowded bakes (1 by default, 0 on nodes saved before), `bakeSmoothing`
   for curls a card's segments can't follow).
 - **Color:** `HairColor`, `Bands`, `FeatherColor`, `RenderData`.
 - **Motion:** `Wind`, `Jiggle` (no simulation cache: see [Motion without a cache](motion-and-simulation.md#motion-without-a-cache)),

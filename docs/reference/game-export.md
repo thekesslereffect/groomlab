@@ -191,9 +191,10 @@ Game cards as glTF, below).
 - **Texture space:** alike cards (length, width, how their strands lie, color) share one of
   `variations` textures. A Cards node from version 42 groups them with a coarse coverage map of
   each card's strands too (8 x 24 cells over the texture, each strand a line one cell wide) and
-  bakes each texture from the card whose map covers the most of its group's (the fullest), so no
-  card shows a texture thinner than its own strands; a node saved before keeps the most typical
-  card. With `mirror` on, a card sharing a texture shows it mirrored only where the mirrored
+  bakes each texture from the most typical card of its group's fuller half (the cards whose maps
+  cover at least the group's median), so a card rarely shows a texture much thinner than its own
+  strands. Not the fullest card outright: that is the one whose strands stray most across it, a
+  tangle every card of its group would show. A node saved before keeps the most typical card. With `mirror` on, a card sharing a texture shows it mirrored only where the mirrored
   strand flow matches its own better (a curve bending the other way), not every other card.
   Textures are packed by their size in the world, so texel density is
   even and the atlas is used well; `variations` 0 gives every card its own texture. Each card is

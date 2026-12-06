@@ -286,24 +286,48 @@ void shareCardTextures(std::vector<CardMesh::Card>& cards, const StrandSet* stra
     // matches them better.
     std::vector<int> representative = detail::mostTypical(features, labels);
     if (byCoverage) {
-        // By coverage: the card whose coverage map holds the most of its group's (the union of its
-        // members' maps), the fullest texture, so no card shows a texture thinner than its own
-        // strands. The most typical where they tie, else the first.
-        std::vector<std::vector<float>> unions(representative.size(),
-                                               std::vector<float>(static_cast<std::size_t>(kCardCoverageAcross * kCardCoverageAlong), 0.0f));
+        // By coverage: the most typical of the group's fuller half, the cards whose coverage maps
+        // hold at least the group's median share of its union (its members' maps together), so
+        // no card shows a texture much thinner than its own strands. Not the fullest outright:
+        // that is the card whose strands stray most across it, a tangle the whole group would show.
+        const std::size_t groups = representative.size();
+        const std::size_t cells = static_cast<std::size_t>(kCardCoverageAcross * kCardCoverageAlong);
+        std::vector<std::vector<float>> unions(groups, std::vector<float>(cells, 0.0f));
         for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t c = 0; c < coverage[i].size(); ++c) unions[group[i]][c] = std::max(unions[group[i]][c], coverage[i][c]);
+            for (std::size_t c = 0; c < cells; ++c) unions[group[i]][c] = std::max(unions[group[i]][c], coverage[i][c]);
         }
-        auto overlap = [&](std::size_t i) {
-            float sum = 0.0f;
-            for (std::size_t c = 0; c < coverage[i].size(); ++c) sum += std::min(coverage[i][c], unions[group[i]][c]);
-            return sum;
-        };
-        std::vector<float> best(representative.size(), -1.0f);
-        for (std::size_t g = 0; g < representative.size(); ++g) best[g] = overlap(static_cast<std::size_t>(representative[g]));
+        std::vector<float> overlap(n, 0.0f);
+        std::vector<std::vector<float>> overlaps(groups);
         for (std::size_t i = 0; i < n; ++i) {
-            const float o = overlap(i);
-            if (o > best[group[i]]) best[group[i]] = o, representative[group[i]] = static_cast<int>(i);
+            for (std::size_t c = 0; c < cells; ++c) overlap[i] += std::min(coverage[i][c], unions[group[i]][c]);
+            overlaps[group[i]].push_back(overlap[i]);
+        }
+        std::vector<float> median(groups, 0.0f);
+        for (std::size_t g = 0; g < groups; ++g) {
+            std::vector<float>& o = overlaps[g];
+            if (o.empty()) continue;
+            std::nth_element(o.begin(), o.begin() + static_cast<std::ptrdiff_t>(o.size() / 2), o.end());
+            median[g] = o[o.size() / 2];
+        }
+        std::vector<int> fuller(groups, -1);
+        std::vector<std::vector<float>> centers(groups, std::vector<float>(features[0].size(), 0.0f));
+        std::vector<float> counts(groups, 0.0f);
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t d = 0; d < features[i].size(); ++d) centers[group[i]][d] += features[i][d];
+            counts[group[i]] += 1.0f;
+        }
+        for (std::size_t g = 0; g < groups; ++g) {
+            for (float& x : centers[g]) x /= std::max(counts[g], 1.0f);
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            if (overlap[i] < median[group[i]]) continue;
+            int& r = fuller[group[i]];
+            if (r < 0 || distance2(features[i], centers[group[i]]) < distance2(features[static_cast<std::size_t>(r)], centers[group[i]])) {
+                r = static_cast<int>(i);
+            }
+        }
+        for (std::size_t g = 0; g < groups; ++g) {
+            if (fuller[g] >= 0) representative[g] = fuller[g];
         }
     }
     for (std::size_t i = 0; i < n; ++i) {

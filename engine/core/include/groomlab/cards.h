@@ -11,7 +11,7 @@
 //
 // Texture space: cards share a few texture variations (`variations`): cards
 // alike in length, width, the way their strands lie and their color use one
-// texture, baked from the most typical of them (shareByCoverage: the fullest),
+// texture, baked from the most typical of them (shareByCoverage: of the fuller half),
 // each of the others mirrored where its strands match the mirrored texture
 // better. Variations are packed by their size in the world,
 // so texel density is even over the atlas. `variations` 0 gives every card
@@ -140,8 +140,10 @@ struct CardSettings {
     // Sharing by coverage (the Cards node from its version 42): the cards' description for grouping
     // takes in a coarse map of where their strands lie on their texture (kCardCoverageAcross x
     // kCardCoverageAlong cells, each strand a line one cell wide), and each group's texture is baked
-    // from the card covering the most of those cells (the fullest), not the most typical: a card
-    // shown with another's texture never looks thinner than its own strands. False: the most typical.
+    // from the most typical of its fuller half (the cards covering at least the group's median of
+    // those cells), so a card shown with another's texture rarely looks thinner than its own
+    // strands. Not the fullest outright: that is the card whose strands stray most across it, a
+    // tangle on every card of its group. False: the most typical of all.
     bool shareByCoverage = false;
     // Bake smoothing (0..0.3): a hair card's centerline (the strands' median curve) smoothed by a
     // Gaussian over its arc length, sigma this share of the card's length (the ends held), before
