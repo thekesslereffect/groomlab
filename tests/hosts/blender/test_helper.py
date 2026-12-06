@@ -773,6 +773,9 @@ class GroomTest(HelperTestCase):
         spots = self.h.call("edit_graph", session=s, op="add_node", type="ToGuides")["name"]
         self.h.call("edit_graph", session=s, op="connect", **{"from": spots, "to": clump, "input": "centers"})
         self.assertEqual(self.h.call("get_param", session=s, node=clump, param="clumpBy")["value"], "centers")
+        # Unlinked in the node tree: nothing linked, it picks its own again (GraphEdit::disconnectByHand).
+        self.assertTrue(self.h.call("edit_graph", session=s, op="disconnect", to=clump, input="centers")["disconnected"])
+        self.assertEqual(self.h.call("get_param", session=s, node=clump, param="clumpBy")["value"], "count")
         for n in (clump, spots):
             self.h.call("edit_graph", session=s, op="remove_node", name=n)
         inserted = self.h.call("insert_preset", session=s, name="frizz", after="noise")

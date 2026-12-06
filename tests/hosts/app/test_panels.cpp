@@ -3339,7 +3339,8 @@ TEST(AppPanels, ParamPanelGroupsFoldsShowWhenUnitsAndUpgrade) {
 
     // showWhen chained: of a Clump's count and size only the one clumpBy picks, and its retired
     // centersFrom hidden. A link drawn into its centers sets clumpBy centers (count, size and
-    // randomness hidden with it); disconnecting leaves it (the dropdown decides, never the link).
+    // randomness hidden with it); disconnecting it by hand sets clumpBy count (nothing linked to take
+    // them from, GraphEdit::disconnectByHand), and one undo brings back the link and clumpBy centers.
     std::string clump, centers;
     ASSERT_EQ(doc->addNode("Clump", 0.0f, 0.0f, &clump), "");
     ASSERT_EQ(doc->addNode("ToGuides", 0.0f, 0.0f, &centers), "");
@@ -3360,10 +3361,23 @@ TEST(AppPanels, ParamPanelGroupsFoldsShowWhenUnitsAndUpgrade) {
     EXPECT_FALSE(panel.rowShown("size"));
     EXPECT_FALSE(panel.rowShown("randomness"));
     EXPECT_TRUE(panel.rowShown("strength"));
+    auto centersLinked = [&] {
+        for (const json& c : doc->graph()["connections"]) {
+            if (c.value("to", std::string()) == clump && c.value("input", std::string()) == "centers") return true;
+        }
+        return false;
+    };
+    ASSERT_TRUE(centersLinked());
     ASSERT_EQ(doc->disconnectInput(clump, "centers"), "");
-    EXPECT_EQ(doc->paramOrDefault(clump, "clumpBy"), "centers");
+    EXPECT_FALSE(centersLinked());
+    EXPECT_EQ(doc->paramOrDefault(clump, "clumpBy"), "count");
     panel.rebuildNow();
+    EXPECT_TRUE(panel.rowShown("count"));
     EXPECT_FALSE(panel.rowShown("size"));
+    ASSERT_EQ(doc->undo(), "");
+    EXPECT_TRUE(centersLinked());
+    EXPECT_EQ(doc->paramOrDefault(clump, "clumpBy"), "centers");
+    ASSERT_EQ(doc->disconnectInput(clump, "centers"), "");
     ASSERT_EQ(doc->setParam(clump, "clumpBy", "size", true), "");
     panel.rebuildNow();
     EXPECT_TRUE(panel.rowShown("size"));

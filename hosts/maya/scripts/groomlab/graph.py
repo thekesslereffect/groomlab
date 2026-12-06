@@ -1215,10 +1215,15 @@ class GraphModel(object):
                 edit.connect(src, dst, input_name, output or "")
         self.connections = json.loads(edit.to_json()).get("connections", [])
 
-    def disconnect(self, dst, input_name):
-        """Remove what feeds dst's input (the core's disconnect)."""
+    def disconnect(self, dst, input_name, by_hand=False):
+        """Remove what feeds dst's input (the core's disconnect). by_hand: a link the user took
+        away (GraphEdit::disconnectByHand): a Clump left clumping by centers with none linked picks
+        its own again (clumpBy count)."""
         edit = self._edit()
-        if edit.disconnect(dst, input_name):
+        if by_hand:
+            if edit.disconnect_by_hand(dst, input_name):
+                self._take(edit)
+        elif edit.disconnect(dst, input_name):
             self.connections = json.loads(edit.to_json()).get("connections", [])
 
     def clump_color_source(self, name):

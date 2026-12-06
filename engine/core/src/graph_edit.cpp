@@ -1333,6 +1333,23 @@ bool GraphEdit::disconnect(const std::string& dst, const std::string& input) {
     return found;
 }
 
+bool GraphEdit::disconnectByHand(const std::string& dst, const std::string& input) {
+    if (!disconnect(dst, input)) return false;
+    // A Clump (version 4) whose centers link the user took away, clumping by them: back to picking
+    // its own (clumpBy count), nothing being linked to take them from. A saved one stays as saved.
+    if (input == "centers" && nodeType(dst) == op::kClump) {
+        for (json& n : impl_->nodes()) {
+            if (!n.is_object() || n.value("name", std::string()) != dst) continue;
+            if (storedVersion(n, impl_->spec(dst)) < 4 || !n.contains("params") || !n["params"].is_object()) break;
+            json& params = n["params"];
+            const auto by = params.find("clumpBy");
+            if (by != params.end() && by->is_string() && by->get<std::string>() == "centers") params["clumpBy"] = "count";
+            break;
+        }
+    }
+    return true;
+}
+
 GraphEdit::Detached GraphEdit::detach(const std::string& name, double drop) {
     impl_->node(name);
     Detached out;

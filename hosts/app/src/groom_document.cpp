@@ -1304,7 +1304,7 @@ std::string GroomDocument::connectNodes(const std::string& from, const std::stri
 std::string GroomDocument::disconnectInput(const std::string& to, const std::string& input) {
     return editGraph("disconnect " + to + "." + input, [&](json& g) {
         GraphEdit edit(g.dump());
-        if (!edit.disconnect(to, input)) throw std::invalid_argument("nothing feeds " + to + "." + input);
+        if (!edit.disconnectByHand(to, input)) throw std::invalid_argument("nothing feeds " + to + "." + input);
         g = json::parse(edit.toJson());
     });
 }

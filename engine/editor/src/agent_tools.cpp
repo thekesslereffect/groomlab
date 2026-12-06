@@ -1444,7 +1444,7 @@ struct AgentTools::Impl {
         AgentGroom& g = target.groom(str(a, "groom"));
         edit(g, "disconnect " + str(a, "to") + "." + str(a, "input"), [&](std::string& graph, std::string&) {
             GraphEdit e(graph);
-            if (!e.disconnect(str(a, "to"), str(a, "input"))) throw ToolError("nothing feeds " + str(a, "to") + "." + str(a, "input"));
+            if (!e.disconnectByHand(str(a, "to"), str(a, "input"))) throw ToolError("nothing feeds " + str(a, "to") + "." + str(a, "input"));
             graph = e.toJson();
         });
         return textResult(withSummary(g, {{"disconnected", str(a, "to") + "." + str(a, "input")}}));
@@ -6336,7 +6336,9 @@ struct AgentTools::Impl {
                           {"output", prop("string", "The source's output by name (default: its first).")}},
                          {"from", "to", "input"}),
             &Impl::connect);
-        add("disconnect", "Disconnect an input", "Removes what feeds a node's input.",
+        add("disconnect", "Disconnect an input",
+            "Removes what feeds a node's input, as the user does in an editor: a Clump left clumping by centers "
+            "(clumpBy centers) with none linked picks its own again (clumpBy count).",
             objectSchema({{"groom", groom}, {"to", prop("string", "The node.")}, {"input", prop("string", "Its input's name.")}},
                          {"to", "input"}),
             &Impl::disconnect);

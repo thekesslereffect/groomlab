@@ -338,8 +338,9 @@ Add a **Clump**. By default it picks its own clump centers on the scalp (`clumpB
   `centers`, one clump at each center. Curves shape their clumps (groomed clump curves, or a Noise
   on the centers that waves each clump as one). Centers that are only points (a Scatter of
   `length` 0, which connecting a Scatter straight in sets) place the clumps, and each clump follows
-  the hair grown there. `centers` with nothing connected leaves the strands unclumped; the node's
-  note says so.
+  the hair grown there. Disconnecting the `centers` link sets `clumpBy` back to `count` (undo
+  brings back both). `centers` with nothing connected (a groom saved that way, or a script's
+  disconnect) leaves the strands unclumped; the node's note says so.
 - **Many clumps shaped by a few curves:** connect curves to `centers` (a Noise on a Scatter and
   Interpolate, or groomed guides), then set `clumpBy` back to `count` or `size`: it picks as many
   clumps as that asks, each following the curve rooted nearest it. Curves shaped like the hair

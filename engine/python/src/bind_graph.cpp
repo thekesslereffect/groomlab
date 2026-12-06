@@ -1276,6 +1276,9 @@ void bindGraph(py::module_& m) {
              "A link the user drew: connect, then the node set to use it (a Clump fed curves: "
              "clumpBy centers). True when a param changed.")
         .def("disconnect", &GraphEdit::disconnect, py::arg("dst"), py::arg("input"))
+        .def("disconnect_by_hand", &GraphEdit::disconnectByHand, py::arg("dst"), py::arg("input"),
+             "A link the user took away: disconnect, then a Clump left clumping by centers with none linked "
+             "picks its own again (clumpBy count). False when nothing fed the input.")
         .def(
             "detach",
             [](GraphEdit& e, const std::string& name, double drop) {

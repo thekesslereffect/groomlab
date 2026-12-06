@@ -709,6 +709,14 @@ class GraphTest(SceneMixin, unittest.TestCase):
         self.assertTrue(edit.connect_by_hand("g", "c", "centers"))
         self.assertEqual(json.loads(edit.to_json())["nodes"][1]["params"]["clumpBy"], "centers")
         self.assertFalse(edit.connect_by_hand("g", "c", "centers"))  # already taking them
+        # Taken away by hand: nothing linked, it picks its own again (clumpBy count); plain disconnect
+        # leaves it.
+        self.assertTrue(edit.disconnect_by_hand("c", "centers"))
+        self.assertEqual(json.loads(edit.to_json())["nodes"][1]["params"]["clumpBy"], "count")
+        self.assertFalse(edit.disconnect_by_hand("c", "centers"))
+        self.assertTrue(edit.connect_by_hand("g", "c", "centers"))
+        self.assertTrue(edit.disconnect("c", "centers"))
+        self.assertEqual(json.loads(edit.to_json())["nodes"][1]["params"]["clumpBy"], "centers")
         # From a Guides node (through a curve node after it too): each clump along its guide.
         for source in ("guides", "wave"):
             edit = gl.GraphEdit(json.dumps({"version": 1, "nodes": [

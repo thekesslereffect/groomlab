@@ -5662,7 +5662,7 @@ class GraphEditor(QtWidgets.QWidget):
         input) is a link being moved: removed in the same step."""
         try:
             if detach and detach != (dst, input_name):
-                self.model.disconnect(*detach)
+                self.model.disconnect(*detach, by_hand=True)
             # (by hand: a Value node no link leaves takes the param's kind, GraphEdit.connect_by_hand)
             self.model.connect(src, dst, input_name, output=output, by_hand=True)
         except gm.GraphError as e:
@@ -5706,7 +5706,7 @@ class GraphEditor(QtWidgets.QWidget):
         self.changed()
 
     def unlink(self, dst, input_name):
-        self.model.disconnect(dst, input_name)
+        self.model.disconnect(dst, input_name, by_hand=True)
         self.rebuild()
         self.changed()
 
@@ -5714,7 +5714,7 @@ class GraphEditor(QtWidgets.QWidget):
         """Disconnects the links (src, output, dst, input) an Alt+Shift drag crossed: one edit, as
         Delete on them would be (one undo step once applied)."""
         for _src, _output, dst, input_name in links:
-            self.model.disconnect(dst, input_name)
+            self.model.disconnect(dst, input_name, by_hand=True)
         self.rebuild()
         self.changed()
         if not self.model.validate():
@@ -5836,7 +5836,7 @@ class GraphEditor(QtWidgets.QWidget):
                 self.rebuild()
                 return
         for e in edges:
-            self.model.disconnect(e.dst_item.name, e.input_name)
+            self.model.disconnect(e.dst_item.name, e.input_name, by_hand=True)
         for name in nodes:
             self.model.remove_node(name, keep_flow=True)  # the flow passes through (issue #80)
         for data in backdrops:

@@ -1783,6 +1783,64 @@ TEST(GraphEdit, MovedGuidesLinkedByHandMakeAClumpFollowThem) {
     }
 }
 
+TEST(GraphEdit, CentersUnlinkedByHandMakeAClumpPickItsOwnAgain) {
+    // A Clump clumping by its centers (clumpBy centers): the user takes the link away, nothing is
+    // linked to take them from, so it picks its own again (clumpBy count). Disconnect alone (scripts,
+    // loading) leaves it; a Clump saved before version 4 keeps its centersFrom; another input, or a
+    // Clump picking by size, changes nothing.
+    auto clumpBy = [](const GraphEdit& e, const std::string& name) {
+        const nlohmann::json graph = nlohmann::json::parse(e.toJson());
+        for (const nlohmann::json& n : graph["nodes"]) {
+            if (n["name"] == name) return n.value("params", nlohmann::json::object()).value("clumpBy", std::string("(default)"));
+        }
+        return std::string("(none)");
+    };
+    const nlohmann::json g = {
+        {"version", 1},
+        {"nodes",
+         {{{"name", "s"}, {"type", "Scatter"}},
+          {{"name", "c"}, {"type", "Clump"}},
+          {{"name", "g"}, {"type", "Guides"}},
+          {{"name", "old"}, {"type", "Clump"}, {"version", 3}, {"params", {{"centersFrom", "inputCurves"}}}},
+          {{"name", "sized"}, {"type", "Clump"}, {"params", {{"clumpBy", "size"}}}}}},
+        {"connections",
+         {{{"from", "s"}, {"to", "c"}, {"input", "strands"}},
+          {{"from", "s"}, {"to", "old"}, {"input", "strands"}},
+          {{"from", "g"}, {"to", "old"}, {"input", "centers"}},
+          {{"from", "g"}, {"to", "sized"}, {"input", "centers"}}}}};
+    {
+        GraphEdit edit(g.dump());
+        EXPECT_TRUE(edit.connectByHand("g", "c", "centers"));
+        EXPECT_EQ(clumpBy(edit, "c"), "centers");
+        EXPECT_TRUE(edit.disconnectByHand("c", "centers"));
+        EXPECT_EQ(clumpBy(edit, "c"), "count");
+        EXPECT_FALSE(edit.disconnectByHand("c", "centers")) << "nothing feeds it now";
+        EXPECT_EQ(clumpBy(edit, "c"), "count");
+    }
+    {
+        GraphEdit edit(g.dump());
+        EXPECT_TRUE(edit.connectByHand("g", "c", "centers"));
+        EXPECT_TRUE(edit.disconnect("c", "centers"));
+        EXPECT_EQ(clumpBy(edit, "c"), "centers") << "disconnect alone changes no param";
+        EXPECT_FALSE(edit.connectByHand("g", "c", "centers")) << "linked again, already taking them";
+        EXPECT_TRUE(edit.disconnectByHand("c", "strands"));
+        EXPECT_EQ(clumpBy(edit, "c"), "centers") << "only its centers' link";
+    }
+    {
+        GraphEdit edit(g.dump());
+        EXPECT_TRUE(edit.disconnectByHand("old", "centers"));
+        const nlohmann::json now = nlohmann::json::parse(edit.toJson());
+        EXPECT_EQ(now["nodes"][3]["params"], (nlohmann::json{{"centersFrom", "inputCurves"}})) << "version 3 as saved";
+        EXPECT_TRUE(edit.disconnectByHand("sized", "centers"));
+        EXPECT_EQ(clumpBy(edit, "sized"), "size");
+    }
+    // Saved clumping by centers with nothing linked: loads (and completes) as saved.
+    const std::string saved = R"({"version": 1, "nodes": [{"name": "c", "type": "Clump", "params": {"clumpBy": "centers"}}], "output": "c"})";
+    EXPECT_EQ(clumpBy(GraphEdit(saved), "c"), "centers");
+    GraphDocument doc = loadGraphJson(saved);
+    EXPECT_FALSE(clumpChoices(doc.graph.node(doc.nodesByName.at("c")).params()).pick);
+}
+
 TEST(GraphIo, ClumpsSavedBeforeVersion4KeepTheirChoicesAndUpgradeToTheNewOnes) {
     // Clump 4 (2026-12): clumpBy centers and within for centersFrom and upstreamChannel. A Clump
     // saved before keeps its choices (and shows them); upgraded, they read in the new terms.
@@ -2357,7 +2415,7 @@ TEST(GraphIo, ParamsSavedUnderTheirOldNamesLoadIntoTheNew) {
             {"name": "n", "type": "Noise", "params": {"space": "world"}}], "connections": []}, "expose": {"how": "n.space"}}}},
         {"name": "out", "type": "Output"}],
         "connections": [{"from": "field", "to": "fly", "input": "stray"}], "output": "out"})";
-    const GraphDocument doc = loadGraphJson(saved);
+    GraphDocument doc = loadGraphJson(saved);
     const auto params = [&](const char* name) -> const ParamSet& { return doc.graph.node(doc.node(name)).params(); };
     EXPECT_EQ(params("noise").getString("coherence"), "world");
     EXPECT_DOUBLE_EQ(params("fly").getDouble("distance"), 0.4);
@@ -2855,7 +2913,7 @@ TEST(GraphIo, GraphsSavedWithARetiredNodeTypeOpenRenamed) {
     EXPECT_EQ(renameRetiredNodeTypes(current), current);  // nothing to rename: the same text
 
     // Read as it is: the graph loads, its node a SculptGuides.
-    const GraphDocument doc = loadGraphJson(saved);
+    GraphDocument doc = loadGraphJson(saved);
     EXPECT_EQ(doc.graph.node(doc.nodesByName.at("sculpt1")).typeName(), "SculptGuides");
     EXPECT_EQ(saveGraphJson(doc).find("\"Sculpt\""), std::string::npos);
 

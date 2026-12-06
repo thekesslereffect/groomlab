@@ -2307,7 +2307,9 @@ json Helper::run(const std::string& cmd, const json& args) {
             // takes them (GraphEdit::connectByHand).
             edit.connectByHand(needString(args, "from"), needString(args, "to"), needString(args, "input"), optString(args, "output", ""));
         } else if (op == "disconnect") {
-            r["disconnected"] = edit.disconnect(needString(args, "to"), needString(args, "input"));
+            // The add-on's unlinks are the user's too: a Clump left clumping by centers with none
+            // linked picks its own again (GraphEdit::disconnectByHand).
+            r["disconnected"] = edit.disconnectByHand(needString(args, "to"), needString(args, "input"));
         } else if (op == "set_output") {
             edit.setOutputNode(needString(args, "name"));
         } else if (op == "upgrade_node") {

@@ -445,6 +445,8 @@ public:
     // Connects `from`'s output (`output` "": its first) to `to`'s `input`, replacing what fed it:
     // the user's link (GraphEdit::connectByHand: a Clump fed centers takes them).
     std::string connectNodes(const std::string& from, const std::string& output, const std::string& to, const std::string& input);
+    // Takes away what feeds `to`'s `input`: the user's unlink (GraphEdit::disconnectByHand: a Clump
+    // left clumping by centers with none linked picks its own again), one undo step.
     std::string disconnectInput(const std::string& to, const std::string& input);
     // Another graph altogether (a preset's JSON): the history is dropped. "" or the error (the
     // graph as it was stays then).
