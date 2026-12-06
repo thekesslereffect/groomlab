@@ -385,7 +385,7 @@ gets more clumps of the same size than a head, not the same number stretched ove
 | Braids | `braids_french` | A French braid along one path you draw down the back: fed from both sides down the head, hanging free past `feedUntil`, a hair tie and a tuft at the end (`dutch` for a Dutch braid) |
 | Braids | `braids_fishtail_ponytail` | A fishtail ponytail from one path you draw from its base: the hair within `region` sweeps over the scalp into it, a hair tie at the base and the end |
 | Hair | `parted_style` | A part drawn with the Part tool: Interpolate and Clump respect it, the Part node opens it |
-| Hair | `tube_locks` | Tube locks (anime): Interpolate with `fillTubes` and `tubeBlend` fills each guide's tube, a Clump with `followTubes` and soft clumps, light Noise, HairColor, tapered Width, Resample; place guides, shape their tubes with the Shape brush |
+| Hair | `tube_locks` | Tubes: Interpolate with `fillTubes` and `tubeBlend` fills each guide's tube, a Clump with `followTubes` and soft clumps, light Noise, HairColor, tapered Width, Resample; place guides, shape their tubes with the Shape brush |
 | Fur | `creature_fur` | Fur for a whole animal: laid by flow arrows (Flow, no guides), soft tufts about a centimetre across, lighter tips |
 | Fur | `feathered_fur` | Stylized fur in soft feather-shaped tufts, one per guide: a Clump onto the guides (its distChannel clumpDist), laid flat, and a Length keeping 1 - clumpDist^2 of each strand, so each tuft ends in a rounded point |
 | Fur | `agouti_fur` | The creature fur in wild-type banding: guard hairs dark, a pale band, a black tip, the bands wandering hair to hair over a plain undercoat (HairColor, then Bands with guard hairs) |
