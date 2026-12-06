@@ -74,6 +74,20 @@ def scene_pictures(path, folder):
     shot("shadows")
     for g in grooms:
         say("scene: %s grid %s" % (g, json.loads(cmds.groomLabGraphStats(g, hairShading=True)).get("grid")))
+    if os.environ.get("GROOMLAB_HAIR_ORBIT"):  # the panel's draw rate orbiting, without and with the shadows
+        import time
+        camera = cmds.modelPanel(panel, query=True, camera=True)
+        size = (cmds.control(panel, query=True, width=True), cmds.control(panel, query=True, height=True))
+        for strength in (0.0, 1.0, 0.0, 1.0):
+            for g in grooms:
+                cmds.setAttr(g + ".displaySelfShadowing", strength)
+            cmds.refresh(currentView=True, force=True)
+            start = time.perf_counter()
+            for _ in range(60):
+                cmds.orbit(camera, rotationAngles=(0.0, 1.0))
+                cmds.refresh(currentView=True, force=True)
+            say("scene: orbit, self shadowing %g, panel %dx%d: %.1f fps"
+                % (strength, size[0], size[1], 60.0 / (time.perf_counter() - start)))
 
 
 def compare_scene(folder):

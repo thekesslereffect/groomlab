@@ -298,10 +298,12 @@ const char* kGridSampleGlsl = R"x(
 // step (trilinear, at the fragment's own place: neighboring strands differ) out of the grid,
 // starting half a step plus `jitter` steps out (the strand's own fibers stay out of it; the
 // jitter, the strand's own, keeps neighboring strands from taking the same steps). And the
-// ambient occlusion at P, as opaque as the shadows. Both read the cells near P through a cubic
-// B-spline (hairGridSmooth): trilinear's slope jumps at every cell's face, and the shading drew the
-// grid there as even bands a cell apart (across the strands, parallel to the faces); the steps
-// farther out add up smoothly as they are, trilinear.
+// ambient occlusion at P, as opaque as the shadows. The march's first step, the nearest cells,
+// reads them through a cubic B-spline (hairGridSmooth): trilinear's slope jumps at every cell's
+// face, and the shading drew the grid there as even bands a cell apart (across the strands,
+// parallel to the faces). The steps farther out, and the occlusion, add up smoothly as they are,
+// trilinear (B-spline there too changed nothing visible). That one step is taken before the loop:
+// inside it the eight taps cost the whole march (shadows at 1/3 of the frame rate, DirectX 11).
 const char* kGridShared = R"x(
 float2 hairGridSmooth(float3 uvw) {
     // Eight trilinear taps weighted to a cubic B-spline over the cells (Sigg and Hadwiger 2005).
@@ -336,12 +338,15 @@ float hairCount(float3 P, float3 L, float jitter) {
     float step = gGridOrigin.w;
     float3 extent = gGridSize.xyz * gGridOrigin.w;
     float t = (0.5 + jitter) * step;
-    float tau = 0.0;
-    for (int i = 0; i < 64; ++i) {
+    float3 first = (P + L * t - gGridOrigin.xyz) / extent;
+    float tau = hairGridSmooth(clamp(first, 0.0, 1.0)).x * step;
+    t += step;
+    step *= gGridParams.y;
+    for (int i = 1; i < 64; ++i) {
         if (float(i) >= gGridParams.z) break;
         float3 uvw = (P + L * t - gGridOrigin.xyz) / extent;
         if (uvw.x < 0.0 || uvw.y < 0.0 || uvw.z < 0.0 || uvw.x > 1.0 || uvw.y > 1.0 || uvw.z > 1.0) break;
-        tau += (i < 3 ? hairGridSmooth(uvw).x : hairGridSample(uvw).x) * step;
+        tau += hairGridSample(uvw).x * step;
         if (tau * gGridParams.x > 6.0) break;  // (nothing more gets through)
         t += step;
         step *= gGridParams.y;
@@ -350,7 +355,7 @@ float hairCount(float3 P, float3 L, float jitter) {
 }float hairOcclusion(float3 P) {
     if (gGridSize.w < 0.5 || gGridParams.x <= 0.0) return 1.0;
     float3 uvw = clamp((P - gGridOrigin.xyz) / (gGridSize.xyz * gGridOrigin.w), 0.0, 1.0);
-    return pow(clamp(hairGridSmooth(uvw).y, 0.0001, 1.0), gGridParams.x * gGridParams.w);
+    return pow(clamp(hairGridSample(uvw).y, 0.0001, 1.0), gGridParams.x * gGridParams.w);
 }
 )x";
 
