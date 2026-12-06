@@ -2907,10 +2907,14 @@ void tipWalkTo(inout TipWalk w, float2 period[TIP_HISTORY / 2], float past, out 
 
 // Strand s clumped into gOut (a strand a thread); whether it is to be walked along the pull's
 // shape after (keepLength version 4, gValue.w 2: ClumpWalkCS's keepLengthAlongPull).
+// Soft borders (Clump version 6, gTable2.z 1): past the strands' centers gAux0 holds each strand's
+// share of its pull (word gStrandCount + s, a float 0-1: smoothstep(0, borderSoftness, how far in
+// from its clump's border it is rooted)), so the strands near a border stay loose between clumps.
 bool clumpStrand(uint s) {
     if (s >= gStrandCount) return false;
     const uint begin = strandBegin(s), n = strandCountOf(s);
     const uint c = gAux0.Load(s * 4);
+    const float edgePull = gTable2.z != 0u ? asfloat(gAux0.Load((gStrandCount + s) * 4)) : 1.0f;
     [branch] if (n > 0) storePoint(gOut, begin, loadPoint(begin));
     if (c == 0xffffffffu) {
         for (uint i = 1; i < n; ++i) storePoint(gOut, begin + i, loadPoint(begin + i));
@@ -3041,7 +3045,7 @@ bool clumpStrand(uint s) {
         if (raw < 0.0f && repelRadius > 0.0f) {
             moved = repelled(p, c, centerLength, arc, min(-raw, 1.0f), repelRadius, rootOffset, angle, skin, t);
         } else {
-            const float w = clamp(raw, 0.0f, 1.0f);
+            const float w = clamp(raw, 0.0f, 1.0f) * edgePull;
             float f = 0.0f;
             if (nearest) {
                 centerNearestFrom(c, p, 3.0f * step, k, f);

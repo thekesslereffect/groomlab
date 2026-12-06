@@ -2107,6 +2107,7 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
                 }
                 auto fixed = std::make_shared<ClumpInputs>();
                 fixed->assigned = state.assigned;
+                fixed->borders = state.borders;
                 fixed->centers = state.centerGuides.size();
                 fixed->samples = state.samples;
                 fixed->curves = std::make_shared<const std::vector<Vec3f>>(state.curves);
@@ -2872,6 +2873,15 @@ bool LookInputs::readGather(const GraphDocument& doc, NodeId id, std::size_t out
         return false;
     }
     const bool mirror = graph.node(id).typeName() == op::kMirror;
+    if (mirror && graph.node(id).nodeVersion() >= 2) {
+        // Asymmetry turns and grows the mirrored strands past their roots: not a copy the gather
+        // makes (the CPU's then).
+        const ParamSet& p = graph.node(id).params();
+        if (mappedParam(p, "asymmetry") || p.getDouble("asymmetry") > 0.0) {
+            *why = name + " varies its mirrored side (asymmetry)";
+            return false;
+        }
+    }
     GatherMemo& memo = gather_[id];
     if (memo.inputs && memo.in == in && memo.out == made && (!mirror || memo.scalp == groomScalp)) {
         out->gather = memo.inputs;

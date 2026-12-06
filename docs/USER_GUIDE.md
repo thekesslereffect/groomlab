@@ -228,6 +228,13 @@ and **Hide Guides** its guides; the other grooms stay as they are.
   Guides > Mirror > Selected to Other Side**: each one's mirror guide takes its exact mirror image
   (shape, tube, painted layers) and keeps its own identity; one is made where there is none. Good
   for eyebrows: groom one side, mirror it, then tweak a side to break the symmetry a little.
+- **Break a Mirror node's symmetry:** a perfect mirror image reads as CG. Raise the Mirror node's
+  **asymmetry** (0.3 to 0.5 is subtle, 1 is clearly two sides): each mirrored strand turns a little
+  about its root and grows or shrinks a little, varying smoothly over the scalp, so the sides keep
+  the same style but stop matching strand for strand. **asymmetryAngle** and **asymmetryLength** set
+  the most it turns and changes length, **asymmetrySize** how big the patches that vary together
+  are. Paint it to keep the sides exact where they should match. Mirroring the guides (before
+  Interpolate) already gives each side its own clumps and noise; asymmetry adds the shape change.
 - **Keep it symmetric as you work:** turn on **Mirror** in the tool card's **Applies to** block
   (or **Alt+Shift+X** with the GroomLab hotkey set). Every stroke is
   mirrored across world X, or, with **Topology** picked, across the scalp's own left and right. Use
@@ -350,12 +357,23 @@ Add a **Clump**. By default it picks its own clump centers on the scalp (`clumpB
   (each large clump gets its own) and never cross their borders. For noise on the large clumps,
   connect `Clump -> Noise` to the small Clump's `centers`. Each keeps its own `clumpChannel` (`clumpId` for the large, `subClumpId` for the small)
   so a Twist, Cards or HairColor's `clumpShare` can follow the one it names.
+- **Soft clump borders:** `borderSoftness` (0-1) loosens the strands near the border between two
+  clumps instead of splitting them along a hard line: each strand's pull fades from full in the
+  clump's core to nothing on the border, the softness being how far in from the border the fade
+  reaches (0.3: the outer 30%). 0 (the default) pulls every strand fully, right up to the border;
+  0.1 loosens the clumps' edges and keeps them apart; 0.3 fills most of the gaps between them.
+  `borderSoftnessRandom` (Advanced, Random) scales each clump's softness down by a random share up
+  to it, so some clumps keep crisp edges while others loosen.
+  It is mappable: paint where clumps split sharply (a part, wet hair) and where they stay loose. In
+  a chain, a Clump within an earlier one's clumps loosens its smaller clumps at the earlier one's
+  borders too (each Clump writes how far in from its border each strand is rooted, its clump
+  channel's `Edge`, e.g. `clumpIdEdge`), so the big clumps' edges stay soft all the way down.
 - **Strand length in a clump:** with `keepLength` (on by default) each hair keeps its length as it
   clumps: it follows the shape the profile pulls it to, as tight as the profile says, and a strand
   pulled far sideways ends a little farther back along its clump. A strand longer than its clump's
   axis goes on past the axis's tip as the axis bends and twists there (coils keep coiling, waves keep
   their phase), not straight on; `tipContinuity` says how much of that turning it carries on (1 all,
-  0 straight on, 0.5 half: a looser coil, a lower wave). It is mappable: paint a map where tips curl
+  0 straight on, 0.5 half, the default: a looser coil, a lower wave). It is mappable: paint a map where tips curl
   on and where they run straight. Off, strands take their clump's length, Yeti's and XGen's way (tighter, pointier tips),
   and `pastTip` (Advanced) says how: `fit` tip to tip along the axis, `extend` keeping each
   strand's own length past a shorter axis's tip. Clumps stay inside parts, painted regions and

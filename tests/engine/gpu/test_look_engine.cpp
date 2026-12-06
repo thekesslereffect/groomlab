@@ -1712,6 +1712,25 @@ TEST_P(LookEngineTest, ClumpDragsGiveWhatTheCpuClumps) {
     EXPECT_GPU_MATCHES(mapped.json(), gpu::Overrides{}, mapped.json());
 }
 
+TEST_P(LookEngineTest, ClumpSoftBordersGiveWhatTheCpuClumps) {
+    // Soft borders (version 6, borderSoftness): each strand's share of its pull as the CPU found it,
+    // less near its clump's border: onto the axes, into locks, flattened, and a strength dragged;
+    // mapped per strand.
+    LookGraph g;
+    g.clump = R"("params": {"strength": 0.8, "borderSoftness": 0.4})";
+    LookGraph c = g;
+    c.clump = R"("params": {"strength": 0.55, "borderSoftness": 0.4})";
+    EXPECT_GPU_MATCHES(g.json(), (gpu::Overrides{{"clump", {{"strength", 0.55}}}}), c.json());
+    // (Flat along the scalp on strands straight out of it, a flat clump's thin way is a rounding's:
+    // ClumpVariesItsClumpsAsTheCpuDoes. Turned at random here.)
+    LookGraph lock = g;
+    lock.clump = R"("params": {"strength": 0.9, "volumize": 0.2, "flatness": 0.4, "flatAlong": "random", "borderSoftness": 0.6})";
+    EXPECT_GPU_MATCHES(lock.json(), gpu::Overrides{}, lock.json());
+    LookGraph mapped = g;
+    mapped.clump = R"("params": {"strength": 0.9, "volumize": 0.1, "borderSoftness": {"expression": "rand", "min": 0.0, "max": 1.0}})";
+    EXPECT_GPU_MATCHES(mapped.json(), gpu::Overrides{}, mapped.json());
+}
+
 TEST_P(LookEngineTest, ClumpOnCoiledCentersGivesWhatTheCpuClumps) {
     // Centers coiled a dozen times (a sparse Scatter's strands through a Curl, centersFrom
     // inputCurves: Tonic's ringlets, hair clumped onto curled guides). The CPU samples them finer
@@ -6526,6 +6545,23 @@ TEST_P(LookEngineTest, CullSplitAndMirrorRunADragUpTheirInputAsTheCpuDoes) {
         EXPECT_EQ(chain.base, doc.nodesByName.at("picked"));
         EXPECT_EQ(gpu::firstOverridden(doc, chain, {{"noise", {{"amplitude", 0.55}}}}), gpu::kNoStage);
     }
+    // A Mirror breaking its symmetry (asymmetry: its mirrors turned and grown, not copies): a drag up
+    // its input is the CPU's; one after it runs from its result as cached.
+    {
+        const std::string graph = gatherGraph("Mirror", R"({"axis": "x", "mode": "add", "asymmetry": 0.6})");
+        GroomSession session(groom(graph));
+        ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+        const GraphDocument& doc = *session.viewDocument();
+        Prepared p;
+        EXPECT_FALSE(prepareRun(session, {{"noise", {{"amplitude", 0.55}}}}, "", &p));
+        EXPECT_NE(p.why.find("asymmetry"), std::string::npos) << p.why;
+        GroomSession committed(groom(withParam(graph, "after", "amplitude", 0.25)));
+        ASSERT_TRUE(committed.evaluate(ViewRequest{}).strands);
+        const gpu::Overrides drag{{"after", {{"amplitude", 0.25}}}};
+        const Prepared after = prepare(session, drag);
+        EXPECT_EQ(doc.nameOf(after.chain.stages.front().node), "after");
+        expectPointsClose(runAndCompare(session, drag, committed));
+    }
 }
 
 TEST_P(LookEngineTest, ASculptStrokeThroughACullRunsOnTheGpu) {
@@ -7032,6 +7068,7 @@ TEST(CpuEngine, TheOperatorsGiveTheirStagesBits) {
                                           std::make_shared<const std::vector<Vec3f>>(state.centerNormals), state.centerIds,
                                           static_cast<std::uint64_t>(op.params().getInt("seed")), &state.lockRadius, packing);
             clump->spots = !state.offsets.empty();  // centers on the scalp (version 2), as ClumpOp says
+            clump->borders = state.borders;  // soft borders (version 6), as ClumpOp found them
             clump->samples = state.samples;
             stageInputs.clump = std::move(clump);
         }

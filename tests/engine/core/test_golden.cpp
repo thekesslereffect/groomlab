@@ -1105,6 +1105,16 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         "ClumpRepel.volumize", "ClumpRepel.flatness", "ClumpRepel.tipContinuity",
         // Its strength fed by a port: no strand pulled past a center's tip here.
         "ExpressionClump.tipContinuity",
+        // Its strength fed by a port: no strand loosened at a border here. Feathers clump along
+        // their vanes, whose borders stay hard. Soft borders fade the pull, and a repel pulls none.
+        "ExpressionClump.borderSoftness", "PropagateClump.borderSoftness", "ClumpRepel.borderSoftness",
+        // Each clump's softness scaled down: nothing to scale at borderSoftness 0.
+        "Clump.borderSoftnessRandom", "ClumpRepel.borderSoftnessRandom", "ClumpFlat.borderSoftnessRandom",
+        "ClumpGuides.borderSoftnessRandom", "ClumpLocks.borderSoftnessRandom", "ClumpOwnCenters.borderSoftnessRandom",
+        "ClumpRegions.borderSoftnessRandom", "ClumpScatterCenters.borderSoftnessRandom",
+        "ClumpVariation.borderSoftnessRandom", "CurveProfile.borderSoftnessRandom",
+        "ExpressionClump.borderSoftnessRandom", "PropagateClump.borderSoftnessRandom",
+        "ToGuidesClump.borderSoftnessRandom", "ValueCount.borderSoftnessRandom",
         // Every strand's partner candidates lie within the radius at these roots' spacing
         // (TangleRadius's is tighter).
         "Tangle.radius",

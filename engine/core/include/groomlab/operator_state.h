@@ -80,6 +80,9 @@ struct ClumpState {
     // start from (so they turn with the scalp).
     std::vector<Vec3f> centerNormals;
     std::shared_ptr<const std::vector<std::uint32_t>> assigned;
+    // Soft borders (Clump version 6): per strand the float bits of its share of its pull
+    // (ClumpInputs::borders). Null: none.
+    std::shared_ptr<const std::vector<std::uint32_t>> borders;
     std::vector<std::size_t> centerGuides;  // per center: its index among the centers input's guides
     // A Clump of centersFrom pick picks its centers among the strands it takes: the strand each
     // of those guides is (guide g: strand chosen[g]), when the choice is by roots alone (every

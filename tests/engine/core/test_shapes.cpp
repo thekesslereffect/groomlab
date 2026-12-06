@@ -1942,6 +1942,75 @@ TEST(Mirror, GuidesInGuidesOut) {
     EXPECT_GE(made.root.face, 0);
 }
 
+TEST(Mirror, AsymmetryTurnsAndGrowsTheMirroredSideSmoothly) {
+    // Bent strands on a sphere (Noise), every one's mirror added. asymmetry (Mirror 2) turns each
+    // mirror about its root around the normal and grows or shrinks it, by a smooth noise over the
+    // scalp: the kept strands and every root as they were, each mirror within the limits, nearby
+    // mirrors alike. 0, or a node saved at version 1, the exact mirror.
+    const MeshPtr scalp = test::makeSphere(24, 48, 1.0f);
+    ExternalInputs ext;
+    ext.set("scalp", scalp, scalp->contentHash());
+    auto run = [&](const std::string& mirrorParams, int version) {
+        GraphDocument doc = loadGraphJson(R"({"version": 1, "output": "mirror", "nodes": [
+            {"name": "scalp", "type": "Scalp"}, {"name": "scatter", "type": "Scatter", "params": {"density": 60.0}},
+            {"name": "noise", "type": "Noise", "params": {"amplitude": 0.15, "frequency": 2.0}},
+            {"name": "mirror", "type": "Mirror", "version": )" + std::to_string(version) +
+                                          R"(, "params": {"mode": "add", )" + mirrorParams + R"(}}],
+          "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "noise", "input": "strands"},
+            {"from": "noise", "to": "mirror", "input": "strands"}]})");
+        EvalContext ctx;
+        ctx.externals = &ext;
+        return doc.graph.evaluateStrands(doc.node("mirror"), ctx);
+    };
+    const StrandsPtr exact = run(R"("asymmetry": 0.0)", 2);
+    EXPECT_EQ(positionsDigest(*exact), positionsDigest(*run(R"("asymmetry": 1.0)", 1))) << "version 1: no asymmetry";
+    const StrandsPtr varied = run(R"("asymmetry": 1.0, "asymmetryAngle": 20.0, "asymmetryLength": 0.2, "asymmetrySize": 1.0)", 2);
+    ASSERT_EQ(varied->strandCount(), exact->strandCount());
+    ASSERT_EQ(varied->ids(), exact->ids());
+    // Turned alone (no length change: that slides the tip along a bent strand).
+    const StrandsPtr turned = run(R"("asymmetry": 1.0, "asymmetryAngle": 20.0, "asymmetryLength": 0.0, "asymmetrySize": 1.0)", 2);
+    auto arc = [](const StrandSet& set, std::size_t s) {
+        float a = 0.0f;
+        for (std::size_t i = 1; i < set.strandPointCount(s); ++i) a += (set.strandPoints(s)[i] - set.strandPoints(s)[i - 1]).length();
+        return a;
+    };
+    // Kept strands first (Mirror's layout), then the mirrors: tell them by their points moving.
+    std::size_t changed = 0, longer = 0, shorter = 0;
+    float mostTurn = 0.0f;
+    for (std::size_t s = 0; s < exact->strandCount(); ++s) {
+        const std::size_t n = exact->strandPointCount(s);
+        ASSERT_EQ(varied->strandPointCount(s), n);
+        EXPECT_EQ(exact->strandPoints(s)[0], varied->strandPoints(s)[0]) << "roots stay";
+        bool same = true;
+        for (std::size_t i = 0; i < n; ++i) same = same && exact->strandPoints(s)[i] == varied->strandPoints(s)[i];
+        if (same) continue;
+        ++changed;
+        const float k = arc(*varied, s) / arc(*exact, s);
+        EXPECT_GE(k, 0.8f - 1e-3f);
+        EXPECT_LE(k, 1.2f + 1e-3f);
+        longer += k > 1.03f;
+        shorter += k < 0.97f;
+        // Turned about the normal: the tip's way from the root, projected off the normal.
+        const Vec3f root = exact->strandPoints(s)[0], normal = root.normalized();
+        auto flat = [&](const Vec3f& v) { return v - normal * v.dot(normal); };
+        EXPECT_NEAR(arc(*turned, s), arc(*exact, s), 1e-3f * arc(*exact, s)) << "a turn keeps the length";
+        const Vec3f a = flat(exact->strandPoints(s)[n - 1] - root), b = flat(turned->strandPoints(s)[n - 1] - root);
+        if (a.length() > 0.05f && b.length() > 0.05f) {
+            const float c = std::clamp(a.normalized().dot(b.normalized()), -1.0f, 1.0f);
+            mostTurn = std::max(mostTurn, std::acos(c) * 180.0f / 3.14159265f);
+        }
+    }
+    EXPECT_GT(changed, exact->strandCount() / 4) << "most mirrors vary";
+    EXPECT_LT(changed, exact->strandCount() * 2 / 3) << "the kept side as it was";
+    EXPECT_GT(longer, 0u);
+    EXPECT_GT(shorter, 0u);
+    EXPECT_GT(mostTurn, 5.0f);
+    EXPECT_LT(mostTurn, 22.0f);
+    // Another seed, another pattern; the same seed, the same result.
+    EXPECT_NE(positionsDigest(*varied), positionsDigest(*run(R"("asymmetry": 1.0, "asymmetryAngle": 20.0, "asymmetryLength": 0.2, "asymmetrySize": 1.0, "seed": 3)", 2)));
+    EXPECT_EQ(positionsDigest(*varied), positionsDigest(*run(R"("asymmetry": 1.0, "asymmetryAngle": 20.0, "asymmetryLength": 0.2, "asymmetrySize": 1.0)", 2)));
+}
+
 TEST(Noise, ANoteSaysWhenTheFrequencyOutrunsTheSegments) {
     // Frequency per scene unit (Noise 3): a strand L long at frequency f spans f L cells, and its
     // 31 segments draw the noise in full up to half a cell each. Past that it fades and the hair

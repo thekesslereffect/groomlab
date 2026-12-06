@@ -1144,6 +1144,18 @@ std::vector<float> withinGroups(const StrandSet& in, const StrandSet* linked, co
     return out;
 }
 
+// Clump's within: the earlier Clump's edge channel (`name`Edge, Clump version 6: how far in from
+// its clump's border each strand is rooted, 1 on its center, 0 on the border), on `in`, else on
+// `linked` when those are these strands as an earlier node left them. Null without one.
+const std::vector<float>* withinEdges(const StrandSet& in, const StrandSet* linked, const std::string& name) {
+    if (name.empty()) return nullptr;
+    const std::vector<float>* edges = in.strandChannel(name + "Edge");
+    if (!edges && linked && linked->strandCount() == in.strandCount() && linked->ids() == in.ids()) {
+        edges = linked->strandChannel(name + "Edge");
+    }
+    return edges && edges->size() == in.strandCount() ? edges : nullptr;
+}
+
 // A center curve with a shape: two points or more, apart (a point, or a Scatter of length 0, only
 // places a clump: Clump version 4 then follows the hair there).
 bool curveHasShape(const Vec3f* points, std::size_t count) {
@@ -1289,9 +1301,23 @@ public:
     // 5: a strand longer than its center (keepLength, pastTip extend) goes on past the center's tip
     // along its bend and twist, coils coiling on and waves keeping their phase (look.slang
     // tipWalkTo; before: straight on along its last segment, issue #170), as much of it as
-    // tipContinuity says (mappable; saved before version 5: 0).
-    int version() const override { return 5; }
+    // tipContinuity says (mappable; saved before version 5: 0, the reading gated on the version).
+    // 6: soft borders, a strand's pull fading from its clump's core to the border with the next
+    // clump (borderSoftness, mappable; 0, and before version 6: the whole pull up to the border),
+    // within an earlier Clump's groups at that Clump's borders too (its clumpChannel's Edge
+    // channel, which it writes); and tipContinuity 0.5 by default (saved at version 5: 1).
+    int version() const override { return 6; }
     std::string category() const override { return "look"; }
+    // clumpChannel, and from version 6 its Edge beside it (named by the same param; never an
+    // overwrite warning of its own: the clumpChannel's says it).
+    std::vector<ChannelWrite> channelWrites() const override {
+        std::vector<ChannelWrite> out = Operator::channelWrites();
+        if (nodeVersion() >= 6) {
+            for (std::size_t k = 0, n = out.size(); k < n; ++k)
+                if (out[k].param == "clumpChannel") out.push_back({out[k].name + "Edge", "clumpChannel", true});
+        }
+        return out;
+    }
     std::vector<PortSpec> inputs() const override {
         return {{"strands", PortType::Strands}, {"centers", PortType::Curves, true}};  // guides or strands
     }
@@ -1397,7 +1423,7 @@ public:
                       "", {"fit", "extend", "nearest"}}
                 .when("keepLength", {"false"})
                 .adv(),
-            ParamSpec{"tipContinuity", 1.0, "How much of its clump axis's bend and twist a strand longer than the axis "
+            ParamSpec{"tipContinuity", 0.5, "How much of its clump axis's bend and twist a strand longer than the axis "
                                             "carries on past the axis's tip (keepLength, or pastTip extend): 1 all of it, "
                                             "coils coiling on and waves keeping their phase; 0 none, straight on along the "
                                             "axis's last way (as Clumps before version 5); between, that share of its "
@@ -1405,9 +1431,20 @@ public:
                       "fraction"}
                 .range(0, 1)
                 .addedIn(5)
-                .formerDefault(5, 0.0),
+                .formerDefault(6, 1.0),
             // Never shown (retired from version 1 on): the real hair's width in scene units, kept so
             // fitting a groom to a scalp scales it with the groom (a width unit).
+            ParamSpec{"borderSoftness", 0.0,
+                      "How softly neighbouring clumps meet, 0-1: a strand's pull fades from its clump's core to the "
+                      "border with the next clump, so the strands there stay loose between the clumps instead of "
+                      "splitting along a hard line; the share of the way in from the border it fades over (0.3: the "
+                      "outer 30%, the core pulled whole); 0 the whole pull up to the border (as Clumps before version "
+                      "6), 1 only a clump's middle pulled whole. A Clump clumping within an earlier one's clumps (within "
+                      "its clumpChannel) loosens at that Clump's borders too (mappable: paint where clumps split sharply "
+                      "and where they melt together)",
+                      "fraction"}
+                .range(0, 1)
+                .addedIn(6),
             ParamSpec{"hairWidth", 0.007, "The hair width packing takes where the strands carry none (no Width before the "
                                           "Clump), scene units: 70 microns at a head's scale", "width"}
                 .atLeast(0)
@@ -1495,6 +1532,14 @@ public:
                       "fraction"}
                 .range(0, 1)
                 .in("Random").adv(),
+            ParamSpec{"borderSoftnessRandom", 0.0,
+                      "Each clump's borderSoftness scaled down by up to this share, at random per clump, so some clumps "
+                      "keep crisp edges and others loosen (mappable: the clump's draw times each strand's own share)",
+                      "fraction"}
+                .range(0, 1)
+                .addedIn(6)
+                .in("Random")
+                .adv(),
             ParamSpec{"volumizeRandom", 0.0, "Each clump's volume up to this share bigger or smaller, at random per clump "
                                              "(mappable: the clump's draw times each strand's own share)",
                       "fraction"}
@@ -1551,6 +1596,7 @@ public:
         state->curves = *made_.curves;
         state->centerNormals = *made_.centerNormals;
         state->assigned = made_.assigned;
+        state->borders = made_.borders;
         state->centerGuides = made_.centerGuides;
         state->chosen = made_.chosen;
         state->axes = made_.axes;
@@ -1578,6 +1624,12 @@ private:
         std::size_t samples = kClumpCenterSamples;  // points a center's curve (ClumpState::samples)
         std::shared_ptr<const std::vector<Vec3f>> curves, centerNormals;  // (shared with the run's ClumpInputs)
         std::shared_ptr<const std::vector<std::uint32_t>> assigned;
+        // Soft borders (ClumpInputs::borders; null: none), and each strand's edge (how far in from its
+        // clump's border, its own alone) with what it was found from besides the assignment's
+        // queries and parts (edgesKey: 0, found again each run).
+        std::shared_ptr<const std::vector<std::uint32_t>> borders;
+        std::shared_ptr<const std::vector<float>> edges;
+        std::uint64_t edgesKey = 0;
         // What the assignment was searched from besides the centers' roots: each strand's query
         // (its root on the rest scalp, else its first point; NaN without points) and the parts'
         // sides (0: none). A full run with the same reuses it (a tweak of anything but these).
@@ -2034,9 +2086,20 @@ private:
         // of its own within the regions above, so a strand clumps only toward the centers inside its
         // own group (an earlier Clump's clump: its shape kept, its axes its own strands).
         std::vector<float> upstreamRegions;
+        const bool softBorders = nodeVersion() >= 6 && !vanes.active() && !alongBraid && params().has("borderSoftness");
+        // Version 6 writes each strand's edge (clumpChannel's Edge) for a Clump within its clumps.
+        const bool writesEdges = nodeVersion() >= 6 && !vanes.active() && !alongBraid && !channel.empty();
+        const std::vector<float>* parentEdges = nullptr;  // within: the earlier Clump's
+        std::optional<ScalarField> softness;
+        if (softBorders) {
+            softness.emplace(params(), "borderSoftness", scalp);
+            softness->validate(*in);
+            if (!(softness->maximum() > 0.0f)) softness.reset();
+        }
         if (upstream && !vanes.active()) {
             const StrandsPtr linkedStrands = valueAs<StrandsPtr>(inputs.at(1));
             upstreamRegions = withinGroups(*in, linkedStrands.get(), within, strandRegions);
+            if (!upstreamRegions.empty() && (softBorders || writesEdges)) parentEdges = withinEdges(*in, linkedStrands.get(), within);
             if (upstreamRegions.empty()) {
                 ctx.note("no groups to clump within: nothing before this Clump writes " + within +
                          " (an earlier Clump's clumpChannel): it clumps across them");
@@ -2049,7 +2112,8 @@ private:
             }
         }
         const PreviewCore core(*in);  // what a center's region and axis come from (preview_core.h)
-        const std::uint64_t regionHash = strandRegions ? hashChannel(*strandRegions) : 0;
+        std::uint64_t regionHash = strandRegions ? hashChannel(*strandRegions) : 0;
+        if (parentEdges) regionHash = hashCombine(regionHash, hashChannel(*parentEdges));
         std::vector<float> centerRegions;
         bool regionsFromStrands = false;  // some center's region is its nearest strand's
         // Each clump's number in the clump channel (clumpNumbers; incrementally the last run's for
@@ -2073,8 +2137,10 @@ private:
             };
             if (!last || made.output.lock() != last || !made.assigned || made.assigned->size() != in->strandCount() ||
                 !sameBits(made.roots, roots) || vanes.active() || !strength.strandLocal() || !volumize.strandLocal() ||
-                !paramsStrandLocal(params(), {"flatness", "repelRadius", "strengthRandom", "volumizeRandom", "tipContinuity"}, scalp, *in) ||
-                made.regionHash != regionHash || made.centerRegions.size() != (strandRegions ? roots.size() : 0)) {
+                !paramsStrandLocal(params(), {"flatness", "repelRadius", "strengthRandom", "volumizeRandom", "tipContinuity", "borderSoftness", "borderSoftnessRandom"}, scalp, *in) ||
+                made.regionHash != regionHash || made.centerRegions.size() != (strandRegions ? roots.size() : 0) ||
+                (softness ? !made.borders || made.borders->size() != in->strandCount() : made.borders != nullptr) ||
+                ((softness || writesEdges) && (!made.edges || made.edges->size() != in->strandCount()))) {
                 return false;
             }
             centerRegions = made.centerRegions;  // the same centers and strands' regions: the same
@@ -2328,6 +2394,30 @@ private:
 
         // Each strand's center (kNoCenter: not clumped), searched from these queries, centers and
         // parts before (reuse), or now.
+        // The centers strand s may clump toward: an index over them and, of a region's, which
+        // centers they are (null: all). False: none (its region has no center: not clumped).
+        auto searchOf = [&](std::size_t s, const PointIndex** search, const std::vector<std::uint32_t>** region) {
+            *search = index.get();
+            *region = nullptr;
+            if (!strandRegions) return true;
+            const float mine = (*strandRegions)[s];
+            auto it = mine == mine ? regionCenters.find(mine) : regionCenters.end();
+            bool anywhere = false;  // (no center of its own anywhere: the nearest of all)
+            if (it == regionCenters.end() && !fallbackCenters.empty()) {  // (its tube has no center)
+                const float own = fallbackOf(s);
+                it = own == own ? fallbackCenters.find(own) : fallbackCenters.end();
+                // followTubes, centers given: none of its own tube's (a strand rooted in no tube,
+                // at a seam): the nearest center of all, so no strand is left unclumped.
+                if (it == fallbackCenters.end()) anywhere = true;
+            } else if (it == regionCenters.end()) {
+                return false;
+            }
+            if (!anywhere) {
+                *search = &*it->second.index;
+                *region = &it->second.centers;
+            }
+            return true;
+        };
         auto centerOf = [&](std::size_t s) -> std::uint32_t {
             if (in->strandPointCount(s) == 0) return kNoCenter;
             if (reuse) return (*reuse)[s];
@@ -2338,26 +2428,9 @@ private:
             }
             const Vec3f query = queries ? (*queries)[s] : binding.stablePosition(in->roots()[s], pts[0]);
             // The centers it may clump toward: all, or its region's (none: not clumped).
-            const PointIndex* search = index.get();
+            const PointIndex* search = nullptr;
             const std::vector<std::uint32_t>* region = nullptr;
-            if (strandRegions) {
-                const float mine = (*strandRegions)[s];
-                auto it = mine == mine ? regionCenters.find(mine) : regionCenters.end();
-                bool anywhere = false;  // (no center of its own anywhere: the nearest of all)
-                if (it == regionCenters.end() && !fallbackCenters.empty()) {  // (its tube has no center)
-                    const float own = fallbackOf(s);
-                    it = own == own ? fallbackCenters.find(own) : fallbackCenters.end();
-                    // followTubes, centers given: none of its own tube's (a strand rooted in no tube,
-                    // at a seam): the nearest center of all, so no strand is left unclumped.
-                    if (it == fallbackCenters.end()) anywhere = true;
-                } else if (it == regionCenters.end()) {
-                    return kNoCenter;
-                }
-                if (!anywhere) {
-                    search = &*it->second.index;
-                    region = &it->second.centers;
-                }
-            }
+            if (!searchOf(s, &search, &region)) return kNoCenter;
             auto centerAt = [&](std::size_t i) { return region ? static_cast<std::size_t>((*region)[i]) : i; };
             if (!parts) return static_cast<std::uint32_t>(centerAt(search->nearest(query)));
             // The nearest center on this strand's side of any part.
@@ -2435,6 +2508,112 @@ private:
             }
         }
 
+        // Each strand's edge (version 6): how far in from its clump's border it is rooted, e = (far -
+        // near) / (far + near), its own center `near` away and the next it may clump toward (its
+        // region's, on its side of any part, as the assignment weighs them) `far`: 1 on its center
+        // (or with no other), 0 on the border, falling evenly between. Within an earlier Clump's
+        // groups, the least of its own and that Clump's (its Edge channel): its group's border is a
+        // border too. Kept with the assignment while it is searched from the same. Soft borders
+        // (borderSoftness): each strand's share of its pull, smoothstep(0, softness, edge) (a
+        // float's bits, ClumpInputs::borders, look.slang clumpStrand): whole in its clump's core,
+        // fading out over the outer softness of the way to the border, so strands there stay loose
+        // between the clumps; as the softness goes to 0, ever fewer strands, so it never jumps.
+        std::shared_ptr<const std::vector<float>> edges;
+        std::uint64_t edgesKey = 0;
+        std::shared_ptr<const std::vector<std::uint32_t>> borders;
+        if (softness || writesEdges) {
+            phase.next("clump.edges");
+            const std::size_t count = in->strandCount();
+            edgesKey = hashCombine(partsKey, 0xED6Eu) | 1u;
+            if (!last && reuse) {
+                const std::lock_guard<std::mutex> lock(madeMutex_);
+                if (made_.edges && made_.edgesKey == edgesKey && made_.assigned == reuse && made_.edges->size() == count) {
+                    edges = made_.edges;
+                }
+            }
+            if (!edges) {
+                auto found = last ? std::make_shared<std::vector<float>>(*made.edges) : std::make_shared<std::vector<float>>(count, 1.0f);
+                const float inf = std::numeric_limits<float>::infinity();
+                auto edgeOf = [&](std::size_t s) {
+                    (*found)[s] = 1.0f;
+                    const std::uint32_t mine = (*assigned)[s];
+                    if (mine == kNoCenter || in->strandPointCount(s) == 0) return;
+                    const Vec3f* pts = in->strandPoints(s);
+                    const Vec3f query = queries ? (*queries)[s] : binding.stablePosition(in->roots()[s], pts[0]);
+                    PartLines::Side side{};
+                    if (parts) side = parts->sideOf(binding.refined() ? restRootOr(scalp, in->roots()[s], pts[0]) : query);
+                    // How far center c is as the assignment weighs it (across a soft part as many
+                    // times farther as it counts less; across a hard one never).
+                    auto far = [&](std::uint32_t c, float d2) {
+                        if (!parts) return std::sqrt(d2);
+                        const float share = parts->crossing(side, centerSides[c]);
+                        if (!(share > 0.0f)) return inf;
+                        return share < 1.0f ? std::sqrt(d2) / share : std::sqrt(d2);
+                    };
+                    const Vec3f toMine = query - roots[mine];
+                    const float near = far(mine, toMine.dot(toMine));
+                    if (!(near < inf)) return;
+                    float next = inf;
+                    std::array<std::size_t, 8> nearest{};
+                    std::array<float, 8> d2{};
+                    const PointIndex* search = nullptr;
+                    const std::vector<std::uint32_t>* region = nullptr;
+                    if (searchOf(s, &search, &region)) {
+                        const std::size_t n = search->kNearest(query, nearest.size(), nearest.data(), d2.data());
+                        for (std::size_t i = 0; i < n; ++i) {
+                            const auto c = static_cast<std::uint32_t>(region ? (*region)[nearest[i]] : nearest[i]);
+                            if (c != mine) next = std::min(next, far(c, d2[i]));
+                        }
+                    }
+                    if (!(next < inf)) return;
+                    const float sum = near + next;
+                    (*found)[s] = sum > 0.0f ? std::max(0.0f, next - near) / sum : 0.0f;
+                };
+                if (last) {
+                    forEachListed(dirty, edgeOf);
+                } else {
+                    parallelFor(0, count, edgeOf, 1024);
+                }
+                edges = std::move(found);
+            }
+            if (softness) {
+                phase.next("clump.borders");
+                // borderSoftnessRandom: each clump's softness scaled down by up to it, by its center's ID.
+                std::optional<ScalarField> softRandom;
+                if (params().has("borderSoftnessRandom")) {
+                    softRandom.emplace(params(), "borderSoftnessRandom", scalp);
+                    softRandom->validate(*in);
+                    if (!(softRandom->maximum() > 0.0f)) softRandom.reset();
+                }
+                const float one = 1.0f;
+                std::uint32_t whole = 0;
+                std::memcpy(&whole, &one, sizeof whole);
+                auto found = last ? std::make_shared<std::vector<std::uint32_t>>(*made.borders)
+                                  : std::make_shared<std::vector<std::uint32_t>>(count, whole);
+                auto pullOf = [&](std::size_t s) {
+                    (*found)[s] = whole;
+                    if ((*assigned)[s] == kNoCenter || in->strandPointCount(s) == 0) return;
+                    float soft = std::clamp(softness->at(*in, s), 0.0f, 1.0f);
+                    if (softRandom && soft > 0.0f) {
+                        const float share = std::clamp(softRandom->at(*in, s), 0.0f, 1.0f);
+                        const StrandId center = used[(*assigned)[s]]->id;
+                        soft *= 1.0f - share * unitFloat(hashCombine(hashCombine(center, seed), 0xB0D5A11Du));
+                    }
+                    if (!(soft > 0.0f)) return;
+                    const float edge = parentEdges ? std::min((*edges)[s], (*parentEdges)[s]) : (*edges)[s];
+                    const float t = std::clamp(edge / soft, 0.0f, 1.0f);
+                    const float pull = t * t * (3.0f - 2.0f * t);
+                    std::memcpy(&(*found)[s], &pull, sizeof pull);
+                };
+                if (last) {
+                    forEachListed(dirty, pullOf);
+                } else {
+                    parallelFor(0, count, pullOf, 4096);
+                }
+                borders = std::move(found);
+            }
+        }
+
         // Round locks and ribbons: each center's cross-section frames, from the scalp's normal at
         // its root (look.slang frameSeed), so the locks turn with the scalp.
         phase.next("clump.inputs");
@@ -2464,6 +2643,9 @@ private:
             made_.curves = curvesMade;
             made_.centerNormals = normalsMade;
             made_.assigned = std::move(assigned);
+            made_.borders = borders;
+            made_.edges = edges;
+            made_.edgesKey = edgesKey;
             made_.centerGuides = std::move(centerGuides);
             made_.chosen = std::move(chosen);
             made_.axes = std::move(axes);
@@ -2501,6 +2683,7 @@ private:
             auto inputs = gpu::clumpInputs(assigned, curvesMade, normalsMade, ids, seed, &lockRadius, packing);
             inputs->spots = !axisOffsets.empty();  // centers on the scalp (ClumpInputs::spots)
             inputs->samples = samples;
+            inputs->borders = borders;
             taken.clump = std::move(inputs);
             phase.next("clump.run");
             gpu::runStageInto(gpu::StageKind::Clump, reader, in, scalp, *out, std::move(taken));
@@ -2521,13 +2704,34 @@ private:
             auto inputs = gpu::clumpInputs(theirs, curvesMade, normalsMade, ids, seed, &lockRadius, packing);
             inputs->spots = !axisOffsets.empty();  // centers on the scalp (ClumpInputs::spots)
             inputs->samples = samples;
+            if (borders) {  // (the strands made again's)
+                auto mine = std::make_shared<std::vector<std::uint32_t>>(dirty.size());
+                for (std::size_t k = 0; k < dirty.size(); ++k) (*mine)[k] = (*borders)[dirty[k]];
+                inputs->borders = std::move(mine);
+            }
             taken.clump = std::move(inputs);
             gpu::runStageOnStrands(gpu::StageKind::Clump, reader, in, dirty, scalp, *out, std::move(taken));
             if (clumpIds) {
                 for (const std::uint32_t s : dirty) (*clumpIds)[s] = (*assigned)[s] != kNoCenter ? (*numbers)[(*assigned)[s]] : -1.0f;
             }
-            *changed = StrandChanges::listed(std::move(dirty));
         }
+        // Each strand's edge (clumpChannel's Edge, the least with an earlier Clump's it clumps within):
+        // what a Clump within this one's clumps loosens at.
+        if (edges && writesEdges) {
+            std::vector<float>* edgeValues = nullptr;
+            if (last) {
+                if (!(edgeValues = out->copyStrandChannelFrom(channel + "Edge", *last))) return false;
+            } else {
+                edgeValues = &out->addStrandChannel(channel + "Edge", 1.0f);
+            }
+            auto write = [&](std::size_t s) { (*edgeValues)[s] = parentEdges ? std::min((*edges)[s], (*parentEdges)[s]) : (*edges)[s]; };
+            if (last) {
+                for (const std::uint32_t s : dirty) write(s);
+            } else {
+                parallelFor(0, in->strandCount(), write, 4096);
+            }
+        }
+        if (last) *changed = StrandChanges::listed(std::move(dirty));
         // Where across its clump each strand is rooted: its root's offset from its center's root along
         // the scalp (the normal there taken out), over the clump's reach (its farthest strand's), and
         // which side of the way the center leaves the scalp. In full each clump's reach and across

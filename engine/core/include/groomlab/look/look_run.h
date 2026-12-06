@@ -310,6 +310,9 @@ struct InterpolateInputs {
 };
 struct ClumpInputs {
     std::shared_ptr<const std::vector<std::uint32_t>> assigned;  // per strand: its center (kNoClumpCenter: none)
+    // Soft borders (Clump version 6, borderSoftness): per strand the float bits of its share of its
+    // pull (0-1: less nearer its clump's border). Null: none.
+    std::shared_ptr<const std::vector<std::uint32_t>> borders;
     std::size_t centers = 0;
     std::size_t samples = kClumpCenterSamples;  // points a center's curve (ClumpState::samples)
     // The centers' curves (`samples` points each) as the CPU made them, when the run

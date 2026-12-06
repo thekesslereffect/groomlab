@@ -13,7 +13,7 @@
   "coloredStrands": [
    18054,
    32096,
-   "28754e342acd898e"
+   "991a6f2db8ac375b"
   ],
   "dimStrands": [
    0,
@@ -47,9 +47,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -120,7 +120,7 @@
   "cards": [
    420,
    1320,
-   "87ab81c2442a70db"
+   "0ba59e63cfbcaac0"
   ],
   "coloredStrands": [
    0,
@@ -159,9 +159,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -232,7 +232,7 @@
   "cards": [
    420,
    1320,
-   "a2b3505b4083f3a4"
+   "c44cd9b904400736"
   ],
   "coloredStrands": [
    0,
@@ -271,9 +271,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -349,7 +349,7 @@
   "coloredStrands": [
    18054,
    32096,
-   "98b07e23de5285e5"
+   "84952107a6771f7c"
   ],
   "dimStrands": [
    0,
@@ -383,9 +383,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -461,7 +461,7 @@
   "coloredStrands": [
    18054,
    32096,
-   "68be7e6fc9b8510c"
+   "0e40bb113023ca2f"
   ],
   "dimStrands": [
    0,
@@ -495,9 +495,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -573,7 +573,7 @@
   "coloredStrands": [
    18054,
    32096,
-   "85d75ff615c54f09"
+   "6089f62c3243fc1d"
   ],
   "dimStrands": [
    0,
@@ -607,9 +607,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -719,9 +719,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -765,7 +765,7 @@
   "strands": [
    18054,
    32096,
-   "1f21e9b2fb6411ae"
+   "a75e00247b9b84f0"
   ],
   "tubeSurfaces": [
    0,
@@ -831,9 +831,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -877,7 +877,7 @@
   "strands": [
    18054,
    32096,
-   "39c7a96ddcff66fa"
+   "bb400ea8a16586ae"
   ],
   "tubeSurfaces": [
    0,
@@ -943,9 +943,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -989,7 +989,7 @@
   "strands": [
    18054,
    32096,
-   "39c7a96ddcff66fa"
+   "bb400ea8a16586ae"
   ],
   "tubeSurfaces": [
    0,
@@ -1055,9 +1055,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -1101,7 +1101,7 @@
   "strands": [
    18054,
    32096,
-   "39c7a96ddcff66fa"
+   "bb400ea8a16586ae"
   ],
   "tubeSurfaces": [
    0,
@@ -1214,7 +1214,7 @@
   ],
   "overlayColors": [
    3200,
-   "61b8dbe557d7ffa8"
+   "0c82e2c07e916a9b"
   ],
   "rootToTip": [
    128,
@@ -1264,14 +1264,14 @@
   "instanceMarkers": [
    2406,
    9624,
-   "d580c06d3fcd740b"
+   "2be19de103ca344c"
   ],
   "instanceMeshes": [
    0,
    0,
    "8d2c14c0859a1102"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -1315,7 +1315,7 @@
   "strands": [
    18054,
    32096,
-   "39c7a96ddcff66fa"
+   "bb400ea8a16586ae"
   ],
   "tubeSurfaces": [
    0,
@@ -1381,9 +1381,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -1427,7 +1427,7 @@
   "strands": [
    18054,
    32096,
-   "39c7a96ddcff66fa"
+   "bb400ea8a16586ae"
   ],
   "tubeSurfaces": [
    0,
@@ -1493,9 +1493,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -1504,7 +1504,7 @@
   "ribbons": [
    36108,
    96288,
-   "a87ec82138f4b098"
+   "db2fb4d12c7db334"
   ],
   "scales": [
    0,
@@ -1605,9 +1605,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -1651,7 +1651,7 @@
   "strands": [
    18054,
    32096,
-   "39c7a96ddcff66fa"
+   "bb400ea8a16586ae"
   ],
   "tubeSurfaces": [
    0,
@@ -1717,9 +1717,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -1763,7 +1763,7 @@
   "strands": [
    18054,
    32096,
-   "39c7a96ddcff66fa"
+   "bb400ea8a16586ae"
   ],
   "tubeSurfaces": [
    0,
@@ -1829,9 +1829,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -1875,7 +1875,7 @@
   "strands": [
    18054,
    32096,
-   "39c7a96ddcff66fa"
+   "bb400ea8a16586ae"
   ],
   "tubeSurfaces": [
    0,
@@ -1941,9 +1941,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -1987,7 +1987,7 @@
   "strands": [
    18054,
    32096,
-   "39c7a96ddcff66fa"
+   "bb400ea8a16586ae"
   ],
   "tubeSurfaces": [
    0,
@@ -2055,7 +2055,7 @@
    0,
    "dcd89924b76baf79"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    0,
    0,
@@ -2099,7 +2099,7 @@
   "strands": [
    18054,
    32096,
-   "39c7a96ddcff66fa"
+   "bb400ea8a16586ae"
   ],
   "tubeSurfaces": [
    0,
@@ -2131,7 +2131,7 @@
   "coloredStrands": [
    18054,
    32096,
-   "7b4248c0ad4cbd44"
+   "268bdabe10d97255"
   ],
   "dimStrands": [
    0,
@@ -2165,9 +2165,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -2277,9 +2277,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -2288,7 +2288,7 @@
   "ribbons": [
    36108,
    96288,
-   "319111ebe92c5afb"
+   "9f7f275144567233"
   ],
   "scales": [
    0,
@@ -2389,9 +2389,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -2472,7 +2472,7 @@
   "dimStrands": [
    18054,
    32096,
-   "1f21e9b2fb6411ae"
+   "a75e00247b9b84f0"
   ],
   "dots": [
    64,
@@ -2501,9 +2501,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -2579,7 +2579,7 @@
   "coloredStrands": [
    18054,
    32096,
-   "7b4248c0ad4cbd44"
+   "268bdabe10d97255"
   ],
   "dimStrands": [
    0,
@@ -2613,9 +2613,9 @@
   "instanceMeshes": [
    9624,
    14436,
-   "26c4707a297a46a2"
+   "02e5001bee78b341"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,
@@ -2727,7 +2727,7 @@
    0,
    "dcd89924b76baf79"
   ],
-  "overlayPull": 0.9872448444366455,
+  "overlayPull": 0.9872447848320007,
   "parts": [
    5,
    6,

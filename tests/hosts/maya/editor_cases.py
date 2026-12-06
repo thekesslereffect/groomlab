@@ -3135,7 +3135,9 @@ class GraphEditorTest(unittest.TestCase):
         self.assertEqual(curl[0], "Reads")
         self.assertIn("no node upstream writes lockId", curl[2])
         self.assertIn("lockId", self.editor.note_of("curl"))  # the node's grey "i"
-        self.assertEqual([curl[1].itemText(i) for i in range(curl[1].count())], ["clumpId (from clumpSmall)"])
+        # (and the clumps' edges, Clump's <clumpChannel>Edge beside them)
+        self.assertEqual([curl[1].itemText(i) for i in range(curl[1].count())],
+                         ["clumpId (from clumpSmall)", "clumpIdEdge (from clumpSmall)"])
         self.assertEqual(self.editor.params.suggestions("clumpSmall", "clumpChannel")[0], [])
 
         # Its own name for the large clumps: no overwrite, and the Curl reads it.
@@ -3145,7 +3147,8 @@ class GraphEditorTest(unittest.TestCase):
         self.assertEqual(curl[2], "")
         self.assertNotIn("curl", self.editor.attribute_notes)
         self.assertEqual(sorted(curl[1].itemText(i) for i in range(curl[1].count())),
-                         ["clumpId (from clumpSmall)", "lockId (from clumpLarge)"])
+                         ["clumpId (from clumpSmall)", "clumpIdEdge (from clumpSmall)", "lockId (from clumpLarge)",
+                          "lockIdEdge (from clumpLarge)"])
         self.assertEqual(curl[1].currentText(), "lockId")
         # Picking one stores its name alone.
         index = curl[1].findData("clumpId")

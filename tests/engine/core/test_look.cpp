@@ -1144,6 +1144,7 @@ TEST(Clump, PastAShorterCentersTipStrandsGoOnAsTheCenterTurned) {
                 clump->params().set("clumpBy", std::string("centers"));
                 clump->params().set("keepLength", keepLength);
                 clump->params().set("pastTip", std::string("extend"));
+                clump->params().set("tipContinuity", 1.0);  // (all of the turning: 0.5 by default)
                 EvalContext ctx;
                 const StrandsPtr out = valueAs<StrandsPtr>(clump->evaluate(ctx, {Value(StrandsPtr(strands)), Value(GuidesPtr(centers))}));
                 ASSERT_TRUE(out);
@@ -1243,6 +1244,115 @@ TEST(Clump, TipContinuityTakesAShareOfTheTurningAndIsReadPerStrand) {
         EXPECT_EQ(mapped->strandPoints(0)[i], none->strandPoints(0)[i]) << "strand 0 (share 0), point " << i;
         EXPECT_EQ(mapped->strandPoints(1)[i], all->strandPoints(1)[i]) << "strand 1 (share 1), point " << i;
     }
+}
+
+TEST(Clump, SoftBordersLoosenTheStrandsNearAClumpsBorder) {
+    // borderSoftness (version 6): a strand's pull scaled by smoothstep(0, softness, e), e = (far -
+    // near) / (far + near) of its root from its own center's root and the next one's: 1 on its
+    // center, 0 on the border, so the strands there stay loose between the clumps. 0: the bits of
+    // version 5. Mapped, each strand takes its own. Version 6 writes e (clumpChannel's Edge); a
+    // Clump within its clumps takes the least of its own and that: it loosens at their borders.
+    // 21 straight strands rooted along x from 0 to 1, pulled all the way (fit: tip to tip).
+    auto strands = std::make_shared<StrandSet>();
+    for (int k = 0; k <= 20; ++k) strands->addStrand(StrandId(k + 1), test::straightCurve({0.05f * k, 0, 0}, {0, 1, 0}, 15));
+    std::vector<float>& own = strands->addStrandChannel("soft", 0.0f);
+    for (std::size_t s = 0; s < own.size(); ++s) own[s] = s % 2 ? 0.4f : 0.0f;
+    // Two clumps, their centers at x 0.25 and 0.75 leaning apart: tips at x 0 and 1.
+    auto centers = std::make_shared<GuideSet>();
+    centers->add(1, test::straightCurve({0.25f, 0, 0}, {-0.25f, 1, 0}, 15));
+    centers->add(2, test::straightCurve({0.75f, 0, 0}, {0.25f, 1, 0}, 15));
+    auto clumpOf = [&](int version, const ParamValue& softness, const StrandsPtr& in, const GuidesPtr& at, const std::string& channel,
+                       const std::string& within) {
+        auto clump = OperatorRegistry::instance().create(op::kClump);
+        clump->setNodeVersion(version);
+        clump->params().set("packing", 0.0);
+        clump->params().set("strength", 1.0);
+        clump->params().set("profile", Ramp::constant(1.0f));
+        clump->params().set("keepLength", false);
+        clump->params().set("clumpBy", std::string("centers"));
+        clump->params().set("clumpChannel", channel);
+        clump->params().set("within", within);
+        clump->params().set("borderSoftness", softness);
+        EvalContext ctx;
+        return valueAs<StrandsPtr>(clump->evaluate(ctx, {Value(in), Value(at)}));
+    };
+    auto tipOf = [](const StrandsPtr& out, std::size_t s) { return out->strandPoints(s)[out->strandPointCount(s) - 1]; };
+    const StrandsPtr hard = clumpOf(6, 0.0, strands, centers, "clumpId", "");
+    const StrandsPtr before = clumpOf(5, 0.4, strands, centers, "clumpId", "");
+    const StrandsPtr soft = clumpOf(6, 0.4, strands, centers, "clumpId", "");
+    ASSERT_TRUE(hard && before && soft);
+    EXPECT_EQ(hard->positions(), before->positions()) << "0: the bits of version 5";
+    const Vec3f tipA(0, 1, 0), tipB(1, 1, 0);
+    auto ownTip = [](float x) { return Vec3f(x, 1, 0); };
+    // On its center, and as far in from the border as the softness reaches: on its center's tip.
+    EXPECT_NEAR((tipOf(soft, 5) - tipA).length(), 0.0f, 1e-5f);
+    EXPECT_NEAR((tipOf(soft, 3) - tipA).length(), 0.0f, 1e-5f) << "x 0.15: (0.6 - 0.1) / 0.7 past 0.4";
+    EXPECT_NEAR((tipOf(soft, 8) - tipA).length(), 0.0f, 1e-4f) << "x 0.4: (0.35 - 0.15) / 0.5, the softness";
+    // x 0.45: (0.3 - 0.2) / 0.5 = 0.2, half the softness: smoothstep 0.5, half its pull.
+    EXPECT_NEAR((tipOf(soft, 9) - (ownTip(0.45f) + (tipA - ownTip(0.45f)) * 0.5f)).length(), 0.0f, 1e-4f);
+    EXPECT_NEAR((tipOf(soft, 11) - (ownTip(0.55f) + (tipB - ownTip(0.55f)) * 0.5f)).length(), 0.0f, 1e-4f);
+    // On the border: not pulled.
+    EXPECT_NEAR((tipOf(soft, 10) - ownTip(0.5f)).length(), 0.0f, 1e-5f);
+    const auto* edge = hard->strandChannel("clumpIdEdge");
+    ASSERT_TRUE(edge) << "written at softness 0 too";
+    EXPECT_NEAR((*edge)[5], 1.0f, 1e-6f);
+    EXPECT_NEAR((*edge)[9], 0.2f, 1e-5f);
+    EXPECT_NEAR((*edge)[10], 0.0f, 1e-6f);
+    EXPECT_FALSE(before->strandChannel("clumpIdEdge")) << "version 5: none";
+    // borderSoftnessRandom: each clump's softness scaled down at random (by its center), so a
+    // strand half the softness in pulls more, never less; on the border still none.
+    auto randomized = [&](double share) {
+        auto clump = OperatorRegistry::instance().create(op::kClump);
+        clump->params().set("packing", 0.0);
+        clump->params().set("strength", 1.0);
+        clump->params().set("profile", Ramp::constant(1.0f));
+        clump->params().set("keepLength", false);
+        clump->params().set("clumpBy", std::string("centers"));
+        clump->params().set("borderSoftness", 0.4);
+        clump->params().set("borderSoftnessRandom", share);
+        EvalContext ctx;
+        return valueAs<StrandsPtr>(clump->evaluate(ctx, {Value(strands), Value(centers)}));
+    };
+    const StrandsPtr drawn = randomized(1.0);
+    ASSERT_TRUE(drawn);
+    EXPECT_EQ(randomized(0.0)->positions(), soft->positions()) << "0: as without";
+    auto pulled = [&](const StrandsPtr& out, std::size_t s, const Vec3f& to, float x) {
+        return (tipOf(out, s) - ownTip(x)).length() / (to - ownTip(x)).length();
+    };
+    EXPECT_GE(pulled(drawn, 9, tipA, 0.45f), 0.5f - 1e-4f);
+    EXPECT_GE(pulled(drawn, 11, tipB, 0.55f), 0.5f - 1e-4f);
+    EXPECT_GT(pulled(drawn, 9, tipA, 0.45f) + pulled(drawn, 11, tipB, 0.55f), 1.0f + 1e-3f) << "some clump softer";
+    EXPECT_NEAR((tipOf(drawn, 10) - ownTip(0.5f)).length(), 0.0f, 1e-5f);
+    // Mapped (a channel of 0.4 on the odd strands, 0 on the even): each strand its own softness.
+    MapRef map;
+    map.source = MapRef::Source::Attribute;
+    map.name = "soft";
+    const StrandsPtr mapped = clumpOf(6, map, strands, centers, "clumpId", "");
+    ASSERT_TRUE(mapped);
+    for (std::size_t s = 0; s < strands->strandCount(); ++s) {
+        EXPECT_EQ(tipOf(mapped, s), tipOf(s % 2 ? soft : hard, s)) << "strand " << s;
+    }
+
+    // Within its clumps (clumpChannel clumpId): four smaller clumps, two in each, their tips apart.
+    auto smaller = std::make_shared<GuideSet>();
+    const float xs[4] = {0.1f, 0.4f, 0.6f, 0.9f};
+    for (int k = 0; k < 4; ++k) smaller->add(StrandId(11 + k), test::straightCurve({xs[k], 0, 0}, {0, 1, 0.1f * (k + 1)}, 15));
+    auto at = [&](int k) { return Vec3f(xs[k], 1, 0.1f * (k + 1)); };
+    const StrandsPtr inside = clumpOf(6, 0.4, hard, smaller, "subClumpId", "clumpId");
+    const StrandsPtr insideHard = clumpOf(6, 0.0, hard, smaller, "subClumpId", "clumpId");
+    ASSERT_TRUE(inside && insideHard);
+    // x 0.5, on the bigger clumps' border (its edge there 0): not pulled, though its own group's
+    // centers alone (0.1 and 0.4 away: 0.6) would pull it whole.
+    EXPECT_NEAR((tipOf(inside, 10) - tipOf(hard, 10)).length(), 0.0f, 1e-5f);
+    EXPECT_GT((tipOf(insideHard, 10) - tipOf(hard, 10)).length(), 0.1f) << "softness 0: pulled whole";
+    // x 0.45: its own edge 0.75 (0.05 and 0.35 away), the bigger clump's 0.2: half the softness,
+    // half its pull.
+    EXPECT_NEAR((tipOf(inside, 9) - (tipOf(hard, 9) + (at(1) - tipOf(hard, 9)) * 0.5f)).length(), 0.0f, 1e-4f);
+    const auto* subEdge = inside->strandChannel("subClumpIdEdge");
+    ASSERT_TRUE(subEdge);
+    EXPECT_NEAR((*subEdge)[9], 0.2f, 1e-5f) << "the least of both, for a Clump within these";
+    // Rooted on a smaller clump's center (x 0.1), far from every border: its own center alone.
+    EXPECT_NEAR((tipOf(inside, 2) - at(0)).length(), 0.0f, 1e-4f);
 }
 
 TEST(Clump, KeepingLengthPastAShortenedPullStrandsGoOnAsThePullTurned) {
@@ -8272,6 +8382,7 @@ TEST(Clump, KeepingLengthItGathersAsTightlyAsItsProfileSaysAlongABend) {
     op->params().set("strength", 1.0);
     op->params().set("packing", 0.0);
     op->params().set("profile", Ramp{{0.0f, 0.0f}, {0.2f, 1.0f}, {1.0f, 1.0f}});
+    op->params().set("tipContinuity", 1.0);  // (all of the bend past its tip: 0.5 by default)
     auto run = [&] { return valueAs<StrandsPtr>(op->evaluate(EvalContext{}, {StrandsPtr(in), Value(GuidesPtr(centers))})); };
     // How far a point lies from the axis (past its tip: on along its last way, or on round its bend).
     bool roundPast = true;

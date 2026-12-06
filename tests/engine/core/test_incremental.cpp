@@ -2414,6 +2414,7 @@ std::unique_ptr<Chain> makeParityChain() {
     chain->node(op::kClump).params().set("volumize", 0.05);
     chain->node(op::kClump).params().set("strengthRandom", 0.5);
     chain->node(op::kClump).params().set("copyAmount", 0.5);
+    chain->node(op::kClump).params().set("borderSoftness", 0.4);  // (soft borders: each strand's second center too)
     chain->node(op::kClump).params().set("centersFrom", std::string("inputPoints"));  // the guides below
     const char* order[] = {"held", "diff", op::kTransform, op::kDirection, op::kBend, op::kMeshCut, op::kRenderData, op::kHairColor, op::kClump,
                            op::kOutput};
