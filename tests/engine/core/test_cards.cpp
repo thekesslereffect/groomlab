@@ -2373,43 +2373,20 @@ TEST(Cards, ACrowdedTextureBakesAStableShareOfItsStrands) {
     EXPECT_NE(summarizeCardNodes(crowded, s.get()).front().bakeHash, summarizeCardNodes(mesh, s.get()).front().bakeHash);
 }
 
-TEST(Cards, SharingByCoverageBakesEachTextureFromTheTypicalOfItsFullerHalf) {
+TEST(Cards, ACoverageMapMarksWhereACardsStrandsLie) {
     const StrandsPtr s = clumpedFur();
     const auto plane = test::makePlane(16);
     CardSettings settings;
     settings.crossStyle = CardSettings::CrossStyle::Single;
     settings.cardsPerClump = 2;
-    settings.variations = 4;
-    settings.shareByCoverage = true;
     const std::vector<CardMesh::Card> cards = makeCards(*s, plane.get(), settings);
     ASSERT_GT(cards.size(), 8u);
-    std::vector<float> filled(cards.size(), 0.0f);
     for (std::size_t c = 0; c < cards.size(); ++c) {
         const std::vector<float> map = cardCoverageMap(cards[c], *s);
         ASSERT_EQ(map.size(), static_cast<std::size_t>(kCardCoverageAcross * kCardCoverageAlong));
-        for (const float v : map) filled[c] += v;
-        EXPECT_GT(filled[c], 0.0f);
-    }
-    std::size_t owners = 0;
-    std::map<int, std::vector<float>> groups;  // each owner's group's coverage, the owner's own too
-    for (std::size_t c = 0; c < cards.size(); ++c) {
-        const int owner = cards[c].variationOf < 0 ? static_cast<int>(c) : cards[c].variationOf;
-        if (cards[c].variationOf < 0) ++owners;
-        groups[owner].push_back(filled[c]);
-    }
-    EXPECT_EQ(owners, 4u);
-    // Each texture covers at least its group's median (the fuller half's; not the fullest, which
-    // is the card whose strands stray most across it).
-    for (auto& [owner, group] : groups) {
-        std::sort(group.begin(), group.end());
-        EXPECT_GE(filled[static_cast<std::size_t>(owner)], group[group.size() / 2]) << owner;
-    }
-    // Deterministic.
-    const std::vector<CardMesh::Card> again = makeCards(*s, plane.get(), settings);
-    ASSERT_EQ(again.size(), cards.size());
-    for (std::size_t c = 0; c < cards.size(); ++c) {
-        EXPECT_EQ(again[c].variationOf, cards[c].variationOf);
-        EXPECT_EQ(again[c].mirrored, cards[c].mirrored);
+        float filled = 0.0f;
+        for (const float v : map) filled += v;
+        EXPECT_GT(filled, 0.0f) << c;
     }
 }
 
@@ -2431,7 +2408,7 @@ GroomData crowdableCards(const std::string& version, int atlas) {
     return d;
 }
 
-TEST(Cards, TheCardsNodeThinsCrowdedBakesSharesByCoverageAndOldNodesKeepTheirs) {
+TEST(Cards, TheCardsNodeThinsCrowdedBakesAndOldNodesKeepTheirs) {
     auto run = [](const std::string& version, int atlas, std::string* note) {
         const GroomData d = crowdableCards(version, atlas);
         GraphDocument doc = loadGraphJson(d.graphJson);
@@ -2449,28 +2426,18 @@ TEST(Cards, TheCardsNodeThinsCrowdedBakesSharesByCoverageAndOldNodesKeepTheirs) 
     auto thinnedCards = [](const CardMesh& m) {
         return std::count_if(m.cards.begin(), m.cards.end(), [](const CardMesh::Card& c) { return c.thinBy > 1; });
     };
-    auto sharedAs = [](const CardMesh& m, bool byCoverage) {
-        std::vector<CardMesh::Card> cards = m.cards;
-        shareCardTextures(cards, nullptr, 4, true, byCoverage);
-        for (std::size_t c = 0; c < cards.size(); ++c) {
-            if (cards[c].variationOf != m.cards[c].variationOf || cards[c].mirrored != m.cards[c].mirrored) return false;
-        }
-        return true;
-    };
     std::string note;
     const CardMesh crowded = run("", 16, &note);
     EXPECT_GT(thinnedCards(crowded), 0);
     EXPECT_NE(note.find("thinStrands"), std::string::npos) << note;
     EXPECT_NE(note.find("the bake keeps"), std::string::npos) << note;
-    EXPECT_TRUE(sharedAs(crowded, true));
     const CardMesh roomy = run("", 8192, &note);
     EXPECT_EQ(thinnedCards(roomy), 0);
     EXPECT_EQ(note.find("thinStrands"), std::string::npos) << note;
-    // Saved at version 41: no thinning (its thinStrands 0, the default it had), shared as before.
+    // Saved at version 41: no thinning (its thinStrands 0, the default it had).
     const CardMesh saved = run(R"("version": 41, )", 16, &note);
     EXPECT_EQ(thinnedCards(saved), 0);
     EXPECT_EQ(note.find("thinStrands"), std::string::npos) << note;
-    EXPECT_TRUE(sharedAs(saved, false));
 }
 
 TEST(Cards, AThinnedBakesNoteShowsOnItsCardsNode) {

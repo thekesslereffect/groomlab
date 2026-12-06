@@ -2184,7 +2184,7 @@ std::vector<CardMesh::Card> makeCards(const StrandSet& s, const ScalpMesh* scalp
             sampleStations(out[c]);
         }
     }
-    if (settings.variations > 0) shareCardTextures(out, &s, settings.variations, settings.mirror, settings.shareByCoverage);
+    if (settings.variations > 0) shareCardTextures(out, &s, settings.variations, settings.mirror);
     // The feathers' cards after the hair's (their variations shared among themselves already).
     const int offset = static_cast<int>(out.size());
     for (CardMesh::Card& card : featherCards) {

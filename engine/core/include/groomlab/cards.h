@@ -11,7 +11,7 @@
 //
 // Texture space: cards share a few texture variations (`variations`): cards
 // alike in length, width, the way their strands lie and their color use one
-// texture, baked from the most typical of them (shareByCoverage: of the fuller half),
+// texture, baked from the most typical of them,
 // each of the others mirrored where its strands match the mirrored texture
 // better. Variations are packed by their size in the world,
 // so texel density is even over the atlas. `variations` 0 gives every card
@@ -137,14 +137,6 @@ struct CardSettings {
     bool volumeNormals = true;
     int variations = 0;        // textures the cards share (0: each its own)
     bool mirror = true;        // cards sharing a texture show it mirrored where that matches them better
-    // Sharing by coverage (the Cards node from its version 42): the cards' description for grouping
-    // takes in a coarse map of where their strands lie on their texture (kCardCoverageAcross x
-    // kCardCoverageAlong cells, each strand a line one cell wide), and each group's texture is baked
-    // from the most typical of its fuller half (the cards covering at least the group's median of
-    // those cells), so a card shown with another's texture rarely looks thinner than its own
-    // strands. Not the fullest outright: that is the card whose strands stray most across it, a
-    // tangle on every card of its group. False: the most typical of all.
-    bool shareByCoverage = false;
     // Bake smoothing (0..0.3): a hair card's centerline (the strands' median curve) smoothed by a
     // Gaussian over its arc length, sigma this share of the card's length (the ends held), before
     // the card is framed, sized and baked against it: the mesh runs along the curl's axis and the
@@ -367,11 +359,9 @@ void separateCards(std::vector<CardMesh::Card>& cards, float hairGap, float feat
 // them). With settings.variations, cards are grouped into that many shared textures.
 std::vector<CardMesh::Card> makeCards(const StrandSet& strands, const ScalpMesh* scalp, const CardSettings& settings);
 // Groups `cards` into `variations` shared textures (see CardSettings):
-// variationOf and mirrored. Strands come from each card's source, else `strands`. `byCoverage`:
-// CardSettings::shareByCoverage.
-void shareCardTextures(std::vector<CardMesh::Card>& cards, const StrandSet* strands, int variations, bool mirror,
-                       bool byCoverage = false);
-// The coverage map shareByCoverage groups and picks by: kCardCoverageAcross x kCardCoverageAlong
+// variationOf and mirrored. Strands come from each card's source, else `strands`.
+void shareCardTextures(std::vector<CardMesh::Card>& cards, const StrandSet* strands, int variations, bool mirror);
+// Where a card's texture shows hair, coarsely (the coverage error's opacity): kCardCoverageAcross x kCardCoverageAlong
 // cells over the card's texture (across first, root row first), 1 where a strand passes (each a
 // line one cell wide), else 0.
 constexpr int kCardCoverageAcross = 8, kCardCoverageAlong = 24;

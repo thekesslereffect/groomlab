@@ -246,90 +246,25 @@ std::vector<float> cardCoverageMap(const CardMesh::Card& card, const StrandSet& 
     return map;
 }
 
-void shareCardTextures(std::vector<CardMesh::Card>& cards, const StrandSet* strands, int variations, bool mirror,
-                       bool byCoverage) {
+void shareCardTextures(std::vector<CardMesh::Card>& cards, const StrandSet* strands, int variations, bool mirror) {
     const std::size_t n = cards.size();
     for (CardMesh::Card& c : cards) c.variationOf = -1, c.mirrored = false;
     if (variations <= 0 || n <= static_cast<std::size_t>(variations)) return;
-    std::vector<std::vector<float>> features(n), mirroredFeatures(n), coverage(byCoverage ? n : 0);
+    std::vector<std::vector<float>> features(n), mirroredFeatures(n);
     const ColorCache colors(cards, strands, {0, 0, 0});
     parallelFor(0, n, [&](std::size_t i) {
         const StrandSet* s = cards[i].source ? cards[i].source.get() : strands;
         if (s) {
             features[i] = describeCard(cards[i], *s, colors.of(*s), &mirroredFeatures[i]);
-            if (byCoverage) {
-                // The coverage map joins the description (its weight: a card's cells all
-                // differing from another's as far apart as a length twice the other's), and
-                // mirrored, the mirrored one's.
-                coverage[i] = cardCoverageMap(cards[i], *s);
-                const float weight = 4.0f / std::sqrt(static_cast<float>(coverage[i].size()));
-                for (int y = 0; y < kCardCoverageAlong; ++y) {
-                    for (int x = 0; x < kCardCoverageAcross; ++x) {
-                        const auto at = [&](int cx) { return coverage[i][static_cast<std::size_t>(y * kCardCoverageAcross + cx)]; };
-                        features[i].push_back(weight * at(x));
-                        mirroredFeatures[i].push_back(weight * at(kCardCoverageAcross - 1 - x));
-                    }
-                }
-            }
         } else {
             features[i] = mirroredFeatures[i] = std::vector<float>{0.0f};
-            if (byCoverage) {
-                coverage[i].assign(static_cast<std::size_t>(kCardCoverageAcross * kCardCoverageAlong), 0.0f);
-                features[i].resize(1 + coverage[i].size(), 0.0f);
-                mirroredFeatures[i].resize(1 + coverage[i].size(), 0.0f);
-            }
         }
     });
     const std::vector<int> labels = kMeans(features, static_cast<std::size_t>(variations), 30);
     std::vector<std::size_t> group(labels.begin(), labels.end());
     // Each group shows its most typical card's texture; the others show it mirrored where that
     // matches them better.
-    std::vector<int> representative = detail::mostTypical(features, labels);
-    if (byCoverage) {
-        // By coverage: the most typical of the group's fuller half, the cards whose coverage maps
-        // hold at least the group's median share of its union (its members' maps together), so
-        // no card shows a texture much thinner than its own strands. Not the fullest outright:
-        // that is the card whose strands stray most across it, a tangle the whole group would show.
-        const std::size_t groups = representative.size();
-        const std::size_t cells = static_cast<std::size_t>(kCardCoverageAcross * kCardCoverageAlong);
-        std::vector<std::vector<float>> unions(groups, std::vector<float>(cells, 0.0f));
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t c = 0; c < cells; ++c) unions[group[i]][c] = std::max(unions[group[i]][c], coverage[i][c]);
-        }
-        std::vector<float> overlap(n, 0.0f);
-        std::vector<std::vector<float>> overlaps(groups);
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t c = 0; c < cells; ++c) overlap[i] += std::min(coverage[i][c], unions[group[i]][c]);
-            overlaps[group[i]].push_back(overlap[i]);
-        }
-        std::vector<float> median(groups, 0.0f);
-        for (std::size_t g = 0; g < groups; ++g) {
-            std::vector<float>& o = overlaps[g];
-            if (o.empty()) continue;
-            std::nth_element(o.begin(), o.begin() + static_cast<std::ptrdiff_t>(o.size() / 2), o.end());
-            median[g] = o[o.size() / 2];
-        }
-        std::vector<int> fuller(groups, -1);
-        std::vector<std::vector<float>> centers(groups, std::vector<float>(features[0].size(), 0.0f));
-        std::vector<float> counts(groups, 0.0f);
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t d = 0; d < features[i].size(); ++d) centers[group[i]][d] += features[i][d];
-            counts[group[i]] += 1.0f;
-        }
-        for (std::size_t g = 0; g < groups; ++g) {
-            for (float& x : centers[g]) x /= std::max(counts[g], 1.0f);
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            if (overlap[i] < median[group[i]]) continue;
-            int& r = fuller[group[i]];
-            if (r < 0 || distance2(features[i], centers[group[i]]) < distance2(features[static_cast<std::size_t>(r)], centers[group[i]])) {
-                r = static_cast<int>(i);
-            }
-        }
-        for (std::size_t g = 0; g < groups; ++g) {
-            if (fuller[g] >= 0) representative[g] = fuller[g];
-        }
-    }
+    const std::vector<int> representative = detail::mostTypical(features, labels);
     for (std::size_t i = 0; i < n; ++i) {
         const int rep = representative[group[i]];
         if (rep == static_cast<int>(i)) continue;

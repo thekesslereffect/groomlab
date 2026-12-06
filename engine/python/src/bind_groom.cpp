@@ -471,7 +471,6 @@ void bindGroom(py::module_& m) {
         .def_readwrite("volume_normals", &CardSettings::volumeNormals)
         .def_readwrite("variations", &CardSettings::variations)
         .def_readwrite("mirror", &CardSettings::mirror)
-        .def_readwrite("share_by_coverage", &CardSettings::shareByCoverage)
         .def_readwrite("bake_smoothing", &CardSettings::bakeSmoothing)
         .def_readwrite("padding", &CardSettings::padding)
         .def_readwrite("feather_mode", &CardSettings::featherMode)
