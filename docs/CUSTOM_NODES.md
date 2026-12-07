@@ -291,7 +291,10 @@ evaluates it: no library is read to open or render a groom.
   through the helper (`library_nodes`, `edit_graph` `add_node` with a `node:<id>` type and
   `update_library_node`); saving a compound as a node is Maya's and the app's for now.
 - Script nodes: **New Script Node** (Maya's Add Node menu, the app's canvas menu) adds one from
-  `scriptNodeTemplate`, wired after the selected node, and opens its editor. **Edit Node...**
+  `scriptNodeTemplate`, wired after the selected node, and opens its editor. Every host's node
+  search (Tab, right-click the canvas) has it too (Maya `SCRIPT_ENTRY`, the app's `script:new`,
+  Blender's `SCRIPT_ITEM`): there it goes where the search was opened, wired into the search's
+  wire if it has one. **Edit Node...**
   (right-click, its panel; double-click in the app) opens it again. Maya's editor is in the Graph
   Editor's side panel (`groomlab/ui/script_editor.py`, never a dialog): the header as a form
   (label, category, description, author, id, version, writes), the params as a table (name, type,

@@ -1841,6 +1841,8 @@ def _node_items(context):
     # and an exit of each portal.
     out.append(("Dot", "Layout", DOT_ITEM, {}))
     out.append(("Backdrop", "Layout", BACKDROP_ITEM, {}))
+    # New Script Node (Add Node's): a script node from the template, its editor open.
+    out.append(("New Script Node", "Scripts", SCRIPT_ITEM, {}))
     tree = tree_here(context)
     for p in graph_tree.portals_of(tree):
         if p.get("from"):
@@ -1848,7 +1850,7 @@ def _node_items(context):
     return out
 
 
-DOT_ITEM, BACKDROP_ITEM, PORTAL_ITEM = "__dot__", "__backdrop__", "__portal__:"
+DOT_ITEM, BACKDROP_ITEM, PORTAL_ITEM, SCRIPT_ITEM = "__dot__", "__backdrop__", "__portal__:", "__script__"
 
 
 def _matches(items, text):
@@ -1915,9 +1917,21 @@ def _add_node(context, item, at):
             print("GroomLab:", e)
         return None
     before = set(tree.nodes)
-    bpy.ops.node.add_node("EXEC_DEFAULT", type=idname, use_transform=False,
-                          settings=[{"name": k, "value": v} for k, v in settings.items()])
+    script = None
+    if idname == SCRIPT_ITEM:  # a free script node (wired below as any node from the search is)
+        from . import graph, graph_authoring
+        try:
+            script = graph.add_script_node(tree.gl_scalp)
+        except HelperError as e:
+            print("GroomLab:", e)
+            return None
+        graph_authoring._settle(tree.gl_scalp)
+    else:
+        bpy.ops.node.add_node("EXEC_DEFAULT", type=idname, use_transform=False,
+                              settings=[{"name": k, "value": v} for k, v in settings.items()])
     made = [n for n in tree.nodes if n not in before]
+    if script is not None:  # (the tree is rebuilt from the graph: its node by name)
+        made = [n for n in [graph_tree.node_named(tree, script)] if n is not None]
     if not made:
         return None
     node = made[0]
@@ -1939,6 +1953,9 @@ def _add_node(context, item, at):
         except ReferenceError:  # (the wire's node went meanwhile)
             pass
     _push_undo("Add Node")
+    if script is not None:
+        from . import graph_authoring
+        graph_authoring.edit_script(tree.gl_scalp, script, show=True)
     return node
 
 

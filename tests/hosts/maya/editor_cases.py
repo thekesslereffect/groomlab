@@ -400,6 +400,20 @@ class GraphEditorTest(unittest.TestCase):
         self.assertEqual(self.editor.model.param(maps[0], "name"), "freckles")
         self.assertEqual(maps[0], "freckles")
 
+    def test_tab_offers_a_new_script_node(self):
+        # Tab (and right-click on the canvas) finds New Script Node by "script" or "custom": a
+        # script node from the template, its editor open.
+        search = self.ge.NodeSearch(self.editor, (10.0, 20.0))
+        for text in ("script", "new script", "custom code"):
+            search.fill(text)
+            keys = [search.list.item(i).data(0x0100) for i in range(search.list.count())]  # Qt.UserRole
+            self.assertIn(self.ge.SCRIPT_ENTRY, keys, text)
+        before = set(self.editor.model.order)
+        search.choose(self.ge.SCRIPT_ENTRY)
+        made = [n for n in self.editor.model.order if n not in before]
+        self.assertEqual(len(made), 1)
+        self.assertEqual(self.editor.model.node_type(made[0]), "Script")
+
     def test_an_invalid_link_drop_says_why_and_keeps_the_link(self):
         from groomlab.ui.qt import QtCore, QtWidgets
         self.editor.resize(1200, 600)

@@ -1740,6 +1740,7 @@ class PortalItem(QtWidgets.QGraphicsItem):
 MAP_ENTRY = "map:"
 PORTAL_ENTRY = "portal:"  # Tab search's entries for the graph's portals (an exit placed)
 DOT_ENTRY, BACKDROP_ENTRY = "dot:", "backdrop:"  # Tab search's Dot and Backdrop
+SCRIPT_ENTRY = "script:new"  # Tab search's New Script Node (Add Node's, also found by typing)
 PAINTED_MAPS = "Painted maps"
 
 
@@ -1797,6 +1798,11 @@ class NodeSearch(QtWidgets.QFrame):
             self.labels[key] = (label, about)
             self.entries.append((key, "Layout", {"label": label.lower(), "params": "", "about": "", "details": "",
                                                  "keywords": "dot pin portal reroute teleport backdrop frame network box"}))
+        # New Script Node (Add Node's): a script node from the template, its editor open.
+        self.labels[SCRIPT_ENTRY] = ("New Script Node", "A node of your own, written as a short script run per strand "
+                                     "and per point: its editor opens in the side panel")
+        self.entries.append((SCRIPT_ENTRY, "Scripts", {"label": "new script node", "params": "", "about": "", "details": "",
+                                                       "keywords": "script custom code write own node expression scripts"}))
         # The graph's portals: an exit of one placed here (then linked from its nub).
         for p in editor.model.portals if editor.model is not None else []:
             key = PORTAL_ENTRY + p["name"]
@@ -1858,6 +1864,9 @@ class NodeSearch(QtWidgets.QFrame):
             return
         if op_type == BACKDROP_ENTRY:
             self.editor.add_backdrop()
+            return
+        if op_type == SCRIPT_ENTRY:  # where Tab was pressed, wired as a node from the search is
+            self.editor.new_script_node(at=self.at, wire=True, on_link=self.on_link)
             return
         if op_type.startswith(PORTAL_ENTRY):  # an exit of a portal, where Tab was pressed
             self.editor.add_portal_exit(op_type[len(PORTAL_ENTRY):], self.at)
@@ -5410,15 +5419,16 @@ class GraphEditor(QtWidgets.QWidget):
 
     # -- Script nodes (groomlab.nodes, groomlab.ui.script_editor) --------------------------------
 
-    def new_script_node(self, at=None, label="My Script"):
+    def new_script_node(self, at=None, label="My Script", wire=None, on_link=None):
         """New Script Node: a script node from the template, wired after the selected node (as Add
-        Node wires), its editor open in the side panel. Returns its name."""
+        Node wires; `wire` and `on_link` as add_node takes them: Tab search's), its editor open in
+        the side panel. Returns its name."""
         from groomlab import nodes
         if not self.model:
             self.report("Select a groom first: its graph opens here, then add nodes to it")
             return None
         definition = nodes.script_template(label)
-        name = self.add_node("Script", at=at, params={"definition": definition},
+        name = self.add_node("Script", at=at, wire=wire, on_link=on_link, params={"definition": definition},
                              name=self.model.unique_name(nodes.node_name(label)))
         if name:
             self.show_script_editor(name)

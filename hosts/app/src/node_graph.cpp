@@ -3893,6 +3893,18 @@ void NodeGraphView::filterSearch(const QString& text) {
         rows.push_back({rank, order++, QString::fromLatin1(label) + QStringLiteral("    ") + tr("Layout"), tr(about), QString::fromLatin1(key),
                         theme::nodeCategoryColor("utility").lighter(130)});
     }
+    // New Script Node (Add Node's): a script node from the template, its editor open.
+    {
+        const char* about = "A node of your own, written as a short script run per strand and per point: its editor opens";
+        const nlohmann::json entry = {{"type", "script:new"}, {"label", "New Script Node"},
+                                      {"keywords", "script custom code write own node expression scripts"},
+                                      {"categoryTitle", "Scripts"}, {"description", about}};
+        const int rank = nodeSearchRank(text, entry);
+        if (rank >= 0) {
+            rows.push_back({rank, order++, tr("New Script Node") + QStringLiteral("    ") + tr("Scripts"), tr(about),
+                            QStringLiteral("script:new"), theme::nodeCategoryColor("utility").lighter(130)});
+        }
+    }
     // The graph's portals: an exit of one placed here (then linked from its nub).
     for (const std::string& portal : portalNames(document_->viewGraph())) {
         const nlohmann::json entry = {{"type", "portal:" + portal}, {"label", "Portal: " + portal}, {"keywords", "portal teleport link exit"},
@@ -3954,6 +3966,30 @@ void NodeGraphView::addFromSearch() {
     }
     if (type == "backdrop:") {
         addBackdrop(toWidget(searchScene_));
+        return;
+    }
+    if (type == "script:new") {
+        // Where the search was opened, wired as any node from the search is: fed from a dropped
+        // wire's output, or into the wire under the cursor (read before the node changes the wires).
+        GroomDocument::NodeLink link;
+        const bool onWire = wire >= 0 && wireLink(wire, &link.from, &link.output, &link.to, &link.input);
+        const std::string made = newScriptNode(toWidget(searchScene_));
+        const nlohmann::json* spec = made.empty() ? nullptr : document_->nodeSpec(made);
+        if (!spec) return;
+        const nlohmann::json inputs = spec->value("inputs", nlohmann::json::array());
+        const nlohmann::json outputs = spec->value("outputs", nlohmann::json::array());
+        const std::string in = inputs.empty() ? std::string() : inputs.front().value("name", std::string());
+        const std::string out = outputs.empty() ? std::string() : outputs.front().value("name", std::string());
+        if (source && !in.empty()) {
+            document_->connectNodes(source->first, source->second, made, in);
+        } else if (onWire && !in.empty() && !out.empty()) {
+            document_->connectNodes(link.from, link.output, made, in);
+            document_->connectNodes(made, out, link.to, link.input);
+        } else {
+            return;
+        }
+        emit edited();
+        refresh();
         return;
     }
     if (type.rfind("portal:", 0) == 0) {
