@@ -335,7 +335,10 @@ evaluates it: no library is read to open or render a groom.
 
 ## Open questions
 
-1. **Neighbour queries** (a script reading nearby strands): not in phase 2; next. See below.
+1. **Neighbour queries** (a script reading nearby strands): not in phase 2; next. The design:
+   [NEIGHBOR_QUERIES.md](NEIGHBOR_QUERIES.md) (a query the node declares in its header, in place
+   of the `neighbours(radius, count)` sketch below; script names spelled the American way,
+   `neighborPoint`). What it allows: below.
 
 ### What neighbour queries would allow
 
