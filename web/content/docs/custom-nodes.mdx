@@ -289,8 +289,11 @@ drives it per strand or per point, as on built-in nodes), a **Label** and, for a
   no files, no network, no clock (`frame` and `time` read the groom's time, as in expressions).
 - **The same everywhere.** A script gives the same result on every machine and any number of
   threads; strands run side by side, each on its own.
-- **Not yet:** adding or removing strands or points, and the GPU preview: while you drag a parameter or brush guides upstream of a script node, the preview
-  evaluates on the CPU.
+- **Not yet:** adding or removing strands or points, and running scripts on the GPU. A script that
+  writes only colors or channels, from nothing of the strands' shapes (not `P` past the root,
+  `width`, `tangent`, `prev`, `tip`, `length`, `strandPoint` or the neighbors), lets the GPU
+  preview run the nodes above it while you drag; its colors show as its last evaluation made them
+  until you let go. Any other script node previews on the CPU, with everything above it.
 
 A script compiles once per edit. A script that writes only widths, colors or channels keeps every
 point as it came, so an edit to it leaves the points of everything after it as they were (as a

@@ -25,6 +25,7 @@
 #include "groomlab/look/look_cpu.h"
 #include "groomlab/map_ref.h"
 #include "groomlab/math.h"
+#include "groomlab/operator_state.h"
 #include "groomlab/operators.h"
 #include "groomlab/parallel.h"
 #include "groomlab/point_index.h"
@@ -219,6 +220,12 @@ bool channelsOnly(const std::string& type) {
     const GpuNode* node = gpuNode(type);
     return node && node->passThrough;
 }
+// The same for a node: one of those types, or a Script node writing channels only, from nothing
+// of the strands' shapes (scriptHandsPointsOn).
+bool channelsOnly(const Graph& graph, NodeId id) {
+    const Operator& node = graph.node(id);
+    return channelsOnly(node.typeName()) || (node.typeName() == op::kScript && scriptHandsPointsOn(node));
+}
 
 // A Bands node whose colors depend on the strands' shapes: guard hairs picked as the longest (its
 // band colors go by point index, FeatherColor's patterns by vane space, which no stage changes).
@@ -397,7 +404,7 @@ Role roleOf(const GraphDocument& doc, NodeId id, StageKind* kind, std::string* w
         return Role::Refuse;
     }
     if (type == op::kOutput || off || (affect == AffectKind::None && !affectPlugged) || type == op::kSwitch ||
-        (type == op::kResample && evenResample(graph, id)) || channelsOnly(type) ||
+        (type == op::kResample && evenResample(graph, id)) || channelsOnly(graph, id) ||
         // A Resample subdividing by no viewport levels hands its input on in the viewport
         // (subdivideLevels), as one does while a host drags a param (EvalContext::liveDrag: its
         // strands handed on as they came).
@@ -1157,7 +1164,7 @@ bool lookStrands(const GraphDocument& doc, const LookChain& chain, StrandsPtr* b
         const NodeId in = handedFrom(graph, id);
         const StrandsPtr out = cachedStrands(graph, id), taken = inputStrands(graph, id, handedSlot(graph, id));
         const bool same = out && taken &&
-                          (out == taken || (channelsOnly(graph.node(id).typeName()) &&
+                          (out == taken || (channelsOnly(graph, id) &&
                                             out->positions().data() == taken->positions().data() && out->offsets() == taken->offsets()));
         if (!in || !same) {
             *why = "node '" + doc.nameOf(id) + "' changes the strands";

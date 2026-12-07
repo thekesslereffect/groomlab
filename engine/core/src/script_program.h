@@ -106,6 +106,9 @@ struct Program {
     // What it reads beyond the strand.
     bool readsTime = false, readsLongest = false, readsGuides = false, readsScalp = false;
     bool readsNeighbors = false, readsNeighborPoints = false;
+    // Reads the strands' shapes as they came in (their points past the root, widths, tangents,
+    // lengths, other strands): a GPU preview's run above the node would change what it reads.
+    bool readsShape = false;
     std::vector<std::string> neighborChannels;  // channels read off neighbors, by name
 };
 

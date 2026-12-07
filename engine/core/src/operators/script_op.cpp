@@ -26,6 +26,7 @@
 #include "groomlab/field.h"
 #include "groomlab/graph.h"
 #include "groomlab/node_library.h"
+#include "groomlab/operator_state.h"
 #include "groomlab/operators.h"
 #include "groomlab/parts.h"
 #include "groomlab/script.h"
@@ -84,6 +85,22 @@ public:
     bool evaluateIncremental(const EvalContext& ctx, const std::vector<Value>& inputs, const IncrementalInputs& incremental,
                              Value* out, StrandChanges* changed) const override {
         return run(ctx, inputs, &incremental, out, changed);
+    }
+
+    // (operator_state.h scriptHandsPointsOn.)
+    bool handsPointsOn() const {
+        const auto d = definition();
+        if (!d) return false;
+        std::shared_ptr<const Script> script = d->compiled;
+        if (!script) {
+            try {
+                const ExpressionEnvironmentScope none(nullptr);
+                script = std::make_shared<const Script>(d->header.script, d->header.scriptParams, d->header.writes, d->header.neighbors);
+            } catch (const std::exception&) {
+                return false;
+            }
+        }
+        return !script->writesPoints() && !script->writesWidths() && !script->readsShape();
     }
 
 private:
@@ -320,6 +337,11 @@ private:
 };
 
 }  // namespace
+
+bool scriptHandsPointsOn(const Operator& op) {
+    const auto* script = dynamic_cast<const ScriptOp*>(&op);
+    return script && script->handsPointsOn();
+}
 
 void registerScriptOperator(OperatorRegistry& registry) {
     registry.registerType(op::kScript,

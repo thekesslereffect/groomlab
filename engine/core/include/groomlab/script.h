@@ -138,6 +138,11 @@ public:
     bool readsLongest() const;  // `longest`: a value of the whole set
     bool readsNeighbors() const;  // other strands, through its neighbor query
     bool readsNeighborPoints() const;  // every core point (nearestStrandPoint, pointDensity)
+    // Reads the strands' shapes as they came in, past their roots (points, widths, tangents,
+    // lengths, strandPoint, guides, other strands); one writing no P nor width and reading none
+    // of these colors the strands the same however a GPU preview reshapes them above it (but for
+    // `t`, each point's arc share, which a reshape moves a little: as HairColor's along-length).
+    bool readsShape() const;
     std::vector<std::string> channelsRead() const;  // channels it reads by name
 
     // A param's value for a run, in the params' order.

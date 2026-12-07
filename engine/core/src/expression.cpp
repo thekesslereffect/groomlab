@@ -3759,6 +3759,28 @@ Program compile(const std::string& text, const std::vector<ParamInfo>& params, c
         }
         if (ops->size() > 65535) throw ScriptError("the script is too long", 1, 1);
     }
+    // What reads the shapes: the point (P per point; per strand P is the root, which keeps), the
+    // width, the tangent, the point before, the tip, the shape variables, strandPoint, the guides,
+    // the other strands.
+    program.readsShape = program.readsNeighbors || program.readsGuides || program.readsLongest;
+    for (const std::vector<Op>* ops : {&program.strandOps, &program.pointOps}) {
+        const bool perPoint = ops == &program.pointOps;
+        for (const Op& op : *ops) {
+            if (op.kind == Op::Load) {
+                const auto reads = [&](std::uint16_t first, std::uint16_t count) {
+                    return op.channel < first + count && first < op.channel + op.args;
+                };
+                if ((perPoint && reads(script::kSlotP, 3)) || reads(script::kSlotWidth, 1) || reads(script::kSlotTangent, 3) ||
+                    reads(script::kSlotPrevP, 3) || reads(script::kSlotTip, 3)) {
+                    program.readsShape = true;
+                }
+            } else if (op.kind == Op::Variable) {
+                if ((op.code >= kLength && op.code <= kTipZ) || (op.code >= kPX && op.code <= kPZ)) program.readsShape = true;
+            } else if (op.kind == Op::ScriptCall && op.code == script::kStrandPoint) {
+                program.readsShape = true;
+            }
+        }
+    }
     return program;
 }
 

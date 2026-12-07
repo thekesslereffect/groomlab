@@ -523,4 +523,12 @@ double hairFrequencyHz(double lengthCm, double stiffness);
 // How many frames of `state`'s history a Jiggle with `params` reads.
 std::size_t jiggleFramesRead(const ParamSet& params, const JiggleState& state);
 
+// ---- Script -------------------------------------------------------------------------------------
+
+// A Script node (script_op.cpp) whose result has its input's very points and widths and whose
+// channels follow nothing of the strands' shapes (Script::readsShape): a GPU preview runs the
+// stages above it and hands its points on through it, its channels as its last evaluation wrote
+// them (as HairColor's). False for any other operator, and for a script that does not compile.
+bool scriptHandsPointsOn(const Operator& op);
+
 }  // namespace groomlab

@@ -1885,6 +1885,52 @@ TEST_P(LookEngineTest, HairColorHandsTheGpusPointsOn) {
     EXPECT_GPU_MATCHES(g.json(), (gpu::Overrides{{"noise", {{"amplitude", 0.45}}}}), c.json());
 }
 
+// A Script node's params: its definition writing `writes` by `script`.
+std::string scriptAfter(const std::string& script, const std::vector<std::string>& writes) {
+    const nlohmann::json definition = {{"glnode", 1}, {"id", "test.script"}, {"version", 1}, {"label", "Test script"},
+                                       {"category", "Scripts"}, {"description", "A test script"},
+                                       {"inputs", nlohmann::json::array({{{"name", "strands"}, {"type", "Strands"}}})},
+                                       {"output", {{"name", "out"}, {"type", "Strands"}}}, {"params", nlohmann::json::array()},
+                                       {"writes", writes}, {"script", script}};
+    return R"("params": {"definition": )" + nlohmann::json(definition.dump()).dump() + "}";
+}
+
+TEST_P(LookEngineTest, ColorScriptsHandTheGpusPointsOn) {
+    // A script writing colors from nothing of the shapes hands the points on as HairColor does: the
+    // stages above it run on the GPU.
+    LookGraph g;
+    g.after = "Script";
+    g.afterParams = scriptAfter("per point { color = mix([0.9, 0.1, 0.1], [0.1, 0.1, 0.9], t * rand); }", {"color"});
+    LookGraph c = g;
+    c.noise = R"("params": {"amplitude": 0.45, "frequency": 1.0, "octaves": 2})";
+    EXPECT_GPU_MATCHES(g.json(), (gpu::Overrides{{"noise", {{"amplitude", 0.45}}}}), c.json());
+    {
+        GroomSession session(groom(g.json()));
+        ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+        gpu::LookChain chain;
+        std::string why;
+        ASSERT_TRUE(gpu::findLookChain(*session.viewDocument(), &chain, &why)) << why;
+        const NodeId after = session.viewDocument()->nodesByName.at("after");
+        EXPECT_NE(std::find(chain.passOn.begin(), chain.passOn.end(), after), chain.passOn.end());
+    }
+    // Colors from the shapes, or points written: the script ends the run (the CPU's, as before).
+    const std::pair<const char*, const char*> ends[] = {{"per point { color = [P.y, 0, 0]; }", "color"},
+                                                        {"per strand { color = [length, 0, 0]; }", "color"},
+                                                        {"per point { P += [0, 0.1, 0]; }", "P"},
+                                                        {"per point { width = 0.01; }", "width"}};
+    for (const auto& [text, writes] : ends) {
+        SCOPED_TRACE(text);
+        LookGraph e = g;
+        e.afterParams = scriptAfter(text, {writes});
+        GroomSession session(groom(e.json()));
+        ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+        gpu::LookChain chain;
+        std::string why;
+        EXPECT_FALSE(gpu::findLookChain(*session.viewDocument(), &chain, &why));
+        EXPECT_NE(why.find("a script node runs on the CPU"), std::string::npos) << why;
+    }
+}
+
 std::string withParam(const std::string& graphJson, const std::string& name, const std::string& param, const nlohmann::json& value);
 
 TEST_P(LookEngineTest, LengthGivesWhatTheCpuCuts) {

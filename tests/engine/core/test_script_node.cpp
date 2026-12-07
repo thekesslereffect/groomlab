@@ -279,6 +279,36 @@ TEST(ScriptLanguage, ExpressionsStayAsTheyWere) {
     EXPECT_THROW(Expression("per point { P = 1; }"), ExpressionError);  // no blocks in an expression
 }
 
+TEST(ScriptLanguage, KnowsWhatReadsTheShapes) {
+    // What a GPU preview's reshaping above the node would change: the points past the root, widths,
+    // tangents, the shape variables, strandPoint, the other strands. Not the root, t, rand, params.
+    struct Case {
+        const char* text;
+        bool shape;
+    };
+    const Case cases[] = {
+        {"per strand { color = [rand, 0.2, 0.1]; }", false},
+        {"per point { color = mix([1, 0, 0], [0, 0, 1], t); }", false},
+        {"per strand { color = [P.y, 0, 0]; }", false},  // per strand P: the root
+        {"per point { color = [root.x, pointIndex / pointCount, 0]; }", false},
+        {"per point { color = [P.y, 0, 0]; }", true},
+        {"per point { color = [py, 0, 0]; }", true},
+        {"per point { color = [width, 0, 0]; }", true},
+        {"per point { color = tangent; }", true},
+        {"per point { color = prev.P; }", true},
+        {"per strand { color = [length, 0, 0]; }", true},
+        {"per strand { color = tip; }", true},
+        {"per strand { color = [longest, 0, 0]; }", true},
+        {"per point { color = strandPoint(0.5); }", true},
+    };
+    for (const Case& c : cases) {
+        SCOPED_TRACE(c.text);
+        EXPECT_EQ(Script(c.text, {}, {"color"}).readsShape(), c.shape);
+    }
+    ScriptNeighbors query;
+    EXPECT_TRUE(Script("per strand { color = [neighborsFound / 8, 0, 0]; }", {}, {"color"}, query).readsShape());
+}
+
 TEST(ScriptLanguage, APointBlockRunsOnEveryPointRootToTip) {
     const auto in = straightStrands();
     const auto out = runScript("per point { P += [1, 0, 0] * t; }", {"P"}, *in);

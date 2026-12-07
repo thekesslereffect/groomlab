@@ -348,6 +348,7 @@ bool Script::readsTime() const { return impl_ && impl_->program.readsTime; }
 bool Script::readsLongest() const { return impl_ && impl_->program.readsLongest; }
 bool Script::readsNeighbors() const { return impl_ && impl_->program.readsNeighbors; }
 bool Script::readsNeighborPoints() const { return impl_ && impl_->program.readsNeighborPoints; }
+bool Script::readsShape() const { return impl_ && impl_->program.readsShape; }
 
 ScriptNeighborListsPtr Script::neighborLists(const StrandSet& in, const Inputs& inputs, const ScriptNeighborListsPtr& last) const {
     if (!impl_ || !impl_->program.readsNeighbors || !impl_->neighbors) return nullptr;

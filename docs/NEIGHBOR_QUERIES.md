@@ -2,8 +2,9 @@
 # Neighbor queries in script nodes: design
 
 Status: N1, N2 and N3 built 2026-12-06 (the query; lists kept on the node, incremental runs and
-`passes`; point queries). N4 (GPU) not built: script nodes have no GPU path yet (look_chain.cpp
-runs none), so it waits for scripts compiled to the GPU at all. This is the "next" item of docs/CUSTOM_NODES.md (open question 1). It replaces that page's first sketch, `neighbors(radius, count)` as a free function,
+`passes`; point queries). N4 scoped 2026-12-06 ("N4: GPU (scope)" below): N4a built the same
+day (color-only scripts hand the GPU's points on); N4b-N4c (a GPU script stage) parked, the CPU
+being enough until a shape script low in a chain drags slowly. This is the "next" item of docs/CUSTOM_NODES.md (open question 1). It replaces that page's first sketch, `neighbors(radius, count)` as a free function,
 with a query the node declares once. Why is under "Decisions".
 
 ## Goal
@@ -238,8 +239,99 @@ Without `"points": true` both are compile errors that say to ask for them.
    answer. `nearestStrandPoint(p)` (the closest point of another strand near `p`) and
    `pointDensity(p, r)` serve separation and collision-like scripts. These are heavier (an index of
    points, not roots), so the header asks for them separately (`"points": true`).
-4. **N4: GPU.** With script-to-Slang compilation (the Slang CPU pilot's path), the CSR lists go up
-   as buffers and the same script runs in the viewport.
+4. **N4: GPU.** A script stage in the GPU look preview, then the neighbor lists as its buffers.
+   Scoped in the next section.
+
+## N4: GPU (scope)
+
+**Where it stands.** The GPU look preview (engine/gpu) runs a chain of stages, each a kernel in
+look.slang, from a base the CPU evaluated. A Script node is no stage: `roleOf` makes it the run's
+end, so a script anywhere below Clump, Noise and the rest leaves every one of them on the CPU while
+a param is dragged (look_chain.cpp: "a script node runs on the CPU"). The only script-like code on
+the GPU is the expression field interpreter (`fieldProgram`, look.slang `FieldCS`): numbers only,
+one value per strand, 16 stack slots, 256 ops, and only the functions with a GPU code (26 of 93).
+Scripts need much more: vectors, slots kept from point to point, jumps and loops, a per-point block
+along each strand, writes to P and width, ramps, and the script functions.
+
+**Not runtime Slang.** Compiling each script to Slang text and that to a kernel would run scripts at
+full speed, but the hosts ship no Slang compiler (slangc runs at build time), and a compile per
+edit would stall the viewport. So the GPU interprets the script's ops, as the field interpreter
+does. Compiling to Slang can come later if the interpreter is too slow.
+
+**Phases.**
+
+1. **N4a: channel-only scripts hand on (built 2026-12-06).** A script writing only color or
+   channels changes no point. Make it `Role::PassOn`, as HairColor is (`channelsOnly`): the stages
+   above it then run on the GPU. ScriptOp's output shares its input's points (StrandSet copies
+   share positions until written), so the pass-on check holds. One catch, as Bands has: a script
+   whose color reads the shape (P, tangent, strandPoint, the neighbors) would show the color of the
+   CPU's last evaluation while the shape is dragged. Such scripts end the run as before (the
+   CPU's, with what is above them). The compiler records this as `Program::readsShape`
+   (`Script::readsShape`; look_chain.cpp asks `scriptHandsPointsOn`). `t` does not count: a
+   reshape moves the arc shares only a little, as for HairColor's along-length colors. Stray
+   Marker and the crowding example read neighbors, so they still end the run; a tint by `t`,
+   `rand`, the root or a param passes on.
+2. **N4b: the script stage (the bulk, about 4 to 6 days).** `StageKind::Script` and `ScriptCS` in
+   look.slang, interpreting the program's ops.
+   - **One thread per strand.** A strand's run is serial: locals keep their values from one point
+     to the next, and `prevP` is this run's point before. Each thread runs the per strand block,
+     then the per point block along its strand.
+   - **Encoding.** The ops of both blocks go up as one buffer, one `uint4` per op (kind, code,
+     args, results, slot or jump target, value bits). Ramps and curves go up as sampled tables
+     (256 entries), params as the slots' starting values. Dragging a script's param is then a new
+     constant, with no new program: the script node's own sliders drag on the GPU.
+   - **Limits, each a refusal with a why.** 64 slots and a 32-float stack per thread (slots past
+     that would spill to memory), the CPU's step budget per block (kScriptStepBudget; a strand past
+     it is handed on unchanged, and the CPU's evaluation reports the error when the drag ends).
+   - **Variables.** The point variables (t, pt, px, py, pz, pointIndex) are made in the kernel. The
+     strand variables the program reads (root, UV, rand, id, shape...) are made on the CPU once per
+     base and go up as a table holding only those the program reads.
+   - **Functions.** Number functions use `fieldCall`'s codes. The rest get GPU codes in turn,
+     starting with what shipped nodes use: the vector functions (dot, cross, length, normalize,
+     rotate...), then the noise family (noise, snoise, vnoise, fbm, turbulence, cellnoise,
+     voronoi). The expression noise is not the Noise node's lattice noise, so it is ported to Slang
+     beside it, bit for bit as the Slang CPU pilot did. A script calling a function without a GPU
+     code refuses and names it.
+   - **Script functions.** `strandPoint` reads the stage's input buffer (with arc shares from a
+     small pre-pass). `rampParam` reads its table. `guidePoint`, `scalpNormal`, `closestOnScalp` and
+     `map()` refuse at first ("reads the guides", "reads the scalp"); guides can go up later as
+     Interpolate's do.
+   - **Writes.** P and width go to the run's buffers. Color and channel writes of a script that
+     also moves points stay the CPU's last (the N4a rule).
+3. **N4c: neighbors on the GPU (about 2 to 3 days).** The stage takes the node's kept lists
+   (`ScriptOp::lists_`) the way BlendNeighbors takes `blendNeighborsState`: offsets, found,
+   distances, weights, reach and groupOf as buffers. The lists hold for the whole drag, because the
+   roots come from the base, which the CPU made. Arc shares and lengths per strand come from the
+   pre-pass, on the stage's input (the neighbor functions read the strands as they came in, as on
+   the CPU). Root normals and neighbor channels go up from the CPU. The aggregates loop over at most
+   32 entries. `passes` runs the stage that many times, ping-ponging two buffers. When the node has
+   no kept lists yet (never evaluated), it refuses with a why.
+4. **N4d: point queries stay on the CPU.** A script with `"points": true` ends the run. A GPU point
+   index (a hashed grid built per pass) is possible but not worth it until a script needs it live.
+
+**Tests.**
+- The CPU engine runs look.slang as C++, so ScriptCS has a CPU twin. A conformance test runs every
+  shipped script node and a set of test scripts (loops, ramps, vectors, every function with a GPU
+  code, the neighbor functions, passes) through both `expression.cpp` and ScriptCS on the CPU engine,
+  equal within a small tolerance.
+- GPU tests (label `gpu`): the D3D11 and OpenGL runs match the CPU engine within the tolerance the
+  other stages use.
+- Look chain tests: a channel-only script passes on, a shape-reading color script refuses with its
+  why, a script below Clump lets Clump run on the GPU, and each refusal (slots, functions, guides,
+  scalp, points) names its reason.
+
+**Risks.**
+- **Two interpreters.** expression.cpp stays the reference (the node evaluates there; it has the
+  whole language), and ScriptCS runs a subset. They can drift. The conformance test is the guard,
+  and every new function lands with its GPU code or a refusal.
+- **Divergence and registers.** Each thread (a strand) takes its own branches, and 64 slots
+  with a 32-float stack is heavy. Expect script stages to be slower per point than built-in ones.
+  This is fine for a preview; slow cases stay on the CPU by refusal.
+- **Metal.** No Metal backend yet (look_engine_none.cpp), so macOS keeps the CPU preview, as for
+  every stage.
+
+**Total:** about 1.5 to 2 weeks. N4a alone is worth shipping first: script color nodes stop cutting
+the GPU preview of everything above them.
 
 ## Tests
 
