@@ -452,6 +452,15 @@ public:
                           "Drawn parts are borders: no cell crosses one, and a row of cells grows along each side of it"}
                     .in("Cells")
                     .when("shape", {"voronoi"}),
+                ParamSpec{"partsGap", 0.08,
+                          "The gap at a drawn part: a share of the distance between the cells across it, as gap is "
+                          "between neighbours (0: the two rows meet on the part)",
+                          "fraction"}
+                    .range(0, 0.9)
+                    .soft(0, 0.3)
+                    .named("Parts Gap")
+                    .in("Cells")
+                    .when("respectParts", {"true"}),
                 ParamSpec{"symmetry", false,
                           "The cells on the axis' negative side mirror those on its positive side (about the plane "
                           "through the origin)"}
@@ -812,7 +821,7 @@ private:
         std::string material;
         std::uint8_t cellType = 0;
         std::int8_t symmetryAxis = -1;
-        float relax = 0.0f, stretch = 1.0f, wobble = 0.0f, centerLine = 0.0f;
+        float relax = 0.0f, stretch = 1.0f, wobble = 0.0f, centerLine = 0.0f, partsGap = 0.0f;
         if (scales) {
             const std::string preview = params().getString("preview");
             if (preview != "auto" && preview != "meshes" && preview != "quads") {
@@ -837,6 +846,7 @@ private:
                 relax = static_cast<float>(params().getDouble("relax"));
                 stretch = static_cast<float>(params().getDouble("stretch"));
                 wobble = static_cast<float>(params().getDouble("wobble"));
+                partsGap = std::clamp(static_cast<float>(params().getDouble("partsGap")), 0.0f, 0.9f);
                 if (symmetry) {
                     const std::string axisName = params().getString("symmetryAxis");
                     if (axisName != "x" && axisName != "y" && axisName != "z") throw GraphError("Scales: symmetryAxis must be x, y or z");
@@ -985,6 +995,7 @@ private:
                         inst.bulgeLean = d.bulgeLean;
                         inst.bevel = d.bevel;
                         inst.affect = d.affect;
+                        inst.partsGap = partsGap;
                     }
                     // The normal the node sees, for a host placing it without the scalp.
                     inst.direction = scalp && scalp->contains(root) ? scalp->normal(root) : Vec3f{0, 1, 0};

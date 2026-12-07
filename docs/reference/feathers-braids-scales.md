@@ -378,13 +378,16 @@ fits cells together.
   shrink everywhere a size or its map says, still fitted to their neighbours. Cells stay inside the
   skin's open edges (cut along them, half a gap in). With `respectParts` (on by default) drawn
   parts are borders too: no cell crosses one, and a row of cells grows along each side of it (the
-  two rows' cells share their edges with the line); past a part's end the cells run round it. `cellType` `classic` (straight edges),
+  two rows' cells share their edges with the line); past a part's end the cells run round it.
+  `partsGap` is the gap at a part, a share of the distance between the cells across it as `gap` is
+  between neighbours (0: the two rows meet on the part). `cellType` `classic` (straight edges),
   `stretched` (`stretch` times as long along the flow as across) or `organic` (edges wavering by
   `wobble`, both sides of an edge alike, so the cells still fit); `relax` evens them out toward a
   honeycomb (up to 8 Lloyd steps). Each cell is a closed plate: its outline with `smoothCorners` rounded
   (0 sharp to 1 round all the way; edges much shorter than the cell merge into a corner first), a
   wall `thickness` high (over the cell's radius), a top domed by `bulge` (0 by default: flat; its
-  rings round off toward the peak, so no crease runs up from a corner) whose peak leans along the
+  outline evenly spaced, its rings rounding off toward a patch of quads at the peak, so no crease
+  runs up from a corner) whose peak leans along the
   flow by `bulgeLean` (the strands' direction: flow arrows, guides; a Bend after the Flow node combs
   it its own way), then a
   `bevel` cut into the top's edge (0: a sharp edge, sharp normals; above 0 the edge's normals
@@ -392,8 +395,8 @@ fits cells together.
   strand's root color in the middle to its tip color at the rim. `gap`, `thickness`,
   `smoothCorners`, `bulge`, `bulgeLean`, `bevel` and `size` are mappable. **Symmetry:** with `symmetry` on, the cells on the
   negative side of `symmetryAxis` mirror those on its positive side (about the plane through the
-  origin); along the plane `centerLine` of the cells sit on it (1: the line is all cells sitting
-  on it), the rest pair across it; `symmetryAffect` (mappable, paintable) is where the symmetry
+  origin); along the plane `centerLine` of the cells sit on it (1: the line is all single cells
+  sitting on it, none pairing across it), the rest pair across it; `symmetryAffect` (mappable, paintable) is where the symmetry
   holds (0: random cells there). The cells' mesh is made again only when a cell, the skin or the
   strands' colors change (about 0.1 s per 1,000 cells).
 - **Viewport:** the scales draw as lit meshes in their own colors (DirectX 11 and OpenGL).

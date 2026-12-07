@@ -166,7 +166,7 @@ std::uint64_t InstanceSet::hashInstance(std::uint64_t h, const Instance& i) {
         if (i.plateLength >= 0.0f || i.breadth >= 0.0f) h = hashFloat(hashFloat(hashCombine(h, 0x512Eu), i.plateLength), i.breadth);
         if (i.voronoi) {  // (plates hash as they always did)
             h = hashCombine(h, 0x7020u + i.cellType + (static_cast<std::uint64_t>(static_cast<std::uint8_t>(i.symmetryAxis)) << 8));
-            for (const float v : {i.relax, i.stretch, i.wobble, i.centerLine, i.gap, i.thickness, i.corners, i.bulge, i.bulgeLean, i.bevel, i.affect}) {
+            for (const float v : {i.relax, i.stretch, i.wobble, i.centerLine, i.gap, i.thickness, i.corners, i.bulge, i.bulgeLean, i.bevel, i.affect, i.partsGap}) {
                 h = hashFloat(h, v);
             }
         }

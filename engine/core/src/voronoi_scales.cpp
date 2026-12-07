@@ -27,7 +27,7 @@ constexpr float kFacing = 0.3f;
 // Corners: an edge shorter than this of the cell's radius (times the corners) is merged into a corner.
 constexpr float kShortEdge = 0.35f;
 // The bulge's peak at bulgeLean 1: this share of the way from the middle to the rim along the flow.
-constexpr float kMostLean = 0.75f;
+constexpr float kMostLean = 0.95f;
 
 using P2 = std::array<float, 2>;
 using Poly = std::vector<P2>;
@@ -60,6 +60,7 @@ struct Site {
     float spacing = 1.0f;  // the distance to its neighbours it asks for (its size times the strands')
     std::int64_t partner = -1;
     bool centered = false;
+    bool row = false;  // one of a row along a part (kept however near its row's others)
     Vec3f across() const { return along.cross(n); }
 };
 
@@ -213,7 +214,7 @@ public:
                         if (it == grid.end()) continue;
                         for (const std::uint32_t o : it->second) {
                             const Site& kept = sites_[o];
-                            const float apart = kKeep * 0.5f * (c.spacing + kept.spacing);
+                            const float apart = (c.row && kept.row ? kKeepRows : kKeep) * 0.5f * (c.spacing + kept.spacing);
                             if ((kept.p - c.p).dot(kept.p - c.p) < apart * apart && kept.n.dot(c.n) > kFacing) {
                                 clear = false;
                                 break;
@@ -235,6 +236,11 @@ public:
         if (axis < 0 || axis > 2) return;
         std::vector<Site> out;
         out.reserve(sites_.size() * 2);
+        std::vector<Site> sitting;  // the cells sitting on the plane so far
+        // The band along the plane whose cells may sit on it, in the cells' own spacings: half of
+        // one up to a centerLine of 0.5, a whole one at 1 (the line all cells sitting on it, no pair
+        // left near enough to meet across it).
+        const float bandShare = 0.5f + std::max(0.0f, std::min(settings_.centerLine, 1.0f) - 0.5f);
         for (Site s : sites_) {
             const InstanceSet::Instance& inst = instanceOf(s);
             const bool symmetric = unitFloat(hash64(s.id ^ 0x5E3317ull)) < std::clamp(inst.affect, 0.0f, 1.0f);
@@ -243,20 +249,26 @@ public:
                 continue;
             }
             const float a = component(s.p, axis);
-            if (a < 0.0f) continue;  // its place taken by a mirror of the other side's
-            // Along the plane: on it (centerLine of them), else a pair across it far enough apart
-            // to make two whole cells, never two slivers.
-            const float band = 0.5f * spacing_;
-            if (a < band && unitFloat(hash64(s.id ^ 0xCE47E5ull)) < settings_.centerLine) {
+            // Along the plane, either side: on it (centerLine of them; one where two would crowd),
+            // else a pair across it far enough apart to make two whole cells, never two slivers.
+            if (std::abs(a) < bandShare * s.spacing && unitFloat(hash64(s.id ^ 0xCE47E5ull)) < settings_.centerLine) {
                 component(s.p, axis) = 0.0f;
                 snap(s);
                 component(s.p, axis) = 0.0f;
+                bool crowded = false;
+                for (const Site& o : sitting) {
+                    const float apart = kKeep * 0.5f * (s.spacing + o.spacing);
+                    crowded = crowded || (o.p - s.p).dot(o.p - s.p) < apart * apart;
+                }
+                if (crowded) continue;
                 s.centered = true;
+                sitting.push_back(s);
                 out.push_back(s);
                 continue;
             }
-            if (a < kPairApart * spacing_) {
-                component(s.p, axis) = kPairApart * spacing_;
+            if (a < 0.0f) continue;  // its place taken by a mirror of the other side's
+            if (a < kPairApart * s.spacing) {
+                component(s.p, axis) = kPairApart * s.spacing;
                 snap(s);
             }
             out.push_back(s);
@@ -286,7 +298,7 @@ public:
                 if (s.partner >= 0) continue;
                 s.p = moved[i];
                 if (axis >= 0 && s.centered) component(s.p, axis) = 0.0f;
-                if (axis >= 0 && hasMirror(i)) component(s.p, axis) = std::max(component(s.p, axis), kPairApart * spacing_);
+                if (axis >= 0 && hasMirror(i)) component(s.p, axis) = std::max(component(s.p, axis), kPairApart * s.spacing);
                 snap(s);
                 if (axis >= 0 && s.centered) component(s.p, axis) = 0.0f;
             }
@@ -339,10 +351,12 @@ public:
             clip(poly, qx / l, qy / l, c, scratch);
         }
         clipToBorder(s, stretch, gap, poly, scratch);
-        // At a part: half a gap from it, as from a neighbour across it.
+        // At a part: partsGap of the way to it off it, as a neighbour's gap (a share of the distance
+        // between the two cells across it: twice this one's to the part).
+        const float partsGap = gaps ? std::clamp(inst.partsGap, 0.0f, 0.9f) : 0.0f;
         for (const Cut& cut : cuts) {
             if (poly.empty()) break;
-            clip(poly, cut.nrm[0], cut.nrm[1], cut.c - 0.5f * gap * s.spacing, scratch);
+            clip(poly, cut.nrm[0], cut.nrm[1], cut.c * (1.0f - partsGap), scratch);
         }
         if (poly.size() < 3) return false;
         for (P2& p : poly) p[1] *= stretch;
@@ -384,6 +398,7 @@ private:
     static constexpr float kMostSize = 20.0f;
     static constexpr int kMostCandidates = 50;
     static constexpr float kKeep = 0.8f;          // two sites closer than this of their spacings: one goes
+    static constexpr float kKeepRows = 0.4f;      // two of the parts' rows (where parts meet)
 
     // The skin's open edges (each with its triangle on one side): the cells stay inside them.
     struct Edge {
@@ -548,42 +563,61 @@ private:
                 *p = line[k] + (line[k + 1] - line[k]) * u;
                 *tangent = (line[k + 1] - line[k]).normalized();
             };
-            float d = 0.0f;
-            for (std::uint64_t n = 0; d < length; ++n) {
+            // Walked in small steps; on each side the line half a cell off it, a cell placed every
+            // cell's spacing along that (so a curve's inside row is as full as its outside's).
+            // The row's cell at distance d along the line on side `sign`: half its spacing off the
+            // line (the nearest strand's size); false where the line has no side (along the normal).
+            auto rowCell = [&](float d, int sign, Site* out) {
                 Vec3f p, tangent;
-                pointAt(std::min(d, length), &p, &tangent);
+                pointAt(d, &p, &tangent);
                 std::size_t nearest = 0;
                 float dist2 = 0.0f;
-                if (index_.kNearest(p, 1, &nearest, &dist2) == 0) break;
+                if (index_.kNearest(p, 1, &nearest, &dist2) == 0) return false;
                 const Site& root = roots[nearest];
                 const float step = std::clamp(instanceOf(root).scale, kLeastSize, kMostSize) * spacing_;
-                float middle = d + 0.5f * step;
-                if (middle > length) {
-                    if (n > 0) break;
-                    middle = 0.5f * length;  // a part shorter than a cell: one pair at its middle
-                }
-                pointAt(middle, &p, &tangent);
                 Vec3f normal = root.n;
                 if (skin_) {
                     const SurfacePoint sp = skin_->closestPoint(p, 4.0f * spacing_);
                     if (sp.root.face >= 0 && sp.normal.length() > 1e-6f) normal = sp.normal.normalized();
                 }
-                Vec3f side = tangent.cross(normal);
-                if (side.length() <= 1e-12f) {
-                    d += step;
-                    continue;
+                const Vec3f across = tangent.cross(normal);
+                if (across.length() <= 1e-12f) return false;
+                *out = root;
+                out->p = p + across.normalized() * (static_cast<float>(sign) * 0.5f * step);
+                out->spacing = step;
+                out->partner = -1;
+                out->centered = false;
+                out->row = true;
+                return true;
+            };
+            const float stride = 0.1f * spacing_;
+            for (const int sign : {1, -1}) {
+                Vec3f before;
+                bool started = false;
+                float travelled = 0.0f, next = -1.0f;
+                std::uint64_t n = 0;
+                for (float d = 0.0f;; d += stride) {
+                    const float dd = std::min(d, length);
+                    Site c;
+                    if (rowCell(dd, sign, &c)) {
+                        if (started) travelled += (c.p - before).length();
+                        before = c.p;
+                        started = true;
+                        if (next < 0.0f) next = 0.5f * c.spacing;
+                        if (travelled >= next) {
+                            c.id = hashCombine(hashCombine(hash64(0x9A27ull + w), n), sign > 0 ? 1u : 2u);
+                            if (snapInside(c)) rows.push_back(c);
+                            ++n;
+                            next = travelled + c.spacing;
+                        }
+                    }
+                    if (dd >= length) break;
                 }
-                side = side.normalized();
-                for (const int sign : {1, -1}) {
-                    Site c = root;
-                    c.p = p + side * (static_cast<float>(sign) * 0.5f * step);
-                    c.spacing = step;
-                    c.id = hashCombine(hashCombine(hash64(0x9A27ull + w), n), sign > 0 ? 1u : 2u);
-                    c.partner = -1;
-                    c.centered = false;
+                Site c;
+                if (n == 0 && rowCell(0.5f * length, sign, &c)) {  // a part shorter than half a cell
+                    c.id = hashCombine(hashCombine(hash64(0x9A27ull + w), 0u), sign > 0 ? 1u : 2u);
                     if (snapInside(c)) rows.push_back(c);
                 }
-                d += step;
             }
         }
         return rows;
@@ -754,6 +788,78 @@ Poly rounded(const Poly& poly, float corners, int steps) {
     return out;
 }
 
+// The outline as 4n points (n from its perimeter: about a quarter of its radius apart), its corners
+// (turning more than 25 degrees) where they are and the other points even along it between them: the
+// rings and the peak's patch (n x n quads) of a domed top, without loops crowding where the
+// rounded corners had many points.
+Poly evenOutline(const Poly& poly, float rho, int* side) {
+    const std::size_t count = poly.size();
+    *side = 0;
+    if (count < 3 || !(rho > 0.0f)) return poly;
+    std::vector<float> lengths(count);
+    float perimeter = 0.0f;
+    for (std::size_t k = 0; k < count; ++k) {
+        const P2& a = poly[k];
+        const P2& b = poly[(k + 1) % count];
+        lengths[k] = std::hypot(b[0] - a[0], b[1] - a[1]);
+        perimeter += lengths[k];
+    }
+    if (!(perimeter > 0.0f)) return poly;
+    std::vector<std::size_t> corners;
+    for (std::size_t k = 0; k < count; ++k) {
+        const P2& a = poly[(k + count - 1) % count];
+        const P2& v = poly[k];
+        const P2& b = poly[(k + 1) % count];
+        const float ux = v[0] - a[0], uy = v[1] - a[1], wx = b[0] - v[0], wy = b[1] - v[1];
+        if (std::abs(std::atan2(ux * wy - uy * wx, ux * wx + uy * wy)) > 0.44f) corners.push_back(k);
+    }
+    int n = std::clamp(static_cast<int>(std::lround(perimeter / (4.0f * 0.26f * rho))), 3, 10);
+    while (static_cast<std::size_t>(4 * n) < corners.size()) ++n;
+    *side = n;
+    const std::size_t total = static_cast<std::size_t>(4 * n);
+    if (corners.empty()) corners.push_back(0);
+    // The spans from corner to corner, each its corner and points by its length (largest remainders).
+    const std::size_t spans = corners.size();
+    std::vector<float> spanLength(spans, 0.0f);
+    for (std::size_t c = 0; c < spans; ++c) {
+        std::size_t edges = (corners[(c + 1) % spans] + count - corners[c]) % count;
+        if (edges == 0) edges = count;  // one corner: the whole outline
+        for (std::size_t e = 0; e < edges; ++e) spanLength[c] += lengths[(corners[c] + e) % count];
+    }
+    const std::size_t extra = total - spans;
+    std::vector<std::size_t> points(spans, 1);
+    std::vector<std::pair<float, std::size_t>> remainders;
+    std::size_t given = 0;
+    for (std::size_t c = 0; c < spans; ++c) {
+        const float share = static_cast<float>(extra) * spanLength[c] / perimeter;
+        const auto whole = static_cast<std::size_t>(std::floor(share));
+        points[c] += whole;
+        given += whole;
+        remainders.emplace_back(-(share - static_cast<float>(whole)), c);
+    }
+    std::sort(remainders.begin(), remainders.end());
+    for (std::size_t r = 0; given < extra && r < remainders.size(); ++r, ++given) ++points[remainders[r].second];
+    Poly out;
+    out.reserve(total);
+    for (std::size_t c = 0; c < spans; ++c) {
+        // Along the outline from the corner, every spanLength / points.
+        std::size_t k = corners[c];
+        float along = 0.0f;  // the outline's length from the corner to vertex k
+        for (std::size_t j = 0; j < points[c]; ++j) {
+            const float want = spanLength[c] * static_cast<float>(j) / static_cast<float>(points[c]);
+            while (along + lengths[k] < want) {
+                along += lengths[k];
+                k = (k + 1) % count;
+            }
+            const P2& a = poly[k];
+            const P2& b = poly[(k + 1) % count];
+            const float u = lengths[k] > 0.0f ? std::clamp((want - along) / lengths[k], 0.0f, 1.0f) : 0.0f;
+            out.push_back({a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u});
+        }
+    }
+    return out;
+}
+
 // How far from `c` the outline is in direction (dx, dy) (unit): where the ray leaves it.
 float reachAlong(const Poly& outline, const P2& c, float dx, float dy) {
     float best = 0.0f;
@@ -779,23 +885,12 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     if (!tiling.polygon(i, true, &cell)) return;
     const int steps = inst.cellType == 2 ? 2 : 5;
     Poly outline = rounded(cell, inst.corners, steps);
-    // A domed top: long edges in pieces, so its rings have points all round to curve through.
-    if (!flat && inst.bulge > 0.0f && outline.size() >= 3) {
-        const float most = 0.3f * std::sqrt(std::abs(areaOf(outline, nullptr)) / kPi);
-        if (most > 0.0f) {
-            Poly dense;
-            dense.reserve(outline.size() * 2);
-            for (std::size_t k = 0; k < outline.size(); ++k) {
-                const P2& a = outline[k];
-                const P2& b = outline[(k + 1) % outline.size()];
-                const int pieces = std::clamp(static_cast<int>(std::ceil(std::hypot(b[0] - a[0], b[1] - a[1]) / most)), 1, 8);
-                for (int j = 0; j < pieces; ++j) {
-                    const float u = static_cast<float>(j) / static_cast<float>(pieces);
-                    dense.push_back({a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u});
-                }
-            }
-            outline.swap(dense);
-        }
+    // A mesh's top: the outline even (4 x side points), for its rings and the peak's patch.
+    int side = 0;
+    if (!flat && outline.size() >= 3) {
+        const float area0 = areaOf(outline, nullptr);
+        if (area0 <= 0.0f) return;
+        outline = evenOutline(outline, std::sqrt(area0 / kPi), &side);
     }
     P2 c;
     const float area = areaOf(outline, &c);
@@ -839,7 +934,6 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     const float bulge = std::max(inst.bulge, 0.0f) * 0.5f * rho;
     const float inner = rho > 0.0f ? std::max(1.0f - bevel / rho, 0.05f) : 1.0f;  // the bevel's inner ring
     const float domeTop = !flat && bevel > 0.0f ? inner : 1.0f;                       // the dome's outer ring
-    const int domeRings = flat ? 0 : bulge > 0.0f ? 5 : 0;
     // The bulge's peak, leaning along the flow (local +y) toward the rim by bulgeLean of the way.
     const float lean = std::clamp(inst.bulgeLean, 0.0f, 1.0f) * kMostLean * reachAlong(outline, c, 0.0f, 1.0f);
     const P2 peakShift{0.0f, bulge > 0.0f ? lean : 0.0f};
@@ -854,6 +948,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
         float z;
         int group;
         float t;
+        float f = 0.0f;  // (the peak's patch) that share of the way on to the outline's next place
     };
     std::vector<Vertex> verts;
     std::vector<std::uint32_t>& tris = plate->triangles;
@@ -883,6 +978,76 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
             }
         }
     };
+    // The peak: side x side quads inside ring `edge` (at sEdge), a square laid onto the disc by the
+    // elliptical grid mapping, its boundary that ring's vertices; four three-edge corners round it.
+    auto peakPatch = [&](std::uint32_t edge, float sEdge) {
+        const int n = side;
+        // The ring's vertex at the square's corner (-1, -1): the one most that way.
+        std::size_t offset = 0;
+        float best = -2.0f;
+        for (std::size_t k = 0; k < m; ++k) {
+            const float d = -(toward[k][0] + toward[k][1]);
+            if (d > best) {
+                best = d;
+                offset = k;
+            }
+        }
+        auto boundaryOf = [&](int i, int j) {  // counter-clockwise from (0, 0); -1 inside
+            if (j == 0) return i;
+            if (i == n) return n + j;
+            if (j == n) return 3 * n - i;
+            if (i == 0) return 4 * n - j;
+            return -1;
+        };
+        auto disc = [&](int i, int j) {
+            const float a = 2.0f * static_cast<float>(i) / static_cast<float>(n) - 1.0f;
+            const float b = 2.0f * static_cast<float>(j) / static_cast<float>(n) - 1.0f;
+            return P2{a * std::sqrt(std::max(0.0f, 1.0f - 0.5f * b * b)), b * std::sqrt(std::max(0.0f, 1.0f - 0.5f * a * a))};
+        };
+        const int around = 4 * n;
+        std::vector<float> angle(static_cast<std::size_t>(around));
+        for (int j = 0; j <= n; ++j) {
+            for (int i = 0; i <= n; ++i) {
+                const int b = boundaryOf(i, j);
+                if (b < 0) continue;
+                const P2 d = disc(i, j);
+                angle[static_cast<std::size_t>(b)] = std::atan2(d[1], d[0]);
+            }
+        }
+        for (std::size_t b = 1; b < angle.size(); ++b) {
+            while (angle[b] < angle[b - 1]) angle[b] += 2.0f * kPi;
+        }
+        std::vector<std::uint32_t> id(static_cast<std::size_t>((n + 1) * (n + 1)));
+        for (int j = 0; j <= n; ++j) {
+            for (int i = 0; i <= n; ++i) {
+                const int b = boundaryOf(i, j);
+                std::uint32_t& v = id[static_cast<std::size_t>(j * (n + 1) + i)];
+                if (b >= 0) {
+                    v = edge + static_cast<std::uint32_t>((static_cast<std::size_t>(b) + offset) % m);
+                    continue;
+                }
+                const P2 d = disc(i, j);
+                const float r = std::min(std::hypot(d[0], d[1]), 1.0f);
+                float phi = std::atan2(d[1], d[0]);
+                while (phi < angle[0]) phi += 2.0f * kPi;
+                while (phi >= angle[0] + 2.0f * kPi) phi -= 2.0f * kPi;
+                std::size_t at = 0;
+                while (at + 1 < angle.size() && angle[at + 1] <= phi) ++at;
+                const float next = at + 1 < angle.size() ? angle[at + 1] : angle[0] + 2.0f * kPi;
+                const float f = next > angle[at] ? std::clamp((phi - angle[at]) / (next - angle[at]), 0.0f, 1.0f) : 0.0f;
+                const float sv = r * sEdge;
+                verts.push_back({sv, static_cast<int>((at + offset) % m), domeAt(sv), 0, 1.0f - sv, f});
+                v = static_cast<std::uint32_t>(verts.size() - 1);
+            }
+        }
+        for (int j = 0; j < n; ++j) {
+            for (int i = 0; i < n; ++i) {
+                const std::uint32_t p00 = id[static_cast<std::size_t>(j * (n + 1) + i)], p10 = id[static_cast<std::size_t>(j * (n + 1) + i + 1)];
+                const std::uint32_t p11 = id[static_cast<std::size_t>((j + 1) * (n + 1) + i + 1)], p01 = id[static_cast<std::size_t>((j + 1) * (n + 1) + i)];
+                tris.insert(tris.end(), {p00, p10, p11, p00, p11, p01});
+            }
+        }
+    };
     // (Each ring and middle made in its own statement: the vertices' order is the same on every
     // compiler.)
     if (flat) {
@@ -901,13 +1066,24 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
             last = next;
             top = inner;
         }
-        for (int r = 1; r <= domeRings; ++r) {
-            const float sr = top * (1.0f - static_cast<float>(r) / static_cast<float>(domeRings + 1));
-            const std::uint32_t next = ring(sr, domeAt(sr), 0);
-            band(last, next);
-            last = next;
+        if (side >= 3 && m == static_cast<std::size_t>(4 * side)) {
+            // The dome's rings to the peak's patch (half way in), as far apart as the patch's rows
+            // (a flat top: none between), then the patch.
+            const float sEdge = 0.5f * top;
+            const float row = 2.0f * sEdge / static_cast<float>(side);
+            const int between = bulge > 0.0f ? std::max(0, static_cast<int>(std::ceil((top - sEdge) / row - 1e-3f)) - 1) : 0;
+            for (int r = 1; r <= between; ++r) {
+                const float sr = top - (top - sEdge) * static_cast<float>(r) / static_cast<float>(between + 1);
+                const std::uint32_t next = ring(sr, domeAt(sr), 0);
+                band(last, next);
+                last = next;
+            }
+            const std::uint32_t edge = ring(sEdge, domeAt(sEdge), 0);
+            band(last, edge);
+            peakPatch(edge, sEdge);
+        } else {
+            fan(last, middle(thickness + bulge, 0), false);
         }
-        fan(last, middle(thickness + bulge, 0), false);
         // The wall. Without a bevel its own vertices: a sharp edge round the top. With one it shares
         // the rim's, so the edge's normals soften with the bevel.
         if (rim > 1e-6f * rho) {
@@ -925,15 +1101,22 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     // Normals on the plane (area-weighted, per group: each vertex its own group's faces).
     // A ring's point: the outline scaled about the middle, shifted toward the leaning peak the
     // nearer the peak it is.
+    auto ringAt = [&](float s, std::size_t k) {
+        float w = s < domeTop ? std::clamp(1.0f - s / domeTop, 0.0f, 1.0f) : 0.0f;
+        w = w * w * (3.0f - 2.0f * w);
+        const float r = s * (radius[k] + (oval[k] - radius[k]) * w);
+        return P2{c[0] + toward[k][0] * r, c[1] + toward[k][1] * r};
+    };
     auto local = [&](const Vertex& v) {
         const float toPeak = 1.0f - v.s;
         P2 base = c;
         if (v.k >= 0) {
             const auto k = static_cast<std::size_t>(v.k);
-            float w = v.s < domeTop ? std::clamp(1.0f - v.s / domeTop, 0.0f, 1.0f) : 0.0f;
-            w = w * w * (3.0f - 2.0f * w);
-            const float r = v.s * (radius[k] + (oval[k] - radius[k]) * w);
-            base = {c[0] + toward[k][0] * r, c[1] + toward[k][1] * r};
+            base = ringAt(v.s, k);
+            if (v.f > 0.0f) {
+                const P2 on = ringAt(v.s, (k + 1) % m);
+                base = {base[0] + (on[0] - base[0]) * v.f, base[1] + (on[1] - base[1]) * v.f};
+            }
         }
         return Vec3f{base[0] + peakShift[0] * toPeak, base[1] + peakShift[1] * toPeak, v.z};
     };
@@ -948,7 +1131,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     // Laid onto the skin: each place on the plane once (the rings at the outline share theirs).
     const Vec3f e1 = s.across(), e2 = s.along;
     const float reach = 2.0f * rho + tiling.spacing() + std::abs(inst.offset);
-    std::map<std::pair<float, int>, std::pair<Vec3f, Vec3f>> laid;
+    std::map<std::tuple<float, int, float>, std::pair<Vec3f, Vec3f>> laid;
     plate->points.resize(count);
     plate->normals.resize(count);
     plate->tangents.resize(count);
@@ -962,7 +1145,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
         const Vec3f q = at[v];
         Vec3f surface, normal;
         if (inst.conform) {
-            const auto key = std::make_pair(vx.s, vx.k);
+            const auto key = std::make_tuple(vx.s, vx.k, vx.f);
             auto it = laid.find(key);
             if (it == laid.end()) {
                 Vec3f sp, sn;

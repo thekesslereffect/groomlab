@@ -146,6 +146,7 @@ public:
         std::int8_t symmetryAxis = -1;
         float relax = 0.0f, stretch = 1.0f, wobble = 0.0f, centerLine = 0.0f;
         float gap = 0.0f, thickness = 0.0f, corners = 0.0f, bulge = 0.0f, bulgeLean = 0.0f, bevel = 0.0f, affect = 1.0f;
+        float partsGap = 0.0f;  // the gap at a drawn part (cellWalls), as `gap` is between neighbours
         // Placed as a mesh of its own (a scale, or bent along its strand), not by a matrix.
         bool meshed() const { return onSkin || deform; }
     };

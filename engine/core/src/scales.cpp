@@ -1007,7 +1007,7 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::buildCells(const StrandSet& s
     const ScalpMesh* skin = scalp && scalp->triangleCount() > 0 ? scalp.get() : nullptr;
     // The viewport's flat cells: preview quads, or auto past the budget (a cell's plate about
     // kCellTriangles triangles).
-    constexpr std::size_t kCellTriangles = 240;
+    constexpr std::size_t kCellTriangles = 360;
     const std::uint8_t preview = set.instances[cells.front().index].preview;
     const bool flat = options.preview && (preview == 2 || (preview == 0 && options.triangleBudget > 0 &&
                                                            cells.size() * kCellTriangles > options.triangleBudget));
