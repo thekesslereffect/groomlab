@@ -2527,6 +2527,8 @@ private:
             {"neighborMean", script::kNeighborMean, "s", true},
             {"neighborShape", script::kNeighborShape, "s", true},
             {"neighborAverage", script::kNeighborAverage, "t", false},
+            {"nearestStrandPoint", script::kNearestStrandPoint, "v", true},
+            {"pointDensity", script::kPointDensity, "vs", false},
         };
         for (const ScriptFn& f : kScriptFns) {
             if (name == f.name) return &f;
@@ -2619,6 +2621,12 @@ private:
         const ScriptFn* fn = scriptFunction(name);
         if (!fn) return false;
         if (neighborFunction(fn->code)) needNeighbors(name);
+        if (fn->code == script::kNearestStrandPoint || fn->code == script::kPointDensity) {
+            if (!script_->neighbors->points) {
+                fail(name + " asks every point of the other strands: add \"points\": true to the header's \"neighbors\"");
+            }
+            program.readsNeighborPoints = true;
+        }
         if (fn->code == script::kGuidePoint) program.readsGuides = true;
         if (fn->code == script::kScalpNormal || fn->code == script::kClosestOnScalp) program.readsScalp = true;
         const std::size_t want = std::strlen(fn->args);
@@ -3499,12 +3507,12 @@ Vec3f carried(const Vec3f& v, const Vec3f& from, const Vec3f& to) {
 
 // Neighbor i of the frame's strand (its place in the list): its strand and entry, or false.
 bool neighborAt(const Frame& f, float place, std::size_t* strand, std::size_t* entry) {
-    const Neighbors* nb = f.neighbors;
-    if (!nb || f.strand + 1 >= nb->offsets.size() || !(place >= 0.0f)) return false;
-    const std::size_t begin = nb->offsets[f.strand], end = nb->offsets[f.strand + 1];
+    const ScriptNeighborLists* lists = f.neighbors ? f.neighbors->lists : nullptr;
+    if (!lists || f.strand + 1 >= lists->offsets.size() || !(place >= 0.0f)) return false;
+    const std::size_t begin = lists->offsets[f.strand], end = lists->offsets[f.strand + 1];
     if (!(place < static_cast<float>(end - begin))) return false;
     *entry = begin + static_cast<std::size_t>(place);
-    *strand = nb->found[*entry];
+    *strand = lists->found[*entry];
     return true;
 }
 // Strand g's point at arc share t, as it came in.
@@ -3529,6 +3537,52 @@ float neighborChannelAt(const Neighbors& nb, std::uint16_t channel, std::size_t 
     return begin + i < point->size() ? (*point)[begin + i] : 0.0f;
 }
 
+// The frame strand's group's point index ("points": true), or null.
+const Neighbors::Points* neighborPoints(const Frame& f) {
+    const Neighbors* nb = f.neighbors;
+    if (!nb || !nb->lists || f.strand >= nb->lists->groupOf.size()) return nullptr;
+    const std::uint32_t g = nb->lists->groupOf[f.strand];
+    if (g >= nb->points.size() || !nb->points[g].index) return nullptr;
+    return &nb->points[g];
+}
+// The nearest point of `pts` on a strand other than `own`: its index into pts.at, or false.
+// Looks at more points while every one found is its own (its own points crowd p).
+bool nearestOtherPoint(const Neighbors::Points& pts, std::size_t own, const Vec3f& p, std::size_t* at) {
+    const std::size_t total = pts.index->size();
+    thread_local std::vector<std::size_t> idx;
+    thread_local std::vector<float> d2;
+    for (std::size_t k = std::min<std::size_t>(16, total);; k = std::min(total, k * 4)) {
+        idx.resize(k);
+        d2.resize(k);
+        const std::size_t found = pts.index->kNearest(p, k, idx.data(), d2.data());
+        for (std::size_t i = 0; i < found; ++i) {
+            if (pts.strandOf[idx[i]] != own) {
+                *at = idx[i];
+                return true;
+            }
+        }
+        if (k == total) return false;
+    }
+}
+// How many strands other than `own` have a point of `pts` within r of p (of the kPointsAsked
+// nearest points: a count that saturates where hair is that dense).
+constexpr std::size_t kPointsAsked = 256;
+std::size_t strandsWithin(const Neighbors::Points& pts, std::size_t own, const Vec3f& p, float r) {
+    const std::size_t k = std::min(kPointsAsked, pts.index->size());
+    thread_local std::vector<std::size_t> idx;
+    thread_local std::vector<float> d2;
+    thread_local std::vector<std::uint32_t> strands;
+    idx.resize(k);
+    d2.resize(k);
+    strands.clear();
+    const std::size_t found = pts.index->kNearest(p, k, idx.data(), d2.data());
+    for (std::size_t i = 0; i < found && d2[i] < r * r; ++i) {
+        if (pts.strandOf[idx[i]] != own) strands.push_back(pts.strandOf[idx[i]]);
+    }
+    std::sort(strands.begin(), strands.end());
+    return static_cast<std::size_t>(std::unique(strands.begin(), strands.end()) - strands.begin());
+}
+
 // A script function (ScriptCall): reads its arguments from `a`, writes its result there; the
 // slots it wrote.
 std::size_t scriptFn(const Op& op, float* a, const Frame& f) {
@@ -3543,19 +3597,20 @@ std::size_t scriptFn(const Op& op, float* a, const Frame& f) {
         return std::size_t{1};
     };
     const Neighbors* nb = f.neighbors;
-    const std::size_t begin = nb && f.strand + 1 < nb->offsets.size() ? nb->offsets[f.strand] : 0;
-    const std::size_t end = nb && f.strand + 1 < nb->offsets.size() ? nb->offsets[f.strand + 1] : 0;
+    const ScriptNeighborLists* lists = nb ? nb->lists : nullptr;
+    const std::size_t begin = lists && f.strand + 1 < lists->offsets.size() ? lists->offsets[f.strand] : 0;
+    const std::size_t end = lists && f.strand + 1 < lists->offsets.size() ? lists->offsets[f.strand + 1] : 0;
     std::size_t g = 0, e = 0;
     switch (op.code) {
         case kNeighborsFound: return number(static_cast<float>(end - begin));
-        case kNearestDistance: return number(end > begin ? nb->distances[begin] : 0.0f);
+        case kNearestDistance: return number(end > begin ? lists->distances[begin] : 0.0f);
         case kNeighborSpacing: {
             float sum = 0.0f;
-            for (std::size_t k = begin; k < end; ++k) sum += nb->distances[k];
+            for (std::size_t k = begin; k < end; ++k) sum += lists->distances[k];
             return number(end > begin ? sum / static_cast<float>(end - begin) : 0.0f);
         }
         case kNeighborDensity: {
-            const float r = nb && f.strand < nb->reach.size() ? nb->reach[f.strand] : 0.0f;
+            const float r = nb && f.strand < lists->reach.size() ? lists->reach[f.strand] : 0.0f;
             return number(end > begin && r > 0.0f ? static_cast<float>(end - begin) / (3.14159265f * r * r) : 0.0f);
         }
         case kNeighborPoint: return put(neighborAt(f, a[0], &g, &e) ? neighborPointAt(*nb, g, a[1]) : Vec3f{});
@@ -3571,8 +3626,8 @@ std::size_t scriptFn(const Op& op, float* a, const Frame& f) {
             const StrandSet& in = *nb->strands;
             return put(tangentAlong(in.strandPoints(g), nb->arc.data() + in.strandBegin(g), in.strandPointCount(g), a[1]));
         }
-        case kNeighborDistance: return number(neighborAt(f, a[0], &g, &e) ? nb->distances[e] : 0.0f);
-        case kNeighborWeight: return number(neighborAt(f, a[0], &g, &e) ? nb->weights[e] : 0.0f);
+        case kNeighborDistance: return number(neighborAt(f, a[0], &g, &e) ? lists->distances[e] : 0.0f);
+        case kNeighborWeight: return number(neighborAt(f, a[0], &g, &e) ? lists->weights[e] : 0.0f);
         case kNeighborLength: return number(neighborAt(f, a[0], &g, &e) ? nb->lengths[g] : 0.0f);
         case kNeighborRand:
             return number(neighborAt(f, a[0], &g, &e) ? unitFloat(hashCombine(nb->strands->ids()[g], 0xE7A1)) : 0.0f);
@@ -3592,9 +3647,9 @@ std::size_t scriptFn(const Op& op, float* a, const Frame& f) {
             Vec3f sum{};
             float total = 0.0f;
             for (std::size_t k = begin; k < end; ++k) {
-                const float w = nb->weights[k];
+                const float w = lists->weights[k];
                 if (!(w > 0.0f)) continue;
-                const std::size_t h = nb->found[k];
+                const std::size_t h = lists->found[k];
                 const Vec3f p = neighborPointAt(*nb, h, t);
                 if (op.code == kNeighborMean) {
                     sum = sum + p * w;
@@ -3611,13 +3666,29 @@ std::size_t scriptFn(const Op& op, float* a, const Frame& f) {
         case kNeighborAverage: {
             float sum = 0.0f, total = 0.0f;
             for (std::size_t k = begin; k < end; ++k) {
-                const float w = nb->weights[k];
+                const float w = lists->weights[k];
                 if (!(w > 0.0f)) continue;
-                sum += neighborChannelAt(*nb, op.channel, nb->found[k], 0.0f) * w;
+                sum += neighborChannelAt(*nb, op.channel, lists->found[k], 0.0f) * w;
                 total += w;
             }
             if (total > 0.0f) return number(sum / total);
             return number(nb ? neighborChannelAt(*nb, op.channel, f.strand, 0.0f) : 0.0f);  // its own
+        }
+        case kNearestStrandPoint: {
+            // The nearest core point of another strand of the group (p itself without one).
+            const Vec3f p{a[0], a[1], a[2]};
+            const Neighbors::Points* pts = neighborPoints(f);
+            if (!pts) return put(p);
+            std::size_t at = 0;
+            return put(nearestOtherPoint(*pts, f.strand, p, &at) ? pts->at[at] : p);
+        }
+        case kPointDensity: {
+            // Other core strands passing within r of p, per unit area (pi r^2).
+            const Vec3f p{a[0], a[1], a[2]};
+            const float r = a[3];
+            const Neighbors::Points* pts = neighborPoints(f);
+            if (!pts || !(r > 0.0f)) return number(0.0f);
+            return number(static_cast<float>(strandsWithin(*pts, f.strand, p, r)) / (3.14159265f * r * r));
         }
         case kStrandPoint: return put(pointAlong(f.points, f.arc, f.pointCount, a[0]));
         case kGuidePoint:
@@ -3830,6 +3901,9 @@ const std::vector<ExpressionFunction>& scriptFunctions() {
         {"neighborMean", "s", "The neighbors' weighted mean point at arc share s", 1, 1, true, false},
         {"neighborShape", "s", "The neighbors' weighted mean shape at arc share s, carried onto this strand's root", 1, 1, true, false},
         {"neighborAverage", "\"name\"", "The neighbors' weighted mean of a strand channel", 1, 1, false, false},
+        // With "points": true in the query: every core point of the other strands (of its group).
+        {"nearestStrandPoint", "p", "The nearest point of another strand to p, as it came in (p itself with none)", 1, 1, true, false},
+        {"pointDensity", "p, r", "Other strands passing within r of p, per unit area (pi r^2)", 2, 2, false, false},
     };
     return functions;
 }

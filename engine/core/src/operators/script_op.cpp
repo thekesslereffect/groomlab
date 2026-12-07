@@ -167,13 +167,29 @@ private:
             given.params.push_back(v);
         }
 
+        // The neighbor query's lists: the last evaluation's while what they go by holds.
+        const int passes = std::max(1, d->header.passes);
+        ScriptNeighborListsPtr lastLists;
+        {
+            const std::lock_guard<std::mutex> lock(listsMutex_);
+            lastLists = lists_;
+        }
+        if (script->readsNeighbors()) given.lists = script->neighborLists(*in, given, lastLists);
+
         const StrandChanges* changes = nullptr;
         StrandsPtr last;  // the last result, to make again only the strands the input changed in
+        std::vector<std::uint32_t> remade;  // with neighbors: the changed strands and their readers
         if (incremental) {
             changes = someStrandsChanged(*incremental, 0);
             last = changes ? previousStrandsFor(*incremental, *in) : nullptr;
-            // Other strands' (the longest, neighbors) change with any strand: all again.
-            if (!last || script->readsLongest() || script->readsNeighbors()) return false;
+            // The longest strand changes with any strand, and a pass reads the one before: all again.
+            if (!last || script->readsLongest() || passes > 1) return false;
+            // Neighbors: only while the lists held (the roots stayed), the changed strands and
+            // every strand reading one of them.
+            if (script->readsNeighbors()) {
+                if (!given.lists || given.lists != lastLists) return false;
+                remade = Script::neighborReaders(*given.lists, changes->strands);
+            }
             for (const auto& f : fields) {
                 if (!f->strandLocal()) return false;
             }
@@ -216,12 +232,33 @@ private:
                 if (!out->copyPointChannelFrom(c, *last)) return false;
             }
         }
+        const bool neighbors = script->readsNeighbors();
         try {
-            script->run(*out, *in, given, last ? &changes->strands : nullptr);
+            script->run(*out, *in, given, last ? (neighbors ? &remade : &changes->strands) : nullptr);
+            // Passes after the first: each over the last one's result (never incremental).
+            for (int pass = 1; pass < passes; ++pass) {
+                const std::shared_ptr<const StrandSet> before = out;
+                Script::Inputs again = given;
+                if (neighbors) again.lists = script->neighborLists(*before, again, given.lists);
+                out = std::make_shared<StrandSet>(*before);
+                script->run(*out, *before, again);
+            }
         } catch (const ScriptError& e) {
             throw GraphError(d->name + ": " + e.what());
         }
-        if (last) *changed = *changes;
+        if (neighbors) {
+            const std::lock_guard<std::mutex> lock(listsMutex_);
+            lists_ = given.lists;
+        }
+        if (last) {
+            if (neighbors) {
+                StrandChanges made = StrandChanges::listed(std::move(remade));
+                made.pointsKept = changes->pointsKept && !script->writesPoints();
+                *changed = std::move(made);
+            } else {
+                *changed = *changes;
+            }
+        }
         *result = StrandsPtr(out);
         return true;
     }
@@ -273,6 +310,9 @@ private:
     }
 
     mutable std::mutex mutex_;
+    // The neighbor query's last lists (Script::neighborLists), reused while what they go by holds.
+    mutable std::mutex listsMutex_;
+    mutable ScriptNeighborListsPtr lists_;
     mutable std::string parsedText_;
     mutable std::shared_ptr<const Definition> parsed_;
     mutable std::string error_;

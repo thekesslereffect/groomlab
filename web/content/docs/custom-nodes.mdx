@@ -222,6 +222,7 @@ file's `"neighbors"`), and every strand then gets its own list, nearest first:
 | `space` | `rest` | Where roots are compared: `rest` (on the scalp's rest pose, the same neighbors on every frame) or `current` |
 | `respectParts` | `true` | Never a neighbor across a part |
 | `within` | none | Only strands with the same value of this strand channel (a clump's own, with `clumpId`) |
+| `points` | `false` | Also index every point of the other strands, for `nearestStrandPoint` and `pointDensity` |
 
 Neighbors are other strands' as they came in to the node, never as the node moved them, so the
 result never depends on the order strands run in. A preview finds the render's neighbors: only
@@ -242,6 +243,8 @@ the strands a preview keeps are neighbors, at any preview density.
 | `neighborMean(s)` | The weighted middle of the neighbors' points at `s` |
 | `neighborShape(s)` | The neighbors' mean shape carried onto this strand (from its root, turned to its normal) |
 | `neighborAverage("name")` | The weighted mean of a strand channel |
+| `nearestStrandPoint(p)` | With `points`: the nearest point of another strand to `p` (`p` itself when there is none) |
+| `pointDensity(p, r)` | With `points`: other strands passing within `r` of `p`, per unit area |
 
 A place at or past `neighborsFound` reads 0, so a loop to `neighborCount` is always safe. The
 weights sum to 1 and fade to 0 at the edge of the query (the radius, or the next strand past the
@@ -250,7 +253,14 @@ weigh by `neighborWeight`, or use `neighborMean`, `neighborShape` and `neighborA
 for free.
 
 A script reading neighbors costs a search per strand, and a loop over neighbors in a point block
-runs `count` times per point: prefer the weighted functions where they do the job.
+runs `count` times per point: prefer the weighted functions where they do the job. The lists are
+kept while the roots stay, so a sculpt or a shape edit upstream reuses them and makes again only
+the strands it changed and those reading them. Point queries are heavier: an index of every point
+each time the node runs.
+
+Neighbors are read as they came in, so one run of Separate spaces strands by the input's spacing.
+`"passes": 3` in the file (1 to 8) runs the script again over its own result that many times, for
+spacing that settles.
 
 ### Parameters
 

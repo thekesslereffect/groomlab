@@ -14,10 +14,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "groomlab/expression.h"
+#include "groomlab/point_index.h"
 #include "groomlab/ramp.h"
 #include "groomlab/script.h"
 
@@ -26,6 +28,19 @@ namespace groomlab {
 class ScalpMesh;
 class StrandSet;
 struct StrandRoot;
+
+// A neighbor query's lists (script.h ScriptNeighborLists): strand s's neighbors, nearest first,
+// at [offsets[s], offsets[s + 1]) with their root distances and weights (summing to 1, or all 0);
+// how far each strand's query looked (density's area); each strand's group (by `within`); who
+// reads each strand (the reverse lists: strand g is in the lists of readers[readerOffsets[g]..]).
+struct ScriptNeighborLists {
+    std::uint64_t key = 0;  // what they go by, hashed
+    std::vector<std::uint32_t> offsets, found;
+    std::vector<float> distances, weights, reach;
+    std::vector<std::uint32_t> groupOf;
+    std::uint32_t groups = 0;
+    std::vector<std::uint32_t> readerOffsets, readers;
+};
 
 namespace script {
 
@@ -48,7 +63,8 @@ enum Function : std::uint8_t {
     kNeighborsFound, kNearestDistance, kNeighborSpacing, kNeighborDensity,
     kNeighborPoint, kNeighborRoot, kNeighborTip, kNeighborTangent, kNeighborDistance, kNeighborWeight,
     kNeighborLength, kNeighborRand, kNeighborId, kNeighborChannel, kNeighborPointChannel,
-    kNeighborMean, kNeighborShape, kNeighborAverage
+    kNeighborMean, kNeighborShape, kNeighborAverage,
+    kNearestStrandPoint, kPointDensity  // with "points": true
 };
 
 // A header param as the compiler needs it.
@@ -89,7 +105,7 @@ struct Program {
     bool strandColor = false, pointColor = false;
     // What it reads beyond the strand.
     bool readsTime = false, readsLongest = false, readsGuides = false, readsScalp = false;
-    bool readsNeighbors = false;
+    bool readsNeighbors = false, readsNeighborPoints = false;
     std::vector<std::string> neighborChannels;  // channels read off neighbors, by name
 };
 
@@ -100,19 +116,23 @@ struct Program {
 Program compile(const std::string& text, const std::vector<ParamInfo>& params, const std::vector<std::string>& writes,
                 const ScriptNeighbors* neighbors = nullptr);
 
-// A neighbor query's answer for a run (script.cpp findNeighbors): every strand's neighbors,
-// nearest first, with their root distances and weights (summing to 1, or all 0), and what the
-// neighbor functions read off the strands as they came in.
+// A neighbor query's answer for a run (script.cpp): every strand's neighbors (`lists`, kept
+// between runs) and what the neighbor functions read off the strands as they came in.
 struct Neighbors {
     const StrandSet* strands = nullptr;
-    std::vector<std::uint32_t> offsets;  // strand s's list: entries offsets[s] to offsets[s + 1]
-    std::vector<std::uint32_t> found;    // the neighbors' strand indices
-    std::vector<float> distances, weights;
-    std::vector<float> reach;            // per strand: how far its query looked (density's area)
+    const ScriptNeighborLists* lists = nullptr;
     std::vector<float> arc;              // every point's arc share along its strand
     std::vector<float> lengths;          // every strand's length
     std::vector<Vec3f> normals;          // every strand's root normal (zero off the scalp)
     std::vector<const std::vector<float>*> channels, pointChannels;  // Program::neighborChannels bound
+    // "points": true: per group (ScriptNeighborLists::groupOf) an index of its core strands'
+    // points as they came in, and each one's strand.
+    struct Points {
+        std::optional<PointIndex> index;
+        std::vector<std::uint32_t> strandOf;
+        std::vector<Vec3f> at;
+    };
+    std::vector<Points> points;
 };
 
 // What one block's run reads and writes.

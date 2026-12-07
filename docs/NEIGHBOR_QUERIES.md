@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Neighbor queries in script nodes: design
 
-Status: N1 built 2026-12-06 (the query, CPU, full runs; Separate and Stray Marker ship). N2-N4
-not built. This is the "next" item of docs/CUSTOM_NODES.md (open question 1). It replaces that page's first sketch, `neighbors(radius, count)` as a free function,
+Status: N1, N2 and N3 built 2026-12-06 (the query; lists kept on the node, incremental runs and
+`passes`; point queries). N4 (GPU) not built: script nodes have no GPU path yet (look_chain.cpp
+runs none), so it waits for scripts compiled to the GPU at all. This is the "next" item of docs/CUSTOM_NODES.md (open question 1). It replaces that page's first sketch, `neighbors(radius, count)` as a free function,
 with a query the node declares once. Why is under "Decisions".
 
 ## Goal
@@ -195,23 +196,33 @@ O(n log n), and the queries are 100k kNN lookups in parallel. Both are small nex
 own per-point work. The cost that grows is a per-point loop over neighbors, which is `count`
 times the point block. The docs say so, and point at the aggregates.
 
-**Caching.** The index and the lists depend only on the core roots (in `space`), the `within`
-channel, the parts and the header. They are kept on the node (operator_state.h), keyed by a hash of
-those, and reused while the hash holds. A shape edit (sculpt, a Curl upstream) moves points, not
-roots, so it reuses them.
+**Caching (built).** The lists depend only on the core roots (in `space`; with parts, the rest
+roots too), the `within` values, the parts (`contentHash`, `sideHash`), the count and every
+strand's radius. `ScriptNeighborLists::key` hashes those; the node keeps its last lists
+(`ScriptOp::lists_`) and `Script::neighborLists` hands them back, the same pointer, while the key
+holds. A shape edit (sculpt, a Curl upstream) moves points, not roots, so it reuses them. What
+reads points (arc shares, lengths, root normals, channels, the point index) is bound per run.
 
-**Incremental updates.** Today a script node remakes only the strands the input changed
+**Incremental updates (built).** A script node remakes only the strands the input changed
 (`evaluateIncremental`). With neighbors, a strand's result also depends on the strands in its
 list. When the lists were reused (the roots held), the node remakes the changed strands **and every
-strand whose list holds one of them**. A reverse list (CSR again, built with the lists) finds those
-quickly. When the roots changed, the node runs in full. Either way the result has the same bits as
-a full run, and a test checks that.
+strand whose list holds one of them** (`Script::neighborReaders`, through the reverse lists built
+with the lists) and reports those as changed. When the roots changed, the node runs in full. Either
+way the result has the same bits as a full run, and a test checks that.
 
 **Reading the input, not the output.** A neighbor's point is where it came in, never where this
 node moved it. One pass of Separate therefore uses the input's spacing. Spacing that settles needs
-a few passes, so the header may take `"passes": 1-8` (second version). The node then runs that
-many times, each pass reading the last one's output. Each pass is order-free, so the result is
-still deterministic.
+a few passes, so the header may take `"passes": 1-8` (built). The node then runs that many times,
+each pass reading the last one's output (its lists found again only if the roots moved). Each
+pass is order-free, so the result is still deterministic. A node of more than one pass always
+runs in full.
+
+**Point queries (built).** With `"points": true` in the query, each run builds a PointIndex per
+`within` group over every core strand's points as they came in. `nearestStrandPoint(p)` is the
+nearest of them on another strand (p itself when there is none); `pointDensity(p, r)` counts the
+other strands with a point within `r` of `p`, per unit area (π r²), among the 256 points nearest
+`p` (so it saturates where hair is that dense). Parts are not read here (they are a root idea).
+Without `"points": true` both are compile errors that say to ask for them.
 
 ## Phases
 

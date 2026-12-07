@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -21,6 +22,7 @@
 #include "groomlab/scalp_mesh.h"
 #include "groomlab/point_index.h"
 #include "groomlab/preview_core.h"
+#include "groomlab/random.h"
 #include "groomlab/strand_set.h"
 #include "script_program.h"
 
@@ -73,100 +75,111 @@ int paramIndex(const std::vector<ScriptParam>& params, const std::string& name) 
     return -1;
 }
 
-// The neighbor query's answer (script::Neighbors) for every strand of `in`: up to `count` other
+std::uint64_t hashFloat(std::uint64_t h, float v) {
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &v, sizeof bits);
+    return hashCombine(h, bits);
+}
+std::uint64_t hashVec(std::uint64_t h, const Vec3f& v) { return hashFloat(hashFloat(hashFloat(h, v.x), v.y), v.z); }
+std::uint64_t hashText(std::uint64_t h, const std::string& text) {
+    for (const char c : text) h = hashCombine(h, static_cast<unsigned char>(c));
+    return hashCombine(h, text.size());
+}
+
+// The neighbor query's lists (ScriptNeighborLists) for every strand of `in`: up to `count` other
 // core strands (preview_core.h, so a preview finds the render's neighbors) rooted nearest, by the
 // roots on the rest pose (q.rest) or where they are, within the radius where one is set, on the
 // strand's side of any part (q.respectParts) and of its value of the `within` channel. Each
 // neighbor's weight is (1 - d / R)^2, R the radius or the root distance of the next strand past
 // the list (whichever is nearer), times what a soft part lets through, the weights summing to 1:
-// a neighbor about to leave the list already weighs nearly nothing.
-void findNeighbors(script::Neighbors& nb, const script::Program& program, const ScriptNeighbors& q, const StrandSet& in,
-                   const Script::Inputs& inputs, const std::vector<ScriptParam>& params) {
+// a neighbor about to leave the list already weighs nearly nothing. `last` itself when what the
+// lists go by is as it was (hashed: ScriptNeighborLists::key).
+ScriptNeighborListsPtr buildLists(const ScriptNeighbors& q, const StrandSet& in, const Script::Inputs& inputs,
+                                  const std::vector<ScriptParam>& params, const ScriptNeighborListsPtr& last) {
     const std::size_t count = in.strandCount();
-    nb.strands = &in;
     int k = q.count;
-    if (const int at = paramIndex(params, q.countParam); at >= 0) k = static_cast<int>(std::lround(inputs.params[static_cast<std::size_t>(at)].value.x));
+    if (const int at = paramIndex(params, q.countParam); at >= 0 && static_cast<std::size_t>(at) < inputs.params.size()) {
+        k = static_cast<int>(std::lround(inputs.params[static_cast<std::size_t>(at)].value.x));
+    }
     const std::size_t want = static_cast<std::size_t>(std::clamp(k, 0, kMaxNeighborCount));
     const int radiusAt = paramIndex(params, q.radiusParam);
-    auto radiusOf = [&](std::size_t s) {
-        if (radiusAt < 0) return q.radius;
-        const Script::Value& v = inputs.params[static_cast<std::size_t>(radiusAt)];
-        return v.field ? v.field->at(in, s) : v.value.x;
-    };
+    const Script::Value* radiusValue =
+        radiusAt >= 0 && static_cast<std::size_t>(radiusAt) < inputs.params.size() ? &inputs.params[static_cast<std::size_t>(radiusAt)] : nullptr;
 
-    // What the functions read: arc shares, lengths, root normals.
-    nb.arc.assign(in.pointCount(), 0.0f);
-    nb.lengths.assign(count, 0.0f);
-    nb.normals.assign(count, Vec3f{});
+    // What they go by: the roots searched (and, with parts, those on the rest pose), the radii,
+    // the core strands, the groups.
     std::vector<Vec3f> roots(count), restRoots(count);
+    std::vector<float> radii(count, q.radius);
     const ScalpMesh* scalp = inputs.scalp;
     const PartLines* parts = q.respectParts ? inputs.parts : nullptr;
-    std::vector<PartLines::Side> sides(parts ? count : 0);
     parallelFor(0, count, [&](std::size_t s) {
         const std::size_t n = in.strandPointCount(s);
-        const Vec3f* pts = in.strandPoints(s);
-        float* arc = nb.arc.data() + in.strandBegin(s);
-        float total = 0.0f;
-        for (std::size_t i = 0; i < n; ++i) {
-            if (i > 0) total += (pts[i] - pts[i - 1]).length();
-            arc[i] = total;
-        }
-        for (std::size_t i = 0; i < n; ++i) arc[i] = total > 1e-12f ? arc[i] / total : (n > 1 ? float(i) / float(n - 1) : 0.0f);
-        nb.lengths[s] = total;
-        const Vec3f first = n ? pts[0] : Vec3f{};
+        const Vec3f first = n ? in.strandPoints(s)[0] : Vec3f{};
         const bool rooted = s < in.roots().size();
-        const StrandRoot root = rooted ? in.roots()[s] : StrandRoot{};
-        restRoots[s] = rooted ? restRootOr(scalp, root, first) : first;
+        restRoots[s] = rooted ? restRootOr(scalp, in.roots()[s], first) : first;
         roots[s] = q.rest ? restRoots[s] : first;
-        if (rooted && scalp && scalp->contains(root)) nb.normals[s] = scalp->normal(root);
-        if (parts) sides[s] = parts->sideOf(restRoots[s]);
+        if (radiusValue) radii[s] = radiusValue->field ? radiusValue->field->at(in, s) : radiusValue->value.x;
+        radii[s] = std::max(radii[s], 0.0f);
     });
-
-    // The strands searched: the core ones, in a group per value of `within` (NaN: a group each).
     const std::vector<float>* within = q.within.empty() ? nullptr : in.strandChannel(q.within);
     if (within && within->size() != count) within = nullptr;
-    struct Group {
-        std::vector<std::uint32_t> strands;
-        std::optional<PointIndex> index;
-    };
-    std::vector<Group> groups;
-    std::vector<std::uint32_t> groupOf(count, 0);
+    auto lists = std::make_shared<ScriptNeighborLists>();
+    lists->groupOf.assign(count, 0);
+    std::vector<std::vector<std::uint32_t>> members;  // each group's core strands
     std::map<float, std::uint32_t> ids;
-    if (!within) groups.emplace_back();
+    if (!within) members.emplace_back();
     const PreviewCore core(in);
+    std::uint64_t key = hashCombine(0x6e65696768626f72ull, count);
+    key = hashCombine(key, want);
+    key = hashCombine(key, (q.rest ? 1u : 0u) | (parts ? 2u : 0u));
+    key = hashText(key, within ? q.within : std::string());
+    if (parts) key = hashCombine(hashCombine(key, parts->contentHash()), parts->sideHash());
     for (std::size_t s = 0; s < count; ++s) {
         std::uint32_t id = 0;
         if (within) {
             const float v = (*within)[s];
-            id = v != v ? static_cast<std::uint32_t>(groups.size()) : ids.emplace(v, static_cast<std::uint32_t>(groups.size())).first->second;
-            if (id == groups.size()) groups.emplace_back();
+            id = v != v ? static_cast<std::uint32_t>(members.size()) : ids.emplace(v, static_cast<std::uint32_t>(members.size())).first->second;
+            if (id == members.size()) members.emplace_back();
         }
-        groupOf[s] = id;
-        if (core.core(s) && in.strandPointCount(s) > 0) groups[id].strands.push_back(static_cast<std::uint32_t>(s));
+        lists->groupOf[s] = id;
+        const bool candidate = core.core(s) && in.strandPointCount(s) > 0;
+        if (candidate) members[id].push_back(static_cast<std::uint32_t>(s));
+        key = hashCombine(hashVec(key, roots[s]), (static_cast<std::uint64_t>(id) << 1) | (candidate ? 1u : 0u));
+        key = hashFloat(key, radii[s]);
+        if (parts) key = hashVec(key, restRoots[s]);
     }
-    for (Group& g : groups) {
-        if (g.strands.empty()) continue;
+    lists->groups = static_cast<std::uint32_t>(members.size());
+    lists->key = key;
+    if (last && last->key == key && last->offsets.size() == count + 1) return last;
+
+    // The groups' indexes, the parts' sides.
+    std::vector<PartLines::Side> sides(parts ? count : 0);
+    if (parts) parallelFor(0, count, [&](std::size_t s) { sides[s] = parts->sideOf(restRoots[s]); });
+    std::vector<std::optional<PointIndex>> index(members.size());
+    for (std::size_t g = 0; g < members.size(); ++g) {
+        if (members[g].empty()) continue;
         std::vector<Vec3f> at;
-        at.reserve(g.strands.size());
-        for (const std::uint32_t s : g.strands) at.push_back(roots[s]);
-        g.index.emplace(std::move(at));
+        at.reserve(members[g].size());
+        for (const std::uint32_t s : members[g]) at.push_back(roots[s]);
+        index[g].emplace(std::move(at));
     }
 
     // Each strand's list, `want` entries at most, side by side (a stride of `want` each).
     std::vector<std::uint32_t> kept(count, 0), near(count * want);
     std::vector<float> dist(count * want), weight(count * want);
-    nb.reach.assign(count, 0.0f);
+    lists->reach.assign(count, 0.0f);
     parallelFor(0, count, [&](std::size_t s) {
-        const Group& group = groups[groupOf[s]];
-        if (want == 0 || !group.index) return;
+        const std::uint32_t group = lists->groupOf[s];
+        if (want == 0 || !index[group]) return;
+        const std::vector<std::uint32_t>& strands = members[group];
         // The strand itself may be among those found, and with parts some across one: look further.
-        const std::size_t candidates = std::min(group.strands.size(), parts ? 4 * (want + 1) + 1 : want + 2);
+        const std::size_t candidates = std::min(strands.size(), parts ? 4 * (want + 1) + 1 : want + 2);
         thread_local std::vector<std::size_t> idx;
         thread_local std::vector<float> d2;
         idx.resize(candidates);
         d2.resize(candidates);
-        const std::size_t found = group.index->kNearest(roots[s], candidates, idx.data(), d2.data());
-        const float radius = std::max(radiusOf(s), 0.0f);
+        const std::size_t found = index[group]->kNearest(roots[s], candidates, idx.data(), d2.data());
+        const float radius = radii[s];
         std::uint32_t* list = near.data() + s * want;
         float* d = dist.data() + s * want;
         float* w = weight.data() + s * want;
@@ -174,7 +187,7 @@ void findNeighbors(script::Neighbors& nb, const script::Program& program, const 
         std::size_t n = 0;
         float next = -1.0f;  // the next strand past the list: its distance
         for (std::size_t i = 0; i < found; ++i) {
-            const std::uint32_t g = group.strands[idx[i]];
+            const std::uint32_t g = strands[idx[i]];
             if (g == s) continue;
             const float distance = std::sqrt(d2[i]);
             if (radius > 0.0f && !(distance < radius)) break;
@@ -203,19 +216,55 @@ void findNeighbors(script::Neighbors& nb, const script::Program& program, const 
         }
         for (std::size_t i = 0; i < n; ++i) w[i] = total > 0.0f ? w[i] / total : 0.0f;
         kept[s] = static_cast<std::uint32_t>(n);
-        nb.reach[s] = radius > 0.0f ? radius : d[n - 1];
+        lists->reach[s] = radius > 0.0f ? radius : d[n - 1];
     });
-    nb.offsets.assign(count + 1, 0u);
-    for (std::size_t s = 0; s < count; ++s) nb.offsets[s + 1] = nb.offsets[s] + kept[s];
-    nb.found.resize(nb.offsets[count]);
-    nb.distances.resize(nb.offsets[count]);
-    nb.weights.resize(nb.offsets[count]);
+    lists->offsets.assign(count + 1, 0u);
+    for (std::size_t s = 0; s < count; ++s) lists->offsets[s + 1] = lists->offsets[s] + kept[s];
+    const std::size_t entries = lists->offsets[count];
+    lists->found.resize(entries);
+    lists->distances.resize(entries);
+    lists->weights.resize(entries);
     for (std::size_t s = 0; s < count; ++s) {
-        const std::size_t at = s * want, to = nb.offsets[s];
-        std::copy(near.begin() + at, near.begin() + at + kept[s], nb.found.begin() + to);
-        std::copy(dist.begin() + at, dist.begin() + at + kept[s], nb.distances.begin() + to);
-        std::copy(weight.begin() + at, weight.begin() + at + kept[s], nb.weights.begin() + to);
+        const std::size_t at = s * want, to = lists->offsets[s];
+        std::copy(near.begin() + at, near.begin() + at + kept[s], lists->found.begin() + to);
+        std::copy(dist.begin() + at, dist.begin() + at + kept[s], lists->distances.begin() + to);
+        std::copy(weight.begin() + at, weight.begin() + at + kept[s], lists->weights.begin() + to);
     }
+    // Who reads each strand, readers in order.
+    lists->readerOffsets.assign(count + 1, 0u);
+    for (const std::uint32_t g : lists->found) ++lists->readerOffsets[g + 1];
+    for (std::size_t g = 0; g < count; ++g) lists->readerOffsets[g + 1] += lists->readerOffsets[g];
+    lists->readers.resize(entries);
+    std::vector<std::uint32_t> filled(lists->readerOffsets.begin(), lists->readerOffsets.end() - 1);
+    for (std::size_t s = 0; s < count; ++s) {
+        for (std::uint32_t e = lists->offsets[s]; e < lists->offsets[s + 1]; ++e) lists->readers[filled[lists->found[e]]++] = static_cast<std::uint32_t>(s);
+    }
+    return lists;
+}
+
+// What the neighbor functions read off `in` for a run with `lists`: arc shares, lengths, root
+// normals, the channels named, and ("points": true) each group's point index.
+void bindNeighbors(script::Neighbors& nb, const ScriptNeighborLists& lists, const script::Program& program, const StrandSet& in,
+                   const ScalpMesh* scalp) {
+    const std::size_t count = in.strandCount();
+    nb.strands = &in;
+    nb.lists = &lists;
+    nb.arc.assign(in.pointCount(), 0.0f);
+    nb.lengths.assign(count, 0.0f);
+    nb.normals.assign(count, Vec3f{});
+    parallelFor(0, count, [&](std::size_t s) {
+        const std::size_t n = in.strandPointCount(s);
+        const Vec3f* pts = in.strandPoints(s);
+        float* arc = nb.arc.data() + in.strandBegin(s);
+        float total = 0.0f;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (i > 0) total += (pts[i] - pts[i - 1]).length();
+            arc[i] = total;
+        }
+        for (std::size_t i = 0; i < n; ++i) arc[i] = total > 1e-12f ? arc[i] / total : (n > 1 ? float(i) / float(n - 1) : 0.0f);
+        nb.lengths[s] = total;
+        if (s < in.roots().size() && scalp && scalp->contains(in.roots()[s])) nb.normals[s] = scalp->normal(in.roots()[s]);
+    });
     nb.channels.clear();
     nb.pointChannels.clear();
     for (const std::string& name : program.neighborChannels) {
@@ -223,6 +272,22 @@ void findNeighbors(script::Neighbors& nb, const script::Program& program, const 
         nb.channels.push_back(strand && strand->size() == count ? strand : nullptr);
         const std::vector<float>* point = strand ? nullptr : in.pointChannel(name);
         nb.pointChannels.push_back(point && point->size() == in.pointCount() ? point : nullptr);
+    }
+    nb.points.clear();
+    if (!program.readsNeighborPoints) return;
+    nb.points.resize(lists.groups);
+    const PreviewCore core(in);
+    for (std::size_t s = 0; s < count; ++s) {
+        if (!core.core(s) || s >= lists.groupOf.size()) continue;
+        script::Neighbors::Points& group = nb.points[lists.groupOf[s]];
+        const Vec3f* pts = in.strandPoints(s);
+        for (std::size_t i = 0, n = in.strandPointCount(s); i < n; ++i) {
+            group.at.push_back(pts[i]);
+            group.strandOf.push_back(static_cast<std::uint32_t>(s));
+        }
+    }
+    for (script::Neighbors::Points& group : nb.points) {
+        if (!group.at.empty()) group.index.emplace(group.at);
     }
 }
 
@@ -282,6 +347,24 @@ bool Script::readsGuides() const { return impl_ && impl_->program.readsGuides; }
 bool Script::readsTime() const { return impl_ && impl_->program.readsTime; }
 bool Script::readsLongest() const { return impl_ && impl_->program.readsLongest; }
 bool Script::readsNeighbors() const { return impl_ && impl_->program.readsNeighbors; }
+bool Script::readsNeighborPoints() const { return impl_ && impl_->program.readsNeighborPoints; }
+
+ScriptNeighborListsPtr Script::neighborLists(const StrandSet& in, const Inputs& inputs, const ScriptNeighborListsPtr& last) const {
+    if (!impl_ || !impl_->program.readsNeighbors || !impl_->neighbors) return nullptr;
+    return buildLists(*impl_->neighbors, in, inputs, impl_->params, last);
+}
+
+std::vector<std::uint32_t> Script::neighborReaders(const ScriptNeighborLists& lists, const std::vector<std::uint32_t>& changed) {
+    std::vector<std::uint32_t> out(changed);
+    const std::size_t count = lists.readerOffsets.empty() ? 0 : lists.readerOffsets.size() - 1;
+    for (const std::uint32_t g : changed) {
+        if (g >= count) continue;
+        out.insert(out.end(), lists.readers.begin() + lists.readerOffsets[g], lists.readers.begin() + lists.readerOffsets[g + 1]);
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
 std::vector<std::string> Script::channelsRead() const { return impl_ ? impl_->program.channels : std::vector<std::string>{}; }
 
 void Script::run(StrandSet& out, const StrandSet& in, const Inputs& inputs, const std::vector<std::uint32_t>* only) const {
@@ -381,7 +464,11 @@ void Script::run(StrandSet& out, const StrandSet& in, const Inputs& inputs, cons
 
     // The neighbor query's lists, for every strand (each reads its own).
     script::Neighbors neighbors;
-    if (program.readsNeighbors && impl_->neighbors) findNeighbors(neighbors, program, *impl_->neighbors, in, inputs, impl_->params);
+    ScriptNeighborListsPtr lists;
+    if (program.readsNeighbors && impl_->neighbors) {
+        lists = inputs.lists && inputs.lists->offsets.size() == count + 1 ? inputs.lists : neighborLists(in, inputs);
+        bindNeighbors(neighbors, *lists, program, in, inputs.scalp);
+    }
 
     // Each strand's guide: the guide rooted nearest its root.
     std::vector<std::vector<float>> guideArcs;
@@ -442,7 +529,7 @@ void Script::run(StrandSet& out, const StrandSet& in, const Inputs& inputs, cons
         f.pointCount = n;
         f.scalp = inputs.scalp;
         f.ramps = ramps.data();
-        f.neighbors = program.readsNeighbors && impl_->neighbors ? &neighbors : nullptr;
+        f.neighbors = lists ? &neighbors : nullptr;
         if (guides) {
             const std::size_t g = guideRoots.nearest(pts[0]);
             if (g < guides->size() && !(*guides)[g].points.empty()) {

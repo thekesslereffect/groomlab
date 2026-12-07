@@ -41,7 +41,9 @@
 //               neighborTangent(i, s), neighborDistance(i), neighborWeight(i), neighborLength(i),
 //               neighborRand(i), neighborId(i), neighborChannel(i, "name"),
 //               neighborPointChannel(i, "name", s); weighted: neighborMean(s), neighborShape(s),
-//               neighborAverage("name"). A place i at or past neighborsFound reads 0.
+//               neighborAverage("name"). A place i at or past neighborsFound reads 0. With
+//               "points": true too, nearestStrandPoint(p) and pointDensity(p, r) ask every core
+//               point of the other strands.
 // Every block run (a strand's, a point's) has a budget of kScriptStepBudget steps: a script past
 // it fails with an error, it never hangs. Results are the same on any thread count and machine.
 
@@ -77,6 +79,8 @@ private:
 constexpr std::size_t kScriptStepBudget = 10000;
 // The largest bound a for loop may have written out.
 constexpr int kScriptMaxLoop = 100000;
+// The most passes a script node's header may ask (each run reading the last one's result).
+constexpr int kScriptMaxPasses = 8;
 
 // A header param as the script reads it.
 struct ScriptParam {
@@ -100,7 +104,15 @@ struct ScriptNeighbors {
     bool rest = true;
     bool respectParts = true;
     std::string within;       // a strand channel ("" none)
+    bool points = false;      // nearestStrandPoint and pointDensity: an index of every core point
 };
+
+// A neighbor query's lists for one set of strands (Script::neighborLists), kept between runs by
+// the node: the same while what they go by holds (the roots in the query's space, the core
+// strands, the `within` values, the parts, the count and radius), so an edit that moves points,
+// not roots, reuses them. Opaque.
+struct ScriptNeighborLists;
+using ScriptNeighborListsPtr = std::shared_ptr<const ScriptNeighborLists>;
 
 // The names a script reads as built-in (a param may not take one), and the functions a script
 // has beyond an expression's (editors list them).
@@ -125,6 +137,7 @@ public:
     bool readsTime() const;
     bool readsLongest() const;  // `longest`: a value of the whole set
     bool readsNeighbors() const;  // other strands, through its neighbor query
+    bool readsNeighborPoints() const;  // every core point (nearestStrandPoint, pointDensity)
     std::vector<std::string> channelsRead() const;  // channels it reads by name
 
     // A param's value for a run, in the params' order.
@@ -138,7 +151,15 @@ public:
         const GuideSet* guides = nullptr;
         const PartLines* parts = nullptr;  // the groom's parts, for a neighbor query's respectParts
         std::vector<Value> params;
+        ScriptNeighborListsPtr lists;  // the neighbor query's (neighborLists); null: made by run
     };
+    // The neighbor query's lists for `in` (null without a query read): `last` itself when they
+    // would be the same (pointer equality says the roots held), else made anew.
+    ScriptNeighborListsPtr neighborLists(const StrandSet& in, const Inputs& inputs, const ScriptNeighborListsPtr& last = nullptr) const;
+    // The strands whose results read any of `changed` (sorted, each once): those, and every
+    // strand with one of them in its list. A run of these alone over the last result's copy gives
+    // a full run's bits, while the lists hold.
+    static std::vector<std::uint32_t> neighborReaders(const ScriptNeighborLists& lists, const std::vector<std::uint32_t>& changed);
     // Runs on `out`, a copy of `in` (the same strands; for an incremental run its written arrays
     // the last result's): every strand, or the ones listed, each from its incoming points.
     // Throws ScriptError when a block runs past its budget (line 0).

@@ -781,10 +781,10 @@ ScriptNodeHeader scriptNodeHeader(const std::string& definitionJson) {
         const json& q = file["neighbors"];
         const std::string where = "neighbors: ";
         if (!q.is_object()) throw GraphError("\"neighbors\" must be an object ({\"count\": 8})");
-        static const char* const kKeys[] = {"count", "radius", "space", "respectParts", "within"};
+        static const char* const kKeys[] = {"count", "radius", "space", "respectParts", "within", "points"};
         for (auto it = q.begin(); it != q.end(); ++it) {
             if (std::find_if(std::begin(kKeys), std::end(kKeys), [&](const char* k) { return it.key() == k; }) == std::end(kKeys)) {
-                throw GraphError(where + "'" + it.key() + "' is none of count, radius, space, respectParts, within");
+                throw GraphError(where + "'" + it.key() + "' is none of count, radius, space, respectParts, within, points");
             }
         }
         auto param = [&](const std::string& name) -> int {
@@ -845,7 +845,21 @@ ScriptNodeHeader scriptNodeHeader(const std::string& definitionJson) {
             }
             n.within = q["within"].get<std::string>();
         }
+        if (q.contains("points")) {
+            if (!q["points"].is_boolean()) throw GraphError(where + "\"points\" must be true or false");
+            n.points = q["points"].get<bool>();
+        }
         header.neighbors = n;
+    }
+
+    // Passes: the script run again over its own result, 1 to 8 times (settling spacing).
+    if (file.contains("passes")) {
+        const json& passes = file["passes"];
+        const bool whole = passes.is_number_integer() || (passes.is_number_float() && passes.get<double>() == std::floor(passes.get<double>()));
+        if (!whole || passes.get<double>() < 1.0 || passes.get<double>() > kScriptMaxPasses) {
+            throw GraphError("\"passes\" " + passes.dump() + " is not a whole number from 1 to " + std::to_string(kScriptMaxPasses));
+        }
+        header.passes = static_cast<int>(passes.get<double>());
     }
     return header;
 }
