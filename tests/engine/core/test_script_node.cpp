@@ -1043,11 +1043,22 @@ TEST(ScriptNodeFile, TheShippedScriptNodesDoWhatTheySay) {
             EXPECT_EQ(b.positions(), a.positions());  // a channel alone
             ASSERT_TRUE(b.strandChannel("stray"));
             for (const float v : *b.strandChannel("stray")) EXPECT_TRUE(v >= 0.0f && v <= 1.0f) << v;
+        } else if (node.id == "groomlab.tiger_stripes" || node.id == "groomlab.giraffe_patches" || node.id == "groomlab.galaxy") {
+            EXPECT_EQ(b.positions(), a.positions());  // colors alone
+            EXPECT_TRUE(b.pointChannel("colorR") || b.strandChannel("colorR"));
+        } else if (node.id == "groomlab.fiber_optics") {
+            EXPECT_EQ(b.positions(), a.positions());  // colors and widths
+            ASSERT_TRUE(b.pointChannel("colorR"));
+            EXPECT_GT(b.widths()[b.strandBegin(3) + b.strandPointCount(3) - 1], a.widths()[a.strandBegin(3) + a.strandPointCount(3) - 1]);
+        } else if (node.id == "groomlab.static_shock" || node.id == "groomlab.hair_on_fire" || node.id == "groomlab.tornado" ||
+                   node.id == "groomlab.voxel" || node.id == "groomlab.magnetosphere" || node.id == "groomlab.medusa") {
+            EXPECT_GT(moved / count, 0.01);
+            for (const Vec3f& q : b.positions()) EXPECT_TRUE(std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z));
         } else {
             ADD_FAILURE() << "a shipped script node this test does not know";
         }
     }
-    EXPECT_EQ(scripts, 6u);
+    EXPECT_EQ(scripts, 16u);
 }
 
 }  // namespace

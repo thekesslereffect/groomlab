@@ -1,0 +1,45 @@
+{
+  "glnode": 1,
+  "id": "groomlab.galaxy",
+  "version": 1,
+  "label": "Galaxy",
+  "category": "Scripts",
+  "description": "Nebula colors drifting through the hair with stars scattered along the strands.",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [
+    {
+      "name": "strands",
+      "type": "Strands"
+    }
+  ],
+  "output": {
+    "name": "out",
+    "type": "Strands"
+  },
+  "params": [
+    {
+      "name": "stars",
+      "type": "number",
+      "label": "Stars",
+      "default": 0.012,
+      "min": 0,
+      "max": 0.2,
+      "description": "The share of points that are stars"
+    },
+    {
+      "name": "scale",
+      "type": "number",
+      "label": "Scale",
+      "default": 4.0,
+      "min": 0,
+      "softMax": 12,
+      "description": "The nebula's size: clouds across the scalp"
+    }
+  ],
+  "writes": [
+    "color"
+  ],
+  "script": "# Galaxy: 3D color noise over the scalp's UV and along the strand (t) gives the nebula:\n# deep blue, purple, and cyan where one channel runs high. A point is a star where its\n# hash (stable per strand and point) is in the top $stars.\nper point {\n    $n = cfbm([u * $scale, v * $scale, t * 2], 5);\n    $neb = mix([0.02, 0.01, 0.07], [0.5, 0.08, 0.6], smoothstep($n[0], 0.4, 0.7));\n    $neb += [0.0, 0.35, 0.55] * smoothstep($n[1], 0.55, 0.75);\n    $star = step(1 - $stars, hash(id, pointIndex));\n    color = mix($neb, [1, 1, 1], $star);\n}\n"
+}

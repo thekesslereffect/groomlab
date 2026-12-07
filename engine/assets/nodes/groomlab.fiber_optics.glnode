@@ -1,0 +1,46 @@
+{
+  "glnode": 1,
+  "id": "groomlab.fiber_optics",
+  "version": 1,
+  "label": "Fiber Optics",
+  "category": "Scripts",
+  "description": "Dark strands with glowing colored tips and a bead of light at each end, like a fiber-optic lamp.",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [
+    {
+      "name": "strands",
+      "type": "Strands"
+    }
+  ],
+  "output": {
+    "name": "out",
+    "type": "Strands"
+  },
+  "params": [
+    {
+      "name": "glow",
+      "type": "number",
+      "label": "Glow",
+      "default": 0.35,
+      "min": 0,
+      "max": 1,
+      "description": "How far down from the tip the color glows"
+    },
+    {
+      "name": "bead",
+      "type": "number",
+      "label": "Bead",
+      "default": 4.0,
+      "min": 0,
+      "softMax": 8,
+      "description": "How much wider the bead at the tip is"
+    }
+  ],
+  "writes": [
+    "color",
+    "width"
+  ],
+  "script": "# Fiber Optics: near black along the strand; the last $glow of it lit in a hue that\n# runs around the scalp (u) with a little per-strand jitter; a bead swelling at the tip.\nper strand {\n    $hue = fract(u * 2 + rand * 0.12);\n}\nper point {\n    $g = smoothstep(t, 1 - $glow, 1);\n    color = mix([0.015, 0.015, 0.02], hsltorgb([$hue, 1, 0.6]), $g);\n    width *= 1 + $bead * smoothstep(t, 0.96, 1);\n}\n"
+}

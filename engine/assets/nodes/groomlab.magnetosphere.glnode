@@ -1,0 +1,37 @@
+{
+  "glnode": 1,
+  "id": "groomlab.magnetosphere",
+  "version": 1,
+  "label": "Magnetosphere",
+  "category": "Scripts",
+  "description": "Strands traced along the field lines of a magnet at the origin (inside a head centered there): loops from pole to pole, colored by latitude.",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [
+    {
+      "name": "strands",
+      "type": "Strands"
+    }
+  ],
+  "output": {
+    "name": "out",
+    "type": "Strands"
+  },
+  "params": [
+    {
+      "name": "strength",
+      "type": "number",
+      "label": "Strength",
+      "default": 1.0,
+      "min": 0,
+      "max": 1,
+      "description": "How far the strands follow the field (0: as they came)"
+    }
+  ],
+  "writes": [
+    "P",
+    "color"
+  ],
+  "script": "# Magnetosphere: a dipole at the origin (inside a head centered there), pointing up. Its field at r is\n# (3 (m . n) n - m) / |r|^3. Each strand is grown again from its root, one segment at a\n# time along the field (outward from the upper half, inward from the lower), each segment\n# as long as the strand's own, so the strands trace the loops of the field.\ndef field(FLOAT[3] r) {\n    $d = length(r);\n    $n = r / $d;\n    (3 * dot([0, 1, 0], $n) * $n - [0, 1, 0]) / ($d * $d * $d)\n}\nper strand {\n    $q = root;\n    $sign = root.y > 0 ? 1 : -1;\n    $seg = length / (pointCount - 1);\n    $hue = fract(0.62 + root.y * 0.04);\n}\nper point {\n    if (pointIndex > 0) {\n        $q += normalize(field($q)) * $seg * $sign;\n        P = mix(P, $q, $strength);\n    }\n    color = hsltorgb([$hue + t * 0.15, 0.85, 0.55]);\n}\n"
+}

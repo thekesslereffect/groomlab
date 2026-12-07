@@ -1,0 +1,45 @@
+{
+  "glnode": 1,
+  "id": "groomlab.voxel",
+  "version": 1,
+  "label": "Voxel",
+  "category": "Scripts",
+  "description": "Snaps every point to a grid and posterizes the color: blocky, game-like hair.",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [
+    {
+      "name": "strands",
+      "type": "Strands"
+    }
+  ],
+  "output": {
+    "name": "out",
+    "type": "Strands"
+  },
+  "params": [
+    {
+      "name": "cell",
+      "type": "length",
+      "label": "Cell",
+      "default": 0.6,
+      "min": 0.01,
+      "description": "The grid's cell size"
+    },
+    {
+      "name": "levels",
+      "type": "int",
+      "label": "Levels",
+      "default": 4,
+      "min": 2,
+      "max": 16,
+      "description": "Shades per color channel"
+    }
+  ],
+  "writes": [
+    "P",
+    "color"
+  ],
+  "script": "# Voxel: each point's offset from its root rounded to the nearest grid corner\n# (floor(x / cell + 0.5) * cell, per component), so strands become stair steps and the\n# roots stay; each color channel cut to $levels shades.\nper point {\n    P = root + floor((P - root) / $cell + 0.5) * $cell;\n    color = floor(color * $levels + 0.5) / $levels;\n}\n"
+}

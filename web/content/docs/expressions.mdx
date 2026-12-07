@@ -417,6 +417,26 @@ mix([1, 0, 0], [0, 0, 1], $t)
 [$u, $v, 0]
 ```
 
+```
+# tiger stripes: an orange coat, dark stripes across V that fork and wander,
+# darkest from a third along each strand
+$s = sin(($v + 0.25 * (fbm([$u * 3, $v * 3, 0], 4) - 0.5)) * 14 * 6.2832);
+$dark = smoothstep($s, 0.3, 0.45) * smoothstep($t, 0.15, 0.4);
+mix([0.9, 0.45, 0.12], [0.035, 0.025, 0.02], $dark)
+```
+
+```
+# giraffe patches: Voronoi cells over the scalp's UV, each its own shade,
+# pale seams between (voronoi type 4: the gap to the next cell, 0 on a seam)
+$p = [$u * 9, $v * 9, 0];
+$cell = ccellnoise(pvoronoi($p, 0.9));
+$patch = mix([0.45, 0.22, 0.07], [0.62, 0.36, 0.12], $cell[0]);
+mix([0.93, 0.85, 0.68], $patch, smoothstep(voronoi($p, 4, 0.9), 0.06, 0.12))
+```
+
+The **Tiger Stripes** and **Giraffe Patches** script nodes (Add Node > Scripts) do the same over
+HairColor's own color, with sliders for the stripes, the patches and their colors.
+
 A channel holds its raw numbers: `$clumpId` is 0, 1, 2 and so on, so `$clumpId * [1, 1, 1]` is
 white past the first clump. Turn numbers like that into colors with `ccellnoise(...)` or
 `hash(...)`, or scale them into 0-1 (`$clumpId / 20`).

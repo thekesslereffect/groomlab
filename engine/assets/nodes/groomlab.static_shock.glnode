@@ -1,0 +1,54 @@
+{
+  "glnode": 1,
+  "id": "groomlab.static_shock",
+  "version": 1,
+  "label": "Static Shock",
+  "category": "Scripts",
+  "description": "Hair standing on end in jagged bolts, as after a shock, the tips glowing blue-white.",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [
+    {
+      "name": "strands",
+      "type": "Strands"
+    }
+  ],
+  "output": {
+    "name": "out",
+    "type": "Strands"
+  },
+  "params": [
+    {
+      "name": "charge",
+      "type": "number",
+      "label": "Charge",
+      "default": 0.85,
+      "min": 0,
+      "max": 1,
+      "description": "How far the strands straighten out along the scalp's normal"
+    },
+    {
+      "name": "jags",
+      "type": "number",
+      "label": "Jags",
+      "default": 9.0,
+      "min": 1,
+      "softMax": 30,
+      "description": "Bends from root to tip"
+    },
+    {
+      "name": "jag",
+      "type": "length",
+      "label": "Jag",
+      "default": 0.9,
+      "min": 0,
+      "description": "How far a bend kicks out"
+    }
+  ],
+  "writes": [
+    "P",
+    "color"
+  ],
+  "script": "# Static Shock: each strand straightened out along the scalp's normal, then bent at\n# $jags places into a bolt: a random kick at each bend (vector noise off the lattice,\n# where it is not 0), straight lines between them (mix by the share between bends).\ndef kick(j, seed) { vnoise([j + 0.5, seed, 0.37] * 1.3) }\nper strand {\n    $seed = rand * 97;\n}\nper point {\n    $straight = root + N * length * t;\n    P = mix(P, $straight, $charge * smoothstep(t, 0, 0.1));\n    $j = floor(t * $jags);\n    $f = fract(t * $jags);\n    P += mix(kick($j, $seed), kick($j + 1, $seed), $f) * $jag * t;\n    color = mix(color, [0.7, 0.88, 1.0], smoothstep(t, 0.55, 1));\n}\n"
+}

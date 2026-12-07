@@ -1048,6 +1048,31 @@ TEST(Expression, TheDocsExamplesEvaluate) {
         ASSERT_NO_THROW(e = Expression(text, {}, ExpressionType::Vector)) << text;
         for (std::size_t i = 0; i < s.strandCount(); ++i) EXPECT_NEAR(e.evaluateVector(s, i, scalp.get()).length(), 1.0f, 1e-5f) << text;
     }
+    // "Coloring with an expression": the tiger and giraffe coats, colors in 0-1 that vary over the head.
+    const std::vector<std::string> colors = {
+        "$s = sin(($v + 0.25 * (fbm([$u * 3, $v * 3, 0], 4) - 0.5)) * 14 * 6.2832);\n"
+        "$dark = smoothstep($s, 0.3, 0.45) * smoothstep($t, 0.15, 0.4);\nmix([0.9, 0.45, 0.12], [0.035, 0.025, 0.02], $dark)",
+        "$p = [$u * 9, $v * 9, 0];\n$cell = ccellnoise(pvoronoi($p, 0.9));\n"
+        "$patch = mix([0.45, 0.22, 0.07], [0.62, 0.36, 0.12], $cell[0]);\n"
+        "mix([0.93, 0.85, 0.68], $patch, smoothstep(voronoi($p, 4, 0.9), 0.06, 0.12))",
+    };
+    for (const std::string& text : colors) {
+        Expression e;
+        ASSERT_NO_THROW(e = Expression(text, {}, ExpressionType::Vector)) << text;
+        float lo = 1e9f, hi = -1e9f;
+        for (std::size_t i = 0; i < s.strandCount(); ++i) {
+            for (std::size_t p = 0; p < 4; ++p) {
+                const Vec3f c = e.evaluatePointVector(s, i, p, scalp.get());
+                for (const float v : {c.x, c.y, c.z}) {
+                    EXPECT_GE(v, 0.0f) << text;
+                    EXPECT_LE(v, 1.0f) << text;
+                }
+                lo = std::min(lo, c.x);
+                hi = std::max(hi, c.x);
+            }
+        }
+        EXPECT_GT(hi - lo, 0.2f) << text;  // stripes or patches, not one color
+    }
     // The map example, with the groom's map named "length".
     struct Half : ExpressionMap {
         float at(const StrandRoot&, int) const override { return 0.5f; }

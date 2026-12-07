@@ -1,0 +1,54 @@
+{
+  "glnode": 1,
+  "id": "groomlab.hair_on_fire",
+  "version": 1,
+  "label": "Hair on Fire",
+  "category": "Scripts",
+  "description": "Strands rising as flames: tongues licking upward, flickering over time, ember red at the root to white-hot tips.",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [
+    {
+      "name": "strands",
+      "type": "Strands"
+    }
+  ],
+  "output": {
+    "name": "out",
+    "type": "Strands"
+  },
+  "params": [
+    {
+      "name": "upward",
+      "type": "number",
+      "label": "Upward",
+      "default": 0.9,
+      "min": 0,
+      "max": 1,
+      "description": "How far each strand turns up"
+    },
+    {
+      "name": "flicker",
+      "type": "length",
+      "label": "Flicker",
+      "default": 1.4,
+      "min": 0,
+      "description": "How far the flames waver"
+    },
+    {
+      "name": "speed",
+      "type": "number",
+      "label": "Speed",
+      "default": 1.5,
+      "min": 0,
+      "description": "How fast they flicker (per second)"
+    }
+  ],
+  "writes": [
+    "P",
+    "color",
+    "width"
+  ],
+  "script": "# Hair on Fire: each point's offset from the root turned toward up (keeping its distance),\n# then wavered by 4D vector noise that scrolls upward with time. The color is a ramp\n# along the strand (ccurve), and the tongues thin to a point.\nper point {\n    $off = pointP - root;\n    $up = normalize(mix(normalize($off + [0, 1e-4, 0]), [0, 1, 0], $upward));\n    P = root + $up * length($off) * 1.15;\n    P += vfbm4(pointP * 0.35 - [0, time * $speed * 2, 0], time * $speed, 3) * $flicker * t * t;\n    color = ccurve(t, 0, [0.25, 0.02, 0.0], 2, 0.35, [0.95, 0.18, 0.02], 2, 0.7, [1.0, 0.65, 0.1], 2, 1, [1.0, 0.97, 0.75], 2);\n    width *= 1 - 0.85 * t * t;\n}\n"
+}

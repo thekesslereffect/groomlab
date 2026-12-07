@@ -1,0 +1,78 @@
+{
+  "glnode": 1,
+  "id": "groomlab.giraffe_patches",
+  "version": 1,
+  "label": "Giraffe Patches",
+  "category": "Scripts",
+  "description": "Brown patches split by pale seams, as on a giraffe: Voronoi cells over the scalp's UV, each patch its own shade. Colors only: put it after HairColor.",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [
+    {
+      "name": "strands",
+      "type": "Strands"
+    }
+  ],
+  "output": {
+    "name": "out",
+    "type": "Strands"
+  },
+  "params": [
+    {
+      "name": "scale",
+      "type": "number",
+      "default": 9.0,
+      "min": 0,
+      "softMax": 40,
+      "description": "Patches across the scalp",
+      "label": "Scale"
+    },
+    {
+      "name": "seam",
+      "type": "number",
+      "default": 0.12,
+      "min": 0,
+      "max": 1,
+      "description": "How wide the pale seams are",
+      "label": "Seam"
+    },
+    {
+      "name": "seamColor",
+      "type": "color",
+      "label": "Seam Color",
+      "default": [
+        0.93,
+        0.85,
+        0.68
+      ],
+      "description": "The pale seams' color"
+    },
+    {
+      "name": "darkPatch",
+      "type": "color",
+      "label": "Dark Patch",
+      "default": [
+        0.45,
+        0.22,
+        0.07
+      ],
+      "description": "The darkest a patch may be"
+    },
+    {
+      "name": "lightPatch",
+      "type": "color",
+      "label": "Light Patch",
+      "default": [
+        0.62,
+        0.36,
+        0.12
+      ],
+      "description": "The lightest a patch may be"
+    }
+  ],
+  "writes": [
+    "color"
+  ],
+  "script": "# Giraffe Patches: voronoi type 4 is the gap between the nearest and second-nearest cell,\n# 0 on a seam. Each patch gets its own shade from ccellnoise of the nearest cell's point.\nper strand {\n    $p = [u * $scale, v * $scale, 0];\n    $gap = voronoi($p, 4, 0.9);\n    $cell = ccellnoise(pvoronoi($p, 0.9));\n    $patch = mix($darkPatch, $lightPatch, $cell.x);\n    color = mix($seamColor, $patch, smoothstep($gap, $seam * 0.5, $seam));\n}\n"
+}

@@ -1,0 +1,55 @@
+{
+  "glnode": 1,
+  "id": "groomlab.medusa",
+  "version": 1,
+  "label": "Medusa",
+  "category": "Scripts",
+  "description": "Strands become snakes: slow S-curves, a scaly green body, a head swelling near the tip and a forked tongue's red.",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [
+    {
+      "name": "strands",
+      "type": "Strands"
+    }
+  ],
+  "output": {
+    "name": "out",
+    "type": "Strands"
+  },
+  "params": [
+    {
+      "name": "curves",
+      "type": "number",
+      "label": "Curves",
+      "default": 2.0,
+      "min": 0,
+      "softMax": 6,
+      "description": "S-curves along each snake"
+    },
+    {
+      "name": "sway",
+      "type": "length",
+      "label": "Sway",
+      "default": 1.2,
+      "min": 0,
+      "description": "How far the curves swing"
+    },
+    {
+      "name": "head",
+      "type": "number",
+      "label": "Head",
+      "default": 3.5,
+      "min": 1,
+      "softMax": 8,
+      "description": "How much wider the head is than the body"
+    }
+  ],
+  "writes": [
+    "P",
+    "color",
+    "width"
+  ],
+  "script": "# Medusa: a sine and a half-speed cosine on the strand's two sides make each snake curl\n# in 3D, from its own phase (and moving with time). Scales: Voronoi cells along t and\n# around the strand (rand), a seam darker; a belly band; the head swells near the tip,\n# then the tongue: red and thin.\nper strand {\n    $dir = normalize(tip - root);\n    $ref = abs($dir.y) < 0.9 ? [0, 1, 0] : [1, 0, 0];\n    $a = normalize(cross($dir, $ref));\n    $b = cross($dir, $a);\n    $phase = rand * 6.2832;\n}\nper point {\n    $w = t * $curves * 6.2832 + $phase + time;\n    P += ($a * sin($w) + $b * cos($w * 0.5) * 0.6) * $sway * smoothstep(t, 0, 0.3);\n    $scale = voronoi([t * 70, rand * 40, 0], 4, 0.9);\n    $body = mix([0.04, 0.16, 0.05], [0.35, 0.62, 0.12], smoothstep($scale, 0.04, 0.16));\n    $h = smoothstep(t, 0.78, 0.88) * (1 - smoothstep(t, 0.93, 0.96));\n    $tongue = t > 0.96;\n    color = $tongue ? [0.75, 0.05, 0.05] : mix($body, [0.6, 0.7, 0.2], $h * 0.4);\n    width *= $tongue ? 0.35 : mix(1, $head, $h);\n}\n"
+}
