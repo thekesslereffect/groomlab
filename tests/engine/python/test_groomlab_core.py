@@ -6,6 +6,7 @@ import json
 import math
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 
@@ -1918,6 +1919,61 @@ class ReferenceGuidesTest(unittest.TestCase):
                     down += 1
             self.assertGreater(down, 0.6 * len(guides))
             self.assertIn("melanin", out["look"])
+            baked = gl.guides_from_reference(scalp, [{"image": path, "camera": cam}], guide_count=80, symmetry="none",
+                                             max_length=1.2, bake_curls=True)
+            self.assertGreater(len(baked["guides"]), 5)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_synthhair_run_prepared_for_the_artists_install(self):
+        # (GroomLab ships none of SynthHair: a stand-in clone, the commands built, what they write named.)
+        folder = tempfile.mkdtemp(prefix="groomlab_synthhair_")
+        try:
+            clone = os.path.join(folder, "synth-hair")
+            os.makedirs(clone)
+            self.assertNotEqual(gl.synthhair_install(clone)["problem"], "")  # (no inference_folder.py)
+            open(os.path.join(clone, "inference_folder.py"), "w").close()
+            self.assertIn("Python", gl.synthhair_install(clone)["problem"])
+            self.assertEqual(gl.synthhair_install(clone, python=sys.executable)["problem"], "")
+            photo = os.path.join(folder, "front.tga")
+            gl.write_tga(photo, 4, 4, 3, bytes(48))
+            run = gl.prepare_synthhair_run(clone, photo, device="cpu", python=sys.executable)
+            self.assertEqual([c[7] for c in run["commands"]], ["hf:attributes", "hf:matte"])
+            self.assertTrue(os.path.isfile(os.path.join(run["input"], "photo.tga")))
+            self.assertTrue(run["orientation"].endswith("synthhair/front/output/2d_orientation/photo.png"))
+            self.assertNotEqual(gl.synthhair_run_problem(run["orientation"], run["matte"]), "")
+            self.assertRaises(ValueError, gl.prepare_synthhair_run, folder, photo)
+            self.assertEqual(run["cwd"], clone.replace("\\", "/"))
+            self.assertEqual(run["env"], {})  # (the artist's clone: run as it is)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_synthhair_setup_planned_and_finished(self):
+        # Install SynthHair (no download here): its steps planned in a given folder, then finished
+        # once a stand-in clone is in place; a run then uses its environment.
+        folder = tempfile.mkdtemp(prefix="groomlab_synthhair_setup_")
+        try:
+            self.assertIn("CC BY-NC", gl.synthhair_licence_notice())
+            setup = gl.prepare_synthhair_setup(folder, nvidia=0)
+            self.assertEqual(setup["device"], gl.synthhair_default_device() if sys.platform == "darwin" else "cpu")
+            self.assertEqual(setup["env"]["HF_HOME"], folder.replace("\\", "/") + "/models")
+            labels = [s["label"] for s in setup["steps"]]
+            self.assertTrue(labels[0].startswith("Downloading uv"))
+            self.assertIn("models", labels[-1])
+            self.assertNotEqual(gl.finish_synthhair_setup(setup["folder"], setup["repo"], setup["device"]), "")
+            open(os.path.join(setup["repo"], "inference_folder.py"), "w").close()
+            venv = os.path.join(setup["repo"], ".venv", "Scripts" if os.name == "nt" else "bin")
+            os.makedirs(venv)
+            open(os.path.join(venv, "python.exe" if os.name == "nt" else "python"), "w").close()
+            self.assertEqual(gl.finish_synthhair_setup(setup["folder"], setup["repo"], setup["device"]), "")
+            install = gl.synthhair_install(setup["repo"])
+            self.assertEqual(install["problem"], "")
+            self.assertEqual(install["device"], setup["device"])
+            photo = os.path.join(folder, "side.tga")
+            gl.write_tga(photo, 4, 4, 3, bytes(48))
+            run = gl.prepare_synthhair_run(setup["repo"], photo)
+            self.assertEqual(run["env"]["HF_HOME"], setup["env"]["HF_HOME"])
+            self.assertEqual(run["commands"][0][-1], setup["device"])
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 

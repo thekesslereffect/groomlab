@@ -41,6 +41,8 @@
 #include <QScrollBar>
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QEventLoop>
+#include <QStandardPaths>
 #include <QFileInfo>
 #include <QPointF>
 #include <QMouseEvent>
@@ -3952,6 +3954,116 @@ TEST(AppPanels, ReferenceWindowLinesAPhotoUpAndGrowsGuides) {
     ASSERT_TRUE(back->photo()->camera);
     EXPECT_NEAR(back->photo()->camera->focalPx, rw->photo()->camera->focalPx, 1e-6 * rw->photo()->camera->focalPx);
     EXPECT_TRUE(back->generateButton()->isEnabled());
+
+    // Another tool's strand directions: kept for the photo (saved with the groom), shown and read by
+    // Generate, curls baked or not; a missing image or an unknown form refused; "" back to the filters.
+    QImage field(W, H, QImage::Format_RGB32);
+    field.fill(QColor(0, 128, 255));  // (SynthHair's doubled angle: strands running down)
+    const QString fieldPath = QString::fromStdString((dir / "front_orientation.png").u8string());
+    ASSERT_TRUE(field.save(fieldPath));
+    EXPECT_FALSE(rw->setDirectionsImage(fieldPath + QStringLiteral(".missing")));
+    EXPECT_FALSE(rw->setDirectionsImage(fieldPath, QStringLiteral("sideways")));
+    ASSERT_TRUE(rw->setDirectionsImage(fieldPath));
+    EXPECT_EQ(rw->photo()->orientation, fieldPath);
+    ASSERT_TRUE(rw->preview());
+    EXPECT_FALSE(rw->preview()->flowLines.empty());
+    rw->setBakeCurls(true);
+    ASSERT_TRUE(rw->generate()) << rw->messageText().toStdString();
+    EXPECT_GT(groupSize(), 5u);
+    rw->setBakeCurls(false);
+    ASSERT_TRUE(rw->generate()) << rw->messageText().toStdString();
+    ASSERT_TRUE(window.saveTo(QString::fromStdString(saved)));
+    EXPECT_NE(readGroomFile(saved).referencePhotos.find("front_orientation.png"), std::string::npos);
+    ASSERT_TRUE(rw->setDirectionsImage(QString()));
+    EXPECT_TRUE(rw->photo()->orientation.isEmpty());
+
+    // Run SynthHair: the artist's own install's commands run in the background (here a stand-in clone
+    // writing the two images), what it writes kept as the photo's directions and mask.
+    const QString python = QStandardPaths::findExecutable(QStringLiteral("python"));
+    if (python.isEmpty()) GTEST_SKIP() << "no Python on the PATH for the stand-in SynthHair";
+    const std::filesystem::path clone = dir / "synth-hair";
+    std::filesystem::create_directories(clone);
+    std::ofstream(clone / "inference_folder.py")
+        << "import os, shutil, sys\n"
+           "a = sys.argv\n"
+           "src, out, model = a[a.index('--input-path') + 1], a[a.index('--output-path') + 1], a[a.index('--ckpt-path') + 1]\n"
+           "kind = '2d_orientation' if model == 'hf:attributes' else 'matte'\n"
+           "os.makedirs(os.path.join(out, kind), exist_ok=True)\n"
+           "for name in os.listdir(src):\n"
+           "    shutil.copy(os.path.join(src, name), os.path.join(out, kind, name.split('.')[0] + '.png'))\n";
+    ReferenceWindow::setSynthHairInstall(QString::fromStdString(clone.u8string()), QStringLiteral("cpu"), python);
+    bool done = false, ok = false;
+    QObject::connect(rw, &ReferenceWindow::synthHairFinished, rw, [&](bool good) {
+        done = true;
+        ok = good;
+    });
+    ASSERT_TRUE(rw->runSynthHair()) << rw->messageText().toStdString();
+    EXPECT_FALSE(rw->runSynthHair());  // (one at a time)
+    QElapsedTimer clock;
+    clock.start();
+    while (!done && clock.elapsed() < 60000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    ASSERT_TRUE(done && ok) << rw->messageText().toStdString();
+    EXPECT_TRUE(rw->photo()->orientation.endsWith(QStringLiteral("2d_orientation/photo.png")));
+    EXPECT_TRUE(rw->photo()->mask.endsWith(QStringLiteral("matte/photo.png")));
+    EXPECT_FALSE(rw->synthHairRunning());
+
+    // Install SynthHair: GroomLab's own folder for it set up in the background with the setup's
+    // environment (here stand-in steps putting the clone in place), then the settings use it and a
+    // run reads the photo with it; a failing step says which, and nothing is marked installed.
+    const std::filesystem::path own = dir / "own_synthhair";
+    std::filesystem::create_directories(own);
+    qputenv("GROOMLAB_SYNTHHAIR_DIR", QByteArray::fromStdString(own.generic_u8string()));
+    ReferenceWindow::setSynthHairInstall(QString(), QStringLiteral("cpu"), python);
+    EXPECT_FALSE(ReferenceWindow::synthHairProblem().isEmpty());  // (not installed)
+    SynthHairSetup setup;
+    setup.folder = own.generic_u8string();
+    setup.repo = (own / "synth-hair").generic_u8string();
+    setup.device = "cpu";
+    setup.env = {{"GROOMLAB_STANDIN", "1"}};
+    bool installed = false;
+    done = false;
+    QObject::connect(rw, &ReferenceWindow::synthHairInstalled, rw, [&](bool good) {
+        done = true;
+        installed = good;
+    });
+    setup.steps = {{"Failing on purpose", {python.toStdString(), "-c", "import sys; print('no network'); sys.exit(3)"}, setup.folder}};
+    ASSERT_TRUE(rw->installSynthHair(&setup)) << rw->messageText().toStdString();
+    clock.restart();
+    while (!done && clock.elapsed() < 60000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    ASSERT_TRUE(done);
+    EXPECT_FALSE(installed);
+    EXPECT_TRUE(rw->messageText().contains(QStringLiteral("Failing on purpose"))) << rw->messageText().toStdString();
+    EXPECT_TRUE(rw->messageText().contains(QStringLiteral("no network")));
+    EXPECT_FALSE(ReferenceWindow::synthHairProblem().isEmpty());
+    setup.steps = {{"Putting the clone in place",
+                    {python.toStdString(), "-c",
+                     "import os, shutil, sys\n"
+                     "assert os.environ['GROOMLAB_STANDIN'] == '1'\n"
+                     "repo = sys.argv[1]\n"
+                     "os.makedirs(os.path.join(repo, '.venv', 'Scripts'), exist_ok=True)\n"
+                     "open(os.path.join(repo, '.venv', 'Scripts', 'python.exe'), 'w').close()\n"
+                     "shutil.copy(sys.argv[2], os.path.join(repo, 'inference_folder.py'))\n",
+                     setup.repo, (clone / "inference_folder.py").generic_u8string()},
+                    setup.folder}};
+    done = false;
+    ASSERT_TRUE(rw->installSynthHair(&setup)) << rw->messageText().toStdString();
+    EXPECT_FALSE(rw->runSynthHair());  // (one at a time: the install is going)
+    clock.restart();
+    while (!done && clock.elapsed() < 60000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    ASSERT_TRUE(done && installed) << rw->messageText().toStdString();
+    EXPECT_TRUE(ReferenceWindow::synthHairRepo().isEmpty());
+    // (its .venv Python is a stand-in: the run uses the test's own)
+    ReferenceWindow::setSynthHairInstall(QString(), QString(), python);
+    EXPECT_TRUE(ReferenceWindow::synthHairProblem().isEmpty()) << ReferenceWindow::synthHairProblem().toStdString();
+    ASSERT_TRUE(rw->setDirectionsImage(QString()));
+    done = ok = false;
+    ASSERT_TRUE(rw->runSynthHair()) << rw->messageText().toStdString();
+    clock.restart();
+    while (!done && clock.elapsed() < 60000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    ASSERT_TRUE(ok) << rw->messageText().toStdString();
+    EXPECT_TRUE(rw->photo()->orientation.endsWith(QStringLiteral("2d_orientation/photo.png")));
+    qunsetenv("GROOMLAB_SYNTHHAIR_DIR");
+    ReferenceWindow::setSynthHairInstall(QString());
 }
 
 

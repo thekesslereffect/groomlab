@@ -29,3 +29,6 @@ target_compile_definitions(research_clump_lod PRIVATE "RESEARCH_PRESETS=\"${PROJ
 groomlab_research(research_curl_b1 curl_sweeps/measure_curl_b1.cpp)
 target_link_libraries(research_curl_b1 PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(research_curl_b1 PRIVATE "RESEARCH_PRESETS=\"${PROJECT_SOURCE_DIR}/engine/assets/presets\"")
+
+groomlab_research(research_synthhair synthhair/bench_synthhair.cpp)
+target_link_libraries(research_synthhair PRIVATE nlohmann_json::nlohmann_json)

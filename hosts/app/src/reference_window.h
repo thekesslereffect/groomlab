@@ -26,6 +26,7 @@
 //   - Generate: guidesFromReference over the photos with a solved camera, into the fromReference
 //     guide group (replaced), one undo step of the document's.
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -37,8 +38,10 @@
 
 #include "marker_view.h"
 #include "groomlab/reference_edit.h"
+#include "groomlab/synthhair_run.h"
 
 class QCheckBox;
+class QProcess;
 class QComboBox;
 class QDoubleSpinBox;
 class QHBoxLayout;
@@ -61,6 +64,10 @@ struct ReferencePhoto {
     QString image;     // the photo's file
     int width = 0, height = 0;
     QString mask;      // a mask image ("" automatic)
+    // Another tool's strand directions ("" none: filters on the photo read them), in
+    // orientationFormat's form (reference_guides.h orientationFieldFromImage).
+    QString orientation;
+    QString orientationFormat = QStringLiteral("doubled_angle");
     ReferencePhotoEditor editor;
     std::optional<RefCamera> camera;  // solved (or as stored)
     ReferenceLandmarkSolve solve;     // the last solve
@@ -196,6 +203,33 @@ public:
     void setGuideCount(int count);
     void setMaxLength(double length);
     void setSymmetry(const QString& name);  // auto, none, x, topology
+    // On curly or wavy hair each guide follows its lock's curls (else its lock's smooth middle).
+    void setBakeCurls(bool on);
+    bool bakeCurls() const;
+
+    // ---- Strand directions from another tool ----
+    // The current photo's strand directions image ("" none: the photo's own filters), in "doubled_angle"
+    // (SynthHair's 2d_orientation) or "direction" form; stored with the groom. False with why in the
+    // message line.
+    bool setDirectionsImage(const QString& path, const QString& format = QStringLiteral("doubled_angle"));
+    // SynthHair (synthhair_run.h; GroomLab ships none of it), kept in the app's settings: the
+    // artist's own clone ("": GroomLab's own install), device ("": the install's; "cuda:0", "cpu")
+    // and Python ("": its environment's).
+    static QString synthHairRepo();
+    static void setSynthHairInstall(const QString& repo, const QString& device = QString(), const QString& python = QString());
+    // "" when SynthHair can run as the settings say, else why not.
+    static QString synthHairProblem();
+    // SynthHair installed into GroomLab's own folder for it in the background (`setup`: a prepared
+    // one, for tests; null: prepareSynthHairSetup()), once the artist agreed to its licence (the
+    // Directions menu asks: agreeToSynthHairLicence). Progress in the message line; then
+    // synthHairInstalled(ok), the settings set to use it. False at once when it cannot start.
+    bool installSynthHair(const SynthHairSetup* setup = nullptr);
+    bool agreeToSynthHairLicence();  // the licence shown, Agree and Install or Cancel (modal)
+    // SynthHair run on the current photo in the background: when it is done its strand directions
+    // and hair matte are kept for that photo (synthHairFinished(true)); false at once (why in the
+    // message line) when it cannot start. One at a time (an install too).
+    bool runSynthHair();
+    bool synthHairRunning() const;
 
     PhotoView* photoView() const { return photoView_; }
     MarkerView* meshView() const { return meshView_; }
@@ -227,6 +261,8 @@ public:
 signals:
     void guidesChanged();  // Generate made or replaced the fromReference group
     void photosStored();   // the photos were stored with the groom (an edit here)
+    void synthHairFinished(bool ok);   // a runSynthHair is done (ok: its images kept)
+    void synthHairInstalled(bool ok);  // an installSynthHair is done (ok: it can run)
 
 private:
     friend class PhotoView;
@@ -235,6 +271,12 @@ private:
     void refreshTabs();
     void refreshTabTexts();
     void refreshPanel();
+    // SynthHair's commands one after another in the background (synthHair_), `env` added to the
+    // app's (its own Python settings left out); `progress(step, count, label)` before each, then
+    // done("") or done(the failing step's label and last lines).
+    void runSynthHairSteps(std::vector<SynthHairSetupStep> steps, const SynthHairEnv& env,
+                           std::function<void(std::size_t, std::size_t, const QString&)> progress,
+                           std::function<void(const QString&)> done);
     void solve(bool findBad = true);
     void store();
     void loadPhotos();
@@ -292,6 +334,10 @@ private:
     QComboBox* symmetry_ = nullptr;
     QSpinBox* guideCount_ = nullptr;
     QDoubleSpinBox* maxLength_ = nullptr;
+    QCheckBox* bakeCurls_ = nullptr;
+    QLabel* directionsLabel_ = nullptr;
+    std::uint64_t directionsCount_ = 0;  // moves the preview's key (a directions image set or taken off)
+    QProcess* synthHair_ = nullptr;      // a SynthHair run or install going (null: none)
     QPushButton* generateButton_ = nullptr;
     QPushButton* undoButton_ = nullptr;
     QPushButton* redoButton_ = nullptr;

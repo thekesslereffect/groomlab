@@ -1034,9 +1034,22 @@ class GroomLabPreferences(bpy.types.AddonPreferences):
                                     ("rounded", "Rounded", "Straight runs with rounded corners")),
                              description="How the Graph Editor draws links (the app's and Maya's choice too)")
 
+    synthhair_repo: StringProperty(name="SynthHair Folder", subtype="DIR_PATH", default="",
+                                   description="Your own clone of SynthHair (github.com/mkarmann/synth-hair, set up as its "
+                                               "README says); empty: the one Install SynthHair set up. photos.run_synthhair "
+                                               "reads a photo's strand directions and hair matte with it. GroomLab ships "
+                                               "none of it (non-commercial use only)")
+    synthhair_device: StringProperty(name="SynthHair Device", default="",
+                                     description="Where SynthHair runs: cuda:0 (a GPU), mps (Apple) or cpu; empty: the best "
+                                                 "found when it was installed")
+
     def draw(self, context):
         self.layout.prop(self, "check_updates")
         self.layout.prop(self, "wire_style")
+        row = self.layout.row()
+        row.prop(self, "synthhair_repo")
+        row.operator("groomlab.install_synthhair", icon="IMPORT")
+        self.layout.prop(self, "synthhair_device")
         row = self.layout.row()
         row.label(text="The Graph Editor in the app's look (Blender's theme; Preferences > Themes switches back):")
         row.operator("groomlab.theme_apply", text="Use GroomLab Charcoal")

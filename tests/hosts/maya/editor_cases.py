@@ -5993,7 +5993,7 @@ class ReferenceWindowTest(unittest.TestCase):
         self.assertIsNotNone(reference.photo_morph_node(self.groom))
 
     def test_landmarks_solve_live_and_the_photo_tools(self):
-        from groomlab.ui.qt import QtCore
+        from groomlab.ui.qt import QtCore, QtGui
         from maya.api import OpenMaya as om
         from groomlab import from_reference, reference
         from groomlab.ui import menu, reference_window
@@ -6188,6 +6188,23 @@ class ReferenceWindowTest(unittest.TestCase):
         groups = {g["name"]: g["count"] for g in groomlab.list_guide_groups(self.groom)}
         self.assertGreater(groups.get(from_reference.GROUP, 0), 10)
         self.assertIn("guides in fromReference", window.message.text())
+        # Another tool's strand directions for the photo (shown in the panel, read by the preview and
+        # Generate), curls baked; back to the filters. Each its own Maya undo step.
+        field = QtGui.QImage(self.photo).copy()
+        field.fill(QtGui.QColor(0, 128, 255))  # (SynthHair's doubled angle: strands running down)
+        field_path = os.path.join(self.folder, "photo_orientation.png").replace("\\", "/")
+        self.assertTrue(field.save(field_path))
+        self.assertIn("filters", window.directions_label.text())
+        self.assertFalse(window.set_directions_image(field_path + ".missing"))
+        self.assertTrue(window.set_directions_image(field_path))
+        self.assertEqual(window.directions_label.text(), "photo_orientation.png")
+        window.gen_bake.setChecked(True)
+        self.assertTrue(window.generate(), window.message.text())
+        window.gen_bake.setChecked(False)
+        cmds.undo()  # the generate with curls
+        cmds.undo()  # the directions
+        wait(50)
+        self.assertEqual(from_reference.view_orientation(self.groom, cam), (None, "doubled_angle"))
         self.assertTrue(window.look_button.isEnabled())
         rows = window.preview_look()
         self.assertTrue(rows and window.look_panel.isVisible())

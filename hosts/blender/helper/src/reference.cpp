@@ -23,6 +23,7 @@
 #include "groomlab/pin_morph.h"
 #include "groomlab/reference_edit.h"
 #include "groomlab/reference_guides.h"
+#include "groomlab/synthhair_run.h"
 #include "groomlab/texture.h"
 
 #include "request.h"
@@ -141,6 +142,8 @@ json photoToHost(const HostSpace& sp, const json& p) {
                 {"width", p.value("width", 0)},
                 {"height", p.value("height", 0)}};
     out["mask"] = p.contains("mask") && p["mask"].is_string() ? p["mask"] : json();
+    out["orientation"] = p.contains("orientation") && p["orientation"].is_string() ? p["orientation"] : json();
+    out["orientationFormat"] = p.value("orientationFormat", std::string("doubled_angle"));
     out["camera"] = nullptr;
     const json cam = p.value("camera", json());
     if (cam.is_object() && cam.contains("rotation") && cam.contains("position")) {
@@ -187,6 +190,11 @@ json photoFromHost(const HostSpace& sp, const json& p, const json& old) {
         out["mask"] = p["mask"].is_string() ? p["mask"] : json();
     } else {
         out["mask"] = old.is_object() && old.contains("mask") ? old["mask"] : json();
+    }
+    // Another tool's strand directions (set_photo_directions): kept as they were.
+    if (old.is_object() && old.contains("orientation") && old["orientation"].is_string()) {
+        out["orientation"] = old["orientation"];
+        out["orientationFormat"] = old.value("orientationFormat", std::string("doubled_angle"));
     }
     out["camera"] = nullptr;
     if (p.contains("camera") && p["camera"].is_object()) {
@@ -393,6 +401,14 @@ ReferenceView viewOf(const json& p) {
         v.image = loadRefImage(image, 3);
         if (p.contains("mask") && p["mask"].is_string() && !p["mask"].get<std::string>().empty())
             v.mask = loadRefImage(p["mask"].get<std::string>(), 1);
+        // (a directions image since moved: the photo's own filters)
+        const std::string orientation = p.contains("orientation") && p["orientation"].is_string() ? p["orientation"].get<std::string>() : "";
+        if (!orientation.empty() && fs::is_regular_file(fs::u8path(orientation), ec)) {
+            v.orientationImage = loadRefImage(orientation, 4);
+            v.orientationFormat = orientationImageFormatFromName(p.value("orientationFormat", std::string("doubled_angle")));
+        }
+    } catch (const std::invalid_argument& e) {
+        fail("bad_request", "the photo " + name + "'s strand directions: " + e.what());
     } catch (const TextureError& e) {
         fail("io", "cannot read the photo " + name + ": " + e.what());
     }
@@ -456,6 +472,7 @@ json guidesFromPhotos(Session& s, const json& args) {
     const std::string group = optString(args, "group", "fromReference");
     if (group.empty()) fail("bad_request", "group needs a name");
     const bool replace = optBool(args, "replace", true);
+    o.bakeCurls = optBool(args, "bakeCurls", false);
     ReferenceGuidesResult r;
     try {
         r = guidesFromReference(*scalp, views, o);
@@ -497,17 +514,122 @@ json guidesFromPhotos(Session& s, const json& args) {
             {"undo", undoStateJson(s)}};
 }
 
+// set_photo_directions: a stored photo's strand directions from another tool ("orientation": an
+// image path, "" or null none; "format": doubled_angle or direction) and, when given, its "mask"
+// (a path, "" or null none). No undo step, as set_reference_photos.
+json setPhotoDirections(Session& s, const json& args) {
+    const std::string name = needString(args, "name");
+    json all = storedPhotos(s);
+    json* photo = nullptr;
+    for (json& p : all)
+        if (p.value("name", std::string()) == name) photo = &p;
+    if (!photo) fail("bad_request", "no photo named '" + name + "'");
+    auto pathOf = [](const json& v, const char* what) {
+        if (v.is_null()) return std::string();
+        if (!v.is_string()) fail("bad_request", std::string(what) + " is a path or null");
+        const std::string path = v.get<std::string>();
+        std::error_code ec;
+        if (!path.empty() && !fs::is_regular_file(fs::u8path(path), ec)) fail("io", std::string("no ") + what + " image at " + path);
+        return path;
+    };
+    const std::string orientation = pathOf(args.value("orientation", json()), "orientation");
+    const std::string format = optString(args, "format", "doubled_angle");
+    try {
+        orientationImageFormatFromName(format);
+    } catch (const std::invalid_argument& e) {
+        fail("bad_request", e.what());
+    }
+    if (orientation.empty()) {
+        photo->erase("orientation");
+        photo->erase("orientationFormat");
+    } else {
+        (*photo)["orientation"] = orientation;
+        (*photo)["orientationFormat"] = format;
+    }
+    if (args.contains("mask")) {
+        const std::string mask = pathOf(args["mask"], "mask");
+        (*photo)["mask"] = mask.empty() ? json() : json(mask);
+    }
+    s.file.referencePhotos = all.dump();
+    return photoToHost(s.space, *photo);
+}
+
+// SynthHair (synthhair_run.h; GroomLab ships none of it): GroomLab's own install ("repo" "") or the
+// artist's clone, a photo's run and the setup prepared for the add-on to run.
+json envJson(const SynthHairEnv& env) {
+    json j = json::object();
+    for (const auto& [name, value] : env) j[name] = value;
+    return j;
+}
+
+json synthHairInstallCommand(const json& args) {
+    const SynthHairInstall i = synthHairInstall(optString(args, "repo", ""), optString(args, "python", ""));
+    return {{"repo", i.repo}, {"python", i.python}, {"device", i.device}, {"env", envJson(i.env)}, {"problem", i.problem}};
+}
+
+json prepareSynthHairRunCommand(const json& args) {
+    const std::string photo = needString(args, "photo");
+    const std::string work = optString(args, "workFolder", "");
+    SynthHairInstall install;
+    SynthHairRun r;
+    try {
+        install = synthHairInstall(optString(args, "repo", ""), optString(args, "python", ""));
+        r = prepareSynthHairRun(install, photo, work.empty() ? synthHairWorkFolder(photo) : work, optString(args, "device", ""));
+    } catch (const std::runtime_error& e) {
+        fail("state", e.what());
+    }
+    return {{"commands", r.commands}, {"cwd", install.repo}, {"env", envJson(r.env)}, {"input", r.input}, {"output", r.output},
+            {"orientation", r.orientation}, {"matte", r.matte}};
+}
+
+json prepareSynthHairSetupCommand(const json& args) {
+    SynthHairSetup s;
+    try {
+        s = prepareSynthHairSetup(optString(args, "folder", ""), args.value("nvidia", -1));
+    } catch (const std::runtime_error& e) {
+        fail("state", e.what());
+    }
+    json steps = json::array();
+    for (const SynthHairSetupStep& step : s.steps) steps.push_back({{"label", step.label}, {"argv", step.argv}, {"cwd", step.cwd}});
+    return {{"folder", s.folder}, {"repo", s.repo}, {"device", s.device}, {"env", envJson(s.env)}, {"steps", steps},
+            {"licence", synthHairLicenceNotice()}};
+}
+
+json finishSynthHairSetupCommand(const json& args) {
+    SynthHairSetup s;
+    s.folder = needString(args, "folder");
+    s.repo = needString(args, "repo");
+    s.device = optString(args, "device", "");
+    return {{"problem", finishSynthHairSetup(s)}};
+}
+
+json synthHairRunProblemCommand(const json& args) {
+    SynthHairRun r;
+    r.orientation = needString(args, "orientation");
+    r.matte = needString(args, "matte");
+    return {{"problem", synthHairRunProblem(r)}};
+}
+
 }  // namespace
 
 bool isReferenceCommand(const std::string& cmd) {
     static const std::set<std::string> kCommands = {"reference_photos", "set_reference_photos", "solve_camera", "guides_from_photos",
-                                                    "morph_mesh"};
+                                                    "morph_mesh", "set_photo_directions", "synthhair_install",
+                                                    "prepare_synthhair_run", "synthhair_run_problem", "prepare_synthhair_setup",
+                                                    "finish_synthhair_setup", "synthhair_licence"};
     return kCommands.count(cmd) > 0;
 }
 
 json runReferenceCommand(const std::string& cmd, const json& args, const std::function<Session&()>& session) {
     if (cmd == "morph_mesh") return morphMeshCommand(args);  // (no groom needed)
+    if (cmd == "synthhair_install") return synthHairInstallCommand(args);
+    if (cmd == "prepare_synthhair_run") return prepareSynthHairRunCommand(args);
+    if (cmd == "synthhair_run_problem") return synthHairRunProblemCommand(args);
+    if (cmd == "prepare_synthhair_setup") return prepareSynthHairSetupCommand(args);
+    if (cmd == "finish_synthhair_setup") return finishSynthHairSetupCommand(args);
+    if (cmd == "synthhair_licence") return {{"text", synthHairLicenceNotice()}};
     Session& s = session();
+    if (cmd == "set_photo_directions") return setPhotoDirections(s, args);
     if (cmd == "reference_photos") return referencePhotos(s);
     if (cmd == "set_reference_photos") return setReferencePhotos(s, args);
     if (cmd == "solve_camera") return solveCameraCommand(s, args);

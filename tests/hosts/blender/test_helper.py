@@ -3508,6 +3508,70 @@ class PhotosTest(HelperTestCase):
         with self.assertRaises(HelperError) as e:
             self.call("guides_from_photos", session=s, photos=["side"])
         self.assertEqual(e.exception.code, "state")
+        # Another tool's strand directions kept with a photo (through set_reference_photos again too),
+        # read by guides_from_photos, curls baked or not; a bad form or a missing image refused.
+        field = os.path.join(self.tmp, "front_orientation.tga")
+        write_tga(field, size, size, bytearray(b"\xff\x80\x00" * (size * size)))
+        kept = self.call("set_photo_directions", session=s, name="front", orientation=field)
+        self.assertEqual((kept["orientation"], kept["orientationFormat"]), (field, "doubled_angle"))
+        self.call("set_reference_photos", session=s, photos=[
+            {"name": "front", "image": image, "width": size, "height": size, "camera": cam}])
+        front = self.call("reference_photos", session=s)["photos"][0]
+        self.assertEqual(front["orientation"], field)
+        learned = self.call("guides_from_photos", session=s, guideCount=80, symmetry="none", maxLength=1.2)
+        self.assertGreater(learned["guides"], 5)
+        baked = self.call("guides_from_photos", session=s, guideCount=80, symmetry="none", maxLength=1.2, bakeCurls=True)
+        self.assertGreater(baked["guides"], 5)
+        for bad, code in ((dict(orientation=field, format="sideways"), "bad_request"),
+                          (dict(orientation=field + ".missing"), "io"), (dict(name="nobody", orientation=field), "bad_request")):
+            with self.assertRaises(HelperError) as e:
+                self.call("set_photo_directions", session=s, **dict(dict(name="front"), **bad))
+            self.assertEqual(e.exception.code, code)
+        cleared = self.call("set_photo_directions", session=s, name="front", orientation=None, mask=None)
+        self.assertEqual((cleared["orientation"], cleared["mask"]), (None, None))
+        # SynthHair (the artist's own install): found or said what is missing; a photo's run prepared,
+        # here run with a stand-in clone, the images it writes named.
+        clone = os.path.join(self.tmp, "synth-hair")
+        os.makedirs(clone, exist_ok=True)
+        self.assertNotEqual(self.call("synthhair_install", repo=clone)["problem"], "")
+        with open(os.path.join(clone, "inference_folder.py"), "w") as f:
+            f.write("import os, shutil, sys\n"
+                    "a = sys.argv\n"
+                    "src, out, model = a[a.index('--input-path') + 1], a[a.index('--output-path') + 1], a[a.index('--ckpt-path') + 1]\n"
+                    "kind = '2d_orientation' if model == 'hf:attributes' else 'matte'\n"
+                    "os.makedirs(os.path.join(out, kind), exist_ok=True)\n"
+                    "for name in os.listdir(src):\n"
+                    "    shutil.copy(os.path.join(src, name), os.path.join(out, kind, name.split('.')[0] + '.png'))\n")
+        self.assertIn("Python", self.call("synthhair_install", repo=clone)["problem"])
+        self.assertEqual(self.call("synthhair_install", repo=clone, python=sys.executable)["problem"], "")
+        run = self.call("prepare_synthhair_run", repo=clone, photo=image, device="cpu", python=sys.executable)
+        self.assertEqual([c[7] for c in run["commands"]], ["hf:attributes", "hf:matte"])
+        self.assertNotEqual(self.call("synthhair_run_problem", orientation=run["orientation"], matte=run["matte"])["problem"], "")
+        for argv in run["commands"]:
+            subprocess.check_call(argv, cwd=run["cwd"])
+        self.assertEqual(self.call("synthhair_run_problem", orientation=run["orientation"], matte=run["matte"])["problem"], "")
+        with self.assertRaises(HelperError) as e:
+            self.call("prepare_synthhair_run", repo=self.tmp, photo=image)
+        self.assertEqual(e.exception.code, "state")
+        # Install SynthHair (no download here): the steps planned in a given folder, the licence
+        # text, then the install finished once a clone is in place, found with its device.
+        own = os.path.join(self.tmp, "own_synthhair")
+        setup = self.call("prepare_synthhair_setup", folder=own, nvidia=0)
+        self.assertTrue(setup["steps"][0]["label"].startswith("Downloading uv"))
+        self.assertIn("CC BY-NC", setup["licence"])
+        self.assertIn("CC BY-NC", self.call("synthhair_licence")["text"])
+        self.assertNotEqual(self.call("finish_synthhair_setup", folder=setup["folder"], repo=setup["repo"],
+                                      device=setup["device"])["problem"], "")
+        shutil.copy(os.path.join(clone, "inference_folder.py"), os.path.join(setup["repo"], "inference_folder.py"))
+        venv = os.path.join(setup["repo"], ".venv", "Scripts")
+        os.makedirs(venv)
+        open(os.path.join(venv, "python.exe"), "w").close()
+        self.assertEqual(self.call("finish_synthhair_setup", folder=setup["folder"], repo=setup["repo"],
+                                   device=setup["device"])["problem"], "")
+        found = self.call("synthhair_install", repo=setup["repo"])
+        self.assertEqual((found["problem"], found["device"]), ("", setup["device"]))
+        run = self.call("prepare_synthhair_run", repo=setup["repo"], photo=image, python=sys.executable)
+        self.assertEqual(run["env"]["HF_HOME"], setup["env"]["HF_HOME"])
 
 
 if __name__ == "__main__":

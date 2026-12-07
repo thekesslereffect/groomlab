@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "groomlab/parallel.h"
 #include "groomlab/portable_math.h"
@@ -856,6 +857,123 @@ CurlEstimate measureCurl(const OrientationField& fine, const OrientationField& c
     est.wavelengthPx = med(wavelengths);
     est.amplitude = med(amplitudes);
     return est;
+}
+
+// ---- Directions from an image (orientationFieldFromImage) -----------------------------------------
+
+const char* orientationImageFormatName(OrientationImageFormat f) {
+    return f == OrientationImageFormat::Direction ? "direction" : "doubled_angle";
+}
+
+OrientationImageFormat orientationImageFormatFromName(const std::string& name) {
+    if (name == "doubled_angle" || name == "synthhair") return OrientationImageFormat::DoubledAngle;
+    if (name == "direction") return OrientationImageFormat::Direction;
+    throw std::invalid_argument("orientation image format is doubled_angle or direction, not \"" + name + "\"");
+}
+
+OrientationField orientationFieldFromImage(const RefImage& image, const RefImage& mask, OrientationImageFormat format, float smoothSigma) {
+    if (image.empty() || image.channels < 2) throw std::invalid_argument("orientationFieldFromImage: an image of 2 channels or more");
+    if (format == OrientationImageFormat::Direction && image.channels < 3)
+        throw std::invalid_argument("orientationFieldFromImage: a direction image has 3 or 4 channels");
+    const int w = mask.empty() ? image.width : mask.width, h = mask.empty() ? image.height : mask.height;
+    const RefImage src = image.width == w && image.height == h ? image : image.resized(w, h);
+    const std::size_t pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    OrientationField field;
+    field.width = w;
+    field.height = h;
+    field.angle.assign(pixels, 0.0f);
+    field.confidence.assign(pixels, 0.0f);
+    field.tensor.assign(pixels * 2, 0.0f);
+    std::vector<float> in(pixels, 1.0f);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+            if (!mask.empty() && mask.at(x, y) < 0.5f) {
+                in[i] = 0.0f;
+                continue;
+            }
+            // The image's (right, up) frame to ours (u right, v down): the up component's sign flips,
+            // so the doubled angle's sine does too.
+            float c2 = 0.0f, s2 = 0.0f, conf = 0.0f;
+            if (format == OrientationImageFormat::DoubledAngle) {
+                c2 = 2.0f * src.at(x, y, 0) - 1.0f;
+                s2 = -(2.0f * src.at(x, y, 1) - 1.0f);
+                conf = std::min(1.0f, std::sqrt(c2 * c2 + s2 * s2));
+            } else {
+                const float right = 2.0f * src.at(x, y, 1) - 1.0f, up = 2.0f * src.at(x, y, 2) - 1.0f;
+                const float alpha = src.channels >= 4 ? src.at(x, y, 3) : 1.0f;
+                const float inPlane = std::sqrt(right * right + up * up);
+                if (inPlane < 1e-4f || alpha <= 0.0f) continue;
+                const float a = pm::atan2(-up, right);
+                c2 = pm::cos(2.0f * a);
+                s2 = pm::sin(2.0f * a);
+                conf = alpha * std::clamp((inPlane - 0.05f) / 0.25f, 0.0f, 1.0f);
+            }
+            if (conf <= 0.0f) continue;
+            const float length = std::sqrt(c2 * c2 + s2 * s2);
+            field.angle[i] = std::fmod(0.5f * pm::atan2(s2, c2) + kPi, kPi);
+            field.confidence[i] = conf;
+            field.tensor[2 * i] = conf * c2 / length;
+            field.tensor[2 * i + 1] = conf * s2 / length;
+        }
+    if (smoothSigma > 0.0f) {
+        // (normalized by the mask's weight inside it: the outline does not pull the confidence down)
+        std::vector<float> t(pixels * 2);
+        for (std::size_t i = 0; i < pixels; ++i) {
+            t[2 * i] = field.tensor[2 * i] * in[i];
+            t[2 * i + 1] = field.tensor[2 * i + 1] * in[i];
+        }
+        const std::vector<float> bt = blurred(t, w, h, 2, smoothSigma), bw = blurred(in, w, h, 1, smoothSigma);
+        for (std::size_t i = 0; i < pixels; ++i) {
+            const float k = in[i] > 0.0f && bw[i] > 1e-6f ? 1.0f / bw[i] : 0.0f;
+            field.tensor[2 * i] = bt[2 * i] * k;
+            field.tensor[2 * i + 1] = bt[2 * i + 1] * k;
+        }
+    }
+    return field;
+}
+
+OrientationAgreement compareOrientation(const OrientationField& field, const OrientationField& truth, const RefImage& mask) {
+    OrientationAgreement out;
+    if (field.width <= 0 || truth.width <= 0) return out;
+    std::vector<std::pair<float, float>> errors;  // degrees, weight
+    double sum = 0.0, weight = 0.0, near = 0.0, covered = 0.0;
+    const float sx = static_cast<float>(field.width) / static_cast<float>(truth.width);
+    const float sy = static_cast<float>(field.height) / static_cast<float>(truth.height);
+    for (int y = 0; y < truth.height; ++y)
+        for (int x = 0; x < truth.width; ++x) {
+            const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(truth.width) + static_cast<std::size_t>(x);
+            const float wt = truth.confidence[i];
+            if (wt <= 0.0f) continue;
+            if (!mask.empty() &&
+                mask.sample((static_cast<float>(x) + 0.5f) * static_cast<float>(mask.width) / static_cast<float>(truth.width),
+                            (static_cast<float>(y) + 0.5f) * static_cast<float>(mask.height) / static_cast<float>(truth.height)) < 0.5f)
+                continue;
+            float du = 0, dv = 0, conf = 0;
+            if (!field.sample((static_cast<float>(x) + 0.5f) * sx, (static_cast<float>(y) + 0.5f) * sy, du, dv, conf)) continue;
+            const float tu = pm::cos(truth.angle[i]), tv = pm::sin(truth.angle[i]);
+            const float e = std::acos(std::clamp(std::fabs(du * tu + dv * tv), 0.0f, 1.0f)) * 180.0f / kPi;
+            errors.emplace_back(e, wt);
+            sum += static_cast<double>(e) * wt;
+            weight += wt;
+            if (e <= 20.0f) near += wt;
+            if (conf > 0.05f) covered += wt;
+        }
+    out.pixels = errors.size();
+    if (weight <= 0.0) return out;
+    out.meanError = sum / weight;
+    out.within20 = near / weight;
+    out.coverage = covered / weight;
+    std::sort(errors.begin(), errors.end());
+    double run = 0.0;
+    for (const auto& [e, wt] : errors) {
+        run += wt;
+        if (run >= 0.5 * weight) {
+            out.medianError = e;
+            break;
+        }
+    }
+    return out;
 }
 
 bool OrientationField::sample(float u, float v, float& du, float& dv, float& conf) const {

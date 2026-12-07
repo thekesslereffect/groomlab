@@ -21,6 +21,7 @@ add_executable(groomlab_tests
     engine/core/test_pin_morph.cpp
     engine/core/test_reference_edit.cpp
     engine/core/test_reference_guides.cpp
+    engine/core/test_synthhair_run.cpp
     engine/core/test_lock_guides.cpp
     engine/core/test_guide_field.cpp
     engine/core/test_guide_rooting.cpp

@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <memory>
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -20,8 +22,11 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QMessageBox>
+#include <QProcess>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSettings>
 #include <QShortcut>
 #include <QSpinBox>
 #include <QTabBar>
@@ -36,6 +41,7 @@
 #include "groom_document.h"
 #include "groomlab/editor/agent_photos.h"
 #include "groomlab/guide_hierarchy.h"
+#include "groomlab/synthhair_run.h"
 #include "groomlab/texture.h"
 #include "main_window.h"
 #include "offscreen.h"
@@ -668,6 +674,55 @@ void ReferenceWindow::buildPanel(QWidget* panel) {
     row->addWidget(clearMaskButton);
     row->addStretch(1);
     layout->addLayout(row);
+    row = new QHBoxLayout;
+    directionsLabel_ = new QLabel;
+    directionsLabel_->setObjectName(QStringLiteral("referenceDirectionsLabel"));
+    directionsLabel_->setWordWrap(true);
+    row->addWidget(directionsLabel_, 1);
+    auto* directions = new QToolButton;
+    directions->setText(tr("Directions"));
+    directions->setObjectName(QStringLiteral("referenceDirections"));
+    directions->setPopupMode(QToolButton::InstantPopup);
+    directions->setToolTip(tr("Which way the strands run in this photo: read by filters on the photo, or another tool's image "
+                              "(SynthHair's 2d_orientation). Run SynthHair runs it on this photo and keeps its directions and "
+                              "its hair matte as the mask; Install SynthHair downloads it the first time (GroomLab ships none "
+                              "of it: it is for non-commercial use)."));
+    auto* directionsMenu = new QMenu(directions);
+    directionsMenu->addAction(tr("From the Photo (filters)"), this, [this] { setDirectionsImage(QString()); });
+    directionsMenu->addAction(tr("Pick Image..."), this, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Strand Directions (SynthHair's 2d_orientation)"), QString(),
+                                                          tr("Images (*.png *.jpg *.jpeg *.tif *.tiff *.exr *.tga *.bmp)"));
+        if (!path.isEmpty()) setDirectionsImage(path);
+    });
+    directionsMenu->addSeparator();
+    directionsMenu->addAction(tr("Run SynthHair"), this, [this] {
+        // Not installed yet (and no clone of the artist's own): installed first, then run.
+        if (synthHairRepo().isEmpty() && !synthHairProblem().isEmpty() && !synthHairRunning()) {
+            if (!agreeToSynthHairLicence()) return;
+            auto once = std::make_shared<QMetaObject::Connection>();
+            *once = connect(this, &ReferenceWindow::synthHairInstalled, this, [this, once](bool ok) {
+                disconnect(*once);
+                if (ok) runSynthHair();
+            });
+            if (!installSynthHair()) disconnect(*once);
+            return;
+        }
+        runSynthHair();
+    });
+    directionsMenu->addAction(tr("Install SynthHair..."), this, [this] {
+        if (!synthHairRunning() && agreeToSynthHairLicence()) installSynthHair();
+    });
+    directionsMenu->addAction(tr("SynthHair Folder..."), this, [this] {
+        const QString repo = QFileDialog::getExistingDirectory(this, tr("SynthHair Folder (your clone of synth-hair)"), synthHairRepo());
+        if (repo.isEmpty()) return;
+        setSynthHairInstall(repo);
+        const SynthHairInstall install = synthHairInstall(repo.toStdString());
+        message_->setText(install.ok() ? tr("SynthHair at %1: Run SynthHair reads the current photo.").arg(repo)
+                                       : QString::fromStdString(install.problem));
+    });
+    directions->setMenu(directionsMenu);
+    row->addWidget(directions);
+    layout->addLayout(row);
 
     heading(tr("GENERATE (EVERY PHOTO)"));
     form = new QFormLayout;
@@ -687,6 +742,11 @@ void ReferenceWindow::buildPanel(QWidget* panel) {
     maxLength_->setSpecialValueText(tr("Auto"));
     connect(maxLength_, &QDoubleSpinBox::valueChanged, this, [this] { previewKey_ = ~0ull; });
     form->addRow(tr("Max length"), maxLength_);
+    bakeCurls_ = new QCheckBox(tr("Curls in the guides"));
+    bakeCurls_->setObjectName(QStringLiteral("referenceBakeCurls"));
+    bakeCurls_->setToolTip(tr("On curly or wavy hair, each guide follows its lock's curls or waves. Off: every guide is its "
+                              "lock's smooth middle in few points (add the curl on the strands, with a Curl node)."));
+    form->addRow(QString(), bakeCurls_);
     layout->addLayout(form);
     // (Generate sits in the window's bottom row, always in view, beside Close.)
     generateButton_ = new QPushButton(tr("Generate"));
@@ -814,6 +874,10 @@ void ReferenceWindow::loadPhotos() {
                 p->width = j.value("width", 0);
                 p->height = j.value("height", 0);
                 p->mask = j.contains("mask") && j["mask"].is_string() ? QString::fromStdString(j["mask"].get<std::string>()) : QString();
+                if (j.contains("orientation") && j["orientation"].is_string()) {
+                    p->orientation = QString::fromStdString(j["orientation"].get<std::string>());
+                    p->orientationFormat = QString::fromStdString(j.value("orientationFormat", std::string("doubled_angle")));
+                }
                 try {
                     p->editor.reset(referencePhotoStateFromJson(j.contains("state") ? j["state"].dump() : std::string()));
                     p->camera = agent::cameraFromJson(j.value("camera", json()), p->width, p->height);
@@ -835,6 +899,10 @@ void ReferenceWindow::store() {
     for (const auto& p : photos_) {
         json j = {{"name", p->name.toStdString()}, {"image", p->image.toStdString()}, {"width", p->width}, {"height", p->height}};
         j["mask"] = p->mask.isEmpty() ? json() : json(p->mask.toStdString());
+        if (!p->orientation.isEmpty()) {  // (only when set: photos without one save as before)
+            j["orientation"] = p->orientation.toStdString();
+            j["orientationFormat"] = p->orientationFormat.toStdString();
+        }
         j["camera"] = p->camera ? agent::cameraToJson(*p->camera) : json();
         j["state"] = json::parse(referencePhotoStateToJson(p->editor.state()));
         if (!p->display.empty()) j["display"] = json::parse(p->display, nullptr, false);
@@ -1212,11 +1280,22 @@ const std::vector<ReferenceArrow>& ReferenceWindow::arrows() {
     return arrows_;
 }
 
+namespace {
+
+// A photo's strand directions from another tool into its view (a file since moved: the filters).
+void addDirections(ReferenceView& view, const ReferencePhoto& p) {
+    if (p.orientation.isEmpty() || !QFileInfo::exists(p.orientation)) return;
+    view.orientationImage = loadRefImage(p.orientation.toStdString(), 4);
+    view.orientationFormat = orientationImageFormatFromName(p.orientationFormat.toStdString());
+}
+
+}  // namespace
+
 const ReferenceViewPreview* ReferenceWindow::preview() {
     ReferencePhoto* p = photo();
     if (!p || !p->camera || !meshView_->mesh() || !(maskTint() || fieldLines())) return nullptr;
     const std::uint64_t key = (p->editor.revision() * 4096 + solveCount_) * 1024 + static_cast<std::uint64_t>(current_ + 1) +
-                              static_cast<std::uint64_t>(maxLength_->value() * 1000.0) * 7919;
+                              static_cast<std::uint64_t>(maxLength_->value() * 1000.0) * 7919 + directionsCount_ * 104729;
     if (key != previewKey_) {
         previewKey_ = key;
         preview_.reset();
@@ -1228,6 +1307,7 @@ const ReferenceViewPreview* ReferenceWindow::preview() {
             if (!p->mask.isEmpty()) view.mask = loadRefImage(p->mask.toStdString(), 1);
             view.hints = p->editor.strokes();
             view.maskStrokes = p->editor.maskStrokes();
+            addDirections(view, *p);
             ReferenceGuideOptions options;
             options.maxLength = static_cast<float>(maxLength_->value());
             preview_ = previewReferenceView(*meshView_->mesh(), view, options);
@@ -1263,6 +1343,190 @@ QString ReferenceWindow::requirement() const {
 void ReferenceWindow::setGuideCount(int count) { guideCount_->setValue(count); }
 void ReferenceWindow::setMaxLength(double length) { maxLength_->setValue(length); }
 void ReferenceWindow::setSymmetry(const QString& name) { symmetry_->setCurrentIndex(std::max(0, symmetry_->findData(name))); }
+void ReferenceWindow::setBakeCurls(bool on) { bakeCurls_->setChecked(on); }
+bool ReferenceWindow::bakeCurls() const { return bakeCurls_->isChecked(); }
+
+bool ReferenceWindow::setDirectionsImage(const QString& path, const QString& format) {
+    ReferencePhoto* p = photo();
+    if (!p) {
+        message_->setText(tr("No photo yet: Import Photo... above."));
+        return false;
+    }
+    if (!path.isEmpty() && !QFileInfo::exists(path)) {
+        message_->setText(tr("No strand directions image at %1").arg(path));
+        return false;
+    }
+    try {
+        orientationImageFormatFromName(format.toStdString());
+    } catch (const std::invalid_argument& e) {
+        message_->setText(QString::fromUtf8(e.what()));
+        return false;
+    }
+    p->orientation = path;
+    p->orientationFormat = path.isEmpty() ? QStringLiteral("doubled_angle") : format;
+    ++directionsCount_;
+    store();
+    refreshPanel();
+    photoView_->update();
+    return true;
+}
+
+QString ReferenceWindow::synthHairRepo() { return QSettings().value(QStringLiteral("synthhair/repo")).toString(); }
+
+void ReferenceWindow::setSynthHairInstall(const QString& repo, const QString& device, const QString& python) {
+    QSettings settings;
+    settings.setValue(QStringLiteral("synthhair/repo"), repo);
+    settings.setValue(QStringLiteral("synthhair/device"), device);
+    settings.setValue(QStringLiteral("synthhair/python"), python);
+}
+
+QString ReferenceWindow::synthHairProblem() {
+    const QSettings settings;
+    return QString::fromStdString(synthHairInstall(settings.value(QStringLiteral("synthhair/repo")).toString().toStdString(),
+                                                   settings.value(QStringLiteral("synthhair/python")).toString().toStdString())
+                                      .problem);
+}
+
+bool ReferenceWindow::synthHairRunning() const { return synthHair_ != nullptr; }
+
+void ReferenceWindow::runSynthHairSteps(std::vector<SynthHairSetupStep> steps, const SynthHairEnv& extra,
+                                        std::function<void(std::size_t, std::size_t, const QString&)> progress,
+                                        std::function<void(const QString&)> done) {
+    auto list = std::make_shared<std::vector<SynthHairSetupStep>>(std::move(steps));
+    auto next = std::make_shared<std::function<void(std::size_t)>>();
+    synthHair_ = new QProcess(this);
+    synthHair_->setProcessChannelMode(QProcess::MergedChannels);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    for (const char* key : {"PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP"}) env.remove(QString::fromLatin1(key));
+    for (const auto& [key, value] : extra) env.insert(QString::fromStdString(key), QString::fromStdString(value));
+    synthHair_->setProcessEnvironment(env);
+    const auto finish = [this, done](const QString& failure) {
+        synthHair_->disconnect();
+        synthHair_->deleteLater();
+        synthHair_ = nullptr;
+        done(failure);
+    };
+    *next = [this, list, weak = std::weak_ptr<std::function<void(std::size_t)>>(next), progress, finish](std::size_t i) {
+        if (i == list->size()) return finish(QString());
+        const SynthHairSetupStep& step = (*list)[i];
+        const QString label = QString::fromStdString(step.label);
+        progress(i, list->size(), label);
+        QStringList args;
+        for (std::size_t a = 1; a < step.argv.size(); ++a) args << QString::fromStdString(step.argv[a]);
+        synthHair_->disconnect();
+        synthHair_->setWorkingDirectory(QString::fromStdString(step.cwd));
+        connect(synthHair_, &QProcess::finished, this, [this, next = weak.lock(), i, finish, label](int code, QProcess::ExitStatus status) {
+            if (status != QProcess::NormalExit || code != 0) {
+                const QStringList lines = QString::fromUtf8(synthHair_->readAll()).trimmed().split(QLatin1Char('\n'));
+                return finish(tr("%1 failed:\n%2").arg(label, lines.mid(std::max<qsizetype>(0, lines.size() - 8)).join(QLatin1Char('\n'))));
+            }
+            (*next)(i + 1);
+        });
+        connect(synthHair_, &QProcess::errorOccurred, this, [finish, label, program = step.argv.front()](QProcess::ProcessError e) {
+            if (e == QProcess::FailedToStart) finish(tr("%1 failed: %2 did not start.").arg(label, QString::fromStdString(program)));
+        });
+        synthHair_->start(QString::fromStdString(step.argv.front()), args);
+    };
+    (*next)(0);
+}
+
+bool ReferenceWindow::agreeToSynthHairLicence() {
+    QMessageBox box(QMessageBox::Information, tr("Install SynthHair"), QString::fromStdString(synthHairLicenceNotice()),
+                    QMessageBox::NoButton, this);
+    QPushButton* install = box.addButton(tr("Agree and Install"), QMessageBox::AcceptRole);
+    box.addButton(QMessageBox::Cancel);
+    box.exec();
+    return box.clickedButton() == install;
+}
+
+bool ReferenceWindow::installSynthHair(const SynthHairSetup* given) {
+    if (synthHair_) {
+        message_->setText(tr("SynthHair is busy already."));
+        return false;
+    }
+    SynthHairSetup setup;
+    try {
+        setup = given ? *given : prepareSynthHairSetup();
+    } catch (const std::exception& e) {
+        message_->setText(tr("Install SynthHair: %1").arg(QString::fromUtf8(e.what())));
+        return false;
+    }
+    message_->setText(tr("Installing SynthHair..."));
+    runSynthHairSteps(
+        setup.steps, setup.env,
+        [this](std::size_t i, std::size_t n, const QString& label) {
+            message_->setText(tr("Installing SynthHair (%1/%2): %3...").arg(i + 1).arg(n).arg(label));
+        },
+        [this, setup](const QString& failure) {
+            QString problem = failure;
+            if (problem.isEmpty()) problem = QString::fromStdString(finishSynthHairSetup(setup));
+            if (!problem.isEmpty()) {
+                message_->setText(tr("Install SynthHair: %1").arg(problem));
+                emit synthHairInstalled(false);
+                return;
+            }
+            const QSettings settings;
+            setSynthHairInstall(QString(), settings.value(QStringLiteral("synthhair/device")).toString());
+            message_->setText(tr("SynthHair installed: Run SynthHair reads the current photo."));
+            emit synthHairInstalled(true);
+        });
+    return true;
+}
+
+bool ReferenceWindow::runSynthHair() {
+    ReferencePhoto* p = photo();
+    if (synthHair_) {
+        message_->setText(tr("SynthHair is busy already."));
+        return false;
+    }
+    if (!p) {
+        message_->setText(tr("No photo yet: Import Photo... above."));
+        return false;
+    }
+    const QSettings settings;
+    const std::string repo = settings.value(QStringLiteral("synthhair/repo")).toString().toStdString();
+    const std::string photoFile = main_ && main_->document() ? main_->document()->referenceImageFile(p->image.toStdString())
+                                                              : p->image.toStdString();
+    SynthHairInstall install;
+    SynthHairRun run;
+    try {
+        install = synthHairInstall(repo, settings.value(QStringLiteral("synthhair/python")).toString().toStdString());
+        run = prepareSynthHairRun(install, photoFile, synthHairWorkFolder(photoFile),
+                                  settings.value(QStringLiteral("synthhair/device")).toString().toStdString());
+    } catch (const std::exception& e) {
+        message_->setText(QString::fromUtf8(e.what()));
+        return false;
+    }
+    // The photo's name kept (the tabs may change meanwhile).
+    const QString name = p->name;
+    std::vector<SynthHairSetupStep> steps;
+    for (const auto& command : run.commands) steps.push_back({"SynthHair (" + command[7] + ")", command, install.repo});
+    message_->setText(tr("Running SynthHair on %1 (about half a minute)...").arg(name));
+    runSynthHairSteps(
+        std::move(steps), run.env, [](std::size_t, std::size_t, const QString&) {},
+        [this, run, name](const QString& failure) {
+            const QString problem = !failure.isEmpty() ? failure : QString::fromStdString(synthHairRunProblem(run));
+            if (!problem.isEmpty()) {
+                message_->setText(problem);
+                emit synthHairFinished(false);
+                return;
+            }
+            for (int k = 0; k < photoCount(); ++k)
+                if (photos_[static_cast<std::size_t>(k)]->name == name) {
+                    ReferencePhoto& q = *photos_[static_cast<std::size_t>(k)];
+                    q.orientation = QString::fromStdString(run.orientation);
+                    q.orientationFormat = QStringLiteral("doubled_angle");
+                    q.mask = QString::fromStdString(run.matte);
+                }
+            ++directionsCount_;
+            store();
+            refreshPanel();
+            photoView_->update();
+            message_->setText(tr("SynthHair's strand directions and hair matte kept for %1.").arg(name));
+            emit synthHairFinished(true);
+        });
+    return true;
+}
 
 bool ReferenceWindow::generate() {
     const QString why = requirement();
@@ -1282,12 +1546,14 @@ bool ReferenceWindow::generate() {
             if (!p->mask.isEmpty()) view.mask = loadRefImage(p->mask.toStdString(), 1);
             view.hints = p->editor.strokes();
             view.maskStrokes = p->editor.maskStrokes();
+            addDirections(view, *p);
             views.push_back(std::move(view));
         }
         ReferenceGuideOptions options;
         options.guideCount = guideCount_->value();
         options.maxLength = static_cast<float>(maxLength_->value());
         options.symmetry = referenceSymmetryFromName(symmetry_->currentData().toString().toStdString());
+        options.bakeCurls = bakeCurls_->isChecked();
         // On the smoothed scalp the hair grows on (Scalp Subdivision), as the brushes place guides.
         result = guidesFromReference(*doc->refinedFileScalp(), views, options);
     } catch (const std::exception& e) {
@@ -1370,6 +1636,8 @@ void ReferenceWindow::refreshPanel() {
                                        : tr("%1 is not lined up yet: Align it first (Guides from Photos leaves it out).").arg(p->name));
         flowLabel_->setText(tr("%n guide line(s), ", nullptr, static_cast<int>(p->editor.strokes().size())) +
                             tr("%n mask touch-up(s).", nullptr, static_cast<int>(p->editor.maskStrokes().size())));
+        directionsLabel_->setText(p->orientation.isEmpty() ? tr("Directions: from the photo (filters)")
+                                                           : tr("Directions: %1").arg(QFileInfo(p->orientation).fileName()));
         undoButton_->setEnabled(p->editor.canUndo());
         undoButton_->setToolTip(p->editor.canUndo() ? tr("Undo %1 (Ctrl+Z)").arg(QString::fromStdString(p->editor.undoText())) : tr("Undo (Ctrl+Z)"));
         redoButton_->setEnabled(p->editor.canRedo());
@@ -1377,6 +1645,7 @@ void ReferenceWindow::refreshPanel() {
         solveLabel_->setText(tr("No photo yet: Import Photo... above."));
         photoLabel_->setText(tr("No photo yet: Import Photo... above."));
         flowLabel_->clear();
+        directionsLabel_->clear();
         undoButton_->setEnabled(false);
         redoButton_->setEnabled(false);
     }

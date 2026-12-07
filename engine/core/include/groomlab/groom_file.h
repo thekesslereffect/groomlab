@@ -77,7 +77,9 @@
 // "referencePhotos": the standalone app's Reference window (reference_edit.h): each photo's file,
 // size, mask, solved camera and edits ([{"name", "image", "width", "height", "mask", "camera":
 // {"rotation", "position", "focal_px"} or null, "state": referencePhotoStateToJson's object, and the
-// Photos tab's "display": {"opacity", "depth": "front" or "behind", "locked", "visible"}}]), world space
+// Photos tab's "display": {"opacity", "depth": "front" or "behind", "locked", "visible"}}, and, only
+// when set, "orientation" and "orientationFormat": another tool's strand directions image and its
+// form, reference_guides.h orientationImageFormatName]), world space
 // in the file's upAxis (convertUpAxis turns the cameras and the landmarks' mesh points); read by
 // no evaluation. Absent when there are none.
 // "guideGroupColors": the guide groups' own viewport colors, as Maya's groom attribute of that name

@@ -55,6 +55,9 @@ std::vector<AgentPhoto> photosFromJson(const std::string& text) {
         p.width = j.value("width", 0);
         p.height = j.value("height", 0);
         p.mask = j.contains("mask") && j["mask"].is_string() ? j["mask"].get<std::string>() : std::string();
+        p.orientation = j.contains("orientation") && j["orientation"].is_string() ? j["orientation"].get<std::string>() : std::string();
+        p.orientationFormat = j.contains("orientationFormat") && j["orientationFormat"].is_string() ? j["orientationFormat"].get<std::string>()
+                                                                                                  : std::string("doubled_angle");
         p.camera = cameraFromJson(j.value("camera", json()), p.width, p.height);
         p.state = referencePhotoStateFromJson(j.contains("state") ? j["state"].dump() : std::string());
         if (j.contains("display")) p.display = j["display"];
@@ -88,6 +91,10 @@ std::string photosToJson(const std::vector<AgentPhoto>& photos) {
     for (const AgentPhoto& p : photos) {
         json j = {{"name", p.name}, {"image", p.image}, {"width", p.width}, {"height", p.height}};
         j["mask"] = p.mask.empty() ? json() : json(p.mask);
+        if (!p.orientation.empty()) {  // (only when set: photos without one save as before)
+            j["orientation"] = p.orientation;
+            j["orientationFormat"] = p.orientationFormat;
+        }
         j["camera"] = p.camera ? cameraToJson(*p.camera) : json();
         j["state"] = json::parse(referencePhotoStateToJson(p.state));
         if (!p.display.is_null()) j["display"] = p.display;

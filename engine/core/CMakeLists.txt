@@ -110,6 +110,7 @@ add_library(groomlab_core_objects OBJECT
     src/guide_merge.cpp
     src/reference_look.cpp
     src/reference_orientation.cpp
+    src/synthhair_run.cpp
     src/render_overrides.cpp
     src/scalp_history.cpp
     src/scalp_mesh.cpp

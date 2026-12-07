@@ -328,6 +328,55 @@ class PhotosTest(unittest.TestCase):
         info = hcall(head, "guides_info")
         self.assertIn(photos.GROUP, [g["name"] for g in info["groups"]])
         self.assertIn(photos.GROUP, [g.name for g in scene.groomlab_tools.groups])
+        # Another tool's strand directions kept with the photo and read (curls baked too); Run
+        # SynthHair with the artist's own install (here a stand-in clone): its images kept.
+        cam = photos.list_photos(scene)[0]
+        field = write_photo(os.path.join(bu.TMP, "strands_front_orientation.png"), 240, 300)
+        photos.set_photo_directions(head, cam, field)
+        kept, kept_format = photos.photo_directions(head, cam)
+        self.assertEqual((os.path.normpath(kept), kept_format), (os.path.normpath(field), "doubled_angle"))
+        self.assertGreater(photos.guides_from_photos(head, 60, "none", bake_curls=True)["guides"], 0)
+        photos.set_photo_directions(head, cam, None)
+        self.assertEqual(photos.photo_directions(head, cam), (None, "doubled_angle"))
+        clone = os.path.join(bu.TMP, "synth-hair")
+        os.makedirs(clone, exist_ok=True)
+        with open(os.path.join(clone, "inference_folder.py"), "w") as f:
+            f.write("import os, shutil, sys\n"
+                    "a = sys.argv\n"
+                    "src, out, model = a[a.index('--input-path') + 1], a[a.index('--output-path') + 1], a[a.index('--ckpt-path') + 1]\n"
+                    "kind = '2d_orientation' if model == 'hf:attributes' else 'matte'\n"
+                    "os.makedirs(os.path.join(out, kind), exist_ok=True)\n"
+                    "for name in os.listdir(src):\n"
+                    "    shutil.copy(os.path.join(src, name), os.path.join(out, kind, name.split('.')[0] + '.png'))\n")
+        made = photos.run_synthhair(head, cam, repo=clone, device="cpu", python=sys.executable)
+        self.assertEqual(photos.photo_directions(head, cam)[0], made["orientation"])
+        stored = next(p for p in hcall(head, "reference_photos")["photos"] if p["name"] == cam.name)
+        self.assertEqual(stored["mask"], made["matte"])
+        self.assertGreater(photos.guides_from_photos(head, 60, "none")["guides"], 0)
+        # Install SynthHair (stand-in steps putting the clone in place, with the setup's environment):
+        # a failing step says which; then the install runs photos with its environment.
+        own = os.path.join(bu.TMP, "own_synthhair").replace("\\", "/")
+        setup = {"folder": own, "repo": own + "/synth-hair", "device": "cpu", "env": {"GROOMLAB_STANDIN": "1"},
+                 "steps": [{"label": "Failing on purpose", "argv": [sys.executable, "-c", "import sys; sys.exit(3)"],
+                            "cwd": bu.TMP}]}
+        os.makedirs(own, exist_ok=True)
+        with self.assertRaises(photos.HelperError) as e:
+            photos.install_synthhair(setup)
+        self.assertIn("Failing on purpose", str(e.exception))
+        setup["steps"] = [{"label": "Putting the clone in place", "cwd": own, "argv": [
+            sys.executable, "-c",
+            "import os, shutil, sys\n"
+            "assert os.environ['GROOMLAB_STANDIN'] == '1'\n"
+            "repo = sys.argv[1]\n"
+            "os.makedirs(os.path.join(repo, '.venv', 'Scripts'), exist_ok=True)\n"
+            "open(os.path.join(repo, '.venv', 'Scripts', 'python.exe'), 'w').close()\n"
+            "shutil.copy(sys.argv[2], os.path.join(repo, 'inference_folder.py'))\n",
+            setup["repo"], os.path.join(clone, "inference_folder.py")]}]
+        steps = []
+        self.assertEqual(photos.install_synthhair(setup, progress=lambda i, n, label: steps.append(label)), setup["repo"])
+        self.assertIn("Putting the clone in place", steps)
+        made = photos.run_synthhair(head, cam, repo=setup["repo"], python=sys.executable)
+        self.assertTrue(made["orientation"].endswith("2d_orientation/photo.png"))
 
 
 class InputsTest(unittest.TestCase):

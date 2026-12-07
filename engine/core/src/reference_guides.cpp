@@ -292,6 +292,7 @@ struct PreparedView {
     float reachWorld = 0.0f;            // how far the hair reaches past the scalp's outline (its 90th percentile), scene units
     std::shared_ptr<const OrientationField> coarse;  // the field smoothed past its curls
     std::shared_ptr<const OrientationField> fine;    // the field with its curls (field may become coarse)
+    bool flowGiven = false;  // field from another tool's directions (a learned model's): the locks' flow, past the curls
     std::vector<float> strandLength;  // a pixel: the longest a strand path runs on from it (strandPathLength; scene units, 0 none)
     CurlEstimate curl;
     // Lock paths: the lines traced from each seed root (indexed as the seeds; empty: not traced here)
@@ -881,6 +882,12 @@ std::vector<PreparedView> prepareViews(const ScalpMesh& scalp, const std::vector
                                            : original.hintOverlay.resized(original.image.width, original.image.height);
                     view.hintOverlay = cropImage(o, x0, y0, x1 - x0, y1 - y0);
                 }
+                if (!original.orientationImage.empty()) {
+                    const RefImage o = original.orientationImage.width == original.image.width
+                                           ? original.orientationImage
+                                           : original.orientationImage.resized(original.image.width, original.image.height);
+                    view.orientationImage = cropImage(o, x0, y0, x1 - x0, y1 - y0);
+                }
                 // Hint strokes are in the photo's pixels as given (camera.width): into the crop's.
                 const float k = static_cast<float>(original.image.width) /
                                 static_cast<float>(original.camera.width > 0.0 ? original.camera.width : original.image.width);
@@ -1104,6 +1111,11 @@ std::vector<PreparedView> prepareViews(const ScalpMesh& scalp, const std::vector
         pv.rootMask = shrunk(grown(pv.mask, 2), 2 + std::max(1, static_cast<int>(std::lround(0.004 * std::max(pv.width, pv.height)))));
         if (view.field) {
             pv.field = view.field;
+        } else if (!view.orientationImage.empty()) {
+            // Directions from another tool (a learned model's): at the working size, inside the mask.
+            pv.field = std::make_shared<OrientationField>(orientationFieldFromImage(view.orientationImage.resized(pv.width, pv.height), pv.mask,
+                                                                                    view.orientationFormat, options.orientation.smoothSigma));
+            pv.flowGiven = true;
         } else {
             if (pv.rgb.empty()) throw std::invalid_argument("guidesFromReference: a view without a field needs an image");
             pv.field = std::make_shared<OrientationField>(orientationField(pv.rgb.gray(), pv.mask, options.orientation));
@@ -1124,7 +1136,14 @@ std::vector<PreparedView> prepareViews(const ScalpMesh& scalp, const std::vector
                           : pv.field;
             pv.coarse = std::make_shared<OrientationField>(coarseField(*pv.field, pv.mask, 0.02f * static_cast<float>(std::max(pv.width, pv.height)),
                                                                        options.orientation.bilateralCoarse));
-            pv.curl = measureCurl(*pv.field, *pv.coarse, pv.mask);
+            // Another tool's directions (a learned model's) are the locks' flow, smooth past the
+            // curls: the curls are measured from the photo's own strands, as without it.
+            if (!view.orientationImage.empty() && !pv.rgb.empty()) {
+                const OrientationField photo = orientationField(pv.rgb.gray(), pv.mask, options.orientation);
+                pv.curl = measureCurl(photo, coarseField(photo, pv.mask, 0.02f * static_cast<float>(std::max(pv.width, pv.height)), options.orientation.bilateralCoarse),
+                                      pv.mask);
+            } else
+                pv.curl = measureCurl(*pv.field, *pv.coarse, pv.mask);
         }
         // The hair's rim past the scalp: at the mask's outline against the backdrop (not against an
         // occluder), the distance to the scalp's projection; the lower quartile (the rim, not the
@@ -1408,6 +1427,7 @@ struct Context {
     const ReferenceShell* shell = nullptr;
     std::vector<float> occluderSigns;  // +1 where an occluder's normals point out, -1 in, 0 none
     float surfacePrior = 0.15f, gravityPrior = 0.15f;  // the options', or short hair's (lying on the surface)
+    bool stopClimbs = true;  // guides that fell and climb far back up end there (off where traced lock paths hold the way)
 
     // One view's say at `q` (a point, or a point's mirror image): -1 unseen, 0 outside, 1 inside
     // (and the constraint plane's normal, its confidence).
@@ -1793,6 +1813,8 @@ Grown grow(const Context& ctx, const SurfacePoint& root, float sign, float maxLe
     g.points.push_back(p);
     float length = ctx.offset, evidenceSum = 0.0f;
     int blind = 0, seenSteps = 0;
+    bool fallen = false;
+    int lowest = -1;  // (since it fell: its lowest point's index, the one about to be added counted)
     const int maxSteps = static_cast<int>(std::ceil(maxLength / ctx.step)) + 2;
     const int maxBlind = std::max(3, maxSteps / 4);
     const float maxTurn = 30.0f * kPi / 180.0f;
@@ -1878,7 +1900,22 @@ Grown grow(const Context& ctx, const SurfacePoint& root, float sign, float maxLe
             g.stop = "scalp";
             break;
         }
-        d = moved / len;
+        // Hair that has fallen does not climb far back up: a guide that hung down (about 60° or
+        // steeper) and then rises more than a lock's width above its lowest point is following an
+        // unsigned field round a whorl, not a lock. It ends at its lowest point. (Hair swept up first
+        // and falling after is fine; so are waves, rising a little through each crest.)
+        const Vec3f moving = moved / len;
+        fallen = fallen || moving.dot(gravity) > 0.85f;
+        if (fallen && ctx.stopClimbs) {
+            const float depth = q.dot(gravity);
+            if (lowest < 0 || depth >= g.points[static_cast<std::size_t>(lowest)].dot(gravity)) lowest = static_cast<int>(g.points.size());
+            else if (g.points[static_cast<std::size_t>(lowest)].dot(gravity) - depth > 0.12f * ctx.scalpSize) {
+                g.points.resize(static_cast<std::size_t>(lowest) + 1);
+                g.stop = "loop";
+                break;
+            }
+        }
+        d = moving;
         p = q;
         g.points.push_back(p);
         length += len;
@@ -1959,12 +1996,20 @@ std::vector<Vec3f> volumized(const Context& ctx, const std::vector<Vec3f>& path,
         last = std::max(height, target);
         lift[i] = std::max(0.0f, target - height);
     }
-    // Blended along the guide, then put on.
-    for (int pass = 0; pass < 2; ++pass) {
+    // Blended along the guide, then put on. The way off the scalp too: the nearest point on it jumps
+    // from face to face where the scalp curves in, and each jump put a jog in the guide.
+    for (int pass = 0; pass < 4; ++pass) {
         std::vector<float> next = lift;
-        for (std::size_t i = 1; i + 1 < lift.size(); ++i) next[i] = 0.25f * lift[i - 1] + 0.5f * lift[i] + 0.25f * lift[i + 1];
+        std::vector<Vec3f> nextUp = up;
+        for (std::size_t i = 1; i + 1 < lift.size(); ++i) {
+            next[i] = 0.25f * lift[i - 1] + 0.5f * lift[i] + 0.25f * lift[i + 1];
+            nextUp[i] = up[i - 1] * 0.25f + up[i] * 0.5f + up[i + 1] * 0.25f;
+        }
         lift.swap(next);
+        up.swap(nextUp);
     }
+    for (Vec3f& u : up)
+        if (u.length() > 1e-6f) u = u.normalized();
     std::vector<Vec3f> out = path;
     for (std::size_t i = 1; i < path.size(); ++i) out[i] = path[i] + up[i] * lift[i];
     return out;
@@ -2234,19 +2279,36 @@ std::vector<Vec3f> bakedCurl(const std::vector<Vec3f>& path, float wavelength, c
                              const std::vector<float>& depth, const std::function<Vec3f(std::size_t, const Vec3f&)>& across) {
     std::vector<Vec3f> out = path;
     const std::size_t n = path.size();
-    float length = 0.0f;
+    if (n < 2) return out;
+    // The frame along the guide: its way (over two points each side) and its sideways, the same side
+    // all along (where the guide's projection turns back, its sideways would flip). Then blended along
+    // the guide: where the guide runs toward the camera its sideways swings from point to point, and
+    // each swing put a jog in the curl.
+    std::vector<Vec3f> tangent(n), sideways(n, Vec3f(0, 0, 0));
     Vec3f last(0, 0, 0);
     for (std::size_t i = 1; i < n; ++i) {
-        length += (path[i] - path[i - 1]).length();
-        const Vec3f t = (path[std::min(n - 1, i + 1)] - path[i - 1]).normalized();
-        Vec3f a = across(i, t);
-        a = a - t * a.dot(t);
+        tangent[i] = (path[std::min(n - 1, i + 2)] - path[i >= 2 ? i - 2 : 0]).normalized();
+        Vec3f a = across(i, tangent[i]);
+        a = a - tangent[i] * a.dot(tangent[i]);
         if (a.length() < 1e-6f) a = last;
         if (a.length() < 1e-6f) continue;
         a = a.normalized();
-        // (the same side all along: where the guide's projection turns back, its sideways would flip)
         if (last.length() > 0.5f && a.dot(last) < 0.0f) a = -a;
         last = a;
+        sideways[i] = a;
+    }
+    for (int pass = 0; pass < 4; ++pass) {
+        std::vector<Vec3f> next = sideways;
+        for (std::size_t i = 2; i + 1 < n; ++i) next[i] = sideways[i - 1] * 0.25f + sideways[i] * 0.5f + sideways[i + 1] * 0.25f;
+        sideways.swap(next);
+    }
+    float length = 0.0f;
+    for (std::size_t i = 1; i < n; ++i) {
+        length += (path[i] - path[i - 1]).length();
+        const Vec3f& t = tangent[i];
+        Vec3f a = sideways[i] - t * sideways[i].dot(t);
+        if (a.length() < 1e-6f) continue;
+        a = a.normalized();
         const Vec3f b = t.cross(a);
         const float grow = std::clamp(length / std::max(1e-6f, 0.5f * wavelength), 0.0f, 1.0f);
         const float k = grow * grow * (3.0f - 2.0f * grow);
@@ -2278,6 +2340,62 @@ std::vector<Vec3f> smoothed(std::vector<Vec3f> pts, int iterations) {
     for (int it = 0; it < iterations; ++it) {
         std::vector<Vec3f> next = pts;
         for (std::size_t i = 2; i + 1 < pts.size(); ++i) next[i] = pts[i] * 0.5f + (pts[i - 1] + pts[i + 1]) * 0.25f;
+        pts.swap(next);
+    }
+    return pts;
+}
+
+// A guide's smooth centreline: resampled four points a `sigma` (scene units), blurred over about
+// `sigma` (passes of a three-point blur, the root, the point after it and the tip held), so what
+// wiggles shorter than that goes and the lock's own bends stay.
+std::vector<Vec3f> centreline(const std::vector<Vec3f>& path, float sigma) {
+    const float length = arcLength(path);
+    if (path.size() < 4 || length <= 0.0f || sigma <= 0.0f) return path;
+    sigma = std::min(sigma, 0.15f * length);  // (a short guide keeps its shape)
+    const std::size_t n = std::clamp<std::size_t>(static_cast<std::size_t>(std::ceil(4.0f * length / sigma)) + 1, 8, 512);
+    std::vector<Vec3f> pts = resampleByArcLength(path.data(), path.size(), n);
+    pts[0] = path[0];
+    const float spacing = length / static_cast<float>(n - 1);
+    const float s = sigma / spacing;  // samples
+    pts = smoothed(std::move(pts), static_cast<int>(std::clamp(2.0f * s * s, 1.0f, 400.0f)));
+    // A fold cut off: where the way over the next one, two or three `sigma` turns back more than 120°
+    // from the way over the last (a lock does not double back on itself, tight or wide; the grower
+    // does, where the views disagree).
+    const std::size_t w1 = std::max<std::size_t>(2, static_cast<std::size_t>(std::lround(s)));
+    std::size_t cut = pts.size();
+    for (std::size_t w = w1; w <= 3 * w1; w += w1)
+        for (std::size_t k = w; k + w < pts.size() && k < cut; ++k) {
+            const Vec3f a = pts[k] - pts[k - w], b = pts[k + w] - pts[k];
+            if (a.length() < 1e-9f || b.length() < 1e-9f) continue;
+            if (a.normalized().dot(b.normalized()) < -0.5f) cut = k + 1;
+        }
+    pts.resize(cut);
+    // A hooked tip cut off: where the last stretch (up to a fifth of the guide) turns more than 60°
+    // from the way the guide ran before it (the grower turning along the hair's edge at its end).
+    const std::size_t reach = std::max<std::size_t>(2, pts.size() / 5);
+    if (pts.size() > 3 * reach) {
+        const std::size_t m = pts.size() - 1;
+        const Vec3f before = (pts[m - reach] - pts[m - 2 * reach]).normalized();
+        for (std::size_t k = m - reach; k < m; ++k) {
+            const Vec3f d = (pts[k + 1] - pts[k]).normalized();
+            if (d.dot(before) < 0.5f) {
+                pts.resize(k + 1);
+                break;
+            }
+        }
+    }
+    return pts;
+}
+
+// A guide faired (Taubin's smoothing: a step in, then a step out a little larger, so the steps and
+// jogs a few points long go and the guide's bends and length stay), the root, the point off it and
+// the tip held. Each round takes out detail about two points shorter.
+std::vector<Vec3f> faired(std::vector<Vec3f> pts, int rounds) {
+    if (pts.size() < 5) return pts;
+    std::vector<Vec3f> next = pts;
+    for (int it = 0; it < 2 * rounds; ++it) {
+        const float k = (it % 2) ? -0.53f : 0.5f;
+        for (std::size_t i = 2; i + 1 < pts.size(); ++i) next[i] = pts[i] + ((pts[i - 1] + pts[i + 1]) * 0.5f - pts[i]) * k;
         pts.swap(next);
     }
     return pts;
@@ -3043,7 +3161,8 @@ void traceViewLocks(PreparedView& v, const std::vector<SurfacePoint>& seeds, con
     float period = v.curl.wavelengthPx > 0.0f ? v.curl.wavelengthPx : 0.05f * static_cast<float>(size);
     period = std::clamp(period, 0.02f * static_cast<float>(size), 0.12f * static_cast<float>(size));
     v.lockPeriodPx = period;
-    auto base = std::make_shared<OrientationField>(coarseField(*v.fine, v.mask, 0.5f * period, bilateral));
+    // (the base flow: the fine field past its curls; a given flow (a learned model's) is that already)
+    auto base = std::make_shared<OrientationField>(coarseField(v.flowGiven && v.field ? *v.field : *v.fine, v.mask, 0.5f * period, bilateral));
     const std::array<float, 2> down = pictureDown(v.camera, up);
     const Vec3f eye = v.camera.eye();
     const int maxSteps = 3 * (v.width + v.height);
@@ -3654,6 +3773,14 @@ static void bakeLocks(const std::vector<PreparedView>& views, const ScalpMesh& s
             const float sigma = 0.12f / result.look.curlFrequency / std::max(step, 1e-6f);  // samples
             path = smoothed(std::move(path), static_cast<int>(std::clamp(2.0f * sigma * sigma, 0.0f, 60.0f)));
         }
+    // (then three times as many points: a curl baked in on the grower's few a turn came out a polygon,
+    // stairs once resampled; after the smoothing, whose passes count points)
+    for (std::vector<Vec3f>& path : paths) {
+        if (path.size() < 2 || path.size() > 341) continue;
+        const Vec3f root = path[0];
+        path = resampleByArcLength(path.data(), path.size(), 3 * (path.size() - 1) + 1);
+        path[0] = root;
+    }
     // Each guide's lock: where a view's strands swing most clearly along it (the view, and a shift
     // sideways within about half a turn: a lock's spacing), the guide moved there and given that
     // lock's curl, both ways round; kept when the photos' strands agree with it better than with the
@@ -3880,6 +4007,7 @@ ReferenceGuidesResult guidesFromReference(const ScalpMesh& scalp, const std::vec
     // the curls decide on)
     const float provisional = result.reachLength > 0 ? measured : size;
     bool lockPaths = false;
+    const bool flowGiven = std::any_of(prepared.begin(), prepared.end(), [](const PreparedView& v) { return v.flowGiven; });
     std::vector<SurfacePoint> lockSeeds;
     float seedSpacing = 0.0f;
     // Curls: measured in every view; curly hair grows guides along the locks' coarse flow (a Curl
@@ -3929,8 +4057,11 @@ ReferenceGuidesResult guidesFromReference(const ScalpMesh& scalp, const std::vec
             }
         }
         // Locks as objects: in each view the locks' paths from seed roots over the whole scalp (their
-        // lines laid into the view's coarse flow, what the grower and the lengths read).
-        lockPaths = options.lockPaths > 0 || (options.lockPaths < 0 && wavy);
+        // lines laid into the view's coarse flow, what the grower and the lengths read). Not on their
+        // own where another tool gave the locks' flow (a learned model's): the guides grow along it,
+        // the waves baked in after (on DigiDouble the traced lines in it agreed with the photos less).
+        lockPaths = options.lockPaths > 0 || (options.lockPaths < 0 && wavy && !flowGiven);
+        ctx.stopClimbs = !lockPaths;
         if (lockPaths) {
             const int seedCount = std::clamp(2 * options.guideCount, 200, 2000);
             lockSeeds = blueNoiseRoots(scalp, seedCount, options.seed + 101);
@@ -4181,7 +4312,8 @@ ReferenceGuidesResult guidesFromReference(const ScalpMesh& scalp, const std::vec
         const std::size_t i = live[n];
         const Grown& g = ways[choice[i]][i];
         if (g.points.size() < 3 || arcLength(g.points) < minLength) return;
-        std::vector<Vec3f> path = volumized(ctx, smoothed(g.points, 3), options.volume);
+        // (faired: the grower's steps jog where the scalp, the occluders and the shell push it back)
+        std::vector<Vec3f> path = keptOut(ctx, volumized(ctx, faired(smoothed(g.points, 3), 8), options.volume));
         // A guide that reached the given maximum never showed its tip (hidden under the hair above
         // it): hair is mostly shorter than the longest, so it is trimmed (calibrated on the synthetic
         // heads: such guides came out 1.15x too long).
@@ -4317,8 +4449,21 @@ ReferenceGuidesResult guidesFromReference(const ScalpMesh& scalp, const std::vec
         lockViewOf.push_back(-1);
     }
     result.lockRoots = std::max(result.lockRoots, result.lockGuides);
-    if (options.lockCurls && result.look.curly) bakeLocks(prepared, scalp, options, grownGuides, paths, result);
-    else if (options.lockCurls && lockPaths && result.look.wavy) waveLocks(prepared, options, grownGuides, paths, lockViewOf, result);
+    // (a wave baked in point by point: a third of a step apart first, else a wave a few steps long
+    // came out a polygon of a few corners, stairs once resampled; curls: in bakeLocks, after its
+    // smoothing)
+    if (options.bakeCurls && options.lockCurls && !result.look.curly && result.look.wavy && (lockPaths || flowGiven))
+        for (std::vector<Vec3f>& path : paths) {
+            const float length = arcLength(path);
+            const std::size_t want = static_cast<std::size_t>(std::ceil(3.0f * length / ctx.step)) + 1;
+            if (path.size() >= 2 && want > path.size()) {
+                const Vec3f root = path[0];
+                path = resampleByArcLength(path.data(), path.size(), std::min<std::size_t>(want, 1024));
+                path[0] = root;
+            }
+        }
+    if (options.bakeCurls && options.lockCurls && result.look.curly) bakeLocks(prepared, scalp, options, grownGuides, paths, result);
+    else if (options.bakeCurls && options.lockCurls && (lockPaths || flowGiven) && result.look.wavy) waveLocks(prepared, options, grownGuides, paths, lockViewOf, result);
     // Every guide rooted on the scalp (guide_rooting.h): grown guides start on it and the locks were
     // rooted already; what is left is a pass through the head (cut, or a shallow dip pushed out) and
     // the guides that leaves too short (dropped). Before mirroring: a mirror is its rooted guide's.
@@ -4339,13 +4484,43 @@ ReferenceGuidesResult guidesFromReference(const ScalpMesh& scalp, const std::vec
         grownSeam.swap(keptSeam);
         lockViewOf.swap(keptView);
     }
+    // (the centrelines' smoothing: five grower steps, or half a curl's turn where the photos curl)
+    const float centrelineSigma = std::max(5.0f * ctx.step, result.look.curlFrequency > 0.0f && (result.look.curly || result.look.wavy)
+                                                                 ? 0.5f / result.look.curlFrequency
+                                                                 : 0.0f);
     for (std::size_t i = 0; i < grownGuides.size(); ++i) {
         std::size_t count = static_cast<std::size_t>(std::max(2, options.points));
         if (grownGuides[i].lockWavelength > 0.0f)
             count = std::clamp<std::size_t>(static_cast<std::size_t>(std::ceil(12.0f * arcLength(paths[i]) / grownGuides[i].lockWavelength)), count, 128);
         const Vec3f root = paths[i][0];
+        // A guide with no curl baked in: its lock's centreline, smooth at the lock's scale (what the
+        // grower still swings with, a curl, a jog, all go), kept off the head. One carrying a curl:
+        // the jogs the baking and the rooting leave faired out.
+        if (grownGuides[i].lockWavelength > 0.0f)
+            paths[i] = keptOut(ctx, faired(std::move(paths[i]), 3));
+        else
+            paths[i] = keptOut(ctx, centreline(paths[i], centrelineSigma));
         grownGuides[i].points = resampleByArcLength(paths[i].data(), paths[i].size(), count);
         grownGuides[i].points[0] = root;
+        if (grownGuides[i].lockWavelength <= 0.0f) {
+            // Its corners eased at the points it keeps (a turn sharper than 20° a point pulled in toward
+            // its neighbours: what keeping off the head and the few points leave), then evened out again.
+            std::vector<Vec3f>& g = grownGuides[i].points;
+            const float cosLimit = std::cos(20.0f * 3.14159265f / 180.0f);
+            for (int round = 0; round < 24; ++round) {
+                bool eased = false;
+                for (std::size_t k = 2; k + 1 < g.size(); ++k) {
+                    const Vec3f a = g[k] - g[k - 1], b = g[k + 1] - g[k];
+                    if (a.length() < 1e-9f || b.length() < 1e-9f || a.normalized().dot(b.normalized()) >= cosLimit) continue;
+                    g[k] = g[k] + ((g[k - 1] + g[k + 1]) * 0.5f - g[k]) * 0.5f;
+                    eased = true;
+                }
+                if (!eased) break;
+            }
+            g = keptOut(ctx, std::move(g));
+            g = resampleByArcLength(g.data(), g.size(), count);
+            g[0] = root;
+        }
     }
     for (std::size_t i = 0; i < grownGuides.size(); ++i) {
         result.guides.push_back(grownGuides[i]);
@@ -4423,7 +4598,7 @@ ReferenceViewPreview previewReferenceView(const ScalpMesh& scalp, const Referenc
     const float swing = pv.curl.amplitude * 180.0f / kPi;
     const bool curls = pv.curl.periodicShare > kCurlShare && swing > kCurlAmplitude;
     const bool waves = pv.curl.streamlines >= 5 && !curls && pv.curl.periodicShare > kWavyShare && swing > kWavyAmplitude;
-    if (options.lockPaths > 0 || (options.lockPaths < 0 && waves)) {
+    if (options.lockPaths > 0 || (options.lockPaths < 0 && waves && !pv.flowGiven)) {  // (as guidesFromReference)
         traceViewLocks(pv, blueNoiseRoots(scalp, std::clamp(2 * options.guideCount, 200, 2000), options.seed + 101), options.up.normalized(),
                        options.orientation.bilateralCoarse);
         if (pv.coarse) pv.field = pv.coarse;

@@ -10,6 +10,7 @@
 #include "groomlab/png.h"
 #include "groomlab/reference_edit.h"
 #include "groomlab/reference_guides.h"
+#include "groomlab/synthhair_run.h"
 
 namespace groomlab::py_bind {
 
@@ -94,6 +95,12 @@ ReferenceView viewFrom(const py::dict& d) {
         }
     }
     if (d.contains("hint_image") && !d["hint_image"].is_none()) v.hintOverlay = loadRefImage(d["hint_image"].cast<std::string>(), 4);
+    // The strands' directions from another tool: "orientation" (an image path) in "orientation_format"
+    // (doubled_angle: SynthHair's 2d_orientation, the default; direction: a root-to-tip direction image).
+    if (d.contains("orientation") && !d["orientation"].is_none()) {
+        v.orientationImage = loadRefImage(d["orientation"].cast<std::string>(), 4);
+        if (d.contains("orientation_format")) v.orientationFormat = orientationImageFormatFromName(d["orientation_format"].cast<std::string>());
+    }
     if (v.camera.width <= 0.0) {
         const RefImage& sized = v.image.empty() ? v.mask : v.image;
         v.camera.width = sized.width;
@@ -444,7 +451,7 @@ void bindReference(py::module_& m) {
            float step, int points, float scalpOffset, const std::string& symmetry, float symmetryCenter, int maxImageSize,
            py::object occluders, int shellResolution, int inflate, float inflateFactor, float surfacePrior,
            float continuityPrior, float gravityPrior, float orientationWeight, float downBias, float hintRadius, float hintLineRadius, float hintWeight, int refineMask, bool cropToSubject, int subjectSize, int curlFlow, float lengthTrim, py::object up, std::uint64_t seed, bool keepFields, const std::string& lookBalance, bool lookExposure, float lookQuantile, int orientations, float wavelength,
-           int scales, py::object fieldsDir, const std::string& orientationMethod, bool bilateralCoarse) {
+           int scales, py::object fieldsDir, const std::string& orientationMethod, bool bilateralCoarse, bool bakeCurls) {
             std::vector<ReferenceView> vs;
             for (py::handle v : views) vs.push_back(viewFrom(v.cast<py::dict>()));
             ReferenceGuideOptions o;
@@ -472,6 +479,7 @@ void bindReference(py::module_& m) {
             o.cropToSubject = cropToSubject;
             o.subjectSize = subjectSize;
             o.curlFlow = curlFlow;
+            o.bakeCurls = bakeCurls;
             o.lengthTrim = lengthTrim;
             o.hintLineRadius = hintLineRadius;
             o.hintWeight = hintWeight;
@@ -561,7 +569,7 @@ void bindReference(py::module_& m) {
         py::arg("occluders") = py::none(), py::arg("shell_resolution") = 96, py::arg("inflate") = -1, py::arg("inflate_factor") = 1.0f,
         py::arg("surface_prior") = 0.15f, py::arg("continuity_prior") = 0.1f, py::arg("gravity_prior") = 0.15f, py::arg("orientation_weight") = 1.0f, py::arg("down_bias") = 1.0f, py::arg("hint_radius") = 0.08f, py::arg("hint_line_radius") = 0.025f, py::arg("hint_weight") = 3.0f, py::arg("refine_mask") = -1, py::arg("crop_to_subject") = true, py::arg("subject_size") = 512, py::arg("curl_flow") = -1, py::arg("length_trim") = 0.86f, py::arg("up") = py::none(), py::arg("seed") = 1,
         py::arg("keep_fields") = false, py::arg("look_balance") = "auto", py::arg("look_exposure") = true, py::arg("look_quantile") = 0.65f, py::arg("orientations") = 32, py::arg("wavelength") = 4.0f, py::arg("scales") = 3,
-        py::arg("fields_dir") = py::none(), py::arg("orientation_method") = "multiscale", py::arg("bilateral_coarse") = false,
+        py::arg("fields_dir") = py::none(), py::arg("orientation_method") = "multiscale", py::arg("bilateral_coarse") = false, py::arg("bake_curls") = false,
         "Guides grown from reference photos (a prototype). `views`: dicts {image: path, mask: path or None, hints: "
         "[[[u, v], ...] root first, ...] or [{points, directed}], hint_image: an RGBA overlay of painted strokes (dark at "
         "the root end, light at the tip for a way), camera: "
@@ -646,6 +654,69 @@ void bindReference(py::module_& m) {
         .def_property_readonly("redo_text", &ReferencePhotoEditor::redoText)
         .def_property_readonly("undo_depth", &ReferencePhotoEditor::undoDepth)
         .def_property_readonly("revision", &ReferencePhotoEditor::revision);
+
+    m.def(
+        "score_guides",
+        [](const ScalpMesh& scalp, const py::list& views, const py::list& guides, py::object occluders, py::object up,
+           const std::string& orientationMethod, float coarseShare) {
+            std::vector<ReferenceView> vs;
+            for (py::handle v : views) vs.push_back(viewFrom(v.cast<py::dict>()));
+            ReferenceGuideOptions o;
+            if (!occluders.is_none())
+                for (py::handle h : occluders) o.occluders.push_back(h.cast<std::shared_ptr<ScalpMesh>>());
+            if (!up.is_none()) {
+                const auto u = up.cast<std::vector<float>>();
+                o.up = Vec3f(u.at(0), u.at(1), u.at(2));
+            }
+            o.orientation.method = orientationMethodFromName(orientationMethod);
+            GuideScoreOptions so;
+            so.coarseShare = coarseShare;
+            std::vector<std::vector<Vec3f>> lines;
+            for (py::handle g : guides) {
+                std::vector<Vec3f> pts;
+                for (py::handle p : g) {
+                    const auto xyz = p.cast<std::vector<float>>();
+                    pts.emplace_back(xyz.at(0), xyz.at(1), xyz.at(2));
+                }
+                lines.push_back(std::move(pts));
+            }
+            std::vector<GuideScore> scores;
+            {
+                py::gil_scoped_release release;
+                const PhotoScorer scorer(scalp, vs, o, so);
+                scores = scorer.score(lines);
+            }
+            py::list out;
+            for (const GuideScore& g : scores) {
+                py::dict d;
+                d["score"] = g.score;
+                d["orientation"] = g.orientation;
+                d["mask"] = g.mask;
+                d["coarse"] = g.coarse;
+                d["fine"] = g.fine;
+                d["support"] = g.support;
+                d["views"] = g.views;
+                py::list photos;
+                for (const GuidePhotoScore& p : g.photos) {
+                    py::dict e;
+                    e["samples"] = p.samples;
+                    e["score"] = p.score;
+                    e["mask"] = p.mask;
+                    e["coarse_error"] = p.coarseError;
+                    e["fine_error"] = p.fineError;
+                    photos.append(e);
+                }
+                d["photos"] = photos;
+                out.append(d);
+            }
+            return out;
+        },
+        py::arg("scalp"), py::arg("views"), py::arg("guides"), py::arg("occluders") = py::none(), py::arg("up") = py::none(),
+        py::arg("orientation_method") = "multiscale", py::arg("coarse_share") = 0.5f,
+        "Guides (lists of [x, y, z], root first) scored against lined-up photos (PhotoScorer, views as "
+        "guides_from_reference takes them: a view's \"orientation\" image is read instead of its filters): "
+        "[{score, orientation, mask, coarse, fine, support, views, photos: [{samples, score, mask, "
+        "coarse_error, fine_error}]}].");
 
     m.def(
         "solve_reference_landmarks",
@@ -760,6 +831,111 @@ void bindReference(py::module_& m) {
         "{mask: bytes (uint8, width x height, rows top-down), confidence: the orientation's confidence the same way (0 off "
         "the mask), width, height, crop (x0, y0, w, h photo pixels the mask covers), lines: the orientation field as segments (x0, y0, x1, y1) in photo pixels, locks: on wavy hair the "
         "locks traced in the photo, each a list of (x, y) photo pixels root end first}.");
+
+    // Running SynthHair on a photo (synthhair_run.h): GroomLab's own install or the artist's clone; the
+    // host runs the commands, and the setup's steps.
+    const auto envDict = [](const SynthHairEnv& env) {
+        py::dict d;
+        for (const auto& [name, value] : env) d[py::str(name)] = value;
+        return d;
+    };
+    m.def(
+        "synthhair_install",
+        [envDict](const std::string& repo, const std::string& python) {
+            const SynthHairInstall i = synthHairInstall(repo, python);
+            py::dict d;
+            d["repo"] = i.repo;
+            d["python"] = i.python;
+            d["device"] = i.device;
+            d["env"] = envDict(i.env);
+            d["problem"] = i.problem;
+            return d;
+        },
+        py::arg("repo") = "", py::arg("python") = "",
+        "A SynthHair install (repo \"\": GroomLab's own): {repo, python (its environment's, \"\" none found), device (the "
+        "setup's, \"\" a clone's own), env: variables its commands run with, problem (\"\" when it can run)}.");
+    m.def(
+        "prepare_synthhair_run",
+        [envDict](const std::string& repo, const std::string& photo, const std::string& workFolder, const std::string& device,
+                  const std::string& python) {
+            SynthHairRun r;
+            SynthHairInstall install;
+            try {
+                install = synthHairInstall(repo, python);
+                r = prepareSynthHairRun(install, photo, workFolder.empty() ? synthHairWorkFolder(photo) : workFolder, device);
+            } catch (const std::runtime_error& e) {
+                throw py::value_error(e.what());
+            }
+            py::dict d;
+            d["input"] = r.input;
+            d["output"] = r.output;
+            py::list commands;
+            for (const auto& c : r.commands) commands.append(py::cast(c));
+            d["commands"] = commands;
+            d["cwd"] = install.repo;
+            d["env"] = envDict(r.env);
+            d["orientation"] = r.orientation;
+            d["matte"] = r.matte;
+            return d;
+        },
+        py::arg("repo") = "", py::arg("photo") = "", py::arg("work_folder") = "", py::arg("device") = "", py::arg("python") = "",
+        "One photo's SynthHair run, prepared (repo \"\": GroomLab's own install; its folder made, the photo copied in; "
+        "work_folder \"\": a synthhair folder beside the photo; device \"\": the install's, else the best here): {input, "
+        "output, commands: argv lists to run in cwd in order with env set, cwd, env, orientation, matte: the images they "
+        "write}. ValueError when the install cannot run or the photo is missing.");
+    m.def("synthhair_setup_folder", &synthHairSetupFolder, "Where Install SynthHair puts it (GROOMLAB_SYNTHHAIR_DIR overrides).");
+    m.def("synthhair_licence_notice", &synthHairLicenceNotice, "What the artist agrees to before Install SynthHair downloads anything.");
+    m.def("synthhair_default_device", &synthHairDefaultDevice, "Where SynthHair runs best here: cuda:0, mps or cpu.");
+    m.def(
+        "prepare_synthhair_setup",
+        [envDict](const std::string& folder, int nvidia) {
+            SynthHairSetup s;
+            try {
+                s = prepareSynthHairSetup(folder, nvidia);
+            } catch (const std::runtime_error& e) {
+                throw py::value_error(e.what());
+            }
+            py::dict d;
+            d["folder"] = s.folder;
+            d["repo"] = s.repo;
+            d["device"] = s.device;
+            d["env"] = envDict(s.env);
+            py::list steps;
+            for (const SynthHairSetupStep& step : s.steps) {
+                py::dict st;
+                st["label"] = step.label;
+                st["argv"] = py::cast(step.argv);
+                st["cwd"] = step.cwd;
+                steps.append(st);
+            }
+            d["steps"] = steps;
+            return d;
+        },
+        py::arg("folder") = "", py::arg("nvidia") = -1,
+        "Install SynthHair, prepared (folder \"\": synthhair_setup_folder(); its folders made, an earlier setup's cleared; "
+        "nvidia -1 looks for a driver): {folder, repo, device, env, steps: [{label, argv, cwd}] to run in order with env "
+        "set}. Run only after the artist agreed to synthhair_licence_notice(). ValueError when it cannot be set up here.");
+    m.def(
+        "finish_synthhair_setup",
+        [](const std::string& folder, const std::string& repo, const std::string& device) {
+            SynthHairSetup s;
+            s.folder = folder;
+            s.repo = repo;
+            s.device = device;
+            return finishSynthHairSetup(s);
+        },
+        py::arg("folder"), py::arg("repo"), py::arg("device"),
+        "After the setup's steps ran (folder, repo, device as prepare_synthhair_setup gave them): \"\" when SynthHair can "
+        "run, else what is wrong.");
+    m.def(
+        "synthhair_run_problem",
+        [](const std::string& orientation, const std::string& matte) {
+            SynthHairRun r;
+            r.orientation = orientation;
+            r.matte = matte;
+            return synthHairRunProblem(r);
+        },
+        py::arg("orientation"), py::arg("matte"), "After a run: \"\" when both images are there, else what is missing.");
 }
 
 }  // namespace groomlab::py_bind

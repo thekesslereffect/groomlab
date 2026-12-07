@@ -30,6 +30,10 @@ struct AgentPhoto {
     std::string image;  // the image file as stored (here: its full path)
     int width = 0, height = 0;
     std::string mask;   // a mask image ("" none)
+    // The strands' directions from another tool ("" none): an image in orientationFormat's form
+    // (reference_guides.h orientationFieldFromImage: SynthHair's model output by default).
+    std::string orientation;
+    std::string orientationFormat = "doubled_angle";
     std::optional<RefCamera> camera;  // lined up (null: not yet)
     ReferencePhotoEditor::State state;
     nlohmann::json display;  // the Photos tab's display settings, kept as they were (null: none)

@@ -963,6 +963,10 @@ struct AgentTools::Impl {
             view.camera = *p.camera;
             view.image = loadImage(p.image, 3);
             if (!p.mask.empty()) view.mask = loadImage(p.mask, 1);
+            if (!p.orientation.empty()) {
+                view.orientationImage = loadImage(p.orientation, 4);
+                view.orientationFormat = orientationImageFormatFromName(p.orientationFormat);
+            }
             view.maskStrokes = p.state.maskStrokes;
             views.push_back(std::move(view));
         }
@@ -3168,6 +3172,10 @@ struct AgentTools::Impl {
             view.camera = *p.camera;
             view.image = image;
             if (!p.mask.empty()) view.mask = loadImage(p.mask, 1);
+            if (!p.orientation.empty()) {
+                view.orientationImage = loadImage(p.orientation, 4);
+                view.orientationFormat = orientationImageFormatFromName(p.orientationFormat);
+            }
             view.hints = p.state.strokes;
             view.maskStrokes = p.state.maskStrokes;
             const HairScalp hair = hairScalpOf(g);
@@ -3439,6 +3447,10 @@ struct AgentTools::Impl {
                 view.camera = solve.camera;
                 view.image = image;
                 if (!p.mask.empty()) view.mask = loadImage(p.mask, 1);
+                if (!p.orientation.empty()) {
+                    view.orientationImage = loadImage(p.orientation, 4);
+                    view.orientationFormat = orientationImageFormatFromName(p.orientationFormat);
+                }
                 view.maskStrokes = p.state.maskStrokes;
                 const ReferenceViewPreview preview = previewReferenceView(*scalp, view, ReferenceGuideOptions{});
                 if (!preview.mask.empty()) {
@@ -3709,6 +3721,10 @@ struct AgentTools::Impl {
                 view.camera = *p->camera;
                 view.image = loadImage(p->image, 3);
                 if (!p->mask.empty()) view.mask = loadImage(p->mask, 1);
+                if (!p->orientation.empty()) {
+                    view.orientationImage = loadImage(p->orientation, 4);
+                    view.orientationFormat = orientationImageFormatFromName(p->orientationFormat);
+                }
                 view.maskStrokes = p->state.maskStrokes;
                 scoreViews.push_back(std::move(view));
             }
@@ -3730,6 +3746,10 @@ struct AgentTools::Impl {
             view.camera = *p->camera;
             view.image = loadImage(p->image, 3);
             if (!p->mask.empty()) view.mask = loadImage(p->mask, 1);
+            if (!p->orientation.empty()) {
+                view.orientationImage = loadImage(p->orientation, 4);
+                view.orientationFormat = orientationImageFormatFromName(p->orientationFormat);
+            }
             view.maskStrokes = p->state.maskStrokes;
             ReferenceGuideOptions compareOptions;
             compareOptions.up = upOf(g);
@@ -3820,13 +3840,25 @@ struct AgentTools::Impl {
             if (!a.contains("path")) throw ToolError("set_mask needs \"path\": a mask image (white hair, black backdrop), or \"\" for none");
             p.mask = str(a, "path").empty() ? std::string() : files().resolve(str(a, "path"));
             if (!p.mask.empty()) loadImage(p.mask, 1);
+        } else if (op == "set_orientation") {
+            if (!a.contains("path"))
+                throw ToolError("set_orientation needs \"path\": an image of the strands' directions (SynthHair's 2d_orientation "
+                                "output by default; format \"direction\" for a root-to-tip direction label), or \"\" for none");
+            p.orientation = str(a, "path").empty() ? std::string() : files().resolve(str(a, "path"));
+            if (a.contains("format")) p.orientationFormat = str(a, "format");
+            try {
+                orientationImageFormatFromName(p.orientationFormat);
+            } catch (const std::invalid_argument& e) {
+                throw ToolError(e.what());
+            }
+            if (!p.orientation.empty()) loadImage(p.orientation, 4);
         } else if (op == "remove_photo") {
             photos.erase(std::find_if(photos.begin(), photos.end(), [&](const AgentPhoto& x) { return x.name == name; }));
             g.commitPhotos("remove photo " + name, photosToJson(photos));
             info["photos"] = photos.size();
             return textResult(info);
         }
-        if (op != "set_mask") p.state = editor.state();
+        if (op != "set_mask" && op != "set_orientation") p.state = editor.state();
         g.commitPhotos(op + " on " + name, photosToJson(photos));
         const RefImage image = loadImage(p.image, 3);
         info["flowArrows"] = p.state.strokes.size();
@@ -3847,6 +3879,10 @@ struct AgentTools::Impl {
             view.camera = *p.camera;
             view.image = loadImage(p.image, 3);
             if (!p.mask.empty()) view.mask = loadImage(p.mask, 1);
+            if (!p.orientation.empty()) {
+                view.orientationImage = loadImage(p.orientation, 4);
+                view.orientationFormat = orientationImageFormatFromName(p.orientationFormat);
+            }
             view.hints = p.state.strokes;
             view.maskStrokes = p.state.maskStrokes;
             views.push_back(std::move(view));
@@ -3858,7 +3894,7 @@ struct AgentTools::Impl {
         options.guideCount = static_cast<int>(std::clamp(num(a, "guide_count", 300.0), 10.0, 5000.0));
         options.maxLength = static_cast<float>(num(a, "max_length", 0.0));
         options.symmetry = referenceSymmetryFromName(str(a, "symmetry", "auto"));
-        options.lockCurls = flag(a, "locks", true);
+        options.bakeCurls = flag(a, "locks", false);
         if (a.contains("lock_paths")) options.lockPaths = flag(a, "lock_paths", true) ? 1 : 0;
         const std::string lockJoin = str(a, "lock_join", kDefaultLockJoin);
         if (lockJoin != "match" && lockJoin != "merge") throw ToolError("lock_join is match or merge");
@@ -3980,7 +4016,7 @@ struct AgentTools::Impl {
         }
         const ReferenceLookFit& look = result.look;
         LockLook locks;
-        locks.waves = look.wavy;
+        locks.waves = look.wavy && options.bakeCurls;  // (smooth guides carry no waves: a Curl node does)
         locks.maxLength = result.maxLength;
         if (result.locksTraced > 0) {
             locks.on = true;
@@ -4134,6 +4170,10 @@ struct AgentTools::Impl {
             view.camera = *p.camera;
             view.image = loadImage(p.image, 3);
             if (!p.mask.empty()) view.mask = loadImage(p.mask, 1);
+            if (!p.orientation.empty()) {
+                view.orientationImage = loadImage(p.orientation, 4);
+                view.orientationFormat = orientationImageFormatFromName(p.orientationFormat);
+            }
             view.maskStrokes = p.state.maskStrokes;
             views.push_back(std::move(view));
             names.push_back(p.name);
@@ -4472,6 +4512,10 @@ struct AgentTools::Impl {
             view.camera = *p.camera;
             view.image = loadImage(p.image, 3);
             if (!p.mask.empty()) view.mask = loadImage(p.mask, 1);
+            if (!p.orientation.empty()) {
+                view.orientationImage = loadImage(p.orientation, 4);
+                view.orientationFormat = orientationImageFormatFromName(p.orientationFormat);
+            }
             view.maskStrokes = p.state.maskStrokes;
             views.push_back(std::move(view));
             names.push_back(p.name);
@@ -6794,17 +6838,21 @@ struct AgentTools::Impl {
         add("photo_edit", "Edit a photo's marks",
             "Edits a reference photo, one undo step: add_flow (an arrow along the hair, root end first: points, directed), "
             "erase_flow (points, radius), clear_flow, add_mask (a touch-up of the hair mask: points, radius, include true for "
-            "hair, false for backdrop), clear_mask, set_mask (path: a mask image, white hair), remove_landmark (index), "
+            "hair, false for backdrop), clear_mask, set_mask (path: a mask image, white hair; a learned model's soft hair matte "
+            "works), set_orientation (path: the strands' directions from another tool, read instead of the photo's own filters: "
+            "SynthHair's 2d_orientation output by default, format direction for a root-to-tip direction image), remove_landmark (index), "
             "clear_landmarks, remove_photo. Shows the photo after.",
             objectSchema({{"groom", groom}, {"photo", photoName},
-                          {"op", enumProp({"add_flow", "erase_flow", "clear_flow", "add_mask", "clear_mask", "set_mask", "remove_landmark",
-                                           "clear_landmarks", "remove_photo"},
+                          {"op", enumProp({"add_flow", "erase_flow", "clear_flow", "add_mask", "clear_mask", "set_mask", "set_orientation",
+                                           "remove_landmark", "clear_landmarks", "remove_photo"},
                                           "The edit.")},
                           {"points", pixelPoints}, {"directed", prop("boolean", "add_flow: its first point is the root end (default true).")},
                           {"radius", prop("number", "add_mask: half its width; erase_flow: how near (pixels).")},
                           {"include", prop("boolean", "add_mask: hair (default) or backdrop.")},
                           {"index", prop("integer", "remove_landmark: the pair's number (1 on).")},
-                          {"path", prop("string", "set_mask: the mask image (\"\" none).")}},
+                          {"path", prop("string", "set_mask: the mask image; set_orientation: the directions image (\"\" none).")},
+                          {"format", enumProp({"doubled_angle", "direction"},
+                                              "set_orientation: the image's form (default doubled_angle: SynthHair's 2d_orientation).")}},
                          {"op"}),
             &Impl::photoEdit);
         add("guides_from_photos", "Guides from photos",
@@ -6822,8 +6870,9 @@ struct AgentTools::Impl {
                           {"group", prop("string", "The guide group (default fromReference).")},
                           {"volume", prop("number", "How far the guides lift off the scalp: a share of the hair's thickness the "
                                                     "photos' outlines show over each spot (default 0.75; 0 as grown, along the scalp).")},
-                          {"locks", prop("boolean", "On curly hair, each guide follows its lock's curl (default true; false: smooth "
-                                                    "guides and a Curl node over every strand).")},
+                          {"locks", prop("boolean", "On curly or wavy hair, each guide carries its lock's curl or wave in its points "
+                                                    "(default false: every guide its lock's smooth centreline; on curly hair apply_look "
+                                                    "puts a Curl node on the strands).")},
                           {"lock_paths", prop("boolean", "Trace the locks as objects: in each photo along the coarse flow from their "
                                                          "roots (through the crests where the fine strands run across them), matched "
                                                          "across photos and triangulated (default: on wavy hair).")},
