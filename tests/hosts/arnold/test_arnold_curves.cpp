@@ -236,7 +236,8 @@ TEST_F(ArnoldCurves, AnUndersideGoesAsVaryingColorAndMixWithTheRootNormal) {
     EXPECT_EQ(AiArrayGetNumElements(AiNodeGetArray(curves, AtString("root_normal"))), 4u);
     EXPECT_FALSE(AiNodeLookUpUserParameter(curves, AtString("iridescence")));
 
-    view = describeExport(grid(2, 3, 0.01f), nullptr);
+    const StrandSet plain = grid(2, 3, 0.01f);  // (kept: the view points at the strands it describes)
+    view = describeExport(plain, nullptr);
     arnold::setCurves(curves, view, 1);
     arnold::setStrandData(curves, view, nullptr, &declared);
     for (const char* name : {"under_color", "under_mix", "root_normal"}) {

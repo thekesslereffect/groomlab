@@ -523,8 +523,17 @@ TEST(Docs, NodeGraphListsEveryNode) {
             s.erase(s.find_last_not_of(' ') + 1);
             return s;
         };
-        std::stringstream names(cells[1]);
-        for (std::string name; std::getline(names, name, ',');) rows[trim(cells[0])].insert(trim(name));
+        // Each node as the site's glyph, <Node type="Clump" /> (its type; a label in it,
+        // <Node type="Reference">Linked Groom</Node>, only what the page shows), or as plain names
+        // between commas.
+        static const std::regex glyph("<Node type=\"([^\"]+)\"");
+        std::set<std::string>& listed = rows[trim(cells[0])];
+        if (cells[1].find("<Node") != std::string::npos) {
+            for (std::sregex_iterator m(cells[1].begin(), cells[1].end(), glyph), end; m != end; ++m) listed.insert((*m)[1].str());
+        } else {
+            std::stringstream names(cells[1]);
+            for (std::string name; std::getline(names, name, ',');) listed.insert(trim(name));
+        }
     }
     ASSERT_FALSE(rows.empty()) << page.generic_string() << " has no Node categories table";
     std::set<std::string> known(builtinNodeTypes().begin(), builtinNodeTypes().end());
