@@ -39,7 +39,7 @@ export const category: Record<Category, { hue: string; on: string; tint: string;
   Output: { hue: '#ECE7E1', on: '#141518', tint: '#ECE7E133', ink: '#ECE7E1' },
 };
 
-/** The dark node card: its body, hairline, labels, values and slider track (svg-graph, try-graph). */
+/** The dark node card: its body, hairline, labels, values and slider track (svg-graph). */
 export const surface = {
   body: '#14161b',
   line: '#2a2d35',

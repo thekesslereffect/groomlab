@@ -45,7 +45,7 @@ function record(slot: string, name: string, ms = performance.now()) {
   else t[name] = Math.round(ms);
 }
 
-export interface Groom3DOptions extends Omit<ViewerOptions, 'onFrame' | 'spin' | 'sway'> {
+export interface Groom3DOptions extends Omit<ViewerOptions, 'onFrame' | 'sway'> {
   /** The head's clay color, sRGB 0 to 1. */
   skin?: number[];
   /** The sphere the camera frames: center and radius, in head units (the cranium ~1 across). */
@@ -69,7 +69,7 @@ export interface Groom3D {
 /** The 3D groom on `canvas`, once its head has loaded; null without WebGL. */
 export async function mountGroom3D(canvas: HTMLCanvasElement, opts: Groom3DOptions): Promise<Groom3D | null> {
   const head = await loadHead();
-  const viewer = createStrandViewer(canvas, { ...opts, spin: 0, sway: 0 });
+  const viewer = createStrandViewer(canvas, { ...opts, spin: opts.spin ?? 0, sway: 0 });
   if (!viewer) return null;
   // The head and the hair over it, a little above center.
   const [center, radius] = opts.framing ?? [[0, 0.1, 0], 1.45];

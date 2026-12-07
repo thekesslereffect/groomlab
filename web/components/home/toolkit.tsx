@@ -112,7 +112,7 @@ export function Toolkit() {
         <SectionHead
           id="features-title"
           cat="Look"
-          index="03"
+          index="02"
           icon="tools"
           tag="Toolkit"
           title="Everything a groom needs."

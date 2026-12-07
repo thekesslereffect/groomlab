@@ -180,7 +180,7 @@ export function EveryApp() {
         <SectionHead
           id="apps-title"
           cat="Sources"
-          index="02"
+          index="01"
           icon="export"
           tag="One groom"
           title="One groom. Every app."

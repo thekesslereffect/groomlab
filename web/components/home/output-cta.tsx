@@ -4,10 +4,17 @@ import Link from 'next/link';
 import { Reveal } from '@/components/reveal';
 import { button } from '@/components/store-buttons';
 import { GitHubMark } from '@/components/github-mark';
+import { benchmarkRows, factor } from '@/lib/benchmark';
 import { cn } from '@/lib/cn';
 import { siteConfig } from '@/site.config';
 
-/** The close: a full-width blue band, one download, and the two ways to stay close (Ko-fi, Discord). */
+const first = benchmarkRows.find((r) => r.id === 'create')!;
+const faster = factor(first, '500k');
+
+/**
+ * The close: a full-width blue band, one download, the two ways to stay close (Ko-fi, Discord),
+ * and the proof in a line: the XGen benchmark and the source.
+ */
 export function OutputCta() {
   const req = siteConfig.requirements;
   const ghost = 'text-white ring-1 ring-white/45 ring-inset hover:bg-white/12 hover:ring-white/70';
@@ -19,6 +26,15 @@ export function OutputCta() {
         </h2>
         <p className="mx-auto mt-5 max-w-xl text-lg text-white/85">
           Free and open source, every feature, for any use.
+          {faster !== undefined && (
+            <>
+              {' '}
+              <Link href="/docs/performance" className="underline decoration-white/40 underline-offset-4 hover:decoration-white">
+                {Math.round(faster)}× faster than XGen
+              </Link>{' '}
+              to a first frame of 500,000 strands.
+            </>
+          )}
         </p>
         <div className="mt-10 flex justify-center">
           <a
@@ -47,7 +63,7 @@ export function OutputCta() {
           <span aria-hidden="true">·</span>{' '}
           <a className="inline-flex items-center gap-1.5 underline-offset-2 hover:underline" href={siteConfig.repoUrl}>
             <GitHubMark className="size-3.5" />
-            Source on GitHub
+            Source on GitHub (Apache-2.0)
           </a>
         </p>
       </Reveal>

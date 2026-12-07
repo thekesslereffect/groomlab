@@ -4,7 +4,7 @@ import type { Category } from '@/components/home/graph-theme';
 /*
  * Every built-in node by Graph Editor category, in Add Node's order (engine/core/src/node_catalog.cpp,
  * engine/core/include/groomlab/builtin_operators.inc; the table in content/docs/node-graph.mdx).
- * The landing page's node palette and the docs' node chips read it.
+ * The docs' node chips and the landing page's glyphs read it.
  */
 export const nodeCategories: { name: string; cat: Category; nodes: string[] }[] = [
   { name: 'Sources', cat: 'Sources', nodes: ['Scalp', 'Guides', 'ColliderMesh', 'ImportCurves', 'Reference'] },
@@ -44,9 +44,6 @@ const byNode = new Map(nodeCategories.flatMap((c) => c.nodes.map((n) => [n, c.ca
 export function nodeCategory(type: string): Category {
   return byNode.get(type) ?? 'Utility';
 }
-
-/** The Graph Editor bar's quick node buttons, in their order (node_catalog.cpp quickNodeTypes). */
-export const quickNodes = ['Scatter', 'Interpolate', 'Clump', 'Noise', 'Curl', 'Length', 'Width', 'HairColor', 'Map', 'Expression'] as const;
 
 /** The names the Graph Editor shows for a type (its title: "HairColor" reads "Hair Color"). */
 export function nodeTitle(type: string): string {
