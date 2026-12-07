@@ -372,16 +372,21 @@ fits cells together.
 - **Voronoi scales:** `shape` `voronoi` makes non-directional cells fitted to their neighbours
   (a lizard's head, a crocodile's back): each strand's root is a cell's site, and the cells tile
   the skin (a power diagram on each site's tangent plane, against its 24 nearest sites) with `gap`
-  between them (a share of the distance between neighbours). `size` (mappable) is a cell's weight:
-  a larger one takes room from the smaller ones round it, their shared edges still meeting; how
-  many cells there are is the scatter's density. `cellType` `classic` (straight edges),
+  between them (a share of the distance between neighbours). `size` (mappable) is the spacing the
+  cells ask for, times the scattered strands' (2: a quarter as many cells, each larger; 0.5: four
+  times as many): the sites are a blue-noise sample about the strands' roots, so cells grow and
+  shrink everywhere a size or its map says, still fitted to their neighbours. Cells stay inside the
+  skin's open edges (cut along them, half a gap in). `cellType` `classic` (straight edges),
   `stretched` (`stretch` times as long along the flow as across) or `organic` (edges wavering by
   `wobble`, both sides of an edge alike, so the cells still fit); `relax` evens them out toward a
-  honeycomb (up to 8 Lloyd steps). Each cell is a closed plate: its outline with `corners` rounded
-  (0 sharp to 1 round), a wall `thickness` high (over the cell's radius), a `bevel` cut along the
-  top edge and a top domed by `bulge`, laid onto the skin vertex by vertex; colors run from the
-  strand's root color in the middle to its tip color at the rim. `gap`, `thickness`, `corners`,
-  `bulge`, `bevel` and `size` are mappable. **Symmetry:** with `symmetry` on, the cells on the
+  honeycomb (up to 8 Lloyd steps). Each cell is a closed plate: its outline with `smoothCorners` rounded
+  (0 sharp to 1 round all the way; edges much shorter than the cell merge into a corner first), a
+  wall `thickness` high (over the cell's radius), a top domed by `bulge` (0 by default: flat) whose
+  peak leans along the flow by `bulgeLean` (the strands' direction: flow arrows, guides), then a
+  `bevel` cut into the top's edge (0: a sharp edge, sharp normals; above 0 the edge's normals
+  soften with it), laid onto the skin vertex by vertex; colors run from the
+  strand's root color in the middle to its tip color at the rim. `gap`, `thickness`,
+  `smoothCorners`, `bulge`, `bulgeLean`, `bevel` and `size` are mappable. **Symmetry:** with `symmetry` on, the cells on the
   negative side of `symmetryAxis` mirror those on its positive side (about the plane through the
   origin); along the plane `centerLine` of the cells sit on it (1: the line is all cells sitting
   on it), the rest pair across it; `symmetryAffect` (mappable, paintable) is where the symmetry

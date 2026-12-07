@@ -16,32 +16,35 @@
 namespace groomlab {
 namespace {
 
-// Scatter on a sphere of radius 5, combed down it, a color, then Scales.
+constexpr double kSphereArea = 4.0 * 3.14159265 * 25.0;
+
+// Scatter on `skin` (a sphere of radius 5 unless given), combed along `comb`, a color, then Scales.
 struct CellGraph {
     Graph g;
     ExternalInputs ext;
     MeshPtr skin;
     NodeId scatter = 0, scales = 0;
 
-    explicit CellGraph(double density = 3.0) : skin(test::makeSphere(64, 128, 5.0f)) {
+    explicit CellGraph(double density = 3.0, MeshPtr mesh = test::makeSphere(64, 128, 5.0f), Vec3f comb = {0, -1, 0})
+        : skin(std::move(mesh)) {
         ext.set("scalp", skin, skin->surfaceHash());
         const NodeId scalp = g.addNode(op::kScalp);
         scatter = g.addNode(op::kScatter);
         g.node(scatter).params().set("density", density);
         g.node(scatter).params().set("length", 0.5);
-        const NodeId comb = g.addNode(op::kBend);
-        g.node(comb).params().set("angle", 180.0);
-        g.node(comb).params().set("end", 0.0);
-        g.node(comb).params().set("along", std::string("direction"));
-        g.node(comb).params().set("direction", Vec3f{0, -1, 0});
+        const NodeId bend = g.addNode(op::kBend);
+        g.node(bend).params().set("angle", 180.0);
+        g.node(bend).params().set("end", 0.0);
+        g.node(bend).params().set("along", std::string("direction"));
+        g.node(bend).params().set("direction", comb);
         const NodeId color = g.addNode(op::kHairColor);
         scales = g.addNode(op::kScales);
         auto& p = params();
         p.set("shape", std::string("voronoi"));
         p.set("scaleRandom", 0.0);
         g.connect(scalp, scatter, 0);
-        g.connect(scatter, comb, 0);
-        g.connect(comb, color, 0);
+        g.connect(scatter, bend, 0);
+        g.connect(bend, color, 0);
         g.connect(color, scales, 0);
     }
     ParamSet& params() { return g.node(scales).params(); }
@@ -56,21 +59,38 @@ struct CellGraph {
     }
 };
 
-// Each cell's footprint on the skin: the area of its underside (the triangles facing into the skin).
-std::vector<double> footprints(const ScaleMesh& mesh) {
+// Whether a triangle of the mesh faces into the skin below (`up`: the skin's outward normal there).
+bool facesDown(const ScaleMesh& mesh, std::uint32_t t, const std::function<Vec3f(const Vec3f&)>& up) {
+    const Vec3f& a = mesh.points[mesh.triangles[3 * t]];
+    const Vec3f& b = mesh.points[mesh.triangles[3 * t + 1]];
+    const Vec3f& c = mesh.points[mesh.triangles[3 * t + 2]];
+    const Vec3f n = (b - a).cross(c - a);
+    return n.length() > 0.0f && n.normalized().dot(up((a + b + c) / 3.0f)) < -0.7f;
+}
+
+Vec3f sphereUp(const Vec3f& p) { return p.normalized(); }
+Vec3f planeUp(const Vec3f&) { return {0, 1, 0}; }
+
+// Each cell's footprint on the skin: the area of its underside.
+std::vector<double> footprints(const ScaleMesh& mesh, const std::function<Vec3f(const Vec3f&)>& up = sphereUp) {
     std::vector<double> out(mesh.scales.size(), 0.0);
     for (std::size_t k = 0; k < mesh.scales.size(); ++k) {
         const ScaleMesh::Scale& sc = mesh.scales[k];
         for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
+            if (!facesDown(mesh, t, up)) continue;
             const Vec3f& a = mesh.points[mesh.triangles[3 * t]];
             const Vec3f& b = mesh.points[mesh.triangles[3 * t + 1]];
             const Vec3f& c = mesh.points[mesh.triangles[3 * t + 2]];
-            const Vec3f n = (b - a).cross(c - a);
-            const Vec3f up = (a + b + c) / 3.0f;
-            if (n.length() > 0.0f && n.normalized().dot(up.normalized()) < -0.7f) out[k] += 0.5 * n.length();
+            out[k] += 0.5 * (b - a).cross(c - a).length();
         }
     }
     return out;
+}
+
+double total(const std::vector<double>& v) {
+    double sum = 0.0;
+    for (const double a : v) sum += a;
+    return sum;
 }
 
 TEST(VoronoiScales, CellsTileTheSkinTightWithTheirGaps) {
@@ -80,19 +100,17 @@ TEST(VoronoiScales, CellsTileTheSkinTightWithTheirGaps) {
     const auto mesh = cg.mesh();
     ASSERT_TRUE(mesh);
     const StrandsPtr s = cg.eval();
-    // One cell per strand (none outweighed: sizes all alike).
-    EXPECT_EQ(mesh->scales.size(), s->strandCount());
-    double covered = 0.0;
-    for (const double a : footprints(*mesh)) covered += a;
-    const double sphere = 4.0 * 3.14159265 * 25.0;
-    EXPECT_NEAR(covered / sphere, 1.0, 0.08);  // the cells cover the skin, none over another
+    // About a cell per strand at size 1.
+    const double perStrand = static_cast<double>(mesh->scales.size()) / static_cast<double>(s->strandCount());
+    EXPECT_GT(perStrand, 0.5);
+    EXPECT_LT(perStrand, 1.5);
+    const double covered = total(footprints(*mesh));
+    EXPECT_NEAR(covered / kSphereArea, 1.0, 0.08);  // the cells cover the skin, none over another
 
     // A gap of 0.2 of the distance between neighbours leaves about (1 - 0.2)^2 of it covered.
     cg.params().set("gap", 0.2);
     const auto gapped = cg.mesh();
-    double less = 0.0;
-    for (const double a : footprints(*gapped)) less += a;
-    EXPECT_NEAR(less / covered, 0.64, 0.08);
+    EXPECT_NEAR(total(footprints(*gapped)) / covered, 0.64, 0.08);
     // Never inside the skin; standing off it by about the thickness.
     float highest = 0.0f;
     for (const Vec3f& p : gapped->points) {
@@ -102,23 +120,35 @@ TEST(VoronoiScales, CellsTileTheSkinTightWithTheirGaps) {
     EXPECT_GT(highest, 0.02f);
 }
 
-TEST(VoronoiScales, LargerCellsTakeRoomFromSmallerOnes) {
+TEST(VoronoiScales, SizeSetsTheCellsSpacingEverywhere) {
     CellGraph cg;
     cg.params().set("gap", 0.0);
-    // Twice the size on the upper half: their cells larger, the lower half's smaller.
+    const std::size_t one = cg.mesh()->scales.size();
+    cg.params().set("size", 2.0);
+    const auto large = cg.mesh();
+    const double quarter = static_cast<double>(large->scales.size()) / static_cast<double>(one);
+    EXPECT_GT(quarter, 0.15);
+    EXPECT_LT(quarter, 0.4);
+    EXPECT_NEAR(total(footprints(*large)) / kSphereArea, 1.0, 0.1);  // still tight: larger cells
+    cg.params().set("size", 0.5);
+    const double four = static_cast<double>(cg.mesh()->scales.size()) / static_cast<double>(one);
+    EXPECT_GT(four, 2.5);
+    EXPECT_LT(four, 5.0);
+
+    // Twice the size on the upper half (a map): larger cells there, fewer of them.
     MapRef size;
     size.source = MapRef::Source::Expression;
     size.name = "$ny > 0 ? 1 : 0";
     size.min = 1.0f;
     size.max = 2.0f;
     cg.params().set("size", size);
-    const auto mesh = cg.mesh();
-    ASSERT_TRUE(mesh);
-    const std::vector<double> area = footprints(*mesh);
+    const auto mapped = cg.mesh();
+    ASSERT_TRUE(mapped);
+    const std::vector<double> area = footprints(*mapped);
     double upper = 0.0, lower = 0.0;
     std::size_t nu = 0, nl = 0;
-    for (std::size_t k = 0; k < mesh->scales.size(); ++k) {
-        const float y = mesh->scales[k].origin.y;
+    for (std::size_t k = 0; k < mapped->scales.size(); ++k) {
+        const float y = mapped->scales[k].origin.y;
         if (y > 1.0f) {
             upper += area[k];
             ++nu;
@@ -129,7 +159,111 @@ TEST(VoronoiScales, LargerCellsTakeRoomFromSmallerOnes) {
     }
     ASSERT_GT(nu, 20u);
     ASSERT_GT(nl, 20u);
-    EXPECT_GT((upper / nu) / (lower / nl), 1.0);  // (both halves' cells as many per area: the sizes alone)
+    EXPECT_GT((upper / nu) / (lower / nl), 2.5);
+    EXPECT_LT(nu, nl / 2);
+}
+
+TEST(VoronoiScales, CellsStayInsideTheSkinsOpenEdges) {
+    // A 10 x 10 sheet (x and z from 0 to 10, +y up), combed along -z.
+    CellGraph cg(3.0, test::makePlane(8, 10.0f), Vec3f{0, 0, -1});
+    cg.params().set("gap", 0.1);
+    for (const double size : {1.0, 2.0}) {
+        cg.params().set("size", size);
+        const auto mesh = cg.mesh();
+        ASSERT_TRUE(mesh);
+        for (const Vec3f& p : mesh->points) {
+            ASSERT_GE(p.x, -1e-3f) << size;
+            ASSERT_LE(p.x, 10.0f + 1e-3f) << size;
+            ASSERT_GE(p.z, -1e-3f) << size;
+            ASSERT_LE(p.z, 10.0f + 1e-3f) << size;
+        }
+        // Up to the edges: the sheet covered as tightly as the gaps leave it (no strip left bare).
+        EXPECT_GT(total(footprints(*mesh, planeUp)) / 100.0, 0.7) << size;
+    }
+}
+
+// The largest turn between an underside's outline edges, per cell (its ring before its middle).
+std::vector<float> sharpestCorners(const ScaleMesh& mesh) {
+    std::vector<float> out;
+    for (const ScaleMesh::Scale& sc : mesh.scales) {
+        // The underside is the cell's last fan: its triangles all hold its middle, the last vertex.
+        const std::uint32_t middle = sc.firstVertex + sc.vertexCount - 1;
+        std::uint32_t ringSize = 0;
+        for (std::uint32_t t = sc.firstTriangle + sc.triangleCount; t-- > sc.firstTriangle;) {
+            const std::uint32_t* tri = &mesh.triangles[3 * t];
+            if (tri[0] != middle && tri[1] != middle && tri[2] != middle) break;
+            ++ringSize;
+        }
+        if (ringSize < 3) continue;
+        const std::uint32_t first = sc.firstVertex + sc.vertexCount - 1 - ringSize;
+        float worst = 0.0f;
+        for (std::uint32_t k = 0; k < ringSize; ++k) {
+            const Vec3f& a = mesh.points[first + (k + ringSize - 1) % ringSize];
+            const Vec3f& b = mesh.points[first + k];
+            const Vec3f& c = mesh.points[first + (k + 1) % ringSize];
+            const Vec3f u = b - a, v = c - b;
+            if (u.length() <= 0.0f || v.length() <= 0.0f) continue;
+            worst = std::max(worst, std::acos(std::clamp(u.normalized().dot(v.normalized()), -1.0f, 1.0f)) * 57.29578f);
+        }
+        out.push_back(worst);
+    }
+    return out;
+}
+
+TEST(VoronoiScales, SmoothCornersAtOneLeaveNoCornerSharp) {
+    CellGraph cg;
+    cg.params().set("smoothCorners", 0.0);
+    float sharp = 0.0f;
+    for (const float a : sharpestCorners(*cg.mesh())) sharp = std::max(sharp, a);
+    EXPECT_GT(sharp, 60.0f);  // Voronoi corners
+    cg.params().set("smoothCorners", 1.0);
+    const std::vector<float> smooth = sharpestCorners(*cg.mesh());
+    ASSERT_FALSE(smooth.empty());
+    for (const float a : smooth) EXPECT_LT(a, 45.0f);  // every cell, short edges merged first
+}
+
+TEST(VoronoiScales, TheBulgePeaksAlongTheFlow) {
+    CellGraph cg;
+    cg.params().set("bulge", 1.0);
+    cg.params().set("bevel", 0.0);
+    auto leanOf = [&](double lean) {
+        cg.params().set("bulgeLean", lean);
+        const auto mesh = cg.mesh();
+        double sum = 0.0;
+        for (const ScaleMesh::Scale& sc : mesh->scales) {
+            // The peak: the vertex farthest off the skin.
+            Vec3f peak = mesh->points[sc.firstVertex];
+            for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) {
+                if (mesh->points[v].length() > peak.length()) peak = mesh->points[v];
+            }
+            sum += (peak - sc.origin).dot(sc.y.normalized()) / sc.y.length();  // along the flow, in cell radii
+        }
+        return sum / static_cast<double>(mesh->scales.size());
+    };
+    EXPECT_NEAR(leanOf(0.0), 0.0, 0.05);
+    EXPECT_GT(leanOf(1.0), 0.4);
+}
+
+TEST(VoronoiScales, BevelSoftensTheTopEdgeNoBevelKeepsItSharp) {
+    CellGraph cg;
+    cg.params().set("thickness", 0.4);
+    // Two vertices of a cell at one place above the skin with normals apart: a hard edge.
+    auto hardEdges = [&](double bevel) {
+        cg.params().set("bevel", bevel);
+        const auto mesh = cg.mesh();
+        std::size_t hard = 0;
+        for (const ScaleMesh::Scale& sc : mesh->scales) {
+            for (std::uint32_t a = sc.firstVertex; a < sc.firstVertex + sc.vertexCount; ++a) {
+                if (mesh->points[a].length() < 5.0f + 1e-3f) continue;  // the underside's edge
+                for (std::uint32_t b = a + 1; b < sc.firstVertex + sc.vertexCount; ++b) {
+                    if ((mesh->points[a] - mesh->points[b]).length() < 1e-6f && mesh->normals[a].dot(mesh->normals[b]) < 0.9f) ++hard;
+                }
+            }
+        }
+        return hard;
+    };
+    EXPECT_GT(hardEdges(0.0), 0u);
+    EXPECT_EQ(hardEdges(0.5), 0u);
 }
 
 TEST(VoronoiScales, SymmetryMirrorsOneSideOntoTheOther) {
@@ -156,8 +290,8 @@ TEST(VoronoiScales, SymmetryMirrorsOneSideOntoTheOther) {
                           << nearest << " away";
         }
     }
-    EXPECT_GT(onLine, 5u);                   // the center line made of cells sitting on it
-    EXPECT_EQ(mirrored, sided);              // every other cell has its mirror
+    EXPECT_GT(onLine, 5u);       // the center line made of cells sitting on it
+    EXPECT_EQ(mirrored, sided);  // every other cell has its mirror
     // Affect 0: no symmetry, as scattered.
     cg.params().set("symmetryAffect", 0.0);
     const auto random = cg.mesh();
@@ -183,9 +317,7 @@ TEST(VoronoiScales, CellTypesAndRelaxMakeTilingsOfTheirOwnTheSameEveryTime) {
         const auto other = cg.mesh();
         ASSERT_TRUE(other) << type;
         EXPECT_FALSE(other->points == classic->points) << type;
-        double covered = 0.0;
-        for (const double a : footprints(*other)) covered += a;
-        EXPECT_GT(covered, 0.5 * 4.0 * 3.14159265 * 25.0) << type;
+        EXPECT_GT(total(footprints(*other)), 0.5 * kSphereArea) << type;
     }
     cg.params().set("cellType", std::string("classic"));
     cg.params().set("relax", 1.0);

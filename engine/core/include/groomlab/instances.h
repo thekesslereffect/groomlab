@@ -134,13 +134,14 @@ public:
         // the cells on the axis' negative side mirror those on its positive side where `affect`
         // (0-1) has them, `centerLine` (0-1) of those along the plane sitting on it. Per cell: gap
         // (a share of the distance between neighbours), thickness (over the cell's radius), corners
-        // (0 sharp to 1 round), bulge (the top's dome, over the radius) and bevel (the top edge's
-        // chamfer, 0-1).
+        // (0 sharp to 1 round), bulge (the top's dome, over the radius), bulgeLean (0-1: the dome's
+        // peak leaning along the flow toward the rim) and bevel (the top edge's chamfer, 0-1).
+        // `scale` is the spacing its cells ask for, times the strands' (2: a quarter as many cells).
         bool voronoi = false;
         std::uint8_t cellType = 0;
         std::int8_t symmetryAxis = -1;
         float relax = 0.0f, stretch = 1.0f, wobble = 0.0f, centerLine = 0.0f;
-        float gap = 0.0f, thickness = 0.0f, corners = 0.0f, bulge = 0.0f, bevel = 0.0f, affect = 1.0f;
+        float gap = 0.0f, thickness = 0.0f, corners = 0.0f, bulge = 0.0f, bulgeLean = 0.0f, bevel = 0.0f, affect = 1.0f;
         // Placed as a mesh of its own (a scale, or bent along its strand), not by a matrix.
         bool meshed() const { return onSkin || deform; }
     };

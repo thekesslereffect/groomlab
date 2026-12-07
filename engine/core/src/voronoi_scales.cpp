@@ -5,6 +5,7 @@
 #include <cmath>
 #include <map>
 #include <tuple>
+#include <unordered_map>
 
 #include "groomlab/frames.h"
 #include "groomlab/noise.h"
@@ -23,6 +24,10 @@ constexpr std::size_t kNeighbors = 24;
 // A neighbour whose normal turns from the site's more than this (its cosine) is across a thin part
 // of the skin (an ear, a fin), never sharing an edge.
 constexpr float kFacing = 0.3f;
+// Corners: an edge shorter than this of the cell's radius (times the corners) is merged into a corner.
+constexpr float kShortEdge = 0.35f;
+// The bulge's peak at bulgeLean 1: this share of the way from the middle to the rim along the flow.
+constexpr float kMostLean = 0.75f;
 
 using P2 = std::array<float, 2>;
 using Poly = std::vector<P2>;
@@ -52,6 +57,7 @@ struct Site {
     Vec3f p, n, along;
     std::size_t cell = 0;
     std::uint64_t id = 0;
+    float spacing = 1.0f;  // the distance to its neighbours it asks for (its size times the strands')
     std::int64_t partner = -1;
     bool centered = false;
     Vec3f across() const { return along.cross(n); }
@@ -122,6 +128,7 @@ public:
     Tiling(const std::vector<InstanceSet::Placed>& cells, const InstanceSet& set, const ScalpMesh* skin, Settings settings,
            std::vector<std::size_t> members)
         : cells_(cells), set_(set), skin_(skin), settings_(settings) {
+        // The strands' roots first: their spacing is size 1's.
         sites_.reserve(members.size());
         for (const std::size_t c : members) {
             const InstanceSet::Placed& p = cells[c];
@@ -134,11 +141,80 @@ public:
             sites_.push_back(s);
         }
         measureSpacing();
+        findBorder();
+        seed();
     }
 
     const std::vector<Site>& sites() const { return sites_; }
     const InstanceSet::Instance& instanceOf(const Site& s) const { return set_.instances[cells_[s.cell].index]; }
     float spacing() const { return spacing_; }
+
+    // The cells' sites from the strands' roots, each strand's size its cells' spacing: candidates about
+    // each root (more for a smaller size: about two per cell it asks for), on the skin and inside its
+    // border, kept in a random order unless one kept is nearer than its spacing (a blue-noise sample:
+    // size 2 makes a quarter of the cells, 0.5 four times as many, everywhere).
+    void seed() {
+        std::vector<Site> roots = std::move(sites_);
+        sites_.clear();
+        std::vector<Site> candidates;
+        for (const Site& root : roots) {
+            const float size = std::clamp(instanceOf(root).scale, kLeastSize, 1.0f / kLeastSize);
+            const int count = std::clamp(static_cast<int>(std::ceil(2.0f / (size * size))), 1, kMostCandidates);
+            const float reach = 0.6f * spacing_;  // about a root's own share of the skin
+            for (int j = 0; j < count; ++j) {
+                Site c = root;
+                c.spacing = size * spacing_;
+                if (j > 0) {
+                    c.id = hashCombine(root.id, static_cast<std::uint64_t>(j));
+                    Rng rng(c.id ^ 0x5EED5ull);
+                    const float r = reach * std::sqrt(rng.nextFloat()), a = 2.0f * kPi * rng.nextFloat();
+                    c.p = root.p + root.across() * (r * std::cos(a)) + root.along * (r * std::sin(a));
+                    if (!snapInside(c)) continue;  // off the skin's open edge
+                }
+                candidates.push_back(c);
+            }
+        }
+        std::vector<std::size_t> order(candidates.size());
+        for (std::size_t k = 0; k < order.size(); ++k) order[k] = k;
+        std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+            const std::uint64_t ha = hash64(candidates[a].id ^ 0x0D3Dull), hb = hash64(candidates[b].id ^ 0x0D3Dull);
+            return ha != hb ? ha < hb : a < b;
+        });
+        float most = 0.0f;
+        for (const Site& c : candidates) most = std::max(most, c.spacing);
+        const float cell = std::max(kKeep * most * 0.5f, 1e-9f);
+        std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> grid;
+        auto keyOf = [&](std::int64_t x, std::int64_t y, std::int64_t z) {
+            return hashCombine(hashCombine(hash64(static_cast<std::uint64_t>(x)), static_cast<std::uint64_t>(y)), static_cast<std::uint64_t>(z));
+        };
+        for (const std::size_t k : order) {
+            const Site& c = candidates[k];
+            const std::int64_t gx = static_cast<std::int64_t>(std::floor(c.p.x / cell)), gy = static_cast<std::int64_t>(std::floor(c.p.y / cell)),
+                               gz = static_cast<std::int64_t>(std::floor(c.p.z / cell));
+            bool clear = true;
+            for (std::int64_t x = gx - 2; clear && x <= gx + 2; ++x) {
+                for (std::int64_t y = gy - 2; clear && y <= gy + 2; ++y) {
+                    for (std::int64_t z = gz - 2; clear && z <= gz + 2; ++z) {
+                        const auto it = grid.find(keyOf(x, y, z));
+                        if (it == grid.end()) continue;
+                        for (const std::uint32_t o : it->second) {
+                            const Site& kept = sites_[o];
+                            const float apart = kKeep * 0.5f * (c.spacing + kept.spacing);
+                            if ((kept.p - c.p).dot(kept.p - c.p) < apart * apart && kept.n.dot(c.n) > kFacing) {
+                                clear = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (!clear) continue;
+            grid[keyOf(gx, gy, gz)].push_back(static_cast<std::uint32_t>(sites_.size()));
+            sites_.push_back(c);
+        }
+        // Back in a fixed order (the strands', then the candidates'): the same tiling every time.
+        std::sort(sites_.begin(), sites_.end(), [](const Site& a, const Site& b) { return a.cell != b.cell ? a.cell < b.cell : a.id < b.id; });
+    }
 
     void symmetrize() {
         const int axis = settings_.axis;
@@ -214,9 +290,9 @@ public:
         const InstanceSet::Instance& inst = instanceOf(s);
         const Vec3f e1 = s.across(), e2 = s.along;
         const float stretch = settings_.type == 1 ? std::max(settings_.stretch, 0.05f) : 1.0f;
-        const float wi = weightOf(inst), gap = gaps ? std::clamp(inst.gap, 0.0f, 0.95f) : 0.0f;
-        // Bounded where no neighbour bounds it (an open edge of the skin): a disc about a cell's size.
-        const float bound = kBound * spacing_ * (1.0f + std::max(inst.scale - 1.0f, 0.0f));
+        const float gap = gaps ? std::clamp(inst.gap, 0.0f, 0.95f) : 0.0f;
+        // Bounded where no neighbour bounds it: a disc about a cell's size.
+        const float bound = kBound * s.spacing;
         Poly& poly = *out;
         poly.clear();
         for (int k = 0; k < kBoundSides; ++k) {
@@ -239,9 +315,10 @@ public:
             const float l2 = qx * qx + qy * qy;
             if (l2 < 1e-20f) continue;
             const float l = std::sqrt(l2);
-            const float c = (l2 + wi - weightOf(instanceOf(t))) / (2.0f * l) - 0.5f * gap * l;
+            const float c = 0.5f * l - 0.5f * gap * l;
             clip(poly, qx / l, qy / l, c, scratch);
         }
+        clipToBorder(s, stretch, gap, poly, scratch);
         if (poly.size() < 3) return false;
         for (P2& p : poly) p[1] *= stretch;
         if (settings_.type == 2 && settings_.wobble > 0.0f) waver(s, poly);
@@ -278,9 +355,105 @@ private:
     PointIndex index_;
     float spacing_ = 1.0f;  // the sites' typical distance to their nearest neighbours
 
-    float weightOf(const InstanceSet::Instance& inst) const {
-        const float r = 0.5f * std::max(inst.scale, 0.0f) * spacing_;
-        return r * r;
+    static constexpr float kLeastSize = 0.2f;     // sizes are held between this and its inverse
+    static constexpr int kMostCandidates = 50;
+    static constexpr float kKeep = 0.8f;          // two sites closer than this of their spacings: one goes
+
+    // The skin's open edges (each with its triangle on one side): the cells stay inside them.
+    struct Edge {
+        Vec3f a, b, outward;
+    };
+    std::vector<Edge> border_;
+    PointIndex borderIndex_;
+
+    void findBorder() {
+        if (!skin_) return;
+        const std::vector<Vec3f>& pts = skin_->points();
+        // Points at one place are one (a mesh split along its uv seams is still closed there).
+        std::vector<std::int32_t> same(pts.size());
+        {
+            Vec3f lo = pts.empty() ? Vec3f{} : pts[0], hi = lo;
+            for (const Vec3f& q : pts) {
+                lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
+                hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
+            }
+            const float tolerance = 1e-6f * std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, 1e-12f});
+            std::map<std::array<std::int64_t, 3>, std::int32_t> at;
+            for (std::size_t v = 0; v < pts.size(); ++v) {
+                const std::array<std::int64_t, 3> key{std::llround(pts[v].x / tolerance), std::llround(pts[v].y / tolerance),
+                                                      std::llround(pts[v].z / tolerance)};
+                same[v] = at.emplace(key, static_cast<std::int32_t>(v)).first->second;
+            }
+        }
+        std::map<std::pair<std::int32_t, std::int32_t>, std::pair<int, std::int32_t>> edges;  // count, the third corner
+        for (const ScalpMesh::Triangle& t : skin_->triangles()) {
+            for (int k = 0; k < 3; ++k) {
+                const std::int32_t a = same[static_cast<std::size_t>(t[static_cast<std::size_t>(k)])];
+                const std::int32_t b = same[static_cast<std::size_t>(t[static_cast<std::size_t>((k + 1) % 3)])];
+                if (a == b) continue;  // a degenerate triangle's (a pole's)
+                auto& e = edges[std::minmax(a, b)];
+                ++e.first;
+                e.second = t[static_cast<std::size_t>((k + 2) % 3)];
+            }
+        }
+        std::vector<Vec3f> middles;
+        for (const auto& [ab, e] : edges) {
+            if (e.first != 1) continue;
+            const Vec3f a = pts[static_cast<std::size_t>(ab.first)], b = pts[static_cast<std::size_t>(ab.second)];
+            const Vec3f c = pts[static_cast<std::size_t>(e.second)];
+            const Vec3f dir = (b - a).length() > 0.0f ? (b - a).normalized() : Vec3f{1, 0, 0};
+            Vec3f in = (c - a) - dir * (c - a).dot(dir);
+            if (in.length() <= 1e-12f) continue;
+            border_.push_back({a, b, in.normalized() * -1.0f});
+            middles.push_back((a + b) * 0.5f);
+        }
+        if (!middles.empty()) borderIndex_ = PointIndex(std::move(middles));
+    }
+
+    // A site's cell cut where it crosses the skin's open edges near it (each edge's line on the
+    // site's plane, `gap` of a cell inside it).
+    void clipToBorder(const Site& s, float stretch, float gap, Poly& poly, Poly& scratch) const {
+        if (border_.empty() || poly.empty()) return;
+        constexpr std::size_t kEdges = 24;
+        std::array<std::size_t, kEdges> idx{};
+        std::array<float, kEdges> d2{};
+        const std::size_t found = borderIndex_.kNearest(s.p, std::min(kEdges, border_.size()), idx.data(), d2.data());
+        const Vec3f e1 = s.across(), e2 = s.along;
+        const float reach = 1.5f * kBound * s.spacing;
+        for (std::size_t k = 0; k < found && !poly.empty(); ++k) {
+            const Edge& e = border_[idx[k]];
+            // Near enough: the segment within reach.
+            const Vec3f ab = e.b - e.a;
+            const float t = ab.dot(ab) > 0.0f ? std::clamp((s.p - e.a).dot(ab) / ab.dot(ab), 0.0f, 1.0f) : 0.0f;
+            if ((e.a + ab * t - s.p).length() > reach) continue;
+            if (e.outward.dot(s.n) > 0.9f || e.outward.dot(s.n) < -0.9f) continue;  // (an edge seen end on)
+            const P2 a{(e.a - s.p).dot(e1), (e.a - s.p).dot(e2) / stretch};
+            const P2 b{(e.b - s.p).dot(e1), (e.b - s.p).dot(e2) / stretch};
+            P2 nrm{-(b[1] - a[1]), b[0] - a[0]};
+            const P2 out{e.outward.dot(e1), e.outward.dot(e2) * stretch};
+            if (nrm[0] * out[0] + nrm[1] * out[1] < 0.0f) nrm = {-nrm[0], -nrm[1]};
+            const float l = std::hypot(nrm[0], nrm[1]);
+            if (l <= 1e-12f) continue;
+            nrm = {nrm[0] / l, nrm[1] / l};
+            const float c = nrm[0] * a[0] + nrm[1] * a[1];
+            if (c < -1e-6f * s.spacing) continue;  // the site beyond this edge's line (a concave border seen from behind)
+            clip(poly, nrm[0], nrm[1], c - 0.25f * gap * s.spacing, scratch);
+        }
+    }
+
+    // A candidate laid onto the skin; false when it lay past an open edge (the skin's closest point
+    // on the edge, away across the skin from it).
+    bool snapInside(Site& s) const {
+        if (!skin_) return true;
+        const SurfacePoint sp = skin_->closestPoint(s.p, 4.0f * spacing_);
+        if (sp.root.face < 0 || sp.normal.length() <= 1e-6f) return false;
+        const Vec3f sn = sp.normal.normalized();
+        const Vec3f d = s.p - sp.position;
+        if ((d - sn * d.dot(sn)).length() > 1e-3f * spacing_) return false;
+        s.p = sp.position;
+        s.n = sn;
+        s.along = onPlane(s.along, s.n);
+        return true;
     }
 
     bool hasMirror(std::size_t i) const {
@@ -370,31 +543,84 @@ struct Plate {
     bool made = false;
 };
 
-// The outline with its corners rounded: each corner cut back `corners` of half its shorter edge and
-// the cut bridged by a quadratic curve through the corner (`steps` pieces).
+// The outline with its corners rounded: edges much shorter than the cell first merged into a corner
+// (a sliver of an edge would keep the corners either side of it sharp), then every corner cut back
+// along each of its two edges by `corners` of half that edge (1: the cuts meet at the edges'
+// middles, the outline all curves) and the cut bridged by a quadratic curve through the corner
+// (`steps` pieces).
 Poly rounded(const Poly& poly, float corners, int steps) {
+    corners = std::clamp(corners, 0.0f, 1.0f);
     if (corners <= 0.0f || steps < 1) return poly;
-    const std::size_t n = poly.size();
+    Poly merged = poly;
+    const float radius = std::sqrt(std::max(areaOf(poly, nullptr), 0.0f) / kPi);
+    const float shortest = kShortEdge * corners * radius;
+    for (bool again = true; again && merged.size() > 3;) {
+        again = false;
+        for (std::size_t k = 0; k < merged.size() && merged.size() > 3; ++k) {
+            const std::size_t k1 = (k + 1) % merged.size();
+            const P2 a = merged[k], b = merged[k1];
+            if (std::hypot(b[0] - a[0], b[1] - a[1]) >= shortest) continue;
+            merged[k] = {0.5f * (a[0] + b[0]), 0.5f * (a[1] + b[1])};
+            merged.erase(merged.begin() + static_cast<std::ptrdiff_t>(k1));
+            again = true;
+        }
+    }
+    const std::size_t n = merged.size();
     Poly out;
     out.reserve(n * static_cast<std::size_t>(steps + 1));
     for (std::size_t k = 0; k < n; ++k) {
-        const P2& v = poly[k];
-        const P2& a = poly[(k + n - 1) % n];
-        const P2& b = poly[(k + 1) % n];
+        const P2& v = merged[k];
+        const P2& a = merged[(k + n - 1) % n];
+        const P2& b = merged[(k + 1) % n];
         const float la = std::hypot(a[0] - v[0], a[1] - v[1]), lb = std::hypot(b[0] - v[0], b[1] - v[1]);
-        const float cut = std::clamp(corners, 0.0f, 1.0f) * 0.5f * std::min(la, lb);
-        if (cut <= 1e-9f || la <= 0.0f || lb <= 0.0f) {
+        if (la <= 1e-12f || lb <= 1e-12f) {
             out.push_back(v);
             continue;
         }
-        const P2 p0{v[0] + (a[0] - v[0]) * cut / la, v[1] + (a[1] - v[1]) * cut / la};
-        const P2 p2{v[0] + (b[0] - v[0]) * cut / lb, v[1] + (b[1] - v[1]) * cut / lb};
-        for (int j = 0; j <= steps; ++j) {
-            const float u = static_cast<float>(j) / static_cast<float>(steps), w = 1.0f - u;
+        const float ca = corners * 0.5f * la, cb = corners * 0.5f * lb;
+        const P2 p0{v[0] + (a[0] - v[0]) * ca / la, v[1] + (a[1] - v[1]) * ca / la};
+        const P2 p2{v[0] + (b[0] - v[0]) * cb / lb, v[1] + (b[1] - v[1]) * cb / lb};
+        // The curve's tangent turns from A (into the corner) to B (out of it). Sampled at even turns of
+        // the tangent rather than even t (with arms of unequal length an even t bunches the whole turn
+        // at the short arm's end), and more samples on a sharper corner: no step turns more than
+        // about 20 degrees.
+        const float ax = v[0] - p0[0], ay = v[1] - p0[1], bx = p2[0] - v[0], by = p2[1] - v[1];
+        const float turn = std::abs(std::atan2(ax * by - ay * bx, ax * bx + ay * by));
+        const int pieces = std::clamp(static_cast<int>(std::ceil(turn / 0.35f)), steps, 12);
+        const float angleA = std::atan2(ay, ax);
+        const float sign = ax * by - ay * bx >= 0.0f ? 1.0f : -1.0f;
+        // (At 1 the next corner's curve starts where this one ends: once.)
+        const int last = corners >= 1.0f ? pieces - 1 : pieces;
+        for (int j = 0; j <= last; ++j) {
+            float u = static_cast<float>(j) / static_cast<float>(pieces);
+            if (j > 0 && j < pieces) {
+                const float phi = angleA + sign * turn * u;
+                const float dx = std::cos(phi), dy = std::sin(phi);
+                const float crossA = ax * dy - ay * dx, crossB = bx * dy - by * dx;
+                if (std::abs(crossA - crossB) > 1e-20f) u = std::clamp(crossA / (crossA - crossB), 0.0f, 1.0f);
+            }
+            const float w = 1.0f - u;
             out.push_back({w * w * p0[0] + 2.0f * w * u * v[0] + u * u * p2[0], w * w * p0[1] + 2.0f * w * u * v[1] + u * u * p2[1]});
         }
     }
     return out;
+}
+
+// How far from `c` the outline is in direction (dx, dy) (unit): where the ray leaves it.
+float reachAlong(const Poly& outline, const P2& c, float dx, float dy) {
+    float best = 0.0f;
+    const std::size_t n = outline.size();
+    for (std::size_t k = 0; k < n; ++k) {
+        const P2& a = outline[k];
+        const P2& b = outline[(k + 1) % n];
+        const float ex = b[0] - a[0], ey = b[1] - a[1];
+        const float den = dx * ey - dy * ex;
+        if (std::abs(den) < 1e-20f) continue;
+        const float ax = a[0] - c[0], ay = a[1] - c[1];
+        const float t = (ax * ey - ay * ex) / den, u = (ax * dy - ay * dx) / den;
+        if (t > 0.0f && u >= 0.0f && u <= 1.0f) best = std::max(best, t);
+    }
+    return best;
 }
 
 void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& placed, bool flat, const VoronoiScaleSources& sources,
@@ -403,7 +629,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     const InstanceSet::Instance& inst = tiling.instanceOf(s);
     Poly cell;
     if (!tiling.polygon(i, true, &cell)) return;
-    const int steps = inst.cellType == 2 ? 2 : 4;
+    const int steps = inst.cellType == 2 ? 2 : 5;
     const Poly outline = rounded(cell, inst.corners, steps);
     P2 c;
     const float area = areaOf(outline, &c);
@@ -414,7 +640,12 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     const float bevel = thickness > 0.0f ? std::clamp(inst.bevel, 0.0f, 1.0f) * std::min(thickness, 0.5f * rho) : 0.0f;
     const float bulge = std::max(inst.bulge, 0.0f) * 0.5f * rho;
     const float inner = rho > 0.0f ? std::max(1.0f - bevel / rho, 0.05f) : 1.0f;  // the bevel's inner ring
-    const int domeRings = flat ? 0 : bulge > 0.0f ? 3 : 0;
+    const int domeRings = flat ? 0 : bulge > 0.0f ? 4 : 0;
+    // The bulge's peak, leaning along the flow (local +y) toward the rim by bulgeLean of the way.
+    const float lean = std::clamp(inst.bulgeLean, 0.0f, 1.0f) * kMostLean * reachAlong(outline, c, 0.0f, 1.0f);
+    const P2 peakShift{0.0f, bulge > 0.0f ? lean : 0.0f};
+    // The top's height at ring s (1 the rim, 0 the peak): the bulge's dome over the whole cell.
+    auto domeAt = [&](float ringScale) { return thickness + bulge * (1.0f - ringScale * ringScale); };
 
     // The layers (each a ring of the outline scaled about its middle by `s`, at height z; or the
     // middle point), and which group (top, wall, bottom: hard edges between) each vertex is in.
@@ -453,37 +684,53 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
             }
         }
     };
+    // (Each ring and middle made in its own statement: the vertices' order is the same on every
+    // compiler.)
     if (flat) {
-        fan(ring(1.0f, thickness, 0), middle(thickness, 0), false);
+        const std::uint32_t rimFlat = ring(1.0f, thickness, 0);
+        fan(rimFlat, middle(thickness, 0), false);
     } else {
-        // Top: the rim (below the bevel), the bevel's inner ring, the dome's rings, the middle.
+        // Top: the bulge's dome over the cell, then the bevel cut into its edge: the rim lowered by
+        // the bevel, the bevel's inner ring on the dome; then the dome's rings and its peak.
         const float rim = thickness - bevel;
-        std::uint32_t last = ring(1.0f, rim, 0);
-        float top = 1.0f;  // the top's flat ring (inside the bevel)
+        const std::uint32_t rimRing = ring(1.0f, rim, 0);
+        std::uint32_t last = rimRing;
+        float top = 1.0f;  // the dome's outer ring (inside the bevel)
         if (bevel > 0.0f) {
-            const std::uint32_t next = ring(inner, thickness, 0);
+            const std::uint32_t next = ring(inner, domeAt(inner), 0);
             band(last, next);
             last = next;
             top = inner;
         }
         for (int r = 1; r <= domeRings; ++r) {
             const float sr = top * (1.0f - static_cast<float>(r) / static_cast<float>(domeRings + 1));
-            const float f = sr / top;
-            const std::uint32_t next = ring(sr, thickness + bulge * (1.0f - f * f), 0);
+            const std::uint32_t next = ring(sr, domeAt(sr), 0);
             band(last, next);
             last = next;
         }
         fan(last, middle(thickness + bulge, 0), false);
-        // The wall, its own vertices (a hard edge at the top), then the underside.
-        if (rim > 1e-6f * rho) band(ring(1.0f, 0.0f, 1), ring(1.0f, rim, 1));
-        fan(ring(1.0f, 0.0f, 2), middle(0.0f, 2), true);
+        // The wall. Without a bevel its own vertices: a sharp edge round the top. With one it shares
+        // the rim's, so the edge's normals soften with the bevel.
+        if (rim > 1e-6f * rho) {
+            if (bevel > 0.0f) {
+                band(ring(1.0f, 0.0f, 0), rimRing);
+            } else {
+                const std::uint32_t foot = ring(1.0f, 0.0f, 1);
+                band(foot, ring(1.0f, rim, 1));
+            }
+        }
+        const std::uint32_t under = ring(1.0f, 0.0f, 2);
+        fan(under, middle(0.0f, 2), true);
     }
 
     // Normals on the plane (area-weighted, per group: each vertex its own group's faces).
+    // A ring's point: the outline scaled about the middle, shifted toward the leaning peak the
+    // nearer the peak it is.
     auto local = [&](const Vertex& v) {
-        const P2 q = v.k < 0 ? c : P2{c[0] + (outline[static_cast<std::size_t>(v.k)][0] - c[0]) * v.s,
-                                     c[1] + (outline[static_cast<std::size_t>(v.k)][1] - c[1]) * v.s};
-        return Vec3f{q[0], q[1], v.z};
+        const float toPeak = 1.0f - v.s;
+        const P2 base = v.k < 0 ? c : P2{c[0] + (outline[static_cast<std::size_t>(v.k)][0] - c[0]) * v.s,
+                                        c[1] + (outline[static_cast<std::size_t>(v.k)][1] - c[1]) * v.s};
+        return Vec3f{base[0] + peakShift[0] * toPeak, base[1] + peakShift[1] * toPeak, v.z};
     };
     const std::size_t count = verts.size();
     std::vector<Vec3f> at(count), flatNormals(count, Vec3f{0, 0, 0});

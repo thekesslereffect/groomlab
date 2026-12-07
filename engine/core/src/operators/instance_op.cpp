@@ -318,10 +318,9 @@ public:
                     .range(0, 1)
                     .in("Variants")
                     .when("variantBy", {"map"}),
-                ParamSpec{"size", 1.0, "Each scale's size: plates times their strand's length along and its root width "
-                                       "across; voronoi cells their room among their neighbours' (a larger one takes "
-                                       "room from smaller ones round it, their edges still meeting; how many cells "
-                                       "there are is the scatter's density) (mappable)"}
+                ParamSpec{"size", 1.0, "Each scale's size: plates times their length and breadth; voronoi cells their "
+                                       "spacing, times the scattered strands' (2: a quarter as many cells, each "
+                                       "larger; 0.5: four times as many), still fitted to their neighbours (mappable)"}
                     .soft(0, 2),
                 ParamSpec{"sizeBy", std::string("node"),
                           "Plates: sized by this node (length and breadth) or by the strands (each one's length along "
@@ -422,15 +421,23 @@ public:
                     .soft(0, 1)
                     .in("Cells")
                     .when("shape", {"voronoi"}),
-                ParamSpec{"corners", 0.4, "Each cell's corners: 0 sharp to 1 round (mappable)", "fraction"}
+                ParamSpec{"smoothCorners", 0.4, "Each cell's corners: 0 sharp to 1 round all the way (mappable)", "fraction"}
                     .range(0, 1)
+                    .named("Smooth Corners")
                     .in("Cells")
                     .when("shape", {"voronoi"}),
-                ParamSpec{"bulge", 0.3, "The top's dome over the cell's radius: 0 flat, higher rounder (mappable)"}
+                ParamSpec{"bulge", 0.0, "The top's dome over the cell's radius: 0 flat, higher rounder (mappable)"}
                     .atLeast(0)
                     .soft(0, 1)
                     .in("Cells")
                     .when("shape", {"voronoi"}),
+                ParamSpec{"bulgeLean", 0.5,
+                          "Where the bulge peaks: 0 in the cell's middle, 1 near its rim along the flow (the strands' "
+                          "direction: flow arrows, guides, Bend) (mappable)",
+                          "fraction"}
+                    .range(0, 1)
+                    .in("Cells")
+                    .whenAbove("bulge", 0.0),
                 ParamSpec{"bevel", 0.25, "The top edge cut at a slant: 0 a sharp edge, 1 the widest bevel (mappable)",
                           "fraction"}
                     .range(0, 1)
@@ -609,7 +616,7 @@ private:
         // Its mapped numbers (each the node's where a number).
         float tMin = 0.0f, tMax = 0.0f, scaleRandom = 0.0f, spinRandom = 0.0f, offset = 0.0f;
         float lift = 0.0f, tile = 0.0f, stack = 0.0f;
-        float gap = 0.0f, thickness = 0.0f, corners = 0.0f, bulge = 0.0f, bevel = 0.0f, affect = 1.0f;  // Voronoi's
+        float gap = 0.0f, thickness = 0.0f, corners = 0.0f, bulge = 0.0f, bulgeLean = 0.0f, bevel = 0.0f, affect = 1.0f;  // Voronoi's
         float plateLength = -1.0f, breadth = -1.0f;  // Scales sized by the node
         std::size_t count = 0;
         std::uint64_t kept = 0;  // which of the node's `count` tries are kept (bit k)
@@ -670,8 +677,9 @@ private:
         const bool symmetry = voronoi && params().getBool("symmetry");
         const ScalarField gapField(params(), voronoi ? "gap" : "offset", scalp);
         const ScalarField thicknessField(params(), voronoi ? "thickness" : "offset", scalp);
-        const ScalarField cornersField(params(), voronoi ? "corners" : "offset", scalp);
+        const ScalarField cornersField(params(), voronoi ? "smoothCorners" : "offset", scalp);
         const ScalarField bulgeField(params(), voronoi ? "bulge" : "offset", scalp);
+        const ScalarField bulgeLeanField(params(), voronoi ? "bulgeLean" : "offset", scalp);
         const ScalarField bevelField(params(), voronoi ? "bevel" : "offset", scalp);
         const ScalarField affectField(params(), symmetry ? "symmetryAffect" : "offset", scalp);
         // Plates sized by the node.
@@ -681,7 +689,7 @@ private:
         }
         const ScalarField plateLengthField(params(), sizeByNode ? "plateLength" : "offset", scalp);
         const ScalarField breadthField(params(), sizeByNode ? "breadth" : "offset", scalp);
-        const std::array<const ScalarField*, 18> extras = {&plateLengthField, &breadthField, &offsetField, &scaleRandomField,     &spinRandomField,  &tMinField,
+        const std::array<const ScalarField*, 19> extras = {&plateLengthField, &breadthField, &bulgeLeanField, &offsetField, &scaleRandomField,     &spinRandomField,  &tMinField,
                                                            &tMaxField,   &exposureFalloffField, &axisFalloffField, &liftField,
                                                            &tileField,   &stackField,           &gapField,         &thicknessField,
                                                            &cornersField, &bulgeField,          &bevelField,       &affectField};
@@ -747,7 +755,8 @@ private:
                     !longest_.local(last, {&probabilityRead, &scale, &aspectRead, &variantRead, &offsetField, &scaleRandomField,
                                            &spinRandomField, &tMinField, &tMaxField, &exposureFalloffField, &axisFalloffField,
                                            &liftField, &tileField, &stackField, &gapField, &thicknessField, &cornersField,
-                                           &bulgeField, &bevelField, &affectField, &plateLengthField, &breadthField})) {
+                                           &bulgeField, &bevelField, &affectField, &plateLengthField, &breadthField,
+                                           &bulgeLeanField})) {
                     return false;
                 }
                 spliceChanges = changes;
@@ -881,6 +890,7 @@ private:
                     d.thickness = std::max(thicknessField.at(*in, s), 0.0f);
                     d.corners = std::clamp(cornersField.at(*in, s), 0.0f, 1.0f);
                     d.bulge = std::max(bulgeField.at(*in, s), 0.0f);
+                    d.bulgeLean = std::clamp(bulgeLeanField.at(*in, s), 0.0f, 1.0f);
                     d.bevel = std::clamp(bevelField.at(*in, s), 0.0f, 1.0f);
                     d.affect = symmetry ? std::clamp(affectField.at(*in, s), 0.0f, 1.0f) : 0.0f;
                 }
@@ -958,6 +968,7 @@ private:
                         inst.thickness = d.thickness;
                         inst.corners = d.corners;
                         inst.bulge = d.bulge;
+                        inst.bulgeLean = d.bulgeLean;
                         inst.bevel = d.bevel;
                         inst.affect = d.affect;
                     }
@@ -1126,7 +1137,7 @@ private:
         longest_.made(output, {&probabilityRead, &scale, &aspectRead, &variantRead, &offsetField, &scaleRandomField, &spinRandomField,
                                &tMinField, &tMaxField, &exposureFalloffField, &axisFalloffField, &liftField, &tileField, &stackField,
                                &gapField, &thicknessField, &cornersField, &bulgeField, &bevelField, &affectField, &plateLengthField,
-                               &breadthField});
+                               &breadthField, &bulgeLeanField});
         *result = output;
         return true;
     }

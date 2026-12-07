@@ -1,14 +1,14 @@
 {
   "version": 1,
   "size": 20.0,
-  "about": {"title": "Voronoi scales", "description": "Tight-fitting cells that point nowhere, as on a lizard's head or a crocodile's back: gaps, thickness, round corners, domed and bevelled tops.", "category": "Scales"},
+  "about": {"title": "Voronoi scales", "description": "Tight-fitting cells that point nowhere, as on a lizard's head or a crocodile's back: gaps, thickness, round corners, bevelled tops (bulge them along the flow).", "category": "Scales"},
   "exposed": [
     {"node": "color", "param": "color", "name": "color"},
     {"node": "color", "param": "tipColor", "name": "edgeColor"},
     {"node": "scales", "param": "relax", "name": "relax"},
     {"node": "scales", "param": "gap", "name": "gap"},
     {"node": "scales", "param": "thickness", "name": "thickness"},
-    {"node": "scales", "param": "corners", "name": "corners"},
+    {"node": "scales", "param": "smoothCorners", "name": "smoothCorners"},
     {"node": "scales", "param": "bulge", "name": "bulge"},
     {"node": "scales", "param": "bevel", "name": "bevel"}
   ],
@@ -17,7 +17,7 @@
     {"name": "scatter", "type": "Scatter", "params": {"density": 6.0, "length": 0.4, "previewAll": true}, "ui": {"x": 240, "y": 0}},
     {"name": "combDown", "type": "Bend", "params": {"angle": 180.0, "start": 0.0, "end": 0.0, "along": "direction", "direction": [0.0, -1.0, 0.0]}, "ui": {"x": 480, "y": 0}},
     {"name": "color", "type": "HairColor", "params": {"mode": "color", "color": [0.21, 0.2, 0.13], "tipColor": [0.035, 0.03, 0.025], "tipProfile": [[0, 0], [0.7, 0.15], [1, 1]], "hueRandom": 0.03, "valueRandom": 0.3, "tipStrength": 0.6}, "ui": {"x": 720, "y": 0}},
-    {"name": "scales", "type": "Scales", "params": {"shape": "voronoi", "cellType": "classic", "relax": 0.5, "size": 1.0, "scaleRandom": 0.15, "gap": 0.08, "thickness": 0.3, "corners": 0.45, "bulge": 0.35, "bevel": 0.25, "offset": 0.0, "conform": true, "preview": "auto"}, "ui": {"x": 960, "y": 0}},
+    {"name": "scales", "type": "Scales", "params": {"shape": "voronoi", "cellType": "classic", "relax": 0.5, "size": 1.0, "scaleRandom": 0.15, "gap": 0.08, "thickness": 0.3, "smoothCorners": 0.45, "bulge": 0.0, "bevel": 0.25, "offset": 0.0, "conform": true, "preview": "auto"}, "ui": {"x": 960, "y": 0}},
     {"name": "output", "type": "Output", "ui": {"x": 1200, "y": 0}}
   ],
   "connections": [

@@ -1059,7 +1059,7 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         "InstanceFitStrand.scale", "InstanceDeform.variant", "InstanceDeform.scale",
         // Scales sized by the strands (sizeBy strands: no length or breadth of its own), plates (no
         // Voronoi cells), no symmetry.
-        "Scales.plateLength", "Scales.breadth", "Scales.gap", "Scales.thickness", "Scales.corners", "Scales.bulge",
+        "Scales.plateLength", "Scales.breadth", "Scales.gap", "Scales.thickness", "Scales.smoothCorners", "Scales.bulge", "Scales.bulgeLean",
         "Scales.bevel", "Scales.symmetryAffect",
         // Strands within the radius take the guides as they are.
         "InterpolateRadius.guideWeight",
