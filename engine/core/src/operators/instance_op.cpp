@@ -456,8 +456,7 @@ public:
                           "The gap at a drawn part: a share of the distance between the cells across it, as gap is "
                           "between neighbours (0: the two rows meet on the part)",
                           "fraction"}
-                    .range(0, 0.9)
-                    .soft(0, 0.3)
+                    .range(0, 1)
                     .named("Parts Gap")
                     .in("Cells")
                     .when("respectParts", {"true"}),
@@ -846,7 +845,7 @@ private:
                 relax = static_cast<float>(params().getDouble("relax"));
                 stretch = static_cast<float>(params().getDouble("stretch"));
                 wobble = static_cast<float>(params().getDouble("wobble"));
-                partsGap = std::clamp(static_cast<float>(params().getDouble("partsGap")), 0.0f, 0.9f);
+                partsGap = std::clamp(static_cast<float>(params().getDouble("partsGap")), 0.0f, 1.0f);
                 if (symmetry) {
                     const std::string axisName = params().getString("symmetryAxis");
                     if (axisName != "x" && axisName != "y" && axisName != "z") throw GraphError("Scales: symmetryAxis must be x, y or z");

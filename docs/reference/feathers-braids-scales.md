@@ -378,7 +378,9 @@ fits cells together.
   shrink everywhere a size or its map says, still fitted to their neighbours. Cells stay inside the
   skin's open edges (cut along them, half a gap in). With `respectParts` (on by default) drawn
   parts are borders too: no cell crosses one, and a row of cells grows along each side of it (the
-  two rows' cells share their edges with the line); past a part's end the cells run round it.
+  two rows' cells share their edges with the line); past a part's end the cells run round it,
+  and a part drawn round to its start is a closed loop. Scraps a part or the skin's edge would cut
+  a cell to get no plate.
   `partsGap` is the gap at a part, a share of the distance between the cells across it as `gap` is
   between neighbours (0: the two rows meet on the part). `cellType` `classic` (straight edges),
   `stretched` (`stretch` times as long along the flow as across) or `organic` (edges wavering by
@@ -387,8 +389,9 @@ fits cells together.
   (0 sharp to 1 round all the way; edges much shorter than the cell merge into a corner first), a
   wall `thickness` high (over the cell's radius), a top domed by `bulge` (0 by default: flat; its
   outline evenly spaced, its rings rounding off toward a patch of quads at the peak, so no crease
-  runs up from a corner) whose peak leans along the
-  flow by `bulgeLean` (the strands' direction: flow arrows, guides; a Bend after the Flow node combs
+  runs up from a corner) leaning along the
+  flow by `bulgeLean` (each point moved along it by its height: the whole shaft leans, the peak
+  up to 1.5 times the way to the rim; the strands' direction: flow arrows, guides; a Bend after the Flow node combs
   it its own way), then a
   `bevel` cut into the top's edge (0: a sharp edge, sharp normals; above 0 the edge's normals
   soften with it), laid onto the skin vertex by vertex; colors run from the

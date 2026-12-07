@@ -26,8 +26,9 @@ constexpr std::size_t kNeighbors = 24;
 constexpr float kFacing = 0.3f;
 // Corners: an edge shorter than this of the cell's radius (times the corners) is merged into a corner.
 constexpr float kShortEdge = 0.35f;
-// The bulge's peak at bulgeLean 1: this share of the way from the middle to the rim along the flow.
-constexpr float kMostLean = 0.95f;
+// The bulge's lean at bulgeLean 1: its peak this many times the way from the middle to the rim
+// along the flow, the dome sheared along the flow with its height (the whole shaft leaning).
+constexpr float kMostLean = 1.5f;
 
 using P2 = std::array<float, 2>;
 using Poly = std::vector<P2>;
@@ -353,7 +354,7 @@ public:
         clipToBorder(s, stretch, gap, poly, scratch);
         // At a part: partsGap of the way to it off it, as a neighbour's gap (a share of the distance
         // between the two cells across it: twice this one's to the part).
-        const float partsGap = gaps ? std::clamp(inst.partsGap, 0.0f, 0.9f) : 0.0f;
+        const float partsGap = gaps ? std::clamp(inst.partsGap, 0.0f, 1.0f) : 0.0f;
         for (const Cut& cut : cuts) {
             if (poly.empty()) break;
             clip(poly, cut.nrm[0], cut.nrm[1], cut.c * (1.0f - partsGap), scratch);
@@ -486,7 +487,12 @@ private:
     struct Wall {
         Vec3f a, b;
         bool freeA = false, freeB = false;  // a line's ends: cells pass round them
+        std::size_t line = 0;               // which part
     };
+    // A part drawn round to its start (its ends nearer than most of a cell): a loop, no ends.
+    bool closedLine(const std::vector<Vec3f>& line) const {
+        return line.size() > 3 && (line.back() - line.front()).length() < 0.75f * spacing_;
+    }
     std::vector<Wall> walls_;
     PointIndex wallIndex_;
     // A part's segment on a site's plane, and the half-plane (nrm . x <= c) on the site's side of it.
@@ -497,10 +503,13 @@ private:
 
     void findWalls() {
         std::vector<Vec3f> middles;
-        for (const std::vector<Vec3f>& line : set_.cellWalls) {
+        for (std::size_t w = 0; w < set_.cellWalls.size(); ++w) {
+            std::vector<Vec3f> line = set_.cellWalls[w];
+            const bool closed = closedLine(line);
+            if (closed) line.push_back(line.front());
             for (std::size_t k = 0; k + 1 < line.size(); ++k) {
                 if ((line[k + 1] - line[k]).length() <= 0.0f) continue;
-                walls_.push_back({line[k], line[k + 1], k == 0, k + 2 == line.size()});
+                walls_.push_back({line[k], line[k + 1], !closed && k == 0, !closed && k + 2 == line.size(), w});
                 middles.push_back((line[k] + line[k + 1]) * 0.5f);
             }
         }
@@ -508,22 +517,54 @@ private:
     }
 
     // The parts' segments near site s that cut its cell: within reach, the site beside them (not
-    // past a line's end, where cells run round it).
+    // past a line's end, where cells run round it), and on the side of the line it is on (by the
+    // line's nearest segment and the way the line runs): a curve's far segments, their lines seen
+    // from its other side, cut nothing.
     void wallsNear(const Site& s, float stretch, std::vector<Cut>* out) const {
         out->clear();
         if (walls_.empty()) return;
-        constexpr std::size_t kWalls = 24;
+        constexpr std::size_t kWalls = 32;
         std::array<std::size_t, kWalls> idx{};
         std::array<float, kWalls> d2{};
         const std::size_t found = wallIndex_.kNearest(s.p, std::min(kWalls, walls_.size()), idx.data(), d2.data());
         const Vec3f e1 = s.across(), e2 = s.along;
         const float reach = 1.5f * kBound * s.spacing;
+        // Each segment's distance and the side of it (the way it runs) the site is on.
+        std::array<float, kWalls> distance{};
+        std::array<int, kWalls> sideOf{};
+        struct Nearest {
+            std::size_t line;
+            float distance;
+            int side;
+        };
+        std::vector<Nearest> lines;
         for (std::size_t k = 0; k < found; ++k) {
             const Wall& w = walls_[idx[k]];
             const Vec3f ab = w.b - w.a;
             const float u = std::clamp((s.p - w.a).dot(ab) / ab.dot(ab), 0.0f, 1.0f);
-            if ((w.a + ab * u - s.p).length() > reach) continue;
+            distance[k] = (w.a + ab * u - s.p).length();
+            const P2 a{(w.a - s.p).dot(e1), (w.a - s.p).dot(e2)}, b{(w.b - s.p).dot(e1), (w.b - s.p).dot(e2)};
+            const float turn = (b[0] - a[0]) * (-a[1]) - (b[1] - a[1]) * (-a[0]);  // (b - a) x (site - a)
+            sideOf[k] = turn > 0.0f ? 1 : turn < 0.0f ? -1 : 0;
+            bool known = false;
+            for (Nearest& n : lines) {
+                if (n.line != w.line) continue;
+                known = true;
+                if (distance[k] < n.distance) n = {w.line, distance[k], sideOf[k]};
+            }
+            if (!known) lines.push_back({w.line, distance[k], sideOf[k]});
+        }
+        for (std::size_t k = 0; k < found; ++k) {
+            const Wall& w = walls_[idx[k]];
+            if (distance[k] > reach) continue;
+            const Vec3f ab = w.b - w.a;
+            const float u = std::clamp((s.p - w.a).dot(ab) / ab.dot(ab), 0.0f, 1.0f);
             if ((u <= 0.0f && w.freeA) || (u >= 1.0f && w.freeB)) continue;
+            int side = 0;
+            for (const Nearest& n : lines) {
+                if (n.line == w.line) side = n.side;
+            }
+            if (sideOf[k] != side) continue;  // seen from the line's other side
             Cut cut;
             cut.a = {(w.a - s.p).dot(e1), (w.a - s.p).dot(e2) / stretch};
             cut.b = {(w.b - s.p).dot(e1), (w.b - s.p).dot(e2) / stretch};
@@ -549,8 +590,9 @@ private:
         std::vector<Site> rows;
         if (roots.empty()) return rows;
         for (std::size_t w = 0; w < set_.cellWalls.size(); ++w) {
-            const std::vector<Vec3f>& line = set_.cellWalls[w];
+            std::vector<Vec3f> line = set_.cellWalls[w];
             if (line.size() < 2) continue;
+            if (closedLine(line)) line.push_back(line.front());
             std::vector<float> at(line.size(), 0.0f);
             for (std::size_t k = 1; k < line.size(); ++k) at[k] = at[k - 1] + (line[k] - line[k - 1]).length();
             const float length = at.back();
@@ -895,6 +937,8 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     P2 c;
     const float area = areaOf(outline, &c);
     if (area <= 0.0f || outline.size() < 3) return;
+    // A scrap (a cell cut to a sliver at a part or the skin's edge): no plate.
+    if (area < 0.1f * kPi * 0.25f * s.spacing * s.spacing) return;
     const std::size_t m = outline.size();
     const float rho = std::sqrt(area / kPi);
     // The dome's rings: the outline at its rim, rounder toward its peak (there an ellipse of the
@@ -934,9 +978,9 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     const float bulge = std::max(inst.bulge, 0.0f) * 0.5f * rho;
     const float inner = rho > 0.0f ? std::max(1.0f - bevel / rho, 0.05f) : 1.0f;  // the bevel's inner ring
     const float domeTop = !flat && bevel > 0.0f ? inner : 1.0f;                       // the dome's outer ring
-    // The bulge's peak, leaning along the flow (local +y) toward the rim by bulgeLean of the way.
-    const float lean = std::clamp(inst.bulgeLean, 0.0f, 1.0f) * kMostLean * reachAlong(outline, c, 0.0f, 1.0f);
-    const P2 peakShift{0.0f, bulge > 0.0f ? lean : 0.0f};
+    // The bulge leaning along the flow (local +y): each point of the top moved along it by its height
+    // over the wall's, the peak `lean` (bulgeLean x kMostLean of the way to the rim).
+    const float lean = bulge > 0.0f ? std::clamp(inst.bulgeLean, 0.0f, 1.0f) * kMostLean * reachAlong(outline, c, 0.0f, 1.0f) : 0.0f;
     // The top's height at ring s (1 the rim, 0 the peak): the bulge's dome over the whole cell.
     auto domeAt = [&](float ringScale) { return thickness + bulge * (1.0f - ringScale * ringScale); };
 
@@ -1099,8 +1143,8 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     }
 
     // Normals on the plane (area-weighted, per group: each vertex its own group's faces).
-    // A ring's point: the outline scaled about the middle, shifted toward the leaning peak the
-    // nearer the peak it is.
+    // A ring's point: the outline scaled about the middle (rounder toward the peak), moved along the
+    // flow by the lean as high as it stands over the wall.
     auto ringAt = [&](float s, std::size_t k) {
         float w = s < domeTop ? std::clamp(1.0f - s / domeTop, 0.0f, 1.0f) : 0.0f;
         w = w * w * (3.0f - 2.0f * w);
@@ -1108,7 +1152,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
         return P2{c[0] + toward[k][0] * r, c[1] + toward[k][1] * r};
     };
     auto local = [&](const Vertex& v) {
-        const float toPeak = 1.0f - v.s;
+        const float rise = bulge > 0.0f ? std::clamp((v.z - thickness) / bulge, 0.0f, 1.0f) : 0.0f;
         P2 base = c;
         if (v.k >= 0) {
             const auto k = static_cast<std::size_t>(v.k);
@@ -1118,7 +1162,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
                 base = {base[0] + (on[0] - base[0]) * v.f, base[1] + (on[1] - base[1]) * v.f};
             }
         }
-        return Vec3f{base[0] + peakShift[0] * toPeak, base[1] + peakShift[1] * toPeak, v.z};
+        return Vec3f{base[0], base[1] + lean * rise, v.z};
     };
     const std::size_t count = verts.size();
     std::vector<Vec3f> at(count), flatNormals(count, Vec3f{0, 0, 0});
