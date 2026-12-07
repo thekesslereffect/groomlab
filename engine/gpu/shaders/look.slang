@@ -2742,6 +2742,12 @@ struct TipWalk {
     float h, done;      // the step, the walk's length past the tip so far
     uint steps;
 };
+// The walk's template (tipWalkStart), one period of bends in (u, t x u): the thread's own, a
+// strand's walk at a time (each kernel walks one). Not an array handed to tipWalkTo: DirectX 11
+// (FXC's copy of an array parameter, inlined into the strand's loop) read it at a step's index
+// wrong, its walks off by whole units past coiled centers' tips (a period of more than one
+// sample), where OpenGL and the CPU agreed.
+static float2 sTipPeriod[TIP_HISTORY / 2];
 float2 cmul(float2 x, float2 y) { return float2(x.x * y.x - x.y * y.y, x.x * y.y + x.y * y.x); }
 float2 cconj(float2 x) { return float2(x.x, -x.y); }
 // v (square to t) carried from way t to way t2 by the least rotation between them.
@@ -2773,11 +2779,11 @@ struct CenterTip : ITipCurve {
 // Point i of `points` read every `stride` samples back from the curve's tip (the last, the tip).
 float3 tipPoint<C : ITipCurve>(C curve, uint i, uint points, uint stride) { return curve.point(curve.samples() - 1u - stride * (points - 1u - i)); }
 // The walk at the curve's tip (its frame normal there `normal`: any where none is used), its
-// template into `period` (one period of bends, in (u, t x u)), `amount` of its turning (0-1).
-TipWalk tipWalkStart<C : ITipCurve>(C curve, float3 normal, float amount, out float2 period[TIP_HISTORY / 2]) {
+// template into sTipPeriod (one period of bends, in (u, t x u)), `amount` of its turning (0-1).
+TipWalk tipWalkStart<C : ITipCurve>(C curve, float3 normal, float amount) {
     TipWalk w = {};
     const uint samples = curve.samples();
-    for (uint k = 0u; k < uint(TIP_HISTORY / 2); ++k) period[k] = float2(0.0f, 0.0f);
+    for (uint k = 0u; k < uint(TIP_HISTORY / 2); ++k) sTipPeriod[k] = float2(0.0f, 0.0f);
     const float3 tip = curve.point(samples - 1u);
     w.p = tip;
     w.before = tip;
@@ -2862,7 +2868,7 @@ TipWalk tipWalkStart<C : ITipCurve>(C curve, float3 normal, float amount, out fl
             sum += cmul(bends[count - w.lag + k - q * w.lag], turn);
             turn = cmul(turn, w.spin);
         }
-        period[k] = sum * (read / float(periods));
+        sTipPeriod[k] = sum * (read / float(periods));
     }
     // On from the tip: the bend frame carried from the last chord's way to the last segment's.
     w.u = transported(u, t, w.t);
@@ -2871,7 +2877,7 @@ TipWalk tipWalkStart<C : ITipCurve>(C curve, float3 normal, float amount, out fl
 }
 #undef TIP_SMOOTHED
 // The walk taken on to `past` beyond the tip (never back): the point there and the center's frame.
-void tipWalkTo(inout TipWalk w, float2 period[TIP_HISTORY / 2], float past, out float3 at, out Frame fr) {
+void tipWalkTo(inout TipWalk w, float past, out float3 at, out Frame fr) {
     while (w.done < past && w.h > 0.0f) {
         w.before = w.p;
         w.tBefore = w.t;
@@ -2880,7 +2886,7 @@ void tipWalkTo(inout TipWalk w, float2 period[TIP_HISTORY / 2], float past, out 
         if (w.steps < uint(TIP_STEPS)) {
             const uint k = w.steps % w.lag;
             if (k == 0u) w.turned = cmul(w.turned, w.spin);
-            float2 b = cmul(period[k], w.turned);
+            float2 b = cmul(sTipPeriod[k], w.turned);
             const float s = sqrt(dot(b, b));
             if (s > 0.95f) b = b * (0.95f / s);
             t2 = normalized(w.t * sqrt(1.0f - dot(b, b)) + w.u * b.x + cross(w.t, w.u) * b.y);
@@ -3028,7 +3034,6 @@ bool clumpStrand(uint s) {
     const bool curvedPast = continuity > 0.0f && samples >= 3u;
     const bool framed = lockRadius > 0.0f || shaped;
     TipWalk tip = {};
-    float2 tipPeriod[TIP_HISTORY / 2] = {};
     bool tipStarted = false;
     float arc = 0.0f;  // the strand's length up to point i, as it came
     uint k = 0;        // the center's sample at or before it
@@ -3065,10 +3070,10 @@ bool clumpStrand(uint s) {
                     if (!tipStarted) {
                         CenterTip center;
                         center.c = c;
-                        tip = tipWalkStart(center, framed ? centerFrame(c, samples - 1).n : float3(0.0f, 0.0f, 0.0f), continuity, tipPeriod);
+                        tip = tipWalkStart(center, framed ? centerFrame(c, samples - 1).n : float3(0.0f, 0.0f, 0.0f), continuity);
                         tipStarted = true;
                     }
-                    tipWalkTo(tip, tipPeriod, arc - centerLength, at, pastFrame);
+                    tipWalkTo(tip, arc - centerLength, at, pastFrame);
                     past = true;
                 } else {
                     at = at + tipWay * (arc - centerLength);
@@ -3166,7 +3171,6 @@ void keepLengthAlongPull(uint begin, uint n, float continuity) {
     if (n < 2) return;
     const bool curvedPast = continuity > 0.0f && n >= 4u;
     TipWalk tip = {};
-    float2 tipPeriod[TIP_HISTORY / 2] = {};
     bool tipStarted = false;
     float3 rebuilt = loadPoint(begin), before = rebuilt;
     float3 aimed = pulledPoint(begin);  // the target the point before was walked toward
@@ -3199,11 +3203,11 @@ void keepLengthAlongPull(uint begin, uint n, float continuity) {
                 PulledTip pulled;
                 pulled.begin = begin;
                 pulled.n = n;
-                tip = tipWalkStart(pulled, float3(0.0f, 0.0f, 0.0f), continuity, tipPeriod);
+                tip = tipWalkStart(pulled, float3(0.0f, 0.0f, 0.0f), continuity);
                 tipStarted = true;
             }
             Frame unused;
-            tipWalkTo(tip, tipPeriod, s - base - span, target, unused);
+            tipWalkTo(tip, s - base - span, target, unused);
             // Each segment the continuation's chord over it, from the target before: not toward
             // the target from the point (a tight bend's target can lie nearer the lagging point
             // than a segment, its way there turning on a rounding).
