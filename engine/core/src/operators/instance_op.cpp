@@ -29,6 +29,7 @@
 #include "groomlab/field.h"
 #include "groomlab/graph.h"
 #include "groomlab/instances.h"
+#include "groomlab/parts.h"
 #include "groomlab/operators.h"
 #include "groomlab/parallel.h"
 #include "groomlab/point_index.h"
@@ -291,7 +292,11 @@ public:
     // Instance 2: pinned to the rest pose (version 1: slides as strands stretch); 3: exposure external by default.
     // Scales 2: sized by the node's own length and breadth (version 1: by the strands').
     int version() const override { return scales_ ? 2 : 3; }
-    std::vector<std::string> externalInputs() const override { return {"scalp"}; }
+    std::vector<std::string> externalInputs() const override {
+        // Voronoi cells stop at the drawn parts.
+        if (scales_ && params().getString("shape") == "voronoi" && params().getBool("respectParts")) return {"scalp", "parts"};
+        return {"scalp"};
+    }
     std::vector<PortSpec> inputs() const override {
         if (scales_) return {{"strands", PortType::Strands}};
         return {{"strands", PortType::Strands}, {"along", PortType::Strands, true}};
@@ -321,7 +326,7 @@ public:
                 ParamSpec{"size", 1.0, "Each scale's size: plates times their length and breadth; voronoi cells their "
                                        "spacing, times the scattered strands' (2: a quarter as many cells, each "
                                        "larger; 0.5: four times as many), still fitted to their neighbours (mappable)"}
-                    .soft(0, 2),
+                    .soft(0, 10),
                 ParamSpec{"sizeBy", std::string("node"),
                           "Plates: sized by this node (length and breadth) or by the strands (each one's length along "
                           "and root width across: Width, Transform or guides upstream size them)",
@@ -428,7 +433,7 @@ public:
                     .when("shape", {"voronoi"}),
                 ParamSpec{"bulge", 0.0, "The top's dome over the cell's radius: 0 flat, higher rounder (mappable)"}
                     .atLeast(0)
-                    .soft(0, 1)
+                    .soft(0, 4)
                     .in("Cells")
                     .when("shape", {"voronoi"}),
                 ParamSpec{"bulgeLean", 0.5,
@@ -441,6 +446,10 @@ public:
                 ParamSpec{"bevel", 0.25, "The top edge cut at a slant: 0 a sharp edge, 1 the widest bevel (mappable)",
                           "fraction"}
                     .range(0, 1)
+                    .in("Cells")
+                    .when("shape", {"voronoi"}),
+                ParamSpec{"respectParts", true,
+                          "Drawn parts are borders: no cell crosses one, and a row of cells grows along each side of it"}
                     .in("Cells")
                     .when("shape", {"voronoi"}),
                 ParamSpec{"symmetry", false,
@@ -859,6 +868,11 @@ private:
             instances->append(carriers);
         }
         if (scales && !showStrands) instances->hidesStrands = true;
+        if (voronoi && params().getBool("respectParts")) {
+            // The drawn parts as they lie now: borders the cells stop at (voronoi_scales.h).
+            const PartsPtr parts = valueAs<PartsPtr>(ctx.external("parts"));
+            instances->cellWalls = parts ? parts->lines() : std::vector<std::vector<Vec3f>>{};
+        }
         std::vector<std::uint32_t> prototypes;
         for (const std::string& name : names) prototypes.push_back(instances->prototypeIndex(name));
         const std::int32_t materialIndex = scales && !material.empty() ? static_cast<std::int32_t>(instances->materialIndex(material)) : -1;
@@ -1043,6 +1057,7 @@ private:
                     }
                 }
             }, 256);
+            if (!differ && spliceLast->instances()->cellWalls != instances->cellWalls) differ = true;  // the parts moved
             if (!differ) {
                 made = spliceLast->instances();
                 firstMade = spliceFirst;

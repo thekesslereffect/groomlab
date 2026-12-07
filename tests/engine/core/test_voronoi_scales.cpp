@@ -10,6 +10,7 @@
 #include "groomlab/graph.h"
 #include "groomlab/map_ref.h"
 #include "groomlab/operators.h"
+#include "groomlab/parts.h"
 #include "groomlab/scales.h"
 #include "test_helpers.h"
 
@@ -264,6 +265,75 @@ TEST(VoronoiScales, BevelSoftensTheTopEdgeNoBevelKeepsItSharp) {
     };
     EXPECT_GT(hardEdges(0.0), 0u);
     EXPECT_EQ(hardEdges(0.5), 0u);
+}
+
+TEST(VoronoiScales, PartsAreBordersTheCellsGrowAlong) {
+    // A 10 x 10 sheet (x and z from 0 to 10, +y up), a part along z at x = 5 right across it.
+    CellGraph cg(3.0, test::makePlane(8, 10.0f), Vec3f{0, 0, -1});
+    cg.params().set("gap", 0.1);
+    std::vector<Vec3f> line;
+    for (int k = 0; k <= 40; ++k) line.push_back({5.0f, 0.0f, -0.5f + 11.0f * static_cast<float>(k) / 40.0f});
+    PartSet set;
+    set.parts.push_back(PartSet::fromPoints("mid", line, *cg.skin));
+    const auto lines = std::make_shared<const PartLines>(set, *cg.skin);
+    cg.ext.set("parts", PartsPtr(lines), lines->contentHash());
+    // How many cells cross the line, and how many line it (within a twentieth of a unit).
+    auto count = [&](std::size_t* crossing, std::size_t* lining) {
+        const auto mesh = cg.mesh();
+        ASSERT_TRUE(mesh);
+        *crossing = *lining = 0;
+        for (const ScaleMesh::Scale& sc : mesh->scales) {
+            float lo = 1e9f, hi = -1e9f, nearest = 1e9f;
+            for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) {
+                lo = std::min(lo, mesh->points[v].x);
+                hi = std::max(hi, mesh->points[v].x);
+                nearest = std::min(nearest, std::abs(mesh->points[v].x - 5.0f));
+            }
+            *crossing += lo < 5.0f - 1e-3f && hi > 5.0f + 1e-3f;
+            *lining += nearest < 0.05f;
+        }
+    };
+    std::size_t crossing = 0, lining = 0;
+    count(&crossing, &lining);
+    EXPECT_EQ(crossing, 0u);  // no cell across the part
+    EXPECT_GT(lining, 20u);   // a row along each side of it (about 17 cells long each at this density)
+    cg.params().set("respectParts", false);
+    count(&crossing, &lining);
+    EXPECT_GT(crossing, 5u);  // without: cells across it
+}
+
+TEST(VoronoiScales, TheDomeHasNoCreasesFromItsCorners) {
+    CellGraph cg;
+    cg.params().set("thickness", 0.3);
+    cg.params().set("bulge", 2.0);
+    cg.params().set("bevel", 0.0);
+    cg.params().set("bulgeLean", 0.0);
+    cg.params().set("smoothCorners", 0.0);  // the sharpest outlines
+    const auto mesh = cg.mesh();
+    ASSERT_TRUE(mesh);
+    // The dome's upper half (over the skin, a sphere of radius 5, more than the wall and half the
+    // bulge: 0.8 of the cell's radius) turns smoothly: no two of its triangles sharing an edge
+    // meet at a crease.
+    float worst = 0.0f;
+    for (const ScaleMesh::Scale& sc : mesh->scales) {
+        const float rho = sc.x.length();
+        std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<Vec3f>> faces;
+        for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
+            const std::uint32_t* tri = &mesh->triangles[3 * t];
+            bool high = true;
+            for (int j = 0; j < 3; ++j) high = high && mesh->points[tri[j]].length() - 5.0f > 0.8f * rho;
+            if (!high) continue;
+            const Vec3f n = (mesh->points[tri[1]] - mesh->points[tri[0]]).cross(mesh->points[tri[2]] - mesh->points[tri[0]]);
+            if (n.length() <= 0.0f) continue;
+            for (int j = 0; j < 3; ++j) faces[std::minmax(tri[j], tri[(j + 1) % 3])].push_back(n.normalized());
+        }
+        for (const auto& [edge, normals] : faces) {
+            if (normals.size() != 2) continue;
+            worst = std::max(worst, std::acos(std::clamp(normals[0].dot(normals[1]), -1.0f, 1.0f)) * 57.29578f);
+        }
+    }
+    EXPECT_GT(worst, 0.0f);
+    EXPECT_LT(worst, 25.0f);
 }
 
 TEST(VoronoiScales, SymmetryMirrorsOneSideOntoTheOther) {

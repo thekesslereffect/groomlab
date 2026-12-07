@@ -1019,6 +1019,10 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::buildCells(const StrandSet& s
         key = InstanceSet::hashInstance(key, set.instances[p.index]);
         for (const Vec3f& v : {p.origin, p.y, p.z}) key = hashFloat(hashFloat(hashFloat(key, v.x), v.y), v.z);
     }
+    for (const std::vector<Vec3f>& line : set.cellWalls) {  // the parts they stop at
+        key = hashCombine(key, 0xA115u + line.size());
+        for (const Vec3f& v : line) key = hashFloat(hashFloat(hashFloat(key, v.x), v.y), v.z);
+    }
     for (const char* channel : {kColorChannels[0], kColorChannels[1], kColorChannels[2], kMelaninChannel, kMelaninRednessChannel}) {
         for (const std::vector<float>* values : {strands.pointChannel(channel), strands.strandChannel(channel)}) {
             if (!values) continue;

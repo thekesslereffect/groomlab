@@ -123,6 +123,7 @@ void InstanceSet::append(const InstanceSet& other) {
     for (const std::string& name : other.prototypes) remap.push_back(prototypeIndex(name));
     for (const std::string& name : other.materials) remapMaterials.push_back(materialIndex(name));
     hidesStrands = hidesStrands || other.hidesStrands;
+    if (cellWalls.empty()) cellWalls = other.cellWalls;
     if (other.anchors && !other.anchors->empty()) {
         if (!anchors || anchors->empty()) {
             anchors = other.anchors;
@@ -181,6 +182,10 @@ std::uint64_t InstanceSet::contentHash() const {
     for (const std::string& name : materials) h = hashString(h, name);
     if (hidesStrands) h = hashCombine(h, 0x41DEu);
     if (anchors && !anchors->empty()) h = hashCombine(h, anchors->contentHash());
+    for (const std::vector<Vec3f>& line : cellWalls) {
+        h = hashCombine(h, 0xA115u + line.size());
+        for (const Vec3f& v : line) h = hashFloat(hashFloat(hashFloat(h, v.x), v.y), v.z);
+    }
     for (const Instance& i : instances) h = hashInstance(h, i);
     return h;
 }

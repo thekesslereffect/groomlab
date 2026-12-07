@@ -55,6 +55,10 @@ public:
     // `along` input): never drawn or rendered, only placed on. resolve() looks an instance's strand
     // up among these when the final strands do not hold it. Null: none.
     std::shared_ptr<const StrandSet> anchors;
+    // The drawn parts the Voronoi cells stop at (the Scales node's respectParts), each a line on the
+    // skin as it lies now (PartLines::lines): no cell crosses one, a row of cells grows along each
+    // side of it (voronoi_scales.h). Empty: none.
+    std::vector<std::vector<Vec3f>> cellWalls;
 
     struct Instance {
         std::uint32_t prototype = 0;
