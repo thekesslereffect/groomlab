@@ -188,6 +188,8 @@ density.
 
 ## Clump
 
+<Example name="clump-locks.png" alt="Curly brown locks hanging from a curved scalp" caption="Two Clumps: one on short curled guides (clumpBy centers), one of many small clumps inside it, both with keepLength, so the longer hair curls on past the guides' ends" />
+
 Clump pulls strands toward clump centers. Main parameters:
 
 | Param | Effect | Typical |
@@ -207,6 +209,8 @@ Clump pulls strands toward clump centers. Main parameters:
 | `borderSoftness` | How softly neighbouring clumps meet: each strand's pull fades from full in its clump's core to nothing on the border with the next clump, so the strands there stay loose between clumps instead of splitting along a hard line. The value is how far in from the border the fade reaches (0.3: the outer 30%). 0 pulls every strand fully (as Clumps saved before version 6). A Clump `within` an earlier one's clumps loosens at that Clump's borders too. Mappable: paint where clumps split sharply and where they stay loose. | 0 (try 0.1) |
 | `borderSoftnessRandom` | Each clump's `borderSoftness` scaled down by a random share up to this, so some clumps keep crisp edges and others loosen. Mappable. | 0 |
 | `clumpChannel` | Per-strand attribute that receives the clump index (`clumpId`). Chained Clumps should each use their own; Twist, Cards and HairColor's `clumpShare` read the one named by their own `clumpChannel`. | `clumpId` |
+
+<Example name="clump-tip-continuity.jpg" alt="The same curly locks with tipContinuity 0 and 1: straight flicks at the tips on the left, tips that keep curling on the right" caption="tipContinuity 0: past its clump axis's tip a strand runs straight on. 1: it keeps the axis's curl." />
 
 A Clump makes two choices: where the clumps are (`clumpBy`) and which strands may gather together
 (`within`). Curves connected to `centers` always shape the clumps; with none, or centers that are
