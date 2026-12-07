@@ -205,6 +205,53 @@ point.
 | `scalpNormal(p)` | The scalp's normal at the point of the scalp nearest `p` |
 | `closestOnScalp(p)` | The point of the scalp nearest `p` |
 
+### Neighbors
+
+A script can read the strands near the one it shapes: where they are, their shape and their
+channels. The node asks for them once, in its header (the editor's **Neighbors** field, or the
+file's `"neighbors"`), and every strand then gets its own list, nearest first:
+
+```json
+"neighbors": {"count": 8, "radius": "reach", "space": "rest", "respectParts": true, "within": "clumpId"}
+```
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `count` | 8 | The most neighbors per strand, 1 to 32: a whole number, or the name of an int param with a max of 32 or less |
+| `radius` | none | Only strands rooted closer than this: a number in scene units, or a length param's name (mappable: it varies per strand) |
+| `space` | `rest` | Where roots are compared: `rest` (on the scalp's rest pose, the same neighbors on every frame) or `current` |
+| `respectParts` | `true` | Never a neighbor across a part |
+| `within` | none | Only strands with the same value of this strand channel (a clump's own, with `clumpId`) |
+
+Neighbors are other strands' as they came in to the node, never as the node moved them, so the
+result never depends on the order strands run in. A preview finds the render's neighbors: only
+the strands a preview keeps are neighbors, at any preview density.
+
+| Name | What it gives |
+| --- | --- |
+| `neighborsFound` | How many were found, 0 to the count |
+| `neighborCount` | The header's count: bounds a loop, `for $i in 0 .. neighborCount { if ($i < neighborsFound) { ... } }` |
+| `nearestDistance`, `neighborSpacing` | The root distance to the nearest; the mean root distance to all found |
+| `neighborDensity` | Strands per unit area around the root |
+| `neighborPoint(i, s)` | Neighbor `i`'s point at share `s` of its length (0 is the nearest neighbor) |
+| `neighborRoot(i)`, `neighborTip(i)` | Its first and last points |
+| `neighborTangent(i, s)` | Its direction at `s` |
+| `neighborDistance(i)`, `neighborWeight(i)` | Its root distance; its weight (below) |
+| `neighborLength(i)`, `neighborRand(i)`, `neighborId(i)` | Its length, `rand` and `id` |
+| `neighborChannel(i, "name")`, `neighborPointChannel(i, "name", s)` | Its strand channel; its point channel at `s` |
+| `neighborMean(s)` | The weighted middle of the neighbors' points at `s` |
+| `neighborShape(s)` | The neighbors' mean shape carried onto this strand (from its root, turned to its normal) |
+| `neighborAverage("name")` | The weighted mean of a strand channel |
+
+A place at or past `neighborsFound` reads 0, so a loop to `neighborCount` is always safe. The
+weights sum to 1 and fade to 0 at the edge of the query (the radius, or the next strand past the
+list), so as roots move a neighbor leaves the list with no weight left: nothing pops. Scripts that
+weigh by `neighborWeight`, or use `neighborMean`, `neighborShape` and `neighborAverage`, get that
+for free.
+
+A script reading neighbors costs a search per strand, and a loop over neighbors in a point block
+runs `count` times per point: prefer the weighted functions where they do the job.
+
 ### Parameters
 
 Each row of the **Params** table is a parameter: its **Name** (read as `$name`; not a name the
@@ -232,20 +279,20 @@ drives it per strand or per point, as on built-in nodes), a **Label** and, for a
   no files, no network, no clock (`frame` and `time` read the groom's time, as in expressions).
 - **The same everywhere.** A script gives the same result on every machine and any number of
   threads; strands run side by side, each on its own.
-- **Not yet:** adding or removing strands or points, reading other strands (neighbours), and the
-  GPU preview: while you drag a parameter or brush guides upstream of a script node, the preview
+- **Not yet:** adding or removing strands or points, and the GPU preview: while you drag a parameter or brush guides upstream of a script node, the preview
   evaluates on the CPU.
 
 A script compiles once per edit. A script that writes only widths, colors or channels keeps every
 point as it came, so an edit to it leaves the points of everything after it as they were (as a
-Width edit does). An edit upstream that changes some strands makes only those again.
+Width edit does). An edit upstream that changes some strands makes only those again (all of
+them, for a script reading neighbors).
 
 A script node that cannot run, because its script has an error or because a groom holds a node
 from a newer GroomLab, hands its strands on as they came in, and its note says why.
 
 ### Examples
 
-GroomLab ships four script nodes, under **Scripts** in Add Node. Edit one (**Edit Node...**) to
+GroomLab ships six script nodes, under **Scripts** in Add Node. Edit one (**Edit Node...**) to
 see how it works; each script starts with a comment saying what it does.
 
 | Node | Writes | What it does |
@@ -254,6 +301,8 @@ see how it works; each script starts with a comment saying what it does.
 | **Kink** | P | Sharp bends at random places along each strand; each strand keeps its length |
 | **Taper by Channel** | width | Thins each strand toward its tip by a profile, as much as a channel or a map says (map **Amount** to an attribute) |
 | **Random Length** | P | Shortens each strand by a random share of its length, keeping its shape: its points slide down toward the root |
+| **Separate** | P | Pushes strands apart where they bunch up closer than a gap, more toward the tips (reads neighbors) |
+| **Stray Marker** | channel.stray | 1 on strands whose tips sit apart from every neighbor's tip (left out of the clumps), for Color, Width or a mask after Clump (reads neighbors) |
 
 ### Edit, save and share
 

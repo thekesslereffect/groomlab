@@ -19,6 +19,7 @@
 
 #include "groomlab/expression.h"
 #include "groomlab/ramp.h"
+#include "groomlab/script.h"
 
 namespace groomlab {
 
@@ -39,8 +40,16 @@ constexpr std::uint16_t kSlotTip = 16;        // its last point
 constexpr std::uint16_t kSlotPointCount = 19; // its points
 constexpr std::uint16_t kFirstFreeSlot = 20;
 
-// Script functions (ScriptCall's code).
-enum Function : std::uint8_t { kStrandPoint, kGuidePoint, kScalpNormal, kClosestOnScalp, kRampParam };
+// Script functions (ScriptCall's code). The neighbor ones read Frame::neighbors (a neighbor
+// query's lists); those taking a channel's name have its index among Program::neighborChannels in
+// the op's channel.
+enum Function : std::uint8_t {
+    kStrandPoint, kGuidePoint, kScalpNormal, kClosestOnScalp, kRampParam,
+    kNeighborsFound, kNearestDistance, kNeighborSpacing, kNeighborDensity,
+    kNeighborPoint, kNeighborRoot, kNeighborTip, kNeighborTangent, kNeighborDistance, kNeighborWeight,
+    kNeighborLength, kNeighborRand, kNeighborId, kNeighborChannel, kNeighborPointChannel,
+    kNeighborMean, kNeighborShape, kNeighborAverage
+};
 
 // A header param as the compiler needs it.
 struct ParamInfo {
@@ -80,12 +89,31 @@ struct Program {
     bool strandColor = false, pointColor = false;
     // What it reads beyond the strand.
     bool readsTime = false, readsLongest = false, readsGuides = false, readsScalp = false;
+    bool readsNeighbors = false;
+    std::vector<std::string> neighborChannels;  // channels read off neighbors, by name
 };
 
 // Compiles `text` for a node with these params, allowed to write `writes` ("P", "width",
 // "color", "channel.<name>"). Throws ScriptError (script.h) with the line and column. Reads the
 // thread's ExpressionEnvironment (time, maps), as Expression does.
-Program compile(const std::string& text, const std::vector<ParamInfo>& params, const std::vector<std::string>& writes);
+// `neighbors`: the node's neighbor query (null: none, and the neighbor names are errors).
+Program compile(const std::string& text, const std::vector<ParamInfo>& params, const std::vector<std::string>& writes,
+                const ScriptNeighbors* neighbors = nullptr);
+
+// A neighbor query's answer for a run (script.cpp findNeighbors): every strand's neighbors,
+// nearest first, with their root distances and weights (summing to 1, or all 0), and what the
+// neighbor functions read off the strands as they came in.
+struct Neighbors {
+    const StrandSet* strands = nullptr;
+    std::vector<std::uint32_t> offsets;  // strand s's list: entries offsets[s] to offsets[s + 1]
+    std::vector<std::uint32_t> found;    // the neighbors' strand indices
+    std::vector<float> distances, weights;
+    std::vector<float> reach;            // per strand: how far its query looked (density's area)
+    std::vector<float> arc;              // every point's arc share along its strand
+    std::vector<float> lengths;          // every strand's length
+    std::vector<Vec3f> normals;          // every strand's root normal (zero off the scalp)
+    std::vector<const std::vector<float>*> channels, pointChannels;  // Program::neighborChannels bound
+};
 
 // What one block's run reads and writes.
 struct Frame {
@@ -108,6 +136,7 @@ struct Frame {
     std::size_t guideCount = 0;
     const ScalpMesh* scalp = nullptr;
     const Ramp* const* ramps = nullptr;
+    const Neighbors* neighbors = nullptr;  // the node's neighbor query's (null: none)
 };
 
 // Runs a block's ops; false when it took more than `budget` steps (it stops there).

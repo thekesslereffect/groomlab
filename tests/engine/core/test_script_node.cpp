@@ -26,6 +26,8 @@
 #include "groomlab/node_library.h"
 #include "groomlab/operators.h"
 #include "groomlab/parallel.h"
+#include "groomlab/parts.h"
+#include "groomlab/preview_core.h"
 #include "groomlab/random.h"
 #include "groomlab/script.h"
 #include "test_helpers.h"
@@ -92,6 +94,36 @@ std::shared_ptr<StrandSet> runScript(const std::string& text, const std::vector<
     script.run(*out, in, inputs);
     return out;
 }
+
+// The script run over `in` with a neighbor query.
+std::shared_ptr<StrandSet> runNeighbors(const std::string& text, const std::vector<std::string>& writes, const StrandSet& in,
+                                        const ScriptNeighbors& query, const std::vector<ScriptParam>& params = {},
+                                        const std::vector<Script::Value>& values = {}, const PartLines* parts = nullptr) {
+    const Script script(text, params, writes, query);
+    auto out = std::make_shared<StrandSet>(in);
+    Script::Inputs inputs;
+    inputs.params = values;
+    inputs.parts = parts;
+    script.run(*out, in, inputs);
+    return out;
+}
+ScriptNeighbors query(int count, float radius = 0.0f) {
+    ScriptNeighbors q;
+    q.count = count;
+    q.radius = radius;
+    return q;
+}
+// Straight strands up y rooted at these places.
+std::shared_ptr<StrandSet> strandsAt(const std::vector<Vec3f>& roots, std::size_t points = 5, float length = 1.0f) {
+    auto out = std::make_shared<StrandSet>();
+    for (std::size_t i = 0; i < roots.size(); ++i) {
+        std::vector<Vec3f> pts;
+        for (std::size_t k = 0; k < points; ++k) pts.push_back(roots[i] + Vec3f{0.0f, length * static_cast<float>(k) / static_cast<float>(points - 1), 0.0f});
+        out->addStrand(100 + i, pts, std::vector<float>(points, 0.01f));
+    }
+    return out;
+}
+float strandValue(const StrandSet& s, const std::string& channel, std::size_t strand) { return (*s.strandChannel(channel))[strand]; }
 
 // The error compiling `text` gives (line 0 and no message when it compiles).
 ScriptError compileError(const std::string& text, const std::vector<std::string>& writes = {"P"},
@@ -444,6 +476,189 @@ TEST(ScriptLanguage, TheSameOnAnyThreadCount) {
     EXPECT_EQ(context.out->widths(), many->widths());
 }
 
+// ---- Neighbor queries ----
+
+TEST(ScriptNeighbors, ListsNearestFirstWithFadingWeights) {
+    const auto in = straightStrands(6, 5);  // roots 0.5 apart on x
+    const std::string text =
+        "per strand { channel.n = neighborsFound; channel.c = neighborCount; channel.id0 = neighborId(0); channel.id1 = neighborId(1);\n"
+        "  channel.d0 = neighborDistance(0); channel.d1 = neighborDistance(1); channel.w0 = neighborWeight(0); channel.w1 = neighborWeight(1);\n"
+        "  channel.near = nearestDistance; channel.sp = neighborSpacing; channel.past = neighborDistance(2) + neighborWeight(-1) + length(neighborPoint(7, 0.5)); }";
+    const std::vector<std::string> writes = {"channel.n", "channel.c", "channel.id0", "channel.id1", "channel.d0", "channel.d1",
+                                             "channel.w0", "channel.w1", "channel.near", "channel.sp", "channel.past"};
+    const auto out = runNeighbors(text, writes, *in, query(2));
+    // Strand 0: strands 1 (0.5) and 2 (1.0); the next past the list (3) at 1.5 is where weights reach 0.
+    EXPECT_EQ(strandValue(*out, "n", 0), 2.0f);
+    EXPECT_EQ(strandValue(*out, "c", 0), 2.0f);
+    EXPECT_EQ(strandValue(*out, "id0", 0), 101.0f);
+    EXPECT_EQ(strandValue(*out, "id1", 0), 102.0f);
+    EXPECT_NEAR(strandValue(*out, "d0", 0), 0.5f, 1e-6f);
+    EXPECT_NEAR(strandValue(*out, "d1", 0), 1.0f, 1e-6f);
+    EXPECT_NEAR(strandValue(*out, "w0", 0), 0.8f, 1e-5f);  // (1 - 1/3)^2 : (1 - 2/3)^2 = 4 : 1
+    EXPECT_NEAR(strandValue(*out, "w1", 0), 0.2f, 1e-5f);
+    EXPECT_NEAR(strandValue(*out, "near", 0), 0.5f, 1e-6f);
+    EXPECT_NEAR(strandValue(*out, "sp", 0), 0.75f, 1e-6f);
+    // Places past the list (and below 0) read 0.
+    EXPECT_EQ(strandValue(*out, "past", 0), 0.0f);
+    // Strand 2: 1 and 3 tie at 0.5 (both kept); the weights sum to 1.
+    EXPECT_NEAR(strandValue(*out, "w0", 2) + strandValue(*out, "w1", 2), 1.0f, 1e-5f);
+    // A radius: strand 0 finds only strand 1, all its weight.
+    const auto near = runNeighbors(text, writes, *in, query(2, 0.75f));
+    EXPECT_EQ(strandValue(*near, "n", 0), 1.0f);
+    EXPECT_NEAR(strandValue(*near, "w0", 0), 1.0f, 1e-6f);
+    EXPECT_EQ(strandValue(*near, "w1", 0), 0.0f);
+    // Reading neighbors' points: strand 0's mean at the tip, mostly strand 1's (0.8 * 0.5 + 0.2 * 1).
+    const auto mean = runNeighbors("per strand { channel.x = neighborMean(1).x; channel.y = neighborMean(1).y; }", {"channel.x", "channel.y"},
+                                   *in, query(2));
+    EXPECT_NEAR(strandValue(*mean, "x", 0), 0.6f, 1e-5f);
+    EXPECT_NEAR(strandValue(*mean, "y", 0), 1.0f, 1e-5f);
+}
+
+TEST(ScriptNeighbors, NamesWithoutAQueryAndBadHeadersSayWhy) {
+    EXPECT_NE(std::string(compileError("per strand { channel.a = neighborsFound; }", {"channel.a"}).what()).find("\"neighbors\""),
+              std::string::npos);
+    EXPECT_NE(std::string(compileError("per point { P = neighborPoint(0, t); }").what()).find("neighbors"), std::string::npos);
+    // The count bounds loops: a loop to neighborCount compiles with a query.
+    EXPECT_NO_THROW(Script("per point { for $i in 0 .. neighborCount { P += neighborPoint($i, t) * 0; } }", {}, {"P"}, query(4)));
+    auto header = [](json neighbors, json params = json()) {
+        json file = scriptFile("per point { P = neighborMean(t); }", {"P"}, "test.near", 1, params);
+        file["neighbors"] = neighbors;
+        return file.dump();
+    };
+    auto error = [&](const std::string& text) {
+        try {
+            scriptNodeHeader(text);
+        } catch (const GraphError& e) {
+            return std::string(e.what());
+        }
+        return std::string();
+    };
+    EXPECT_NE(error(header({{"count", 33}})).find("1 to 32"), std::string::npos);
+    EXPECT_NE(error(header({{"count", 0}})).find("1 to 32"), std::string::npos);
+    EXPECT_NE(error(header({{"count", "many"}})).find("no int param"), std::string::npos);
+    const json unbounded = json::array({{{"name", "many"}, {"type", "int"}, {"default", 4}}});
+    EXPECT_NE(error(header({{"count", "many"}}, unbounded)).find("\"max\""), std::string::npos);
+    const json bounded = json::array({{{"name", "many"}, {"type", "int"}, {"default", 4}, {"max", 16}}});
+    EXPECT_EQ(error(header({{"count", "many"}}, bounded)), "");
+    EXPECT_NE(error(header({{"radius", -1}})).find("radius"), std::string::npos);
+    EXPECT_NE(error(header({{"space", "world"}})).find("space"), std::string::npos);
+    EXPECT_NE(error(header({{"respectParts", 1}})).find("respectParts"), std::string::npos);
+    EXPECT_NE(error(header({{"within", "a b"}})).find("within"), std::string::npos);
+    EXPECT_NE(error(header({{"cout", 8}})).find("'cout'"), std::string::npos);
+    const ScriptNodeHeader read = scriptNodeHeader(header({{"count", 6}, {"radius", "amount"}, {"space", "current"}, {"within", "clumpId"}}));
+    ASSERT_TRUE(read.neighbors);
+    EXPECT_EQ(read.neighbors->count, 6);
+    EXPECT_EQ(read.neighbors->radiusParam, "amount");
+    EXPECT_FALSE(read.neighbors->rest);
+    EXPECT_EQ(read.neighbors->within, "clumpId");
+    // An int param as the count: its value, within its max.
+    const ScriptNodeHeader counted = scriptNodeHeader(header({{"count", "many"}}, bounded));
+    const auto in = straightStrands(6, 3);
+    const auto out = runNeighbors("per strand { channel.n = neighborsFound; }", {"channel.n"}, *in, *counted.neighbors,
+                                  counted.scriptParams, {number(3.0f)});
+    EXPECT_EQ(strandValue(*out, "n", 0), 3.0f);
+}
+
+TEST(ScriptNeighbors, KeepToPartsGroupsAndCoreStrands) {
+    // Parts: across the middle part of the plane (x = 0.5), never a neighbor.
+    const auto plane = test::makePlane(8);
+    PartSet set;
+    set.parts.push_back(PartSet::fromPoints("middle", {{0.5f, 0.0f, 0.0f}, {0.5f, 0.0f, 0.5f}, {0.5f, 0.0f, 1.0f}}, *plane));
+    const PartLines lines(set, *plane);
+    const auto in = strandsAt({{0.2f, 0.0f, 0.5f}, {0.45f, 0.0f, 0.5f}, {0.55f, 0.0f, 0.5f}, {0.8f, 0.0f, 0.5f}});
+    const std::string text = "per strand { channel.id0 = neighborId(0); channel.n = neighborsFound; }";
+    const auto parted = runNeighbors(text, {"channel.id0", "channel.n"}, *in, query(1), {}, {}, &lines);
+    EXPECT_EQ(strandValue(*parted, "id0", 1), 100.0f);  // not 102, nearer but across
+    EXPECT_EQ(strandValue(*parted, "id0", 2), 103.0f);
+    ScriptNeighbors free = query(1);
+    free.respectParts = false;
+    EXPECT_EQ(strandValue(*runNeighbors(text, {"channel.id0", "channel.n"}, *in, free, {}, {}, &lines), "id0", 1), 102.0f);
+    // Within: only strands of the same value of the channel (NaN: none).
+    auto grouped = std::make_shared<StrandSet>(*straightStrands(6, 3));
+    std::vector<float>& group = grouped->addStrandChannel("group");
+    group = {0.0f, 1.0f, 0.0f, 1.0f, 0.0f, std::nanf("")};
+    ScriptNeighbors within = query(1);
+    within.within = "group";
+    const auto byGroup = runNeighbors(text, {"channel.id0", "channel.n"}, *grouped, within);
+    EXPECT_EQ(strandValue(*byGroup, "id0", 0), 102.0f);
+    EXPECT_EQ(strandValue(*byGroup, "id0", 1), 103.0f);
+    EXPECT_EQ(strandValue(*byGroup, "n", 5), 0.0f);
+    // Only core strands are found (a preview finds the render's), though every strand looks.
+    auto thinned = std::make_shared<StrandSet>(*straightStrands(6, 3));
+    std::vector<float>& roles = thinned->addStrandChannel(kPreviewChannel);
+    roles = {1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f};
+    const auto core = runNeighbors(text, {"channel.id0", "channel.n"}, *thinned, query(1));
+    EXPECT_EQ(strandValue(*core, "id0", 0), 102.0f);  // not 101, nearer but not core
+    const float found = strandValue(*core, "id0", 3);  // a non-core strand finds core ones (2 and 4 tie)
+    EXPECT_TRUE(found == 102.0f || found == 104.0f) << found;
+}
+
+TEST(ScriptNeighbors, NothingPopsAsRootsMove) {
+    // Strand 0's neighbor mean as another strand walks past the others: no jumps.
+    float last = 0.0f;
+    float worst = 0.0f;
+    for (int step = 0; step <= 300; ++step) {
+        const float x = 0.5f + 0.01f * static_cast<float>(step);
+        const auto in = strandsAt({{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, {3.0f, 0.0f, 0.0f}, {x, 0.0f, 0.1f}});
+        const auto out = runNeighbors("per strand { channel.x = neighborMean(0).x; }", {"channel.x"}, *in, query(2));
+        const float now = strandValue(*out, "x", 0);
+        if (step > 0) worst = std::max(worst, std::abs(now - last));
+        last = now;
+    }
+    EXPECT_LT(worst, 0.05f);
+}
+
+TEST(ScriptNeighbors, TheSameOnAnyThreadCount) {
+    std::vector<Vec3f> roots;  // scattered over a square
+    for (std::uint64_t i = 0; i < 3000; ++i) roots.push_back({4.0f * unitFloat(hashCombine(i, 1)), 0.0f, 4.0f * unitFloat(hashCombine(i, 2))});
+    const auto in = strandsAt(roots, 8);
+    struct Context {
+        const StrandSet* in;
+        std::shared_ptr<StrandSet> out;
+    } context{in.get(), nullptr};
+    const auto many = runNeighbors("per point { P = mix(P, neighborMean(t), 0.5) + neighborShape(t) * 0.01; width = neighborDensity * 1e-6; }",
+                                   {"P", "width"}, *in, query(8));
+    runWithThreads(1, [](void* c) {
+        auto& ctx = *static_cast<Context*>(c);
+        ctx.out = runNeighbors("per point { P = mix(P, neighborMean(t), 0.5) + neighborShape(t) * 0.01; width = neighborDensity * 1e-6; }",
+                               {"P", "width"}, *ctx.in, query(8));
+    }, &context);
+    ASSERT_TRUE(context.out);
+    EXPECT_EQ(context.out->positions(), many->positions());
+    EXPECT_EQ(context.out->widths(), many->widths());
+}
+
+TEST(ScriptNeighbors, SeparateOpensGapsAndStrayMarkerFindsStrays) {
+    auto load = [](const std::string& id) {
+        std::ifstream file(shippedNodes() + "/" + id + ".glnode");
+        std::stringstream text;
+        text << file.rdbuf();
+        return scriptNodeHeader(text.str());
+    };
+    // Separate: two strands 0.02 apart, gap 0.1: their tips end about the gap apart.
+    const ScriptNodeHeader separate = load("groomlab.separate");
+    ASSERT_TRUE(separate.neighbors);
+    const auto pair = strandsAt({{0.0f, 0.0f, 0.0f}, {0.02f, 0.0f, 0.0f}, {3.0f, 0.0f, 0.0f}});
+    const auto apart = runNeighbors(separate.script, separate.writes, *pair, *separate.neighbors, separate.scriptParams,
+                                    {number(0.1f), number(1.0f)});
+    const float tips = (apart->strandPoints(1)[4] - apart->strandPoints(0)[4]).length();
+    EXPECT_GT(tips, 0.08f);
+    EXPECT_EQ(apart->strandPoints(0)[0], pair->strandPoints(0)[0]);  // roots kept
+    // Stray Marker: two clumps (tips together) and one strand left out between them.
+    const ScriptNodeHeader marker = load("groomlab.stray_marker");
+    ASSERT_TRUE(marker.neighbors);
+    auto clumps = std::make_shared<StrandSet>();
+    for (int i = 0; i < 11; ++i) {
+        const Vec3f root{0.1f * static_cast<float>(i), 0.0f, 0.0f};
+        const Vec3f tip = i == 5 ? Vec3f{0.5f, 1.0f, 0.0f} : Vec3f{i < 5 ? -0.5f : 1.5f, 1.0f, 0.0f};
+        clumps->addStrand(100 + static_cast<StrandId>(i), {root, (root + tip) * 0.5f, tip}, std::vector<float>(3, 0.01f));
+    }
+    const auto marked = runNeighbors(marker.script, marker.writes, *clumps, *marker.neighbors, marker.scriptParams, {number(1.5f)});
+    EXPECT_GT(strandValue(*marked, "stray", 5), 0.9f);
+    for (std::size_t s : {0u, 3u, 7u, 10u}) EXPECT_EQ(strandValue(*marked, "stray", s), 0.0f) << s;
+    EXPECT_EQ(marked->positions(), clumps->positions());
+}
+
 // ---- The node ----
 
 TEST(ScriptNode, RunsInAGraphWithItsParams) {
@@ -697,11 +912,17 @@ TEST(ScriptNodeFile, TheShippedScriptNodesDoWhatTheySay) {
             EXPECT_LT(b.widths()[b.strandBegin(3) + b.strandPointCount(3) - 1], a.widths()[a.strandBegin(3) + a.strandPointCount(3) - 1]);
         } else if (node.id == "groomlab.random_length") {
             EXPECT_GT(shorter / count, 0.5);
+        } else if (node.id == "groomlab.separate") {
+            EXPECT_GT(moved / count, 1e-4);  // bunched strands pushed apart (a random scatter has some)
+        } else if (node.id == "groomlab.stray_marker") {
+            EXPECT_EQ(b.positions(), a.positions());  // a channel alone
+            ASSERT_TRUE(b.strandChannel("stray"));
+            for (const float v : *b.strandChannel("stray")) EXPECT_TRUE(v >= 0.0f && v <= 1.0f) << v;
         } else {
             ADD_FAILURE() << "a shipped script node this test does not know";
         }
     }
-    EXPECT_EQ(scripts, 4u);
+    EXPECT_EQ(scripts, 6u);
 }
 
 }  // namespace

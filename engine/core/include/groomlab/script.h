@@ -34,6 +34,14 @@
 //               point block. A local is a number or a vector for good.
 //   Loops       for $i in 0 .. 8 { ... } runs $i = 0 to 7: bounds are whole numbers written out,
 //               or a whole-number param with a max. Nested loops are fine; no recursion.
+//   Neighbors   with a "neighbors" query in the header (ScriptNeighbors; docs/NEIGHBOR_QUERIES.md):
+//               the strands rooted nearest, found among the core strands (preview_core.h) and read
+//               as they came in. neighborsFound, neighborCount, nearestDistance, neighborSpacing,
+//               neighborDensity; neighborPoint(i, s), neighborRoot(i), neighborTip(i),
+//               neighborTangent(i, s), neighborDistance(i), neighborWeight(i), neighborLength(i),
+//               neighborRand(i), neighborId(i), neighborChannel(i, "name"),
+//               neighborPointChannel(i, "name", s); weighted: neighborMean(s), neighborShape(s),
+//               neighborAverage("name"). A place i at or past neighborsFound reads 0.
 // Every block run (a strand's, a point's) has a budget of kScriptStepBudget steps: a script past
 // it fails with an error, it never hangs. Results are the same on any thread count and machine.
 
@@ -49,6 +57,7 @@
 namespace groomlab {
 
 class GuideSet;
+class PartLines;
 class ScalarField;
 
 // A script's error: its message and where (1-based line and column of the script's text).
@@ -77,6 +86,22 @@ struct ScriptParam {
     std::optional<double> max;  // an int's: a loop it bounds runs to it at most
 };
 
+// A script node's neighbor query (its header's "neighbors"): for each strand, up to `count` other
+// core strands rooted nearest, within `radius` where one is set, compared at the roots on the
+// scalp's rest pose (`rest`, else where they are), never across a part (`respectParts`) nor, with
+// `within`, from another value of that strand channel. Each neighbor's weight fades to 0 at the
+// query's edge (the radius, or the next strand past the list), so none pops in or out.
+constexpr int kMaxNeighborCount = 32;
+struct ScriptNeighbors {
+    int count = 8;            // 1 to kMaxNeighborCount, or:
+    std::string countParam;   // an int param with a max of kMaxNeighborCount at most
+    float radius = 0.0f;      // 0: none, or:
+    std::string radiusParam;  // a number or length param (a mappable one: per strand)
+    bool rest = true;
+    bool respectParts = true;
+    std::string within;       // a strand channel ("" none)
+};
+
 // The names a script reads as built-in (a param may not take one), and the functions a script
 // has beyond an expression's (editors list them).
 const std::vector<std::string>& scriptBuiltinNames();
@@ -85,8 +110,10 @@ const std::vector<ExpressionFunction>& scriptFunctions();
 class Script {
 public:
     Script() = default;
-    // Compiles; throws ScriptError. `writes`: "P", "width", "color", "channel.<name>".
-    Script(const std::string& text, const std::vector<ScriptParam>& params, const std::vector<std::string>& writes);
+    // Compiles; throws ScriptError. `writes`: "P", "width", "color", "channel.<name>". The
+    // neighbor names read only with a query (`neighbors`).
+    Script(const std::string& text, const std::vector<ScriptParam>& params, const std::vector<std::string>& writes,
+           const std::optional<ScriptNeighbors>& neighbors = std::nullopt);
 
     bool valid() const { return impl_ != nullptr; }
     bool writesPoints() const;
@@ -97,6 +124,7 @@ public:
     bool readsGuides() const;
     bool readsTime() const;
     bool readsLongest() const;  // `longest`: a value of the whole set
+    bool readsNeighbors() const;  // other strands, through its neighbor query
     std::vector<std::string> channelsRead() const;  // channels it reads by name
 
     // A param's value for a run, in the params' order.
@@ -108,6 +136,7 @@ public:
     struct Inputs {
         const ScalpMesh* scalp = nullptr;
         const GuideSet* guides = nullptr;
+        const PartLines* parts = nullptr;  // the groom's parts, for a neighbor query's respectParts
         std::vector<Value> params;
     };
     // Runs on `out`, a copy of `in` (the same strands; for an incremental run its written arrays

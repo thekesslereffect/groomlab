@@ -3659,6 +3659,16 @@ void NodeGraphView::openScriptEditor(const std::string& node) {
     written->setToolTip(tr("The outputs the script may assign"));
     layout->addWidget(written);
     scriptFields_[QStringLiteral("writes")] = written;
+    // The neighbor query's count (the header's "neighbors"; its other fields kept): empty, none.
+    const nlohmann::json query = definition.value("neighbors", nlohmann::json());
+    const nlohmann::json counted = query.is_object() ? query.value("count", nlohmann::json(8)) : nlohmann::json();
+    auto* neighbors = new QLineEdit(counted.is_null() ? QString() : QString::fromStdString(counted.is_string() ? counted.get<std::string>() : counted.dump()),
+                                    scriptEditor_);
+    neighbors->setObjectName(QStringLiteral("scriptNodeNeighbors"));
+    neighbors->setPlaceholderText(tr("Neighbors it reads: 1 to 32, or an int param's name (empty: none)"));
+    neighbors->setToolTip(tr("How many nearby strands each strand reads, for neighborPoint, neighborMean..."));
+    layout->addWidget(neighbors);
+    scriptFields_[QStringLiteral("neighbors")] = neighbors;
     auto* code = new QPlainTextEdit(QString::fromStdString(definition.value("script", std::string())), scriptEditor_);
     code->setObjectName(QStringLiteral("scriptNodeCode"));
     QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -3696,6 +3706,7 @@ void NodeGraphView::openScriptEditor(const std::string& node) {
     connect(scriptPause_, &QTimer::timeout, this, [this] { applyScriptEditor(); });
     connect(label, &QLineEdit::textEdited, scriptPause_, qOverload<>(&QTimer::start));
     connect(written, &QLineEdit::textEdited, scriptPause_, qOverload<>(&QTimer::start));
+    connect(neighbors, &QLineEdit::textEdited, scriptPause_, qOverload<>(&QTimer::start));
     connect(code, &QPlainTextEdit::textChanged, scriptPause_, qOverload<>(&QTimer::start));
     connect(save, &QPushButton::clicked, this, [this] { saveScriptEditor(false); });
     connect(saveNew, &QPushButton::clicked, this, [this] { saveScriptEditor(true); });
@@ -3741,6 +3752,17 @@ QString NodeGraphView::applyScriptEditor() {
         if (!w.trimmed().isEmpty()) writes.push_back(w.trimmed().toStdString());
     }
     definition["writes"] = writes;
+    const QString counted = scriptEditorField(QStringLiteral("neighbors")).trimmed();
+    if (counted.isEmpty()) {
+        definition.erase("neighbors");
+    } else {
+        nlohmann::json query = definition.value("neighbors", nlohmann::json::object());
+        if (!query.is_object()) query = nlohmann::json::object();
+        bool whole = false;
+        const int count = counted.toInt(&whole);
+        query["count"] = whole ? nlohmann::json(count) : nlohmann::json(counted.toStdString());
+        definition["neighbors"] = query;
+    }
     definition["script"] = scriptEditorField(QStringLiteral("script")).toStdString();
     // Its errors (each "line L, column C: ..."), the line of the first tinted; none: the node takes it.
     std::string error;

@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Neighbor queries in script nodes: design
 
-Status: proposal, 2026-12-06. Not built. This is the "next" item of docs/CUSTOM_NODES.md (open
-question 1). It replaces that page's first sketch, `neighbors(radius, count)` as a free function,
+Status: N1 built 2026-12-06 (the query, CPU, full runs; Separate and Stray Marker ship). N2-N4
+not built. This is the "next" item of docs/CUSTOM_NODES.md (open question 1). It replaces that page's first sketch, `neighbors(radius, count)` as a free function,
 with a query the node declares once. Why is under "Decisions".
 
 ## Goal
@@ -59,8 +59,8 @@ come in PointIndex's fixed order. Every block of that strand then reads the same
 
 | Name | Kind | Meaning |
 | --- | --- | --- |
-| `neighbors` | number | How many were found: 0 to `count`. |
-| `neighborCount` | number | The header's `count`. It is fixed when the script compiles, so it can bound a loop: `for $i in 0 .. neighborCount { if ($i < neighbors) { ... } }`. |
+| `neighborsFound` | number | How many were found: 0 to `count`. |
+| `neighborCount` | number | The header's `count`. It is fixed when the script compiles, so it can bound a loop: `for $i in 0 .. neighborCount { if ($i < neighborsFound) { ... } }`. |
 
 ### One neighbor, by its place `i` (0 is the nearest)
 
@@ -76,7 +76,7 @@ come in PointIndex's fixed order. Every block of that strand then reads the same
 | `neighborChannel(i, "name")` | Its strand channel. The name is written out, as `map("name")` is, and bound when the script compiles. |
 | `neighborPointChannel(i, "name", s)` | Its point channel at arc share `s`. |
 
-A place at or past `neighbors` reads 0 (a zero vector for the vector functions). It is never an
+A place at or past `neighborsFound` reads 0 (a zero vector for the vector functions). It is never an
 error, so a loop to `neighborCount` is safe.
 
 ### The group, weighted (no loop needed)
@@ -90,8 +90,8 @@ their order, closest first, with `neighborWeight`. The sums are therefore determ
 | `neighborShape(s)` | Their mean shape carried onto this strand: `root +` the weighted mean of `neighborPoint(i, s) - neighborRoot(i)`, each offset turned from that neighbor's root normal to this strand's (BlendNeighbors' rule). |
 | `neighborAverage("name")` | The weighted mean of a strand channel. |
 | `nearestDistance` | `neighborDistance(0)`: how alone this strand is. |
-| `spacing` | The mean root distance to the neighbors found. |
-| `density` | Core strands per unit area around the root: `neighbors / (π d²)`, where `d` is the farthest neighbor's distance (or `radius`, when one is set). In core strands, so a preview reads the render's value. |
+| `neighborSpacing` | The mean root distance to the neighbors found. |
+| `neighborDensity` | Core strands per unit area around the root: `neighborsFound / (π d²)`, where `d` is the farthest neighbor's distance (or `radius`, when one is set). In core strands, so a preview reads the render's value. |
 
 ### The weight
 
@@ -113,21 +113,29 @@ These are short enough to ship as example nodes. The first two are the first ver
 per point {
     $push = [0, 0, 0];
     for $i in 0 .. neighborCount {
-        if ($i < neighbors) {
+        if ($i < neighborsFound) {
             $away = P - neighborPoint($i, t);
             $d = length($away);
-            if ($d < $gap) { $push += normalize($away) * ($gap - $d) * neighborWeight($i); }
+            if ($d < $gap && $d > 0) { $push += normalize($away) * ($gap - $d) * neighborWeight($i); }
         }
     }
     P += $push * $strength * t;
 }
 ```
 
-**Stray marker**: writes a `stray` channel (1 where a strand sits far from all others) for Color,
-Width or a Flyaway's mask downstream (`writes: ["channel.stray"]`):
+**Stray marker**: writes a `stray` channel (1 where a strand's tip sits apart from every
+neighbor's tip: left out of the clumps) for Color, Width or a Flyaway's mask downstream
+(`writes: ["channel.stray"]`, param `apart`). Root distances alone cannot tell (the nearest root is
+never farther than the mean), so it compares tips, in root spacings:
 
 ```
-per strand { channel.stray = smoothstep(nearestDistance / spacing, 1.5, 3); }
+per strand {
+    $alone = 1e9;
+    for $i in 0 .. neighborCount {
+        if ($i < neighborsFound) { $alone = min($alone, length(neighborTip($i) - tip)); }
+    }
+    channel.stray = neighborsFound > 0 ? smoothstep($alone / max(neighborSpacing, 1e-6), $apart, 2 * $apart) : 0;
+}
 ```
 
 **Coherent frizz**: noise whose phase is averaged over neighbors, so nearby strands frizz
@@ -137,7 +145,7 @@ together and far ones differ:
 per strand {
     $shared = 0;
     for $i in 0 .. neighborCount { $shared += neighborRand($i) * neighborWeight($i); }
-    $phase = mix(rand, neighbors > 0 ? $shared : rand, $coherence) * 6.2832;
+    $phase = mix(rand, neighborsFound > 0 ? $shared : rand, $coherence) * 6.2832;
 }
 per point {
     $side = normalize(cross(tangent, N));
@@ -157,7 +165,7 @@ per point { P = mix(P, neighborMean(t), $amount * smoothstep(t, 0, 1)); }
 
 ```
 per strand {
-    $sparse = 1 - clamp(density / $fullDensity, 0, 1);
+    $sparse = 1 - clamp(neighborDensity / $fullDensity, 0, 1);
     width *= 1 - 0.5 * $sparse;
     color = mix(color, color * 1.2, $sparse);
 }
@@ -166,8 +174,10 @@ per strand {
 ## How it runs
 
 **Index.** One PointIndex (point_index.h) is built over the core strands' roots, in the query's
-`space`. With `respectParts` or `within`, one index is built per side or group (BlendNeighbors'
-`group.index`). Strand arc shares are worked out once for all core strands, so `neighborPoint` is
+`space`. With `within`, one index is built per group (BlendNeighbors' `group.index`). With
+`respectParts`, more candidates are searched and those across a hard part skipped; across a soft
+part a neighbor's weight is scaled by what the part lets through (`PartLines::crossing`), as
+BlendNeighbors does. Strand arc shares are worked out once for all core strands, so `neighborPoint` is
 a lookup and an interpolation (`pointAlong`, as `guidePoint` does).
 
 **Lists.** Before any block runs, every strand's list is found in parallel into flat arrays:
@@ -175,7 +185,8 @@ a lookup and an interpolation (`pointAlong`, as `guidePoint` does).
 through the frame (`script::Frame`), as they read the guide arrays today. The same arrays can later
 go to the GPU unchanged.
 
-**Budget.** A neighbor function counts as one step. An aggregate counts as `neighbors` steps.
+**Budget.** A neighbor function counts as one step, an aggregate too (as built: its work is
+bounded by the count, 32 at most, so it cannot run away).
 The step budget per block run (kScriptStepBudget) is unchanged, so a script looping over 32
 neighbors per point still stops long before a hang.
 
@@ -229,7 +240,7 @@ still deterministic.
   full run.
 - **No popping:** moving one root across the edge of another strand's list changes that strand's
   result continuously (a small step in, a small step out).
-- **Bounds:** places past `neighbors` read 0; `count` 33 or an unbounded int param is a header
+- **Bounds:** places past `neighborsFound` read 0; `count` 33 or an unbounded int param is a header
   error with its message; a channel name that does not reach the node gets the usual "reads 0"
   note.
 - **Parts and within:** no neighbor is ever across a part, or from another `within` group.
@@ -248,9 +259,13 @@ still deterministic.
 
 ## Decisions taken in this design
 
-- **American spelling** (decided 2026-12-06): `neighbors`, `neighborPoint` and so on, as the
-  built-in BlendNeighbors node and its `neighbors` param, XGen and Houdini spell it. Fixed before
-  anything ships, since renaming afterwards would break shared nodes.
+- **American spelling** (decided 2026-12-06): `neighborPoint` and so on, as the built-in
+  BlendNeighbors node and its `neighbors` param, XGen and Houdini spell it. Fixed before anything
+  ships, since renaming afterwards would break shared nodes.
+- **Every name starts `neighbor`** (or `nearest`), decided when built: the plain `neighbors`,
+  `spacing` and `density` first written here would have taken names node writers give their
+  params (a param may not take a built-in's name). So: `neighborsFound`, `neighborSpacing`,
+  `neighborDensity`.
 - **Declared, not called.** The first sketch made `neighbors(radius, count)` a function a script
   calls anywhere. Declaring the query in the header instead means one search per strand, not one per
   call, and that cost is known before the node runs. Loops over neighbors get a bound fixed when

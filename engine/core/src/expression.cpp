@@ -902,6 +902,7 @@ struct ScriptMode {
     const std::vector<script::ParamInfo>* params = nullptr;
     std::set<std::string> writes;  // the header's "writes"
     script::Program* program = nullptr;
+    const ScriptNeighbors* neighbors = nullptr;  // the node's neighbor query (null: none)
     bool pointBlock = false;  // compiling the per point block
     struct Var {
         std::uint16_t slot = 0;
@@ -1965,7 +1966,7 @@ private:
     // A function's name GroomLab has built in (a def can't take it).
     bool builtinFunction(const std::string& name) const {
         if (name == "getVar" || name == "printf" || name == "sprintf") return true;
-        if (script_ && (name == "strandPoint" || name == "guidePoint" || name == "scalpNormal" || name == "closestOnScalp")) return true;
+        if (script_ && scriptFunction(name)) return true;
         const std::string canonical = canonicalFunction(name);
         for (const FnInfo& f : kFns) {
             if (canonical == f.name) return true;
@@ -2494,48 +2495,171 @@ private:
             *type = loaded(program.paramSlots[index], param->width == 3 ? kVector : kNumber, component, "$" + base);
             return true;
         }
+        if (component < 0 && neighborVariable(base, type)) return true;
         return false;
+    }
+
+    // A script's own functions: their arguments ('s' a number, 'v' a vector, a number made one,
+    // 't' a channel's name in text, kept in the op's channel) and whether they give a vector.
+    struct ScriptFn {
+        const char* name;
+        script::Function code;
+        const char* args;
+        bool vector;
+    };
+    static const ScriptFn* scriptFunction(const std::string& name) {
+        static const ScriptFn kScriptFns[] = {
+            {"strandPoint", script::kStrandPoint, "s", true},
+            {"guidePoint", script::kGuidePoint, "s", true},
+            {"scalpNormal", script::kScalpNormal, "v", true},
+            {"closestOnScalp", script::kClosestOnScalp, "v", true},
+            {"neighborPoint", script::kNeighborPoint, "ss", true},
+            {"neighborRoot", script::kNeighborRoot, "s", true},
+            {"neighborTip", script::kNeighborTip, "s", true},
+            {"neighborTangent", script::kNeighborTangent, "ss", true},
+            {"neighborDistance", script::kNeighborDistance, "s", false},
+            {"neighborWeight", script::kNeighborWeight, "s", false},
+            {"neighborLength", script::kNeighborLength, "s", false},
+            {"neighborRand", script::kNeighborRand, "s", false},
+            {"neighborId", script::kNeighborId, "s", false},
+            {"neighborChannel", script::kNeighborChannel, "st", false},
+            {"neighborPointChannel", script::kNeighborPointChannel, "sts", false},
+            {"neighborMean", script::kNeighborMean, "s", true},
+            {"neighborShape", script::kNeighborShape, "s", true},
+            {"neighborAverage", script::kNeighborAverage, "t", false},
+        };
+        for (const ScriptFn& f : kScriptFns) {
+            if (name == f.name) return &f;
+        }
+        return nullptr;
+    }
+    static bool neighborFunction(script::Function code) { return code >= script::kNeighborsFound; }
+    // A name or call that reads the node's neighbor query: an error without one.
+    void needNeighbors(const std::string& name) {
+        if (!script_->neighbors) {
+            fail(name + " reads the node's neighbors: declare a query in its header, \"neighbors\": {\"count\": 8}");
+        }
+        script_->program->readsNeighbors = true;
+    }
+    // The neighbor variables (no arguments), read through ScriptCall; neighborCount is the
+    // query's count. False for another name.
+    bool neighborVariable(const std::string& name, Ty* type) {
+        static const std::pair<const char*, script::Function> kVars[] = {{"neighborsFound", script::kNeighborsFound},
+                                                                         {"nearestDistance", script::kNearestDistance},
+                                                                         {"neighborSpacing", script::kNeighborSpacing},
+                                                                         {"neighborDensity", script::kNeighborDensity}};
+        if (name == "neighborCount") {
+            needNeighbors(name);
+            neighborCountValue();
+            *type = kNumber;
+            return true;
+        }
+        for (const auto& [var, code] : kVars) {
+            if (name != var) continue;
+            needNeighbors(name);
+            Op op = makeOp(Op::ScriptCall, static_cast<std::uint8_t>(code));
+            op.args = 0;
+            op.results = 1;
+            emit(op);
+            *type = kNumber;
+            return true;
+        }
+        return false;
+    }
+    // The query's count: written out, or its int param's value (at most its max).
+    void neighborCountValue() {
+        const ScriptNeighbors& q = *script_->neighbors;
+        std::size_t index = 0;
+        const script::ParamInfo* param = q.countParam.empty() ? nullptr : scriptParam(q.countParam, &index);
+        if (!param) {
+            emit(makeOp(Op::Number, 0, static_cast<float>(q.count)));
+            return;
+        }
+        emitLoad(script_->program->paramSlots[index], 1);
+        emit(makeOp(Op::Number, 0, std::min(param->loopMax, static_cast<float>(kMaxNeighborCount))));
+        Op op = makeOp(Op::Call, kMin);
+        op.args = 2;
+        emit(op);
+    }
+    // A channel read off neighbors: its index among the program's.
+    std::uint16_t neighborChannel(const std::string& name) {
+        std::vector<std::string>& names = script_->program->neighborChannels;
+        auto it = std::find(names.begin(), names.end(), name);
+        if (it == names.end()) {
+            names.push_back(name);
+            it = names.end() - 1;
+        }
+        return static_cast<std::uint16_t>(it - names.begin());
     }
 
     // A script function or a ramp param's call; false for one it leaves to call().
     bool scriptCall(const std::string& name, const Applied* applied, Ty* type) {
         script::Program& program = *script_->program;
-        int fn = -1;
-        Ty argType = kNumber, result = kVector;
         std::size_t ramp = 0;
-        if (name == "strandPoint") {
-            fn = script::kStrandPoint;
-        } else if (name == "guidePoint") {
-            fn = script::kGuidePoint;
-            program.readsGuides = true;
-        } else if (name == "scalpNormal" || name == "closestOnScalp") {
-            fn = name == "scalpNormal" ? script::kScalpNormal : script::kClosestOnScalp;
-            argType = kVector;
-            program.readsScalp = true;
-        } else if (const script::ParamInfo* param = scriptParam(name, &ramp); param && param->ramp) {
-            fn = script::kRampParam;
-            ramp = program.paramSlots[ramp];
-            result = kNumber;
+        if (const script::ParamInfo* param = scriptParam(name, &ramp); param && param->ramp) {
+            // $name(x): one number.
+            Ty given = kNumber;
+            if (applied) {
+                given = applied->type;
+                if (!accept(")")) fail(name + " takes one argument");
+            } else {
+                if (accept(")")) fail(name + " takes one argument");
+                given = expression();
+                if (!accept(")")) fail(name + " takes one argument: expected ')'");
+            }
+            if (given == kVector) fail(name + "'s argument is a number, not a vector");
+            Op op = makeOp(Op::ScriptCall, static_cast<std::uint8_t>(script::kRampParam));
+            op.args = 1;
+            op.results = 1;
+            op.channel = static_cast<std::uint16_t>(program.paramSlots[ramp]);
+            emit(op);
+            *type = kNumber;
+            return true;
         }
-        if (fn < 0) return false;
-        // One argument (or the value an -> applies it to).
-        Ty given = kNumber;
-        if (applied) {
-            given = applied->type;
-            if (!accept(")")) fail(name + " takes one argument");
-        } else {
-            if (accept(")")) fail(name + " takes one argument");
-            given = expression();
-            if (!accept(")")) fail(name + " takes one argument: expected ')'");
+        const ScriptFn* fn = scriptFunction(name);
+        if (!fn) return false;
+        if (neighborFunction(fn->code)) needNeighbors(name);
+        if (fn->code == script::kGuidePoint) program.readsGuides = true;
+        if (fn->code == script::kScalpNormal || fn->code == script::kClosestOnScalp) program.readsScalp = true;
+        const std::size_t want = std::strlen(fn->args);
+        const std::string takes = name + " takes " +
+                                  (want == 1 ? std::string("one argument") : std::to_string(want) + " arguments") + " (" +
+                                  [&] {
+                                      std::string out;
+                                      for (std::size_t k = 0; k < want; ++k) {
+                                          if (k) out += ", ";
+                                          out += fn->args[k] == 's' ? "a number" : (fn->args[k] == 'v' ? "a point" : "a channel's name in quotes");
+                                      }
+                                      return out;
+                                  }() + ")";
+        std::size_t slots = 0;
+        std::uint16_t channel = 0;
+        for (std::size_t k = 0; k < want; ++k) {
+            const char kind = fn->args[k];
+            if (k == 0 && applied) {
+                if (kind == 't') fail(name + " takes a channel's name in quotes first; -> can't give it one");
+            } else {
+                if (k > 0 && !accept(",")) fail(takes);
+                if (k == 0 && peek(')')) fail(takes);
+            }
+            if (kind == 't') {
+                std::string text;
+                if (!textValue(&text)) fail(takes);
+                channel = neighborChannel(text);
+                continue;
+            }
+            const Ty given = k == 0 && applied ? applied->type : expression();
+            if (kind == 's' && given == kVector) fail("argument " + std::to_string(k + 1) + " of " + name + " is a number, not a vector");
+            if (kind == 'v' && given == kNumber) emit(makeOp(Op::Splat));
+            slots += kind == 'v' ? 3 : 1;
         }
-        if (argType == kNumber && given == kVector) fail(name + "'s argument is a number, not a vector");
-        if (argType == kVector && given == kNumber) emit(makeOp(Op::Splat));
-        Op op = makeOp(Op::ScriptCall, static_cast<std::uint8_t>(fn));
-        op.args = static_cast<std::uint8_t>(argType == kVector ? 3 : 1);
-        op.results = static_cast<std::uint8_t>(result == kVector ? 3 : 1);
-        op.channel = static_cast<std::uint16_t>(ramp);
+        if (!accept(")")) fail(takes + ": expected ')'");
+        Op op = makeOp(Op::ScriptCall, static_cast<std::uint8_t>(fn->code));
+        op.args = static_cast<std::uint8_t>(slots);
+        op.results = static_cast<std::uint8_t>(fn->vector ? 3 : 1);
+        op.channel = channel;
         emit(op);
-        *type = result;
+        *type = fn->vector ? kVector : kNumber;
         return true;
     }
 
@@ -2719,6 +2843,11 @@ private:
         }
         std::string name;
         if (!readName(name)) fail("a loop's bounds are whole numbers written out, for $i in 0 .. 8 (or a whole-number param)");
+        if (name == "neighborCount") {  // the neighbor query's count: at most kMaxNeighborCount
+            needNeighbors(name);
+            neighborCountValue();
+            return;
+        }
         std::size_t index = 0;
         const script::ParamInfo* param = scriptParam(name, &index);
         if (!param || !param->loopBound) {
@@ -3343,8 +3472,65 @@ Vec3f pointAlong(const Vec3f* points, const float* arc, std::size_t n, float t) 
 
 namespace {
 
-// A script function (ScriptCall): reads its argument from `a`, writes its result there; the slots
-// it wrote.
+// The direction at arc share t of a polyline (its span's there), unit length.
+Vec3f tangentAlong(const Vec3f* points, const float* arc, std::size_t n, float t) {
+    if (n < 2 || !points) return {0.0f, 1.0f, 0.0f};
+    std::size_t i = 0;
+    if (t >= arc[n - 1]) {
+        i = n - 2;
+    } else if (t > arc[0]) {
+        i = std::min(static_cast<std::size_t>(std::upper_bound(arc, arc + n, t) - arc) - 1, n - 2);
+    }
+    const Vec3f d = points[i + 1] - points[i];
+    const float l = d.length();
+    return l > 0.0f ? d * (1.0f / l) : Vec3f{0.0f, 1.0f, 0.0f};
+}
+
+// v turned by the rotation that takes unit `from` to unit `to` (the shortest one); v itself when
+// either is zero or they point opposite ways.
+Vec3f carried(const Vec3f& v, const Vec3f& from, const Vec3f& to) {
+    if (from.length() < 0.5f || to.length() < 0.5f) return v;
+    const Vec3f axis = from.cross(to);
+    const float c = from.dot(to);
+    if (c < -0.9999f) return v;
+    // Rodrigues, without the angle: v c + (k x v) + k (k . v) / (1 + c), k = from x to.
+    return v * c + axis.cross(v) + axis * (axis.dot(v) / (1.0f + c));
+}
+
+// Neighbor i of the frame's strand (its place in the list): its strand and entry, or false.
+bool neighborAt(const Frame& f, float place, std::size_t* strand, std::size_t* entry) {
+    const Neighbors* nb = f.neighbors;
+    if (!nb || f.strand + 1 >= nb->offsets.size() || !(place >= 0.0f)) return false;
+    const std::size_t begin = nb->offsets[f.strand], end = nb->offsets[f.strand + 1];
+    if (!(place < static_cast<float>(end - begin))) return false;
+    *entry = begin + static_cast<std::size_t>(place);
+    *strand = nb->found[*entry];
+    return true;
+}
+// Strand g's point at arc share t, as it came in.
+Vec3f neighborPointAt(const Neighbors& nb, std::size_t g, float t) {
+    const StrandSet& in = *nb.strands;
+    return pointAlong(in.strandPoints(g), nb.arc.data() + in.strandBegin(g), in.strandPointCount(g), t);
+}
+// A channel off strand g: its strand channel, else its point channel at arc share t (by the
+// nearest point), else 0.
+float neighborChannelAt(const Neighbors& nb, std::uint16_t channel, std::size_t g, float t) {
+    const std::vector<float>* strand = channel < nb.channels.size() ? nb.channels[channel] : nullptr;
+    if (strand) return g < strand->size() ? (*strand)[g] : 0.0f;
+    const std::vector<float>* point = channel < nb.pointChannels.size() ? nb.pointChannels[channel] : nullptr;
+    if (!point) return 0.0f;
+    const StrandSet& in = *nb.strands;
+    const std::size_t n = in.strandPointCount(g), begin = in.strandBegin(g);
+    if (n == 0) return 0.0f;
+    const float* arc = nb.arc.data() + begin;
+    std::size_t i = static_cast<std::size_t>(std::lower_bound(arc, arc + n, t) - arc);
+    if (i >= n) i = n - 1;
+    if (i > 0 && t - arc[i - 1] < arc[i] - t) --i;
+    return begin + i < point->size() ? (*point)[begin + i] : 0.0f;
+}
+
+// A script function (ScriptCall): reads its arguments from `a`, writes its result there; the
+// slots it wrote.
 std::size_t scriptFn(const Op& op, float* a, const Frame& f) {
     auto put = [&](const Vec3f& v) {
         a[0] = v.x;
@@ -3352,7 +3538,87 @@ std::size_t scriptFn(const Op& op, float* a, const Frame& f) {
         a[2] = v.z;
         return std::size_t{3};
     };
+    auto number = [&](float v) {
+        a[0] = v;
+        return std::size_t{1};
+    };
+    const Neighbors* nb = f.neighbors;
+    const std::size_t begin = nb && f.strand + 1 < nb->offsets.size() ? nb->offsets[f.strand] : 0;
+    const std::size_t end = nb && f.strand + 1 < nb->offsets.size() ? nb->offsets[f.strand + 1] : 0;
+    std::size_t g = 0, e = 0;
     switch (op.code) {
+        case kNeighborsFound: return number(static_cast<float>(end - begin));
+        case kNearestDistance: return number(end > begin ? nb->distances[begin] : 0.0f);
+        case kNeighborSpacing: {
+            float sum = 0.0f;
+            for (std::size_t k = begin; k < end; ++k) sum += nb->distances[k];
+            return number(end > begin ? sum / static_cast<float>(end - begin) : 0.0f);
+        }
+        case kNeighborDensity: {
+            const float r = nb && f.strand < nb->reach.size() ? nb->reach[f.strand] : 0.0f;
+            return number(end > begin && r > 0.0f ? static_cast<float>(end - begin) / (3.14159265f * r * r) : 0.0f);
+        }
+        case kNeighborPoint: return put(neighborAt(f, a[0], &g, &e) ? neighborPointAt(*nb, g, a[1]) : Vec3f{});
+        case kNeighborRoot:
+        case kNeighborTip: {
+            if (!neighborAt(f, a[0], &g, &e)) return put(Vec3f{});
+            const std::size_t n = nb->strands->strandPointCount(g);
+            const Vec3f* pts = nb->strands->strandPoints(g);
+            return put(n == 0 ? Vec3f{} : (op.code == kNeighborRoot ? pts[0] : pts[n - 1]));
+        }
+        case kNeighborTangent: {
+            if (!neighborAt(f, a[0], &g, &e)) return put(Vec3f{});
+            const StrandSet& in = *nb->strands;
+            return put(tangentAlong(in.strandPoints(g), nb->arc.data() + in.strandBegin(g), in.strandPointCount(g), a[1]));
+        }
+        case kNeighborDistance: return number(neighborAt(f, a[0], &g, &e) ? nb->distances[e] : 0.0f);
+        case kNeighborWeight: return number(neighborAt(f, a[0], &g, &e) ? nb->weights[e] : 0.0f);
+        case kNeighborLength: return number(neighborAt(f, a[0], &g, &e) ? nb->lengths[g] : 0.0f);
+        case kNeighborRand:
+            return number(neighborAt(f, a[0], &g, &e) ? unitFloat(hashCombine(nb->strands->ids()[g], 0xE7A1)) : 0.0f);
+        case kNeighborId:
+            return number(neighborAt(f, a[0], &g, &e) ? static_cast<float>(nb->strands->ids()[g] & 0xFFFFFFu) : 0.0f);
+        case kNeighborChannel: return number(neighborAt(f, a[0], &g, &e) ? neighborChannelAt(*nb, op.channel, g, 0.0f) : 0.0f);
+        case kNeighborPointChannel:
+            return number(neighborAt(f, a[0], &g, &e) ? neighborChannelAt(*nb, op.channel, g, a[1]) : 0.0f);
+        case kNeighborMean:
+        case kNeighborShape: {
+            // Weighted, nearest first; the strand's own point where no neighbor weighs anything.
+            const float t = a[0];
+            const Vec3f own = pointAlong(f.points, f.arc, f.pointCount, t);
+            if (!nb) return put(own);
+            const Vec3f root = f.pointCount ? f.points[0] : Vec3f{};
+            const Vec3f normal = f.strand < nb->normals.size() ? nb->normals[f.strand] : Vec3f{};
+            Vec3f sum{};
+            float total = 0.0f;
+            for (std::size_t k = begin; k < end; ++k) {
+                const float w = nb->weights[k];
+                if (!(w > 0.0f)) continue;
+                const std::size_t h = nb->found[k];
+                const Vec3f p = neighborPointAt(*nb, h, t);
+                if (op.code == kNeighborMean) {
+                    sum = sum + p * w;
+                } else {
+                    const Vec3f* pts = nb->strands->strandPoints(h);
+                    const Vec3f from = nb->strands->strandPointCount(h) ? pts[0] : p;
+                    sum = sum + carried(p - from, nb->normals[h], normal) * w;
+                }
+                total += w;
+            }
+            if (!(total > 0.0f)) return put(own);
+            return put(op.code == kNeighborMean ? sum * (1.0f / total) : root + sum * (1.0f / total));
+        }
+        case kNeighborAverage: {
+            float sum = 0.0f, total = 0.0f;
+            for (std::size_t k = begin; k < end; ++k) {
+                const float w = nb->weights[k];
+                if (!(w > 0.0f)) continue;
+                sum += neighborChannelAt(*nb, op.channel, nb->found[k], 0.0f) * w;
+                total += w;
+            }
+            if (total > 0.0f) return number(sum / total);
+            return number(nb ? neighborChannelAt(*nb, op.channel, f.strand, 0.0f) : 0.0f);  // its own
+        }
         case kStrandPoint: return put(pointAlong(f.points, f.arc, f.pointCount, a[0]));
         case kGuidePoint:
             if (f.guideCount) return put(pointAlong(f.guidePoints, f.guideArc, f.guideCount, a[0]));
@@ -3376,7 +3642,8 @@ std::size_t scriptFn(const Op& op, float* a, const Frame& f) {
 
 }  // namespace
 
-Program compile(const std::string& text, const std::vector<ParamInfo>& params, const std::vector<std::string>& writes) {
+Program compile(const std::string& text, const std::vector<ParamInfo>& params, const std::vector<std::string>& writes,
+                const ScriptNeighbors* neighbors) {
     Program program;
     const ExpressionEnvironment* environment = ExpressionEnvironmentScope::current();
     if (environment) {
@@ -3403,6 +3670,7 @@ Program compile(const std::string& text, const std::vector<ParamInfo>& params, c
     ScriptMode mode;
     mode.params = &params;
     mode.program = &program;
+    mode.neighbors = neighbors;
     mode.writes.insert(writes.begin(), writes.end());
     std::vector<Op> unused;
     const std::vector<std::pair<std::string, float>> constants;
@@ -3535,6 +3803,7 @@ const std::vector<std::string>& scriptBuiltinNames() {
         for (const Alias& a : kVariableAliases) out.push_back(a.from);
         out.push_back("F");
         out.push_back("pi");
+        for (const char* n : {"neighborsFound", "neighborCount", "nearestDistance", "neighborSpacing", "neighborDensity"}) out.push_back(n);
         return out;
     }();
     return names;
@@ -3546,6 +3815,21 @@ const std::vector<ExpressionFunction>& scriptFunctions() {
         {"guidePoint", "s", "The strand's guide (the guides input's, rooted nearest) at arc share s", 1, 1, true, false},
         {"scalpNormal", "p", "The scalp's normal at the point nearest p", 1, 1, true, false},
         {"closestOnScalp", "p", "The scalp's point nearest p", 1, 1, true, false},
+        // With a neighbor query in the header ("neighbors"): i is a place in the list, 0 the nearest.
+        {"neighborPoint", "i, s", "Neighbor i at arc share s (0 root to 1 tip), as it came in", 2, 2, true, false},
+        {"neighborRoot", "i", "Neighbor i's root", 1, 1, true, false},
+        {"neighborTip", "i", "Neighbor i's tip", 1, 1, true, false},
+        {"neighborTangent", "i, s", "Neighbor i's direction at arc share s", 2, 2, true, false},
+        {"neighborDistance", "i", "Root to root, to neighbor i (in the query's space)", 1, 1, false, false},
+        {"neighborWeight", "i", "Neighbor i's share of the group (the shares sum to 1; 0 at the query's edge)", 1, 1, false, false},
+        {"neighborLength", "i", "Neighbor i's length", 1, 1, false, false},
+        {"neighborRand", "i", "Neighbor i's rand", 1, 1, false, false},
+        {"neighborId", "i", "Neighbor i's id", 1, 1, false, false},
+        {"neighborChannel", "i, \"name\"", "Neighbor i's strand channel", 2, 2, false, false},
+        {"neighborPointChannel", "i, \"name\", s", "Neighbor i's point channel at arc share s", 3, 3, false, false},
+        {"neighborMean", "s", "The neighbors' weighted mean point at arc share s", 1, 1, true, false},
+        {"neighborShape", "s", "The neighbors' weighted mean shape at arc share s, carried onto this strand's root", 1, 1, true, false},
+        {"neighborAverage", "\"name\"", "The neighbors' weighted mean of a strand channel", 1, 1, false, false},
     };
     return functions;
 }

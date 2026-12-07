@@ -88,6 +88,7 @@ struct ScriptNodeHeader {
     std::vector<ScriptParam> scriptParams;
     std::vector<std::string> writes;
     std::string script;
+    std::optional<ScriptNeighbors> neighbors;  // its "neighbors" query, where it has one
 };
 ScriptNodeHeader scriptNodeHeader(const std::string& definitionJson);
 // What is wrong with a script node file (or its definition), for an editor:
