@@ -311,6 +311,31 @@ TEST(ScriptLanguage, InputsReadTheStrandAsItCameIn) {
     EXPECT_EQ(read->strandPoints(3)[2].x, 3.0f);
 }
 
+TEST(ScriptLanguage, DefsTextAndGetVarAsInExpressions) {
+    // SeExpr 2's def at the top and between blocks: its arguments in slots of its own, its body
+    // compiled at the call, reading the script's inputs and params; its locals its own.
+    const auto in = straightStrands(3, 5);
+    const std::string script =
+        "def bend(FLOAT[3] p, a) { $k = a * t; p + [$k, 0, 0] }\n"
+        "per strand { $n = 2; }\n"
+        "def twice(a) { $n = a * 2; $n }\n"
+        "per point { P = bend(P, $amount); P.z = twice(t) + $n; }";
+    const auto out = runScript(script, {"P"}, *in, {param("amount")}, {number(0.5f)});
+    for (std::size_t s = 0; s < in->strandCount(); ++s) {
+        for (std::size_t k = 0; k < 5; ++k) {
+            const float t = 0.25f * static_cast<float>(k);
+            EXPECT_NEAR(out->strandPoints(s)[k].x, in->strandPoints(s)[k].x + 0.5f * t, 1e-6f);
+            EXPECT_NEAR(out->strandPoints(s)[k].z, 2.0f * t + 2.0f, 1e-6f);  // the strand block's $n kept
+        }
+    }
+    // Text locals, getVar and printf, as an expression's.
+    const auto named = runScript("per point { $w = \"amount\"; $d = printf(\"%f\", t); P.z = getVar($w, 9) + getVar(\"nope\", 3) + $d; }",
+                                 {"P"}, *in, {param("amount")}, {number(0.5f)});
+    EXPECT_NEAR(named->strandPoints(1)[2].z, 3.5f, 1e-6f);
+    EXPECT_NE(compileError("per point { def f(a) { a } P = f(P); }").line(), 0);  // defs go between the blocks
+    EXPECT_NE(compileError("def f(a) { f(a) }\nper point { P = f(P); }").line(), 0);
+}
+
 TEST(ScriptLanguage, WidthAndColorPerPointOrPerStrand) {
     const auto in = straightStrands(3, 5);
     const auto perPoint = runScript("per point { width = 0.1 + t; color = [t, 0, 1]; }", {"width", "color"}, *in);

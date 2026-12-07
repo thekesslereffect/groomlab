@@ -94,6 +94,21 @@ const Alias kUnsupportedVariables[] = {
     {"DESC", "${DESC} means something only inside an XGen map path, map('${DESC}/paintmaps/name/')"},
 };
 
+// SeExpr's named constants (words its lexer reads as numbers): PI, E, and the falloffs remap()
+// takes (linear 0, smooth 1, gaussian 2; box 3).
+struct NamedConstant {
+    const char* name;
+    float value;
+};
+const NamedConstant kSeExprConstants[] = {{"PI", 3.14159265f}, {"E", 2.71828183f}, {"linear", 0.0f},
+                                          {"smooth", 1.0f},    {"gaussian", 2.0f},  {"box", 3.0f}};
+const float* seexprConstant(const std::string& name) {
+    for (const NamedConstant& c : kSeExprConstants) {
+        if (name == c.name) return &c.value;
+    }
+    return nullptr;
+}
+
 // The builtin functions' codes. Adding one: its code here (anywhere after kNoise), its row in kFns
 // below, and its case in scalarFn (kind Math or Scalar) or vectorFn (Vector); docs/MATH.md has the
 // rest (the docs page, the GPU). The codes up to kNoise are inlined into the interpreter's loop
@@ -280,13 +295,6 @@ constexpr const FnInfo& fnInfo(std::uint8_t code) { return kFns[kFnRows.row[code
 // Other names for functions: SeExpr's short ones, XGen's vmap.
 const Alias kFunctionAliases[] = {{"deg", "degrees"}, {"rad", "radians"}, {"norm", "normalize"},
                                   {"dist", "distance"}, {"swatch", "choose"}, {"vmap", "cmap"}};
-// SeExpr functions GroomLab does not run: why, and what to write instead.
-const Alias kUnsupportedFunctions[] = {
-    {"printf", "printf is not supported (expressions run on many threads at once): show a value by returning it"},
-    {"sprintf", "sprintf is not supported: strings appear only as map names"},
-    {"getVar", "getVar is not supported: read the variable by its name ($name)"},
-};
-
 const char* aliasOf(const Alias* table, std::size_t count, const std::string& name) {
     for (std::size_t i = 0; i < count; ++i) {
         if (name == table[i].from) return table[i].to;
@@ -754,7 +762,11 @@ GROOMLAB_EXPRESSION_INLINE void applyOp(const Op& op, float* stack, std::size_t&
                 break;
             }
             const std::vector<float>* pc = env.pointChannels ? (*env.pointChannels)[op.channel] : nullptr;
-            stack[top++] = pc && env.point < pc->size() ? (*pc)[env.point] : 0.0f;
+            if (pc) {
+                stack[top++] = env.point < pc->size() ? (*pc)[env.point] : 0.0f;
+                break;
+            }
+            stack[top++] = op.value;  // no such channel: 0, or getVar's default
             break;
         }
         case Op::Unary: stack[top - 1] = -stack[top - 1]; break;
@@ -925,6 +937,8 @@ public:
     // usable below them, then the expression whose value is the result (a closing `;` is
     // optional). Returns its type.
     Ty parse() {
+        while (declaration()) {
+        }
         statements(false);
         const Ty type = expression();
         std::size_t end = pos_;  // back over what the last token's lookahead skipped
@@ -1086,6 +1100,9 @@ private:
             ifStatement();
             return true;
         }
+        if ((name == "def" || name == "extern") && nameFollows()) {
+            fail(name + " goes first, before the expression's statements");
+        }
         Bin op = kAdd;
         bool compound = false;
         if (!assignment()) {
@@ -1096,6 +1113,8 @@ private:
             compound = true;
         }
         if (name.find('.') != std::string::npos) fail("assign a whole vector ($v = [x, y, z];), not one component");
+        if (!compound && textAssignment(name)) return true;
+        texts_.erase(name);
         Local local;
         std::vector<Op>* outer = out_;
         out_ = &local.ops;
@@ -1115,7 +1134,9 @@ private:
     // { statements }
     void block() {
         if (!accept("{")) fail("expected '{': an if's statements are in braces, if (c) { $a = 1; }");
+        ++branchDepth_;
         statements(true);
+        --branchDepth_;
         if (!accept("}")) fail("expected '}'");
         accept(";");
     }
@@ -1397,6 +1418,7 @@ private:
                 if (expression() != kNumber) fail("a vector's components are numbers");
                 if (k < 2 && !accept(",")) fail("a vector is [x, y, z]: expected ','");
             }
+            if (peek(',')) fail("a vector has 3 components, [x, y, z] (SeExpr 2's longer FLOAT[n] vectors are not supported)");
             if (!accept("]")) fail("a vector is [x, y, z]: expected ']'");
             return kVector;
         }
@@ -1416,7 +1438,10 @@ private:
             if (accept("(")) return call(name, nullptr);
             return named(name);
         }
-        if (c == '"' || c == '\'') fail("text in quotes names a map, in map(\"name\")");
+        if (c == '"' || c == '\'') {
+            fail("text in quotes is a name, where one is taken: map(\"name\"), getVar(\"name\", 0), a text local "
+                 "($name = \"text\";), printf's and sprintf's format");
+        }
         fail("unexpected '" + std::string(1, c) + "'");
     }
     void insertLocal(const std::string& name, const Local& local) {
@@ -1444,7 +1469,7 @@ private:
     bool knownName(const std::string& name) const {
         if (constant(name) || constant(name + ".x")) return true;
         const std::string base = variableName(name);
-        if (base == "F" || base == "pi") return true;
+        if (base == "F" || base == "pi" || seexprConstant(base)) return true;
         for (const VectorVar& v : kVectorVars) {
             if (base == v.name) return true;
         }
@@ -1456,6 +1481,10 @@ private:
     // A name: a local computed above, then the node's own variables, then the built-in ones,
     // then a channel.
     Ty named(const std::string& name) {
+        if (texts_.count(name)) {
+            fail("$" + name + " is text: use it where a name is taken, map($" + name + "), getVar($" + name +
+                 ", 0), sprintf's %s");
+        }
         if (script_) {
             Ty type = kNumber;
             if (scriptNamed(name, &type)) return type;
@@ -1524,6 +1553,10 @@ private:
             emit(makeOp(Op::Number, 0, 3.14159265f));
             return kNumber;
         }
+        if (const float* value = seexprConstant(variable)) {  // PI, E, linear, smooth, gaussian, box
+            emit(makeOp(Op::Number, 0, *value));
+            return kNumber;
+        }
         return channelOp(name);
     }
     // A strand channel (or point channel) by name.
@@ -1552,7 +1585,8 @@ private:
     }
 
     Ty mapCall(Fn fn, const std::string& name) {
-        const std::string written = quoted();
+        std::string written;
+        if (!textValue(&written)) fail("expected a name in quotes: " + name + "(\"name\")");
         const std::string mapName = expressionMapName(written);
         if (mapName.empty() || mapName.find_first_of("${}%") != std::string::npos) {
             fail(name + "('" + written + "'): give the name of one of the groom's maps, map(\"name\")");
@@ -1746,8 +1780,11 @@ private:
             Ty type = kNumber;
             if (scriptCall(written, applied, &type)) return type;
         }
+        if (const auto def = defs_.find(written); def != defs_.end()) return defCall(written, def->second, applied);
+        if (written == "getVar") return getVarCall(applied);
+        if (written == "printf") return printfCall(applied);
+        if (written == "sprintf") fail("sprintf makes text, which is only a name here: map(sprintf(\"len%d\", 2)), getVar's");
         const std::string name = canonicalFunction(written);
-        if (const char* why = aliasOf(kUnsupportedFunctions, name)) fail(why);
         Fn fn = kFnCount;
         for (const FnInfo& f : kFns) {
             if (name == f.name) {
@@ -1875,6 +1912,421 @@ private:
         fail("unknown function '" + written + "'");
     }
 
+    // ---- SeExpr 2's declarations, text, getVar and printf ----------------------------------------
+
+    // A type as SeExpr 2 writes one in a def or an extern: FLOAT (a number), FLOAT[3] (a vector) or
+    // STRING (text), then optionally its lifetime (CONSTANT, UNIFORM, VARYING), read and ignored.
+    // False, and nothing read, when there is none here.
+    struct TypeDecl {
+        bool given = false;
+        bool text = false;
+        int width = 1;
+    };
+    // A def: its types (as written, or not), arguments and body (from after its '{' to its '}').
+    struct Def {
+        TypeDecl result;
+        std::vector<std::pair<std::string, TypeDecl>> params;
+        std::size_t bodyStart = 0, bodyEnd = 0;
+    };
+    bool typeDeclare(TypeDecl* type) {
+        const std::size_t save = pos_;
+        std::string word;
+        if (!readName(word) || (word != "FLOAT" && word != "STRING")) {
+            pos_ = save;
+            return false;
+        }
+        type->given = true;
+        type->text = word == "STRING";
+        type->width = 1;
+        if (!type->text && accept("[")) {
+            skipSpace();
+            const char* begin = s_.c_str() + pos_;
+            char* end = nullptr;
+            const long n = std::strtol(begin, &end, 10);
+            if (end == begin) fail("expected a size in FLOAT[ ]");
+            pos_ += static_cast<std::size_t>(end - begin);
+            if (!accept("]")) fail("expected ']' after FLOAT[" + std::to_string(n));
+            if (n != 1 && n != 3) {
+                fail("a vector has 3 components, FLOAT[3] (FLOAT is a number): SeExpr 2's FLOAT[" + std::to_string(n) +
+                     "] is not supported");
+            }
+            type->width = static_cast<int>(n);
+        }
+        const std::size_t afterType = pos_;
+        std::string lifetime;
+        if (!readName(lifetime) || (lifetime != "CONSTANT" && lifetime != "UNIFORM" && lifetime != "VARYING")) pos_ = afterType;
+        return true;
+    }
+    // A name comes next (def's or extern's), not an operator: `def f(...)`, not `def + 1`.
+    bool nameFollows() {
+        skipSpace();
+        return pos_ < s_.size() && (std::isalpha(static_cast<unsigned char>(s_[pos_])) || s_[pos_] == '_');
+    }
+    // A function's name GroomLab has built in (a def can't take it).
+    bool builtinFunction(const std::string& name) const {
+        if (name == "getVar" || name == "printf" || name == "sprintf") return true;
+        if (script_ && (name == "strandPoint" || name == "guidePoint" || name == "scalpNormal" || name == "closestOnScalp")) return true;
+        const std::string canonical = canonicalFunction(name);
+        for (const FnInfo& f : kFns) {
+            if (canonical == f.name) return true;
+        }
+        return false;
+    }
+    // The '}' closing the '{' just read (strings and comments skipped).
+    std::size_t closingBrace() {
+        int depth = 1;
+        for (std::size_t i = pos_; i < s_.size(); ++i) {
+            const char c = s_[i];
+            if (c == '#' || (c == '/' && i + 1 < s_.size() && s_[i + 1] == '/')) {
+                while (i + 1 < s_.size() && s_[i + 1] != '\n') ++i;
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                const std::size_t end = s_.find(c, i + 1);
+                if (end == std::string::npos) break;
+                i = end;
+                continue;
+            }
+            if (c == '{') ++depth;
+            if (c == '}' && --depth == 0) return i;
+        }
+        fail("the '{' is not closed");
+    }
+
+    // def [TYPE] name([TYPE] a, ...) { statements; value } and extern TYPE name(TYPE, ...), SeExpr 2's
+    // declarations: first in an expression, between the blocks in a script. False, and nothing
+    // read, when there is none here. A def is compiled where it is called (defCall).
+    bool declaration() {
+        skipSpace();
+        const std::size_t save = pos_;
+        std::string word;
+        if (!readName(word) || (word != "def" && word != "extern") || !nameFollows()) {
+            pos_ = save;
+            return false;
+        }
+        if (word == "extern") {
+            externDeclaration();
+            return true;
+        }
+        Def def;
+        typeDeclare(&def.result);
+        std::string name;
+        if (!readName(name) || name.find('.') != std::string::npos) fail("expected the function's name after def");
+        if (builtinFunction(name)) fail("def " + name + ": a built-in function has that name, give yours another");
+        if (defs_.count(name)) fail("def " + name + " is defined twice");
+        if (!accept("(")) fail("expected '(' after def " + name);
+        if (!accept(")")) {
+            do {
+                TypeDecl type;
+                typeDeclare(&type);
+                std::string param;
+                if (!readName(param) || param.find('.') != std::string::npos) fail("expected an argument's name in def " + name + "(...)");
+                for (const auto& [other, t] : def.params) {
+                    if (other == param) fail("def " + name + " has two arguments named " + param);
+                }
+                def.params.emplace_back(param, type);
+            } while (accept(","));
+            if (!accept(")")) fail("expected ')' after def " + name + "'s arguments");
+        }
+        if (def.result.text) fail("def " + name + " gives text (STRING): a def gives a number or a vector");
+        if (!accept("{")) fail("expected '{' and the body of def " + name);
+        def.bodyStart = pos_;
+        def.bodyEnd = closingBrace();
+        pos_ = def.bodyEnd + 1;
+        accept(";");
+        defs_[name] = std::move(def);
+        return true;
+    }
+    // extern FLOAT name(FLOAT, ...): a host's function, declared. GroomLab's are its built-ins (and
+    // the defs above), so this checks the name is one of them.
+    void externDeclaration() {
+        TypeDecl type;
+        if (!typeDeclare(&type)) fail("extern declares a function: extern FLOAT name(FLOAT, ...)");
+        std::string name;
+        if (!readName(name)) fail("expected the function's name after extern's type");
+        if (!accept("(")) fail("expected '(' after extern ... " + name);
+        if (!accept(")")) {
+            do {
+                TypeDecl argument;
+                if (!typeDeclare(&argument)) fail("extern's arguments are types: FLOAT, FLOAT[3], STRING");
+            } while (accept(","));
+            if (!accept(")")) fail("expected ')' after extern " + name + "'s argument types");
+        }
+        accept(";");
+        if (!builtinFunction(name) && !defs_.count(name)) fail("extern " + name + ": GroomLab has no function of that name");
+    }
+
+    // A def's call: its body compiled here, its arguments its locals (an expression's, compiled in
+    // place where read; a script's, slots). The body sees its arguments, the variables and the
+    // node's own, not the caller's locals. No def calls itself, directly or through another.
+    Ty defCall(const std::string& name, const Def& def, const Applied* applied) {
+        if (calling_.count(name)) fail("def " + name + " calls itself: a def can't recurse");
+        const std::size_t want = def.params.size();
+        std::map<std::string, Local> locals;
+        std::map<std::string, ScriptMode::Var> slots;
+        std::map<std::string, std::string> texts;
+        std::size_t count = 0;
+        auto argument = [&](const Applied* first) {
+            const std::size_t i = count++;
+            if (i >= want) fail("def " + name + " takes " + std::to_string(want) + " argument(s)");
+            const std::string& param = def.params[i].first;
+            const TypeDecl& type = def.params[i].second;
+            const std::string which = "argument " + std::to_string(i + 1) + " of " + name;
+            std::string text;
+            if (!first && textValue(&text)) {
+                if (type.given && !type.text) fail(which + " is a number or a vector, not text");
+                texts[param] = text;
+                return;
+            }
+            if (type.text) fail(which + " is text (STRING): a name in quotes or a text local");
+            Local local;
+            std::vector<Op>* outer = out_;
+            if (!script_) {
+                if (first) {
+                    local.ops.assign(out_->begin() + static_cast<std::ptrdiff_t>(first->start), out_->end());
+                    out_->erase(out_->begin() + static_cast<std::ptrdiff_t>(first->start), out_->end());
+                }
+                out_ = &local.ops;
+            }
+            Ty value = first ? first->type : expression();
+            if (type.given && type.width == 1 && value == kVector) fail(which + " is a number (FLOAT), not a vector");
+            if (type.given && type.width == 3 && value == kNumber) {
+                emit(makeOp(Op::Splat));
+                value = kVector;
+            }
+            out_ = outer;
+            if (script_) {  // into a slot of its own
+                const int width = value == kVector ? 3 : 1;
+                const std::uint16_t slot = allocate(width);
+                emitStore(slot, width);
+                slots[param] = {slot, value, false};
+            } else {
+                local.type = value;
+                locals[param] = std::move(local);
+            }
+        };
+        if (applied) argument(applied);
+        if (!accept(")")) {
+            do {
+                argument(nullptr);
+            } while (accept(","));
+            if (!accept(")")) fail("expected ')' after the arguments of " + name);
+        }
+        if (count != want) fail("def " + name + " takes " + std::to_string(want) + " argument(s), got " + std::to_string(count));
+
+        // The body, in the def's own scope.
+        const std::size_t resume = pos_;
+        std::map<std::string, Local> outerLocals = std::move(locals_);
+        std::map<std::string, std::string> outerTexts = std::move(texts_);
+        std::map<std::string, ScriptMode::Var> outerSlots;
+        if (script_) outerSlots = std::move(script_->locals);
+        std::set<std::string>* outerAssigned = assigned_;
+        const int outerBranch = branchDepth_;
+        locals_ = std::move(locals);
+        texts_ = std::move(texts);
+        if (script_) script_->locals = std::move(slots);
+        assigned_ = nullptr;
+        branchDepth_ = 0;
+        calling_.insert(name);
+        pos_ = def.bodyStart;
+        if (script_) {
+            defScriptStatements();
+        } else {
+            statements(false);
+        }
+        Ty type = expression();
+        accept(";");
+        skipSpace();
+        if (pos_ != def.bodyEnd) fail("expected '}' to end def " + name + " (its body: statements, then its value)");
+        calling_.erase(name);
+        locals_ = std::move(outerLocals);
+        texts_ = std::move(outerTexts);
+        if (script_) script_->locals = std::move(outerSlots);
+        assigned_ = outerAssigned;
+        branchDepth_ = outerBranch;
+        pos_ = resume;
+        if (def.result.given && def.result.width == 1 && type == kVector) fail("def " + name + " gives a number (FLOAT), not a vector");
+        if (def.result.given && def.result.width == 3 && type == kNumber) {
+            emit(makeOp(Op::Splat));
+            type = kVector;
+        }
+        return type;
+    }
+    // A def's statements in a script, up to its value (the first that is not an assignment, an if
+    // or a for).
+    void defScriptStatements() {
+        for (;;) {
+            skipSpace();
+            const std::size_t save = pos_;
+            std::string word;
+            if (!readName(word)) return;
+            longScriptName(word);
+            Bin op = kAdd;
+            const bool statement = (word == "if" && peek('(')) || word == "for" || assignment() || compoundAssignment(&op);
+            pos_ = save;
+            if (!statement) return;
+            scriptStatement();
+        }
+    }
+
+    // Text where a name is taken (map's, getVar's, a def's STRING argument, printf's and sprintf's
+    // format, sprintf's %s): in quotes, a text local, or sprintf(...). False, and nothing read, when
+    // there is none here. Text is fixed when the expression compiles: it names things, never
+    // varies per strand.
+    bool textValue(std::string* text) {
+        skipSpace();
+        if (pos_ < s_.size() && (s_[pos_] == '"' || s_[pos_] == '\'')) {
+            *text = quoted();
+            return true;
+        }
+        const std::size_t save = pos_;
+        std::string name;
+        if (!readName(name)) return false;
+        if (name == "sprintf" && accept("(")) {
+            *text = sprintfCall();
+            return true;
+        }
+        if (const auto it = texts_.find(name); it != texts_.end() && !peek('(')) {
+            *text = it->second;
+            return true;
+        }
+        pos_ = save;
+        return false;
+    }
+    // $name = "text"; (or sprintf(...), another text local): a text local. False, and nothing
+    // read, when the value is no text.
+    bool textAssignment(const std::string& name) {
+        std::string text;
+        if (!textValue(&text)) return false;
+        if (!accept(";")) fail("expected ';' after the text of $" + name + " (text is a name: nothing computes with it)");
+        if (branchDepth_ > 0) fail("$" + name + " is text, set outside an if or a for (text is fixed when the expression compiles)");
+        texts_[name] = text;
+        locals_.erase(name);
+        return true;
+    }
+    // A number fixed when the expression compiles (numbers, the node's own variables, functions of
+    // them), for sprintf.
+    float fixedNumber(const std::string& what) {
+        const std::size_t start = out_->size();
+        if (expression() != kNumber) fail(what + " is a number here, not a vector");
+        float value = 0.0f;
+        if (!fold(start, out_->size(), &value)) {
+            fail(what + " is a fixed value (numbers, the node's own variables): sprintf's text is a name, the same for every strand");
+        }
+        out_->erase(out_->begin() + static_cast<std::ptrdiff_t>(start), out_->end());
+        return value;
+    }
+    // sprintf(format, ...): its text, made when the expression compiles, from fixed values. C's
+    // conversions (d i o u x X c, e E f F g G, s) with flags, width and precision; %% is a %.
+    std::string sprintfCall() {
+        std::string format;
+        if (!textValue(&format)) fail("sprintf's first argument is its format, in quotes");
+        std::string out;
+        std::size_t i = 0;
+        while (i < format.size()) {
+            if (format[i] != '%') {
+                out += format[i++];
+                continue;
+            }
+            if (i + 1 < format.size() && format[i + 1] == '%') {
+                out += '%';
+                i += 2;
+                continue;
+            }
+            const std::size_t end = format.find_first_of("diouxXceEfFgGs", i + 1);
+            if (end == std::string::npos) fail("sprintf: '" + format.substr(i) + "' is not a whole format");
+            const std::string spec = format.substr(i, end - i + 1);
+            if (spec.find_first_not_of("-+ #0123456789.", 1) != spec.size() - 1 || spec.size() > 24) {
+                fail("sprintf: '" + spec + "' is not a format GroomLab reads (flags, width, precision, then one of diouxXceEfFgGs)");
+            }
+            const std::string which = "sprintf's argument for '" + spec + "'";
+            if (!accept(",")) fail("sprintf's format '" + format + "' takes more arguments");
+            char buffer[512];
+            const char conversion = format[end];
+            if (conversion == 's') {
+                std::string text;
+                if (!textValue(&text)) fail(which + " is text: in quotes or a text local");
+                std::snprintf(buffer, sizeof buffer, spec.c_str(), text.c_str());
+            } else if (std::strchr("diouxXc", conversion)) {
+                const float value = fixedNumber(which);
+                std::snprintf(buffer, sizeof buffer, spec.c_str(), static_cast<int>(value));
+            } else {
+                const float value = fixedNumber(which);
+                std::snprintf(buffer, sizeof buffer, spec.c_str(), static_cast<double>(value));
+            }
+            out += buffer;
+            i = end + 1;
+        }
+        if (accept(",")) fail("sprintf has more arguments than its format '" + format + "' takes");
+        if (!accept(")")) fail("expected ')' after sprintf's arguments");
+        return out;
+    }
+
+    // A name getVar finds: a local, a script's own names, the node's variables, the built-ins.
+    bool knownVariable(const std::string& name) const {
+        if (locals_.count(name)) return true;
+        const std::size_t component = name.find('.');
+        if (component != std::string::npos &&
+            (component + 2 != name.size() || !std::strchr("xyzrgb", name[component + 1]))) {
+            return false;  // a component is .x .y .z (.r .g .b)
+        }
+        const std::string base = name.substr(0, name.find('.'));
+        if (script_ && (script_->locals.count(base) || scriptInput(base) || scriptParam(base))) return true;
+        if (knownName(name)) return true;
+        const std::size_t dot = name.find('.');
+        if (dot == std::string::npos) return false;
+        if (locals_.count(base)) return true;
+        const std::string vector = variableName(base);
+        for (const VectorVar& v : kVectorVars) {
+            if (vector == v.name) return true;
+        }
+        return false;
+    }
+    // getVar("name", default): the variable of that name where there is one, else the default.
+    // A name that is none of GroomLab's variables is a channel's: the channel where the strands
+    // carry it, the default (a fixed number) where they don't.
+    Ty getVarCall(const Applied* applied) {
+        if (applied) fail("getVar takes a variable's name in quotes first; -> can't give it one");
+        std::string name;
+        if (!textValue(&name)) fail("getVar's first argument is a variable's name in quotes");
+        if (!name.empty() && name[0] == '$') name.erase(0, 1);
+        if (name.empty()) fail("getVar's name is empty");
+        if (!accept(",")) fail("getVar takes a name and a default: getVar(\"name\", default)");
+        const std::size_t start = out_->size();
+        const Ty fallback = expression();
+        if (!accept(")")) fail("expected ')' after getVar's default");
+        if (knownVariable(name)) {
+            out_->erase(out_->begin() + static_cast<std::ptrdiff_t>(start), out_->end());
+            return named(name);
+        }
+        if (name.find('.') != std::string::npos || fallback == kVector) return fallback;  // no channel is a vector
+        float value = 0.0f;
+        if (!fold(start, out_->size(), &value)) {
+            fail("getVar(\"" + name + "\", ...): GroomLab has no variable " + name +
+                 ", so it reads the channel of that name, with a fixed number as its default");
+        }
+        out_->erase(out_->begin() + static_cast<std::ptrdiff_t>(start), out_->end());
+        channelOp(name);
+        out_->back().value = value;  // where the strands carry no such channel
+        return kNumber;
+    }
+    // printf(format, ...): SeExpr's print, which GroomLab runs as 0 and prints nothing (expressions
+    // run per strand on many threads at once). Its arguments are checked, then left out.
+    Ty printfCall(const Applied* applied) {
+        if (applied) fail("printf takes its format in quotes first; -> can't give it one");
+        std::string format;
+        if (!textValue(&format)) fail("printf's first argument is its format, in quotes");
+        const std::size_t start = out_->size();
+        while (accept(",")) {
+            std::string text;
+            if (!textValue(&text)) expression();
+        }
+        if (!accept(")")) fail("expected ')' after printf's arguments");
+        out_->erase(out_->begin() + static_cast<std::ptrdiff_t>(start), out_->end());
+        emit(makeOp(Op::Number, 0, 0.0f));
+        return kNumber;
+    }
+
 public:
     // ---- Script nodes (script.h): blocks, outputs, locals in slots, if and for as jumps --------
 
@@ -1883,6 +2335,10 @@ public:
         script::Program& program = *script_->program;
         skipSpace();
         while (pos_ < s_.size()) {
+            if (declaration()) {  // def and extern, between the blocks
+                skipSpace();
+                continue;
+            }
             std::string word;
             if (!readName(word) || word != "per") {
                 fail("a script is made of blocks: per strand { ... } and per point { ... }");
@@ -2093,7 +2549,9 @@ private:
     }
     void scriptBlock(const char* what) {
         if (!accept("{")) fail(std::string("expected '{': ") + what + "'s statements are in braces");
+        ++branchDepth_;
         scriptStatements();
+        --branchDepth_;
         if (!accept("}")) fail("expected '}'");
     }
 
@@ -2114,12 +2572,15 @@ private:
         }
         if (name == "else") fail("an else without its if");
         if (name == "per") fail("blocks don't nest: close this one before per");
+        if ((name == "def" || name == "extern") && nameFollows()) fail(name + " goes outside the blocks, at the script's top level");
         Bin op = kAdd;
         bool compound = false;
         if (!assignment()) {
             if (!compoundAssignment(&op)) fail("expected '=' after " + name + ": a statement assigns a value (" + name + " = ...;)");
             compound = true;
         }
+        if (!compound && name.find('.') == std::string::npos && textAssignment(name)) return;
+        texts_.erase(name);
         scriptAssign(name, compound, op);
         if (!accept(";")) fail("expected ';' after the value of " + name);
     }
@@ -2316,6 +2777,10 @@ private:
     const ExpressionEnvironment* environment_;
     std::map<std::string, Local> locals_;
     std::set<std::string>* assigned_ = nullptr;  // the names an if's branch sets
+    std::map<std::string, Def> defs_;
+    std::set<std::string> calling_;  // the defs whose bodies are being compiled into a call
+    std::map<std::string, std::string> texts_;  // text locals: $name = "text";
+    int branchDepth_ = 0;  // inside an if's (or a for's) braces
     ScriptMode* script_ = nullptr;  // compiling a script node's program (else an expression)
     bool pending_ = false;  // primary() gives an apply's value (of type pendingType_) next
     Ty pendingType_ = kNumber;
@@ -2449,6 +2914,22 @@ ExpressionDependencies scanExpression(const std::string& text) {
                         if (std::find(out.maps.begin(), out.maps.end(), map) == out.maps.end()) out.maps.push_back(map);
                         end = close + 1;
                     }
+                } else {  // a text local or sprintf: which map, only compiling tells
+                    out.anyMap = true;
+                }
+            } else if (called && name == "getVar") {  // getVar("frame", 0) reads the time
+                std::size_t q = k + 1;
+                while (q < n && std::isspace(static_cast<unsigned char>(text[q]))) ++q;
+                if (q < n && (text[q] == '"' || text[q] == '\'')) {
+                    const std::size_t close = text.find(text[q], q + 1);
+                    if (close != std::string::npos) {
+                        std::string variable = text.substr(q + 1, close - q - 1);
+                        if (!variable.empty() && variable[0] == '$') variable.erase(0, 1);
+                        if (variable == "frame" || variable == "F" || variable == "time") out.time = true;
+                        end = close + 1;
+                    }
+                } else {  // a name in a text local: maybe the time's
+                    out.time = true;
                 }
             } else if (!called && !component && (name == "frame" || name == "F" || name == "time")) {
                 out.time = true;

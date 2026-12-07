@@ -241,7 +241,7 @@ private:
                 const ExpressionEnvironmentScope none(nullptr);
                 auto compiled = std::make_shared<const Script>(d->header.script, d->header.scriptParams, d->header.writes);
                 const ExpressionDependencies reads = scanExpression(d->header.script);
-                if (!reads.time && reads.maps.empty()) d->compiled = std::move(compiled);
+                if (!reads.time && reads.maps.empty() && !reads.anyMap) d->compiled = std::move(compiled);
                 parsed_ = std::move(d);
             } catch (const std::exception& e) {
                 error_ = e.what();

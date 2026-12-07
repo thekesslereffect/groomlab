@@ -603,10 +603,15 @@ std::uint64_t paintedMapSalt(const EvalContext& ctx, const std::string& name) {
 
 std::uint64_t expressionSalt(const std::string& text, const EvalContext& ctx) {
     const ExpressionDependencies deps = scanExpression(text);
-    if (!deps.time && deps.maps.empty()) return 0;
+    if (!deps.time && deps.maps.empty() && !deps.anyMap) return 0;
     std::uint64_t salt = hash64(0xE59A);
     if (deps.time) salt = hashDouble(hashDouble(salt, ctx.time), ctx.framesPerSecond);
     for (const std::string& name : deps.maps) salt = hashCombine(salt, mapSalt(ctx, name));
+    if (deps.anyMap) {  // a map named by a text local or sprintf: any of the groom's
+        if (const MapCatalogPtr catalog = valueAs<MapCatalogPtr>(ctx.external("maps"))) {
+            for (const auto& [name, info] : catalog->maps) salt = hashCombine(salt, mapSalt(ctx, name));
+        }
+    }
     return salt;
 }
 

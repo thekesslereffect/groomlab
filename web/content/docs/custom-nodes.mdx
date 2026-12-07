@@ -169,6 +169,9 @@ variables (`t`, `rand`, `length`, `u`, `v`, `N`, any channel by name...). A scri
   written out, or a whole-number parameter that has a max (a loop runs to the max at most). Loops
   nest.
 - **If** runs only the branch taken: `if (t > 0.5) { width *= 0.5; } else { ... }`.
+- **Functions of your own** (`def name(a, b) { ... }`, see [Expressions](/docs/expressions#syntax))
+  go outside the blocks, before the block that calls them. A def's body may assign outputs and
+  use `if` and `for` like a block; its locals are its own.
 
 ### Outputs and inputs
 

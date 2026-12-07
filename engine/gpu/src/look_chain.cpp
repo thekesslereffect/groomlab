@@ -1353,6 +1353,10 @@ std::shared_ptr<const FieldProgram> fieldProgram(const FieldRead& r, const Stran
                 break;
             }
             case Expression::Op::Channel: {
+                if (op.value != 0.0f) {  // getVar's default where the strands carry no such channel
+                    *why = "a channel read with a default (getVar)";
+                    return nullptr;
+                }
                 const std::string& name = op.channel < channels.size() ? channels[op.channel] : std::string();
                 if (r.influence && name == r.influenceName) {
                     push(kOpInfluence, 0, 0.0f, 0);
