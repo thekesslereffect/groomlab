@@ -181,6 +181,7 @@ export function EveryApp() {
           id="apps-title"
           cat="Sources"
           index="02"
+          icon="export"
           tag="One groom"
           title="One groom. Every app."
           muted="The same hair."

@@ -1,51 +1,44 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { ReactNode } from 'react';
 import { Reveal } from '@/components/reveal';
+import { BrushIcon, brushTitle, NodeGlyph } from '@/components/tool-icon';
 import { cn } from '@/lib/cn';
+import { nodeTitle } from '@/lib/nodes';
 
 /*
  * How a groom is made, in words (the graph below is the hands-on part): an artist shapes a few
  * hundred guides, the graph grows every strand between them, and nothing is ever baked. Three
- * steps, shape, style and detail, each with its glyph.
+ * steps, shape, style and detail, each with the tool's own icons: the brushes of Groom Tools in
+ * their group colors, and the Graph Editor's quick node buttons in their category colors.
  */
 
-const steps: { title: string; text: string; icon: ReactNode }[] = [
+type Tool = { kind: 'brush' | 'node'; name: string };
+
+const steps: { title: string; text: string; lead: Tool; tools: Tool[] }[] = [
   {
     title: 'Shape',
     text: 'Comb a few hundred guides with brushes, or block out whole locks as tubes. They are the only curves you touch.',
-    icon: (
-      <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-        <path d="M8 35c0-10 3-19 12-27" />
-        <path d="M16 35c0-9 3-16 11-23" />
-        <path d="M24 35c0-7 3-12 9-17" />
-      </svg>
-    ),
+    lead: { kind: 'brush', name: 'comb' },
+    tools: ['draw', 'comb', 'smooth', 'twist', 'shape', 'cut'].map((name) => ({ kind: 'brush', name })),
   },
   {
     title: 'Style',
     text: 'The graph grows every strand between them, then clumps, curls and frizzes them. Each look is a node you can bypass or paint.',
-    icon: (
-      <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-        <circle cx="20" cy="20" r="15" />
-        <path d="M6 20h9M25 20h9" />
-        <circle cx="20" cy="20" r="4.5" />
-      </svg>
-    ),
+    lead: { kind: 'node', name: 'Clump' },
+    tools: ['Scatter', 'Interpolate', 'Clump', 'Curl', 'Noise'].map((name) => ({ kind: 'node', name })),
   },
   {
     title: 'Detail',
     text: 'Density, flyaways, width and melanin are sliders on live strands, from a 100k preview to the millions you render.',
-    icon: (
-      <svg viewBox="0 0 40 40" fill="currentColor">
-        <circle cx="20" cy="20" r="4.6" fill="none" stroke="currentColor" strokeWidth="2.2" />
-        {Array.from({ length: 8 }, (_, i) => {
-          const a = (i / 8) * Math.PI * 2;
-          return <circle key={i} cx={20 + Math.cos(a) * 13} cy={20 + Math.sin(a) * 13} r="2.4" />;
-        })}
-      </svg>
-    ),
+    lead: { kind: 'node', name: 'HairColor' },
+    tools: ['Length', 'Width', 'HairColor', 'Map', 'Expression'].map((name) => ({ kind: 'node', name })),
   },
 ];
+
+function ToolGlyph({ tool, className }: { tool: Tool; className?: string }) {
+  return tool.kind === 'brush' ? <BrushIcon name={tool.name} className={className} /> : <NodeGlyph type={tool.name} className={className} />;
+}
+
+const label = (t: Tool) => (t.kind === 'brush' ? brushTitle(t.name) : nodeTitle(t.name));
 
 export function PlaySection() {
   return (
@@ -71,8 +64,8 @@ export function PlaySection() {
                   key={s.title}
                   className={cn('grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 sm:py-6', i > 0 && 'sm:border-t sm:border-white/[0.09]')}
                 >
-                  <span aria-hidden="true" className="block size-10 text-gl-blue">
-                    {s.icon}
+                  <span aria-hidden="true" className="grid size-11 place-items-center rounded-[10px] border border-white/[0.08] bg-[#1C1D21] text-[#F2F2F5]">
+                    <ToolGlyph tool={s.lead} className={s.lead.kind === 'brush' ? 'size-8' : 'size-6'} />
                   </span>
                   <div>
                     <h3 className="flex items-baseline gap-3 text-[21px] font-semibold tracking-tight text-gl-ink">
@@ -80,6 +73,18 @@ export function PlaySection() {
                       {s.title}
                     </h3>
                     <p className="mt-2 text-[15px] leading-relaxed text-gl-ink-2">{s.text}</p>
+                    <ul className="mt-3 flex flex-wrap gap-1.5" aria-label={`${s.title} tools`}>
+                      {s.tools.map((t) => (
+                        <li
+                          key={t.name}
+                          title={label(t)}
+                          className="flex h-7 items-center gap-1.5 rounded-[7px] border border-white/[0.07] bg-[#16181d] pr-2.5 pl-1.5 text-[12px] text-gl-ink-2"
+                        >
+                          <ToolGlyph tool={t} className={t.kind === 'brush' ? 'size-5 text-[#F2F2F5]' : 'size-4'} />
+                          {label(t)}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 </li>
               ))}

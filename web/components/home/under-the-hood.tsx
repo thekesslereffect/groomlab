@@ -2,30 +2,14 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Reveal } from '@/components/reveal';
 import { TextLink } from '@/components/text-link';
+import { NodeGlyph } from '@/components/tool-icon';
 import { cn } from '@/lib/cn';
+import { nodeCategories } from '@/lib/nodes';
 import { category, type Category } from './graph-theme';
 import { SectionHead } from './section-node';
 
-/* Every node in the graph, by category (see content/docs/node-graph.mdx). */
-const categories: { name: string; cat: Category; nodes: string[] }[] = [
-  { name: 'Sources', cat: 'Sources', nodes: ['Scalp', 'Guides', 'ColliderMesh', 'ImportCurves', 'Reference'] },
-  { name: 'Grow', cat: 'Grow', nodes: ['Scatter', 'Interpolate', 'Cull'] },
-  {
-    name: 'Shape',
-    cat: 'Shape',
-    nodes: ['Length', 'Width', 'Resample', 'Sculpt', 'Direction', 'Bend', 'Transform', 'Flow', 'Part', 'Smooth', 'BlendNeighbors', 'Gravity', 'Displace', 'Mirror', 'Collide', 'SelfCollide', 'MeshCut', 'RestoreLength'],
-  },
-  { name: 'Look', cat: 'Look', nodes: ['Clump', 'Wet', 'Twist', 'Braid', 'Noise', 'Curl', 'Flyaway', 'Static', 'Tangle', 'Instance', 'Scales'] },
-  { name: 'Motion', cat: 'Motion', nodes: ['Wind', 'Jiggle', 'Simulate'] },
-  { name: 'Feathers', cat: 'Feathers', nodes: ['Propagate', 'Plume', 'Split'] },
-  { name: 'Color', cat: 'Color', nodes: ['HairColor', 'Bands', 'FeatherColor', 'RenderData'] },
-  { name: 'Convert', cat: 'Convert', nodes: ['ToGuides', 'ToStrands', 'StrandMesh'] },
-  { name: 'Fields & Curves', cat: 'Fields', nodes: ['Map', 'Expression', 'Control', 'FieldNoise', 'FieldRemap', 'Layers', 'ColorLayers', 'Curve'] },
-  { name: 'Utility', cat: 'Utility', nodes: ['Group', 'Blend', 'Attribute', 'Merge', 'Switch', 'Output'] },
-  { name: 'Games', cat: 'Games', nodes: ['Cards'] },
-];
-
-const nodes = categories.flatMap((c) => c.nodes.map((n) => ({ name: n, cat: c.cat })));
+/* Every node in the graph, by category (lib/nodes.ts). */
+const nodes = nodeCategories.flatMap((c) => c.nodes.map((n) => ({ name: n, cat: c.cat })));
 const half = Math.ceil(nodes.length / 2);
 const rows = [nodes.slice(0, half), nodes.slice(half)];
 
@@ -69,10 +53,11 @@ export function UnderTheHood() {
           id="hood-title"
           cat="Utility"
           index="05"
+          icon="spline"
           tag="Under the hood"
           title="Built for groom artists."
           muted="Down to the strand."
-          lede={<p>Over sixty nodes, a file format that opens anywhere, and every action scriptable.</p>}
+          lede={<p>Over eighty nodes, a file format that opens anywhere, and every action scriptable.</p>}
         />
       </div>
 
@@ -169,7 +154,9 @@ function NodeRow({ nodes: row, reverse, duration }: { nodes: { name: string; cat
     row.map((n) => (
       <li key={`${copy}-${n.name}`} className={cn(copy > 0 && 'marquee-copy')}>
         <span className="relative flex h-9 items-center gap-2 rounded-[9px] border border-white/[0.1] bg-gl-panel pr-3.5 pl-1.5 font-mono text-[12.5px] font-medium text-gl-ink">
-          <span aria-hidden="true" className="h-6 w-1.5 rounded-full" style={{ background: category[n.cat].hue }} />
+          <span aria-hidden="true" className="grid h-6 min-w-1.5 place-items-center rounded-[6px]" style={{ background: category[n.cat].hue, color: category[n.cat].on }}>
+            <NodeGlyph type={n.name} tinted={false} className="mx-1 size-4" />
+          </span>
           {n.name}
         </span>
       </li>

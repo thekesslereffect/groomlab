@@ -27,6 +27,7 @@ export function Inspector() {
           id="perf-title"
           cat="Fields"
           index="04"
+          icon="sliders"
           tag="Performance"
           title="Half a million strands."
           muted="Measured against XGen."

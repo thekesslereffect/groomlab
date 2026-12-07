@@ -709,3 +709,26 @@ section[id] {
     display: none;
   }
 }
+
+/* ------------------------------------------------------------------------
+ * The tool's surfaces (engine/assets/themes/playful.json): the Graph Editor's dotted canvas
+ * (canvasStyle "dots": its grid color on its canvas) behind the try graph's nodes, and a node
+ * flashing in its category color when the bar's quick button finds it.
+ * --------------------------------------------------------------------- */
+.graph-canvas {
+  background-image: radial-gradient(circle at center, #2c2f35 1.1px, transparent 1.3px);
+  background-size: 18px 18px;
+  background-position: -9px 52px;
+}
+@keyframes try-flash {
+  0%,
+  60% {
+    box-shadow: 0 0 0 2px #f5f5f7;
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+.try-flash {
+  animation: try-flash 1.2s ease-out;
+}

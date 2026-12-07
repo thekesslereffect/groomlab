@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 'use client';
-import { ArrowRight, Eye, EyeOff, RotateCcw, Shuffle } from 'lucide-react';
+import { ArrowRight, Shuffle } from 'lucide-react';
 import Link from 'next/link';
 import { useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { GroomControl } from '@/lib/groomlab-wasm';
+import { NodeGlyph, ToolIcon } from '@/components/tool-icon';
 import { cn } from '@/lib/cn';
+import { nodeCategory, nodeTitle, quickNodes } from '@/lib/nodes';
 import {
   CURLS_FULL,
   CURLS_SEED,
@@ -113,7 +115,7 @@ export function TryGraph() {
                 <Shuffle className="size-3.5" strokeWidth={2.2} />
               </IconButton>
               <IconButton label="Reset the graph" onClick={() => setS(initialState(sliderValues(sliders)))}>
-                <RotateCcw className="size-3.5" strokeWidth={2.2} />
+                <ToolIcon name="reload" className="size-3.5" />
               </IconButton>
             </span>
           </div>
@@ -141,47 +143,50 @@ export function TryGraph() {
         </div>
       </div>
 
-      <ol className="lg:order-1 lg:col-span-5" aria-label="Nodes">
-        <Node cat="Sources" name="Scalp" out="mesh">
-          <Static label="mesh" value="manny_head" />
-        </Node>
-        <Node cat="Grow" name="Scatter" out="strands">
-          {slider(DENSITY, 'Grow')}
-        </Node>
-        <Node
-          cat="Grow"
-          name="Interpolate"
-          out="strands"
-          action={
-            <IconButton label="Show the guides" pressed={s.showGuides} onClick={() => setS((prev) => ({ ...prev, showGuides: !prev.showGuides }))}>
-              {s.showGuides ? <Eye className="size-4" strokeWidth={2.2} /> : <EyeOff className="size-4" strokeWidth={2.2} />}
-            </IconButton>
-          }
-        >
-          <Static label="guides" value={String(stats ? stats.guides : 127)} />
-        </Node>
-        <Node cat="Shape" name="Transform" out="strands">
-          {slider('param:length.scale', 'Shape')}
-        </Node>
-        <Node cat="Look" name="Clump" out="strands" on={!s.bypass.clump} onToggle={setOn('clump')}>
-          {slider('param:clump.strength', 'Look')}
-          {slider('param:clump.count', 'Look')}
-        </Node>
-        <Node cat="Look" name="Curl" out="strands" on={!s.bypass.curl} onToggle={setOn('curl')}>
-          {slider('param:curl.radius', 'Look')}
-          {slider('param:curl.frequency', 'Look')}
-        </Node>
-        <Node cat="Look" name="Noise" out="strands" on={!s.bypass.noise} onToggle={setOn('noise')}>
-          {slider('param:noise.amplitude', 'Look')}
-        </Node>
-        <Node cat="Color" name="HairColor" out="strands" on={!s.bypass.color} onToggle={setOn('color')}>
-          {slider('param:color.melanin', 'Color')}
-          {slider('param:color.redness', 'Color')}
-        </Node>
-        <Node cat="Output" name="Output" last>
-          <Static label="to the viewport" value={`${strands} strands`} />
-        </Node>
-      </ol>
+      <GraphBar />
+      <div className="graph-canvas lg:order-1 lg:col-span-5">
+        <ol aria-label="Nodes">
+          <Node cat="Sources" name="Scalp" out="mesh">
+            <Static label="mesh" value="manny_head" />
+          </Node>
+          <Node cat="Grow" name="Scatter" out="strands">
+            {slider(DENSITY, 'Grow')}
+          </Node>
+          <Node
+            cat="Grow"
+            name="Interpolate"
+            out="strands"
+            action={
+              <IconButton label="Show the guides" pressed={s.showGuides} onClick={() => setS((prev) => ({ ...prev, showGuides: !prev.showGuides }))}>
+                <ToolIcon name={s.showGuides ? 'eye' : 'eye_off'} className="size-4" />
+              </IconButton>
+            }
+          >
+            <Static label="guides" value={String(stats ? stats.guides : 127)} />
+          </Node>
+          <Node cat="Shape" name="Transform" out="strands">
+            {slider('param:length.scale', 'Shape')}
+          </Node>
+          <Node cat="Look" name="Clump" out="strands" on={!s.bypass.clump} onToggle={setOn('clump')}>
+            {slider('param:clump.strength', 'Look')}
+            {slider('param:clump.count', 'Look')}
+          </Node>
+          <Node cat="Look" name="Curl" out="strands" on={!s.bypass.curl} onToggle={setOn('curl')}>
+            {slider('param:curl.radius', 'Look')}
+            {slider('param:curl.frequency', 'Look')}
+          </Node>
+          <Node cat="Look" name="Noise" out="strands" on={!s.bypass.noise} onToggle={setOn('noise')}>
+            {slider('param:noise.amplitude', 'Look')}
+          </Node>
+          <Node cat="Color" name="HairColor" out="strands" on={!s.bypass.color} onToggle={setOn('color')}>
+            {slider('param:color.melanin', 'Color')}
+            {slider('param:color.redness', 'Color')}
+          </Node>
+          <Node cat="Output" name="Output" last>
+            <Static label="to the viewport" value={`${strands} strands`} />
+          </Node>
+        </ol>
+      </div>
       <p className="flex justify-center lg:hidden">
         <Link
           href="/view?groom=manny_curls"
@@ -191,6 +196,56 @@ export function TryGraph() {
           <ArrowRight aria-hidden="true" className="size-3.5" strokeWidth={2.2} />
         </Link>
       </p>
+    </div>
+  );
+}
+
+/** The nodes of this chain that the bar's buttons point at. */
+const inChain = new Set(['Scatter', 'Interpolate', 'Clump', 'Curl', 'Noise', 'HairColor']);
+
+/**
+ * The Graph Editor's bar: the groom, Add Node and the quick node buttons, each glyph in its
+ * category's color (node_catalog.cpp quickNodeTypes). Here a button finds its node in the chain.
+ */
+function GraphBar() {
+  const find = (type: string) => {
+    const el = document.getElementById(`try-node-${type}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    const card = el.firstElementChild;
+    card?.classList.remove('try-flash');
+    void (card as HTMLElement | null)?.offsetWidth;
+    card?.classList.add('try-flash');
+  };
+  return (
+    <div className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-[11px] border border-white/[0.08] bg-[#1C1D21] p-1 lg:order-first lg:col-span-12">
+      <span className="flex h-8 shrink-0 items-center gap-2 rounded-[7px] bg-[#26282D] pr-3 pl-2.5 font-mono text-[12px] text-gl-ink-2">
+        <ToolIcon name="graph" className="size-3.5 text-gl-ink-3" />
+        manny_curls.groom
+      </span>
+      <span className="hidden h-8 shrink-0 items-center px-3 text-[13px] text-gl-ink-2 sm:flex">Add Node ▾</span>
+      <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-white/[0.08]" />
+      {quickNodes.map((type) => {
+        const here = inChain.has(type);
+        const title = here ? `${nodeTitle(type)}: find it in the graph` : `${nodeTitle(type)} (${nodeCategory(type)}): one click to add it in GroomLab`;
+        return (
+          <button
+            key={type}
+            type="button"
+            title={title}
+            aria-label={title}
+            disabled={!here}
+            onClick={() => find(type)}
+            className="grid size-8 shrink-0 place-items-center rounded-[7px] transition-[background-color,opacity] enabled:hover:bg-[#3E424A] disabled:cursor-default disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-gl-blue"
+          >
+            <NodeGlyph type={type} className="size-[18px]" />
+          </button>
+        );
+      })}
+      <span className="ml-auto hidden shrink-0 items-center gap-2 pr-3 text-[13px] text-gl-ink-2 sm:flex">
+        <span aria-hidden="true" className="live-dot size-2.5 rounded-full bg-gl-blue" />
+        Live
+      </span>
     </div>
   );
 }
@@ -218,7 +273,7 @@ function Node({
   const c = category[cat];
   const dark = cat === 'Output';
   return (
-    <li className="relative">
+    <li className="relative" id={`try-node-${name}`}>
       <div
         className={cn(
           'try-node relative rounded-[12px] border bg-gl-panel transition-[opacity,border-color,box-shadow] duration-300',
@@ -229,7 +284,8 @@ function Node({
           className="flex h-10 items-center gap-2.5 rounded-t-[11px] pr-1.5 pl-3 transition-colors duration-300"
           style={{ background: on ? c.hue : '#1a1c21', color: on ? c.on : undefined }}
         >
-          <span className="text-[14px] font-semibold tracking-tight">{name}</span>
+          <NodeGlyph type={name} tinted={false} className={cn('size-[18px] -ml-0.5', !on && 'text-gl-ink-3')} />
+          <span className="text-[14px] font-semibold tracking-tight">{nodeTitle(name)}</span>
           {!on && <span className="font-mono text-[11px] text-gl-ink-3">bypassed</span>}
           <span className="ml-auto flex items-center">
             {action}

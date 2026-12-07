@@ -96,7 +96,7 @@ export function OpenSource() {
   return (
     <section aria-labelledby="oss-title" className="section-y">
       <div className="wrap">
-        <SectionHead id="oss-title" cat="Utility" index="06" tag="Open source" title="Free and open source." muted="Built in the open." />
+        <SectionHead id="oss-title" cat="Utility" index="06" icon="shield" tag="Open source" title="Free and open source." muted="Built in the open." />
         <div className="mt-12 grid items-center gap-12 sm:mt-14 lg:grid-cols-12 lg:gap-16">
           <Reveal className="lg:col-span-5">
             <p className="t-lede text-gl-ink-2">

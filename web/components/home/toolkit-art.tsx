@@ -359,3 +359,170 @@ export function FeathersArt() {
     </svg>
   );
 }
+
+/* ------------------------------------------------------------------ script */
+const scriptLines: { text: string; color: string }[][] = [
+  [{ text: 'per strand', color: '#c09bff' }, { text: ' {', color: '#9ea3ad' }],
+  [{ text: '  $start', color: '#ffd36e' }, { text: ' = ', color: '#9ea3ad' }, { text: 'rand', color: '#7cb0ff' }, { text: ' * 6.28;', color: '#ecebe8' }],
+  [{ text: '}', color: '#9ea3ad' }],
+  [{ text: 'per point', color: '#c09bff' }, { text: ' {', color: '#9ea3ad' }],
+  [{ text: '  P', color: '#ecebe8' }, { text: ' += ', color: '#9ea3ad' }, { text: '$side', color: '#ffd36e' }, { text: ' * ', color: '#9ea3ad' }, { text: 'sin', color: '#7cb0ff' }],
+  [{ text: '    (t * ', color: '#ecebe8' }, { text: '$freq', color: '#ffd36e' }, { text: ' + ', color: '#9ea3ad' }, { text: '$start', color: '#ffd36e' }, { text: ') * t;', color: '#ecebe8' }],
+  [{ text: '}', color: '#9ea3ad' }],
+];
+
+const waveStrand = (x: number, phase: number) => {
+  const y0 = scalpY(x);
+  const pts: string[] = [];
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24;
+    pts.push(`${r1(x + Math.sin(t * 3 * 6.2832 + phase) * 11 * t)} ${r1(y0 - t * 118)}`);
+  }
+  return `M${pts.join(' L')}`;
+};
+
+/** A script node's code beside the strands it waves (the Wave node of content/docs/custom-nodes.mdx). */
+export function ScriptArt() {
+  const c = category.Fields;
+  return (
+    <svg aria-hidden="true" viewBox={VB} className="art size-full" fill="none">
+      <rect x="16" y="22" width="166" height="132" rx="9" fill="#14161b" stroke="#2a2d35" />
+      <rect x="16" y="22" width="166" height="20" rx="9" fill={c.hue} />
+      <rect x="16" y="34" width="166" height="8" fill={c.hue} />
+      <text x="27" y="36" fill={c.on} fontSize="10" fontWeight="600" fontFamily="var(--font-site), sans-serif">
+        Wave
+      </text>
+      <text x="171" y="36" fill={c.on} fontSize="8" textAnchor="end" fontFamily="ui-monospace, monospace" opacity="0.75">
+        script
+      </text>
+      {scriptLines.map((line, i) => (
+        <text key={i} x="26" y={59 + i * 13.5} fontSize="8.6" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" xmlSpace="preserve">
+          {line.map((p, j) => (
+            <tspan key={j} fill={p.color}>
+              {p.text}
+            </tspan>
+          ))}
+        </text>
+      ))}
+      {[206, 226, 246, 266, 286].map((x, i) => (
+        <path
+          key={x}
+          d={waveStrand(x, i * 1.7)}
+          pathLength={1}
+          className="art-draw"
+          style={style({ animationDelay: `${i * 0.14}s` })}
+          stroke={i % 2 ? '#9a9ea7' : c.ink}
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      ))}
+      <Scalp />
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ braids */
+/** One of a braid's three strands: it crosses over the others in turn as it hangs. */
+const braidStrand = (k: number, cx: number, top: number, len: number, w: number) => {
+  const pts: string[] = [];
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60;
+    const taper = 1 - t * 0.45;
+    pts.push(`${r1(cx + Math.sin(t * 2.6 * 6.2832 + (k * 6.2832) / 3) * w * taper)} ${r1(top + t * len)}`);
+  }
+  return `M${pts.join(' L')}`;
+};
+
+/** A three-strand braid and a bun (the Braid and Bun nodes), drawn as their strands. */
+export function BraidArt() {
+  const c = category.Look;
+  const tones = [c.ink, '#ecebe8', '#9a9ea7'];
+  return (
+    <svg aria-hidden="true" viewBox={VB} className="art size-full" fill="none">
+      {/* The bun: a coil of strands. */}
+      {[0, 1, 2, 3].map((i) => (
+        <ellipse
+          key={i}
+          cx="86"
+          cy="74"
+          rx={46 - i * 9}
+          ry={38 - i * 8}
+          transform={`rotate(${-18 + i * 14} 86 74)`}
+          stroke={tones[i % 3]}
+          strokeWidth="2.4"
+          strokeDasharray={i % 2 ? '60 10' : '80 8'}
+        />
+      ))}
+      <path d="M58 102 C70 118 104 118 116 100" stroke="#474b54" strokeWidth="1.3" />
+      {/* The braid. */}
+      {[0, 1, 2].map((k) => (
+        <path
+          key={k}
+          d={braidStrand(k, 222, 18, 150, 20)}
+          pathLength={1}
+          className="art-draw"
+          style={style({ animationDelay: `${k * 0.15}s` })}
+          stroke={tones[k]}
+          strokeWidth="8"
+          strokeLinecap="round"
+        />
+      ))}
+      <rect x="213" y="166" width="18" height="7" rx="3.5" fill={c.hue} />
+      {[-6, -2, 2, 6].map((dx) => (
+        <path key={dx} d={`M${220 + dx * 0.6} 176 C${220 + dx} 184 ${220 + dx * 1.6} 190 ${220 + dx * 2.2} 196`} stroke="#9a9ea7" strokeWidth="1.3" strokeLinecap="round" />
+      ))}
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ import */
+const sources = [
+  { label: 'XGen', y: 52 },
+  { label: 'Yeti', y: 100 },
+  { label: 'Houdini', y: 148 },
+];
+
+/** Grooms from other tools wired into a GroomLab groom (XGen and Yeti import, Houdini's guides by Guide Cache). */
+export function ImportArt() {
+  const c = category.Sources;
+  return (
+    <svg aria-hidden="true" viewBox={VB} className="art size-full" fill="none">
+      {sources.map((s, i) => (
+        <g key={s.label}>
+          <rect x="22" y={s.y - 13} width="84" height="26" rx="7" fill="#1a1c21" stroke="#2a2d35" />
+          <text x="34" y={s.y + 4} fill="#ecebe8" fontSize="11" fontFamily="ui-monospace, monospace">
+            {s.label}
+          </text>
+          <path
+            d={`M106 ${s.y} C150 ${s.y} 160 100 204 100`}
+            pathLength={1}
+            className="art-draw"
+            style={style({ animationDelay: `${i * 0.2}s` })}
+            stroke={i === 2 ? '#78C8FF' : '#2F7BF6'}
+            strokeWidth="2"
+          />
+          <circle cx="106" cy={s.y} r="4" fill={i === 2 ? '#78C8FF' : '#2F7BF6'} stroke="#111318" strokeWidth="2" />
+        </g>
+      ))}
+      <rect x="204" y="70" width="96" height="62" rx="9" fill="#14161b" stroke="#2a2d35" />
+      <rect x="204" y="70" width="96" height="22" rx="9" fill={c.hue} />
+      <rect x="204" y="82" width="96" height="10" fill={c.hue} />
+      <text x="214" y="85" fill={c.on} fontSize="10.5" fontWeight="600" fontFamily="var(--font-site), sans-serif">
+        head.groom
+      </text>
+      <text x="214" y="110" fill="#9ea3ad" fontSize="8.5" fontFamily="ui-monospace, monospace">
+        nodes
+      </text>
+      <text x="290" y="110" fill="#ecebe8" fontSize="8.5" textAnchor="end" fontFamily="ui-monospace, monospace">
+        14
+      </text>
+      <text x="214" y="123" fill="#9ea3ad" fontSize="8.5" fontFamily="ui-monospace, monospace">
+        maps
+      </text>
+      <text x="290" y="123" fill="#ecebe8" fontSize="8.5" textAnchor="end" fontFamily="ui-monospace, monospace">
+        6
+      </text>
+      <circle cx="204" cy="100" r="4.5" fill="#2F7BF6" stroke="#111318" strokeWidth="2" />
+    </svg>
+  );
+}

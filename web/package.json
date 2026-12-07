@@ -7,7 +7,8 @@
     "dev": "next dev",
     "start": "serve out",
     "types:check": "next typegen && tsc --noEmit",
-    "lint": "eslint"
+    "lint": "eslint",
+    "icons": "node scripts/icons.mjs"
   },
   "dependencies": {
     "cn": "^0.3.0",

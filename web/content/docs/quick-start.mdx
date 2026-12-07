@@ -1,5 +1,6 @@
 ---
 title: Quick start
+icon: play
 description: Create a groom on a scalp mesh, place and comb guides, generate child guides and add look nodes.
 ---
 
@@ -20,7 +21,7 @@ too, with credit: "Nika head by Nick Rutlinh (GroomLab), CC BY 4.0", "Manny head
 (GroomLab), CC BY 4.0".
 
 This creates a groom node with a default graph, scaled to the scalp's size:
-`Scalp → Scatter → Interpolate ← Guides → Length → Noise → HairColor → Width → Resample → Output`.
+<Node type="Scalp" /> → <Node type="Scatter" /> → <Node type="Interpolate" /> ← <Node type="Guides" /> → <Node type="Length" /> → <Node type="Noise" /> → <Node type="HairColor" /> → <Node type="Width" /> → <Node type="Resample" /> → <Node type="Output" />.
 The viewport draws 10% of the strands (`previewDensity`). The preview is a subset of the render
 strands, not a separate low-density groom, so clumps and curls look the same at any preview
 density.

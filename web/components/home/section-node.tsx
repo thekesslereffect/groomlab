@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { CSSProperties, ReactNode } from 'react';
 import { Reveal } from '@/components/reveal';
+import { ToolIcon } from '@/components/tool-icon';
 import { cn } from '@/lib/cn';
 import { category, type Category } from './graph-theme';
 
@@ -10,7 +11,7 @@ import { category, type Category } from './graph-theme';
  * left margin (PageRail), drawing itself when the section comes into view.
  */
 
-export function SectionTag({ cat, index, children }: { cat: Category; index: string; children: ReactNode }) {
+export function SectionTag({ cat, index, icon, children }: { cat: Category; index: string; icon?: string; children: ReactNode }) {
   const c = category[cat];
   return (
     <span className="relative inline-flex h-8 items-center gap-2 rounded-[9px] border border-white/[0.1] bg-gl-panel pr-3 pl-1 text-[13px] font-semibold text-gl-ink">
@@ -42,9 +43,10 @@ export function SectionTag({ cat, index, children }: { cat: Category; index: str
         className="grid h-6 min-w-6 place-items-center rounded-[6px] px-1 font-mono text-[11px] font-medium"
         style={{ background: c.hue, color: c.on }}
       >
-        {index}
+        {icon ? <ToolIcon name={icon} className="size-4" /> : index}
       </span>
       <span>{children}</span>
+      {icon && <span aria-hidden="true" className="font-mono text-[11px] font-normal text-gl-ink-3">{index}</span>}
       <span aria-hidden="true" className="absolute top-1/2 -right-[5px] size-[9px] -translate-y-1/2 rounded-full border-2 border-gl-paper bg-[#4a4e57]" />
     </span>
   );
@@ -55,6 +57,7 @@ export function SectionHead({
   id,
   cat,
   index,
+  icon,
   tag,
   title,
   muted,
@@ -64,6 +67,8 @@ export function SectionHead({
   id: string;
   cat: Category;
   index: string;
+  /** A tool icon (components/tool-icon) in the tag's header, in place of the index. */
+  icon?: string;
   tag: string;
   title: ReactNode;
   muted?: ReactNode;
@@ -73,7 +78,7 @@ export function SectionHead({
   return (
     <Reveal className={cn('grid gap-6 lg:grid-cols-12 lg:items-end lg:gap-12', className)}>
       <div className="lg:col-span-7">
-        <SectionTag cat={cat} index={index}>
+        <SectionTag cat={cat} index={index} icon={icon}>
           {tag}
         </SectionTag>
         <h2 id={id} className="display t-section mt-6">

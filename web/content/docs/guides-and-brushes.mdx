@@ -1,5 +1,6 @@
 ---
 title: Guides & brushes
+icon: brush:comb
 description: The guide hierarchy (primary and child guides), tube guides (shaped tubes and Fill Tubes), guide groups with show/hide and color, freezing and soloing guides, the grooming brushes and their settings, and how a groom scales with its scalp.
 ---
 
@@ -536,21 +537,21 @@ and each drag is one undo step. The brushes are the same, in the same order, in 
 
 | Category | Brush | Effect |
 | --- | --- | --- |
-| Create | **Place** | Click for one guide, drag to place several (at least **Spacing** apart). New guides take the shape of the nearby guides (**Match nearby guides**). |
-| | **Draw** | Press on the scalp and draw the guide's shape. |
-| | **Clone** | Copy the guides under the circle (**Ctrl+click**) and set copies down wherever you click; drag left or right to spin them (see [Clone](#clone)). |
-| | **Part** | Draw a part line; interpolation does not blend guides across it. |
-| | **Flow** | Draw direction arrows and whorls for short hair without guides (see below). |
-| Shape | **Comb** | The main shaping brush: drags guides along the stroke with roots pinned. With **Stretch** on, combing also lengthens or shortens them. |
-| | **Slide** | Moves roots along the scalp; the guides keep their shape. |
-| | **Smooth** | Removes kinks (**Straighten**: relaxes guides toward a straight line instead). |
-| | **Lift**, **Swing** | Raise guides off the scalp; turn them around their root. |
-| | **Attract** | Pulls tips together (negative strength pushes them apart). |
-| | **Tube** | Paints guides' [tubes](#tube-guides) near the brush: **Width**, **Flatness** or **Twist** (a negative strength: the opposite); its card's **Profile** and **Selected guides** set the selected guides' tube shape, width, flatness and twist. |
-| Trim | **Cut**, **Length**, **Erase** | Cut guides where the brush touches; lengthen or shorten them uniformly; delete guides, part lines or flow arrows (not the scattered hair: see below). |
-| | **Length Keys** | Scale guide lengths from keys you place on the scalp, blended smoothly between them (see [Length Keys](#length-keys)). |
-| Paint (in the Paint tab) | **Paint** | Paints the map picked in the Paint tab, including the maps that drive settings such as density and width (see below, and [Painting maps](/docs/painting-maps)). |
-| Guides | **Select**, **Freeze** | Select guides; paint the freeze mask. **Unfreeze All** is next to them. |
+| Create | <Brush name="place" /> | Click for one guide, drag to place several (at least **Spacing** apart). New guides take the shape of the nearby guides (**Match nearby guides**). |
+| | <Brush name="draw" /> | Press on the scalp and draw the guide's shape. |
+| | <Brush name="clone" /> | Copy the guides under the circle (**Ctrl+click**) and set copies down wherever you click; drag left or right to spin them (see [Clone](#clone)). |
+| | <Brush name="part" /> | Draw a part line; interpolation does not blend guides across it. |
+| | <Brush name="flow" /> | Draw direction arrows and whorls for short hair without guides (see below). |
+| Shape | <Brush name="comb" /> | The main shaping brush: drags guides along the stroke with roots pinned. With **Stretch** on, combing also lengthens or shortens them. |
+| | <Brush name="slide" /> | Moves roots along the scalp; the guides keep their shape. |
+| | <Brush name="smooth" /> | Removes kinks (**Straighten**: relaxes guides toward a straight line instead). |
+| | <Brush name="lift" />, **Swing** | Raise guides off the scalp; turn them around their root. |
+| | <Brush name="attract" /> | Pulls tips together (negative strength pushes them apart). |
+| | <Brush name="shape" /> | Paints guides' [tubes](#tube-guides) near the brush: **Width**, **Flatness** or **Twist** (a negative strength: the opposite); its card's **Profile** and **Selected guides** set the selected guides' tube shape, width, flatness and twist. |
+| Trim | <Brush name="cut" /> <Brush name="length" /> <Brush name="erase" /> | Cut guides where the brush touches; lengthen or shorten them uniformly; delete guides, part lines or flow arrows (not the scattered hair: see below). |
+| | <Brush name="lengths">Length Keys</Brush> | Scale guide lengths from keys you place on the scalp, blended smoothly between them (see [Length Keys](#length-keys)). |
+| Paint (in the Paint tab) | <Brush name="paint" /> | Paints the map picked in the Paint tab, including the maps that drive settings such as density and width (see below, and [Painting maps](/docs/painting-maps)). |
+| Guides | <Brush name="select" /> <Brush name="freeze" /> | Select guides; paint the freeze mask. **Unfreeze All** is next to them. |
 
 **Painting a setting** (density, width, length, clumping...). In the Paint tab, click **+ New Map**
 and set **For** to the setting: **Density**, **Width**, **Length**, **Clump strength**, **Curl**,

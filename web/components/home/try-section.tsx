@@ -11,6 +11,7 @@ export function TrySection() {
           id="try-title"
           cat="Shape"
           index="01"
+          icon="graph"
           tag="Node graph"
           title="Style with a node graph."
           muted="Try it."
