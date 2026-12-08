@@ -6198,10 +6198,6 @@ class ReferenceWindowTest(unittest.TestCase):
         self.assertFalse(window.set_directions_image(field_path + ".missing"))
         self.assertTrue(window.set_directions_image(field_path))
         self.assertEqual(window.directions_label.text(), "photo_orientation.png")
-        window.gen_bake.setChecked(True)
-        self.assertTrue(window.generate(), window.message.text())
-        window.gen_bake.setChecked(False)
-        cmds.undo()  # the generate with curls
         cmds.undo()  # the directions
         wait(50)
         self.assertEqual(from_reference.view_orientation(self.groom, cam), (None, "doubled_angle"))
@@ -6230,6 +6226,17 @@ class ReferenceWindowTest(unittest.TestCase):
         self.assertEqual(window.tabs.count(), 2)
         window.select_photo(second)
         self.assertEqual(window.landmarks("photo"), [[10.0, 10.0]])
+        # Generate reading the directions, curls baked, undone. Last: undoing a Generate restores the
+        # selection, and Maya then logs an isolateSelect -update for the window's isolated mesh view,
+        # which a further undo only redoes.
+        self.assertTrue(window.set_directions_image(field_path))
+        window.gen_bake.setChecked(True)
+        self.assertTrue(window.generate(), window.message.text())
+        window.gen_bake.setChecked(False)
+        self.assertIn(from_reference.GROUP, [g["name"] for g in groomlab.list_guide_groups(self.groom)])
+        cmds.undo()  # the generate with curls
+        wait(50)
+        self.assertNotIn(from_reference.GROUP, [g["name"] for g in groomlab.list_guide_groups(self.groom)])
         # Closing takes the view, its camera and markers along; Maya's undo queue is on.
         window.close()
         wait(30)

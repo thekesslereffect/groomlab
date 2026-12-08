@@ -375,7 +375,7 @@ def everything_else(c, root):
     c.call("guide_op", dict(f, op="delete_guides", group="strokeFill2"))
     assert len([x for x in result["content"] if x["type"] == "image"]) == 1
     one = c.call("get_guides", dict(f, ids=[lifted["ids"][0]], with_points=True))[0]["guides"][0]
-    moved = [[p[0], p[1] + 1.0, p[2]] for p in one["positions"]]
+    moved = [[p[0], p[1] + 2.0, p[2]] for p in one["positions"]]  # (well off its stroke)
     reshaped, _ = c.call("reshape_guides", dict(f, guides=[{"id": one["id"], "points": moved}]))
     again = c.call("get_guides", dict(f, ids=[one["id"]]))[0]["guides"][0]
     assert reshaped["count"] == 1 and again["group"] == "strokes" and again["id"] == one["id"], (reshaped, again)
