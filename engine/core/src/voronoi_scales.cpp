@@ -65,6 +65,7 @@ struct Site {
     std::int64_t partner = -1;
     bool centered = false;
     bool row = false;  // one of a row along a part (kept however near its row's others)
+    std::int32_t line = -1;  // a row's part (in InstanceSet::cellWalls)
     Vec3f across() const { return along.cross(n); }
 };
 
@@ -127,6 +128,19 @@ void seenFromOrigin(Poly& poly, const std::vector<std::array<P2, 2>>& walls, flo
     for (const auto& w : near) {
         angles.push_back(std::atan2(w[0][1], w[0][0]));
         angles.push_back(std::atan2(w[1][1], w[1][0]));
+    }
+    // Where a wall crosses an edge or another wall, the nearer one changes: there too.
+    auto crossing = [&](const P2& a, const P2& b, const P2& c, const P2& d) {
+        const float rx = b[0] - a[0], ry = b[1] - a[1], sx = d[0] - c[0], sy = d[1] - c[1];
+        const float den = cross(rx, ry, sx, sy);
+        if (std::abs(den) < 1e-20f) return;
+        const float t = cross(c[0] - a[0], c[1] - a[1], sx, sy) / den, u = cross(c[0] - a[0], c[1] - a[1], rx, ry) / den;
+        if (t <= 0.0f || t >= 1.0f || u <= 0.0f || u >= 1.0f) return;
+        angles.push_back(std::atan2(a[1] + ry * t, a[0] + rx * t));
+    };
+    for (std::size_t w = 0; w < near.size(); ++w) {
+        for (std::size_t e = 0; e < n; ++e) crossing(near[w][0], near[w][1], poly[e], poly[(e + 1) % n]);
+        for (std::size_t o = w + 1; o < near.size(); ++o) crossing(near[w][0], near[w][1], near[o][0], near[o][1]);
     }
     std::sort(angles.begin(), angles.end());
     std::vector<float> events;
@@ -427,7 +441,7 @@ public:
         Poly scratch;
         scratch.reserve(poly.size() + 8);
         std::vector<Cut> cuts;
-        const bool nearEnd = wallsNear(s, stretch, &cuts);
+        wallsNear(s, stretch, &cuts);
         for (std::size_t k = 0; k < found && !poly.empty(); ++k) {
             const std::size_t j = idx[k];
             if (j == i) continue;
@@ -437,19 +451,18 @@ public:
             const float qx = d.dot(e1), qy = d.dot(e2) / stretch;
             const float l2 = qx * qx + qy * qy;
             if (l2 < 1e-20f) continue;
-            // Across a part: not a neighbour (the part is the cell's edge there). Near a line's end,
-            // where both see round it, the row's cell across it still is: their halves past the
-            // end are split between them as neighbours' are (along the line: they face each other).
+            // Across a part: not a neighbour (the part is the cell's edge there).
             bool across = false;
-            for (const Cut& cut : cuts) across = across || crosses({qx, qy}, cut.a, cut.b);
+            for (const Cut& cut : cuts) across = across || (cut.drawn && crosses({qx, qy}, cut.a, cut.b));
+            if (across) continue;
             const float l = std::sqrt(l2);
-            if (across && !(nearEnd && s.row && t.row && l < 1.5f * s.spacing)) continue;
             const float c = 0.5f * l - 0.5f * gap * l;
             clip(poly, qx / l, qy / l, c, scratch);
         }
         clipToBorder(s, stretch, gap, poly, scratch);
-        // The parts: the cell is what its site sees past them (on either side of a curve, round a
-        // line's end), partsGap of the way to them off them, as a neighbour's gap (a share of the
+        // The parts: the cell is what its site sees past them (on either side of a curve; round a
+        // line's end, but for the line's own rows, which see its line carried on straight past
+        // it, so the two rows' last cells meet along that), partsGap of the way to them off them, as a neighbour's gap (a share of the
         // distance between the two cells across it: twice this one's to the part).
         if (!cuts.empty() && !poly.empty()) {
             const float keep = 1.0f - (gaps ? std::clamp(inst.partsGap, 0.0f, 1.0f) : 0.0f);
@@ -592,11 +605,16 @@ private:
     }
     std::vector<Wall> walls_;
     PointIndex wallIndex_;
-    std::vector<Vec3f> wallEnds_;  // the open lines' ends
-    PointIndex endIndex_;
+    // The open lines' ends, each with the way the line runs out of it (its rows' walls carry on so).
+    struct End {
+        Vec3f at, out;
+        std::size_t line = 0;
+    };
+    std::vector<End> ends_;
     // A part's segment on a site's plane (the site at the origin).
     struct Cut {
         P2 a, b;
+        bool drawn = true;  // false: a row's line carried on past its end (no border between neighbours)
     };
 
     void findWalls() {
@@ -613,9 +631,10 @@ private:
             const bool closed = closedLine(drawn);
             if (closed) {
                 line.push_back(line.front());
-            } else {
-                wallEnds_.push_back(line.front());
-                wallEnds_.push_back(line.back());
+            } else if (line.size() >= 2) {
+                const Vec3f first = line.front() - line[1], last = line.back() - line[line.size() - 2];
+                if (first.length() > 0.0f) ends_.push_back({line.front(), first.normalized(), w});
+                if (last.length() > 0.0f) ends_.push_back({line.back(), last.normalized(), w});
             }
             for (std::size_t k = 0; k + 1 < line.size(); ++k) {
                 if ((line[k + 1] - line[k]).length() <= 0.0f) continue;
@@ -624,33 +643,40 @@ private:
             }
         }
         if (!middles.empty()) wallIndex_ = PointIndex(std::move(middles));
-        if (!wallEnds_.empty()) endIndex_ = PointIndex(wallEnds_);
     }
 
     // The parts' segments near site s, on its plane (stretched as its cell is): what its cell sees
-    // no further than. True when an open line's end is within reach (cells there see round it).
-    bool wallsNear(const Site& s, float stretch, std::vector<Cut>* out) const {
+    // no further than. A row's own line carries on straight past its ends.
+    void wallsNear(const Site& s, float stretch, std::vector<Cut>* out) const {
         out->clear();
-        if (walls_.empty()) return false;
-        constexpr std::size_t kWalls = 96;
-        std::array<std::size_t, kWalls> idx{};
-        std::array<float, kWalls> d2{};
-        const std::size_t found = wallIndex_.kNearest(s.p, std::min(kWalls, walls_.size()), idx.data(), d2.data());
+        if (walls_.empty()) return;
         const Vec3f e1 = s.across(), e2 = s.along;
         const float reach = 1.5f * kBound * s.spacing;
-        for (std::size_t k = 0; k < found; ++k) {
-            const Wall& w = walls_[idx[k]];
-            const Vec3f ab = w.b - w.a;
-            const float u = std::clamp((s.p - w.a).dot(ab) / ab.dot(ab), 0.0f, 1.0f);
-            if ((w.a + ab * u - s.p).length() > reach) continue;
+        auto add = [&](const Vec3f& a, const Vec3f& b, bool drawn) {
+            const Vec3f ab = b - a;
+            const float u = std::clamp((s.p - a).dot(ab) / ab.dot(ab), 0.0f, 1.0f);
+            if ((a + ab * u - s.p).length() > reach) return;
             Cut cut;
-            cut.a = {(w.a - s.p).dot(e1), (w.a - s.p).dot(e2) / stretch};
-            cut.b = {(w.b - s.p).dot(e1), (w.b - s.p).dot(e2) / stretch};
+            cut.a = {(a - s.p).dot(e1), (a - s.p).dot(e2) / stretch};
+            cut.b = {(b - s.p).dot(e1), (b - s.p).dot(e2) / stretch};
+            cut.drawn = drawn;
             out->push_back(cut);
+        };
+        // All segments within reach: as many nearest as it takes to pass it.
+        std::vector<std::size_t> idx;
+        std::vector<float> d2;
+        for (std::size_t want = std::min<std::size_t>(64, walls_.size());; want = std::min(2 * want, walls_.size())) {
+            idx.resize(want);
+            d2.resize(want);
+            const std::size_t found = wallIndex_.kNearest(s.p, want, idx.data(), d2.data());
+            idx.resize(found);
+            if (found < want || want == walls_.size() || d2[found - 1] > 4.0f * reach * reach) break;
         }
-        if (wallEnds_.empty() || out->empty()) return false;
-        float nearest = 0.0f;
-        return endIndex_.nearestWithin(s.p, reach * reach, &nearest) != SIZE_MAX;
+        for (const std::size_t k : idx) add(walls_[k].a, walls_[k].b, true);
+        if (s.line < 0) return;
+        for (const End& e : ends_) {
+            if (e.line == static_cast<std::size_t>(s.line)) add(e.at, e.at + e.out * (2.0f * reach), false);
+        }
     }
 
     // The rows along each part: on both sides, a cell's spacing apart (the nearest strand's size)
@@ -699,6 +725,7 @@ private:
                 out->partner = -1;
                 out->centered = false;
                 out->row = true;
+                out->line = static_cast<std::int32_t>(w);
                 return true;
             };
             const float stride = 0.1f * spacing_;
@@ -1009,6 +1036,29 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     // A scrap (a cell cut to a sliver at a part or the skin's edge): no plate.
     if (area < 0.1f * kPi * 0.25f * s.spacing * s.spacing) return;
     const std::size_t m = outline.size();
+    // A cell bent round a part (its outline turning back somewhere): its rings no rounder than it.
+    bool bent = false;
+    for (std::size_t k = 0; k < m && !bent; ++k) {
+        const P2& a = outline[k];
+        const P2& b = outline[(k + 1) % m];
+        const P2& d = outline[(k + 2) % m];
+        bent = (b[0] - a[0]) * (d[1] - b[1]) - (b[1] - a[1]) * (d[0] - b[0]) < -1e-4f * area;
+    }
+    // The middle the rings shrink to: the centroid; for a cell bent round a part (not seen whole
+    // from its centroid) the nearest point to it on the way from the site, which sees all of it.
+    {
+        float most = 1.0f;
+        for (std::size_t k = 0; k < m && most >= 0.0f; ++k) {
+            const P2& a = outline[k];
+            const P2& b = outline[(k + 1) % m];
+            const float ex = b[0] - a[0], ey = b[1] - a[1];
+            if (ex * ex + ey * ey <= 0.0f) continue;
+            const float f0 = ex * (-a[1]) - ey * (-a[0]), f1 = ex * (c[1] - a[1]) - ey * (c[0] - a[0]);
+            if (f1 >= 0.0f) continue;
+            most = f0 > 0.0f ? std::min(most, f0 / (f0 - f1)) : -1.0f;
+        }
+        if (most >= 0.0f && most < 1.0f) c = {c[0] * 0.9f * most, c[1] * 0.9f * most};
+    }
     const float rho = std::sqrt(area / kPi);
     // The dome's rings: the outline at its rim, rounder toward its peak (there an ellipse of the
     // cell's own spread), so no crease runs up the dome from a corner.
@@ -1040,6 +1090,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
             const double ux = toward[k][0], uy = toward[k][1];
             const double q = det > 0.0 ? (cyy * ux * ux - 2.0 * cxy * ux * uy + cxx * uy * uy) / det : 0.0;
             oval[k] = q > 0.0 ? static_cast<float>(2.0 / std::sqrt(q)) : radius[k];
+            if (bent) oval[k] = std::min(oval[k], radius[k]);  // each ring inside the one round it
         }
     }
     const float thickness = std::max(inst.thickness, 0.0f) * rho;
@@ -1179,7 +1230,17 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
             last = next;
             top = inner;
         }
-        if (side >= 3 && m == static_cast<std::size_t>(4 * side)) {
+        if (bent && bulge > 0.0f) {
+            // Rings to a middle point (a bent outline has no square to lay on it).
+            constexpr int kRings = 6;
+            for (int r = 1; r <= kRings; ++r) {
+                const float sr = top * (1.0f - static_cast<float>(r) / static_cast<float>(kRings + 1));
+                const std::uint32_t next = ring(sr, domeAt(sr), 0);
+                band(last, next);
+                last = next;
+            }
+            fan(last, middle(thickness + bulge, 0), false);
+        } else if (side >= 3 && m == static_cast<std::size_t>(4 * side)) {
             // The dome's rings to the peak's patch (half way in), as far apart as the patch's rows
             // (a flat top: none between), then the patch.
             const float sEdge = 0.5f * top;
