@@ -29,6 +29,8 @@ constexpr float kShortEdge = 0.35f;
 // The bulge's lean at bulgeLean 1: its peak this many times the way from the middle to the rim
 // along the flow, the dome sheared along the flow with its height (the whole shaft leaning).
 constexpr float kMostLean = 1.5f;
+// The underside's inset loop: this share of the way in from its edge.
+constexpr float kUnderInset = 0.05f;
 
 using P2 = std::array<float, 2>;
 using Poly = std::vector<P2>;
@@ -488,6 +490,8 @@ private:
         Vec3f a, b;
         bool freeA = false, freeB = false;  // a line's ends: cells pass round them
         std::size_t line = 0;               // which part
+        float from = 0.0f, length = 0.0f;   // along its line, where a lies; the line's length
+        bool closed = false;
     };
     // A part drawn round to its start (its ends nearer than most of a cell): a loop, no ends.
     bool closedLine(const std::vector<Vec3f>& line) const {
@@ -507,10 +511,16 @@ private:
             std::vector<Vec3f> line = set_.cellWalls[w];
             const bool closed = closedLine(line);
             if (closed) line.push_back(line.front());
+            float total = 0.0f;
+            for (std::size_t k = 0; k + 1 < line.size(); ++k) total += (line[k + 1] - line[k]).length();
+            float along = 0.0f;
             for (std::size_t k = 0; k + 1 < line.size(); ++k) {
-                if ((line[k + 1] - line[k]).length() <= 0.0f) continue;
-                walls_.push_back({line[k], line[k + 1], !closed && k == 0, !closed && k + 2 == line.size(), w});
-                middles.push_back((line[k] + line[k + 1]) * 0.5f);
+                const float l = (line[k + 1] - line[k]).length();
+                if (l > 0.0f) {
+                    walls_.push_back({line[k], line[k + 1], !closed && k == 0, !closed && k + 2 == line.size(), w, along, total, closed});
+                    middles.push_back((line[k] + line[k + 1]) * 0.5f);
+                }
+                along += l;
             }
         }
         if (!middles.empty()) wallIndex_ = PointIndex(std::move(middles));
@@ -560,6 +570,12 @@ private:
             const Vec3f ab = w.b - w.a;
             const float u = std::clamp((s.p - w.a).dot(ab) / ab.dot(ab), 0.0f, 1.0f);
             if ((u <= 0.0f && w.freeA) || (u >= 1.0f && w.freeB)) continue;
+            // Within half a cell of an open line's end the part is no wall: its line carried on past
+            // the end would cut a gap on along it; there the rows' cells meet as neighbours do.
+            if (!w.closed) {
+                const float foot = w.from + u * ab.length();
+                if (std::min(foot, w.length - foot) < 0.5f * s.spacing) continue;
+            }
             int side = 0;
             for (const Nearest& n : lines) {
                 if (n.line == w.line) side = n.side;
@@ -1138,8 +1154,15 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
                 band(foot, ring(1.0f, rim, 1));
             }
         }
+        // The underside: its edge, a loop inset a little inside it (holding the edge where the
+        // scale meets the skin), then a fan to its middle.
         const std::uint32_t under = ring(1.0f, 0.0f, 2);
-        fan(under, middle(0.0f, 2), true);
+        const std::uint32_t inset = ring(1.0f - kUnderInset, 0.0f, 2);
+        for (std::uint32_t k = 0; k < m; ++k) {  // (facing down)
+            const std::uint32_t k1 = (k + 1) % static_cast<std::uint32_t>(m);
+            tris.insert(tris.end(), {under + k, inset + k1, under + k1, under + k, inset + k, inset + k1});
+        }
+        fan(inset, middle(0.0f, 2), true);
     }
 
     // Normals on the plane (area-weighted, per group: each vertex its own group's faces).
@@ -1156,7 +1179,8 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
         P2 base = c;
         if (v.k >= 0) {
             const auto k = static_cast<std::size_t>(v.k);
-            base = ringAt(v.s, k);
+            // (The underside's loops: the outline itself scaled, never rounded off.)
+            base = v.group == 2 ? P2{c[0] + toward[k][0] * radius[k] * v.s, c[1] + toward[k][1] * radius[k] * v.s} : ringAt(v.s, k);
             if (v.f > 0.0f) {
                 const P2 on = ringAt(v.s, (k + 1) % m);
                 base = {base[0] + (on[0] - base[0]) * v.f, base[1] + (on[1] - base[1]) * v.f};
