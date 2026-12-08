@@ -378,9 +378,10 @@ fits cells together.
   shrink everywhere a size or its map says, still fitted to their neighbours. Cells stay inside the
   skin's open edges (cut along them, half a gap in). With `respectParts` (on by default) drawn
   parts are borders too: no cell crosses one, and a row of cells grows along each side of it (the
-  two rows' cells share their edges with the line); within half a cell of a part's end the rows
-  meet as neighbours and past it the cells run round it,
-  and a part drawn round to its start is a closed loop. Scraps a part or the skin's edge would cut
+  two rows' cells share their edges with the line, which stay along it as `relax` evens the rest).
+  A cell is what its site sees past the parts, so it follows a curve on its outside as on its
+  inside, and past a part's end the cells run round it, the two rows' last cells splitting what lies
+  past the end between them. A part drawn round to its start is a closed loop. Scraps a part or the skin's edge would cut
   a cell to get no plate.
   `partsGap` is the gap at a part, a share of the distance between the cells across it as `gap` is
   between neighbours (0: the two rows meet on the part). `cellType` `classic` (straight edges),
