@@ -441,7 +441,8 @@ public:
         Poly scratch;
         scratch.reserve(poly.size() + 8);
         std::vector<Cut> cuts;
-        wallsNear(s, stretch, &cuts);
+        std::vector<P2> pastEnds;
+        wallsNear(s, stretch, &cuts, &pastEnds);
         for (std::size_t k = 0; k < found && !poly.empty(); ++k) {
             const std::size_t j = idx[k];
             if (j == i) continue;
@@ -464,8 +465,14 @@ public:
         // line's end, but for the line's own rows, which see its line carried on straight past
         // it, so the two rows' last cells meet along that), partsGap of the way to them off them, as a neighbour's gap (a share of the
         // distance between the two cells across it: twice this one's to the part).
+        const float keep = 1.0f - (gaps ? std::clamp(inst.partsGap, 0.0f, 1.0f) : 0.0f);
+        // Past a line's end: cut square to its end point (partsGap of the way to it off it), the
+        // line left behind that.
+        for (const P2& e : pastEnds) {
+            const float l = std::hypot(e[0], e[1]);
+            if (l > 1e-6f * s.spacing && !poly.empty()) clip(poly, e[0] / l, e[1] / l, keep * l, scratch);
+        }
         if (!cuts.empty() && !poly.empty()) {
-            const float keep = 1.0f - (gaps ? std::clamp(inst.partsGap, 0.0f, 1.0f) : 0.0f);
             std::vector<std::array<P2, 2>> seen;
             seen.reserve(cuts.size());
             for (const Cut& cut : cuts) seen.push_back({P2{cut.a[0] * keep, cut.a[1] * keep}, P2{cut.b[0] * keep, cut.b[1] * keep}});
@@ -598,6 +605,7 @@ private:
     // The drawn parts (InstanceSet::cellWalls), segment by segment: borders no cell sees past.
     struct Wall {
         Vec3f a, b;
+        std::size_t line = 0;
     };
     // A part drawn round to its start (its ends nearer than most of a cell): a loop, no ends.
     bool closedLine(const std::vector<Vec3f>& line) const {
@@ -638,7 +646,7 @@ private:
             }
             for (std::size_t k = 0; k + 1 < line.size(); ++k) {
                 if ((line[k + 1] - line[k]).length() <= 0.0f) continue;
-                walls_.push_back({line[k], line[k + 1]});
+                walls_.push_back({line[k], line[k + 1], w});
                 middles.push_back((line[k] + line[k + 1]) * 0.5f);
             }
         }
@@ -646,12 +654,23 @@ private:
     }
 
     // The parts' segments near site s, on its plane (stretched as its cell is): what its cell sees
-    // no further than. A row's own line carries on straight past its ends.
-    void wallsNear(const Site& s, float stretch, std::vector<Cut>* out) const {
+    // no further than. A row's own line carries on straight past its ends. A site past another
+    // line's end (`pastEnds`: those ends on its plane) sees none of that line: its cell is cut square
+    // to the end instead (so the line's end, drawn nearer by the parts' gap, cuts no notch in it).
+    void wallsNear(const Site& s, float stretch, std::vector<Cut>* out, std::vector<P2>* pastEnds) const {
         out->clear();
+        pastEnds->clear();
         if (walls_.empty()) return;
         const Vec3f e1 = s.across(), e2 = s.along;
         const float reach = 1.5f * kBound * s.spacing;
+        std::vector<std::size_t> behind;  // the lines the site is past an end of
+        for (const End& e : ends_) {
+            if (static_cast<std::int32_t>(e.line) == s.line) continue;
+            if ((e.at - s.p).length() > reach || (s.p - e.at).dot(e.out) <= 0.0f) continue;
+            if (std::find(behind.begin(), behind.end(), e.line) != behind.end()) continue;
+            behind.push_back(e.line);
+            pastEnds->push_back({(e.at - s.p).dot(e1), (e.at - s.p).dot(e2) / stretch});
+        }
         auto add = [&](const Vec3f& a, const Vec3f& b, bool drawn) {
             const Vec3f ab = b - a;
             const float u = std::clamp((s.p - a).dot(ab) / ab.dot(ab), 0.0f, 1.0f);
@@ -672,7 +691,9 @@ private:
             idx.resize(found);
             if (found < want || want == walls_.size() || d2[found - 1] > 4.0f * reach * reach) break;
         }
-        for (const std::size_t k : idx) add(walls_[k].a, walls_[k].b, true);
+        for (const std::size_t k : idx) {
+            if (std::find(behind.begin(), behind.end(), walls_[k].line) == behind.end()) add(walls_[k].a, walls_[k].b, true);
+        }
         if (s.line < 0) return;
         for (const End& e : ends_) {
             if (e.line == static_cast<std::size_t>(s.line)) add(e.at, e.at + e.out * (2.0f * reach), false);
