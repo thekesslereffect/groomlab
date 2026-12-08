@@ -60,7 +60,7 @@ from groomlab.guides import (  # noqa: F401
     demote_group, end_guide_preview, generate_children, get_hierarchy, group_users,
     guide_group_colors, guide_ids, guide_segments, guides_from_curves, hidden_guide_groups, import_guides_from_alembic,
     isolate_group, list_guide_groups, lock_guides, mirror_group, mirror_guide_selection, mirror_to_other_side,
-    preview_resample_guides,
+    guides_from_points, preview_resample_guides,
     promote_group, remove_guide_group, rename_guide_group, reparent_guides, resample_guides, reset_group_segments,
     move_guides_to_group, duplicate_guides_to_group, new_group_from_guides, copy_guides, paste_guides, groups_beside,
     select_guides, select_tool,

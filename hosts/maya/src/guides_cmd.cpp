@@ -49,6 +49,7 @@ namespace {
 
 // Flags: short, long, argument type.
 const char* kFromCurves[] = {"-fc", "-fromCurves"};
+const char* kFromPoints[] = {"-fp", "-fromPoints"};
 const char* kFromNode[] = {"-fnd", "-fromNode"};
 const char* kDensity[] = {"-dn", "-density"};
 const char* kGroup[] = {"-g", "-group"};
@@ -311,6 +312,7 @@ MSyntax GuidesCmd::newSyntax() {
     MSyntax s;
     s.addFlag(kFromCurves[0], kFromCurves[1], MSyntax::kString);
     s.makeFlagMultiUse(kFromCurves[0]);
+    s.addFlag(kFromPoints[0], kFromPoints[1], MSyntax::kString);
     s.addFlag(kFromNode[0], kFromNode[1], MSyntax::kString);
     s.addFlag(kDensity[0], kDensity[1], MSyntax::kDouble);
     s.addFlag(kGroup[0], kGroup[1], MSyntax::kString);
@@ -409,7 +411,7 @@ MStatus GuidesCmd::doIt(const MArgList& args) {
         if (!groomArgument(kName, db, &groomPath)) return MS::kFailure;
         MFnDagNode groomFn(groomPath);
     
-        const int actions = int(db.isFlagSet(kFromCurves[0])) + int(db.isFlagSet(kFromNode[0])) + int(db.isFlagSet(kGenerate[0])) +
+        const int actions = int(db.isFlagSet(kFromCurves[0])) + int(db.isFlagSet(kFromPoints[0])) + int(db.isFlagSet(kFromNode[0])) + int(db.isFlagSet(kGenerate[0])) +
                             int(db.isFlagSet(kRemoveGroup[0])) + int(db.isFlagSet(kRenameGroup[0])) + int(db.isFlagSet(kAddGroup[0])) + int(db.isFlagSet(kLock[0])) +
                             int(db.isFlagSet(kUnlock[0])) + int(db.isFlagSet(kListGroups[0])) +
                             int(db.isFlagSet(kListGuides[0])) + int(db.isFlagSet(kGuidePoints[0])) +
@@ -775,6 +777,35 @@ MStatus GuidesCmd::doIt(const MArgList& args) {
                     std::vector<Vec3f> pts = sampleCurveData(data);
                     if (pts.size() < 2) return fail(kName, curve + " is too short");
                     curves.add(kNoGuide, std::move(pts));
+                }
+                MStringArray added;
+                for (const GuideId id : h->addBakedGuides(flagString(db, kGroup[0], "primary").asChar(), curves, tubeFlags())) {
+                    added.append(std::to_string(id).c_str());
+                }
+                setResult(added);
+            } else if (db.isFlagSet(kFromPoints[0])) {
+                // Polylines given as points (JSON: [[[x, y, z], ...], ...], world space) as new
+                // primaries, as -fromCurves makes them from degree-1 curves through those points
+                // (the same samples), with no curve nodes made and deleted for them: Maya's
+                // isolate select logs an update for each such node a later undo replays.
+                nlohmann::json lines;
+                try {
+                    lines = nlohmann::json::parse(flagString(db, kFromPoints[0], "").asChar());
+                } catch (const std::exception&) {
+                    return fail(kName, "-fromPoints needs JSON: a list of point lists");
+                }
+                if (!lines.is_array()) return fail(kName, "-fromPoints needs JSON: a list of point lists");
+                GuideSet curves;
+                for (const nlohmann::json& line : lines) {
+                    std::vector<Vec3f> pts;
+                    if (line.is_array()) {
+                        for (const nlohmann::json& p : line) {
+                            if (!p.is_array() || p.size() != 3) return fail(kName, "-fromPoints: each point is [x, y, z]");
+                            pts.push_back({p[0].get<float>(), p[1].get<float>(), p[2].get<float>()});
+                        }
+                    }
+                    if (pts.size() < 2) return fail(kName, "-fromPoints: a guide needs two points or more");
+                    curves.add(kNoGuide, resampleByArcLength(pts.data(), pts.size(), kGuideCurveSamples));
                 }
                 MStringArray added;
                 for (const GuideId id : h->addBakedGuides(flagString(db, kGroup[0], "primary").asChar(), curves, tubeFlags())) {

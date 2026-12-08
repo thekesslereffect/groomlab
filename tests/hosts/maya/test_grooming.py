@@ -1879,6 +1879,25 @@ class GroomingTest(unittest.TestCase):
         self.assertEqual(set(groomlab.guide_segments(self.groom, group="primary")), {6})
         self.assertEqual(groomlab.errors(self.groom), [])
 
+    def test_guides_from_points_as_from_curves(self):
+        # Guides from point lists (Guides from Photos' Generate) are the guides degree-1 curves
+        # through the same points make, with no node made in the scene, and one undo step.
+        line = [(0.3, 0.95, 0.0), (0.3, 1.6, 0.3), (0.6, 1.9, 0.6)]
+        from_curve = groomlab.guides_from_curves(self.groom, [cmds.curve(degree=1, point=line)])[0]
+        nodes = set(cmds.ls(dag=True, long=True))
+        from_points = groomlab.guides_from_points(self.groom, [line, [list(p) for p in reversed(line)]])
+        self.assertEqual(len(from_points), 2)
+        self.assertEqual(set(cmds.ls(dag=True, long=True)), nodes)
+        points = guide_points(self.groom)
+        self.assertEqual(len(points[from_points[0]]), len(points[from_curve]))
+        for a, b in zip(points[from_points[0]], points[from_curve]):
+            self.assertLess(max(abs(x - y) for x, y in zip(a, b)), 1e-5, (a, b))
+        cmds.undo()
+        self.assertNotIn(from_points[0], groomlab.guide_ids(self.groom, "primary"))
+        self.assertIn(from_curve, groomlab.guide_ids(self.groom, "primary"))
+        with self.assertRaises(RuntimeError):
+            groomlab.guides_from_points(self.groom, [[(0.0, 1.0, 0.0)]])
+
     def test_scripted_strokes_reach_the_other_scalps(self):
         # A scripted stroke sees every scalp of the groom (its own and the ones add_scalp joins), as
         # the interactive brush does: a guide placed on the ear is rooted there, flow arrows laid

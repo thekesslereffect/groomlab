@@ -48,7 +48,7 @@ from maya import cmds
 from maya.api import OpenMaya as om
 
 from groomlab.base import ensure_plugin, kept_selection, undo_chunk
-from groomlab.guides import guides_from_curves, list_guide_groups, remove_guide_group
+from groomlab.guides import guides_from_points, list_guide_groups, remove_guide_group
 
 GROUP = "fromReference"
 
@@ -329,15 +329,11 @@ def guides_from_reference(groom, views, group=GROUP, replace=True, guide_count=3
     with undo_chunk("guides from reference"), kept_selection():  # (the groom stays the active one)
         if replace and group in [g["name"] for g in list_guide_groups(groom)]:
             remove_guide_group(groom, group)
-        curves = []
-        try:
-            for g in result["guides"]:
-                curves.append(cmds.curve(degree=1, point=[tuple(p) for p in g["points"]]))
-            if curves:
-                ids = guides_from_curves(groom, curves, group=group, tube_radius=tube_radius)
-        finally:
-            if curves:
-                cmds.delete(curves)
+        # (From points, not curves made and deleted: Maya's isolate select logs an update for each
+        # such node a later undo replays, and the undo queue never gets past them.)
+        lines = [g["points"] for g in result["guides"]]
+        if lines:
+            ids = guides_from_points(groom, lines, group=group, tube_radius=tube_radius)
     out = {k: v for k, v in result.items() if k not in ("guides", "scalp_coverage")}
     out["guide_ids"] = list(ids or [])
     box = cmds.exactWorldBoundingBox(shape)

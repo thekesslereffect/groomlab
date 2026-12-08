@@ -45,6 +45,19 @@ def guides_from_curves(groom, curves, group="primary", tube_radius=0.1, tube_tip
     return ids
 
 
+def guides_from_points(groom, guides, group="primary", tube_radius=0.1, tube_tip_radius=None):
+    """Add guides given as point lists (world space, a list of [x, y, z] each) as primary guides of
+    a root group, as guides_from_curves would from degree-1 curves through them, with no curve
+    nodes made; returns the new guide IDs."""
+    lines = [[[float(c) for c in p] for p in g] for g in guides]
+    if not lines:
+        return []
+    kwargs = {"fromPoints": json.dumps(lines), "group": group, "tubeRadius": tube_radius}
+    if tube_tip_radius is not None:
+        kwargs["tubeTipRadius"] = tube_tip_radius
+    return cmds.groomLabGuides(groom, **kwargs)
+
+
 def generate_children(groom, parent_group=None, name=None, count=5, root_spread=0.8, tip_spread=1.0, twist=0.0,
                       jitter=0.1, tube_scale=0.35, seed=0, guides=None, selected=False, split=False):
     """Give guides `count` children each, in the child group `name` (default "<parent group>_children").
