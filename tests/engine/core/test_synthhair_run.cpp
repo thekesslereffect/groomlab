@@ -152,6 +152,11 @@ TEST(SynthHairRun, FinishesTheSetup) {
     fs::remove_all(dir);
     const OwnFolder own(dir);
     const SynthHairSetup setup = prepareSynthHairSetup("", 0);
+#if defined(__APPLE__) && defined(__aarch64__)
+    const std::string device = "mps";  // (Apple silicon's GPU, NVIDIA or not)
+#else
+    const std::string device = "cpu";
+#endif
     EXPECT_NE(finishSynthHairSetup(setup), "");
     EXPECT_FALSE(synthHairInstall("").ok());
     touch(dir / "synth-hair" / "inference_folder.py");
@@ -162,12 +167,12 @@ TEST(SynthHairRun, FinishesTheSetup) {
     EXPECT_FALSE(fs::exists(dir / "cache"));  // (uv's: GBs, not needed to run)
     const SynthHairInstall install = synthHairInstall("");
     ASSERT_TRUE(install.ok()) << install.problem;
-    EXPECT_EQ(install.device, "cpu");
+    EXPECT_EQ(install.device, device);
     EXPECT_EQ(install.python, (dir / "synth-hair" / ".venv" / kVenvPython).generic_u8string());
     EXPECT_FALSE(install.env.empty());
     touch(dir / "photo.png");
     const SynthHairRun run = prepareSynthHairRun(install, (dir / "photo.png").generic_u8string(), (dir / "work").generic_u8string());
-    EXPECT_EQ(run.commands[0].back(), "cpu");  // (the setup's device)
+    EXPECT_EQ(run.commands[0].back(), device);  // (the setup's device)
     EXPECT_EQ(run.env, install.env);
     fs::remove_all(dir);
 }
