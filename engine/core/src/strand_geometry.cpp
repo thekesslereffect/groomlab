@@ -155,8 +155,11 @@ StrandMesh strandTubes(const StrandSet& strands, const ScalpMesh* scalp, const S
 // Triangles a and b (three corners each) as one quad when b is the other half of a quad split
 // along a diagonal: they share an edge, wound opposite ways (a's x->y is b's y->x), and the
 // quad is convex (every corner turns the same way about the pair's normal). The built-in plates
-// (scalePlate) and a host's triangulated quads come as such pairs, one after the other.
-bool quadOf(const std::uint32_t* a, const std::uint32_t* b, const std::vector<Vec3f>& points, std::array<std::uint32_t, 4>& quad) {
+// (scalePlate) and a host's triangulated quads come as such pairs, one after the other. `built`:
+// the pair is a quad by construction (a Voronoi plate's bands and patch): any not folded over
+// (its halves facing one way) is one, convex or not.
+bool quadOf(const std::uint32_t* a, const std::uint32_t* b, const std::vector<Vec3f>& points, std::array<std::uint32_t, 4>& quad,
+            bool built = false) {
     for (int i = 0; i < 3; ++i) {
         const std::uint32_t x = a[i], y = a[(i + 1) % 3];
         for (int j = 0; j < 3; ++j) {
@@ -169,6 +172,11 @@ bool quadOf(const std::uint32_t* a, const std::uint32_t* b, const std::vector<Ve
             for (int k = 0; k < 4; ++k) q[static_cast<std::size_t>(k)] = points[quad[static_cast<std::size_t>(k)]] - points[quad[0]];
             const Vec3f normal = (q[2] - q[0]).cross(q[3] - q[1]);  // the diagonals': the quad's normal
             if (normal.length() <= 0.0f) return false;
+            if (built) {
+                // Halves x-other-y and y-third-x (the quad's two triangles), facing one way.
+                const Vec3f first = (q[1] - q[0]).cross(q[2] - q[0]), second = (q[3] - q[2]).cross(q[0] - q[2]);
+                return first.length() > 0.0f && second.length() > 0.0f && first.dot(second) > 0.0f;
+            }
             for (std::size_t k = 0; k < 4; ++k) {
                 const Vec3f in = q[k] - q[(k + 3) % 4], out = q[(k + 1) % 4] - q[k];
                 if (in.cross(out).dot(normal) <= 0.0f) return false;
@@ -184,7 +192,7 @@ bool quadOf(const std::uint32_t* a, const std::uint32_t* b, const std::vector<Ve
 // the points quadOf judges by (null: m's): a scale's as its prototype has them, so bending it onto
 // the skin never splits its quads.
 void pairedFaces(RachisMesh& m, const std::uint32_t* tri, std::size_t first, std::size_t count, std::uint32_t offset,
-                 int feather, const std::vector<Vec3f>* shape = nullptr) {
+                 int feather, const std::vector<Vec3f>* shape = nullptr, bool built = false) {
     const std::size_t end = first + count;
     for (std::size_t t = first; t < end;) {
         std::array<std::uint32_t, 4> quad{};
@@ -192,7 +200,7 @@ void pairedFaces(RachisMesh& m, const std::uint32_t* tri, std::size_t first, std
         bool paired = false;
         if (t + 1 < end) {
             const std::array<std::uint32_t, 3> b{tri[3 * (t + 1)] + offset, tri[3 * (t + 1) + 1] + offset, tri[3 * (t + 1) + 2] + offset};
-            paired = quadOf(a.data(), b.data(), shape ? *shape : m.points, quad);
+            paired = quadOf(a.data(), b.data(), shape ? *shape : m.points, quad, built);
         }
         if (paired) {
             for (std::uint32_t v : quad) m.faceVertices.push_back(static_cast<int>(v));
@@ -326,11 +334,14 @@ StrandMesh scalePlates(const StrandSet& strands, const ScalpMesh* scalp, const P
         }
     }
     const std::uint32_t* tri = scales->triangles.data();
+    const std::shared_ptr<const InstanceSet>& set = strands.instances();
     for (std::size_t s = 0; s < scales->scales.size(); ++s) {
         const ScaleMesh::Scale& scale = scales->scales[s];
+        // A Voronoi plate's pairs are quads by construction, bent cells' concave ones too.
+        const bool built = set && scale.index < set->instances.size() && set->instances[scale.index].voronoi;
         for (std::uint32_t v = 0; v < scale.vertexCount; ++v) m.featherIndex[scale.firstVertex + v] = static_cast<float>(s);
         // A scale's own triangles, paired into quads where they can be (never across scales).
-        pairedFaces(m, tri, scale.firstTriangle, scale.triangleCount, 0, static_cast<int>(s), &rest);
+        pairedFaces(m, tri, scale.firstTriangle, scale.triangleCount, 0, static_cast<int>(s), &rest, built);
     }
     m.faceUVs = m.faceVertices;
     // Welded where the plates' prototypes have points together (a quad scale: none).
