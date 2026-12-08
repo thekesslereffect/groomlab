@@ -3613,6 +3613,39 @@ void NoisePointsCS(uint3 id : SV_DispatchThreadID) {
 // own axis is walked once before to its tip for the stretch. The GPU runs a Curl that adds no
 // points (look_chain.cpp).
 
+// sin and cos within an ulp or two of the CPU's (the core's, pm::) at any angle a curl winds to:
+// a GPU's own lose accuracy as the angle grows (Intel's, on DirectX 11 and OpenGL alike, are off
+// by enough at a winding's hundred radians to move a weighted or coiled curl's points a
+// millimetre and turn its tangents 0.007). Cephes' sinf and cosf: the angle less a whole number
+// of quarter turns (pi / 2 in three parts, each product with the count exact), then their
+// polynomials on the rest.
+void sinCosAccurate(float x, out float s, out float c) {
+    PRECISE float k = round(x * 0.636619772367581343f);
+    PRECISE float r0 = x - k * 1.5703125f;
+    PRECISE float r1 = r0 - k * 4.837512969970703125e-4f;
+    PRECISE float r = r1 - k * 7.54978995489188216e-8f;
+    PRECISE float z = r * r;
+    PRECISE float sp = (-1.9515295891e-4f * z + 8.3321608736e-3f) * z - 1.6666654611e-1f;
+    PRECISE float sn = r + r * z * sp;
+    PRECISE float cp = (2.443315711809948e-5f * z - 1.388731625493765e-3f) * z + 4.166664568298827e-2f;
+    PRECISE float cs = 1.0f - 0.5f * z + z * z * cp;
+    const int q = int(k) & 3;
+    s = q == 0 ? sn : q == 1 ? cs : q == 2 ? -sn : -cs;
+    c = q == 0 ? cs : q == 1 ? -sn : q == 2 ? -cs : sn;
+}
+float sinAccurate(float x) {
+    __target_switch { case cpp: return sin(x); default: break; }  // (the CPU: the core's, pm::)
+    float s, c;
+    sinCosAccurate(x, s, c);
+    return s;
+}
+float cosAccurate(float x) {
+    __target_switch { case cpp: return cos(x); default: break; }  // (the CPU: the core's, pm::)
+    float s, c;
+    sinCosAccurate(x, s, c);
+    return c;
+}
+
 #define CURL_GAUSS0 0.211324865f  // two-point Gauss on [0, 1]
 #define CURL_GAUSS1 0.788675135f
 
@@ -4449,7 +4482,7 @@ CurlSkip curlSkipNear(CurlPlan p, float turns, float along, float lock) {
     if (start < 1.0f || curlDraw(window, CURL_SALT_SKIP_HIT) >= p.skipChance) return k;
     const float u = (x - m) + more;
     k.share = smoothstepStd(0.0f, 1.0f, u / CURL_SKIP_EDGE) * smoothstepStd(0.0f, 1.0f, (1.0f - u) / CURL_SKIP_EDGE) * lock;
-    k.bow = sin(0.5f * kTwoPi * u);
+    k.bow = sinAccurate(0.5f * kTwoPi * u);
     k.start = curlAngleAtTurns(start, p.frequency, p.phase, p.flip);
     k.toward = k.start + CURL_SKIP_SPREAD * (2.0f * curlDraw(window, CURL_SALT_SKIP_TOWARD) - 1.0f);
     return k;
@@ -4548,16 +4581,16 @@ float curlSkippedReachShare(CurlPlan p, float ds, CurlTurn a, float lock0, CurlT
 float3 curlOffsetOf(Frame fr, CurlTurn c, float plane, uint key) {
     if (gFlag.x == 0u || gFlag.x == 3u) {
         const float flat = curlFlatness(), hand = curlHand(key);
-        if (flat == 0.0f && hand > 0.0f) return fr.n * (c.r * cos(c.angle)) + fr.b * (c.r * sin(c.angle));
+        if (flat == 0.0f && hand > 0.0f) return fr.n * (c.r * cosAccurate(c.angle)) + fr.b * (c.r * sinAccurate(c.angle));
         // Flattened: each turn an ellipse, its long axis turned toward the strand's plane by the
         // flatness (at 1 a wave in that plane, as a wave's); wound left: the other way round.
         const float turn = plane * flat;
-        const float3 across = fr.n * cos(turn) + fr.b * sin(turn), side = fr.b * cos(turn) - fr.n * sin(turn);
-        return across * (c.r * cos(c.angle)) + side * (c.r * (1.0f - flat) * hand * sin(c.angle));
+        const float3 across = fr.n * cosAccurate(turn) + fr.b * sinAccurate(turn), side = fr.b * cosAccurate(turn) - fr.n * sinAccurate(turn);
+        return across * (c.r * cosAccurate(c.angle)) + side * (c.r * (1.0f - flat) * hand * sinAccurate(c.angle));
     }
     // A wave or zigzag in the plane at the strand's angle about it.
-    const float3 across = fr.n * cos(plane) + fr.b * sin(plane);
-    return across * (c.r * (gFlag.x == 1u ? sin(c.angle) : zigzagWave(c.angle)));
+    const float3 across = fr.n * cosAccurate(plane) + fr.b * sinAccurate(plane);
+    return across * (c.r * (gFlag.x == 1u ? sinAccurate(c.angle) : zigzagWave(c.angle)));
 }
 
 // ---- Curl keeping the hair's length (keepLength: gValue2.z 1) ------------------------------------
@@ -4596,7 +4629,7 @@ float curlRateAt(float t, float w, float frequency, float spacing, uint key, flo
 // wave's or zigzag's (its one way across) the rate of r times its wave there.
 float curlRunSquared(float r, float rp, float rate, float angle) {
     if (gFlag.x == 1u) {
-        const float o = rp * sin(angle) + r * rate * cos(angle);
+        const float o = rp * sinAccurate(angle) + r * rate * cosAccurate(angle);
         return o * o;
     }
     if (gFlag.x == 2u) {
@@ -4608,7 +4641,7 @@ float curlRunSquared(float r, float rp, float rate, float angle) {
     const float q = 1.0f - curlFlatness();
     if (q < 1.0f) {
         // An ellipse's: its long way's and its short way's (q of it) parts.
-        const float a = rp * cos(angle) - r * rate * sin(angle), b = rp * sin(angle) + r * rate * cos(angle);
+        const float a = rp * cosAccurate(angle) - r * rate * sinAccurate(angle), b = rp * sinAccurate(angle) + r * rate * cosAccurate(angle);
         return a * a + q * q * (b * b);
     }
     return rp * rp + r * rate * (r * rate);

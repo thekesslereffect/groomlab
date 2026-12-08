@@ -19552,6 +19552,21 @@ static float curlRadiusWithin_0(float r0_1, float r1_1, float ds_0, float turned
 }
 
 
+static float sinAccurate_0(float x_38)
+{
+
+    return (groomlab_pm_sin((x_38)));
+}
+
+
+
+static float cosAccurate_0(float x_39)
+{
+
+    return (groomlab_pm_cos((x_39)));
+}
+
+
 static float zigzagWave_0(float angle_6)
 {
 
@@ -19573,7 +19588,7 @@ static float curlRunSquared_0(float r_38, float rp_0, float rate_0, float angle_
     if((kernelContext_154->globalParams_0->Look_0->gFlag_0.x) == 1U)
     {
 
-        float o_9 = rp_0 * (groomlab_pm_sin((angle_7))) + r_38 * rate_0 * (groomlab_pm_cos((angle_7)));
+        float o_9 = rp_0 * sinAccurate_0(angle_7) + r_38 * rate_0 * cosAccurate_0(angle_7);
         return o_9 * o_9;
     }
     if((kernelContext_154->globalParams_0->Look_0->gFlag_0.x) == 2U)
@@ -19603,11 +19618,11 @@ static float curlRunSquared_0(float r_38, float rp_0, float rate_0, float angle_
     float q_15 = 1.0f - _S1841;
     if(q_15 < 1.0f)
     {
-        float _S1842 = (groomlab_pm_cos((angle_7)));
+        float _S1842 = cosAccurate_0(angle_7);
 
         float _S1843 = r_38 * rate_0;
 
-        float _S1844 = (groomlab_pm_sin((angle_7)));
+        float _S1844 = sinAccurate_0(angle_7);
 
         float a_63 = rp_0 * _S1842 - _S1843 * _S1844;
 
@@ -19734,17 +19749,17 @@ static Vector<float, 3>  curlOffsetOf_0(Frame_0 * fr_4, CurlTurn_0 * c_39, float
         if(_S1853)
         {
 
-            return fr_4->n_2 * (Vector<float, 3> )(c_39->r_0 * (groomlab_pm_cos((c_39->angle_0)))) + fr_4->b_0 * (Vector<float, 3> )(c_39->r_0 * (groomlab_pm_sin((c_39->angle_0))));
+            return fr_4->n_2 * (Vector<float, 3> )(c_39->r_0 * cosAccurate_0(c_39->angle_0)) + fr_4->b_0 * (Vector<float, 3> )(c_39->r_0 * sinAccurate_0(c_39->angle_0));
         }
 
         float turn_2 = plane_1 * _S1854;
-        float _S1856 = (groomlab_pm_cos((turn_2)));
+        float _S1856 = cosAccurate_0(turn_2);
 
-        float _S1857 = (groomlab_pm_sin((turn_2)));
-        return (fr_4->n_2 * (Vector<float, 3> )_S1856 + fr_4->b_0 * (Vector<float, 3> )_S1857) * (Vector<float, 3> )(c_39->r_0 * (groomlab_pm_cos((c_39->angle_0)))) + (fr_4->b_0 * (Vector<float, 3> )_S1856 - fr_4->n_2 * (Vector<float, 3> )_S1857) * (Vector<float, 3> )(c_39->r_0 * (1.0f - _S1854) * _S1855 * (groomlab_pm_sin((c_39->angle_0))));
+        float _S1857 = sinAccurate_0(turn_2);
+        return (fr_4->n_2 * (Vector<float, 3> )_S1856 + fr_4->b_0 * (Vector<float, 3> )_S1857) * (Vector<float, 3> )(c_39->r_0 * cosAccurate_0(c_39->angle_0)) + (fr_4->b_0 * (Vector<float, 3> )_S1856 - fr_4->n_2 * (Vector<float, 3> )_S1857) * (Vector<float, 3> )(c_39->r_0 * (1.0f - _S1854) * _S1855 * sinAccurate_0(c_39->angle_0));
     }
 
-    Vector<float, 3>  across_6 = fr_4->n_2 * (Vector<float, 3> )(groomlab_pm_cos((plane_1))) + fr_4->b_0 * (Vector<float, 3> )(groomlab_pm_sin((plane_1)));
+    Vector<float, 3>  across_6 = fr_4->n_2 * (Vector<float, 3> )cosAccurate_0(plane_1) + fr_4->b_0 * (Vector<float, 3> )sinAccurate_0(plane_1);
 
     float _S1858 = c_39->r_0;
 
@@ -19752,7 +19767,7 @@ static Vector<float, 3>  curlOffsetOf_0(Frame_0 * fr_4, CurlTurn_0 * c_39, float
     if((kernelContext_157->globalParams_0->Look_0->gFlag_0.x) == 1U)
     {
 
-        _S1859 = (groomlab_pm_sin((c_39->angle_0)));
+        _S1859 = sinAccurate_0(c_39->angle_0);
 
     }
     else
@@ -20078,71 +20093,71 @@ static bool curlFourKeeping_0(uint32_t first_5, KernelContext_0 * kernelContext_
     uint32_t _S1897 = (U32_min((_S1864), (32U)));
     Lanes3_0 _S1898 = { _S1890, _S1890, _S1890 };
 
-    FixedArray<Lanes3_0, 32>  x_38;
+    FixedArray<Lanes3_0, 32>  x_40;
 
-    x_38[int(0)] = _S1898;
+    x_40[int(0)] = _S1898;
 
-    x_38[int(1)] = _S1898;
+    x_40[int(1)] = _S1898;
 
-    x_38[int(2)] = _S1898;
+    x_40[int(2)] = _S1898;
 
-    x_38[int(3)] = _S1898;
+    x_40[int(3)] = _S1898;
 
-    x_38[int(4)] = _S1898;
+    x_40[int(4)] = _S1898;
 
-    x_38[int(5)] = _S1898;
+    x_40[int(5)] = _S1898;
 
-    x_38[int(6)] = _S1898;
+    x_40[int(6)] = _S1898;
 
-    x_38[int(7)] = _S1898;
+    x_40[int(7)] = _S1898;
 
-    x_38[int(8)] = _S1898;
+    x_40[int(8)] = _S1898;
 
-    x_38[int(9)] = _S1898;
+    x_40[int(9)] = _S1898;
 
-    x_38[int(10)] = _S1898;
+    x_40[int(10)] = _S1898;
 
-    x_38[int(11)] = _S1898;
+    x_40[int(11)] = _S1898;
 
-    x_38[int(12)] = _S1898;
+    x_40[int(12)] = _S1898;
 
-    x_38[int(13)] = _S1898;
+    x_40[int(13)] = _S1898;
 
-    x_38[int(14)] = _S1898;
+    x_40[int(14)] = _S1898;
 
-    x_38[int(15)] = _S1898;
+    x_40[int(15)] = _S1898;
 
-    x_38[int(16)] = _S1898;
+    x_40[int(16)] = _S1898;
 
-    x_38[int(17)] = _S1898;
+    x_40[int(17)] = _S1898;
 
-    x_38[int(18)] = _S1898;
+    x_40[int(18)] = _S1898;
 
-    x_38[int(19)] = _S1898;
+    x_40[int(19)] = _S1898;
 
-    x_38[int(20)] = _S1898;
+    x_40[int(20)] = _S1898;
 
-    x_38[int(21)] = _S1898;
+    x_40[int(21)] = _S1898;
 
-    x_38[int(22)] = _S1898;
+    x_40[int(22)] = _S1898;
 
-    x_38[int(23)] = _S1898;
+    x_40[int(23)] = _S1898;
 
-    x_38[int(24)] = _S1898;
+    x_40[int(24)] = _S1898;
 
-    x_38[int(25)] = _S1898;
+    x_40[int(25)] = _S1898;
 
-    x_38[int(26)] = _S1898;
+    x_40[int(26)] = _S1898;
 
-    x_38[int(27)] = _S1898;
+    x_40[int(27)] = _S1898;
 
-    x_38[int(28)] = _S1898;
+    x_40[int(28)] = _S1898;
 
-    x_38[int(29)] = _S1898;
+    x_40[int(29)] = _S1898;
 
-    x_38[int(30)] = _S1898;
+    x_40[int(30)] = _S1898;
 
-    x_38[int(31)] = _S1898;
+    x_40[int(31)] = _S1898;
 
     FixedArray<Lanes3_0, 32>  sx_0;
 
@@ -20825,7 +20840,7 @@ static bool curlFourKeeping_0(uint32_t first_5, KernelContext_0 * kernelContext_
                     break;
                 }
 
-                x_38[k_42] = p_45[k_42];
+                x_40[k_42] = p_45[k_42];
                 dx_1[k_42] = d_33[k_42];
                 hx_0[k_42] = h_30[k_42];
                 arcX_0[k_42] = arcs_2[k_42];
@@ -20869,7 +20884,7 @@ static bool curlFourKeeping_0(uint32_t first_5, KernelContext_0 * kernelContext_
                 if(u_34 == 0.0f)
                 {
 
-                    x_38[k_42] = p_45[a_64];
+                    x_40[k_42] = p_45[a_64];
 
                 }
                 else
@@ -20886,7 +20901,7 @@ static bool curlFourKeeping_0(uint32_t first_5, KernelContext_0 * kernelContext_
 
                     Lanes3_0 _S1919 = hermiteLanes_0(&_S1915, &_S1916, &_S1917, &_S1918, h_30[a_64], u_34);
 
-                    x_38[k_42] = _S1919;
+                    x_40[k_42] = _S1919;
 
                 }
 
@@ -20910,9 +20925,9 @@ static bool curlFourKeeping_0(uint32_t first_5, KernelContext_0 * kernelContext_
                     break;
                 }
 
-                Lanes3_0 _S1921 = x_38[_S1920];
+                Lanes3_0 _S1921 = x_40[_S1920];
 
-                Lanes3_0 _S1922 = x_38[k_42];
+                Lanes3_0 _S1922 = x_40[k_42];
 
                 Lanes3_0 _S1923 = subLanes_0(&_S1921, &_S1922);
 
@@ -21009,9 +21024,9 @@ static bool curlFourKeeping_0(uint32_t first_5, KernelContext_0 * kernelContext_
 
                 uint32_t _S1935 = k_42 - 1U;
 
-                Lanes3_0 _S1936 = x_38[_S1935];
+                Lanes3_0 _S1936 = x_40[_S1935];
 
-                Lanes3_0 _S1937 = x_38[k_42];
+                Lanes3_0 _S1937 = x_40[k_42];
 
                 Lanes3_0 _S1938 = dx_1[_S1935];
 
@@ -21041,9 +21056,9 @@ static bool curlFourKeeping_0(uint32_t first_5, KernelContext_0 * kernelContext_
                 break;
             }
 
-            Lanes3_0 _S1941 = x_38[k_42];
+            Lanes3_0 _S1941 = x_40[k_42];
 
-            Lanes3_0 _S1942 = x_38[k_42 - 1U];
+            Lanes3_0 _S1942 = x_40[k_42 - 1U];
 
             Lanes3_0 _S1943 = subLanes_0(&_S1941, &_S1942);
 
@@ -21100,9 +21115,9 @@ static bool curlFourKeeping_0(uint32_t first_5, KernelContext_0 * kernelContext_
 
                 uint32_t _S1956 = _S1955 + 1U;
 
-                Lanes3_0 _S1957 = x_38[_S1955];
+                Lanes3_0 _S1957 = x_40[_S1955];
 
-                Lanes3_0 _S1958 = x_38[_S1956];
+                Lanes3_0 _S1958 = x_40[_S1956];
 
                 Lanes3_0 _S1959 = dx_1[_S1955];
 
@@ -21380,12 +21395,12 @@ static bool curlFourKeeping_0(uint32_t first_5, KernelContext_0 * kernelContext_
                 if(ux_0 > 0.0f)
                 {
 
-                    Lanes3_0 _S2002 = x_38[_S1995];
+                    Lanes3_0 _S2002 = x_40[_S1995];
 
                     Vector<float, 3>  _S2003 = laneOf_0(&_S2002, l_13);
                     uint32_t _S2004 = _S1995 + 1U;
 
-                    Lanes3_0 _S2005 = x_38[_S2004];
+                    Lanes3_0 _S2005 = x_40[_S2004];
 
                     Vector<float, 3>  _S2006 = laneOf_0(&_S2005, l_13);
 
@@ -22116,10 +22131,10 @@ static Vector<float, 3>  curvePointAt_0(uint32_t begin_33, uint32_t n_53, float 
         return _S2114;
     }
 
-    float x_39 = t_46 * float(n_53 - 1U);
+    float x_41 = t_46 * float(n_53 - 1U);
 
     uint32_t i_81;
-    if(x_39 <= 0.0f)
+    if(x_41 <= 0.0f)
     {
 
         i_81 = 0U;
@@ -22128,10 +22143,10 @@ static Vector<float, 3>  curvePointAt_0(uint32_t begin_33, uint32_t n_53, float 
     else
     {
 
-        i_81 = (U32_min((uint32_t(x_39)), (n_53 - 2U)));
+        i_81 = (U32_min((uint32_t(x_41)), (n_53 - 2U)));
 
     }
-    float u_37 = x_39 - float(i_81);
+    float u_37 = x_41 - float(i_81);
     uint32_t _S2115 = begin_33 + i_81;
 
     Vector<float, 3>  _S2116 = loadPoint_0(_S2115, kernelContext_162);
@@ -22784,10 +22799,10 @@ static CurlSkip_0 curlSkipNear_0(CurlPlan_0 * p_52, float turns_11, float along_
     float _S2213 = (groomlab_max((_S2212), (0.10000000149011612f)));
 
     float offset_10 = curlDraw_0(p_52->skipKey_0, 1293851507U);
-    float x_40 = turns_11 / _S2213 + offset_10;
+    float x_42 = turns_11 / _S2213 + offset_10;
 
     float more_1 = along_13 / _S2213;
-    float m_17 = (groomlab_floor((x_40 + more_1)));
+    float m_17 = (groomlab_floor((x_42 + more_1)));
     float start_4 = (m_17 - offset_10) * _S2213;
     uint32_t window_0 = curlHash_0(uint32_t(m_17) ^ (p_52->skipKey_0));
     if(start_4 < 1.0f)
@@ -22809,9 +22824,9 @@ static CurlSkip_0 curlSkipNear_0(CurlPlan_0 * p_52, float turns_11, float along_
         return k_47;
     }
 
-    float u_40 = x_40 - m_17 + more_1;
+    float u_40 = x_42 - m_17 + more_1;
     (&k_47)->share_0 = smoothstepStd_0(0.0f, 1.0f, u_40 / 0.34999999403953552f) * smoothstepStd_0(0.0f, 1.0f, (1.0f - u_40) / 0.34999999403953552f) * lock_1;
-    (&k_47)->bow_0 = (groomlab_pm_sin((3.14159274101257324f * u_40)));
+    (&k_47)->bow_0 = sinAccurate_0(3.14159274101257324f * u_40);
 
     float _S2214 = curlAngleAtTurns_0(start_4, p_52->frequency_1, p_52->phase_1, &p_52->flip_0);
     (&k_47)->start_0 = _S2214;
@@ -26780,13 +26795,13 @@ static float fieldBinary_0(uint32_t code_3, float a_71, float b_58)
 }
 
 
-static float roundStd_0(float x_41)
+static float roundStd_0(float x_43)
 {
 
-    float r_39 = (groomlab_floor(((F32_abs((x_41))) + 0.5f)));
+    float r_39 = (groomlab_floor(((F32_abs((x_43))) + 0.5f)));
 
     float _S2672;
-    if(x_41 < 0.0f)
+    if(x_43 < 0.0f)
     {
 
         _S2672 = - r_39;
@@ -26803,10 +26818,10 @@ static float roundStd_0(float x_41)
 }
 
 
-static float pmLog_0(float x_42)
+static float pmLog_0(float x_44)
 {
 
-    return (groomlab_pm_log((x_42)));
+    return (groomlab_pm_log((x_44)));
 }
 
 
@@ -26817,10 +26832,10 @@ static float pmPow_0(float a_72, float b_59)
 }
 
 
-static float biasOf_0(float x_43, float b_60)
+static float biasOf_0(float x_45, float b_60)
 {
 
-    if(!(x_43 > 0.0f))
+    if(!(x_45 > 0.0f))
     {
 
         return 0.0f;
@@ -26838,24 +26853,24 @@ static float biasOf_0(float x_43, float b_60)
         return 1.0f;
     }
 
-    return pmPow_0(x_43, pmLog_0(b_60) / pmLog_0(0.5f));
+    return pmPow_0(x_45, pmLog_0(b_60) / pmLog_0(0.5f));
 }
 
 
-static float gainOf_0(float x_44, float g_38)
+static float gainOf_0(float x_46, float g_38)
 {
 
     float _S2673;
-    if(x_44 < 0.5f)
+    if(x_46 < 0.5f)
     {
 
-        _S2673 = 0.5f * biasOf_0(2.0f * x_44, 1.0f - g_38);
+        _S2673 = 0.5f * biasOf_0(2.0f * x_46, 1.0f - g_38);
 
     }
     else
     {
 
-        _S2673 = 1.0f - 0.5f * biasOf_0(2.0f - 2.0f * x_44, 1.0f - g_38);
+        _S2673 = 1.0f - 0.5f * biasOf_0(2.0f - 2.0f * x_46, 1.0f - g_38);
 
     }
 
@@ -26863,7 +26878,7 @@ static float gainOf_0(float x_44, float g_38)
 }
 
 
-static float linearstep_0(float e0_1, float e1_1, float x_45)
+static float linearstep_0(float e0_1, float e1_1, float x_47)
 {
 
     if(e0_1 == e1_1)
@@ -26871,7 +26886,7 @@ static float linearstep_0(float e0_1, float e1_1, float x_45)
 
         float _S2674;
 
-        if(x_45 < e0_1)
+        if(x_47 < e0_1)
         {
 
             _S2674 = 0.0f;
@@ -26887,11 +26902,11 @@ static float linearstep_0(float e0_1, float e1_1, float x_45)
         return _S2674;
     }
 
-    return clamp_0((x_45 - e0_1) / (e1_1 - e0_1), 0.0f, 1.0f);
+    return clamp_0((x_47 - e0_1) / (e1_1 - e0_1), 0.0f, 1.0f);
 }
 
 
-static float fitOf_0(float x_46, float a_73, float b_61, float c_52, float d_36)
+static float fitOf_0(float x_48, float a_73, float b_61, float c_52, float d_36)
 {
 
     float _S2675;
@@ -26899,7 +26914,7 @@ static float fitOf_0(float x_46, float a_73, float b_61, float c_52, float d_36)
     if(b_61 != a_73)
     {
 
-        _S2675 = c_52 + (x_46 - a_73) / (b_61 - a_73) * (d_36 - c_52);
+        _S2675 = c_52 + (x_48 - a_73) / (b_61 - a_73) * (d_36 - c_52);
 
     }
     else
@@ -27922,10 +27937,10 @@ void _GravityCS(void* _S2721, void* entryPointParams_24, void* globalParams_25)
 static Vector<float, 3>  pointAlongIn_0(uint32_t begin_46, uint32_t n_65, float t_58, KernelContext_0 * kernelContext_214)
 {
 
-    float x_47 = t_58 * float(n_65 - 1U);
+    float x_49 = t_58 * float(n_65 - 1U);
 
     uint32_t i_92;
-    if(x_47 <= 0.0f)
+    if(x_49 <= 0.0f)
     {
 
         i_92 = 0U;
@@ -27934,10 +27949,10 @@ static Vector<float, 3>  pointAlongIn_0(uint32_t begin_46, uint32_t n_65, float 
     else
     {
 
-        i_92 = (U32_min((uint32_t(x_47)), (n_65 - 2U)));
+        i_92 = (U32_min((uint32_t(x_49)), (n_65 - 2U)));
 
     }
-    float f_24 = x_47 - float(i_92);
+    float f_24 = x_49 - float(i_92);
     uint32_t _S2745 = begin_46 + i_92;
 
     Vector<float, 3>  _S2746 = loadPoint_0(_S2745, kernelContext_214);
@@ -28217,9 +28232,9 @@ static void smoothStrand_0(uint32_t begin_47, uint32_t n_66, float softness_0, K
                 break;
             }
 
-            float x_48 = divExact_0(along_18, softness_0);
-            float xx_1 = x_48 * x_48;
-            float twoX_0 = 2.0f * x_48;
+            float x_50 = divExact_0(along_18, softness_0);
+            float xx_1 = x_50 * x_50;
+            float twoX_0 = 2.0f * x_50;
             float rest_1 = 3.0f - twoX_0;
             float cubic_0 = xx_1 * rest_1;
             float w_59 = 1.0f - cubic_0;
@@ -28248,9 +28263,9 @@ static void smoothStrand_0(uint32_t begin_47, uint32_t n_66, float softness_0, K
         if(walked_1 < fadeOver_0)
         {
 
-            float x_49 = divExact_0(walked_1, fadeOver_0);
-            float xx_2 = x_49 * x_49;
-            float twoX_1 = 2.0f * x_49;
+            float x_51 = divExact_0(walked_1, fadeOver_0);
+            float xx_2 = x_51 * x_51;
+            float twoX_1 = 2.0f * x_51;
             float rest_2 = 3.0f - twoX_1;
             float cubic_1 = xx_2 * rest_2;
 
@@ -32782,10 +32797,10 @@ static Vector<float, 3>  gridPosition_0(Vector<int32_t, 3>  world_0, KernelConte
 }
 
 
-static float farAtD_0(FarChargeD_0 * c_58, Vector<float, 3>  x_50, KernelContext_0 * kernelContext_262)
+static float farAtD_0(FarChargeD_0 * c_58, Vector<float, 3>  x_52, KernelContext_0 * kernelContext_262)
 {
 
-    Vector<float, 3>  d_43 = x_50 - c_58->centre_0;
+    Vector<float, 3>  d_43 = x_52 - c_58->centre_0;
     double h_45 = double(kernelContext_262->globalParams_0->Look_0->gValue_0.y);
     return float(c_58->total_1 / (12.56637061435917246 * (F64_sqrt((double(dot_0(d_43, d_43)) + 4.0 * h_45 * h_45)))));
 }
@@ -35912,10 +35927,10 @@ static FarCharge_0 farCharge_0(GridHead_0 * head_5, KernelContext_0 * kernelCont
 }
 
 
-static float farAt_0(FarCharge_0 * c_61, Vector<float, 3>  x_51, KernelContext_0 * kernelContext_287)
+static float farAt_0(FarCharge_0 * c_61, Vector<float, 3>  x_53, KernelContext_0 * kernelContext_287)
 {
 
-    Vector<float, 3>  d_49 = x_51 - c_61->centre_1;
+    Vector<float, 3>  d_49 = x_53 - c_61->centre_1;
     return c_61->total_2 / (12.56637096405029297f * (F32_sqrt((dot_0(d_49, d_49) + (U32_asfloat((kernelContext_287->globalParams_0->Look_0->gOctaveSeeds_0[int(2)].z)))))));
 }
 
@@ -38675,10 +38690,10 @@ static uint32_t nearestTwistAxis_0(Vector<float, 3>  p_80, KernelContext_0 * ker
 
 static Vector<float, 3>  twistAxisAt_0(uint32_t a_87, float t_71, KernelContext_0 * kernelContext_306)
 {
-    float x_52 = clamp_0(t_71, 0.0f, 1.0f) * 31.0f;
+    float x_54 = clamp_0(t_71, 0.0f, 1.0f) * 31.0f;
 
     uint32_t i_117;
-    if(x_52 <= 0.0f)
+    if(x_54 <= 0.0f)
     {
 
         i_117 = 0U;
@@ -38687,10 +38702,10 @@ static Vector<float, 3>  twistAxisAt_0(uint32_t a_87, float t_71, KernelContext_
     else
     {
 
-        i_117 = (U32_min((uint32_t(x_52)), (30U)));
+        i_117 = (U32_min((uint32_t(x_54)), (30U)));
 
     }
-    float f_35 = x_52 - float(i_117);
+    float f_35 = x_54 - float(i_117);
 
     Vector<float, 3>  _S3840 = twistSample_0(a_87, i_117, kernelContext_306);
     Vector<float, 3>  _S3841 = _S3840 * (Vector<float, 3> )(1.0f - f_35);
@@ -39969,9 +39984,9 @@ static void smoothAlone_0(uint32_t s_93, KernelContext_0 * kernelContext_314)
         if(shaped_1)
         {
 
-            double x_53 = clamp_1(arc_34 / length_12, 0.0, double(m_33));
-            uint32_t _S3962 = (U32_min((uint32_t(x_53)), (m_33 - 1U)));
-            Vector<double, 3>  ahead_1 = sums_1[_S3962] + period_0[_S3962] * (Vector<double, 3> )(x_53 - double(_S3962));
+            double x_55 = clamp_1(arc_34 / length_12, 0.0, double(m_33));
+            uint32_t _S3962 = (U32_min((uint32_t(x_55)), (m_33 - 1U)));
+            Vector<double, 3>  ahead_1 = sums_1[_S3962] + period_0[_S3962] * (Vector<double, 3> )(x_55 - double(_S3962));
             Vector<double, 3>  d_55 = ahead_1 - behind_0;
 
             float segment_4 = float(arc_34 - behindArc_0);
@@ -40621,8 +40636,8 @@ void _TangleCS(void* _S4018, void* entryPointParams_59, void* globalParams_60)
         float t_74 = paramAt_0(i_127, _S4022);
 
         float _S4041 = alongShare_0(&along_31, i_127, &kernelContext_319);
-        float x_54 = (_S4041 - _S4034) / half_0;
-        if((F32_abs((x_54))) >= 1.0f)
+        float x_56 = (_S4041 - _S4034) / half_0;
+        if((F32_abs((x_56))) >= 1.0f)
         {
 
             i_127 = i_127 + 1U;
@@ -40631,7 +40646,7 @@ void _TangleCS(void* _S4018, void* entryPointParams_59, void* globalParams_60)
         }
 
 
-        float _S4042 = 1.0f - x_54 * x_54;
+        float _S4042 = 1.0f - x_56 * x_56;
 
         float bump_0 = _S4042 * _S4042;
 
@@ -41949,10 +41964,10 @@ static float jiggleTurnRow_0(uint32_t face_5, uint32_t row_1, Vector<float, 3>  
 }
 
 
-static float atan2Precise_0(float y_11, float x_55)
+static float atan2Precise_0(float y_11, float x_57)
 {
 
-    return (groomlab_pm_atan2((y_11), (x_55)));
+    return (groomlab_pm_atan2((y_11), (x_57)));
 }
 
 
@@ -43601,9 +43616,9 @@ void _BendsCS(void* _S4358, void* entryPointParams_66, void* globalParams_67)
             break;
         }
 
-        float x_56 = divExact_0(float(j_47), _S4376) * _S4375;
-        uint32_t _S4377 = (U32_min((uint32_t(x_56)), (samples_12 - 2U)));
-        float _S4378 = x_56 - float(_S4377);
+        float x_58 = divExact_0(float(j_47), _S4376) * _S4375;
+        uint32_t _S4377 = (U32_min((uint32_t(x_58)), (samples_12 - 2U)));
+        float _S4378 = x_58 - float(_S4377);
 
         Vector<float, 3>  move_8 = Vector<float, 3> (0.0f, 0.0f, 0.0f);
 
