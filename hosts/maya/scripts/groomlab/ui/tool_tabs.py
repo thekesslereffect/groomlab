@@ -1815,25 +1815,38 @@ class PaintTab(_GroomTab):
         return None
 
     def import_map(self, path=None):
-        """A new texture map from an image (groomlab.import_map): `path`, else picked in a file
-        dialog (only a click gets there; scripts pass the path). Returns the map's name."""
+        """New texture maps from images (groomlab.import_map), a map each: `path` (one path or a
+        list of them), else picked in a file dialog, several at once with Ctrl or Shift (only a
+        click gets there; scripts pass the paths). Returns the last map's name (the one picked)."""
         if not self.need():
             return None
         if path is None:
             folder = groomlab.scene_folder() or groomlab.project_root()
-            path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Import Image as Map", folder, IMAGE_FILTER)
-            if not path:
-                return None
-        if not path.lower().endswith(".png") and not menu.ensure_scene_saved("texture maps"):
+            paths, _ = QtWidgets.QFileDialog.getOpenFileNames(self, "Import Images as Maps", folder, IMAGE_FILTER)
+        elif isinstance(path, str):
+            paths = [path]
+        else:
+            paths = list(path)
+        if not paths:
             return None
-        name = self.run(groomlab.import_map, self.groom, path)
-        if not name:
+        if any(not p.lower().endswith(".png") for p in paths) and not menu.ensure_scene_saved("texture maps"):
             return None
+        names = []
+        for p in paths:
+            name = self.run(groomlab.import_map, self.groom, p)
+            if name:
+                names.append(name)
+        if not names:
+            return None
+        name = names[-1]
         self.refresh()
         self.select(name)
         if self.owner.tool == "paint":
             self.map_changed(name)
-        self.status("%s reads %s" % (name, groomlab.map_texture(self.groom, name)))
+        if len(names) == 1:
+            self.status("%s reads %s" % (name, groomlab.map_texture(self.groom, name)))
+        else:
+            self.status("Imported %d maps: %s" % (len(names), ", ".join(names)))
         return name
 
     def relink_image(self, path=None, copy=None):
