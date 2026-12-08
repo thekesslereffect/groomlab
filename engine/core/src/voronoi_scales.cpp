@@ -28,8 +28,8 @@ constexpr float kFacing = 0.3f;
 // Corners: an edge shorter than this of the cell's radius (times the corners) is merged into a corner.
 constexpr float kShortEdge = 0.35f;
 // The bulge's lean at bulgeLean 1: its peak this many times the way from the middle to the rim
-// along the flow, the dome sheared along the flow with its height (the whole shaft leaning).
-constexpr float kMostLean = 1.5f;
+// along the flow (at most: no ring may run past the one round it).
+constexpr float kMostLean = 1.0f;
 // The underside's inset loop: this share of the way in from its edge.
 constexpr float kUnderInset = 0.05f;
 
@@ -1131,13 +1131,33 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     const float bulge = std::max(inst.bulge, 0.0f) * 0.5f * rho;
     const float inner = rho > 0.0f ? std::max(1.0f - bevel / rho, 0.05f) : 1.0f;  // the bevel's inner ring
     const float domeTop = !flat && bevel > 0.0f ? inner : 1.0f;                       // the dome's outer ring
-    // The bulge leaning along the flow (local +y): each point of the top moved along it by its height
-    // over the wall's, the peak `lean` (bulgeLean x kMostLean of the way to the rim).
-    const float lean = bulge > 0.0f ? std::clamp(inst.bulgeLean, 0.0f, 1.0f) * kMostLean * reachAlong(outline, c, 0.0f, 1.0f) : 0.0f;
+    // The bulge leaning along the flow (local +y): each ring of the dome moved along it, the peak
+    // `lean` (bulgeLean x kMostLean of the way to the rim), the dome's edge not at all, evenly
+    // between (leanAt). Never so far that a ring runs past the one round it (the tip folding
+    // over): where a ring's edge heads against the flow its rings close up as the lean grows,
+    // and that lean is kept to most of what would close them.
+    float lean = bulge > 0.0f ? std::clamp(inst.bulgeLean, 0.0f, 1.0f) * kMostLean * reachAlong(outline, c, 0.0f, 1.0f) : 0.0f;
+    if (lean > 0.0f) {
+        float most = lean / 0.8f;
+        for (const bool round : {false, true}) {
+            auto at = [&](std::size_t k) {
+                const float r = round ? oval[k] : radius[k];
+                return P2{toward[k][0] * r, toward[k][1] * r};
+            };
+            for (std::size_t k = 0; k < m; ++k) {
+                const P2 g = at(k), a = at((k + m - 1) % m), b = at((k + 1) % m);
+                const float dx = b[0] - a[0], dy = b[1] - a[1];
+                const float turn = g[0] * dy - g[1] * dx;  // > 0 going round the middle
+                if (dx < 0.0f && turn > 0.0f) most = std::min(most, domeTop * turn / -dx);
+            }
+        }
+        lean = std::min(lean, 0.8f * most);
+    }
+    auto leanAt = [&](float s) { return s < domeTop ? lean * (1.0f - s / domeTop) : 0.0f; };
     // The top's height at ring s (1 the rim, 0 the peak): the bulge's dome over the whole cell.
     auto domeAt = [&](float ringScale) { return thickness + bulge * (1.0f - ringScale * ringScale); };
     // A ring's point: the outline scaled about the middle (rounder toward the peak); `local` moves
-    // it along the flow by the lean as high as it stands over the wall.
+    // it along the flow by the lean (leanAt).
     auto ringAt = [&](float s, std::size_t k) {
         float w = s < domeTop ? std::clamp(1.0f - s / domeTop, 0.0f, 1.0f) : 0.0f;
         w = w * w * (3.0f - 2.0f * w);
@@ -1189,43 +1209,35 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     // elliptical grid mapping, its boundary that ring's vertices; four three-edge corners round it.
     auto patch = [&](std::uint32_t edge, float sEdge) {
         const int n = side;
-        // The ring's vertex at the square's corner (-1, -1): the one most that way.
-        std::size_t first = 0;
-        float best = -2.0f;
-        for (std::size_t k = 0; k < m; ++k) {
-            const float d = -(toward[k][0] + toward[k][1]);
-            if (d > best) {
-                best = d;
-                first = k;
-            }
-        }
-        // A corner's quad holds three of the ring's vertices: where the ring turns back (a cell bent
-        // round a part) it would be no quad. Then the corners go round to where it turns most.
+        // The square's corners at the ring's own (where it turns most over a third of a side
+        // either way, a rounded corner's whole turn): no seam running from a corner of the cell to
+        // one of the patch's beside it. A corner's quad holds three of the ring's vertices: where the
+        // ring turns back there (a cell bent round a part) it would fold, so those places come last.
         auto ringPoint = [&](std::size_t k) {
             float w = sEdge < domeTop ? std::clamp(1.0f - sEdge / domeTop, 0.0f, 1.0f) : 0.0f;
             w = w * w * (3.0f - 2.0f * w);
             const float r = sEdge * (radius[k] + (oval[k] - radius[k]) * w);
             return P2{toward[k][0] * r, toward[k][1] * r};
         };
-        auto turnAt = [&](std::size_t k) {
-            const P2 a = ringPoint((k + m - 1) % m), v = ringPoint(k), b = ringPoint((k + 1) % m);
+        auto turnOver = [&](std::size_t k, std::size_t h) {
+            const P2 a = ringPoint((k + m - h) % m), v = ringPoint(k), b = ringPoint((k + h) % m);
             const float ux = v[0] - a[0], uy = v[1] - a[1], wx = b[0] - v[0], wy = b[1] - v[1];
-            const float l = std::hypot(ux, uy) * std::hypot(wx, wy);
-            return l > 0.0f ? (ux * wy - uy * wx) / l : -1.0f;
+            return std::atan2(ux * wy - uy * wx, ux * wx + uy * wy);
         };
-        auto leastTurn = [&](std::size_t from) {
-            float least = 2.0f;
-            for (int q = 0; q < 4; ++q) least = std::min(least, turnAt((from + static_cast<std::size_t>(q * n)) % m));
-            return least;
-        };
-        if (leastTurn(first) < 0.0f) {
-            float most = leastTurn(first);
-            for (std::size_t k = 0; k < static_cast<std::size_t>(n); ++k) {
-                const float t = leastTurn(k);
-                if (t > most) {
-                    most = t;
-                    first = k;
-                }
+        const std::size_t reach = std::max<std::size_t>(1, static_cast<std::size_t>(n) / 3);
+        std::size_t first = 0;
+        float best = -1e30f;
+        for (std::size_t k = 0; k < static_cast<std::size_t>(n); ++k) {
+            float score = 0.0f, least = 1.0f;
+            for (int q = 0; q < 4; ++q) {
+                const std::size_t at = (k + static_cast<std::size_t>(q * n)) % m;
+                score += turnOver(at, reach);
+                least = std::min(least, turnOver(at, 1));
+            }
+            if (least < 0.0f) score -= 100.0f;
+            if (score > best) {
+                best = score;
+                first = k;
             }
         }
         auto boundaryOf = [&](int i, int j) {  // counter-clockwise from (0, 0); -1 inside
@@ -1294,8 +1306,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
                     sv[g] = v.s;
                 }
                 auto lifted = [&](std::size_t g) {  // as `local` has it, leaning with the dome
-                    const float rise = bulge > 0.0f ? std::clamp((domeAt(sv[g]) - thickness) / bulge, 0.0f, 1.0f) : 0.0f;
-                    return P2{pos[g][0], pos[g][1] + lean * rise};
+                    return P2{pos[g][0], pos[g][1] + leanAt(sv[g])};
                 };
                 // A quad's split: 0 along p00-p11, 1 along p10-p01 (a corner where the ring turns back
                 // has only that one), whichever leaves both halves facing up; -1 neither (folded).
@@ -1340,16 +1351,18 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
                     return nearest > 0.0f ? std::min(sEdge / nearest, sEdge) : was;
                 };
                 if (folds()) {
-                    for (int round = 0; round < 400 && folds(); ++round) {
-                        for (int sweep = 0; sweep < 4; ++sweep) {
+                    for (int round = 0; round < 8 && folds(); ++round) {
+                        for (int sweep = 0; sweep < 8; ++sweep) {
                             for (std::size_t j = 1; j + 1 < side1; ++j) {
                                 for (std::size_t i = 1; i + 1 < side1; ++i) {
                                     const std::size_t g = j * side1 + i;
                                     const P2 &l = pos[g - 1], &r = pos[g + 1], &d = pos[g - side1], &u = pos[g + side1];
                                     pos[g] = {0.25f * (l[0] + r[0] + d[0] + u[0]), 0.25f * (l[1] + r[1] + d[1] + u[1])};
-                                    sv[g] = depth(pos[g], sv[g]);
                                 }
                             }
+                        }
+                        for (std::size_t j = 1; j + 1 < side1; ++j) {
+                            for (std::size_t i = 1; i + 1 < side1; ++i) sv[j * side1 + i] = depth(pos[j * side1 + i], sv[j * side1 + i]);
                         }
                     }
                     // Still folded (a ring turned back on itself, a crescent round a part): each point
@@ -1363,7 +1376,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
                         }
                         return bad;
                     };
-                    for (int round = 0; round < 64 && folds(); ++round) {
+                    for (int round = 0; round < 16 && folds(); ++round) {
                         for (std::size_t j = 1; j + 1 < side1; ++j) {
                             for (std::size_t i = 1; i + 1 < side1; ++i) {
                                 const std::size_t g = j * side1 + i;
@@ -1437,13 +1450,14 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
             }
             return folded;
         };
-        // Where the ring turns back so that no evening out unfolds it, its corners tried round
-        // the ring (a quarter of its way: every other place repeats): the fewest folded kept.
+        // Where the ring turns back so that no evening out unfolds it (a crescent round a part),
+        // the corners tried round the ring instead (a quarter of its way: every other place
+        // repeats): the fewest folded kept.
         int least = lay(first, false);
         if (least > 0) {
             std::size_t chosen = first;
             for (std::size_t k = 0; k < static_cast<std::size_t>(n) && least > 0; ++k) {
-                if (k == first % static_cast<std::size_t>(n)) continue;
+                if (k == first) continue;
                 verts.resize(saved);
                 const int folded = lay(k, false);
                 if (folded < least) {
@@ -1517,7 +1531,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
 
     // Normals on the plane (area-weighted, per group: each vertex its own group's faces).
     auto local = [&](const Vertex& v) {
-        const float rise = bulge > 0.0f ? std::clamp((v.z - thickness) / bulge, 0.0f, 1.0f) : 0.0f;
+        const float shift = v.group == 2 ? 0.0f : leanAt(v.s);  // (the underside: never)
         P2 base = c;
         if (v.placed) {
             base = v.xy;
@@ -1533,10 +1547,35 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
                 base = {base[0] + (on[0] - base[0]) * v.f, base[1] + (on[1] - base[1]) * v.f};
             }
         }
-        return Vec3f{base[0], base[1] + lean * rise, v.z};
+        return Vec3f{base[0], base[1] + shift, v.z};
     };
     const std::size_t count = verts.size();
     std::vector<Vec3f> at(count), flatNormals(count, Vec3f{0, 0, 0});
+    // The lean no more than most of what turns a face of the top over: a face's facing goes with
+    // the lean in a straight line (each corner moved along the flow by the lean times its share),
+    // so a face up without it stays up below where that line crosses zero.
+    if (lean > 0.0f) {
+        const float want = lean;
+        lean = 0.0f;
+        std::vector<P2> plane(count);
+        std::vector<float> share(count);
+        for (std::size_t v = 0; v < count; ++v) {
+            const Vec3f q = local(verts[v]);
+            plane[v] = {q.x, q.y};
+            share[v] = verts[v].group == 2 || verts[v].s >= domeTop ? 0.0f : 1.0f - verts[v].s / domeTop;
+        }
+        float most = want / 0.8f;
+        for (std::size_t f = 0; f + 2 < tris.size(); f += 3) {
+            const std::uint32_t a = tris[f], b = tris[f + 1], d = tris[f + 2];
+            if (verts[a].group != 0 || verts[b].group != 0 || verts[d].group != 0) continue;
+            const float ux = plane[b][0] - plane[a][0], uy = plane[b][1] - plane[a][1];
+            const float vx = plane[d][0] - plane[a][0], vy = plane[d][1] - plane[a][1];
+            const float facing = ux * vy - uy * vx;
+            const float slope = ux * (share[d] - share[a]) - vx * (share[b] - share[a]);
+            if (facing > 0.0f && slope < 0.0f) most = std::min(most, facing / -slope);
+        }
+        lean = std::min(want, 0.8f * most);
+    }
     for (std::size_t v = 0; v < count; ++v) at[v] = local(verts[v]);
     for (std::size_t f = 0; f + 2 < tris.size(); f += 3) {
         const Vec3f fn = (at[tris[f + 1]] - at[tris[f]]).cross(at[tris[f + 2]] - at[tris[f]]);

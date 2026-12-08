@@ -391,9 +391,9 @@ fits cells together.
   (0 sharp to 1 round all the way; edges much shorter than the cell merge into a corner first), a
   wall `thickness` high (over the cell's radius), a top domed by `bulge` (0 by default: flat; its
   outline evenly spaced, its rings rounding off toward a patch of quads at the peak, so no crease
-  runs up from a corner) leaning along the
-  flow by `bulgeLean` (each point moved along it by its height: the whole shaft leans, the peak
-  up to 1.5 times the way to the rim; the strands' direction: flow arrows, guides; a Bend after the Flow node combs
+  runs up from a corner; the patch's corners at the cell's own) leaning along the
+  flow by `bulgeLean` (each ring moved along it, the peak most, the dome's edge not at all; the peak
+  up to the rim, but never so far that the dome folds over; the strands' direction: flow arrows, guides; a Bend after the Flow node combs
   it its own way), then a
   `bevel` cut into the top's edge (0: a sharp edge, sharp normals; above 0 the edge's normals
   soften with it), an underside with a loop inset just inside its edge (holding the edge where it
