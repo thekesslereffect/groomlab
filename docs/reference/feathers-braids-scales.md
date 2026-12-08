@@ -383,7 +383,7 @@ fits cells together.
   inside, and past a part's end the cells run round it, the two rows' last cells splitting what lies
   past the end between them. A part drawn round to its start is a closed loop. Scraps a part or the skin's edge would cut
   a cell to get no plate.
-  `partsGap` is the gap at a part, a share of the distance between the cells across it as `gap` is
+  `partsGap` (mappable: paint it to open or close the gap along a part) is the gap at a part, a share of the distance between the cells across it as `gap` is
   between neighbours (0: the two rows meet on the part). `cellType` `classic` (straight edges),
   `stretched` (`stretch` times as long along the flow as across) or `organic` (edges wavering by
   `wobble`, both sides of an edge alike, so the cells still fit); `relax` evens them out toward a

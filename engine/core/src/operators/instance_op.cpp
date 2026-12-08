@@ -453,8 +453,8 @@ public:
                     .in("Cells")
                     .when("shape", {"voronoi"}),
                 ParamSpec{"partsGap", 0.08,
-                          "The gap at a drawn part: a share of the distance between the cells across it, as gap is "
-                          "between neighbours (0: the two rows meet on the part)",
+                          "The gap at a drawn part (mappable): a share of the distance between the cells across it, "
+                          "as gap is between neighbours (0: the two rows meet on the part)",
                           "fraction"}
                     .range(0, 1)
                     .named("Parts Gap")
@@ -633,7 +633,7 @@ private:
         // Its mapped numbers (each the node's where a number).
         float tMin = 0.0f, tMax = 0.0f, scaleRandom = 0.0f, spinRandom = 0.0f, offset = 0.0f;
         float lift = 0.0f, tile = 0.0f, stack = 0.0f;
-        float gap = 0.0f, thickness = 0.0f, corners = 0.0f, bulge = 0.0f, bulgeLean = 0.0f, bevel = 0.0f, affect = 1.0f;  // Voronoi's
+        float gap = 0.0f, thickness = 0.0f, corners = 0.0f, bulge = 0.0f, bulgeLean = 0.0f, bevel = 0.0f, affect = 1.0f, partsGap = 0.0f;  // Voronoi's
         float plateLength = -1.0f, breadth = -1.0f;  // Scales sized by the node
         std::size_t count = 0;
         std::uint64_t kept = 0;  // which of the node's `count` tries are kept (bit k)
@@ -697,6 +697,7 @@ private:
         const ScalarField cornersField(params(), voronoi ? "smoothCorners" : "offset", scalp);
         const ScalarField bulgeField(params(), voronoi ? "bulge" : "offset", scalp);
         const ScalarField bulgeLeanField(params(), voronoi ? "bulgeLean" : "offset", scalp);
+        const ScalarField partsGapField(params(), voronoi && params().getBool("respectParts") ? "partsGap" : "offset", scalp);
         const ScalarField bevelField(params(), voronoi ? "bevel" : "offset", scalp);
         const ScalarField affectField(params(), symmetry ? "symmetryAffect" : "offset", scalp);
         // Plates sized by the node.
@@ -706,7 +707,7 @@ private:
         }
         const ScalarField plateLengthField(params(), sizeByNode ? "plateLength" : "offset", scalp);
         const ScalarField breadthField(params(), sizeByNode ? "breadth" : "offset", scalp);
-        const std::array<const ScalarField*, 19> extras = {&plateLengthField, &breadthField, &bulgeLeanField, &offsetField, &scaleRandomField,     &spinRandomField,  &tMinField,
+        const std::array<const ScalarField*, 20> extras = {&plateLengthField, &breadthField, &bulgeLeanField, &partsGapField, &offsetField, &scaleRandomField,     &spinRandomField,  &tMinField,
                                                            &tMaxField,   &exposureFalloffField, &axisFalloffField, &liftField,
                                                            &tileField,   &stackField,           &gapField,         &thicknessField,
                                                            &cornersField, &bulgeField,          &bevelField,       &affectField};
@@ -773,7 +774,7 @@ private:
                                            &spinRandomField, &tMinField, &tMaxField, &exposureFalloffField, &axisFalloffField,
                                            &liftField, &tileField, &stackField, &gapField, &thicknessField, &cornersField,
                                            &bulgeField, &bevelField, &affectField, &plateLengthField, &breadthField,
-                                           &bulgeLeanField})) {
+                                           &bulgeLeanField, &partsGapField})) {
                     return false;
                 }
                 spliceChanges = changes;
@@ -820,7 +821,7 @@ private:
         std::string material;
         std::uint8_t cellType = 0;
         std::int8_t symmetryAxis = -1;
-        float relax = 0.0f, stretch = 1.0f, wobble = 0.0f, centerLine = 0.0f, partsGap = 0.0f;
+        float relax = 0.0f, stretch = 1.0f, wobble = 0.0f, centerLine = 0.0f;
         if (scales) {
             const std::string preview = params().getString("preview");
             if (preview != "auto" && preview != "meshes" && preview != "quads") {
@@ -845,7 +846,6 @@ private:
                 relax = static_cast<float>(params().getDouble("relax"));
                 stretch = static_cast<float>(params().getDouble("stretch"));
                 wobble = static_cast<float>(params().getDouble("wobble"));
-                partsGap = std::clamp(static_cast<float>(params().getDouble("partsGap")), 0.0f, 1.0f);
                 if (symmetry) {
                     const std::string axisName = params().getString("symmetryAxis");
                     if (axisName != "x" && axisName != "y" && axisName != "z") throw GraphError("Scales: symmetryAxis must be x, y or z");
@@ -914,6 +914,7 @@ private:
                     d.corners = std::clamp(cornersField.at(*in, s), 0.0f, 1.0f);
                     d.bulge = std::max(bulgeField.at(*in, s), 0.0f);
                     d.bulgeLean = std::clamp(bulgeLeanField.at(*in, s), 0.0f, 1.0f);
+                    d.partsGap = std::clamp(partsGapField.at(*in, s), 0.0f, 1.0f);
                     d.bevel = std::clamp(bevelField.at(*in, s), 0.0f, 1.0f);
                     d.affect = symmetry ? std::clamp(affectField.at(*in, s), 0.0f, 1.0f) : 0.0f;
                 }
@@ -994,7 +995,7 @@ private:
                         inst.bulgeLean = d.bulgeLean;
                         inst.bevel = d.bevel;
                         inst.affect = d.affect;
-                        inst.partsGap = partsGap;
+                        inst.partsGap = d.partsGap;
                     }
                     // The normal the node sees, for a host placing it without the scalp.
                     inst.direction = scalp && scalp->contains(root) ? scalp->normal(root) : Vec3f{0, 1, 0};
@@ -1162,7 +1163,7 @@ private:
         longest_.made(output, {&probabilityRead, &scale, &aspectRead, &variantRead, &offsetField, &scaleRandomField, &spinRandomField,
                                &tMinField, &tMaxField, &exposureFalloffField, &axisFalloffField, &liftField, &tileField, &stackField,
                                &gapField, &thicknessField, &cornersField, &bulgeField, &bevelField, &affectField, &plateLengthField,
-                               &breadthField, &bulgeLeanField});
+                               &breadthField, &bulgeLeanField, &partsGapField});
         *result = output;
         return true;
     }
