@@ -828,28 +828,34 @@ def _film_extent(camera):
     camera = _camera(camera)
     shape = _shape(camera)
     plane = image_plane(camera)
-    width, height = cmds.getAttr(camera + ".glRefWidth"), cmds.getAttr(camera + ".glRefHeight")
-    extent = groomlab_core.photo_film_extent(
-        cmds.getAttr(shape + ".horizontalFilmAperture"), cmds.getAttr(shape + ".verticalFilmAperture"),
-        int(cmds.getAttr(plane + ".fit")), width, height,
-        cmds.getAttr(plane + ".sizeX"), cmds.getAttr(plane + ".sizeY"))
-    name = _short(camera)
-    if not extent["whole"]:
-        raise ValueError("%s: the film gate crops its photo (its own film setup is not used)" % name)
-    if not extent["square"]:
-        raise ValueError("%s: its image plane stretches the photo (its own film setup is not used)" % name)
-    if abs(cmds.getAttr(plane + ".offsetX")) > 1e-6 or abs(cmds.getAttr(plane + ".offsetY")) > 1e-6:
-        raise ValueError("%s: its image plane is not centred on the film (its own film setup is not used)" % name)
-    if (abs(cmds.getAttr(plane + ".coverageOriginX")) > 0.5 or abs(cmds.getAttr(plane + ".coverageOriginY")) > 0.5
-            or cmds.getAttr(plane + ".coverageX") < width - 0.5 or cmds.getAttr(plane + ".coverageY") < height - 0.5):
-        raise ValueError("%s: its image plane shows only part of the photo (its own film setup is not used)" % name)
-    if abs(cmds.getAttr(shape + ".lensSqueezeRatio") - 1.0) > 1e-9:
-        raise ValueError("%s: its lens squeezes the film (its own film setup is not used)" % name)
-    if any(abs(cmds.getAttr(shape + "." + attr)) > 1e-9
-           for attr in ("horizontalFilmOffset", "verticalFilmOffset", "filmTranslateH", "filmTranslateV",
-                        "filmRollValue")):
-        raise ValueError("%s: its film is offset, moved or rolled (its own film setup is not used)" % name)
+    if not plane:
+        raise ValueError("%s has no image plane (its own film setup is not used)" % _short(camera))
+    get = lambda node, attr: cmds.getAttr(node + "." + attr)  # noqa: E731
+    # The core's check (camera_solve.h filmSetupExtent), the plugin's too: the attributes as Maya has them.
+    extent = groomlab_core.film_setup_extent({
+        "film_width_in": get(shape, "horizontalFilmAperture"), "film_height_in": get(shape, "verticalFilmAperture"),
+        "image_width": get(camera, "glRefWidth"), "image_height": get(camera, "glRefHeight"),
+        "fit": int(get(plane, "fit")), "size_x_in": get(plane, "sizeX"), "size_y_in": get(plane, "sizeY"),
+        "offset_x_in": get(plane, "offsetX"), "offset_y_in": get(plane, "offsetY"), "rotate": get(plane, "rotate"),
+        "squeeze_correction": get(plane, "squeezeCorrection"), "coverage_x": get(plane, "coverageX"),
+        "coverage_y": get(plane, "coverageY"), "coverage_origin_x": get(plane, "coverageOriginX"),
+        "coverage_origin_y": get(plane, "coverageOriginY"), "lens_squeeze_ratio": get(shape, "lensSqueezeRatio"),
+        "camera_scale": get(shape, "cameraScale"), "pre_scale": get(shape, "preScale"),
+        "post_scale": get(shape, "postScale"), "film_offset_x_in": get(shape, "horizontalFilmOffset"),
+        "film_offset_y_in": get(shape, "verticalFilmOffset"), "film_translate_h": get(shape, "filmTranslateH"),
+        "film_translate_v": get(shape, "filmTranslateV"), "film_roll": get(shape, "filmRollValue")})
+    if extent["why"]:
+        raise ValueError("%s: %s (its own film setup is not used)" % (_short(camera), extent["why"]))
     return extent
+
+
+def is_lined_up(camera):
+    """Whether the photo's camera is lined up with the mesh: solved (its last solve's error kept), or
+    lined up by hand with its own film setup (no solve needed: Guides from Photos takes it as it is)."""
+    camera = _camera(camera)
+    if cmds.attributeQuery("glRefRms", node=camera, exists=True) and cmds.getAttr(camera + ".glRefRms") >= 0.0:
+        return True
+    return film_setup(camera)
 
 
 def set_film_setup(camera, on=True):

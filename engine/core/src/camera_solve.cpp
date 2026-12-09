@@ -480,6 +480,39 @@ PhotoFilmExtent photoFilmExtent(double filmWidthIn, double filmHeightIn, ImagePl
     return e;
 }
 
+FilmSetupExtent filmSetupExtent(const FilmSetup& s) {
+    FilmSetupExtent r;
+    r.extent = photoFilmExtent(s.filmWidthIn, s.filmHeightIn, s.fit, s.imageWidthPx, s.imageHeightPx, s.sizeXIn, s.sizeYIn);
+    auto off = [](double value, double want) { return !(std::abs(value - want) <= 1e-6); };
+    const bool partial = (s.coverageX >= 0.0 && s.coverageX < s.imageWidthPx - 0.5) ||
+                         (s.coverageY >= 0.0 && s.coverageY < s.imageHeightPx - 0.5) ||
+                         std::abs(s.coverageOriginX) > 0.5 || std::abs(s.coverageOriginY) > 0.5;
+    if (!(r.extent.widthIn > 0.0 && r.extent.heightIn > 0.0)) {
+        r.why = "the photo's size on the film cannot be read";
+    } else if (!r.extent.whole) {
+        r.why = "the film gate crops the photo";
+    } else if (!r.extent.square) {
+        r.why = "the image plane stretches the photo";
+    } else if (off(s.offsetXIn, 0.0) || off(s.offsetYIn, 0.0)) {
+        r.why = "the image plane is not centred on the film";
+    } else if (off(s.rotateDegrees, 0.0)) {
+        r.why = "the image plane is rotated";
+    } else if (off(s.squeezeCorrection, 1.0)) {
+        r.why = "the image plane squeezes the photo";
+    } else if (partial) {
+        r.why = "the image plane shows only part of the photo";
+    } else if (off(s.lensSqueezeRatio, 1.0)) {
+        r.why = "the lens squeezes the film";
+    } else if (off(s.cameraScale, 1.0) || off(s.preScale, 1.0) || off(s.postScale, 1.0)) {
+        r.why = "the camera scales its film";
+    } else if (off(s.filmOffsetXIn, 0.0) || off(s.filmOffsetYIn, 0.0) || off(s.filmTranslateH, 0.0) ||
+               off(s.filmTranslateV, 0.0) || off(s.filmRollDegrees, 0.0)) {
+        r.why = "the film is offset, moved or rolled";
+    }
+    if (!r.why.empty()) r.extent = PhotoFilmExtent{};
+    return r;
+}
+
 CameraSolveResult solveCamera(const std::vector<CameraCorrespondence>& points, const CameraSolveOptions& options) {
     CameraSolveResult result;
     const bool fixFocal = options.fixFocal;

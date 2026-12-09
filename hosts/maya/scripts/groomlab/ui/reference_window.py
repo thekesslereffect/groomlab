@@ -961,9 +961,9 @@ class ReferenceWindow(QtWidgets.QWidget):
         self.select_photo(current)
 
     def lined_up(self, camera):
-        """Whether a photo's camera is lined up (its last solve stored)."""
+        """Whether a photo's camera is lined up (solved, or by hand with its own film setup)."""
         try:
-            return cmds.getAttr(self.ref._camera(camera) + ".glRefRms") >= 0.0
+            return self.ref.is_lined_up(camera)
         except (RuntimeError, ValueError):
             return False
 

@@ -227,6 +227,59 @@ TEST(CameraSolve, EulerAnglesAndFocalUnitsRoundTrip) {
     EXPECT_NEAR(focalPxToMm(px, 1600.0, 36.0 / 25.4), 35.0, 1e-9);
 }
 
+// A camera's own film setup: read when GroomLab can map the photo exactly, else refused with why.
+TEST(CameraSolve, FilmSetupIsReadOrRefusedWithWhy) {
+    FilmSetup s;
+    s.filmWidthIn = 36.0 / 25.4;
+    s.filmHeightIn = 24.0 / 25.4;
+    s.imageWidthPx = 64.0;
+    s.imageHeightPx = 48.0;
+    s.fit = ImagePlaneFit::Vertical;
+    FilmSetupExtent r = filmSetupExtent(s);
+    EXPECT_EQ(r.why, "");
+    EXPECT_NEAR(r.extent.widthIn, 32.0 / 25.4, 1e-12);
+    auto refused = [](FilmSetup changed, const std::string& why) {
+        const FilmSetupExtent read = filmSetupExtent(changed);
+        EXPECT_EQ(read.why, why);
+        EXPECT_EQ(read.extent.widthIn, 0.0);
+    };
+    FilmSetup c = s;
+    c.fit = ImagePlaneFit::Horizontal;
+    refused(c, "the film gate crops the photo");
+    c = s;
+    c.offsetXIn = 0.1;
+    refused(c, "the image plane is not centred on the film");
+    c = s;
+    c.rotateDegrees = 10.0;
+    refused(c, "the image plane is rotated");
+    c = s;
+    c.squeezeCorrection = 1.2;
+    refused(c, "the image plane squeezes the photo");
+    c = s;
+    c.coverageX = 32.0;
+    refused(c, "the image plane shows only part of the photo");
+    c = s;
+    c.coverageX = 64.0;  // the whole photo: read
+    EXPECT_EQ(filmSetupExtent(c).why, "");
+    c = s;
+    c.lensSqueezeRatio = 1.2;
+    refused(c, "the lens squeezes the film");
+    for (double FilmSetup::*scale : {&FilmSetup::cameraScale, &FilmSetup::preScale, &FilmSetup::postScale}) {
+        c = s;
+        c.*scale = 1.5;
+        refused(c, "the camera scales its film");
+    }
+    for (double FilmSetup::*moved : {&FilmSetup::filmOffsetXIn, &FilmSetup::filmOffsetYIn, &FilmSetup::filmTranslateH,
+                                     &FilmSetup::filmTranslateV, &FilmSetup::filmRollDegrees}) {
+        c = s;
+        c.*moved = 0.1;
+        refused(c, "the film is offset, moved or rolled");
+    }
+    c = s;
+    c.imageWidthPx = 0.0;
+    refused(c, "the photo's size on the film cannot be read");
+}
+
 TEST(CameraSolve, PhotoExtentFollowsTheImagePlanesFit) {
     // A 9:16 photo on a 24 x 36 mm film back: fitted vertically it spans 20.25 mm of the 24 mm gate.
     const double filmW = 24.0 / 25.4, filmH = 36.0 / 25.4, pxW = 1080.0, pxH = 1920.0;

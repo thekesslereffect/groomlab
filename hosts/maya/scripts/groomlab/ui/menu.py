@@ -2255,7 +2255,7 @@ def open_guides_from_reference(groom=None):
     groom = groom or _selected_groom()
     if not groom:
         return None
-    lined_up = any(cmds.getAttr(reference._camera(c) + ".glRefRms") >= 0.0 for c in reference.list_references())
+    lined_up = any(reference.is_lined_up(c) for c in reference.list_references())
     return reference_window.show(groom, stage="guides" if lined_up else "align")
 
 

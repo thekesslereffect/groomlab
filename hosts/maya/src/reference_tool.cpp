@@ -116,29 +116,37 @@ struct PhotoCamera {
             const MFnDependencyNode plane(planeNode);
             const MFnDependencyNode film(shape.node());
             const int fit = intAttr(plane, "fit", 1);
-            const PhotoFilmExtent extent = photoFilmExtent(hfa, vfa, static_cast<ImagePlaneFit>(fit), width, height,
-                                                           numberAttr(plane, "sizeX", 0.0), numberAttr(plane, "sizeY", 0.0));
-            if (!extent.whole) {
-                why = "the film gate crops the photo";
-            } else if (!extent.square) {
-                why = "the image plane stretches the photo";
-            } else if (std::abs(numberAttr(plane, "offsetX", 0.0)) > 1e-6 || std::abs(numberAttr(plane, "offsetY", 0.0)) > 1e-6) {
-                why = "the image plane is not centred on the film";
-            } else if (std::abs(numberAttr(plane, "coverageOriginX", 0.0)) > 0.5 ||
-                       std::abs(numberAttr(plane, "coverageOriginY", 0.0)) > 0.5 ||
-                       numberAttr(plane, "coverageX", width) < width - 0.5 ||
-                       numberAttr(plane, "coverageY", height) < height - 0.5) {
-                why = "the image plane shows only part of the photo";
-            } else if (std::abs(numberAttr(film, "lensSqueezeRatio", 1.0) - 1.0) > 1e-9) {
-                why = "the lens squeezes the film";
-            } else if (std::abs(hfo) > 1e-9 || std::abs(vfo) > 1e-9 ||
-                       std::abs(numberAttr(film, "filmTranslateH", 0.0)) > 1e-9 ||
-                       std::abs(numberAttr(film, "filmTranslateV", 0.0)) > 1e-9 ||
-                       std::abs(numberAttr(film, "filmRollValue", 0.0)) > 1e-9) {
-                why = "the film is offset, moved or rolled";
-            } else {
-                photoW = extent.widthIn;
-                photoH = extent.heightIn;
+            // The core's check (camera_solve.h filmSetupExtent), Python's too.
+            FilmSetup setup;
+            setup.filmWidthIn = hfa;
+            setup.filmHeightIn = vfa;
+            setup.imageWidthPx = width;
+            setup.imageHeightPx = height;
+            setup.fit = fit >= 0 && fit <= 4 ? static_cast<ImagePlaneFit>(fit) : ImagePlaneFit::Best;
+            setup.sizeXIn = numberAttr(plane, "sizeX", 0.0);
+            setup.sizeYIn = numberAttr(plane, "sizeY", 0.0);
+            setup.offsetXIn = numberAttr(plane, "offsetX", 0.0);
+            setup.offsetYIn = numberAttr(plane, "offsetY", 0.0);
+            setup.rotateDegrees = numberAttr(plane, "rotate", 0.0);
+            setup.squeezeCorrection = numberAttr(plane, "squeezeCorrection", 1.0);
+            setup.coverageX = numberAttr(plane, "coverageX", -1.0);
+            setup.coverageY = numberAttr(plane, "coverageY", -1.0);
+            setup.coverageOriginX = numberAttr(plane, "coverageOriginX", 0.0);
+            setup.coverageOriginY = numberAttr(plane, "coverageOriginY", 0.0);
+            setup.lensSqueezeRatio = numberAttr(film, "lensSqueezeRatio", 1.0);
+            setup.cameraScale = numberAttr(film, "cameraScale", 1.0);
+            setup.preScale = numberAttr(film, "preScale", 1.0);
+            setup.postScale = numberAttr(film, "postScale", 1.0);
+            setup.filmOffsetXIn = hfo;
+            setup.filmOffsetYIn = vfo;
+            setup.filmTranslateH = numberAttr(film, "filmTranslateH", 0.0);
+            setup.filmTranslateV = numberAttr(film, "filmTranslateV", 0.0);
+            setup.filmRollDegrees = numberAttr(film, "filmRollValue", 0.0);
+            const FilmSetupExtent read = filmSetupExtent(setup);
+            why = read.why;
+            if (why.empty()) {
+                photoW = read.extent.widthIn;
+                photoH = read.extent.heightIn;
             }
         }
         return true;

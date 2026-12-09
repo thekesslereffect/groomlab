@@ -5917,6 +5917,22 @@ def write_photo(path, width, height, spot=None):
     return path.replace("\\", "/")
 
 
+def film_projection(camera, points, width, height, photo_width_in):
+    """Where the camera puts world `points` on a photo of width x height pixels spanning
+    `photo_width_in` of its film (centred, square pixels): pixels from the top-left."""
+    from maya.api import OpenMaya as om
+    path = om.MSelectionList().add(camera).getDagPath(0)
+    inverse = path.inclusiveMatrixInverse()
+    focal = om.MFnCamera(om.MDagPath(path).extendToShape()).focalLength
+    photo_height_in = photo_width_in * height / float(width)
+    out = []
+    for p in points:
+        c = om.MPoint(*p) * inverse
+        x_in, y_in = focal * c.x / -c.z / 25.4, focal * c.y / -c.z / 25.4
+        out.append(((x_in / photo_width_in + 0.5) * width, (0.5 - y_in / photo_height_in) * height))
+    return out
+
+
 def maya_projection(camera, points, width, height):
     """Where Maya's camera sees world `points` on a photo of width x height pixels filling its film
     gate (pixels from the top-left): the camera's own viewing frustum for the gate's aspect."""
@@ -6098,12 +6114,22 @@ class ReferenceTest(unittest.TestCase):
         self.assertTrue(self.ref.keep_focal(cam))
         with self.assertRaises(ValueError):
             self.ref.set_reference_focal(cam, 50.0)
-        points = self.sphere_points(4)
-        for index, (point, image) in enumerate(zip(points, maya_projection(cam, points, 64, 48))):
+        # Lined up by hand: it counts as lined up with no solve (Guides from Photos takes it).
+        self.assertLess(cmds.getAttr(cam + ".glRefRms"), 0.0)
+        self.assertTrue(self.ref.is_lined_up(cam))
+        # Pairs placed as this setup puts the photo (32 mm of the gate): moved off, the solve puts
+        # the camera back where it was, with no error, and keeps the lens.
+        points = self.sphere_points(6)
+        before = cmds.xform(cam, query=True, worldSpace=True, translation=True)
+        images = film_projection(cam, points, 64, 48, 32.0 / 25.4)
+        for index, (point, image) in enumerate(zip(points, images)):
             self.ref.set_pair(cam, index, image=tuple(image), mesh=tuple(point))
+        cmds.move(0.15, -0.1, 0.2, cam, relative=True)
         result = self.ref.solve(cam)
         self.assertAlmostEqual(result["focal"], 24.0)
-        self.assertGreaterEqual(cmds.getAttr(cam + ".glRefRms"), 0.0)
+        self.assertLess(result["rms"], 0.01)
+        for a, b in zip(cmds.xform(cam, query=True, worldSpace=True, translation=True), before):
+            self.assertAlmostEqual(a, b, delta=1e-3)
         self.assertAlmostEqual(cmds.getAttr(shape + ".focalLength"), 24.0)
         self.assertAlmostEqual(cmds.getAttr(shape + ".horizontalFilmAperture"), 36.0 / 25.4)
         self.assertAlmostEqual(cmds.getAttr(shape + ".verticalFilmAperture"), 24.0 / 25.4)
@@ -6114,6 +6140,8 @@ class ReferenceTest(unittest.TestCase):
         # Off again: the whole gate, and the lens is GroomLab's to set.
         self.ref.set_film_setup(cam, False)
         self.assertAlmostEqual(self.ref.photo_aperture(cam), 36.0 / 25.4)
+        cmds.setAttr(cam + ".glRefRms", -1.0)
+        self.assertFalse(self.ref.is_lined_up(cam))  # neither solved nor its own setup
         self.ref.set_reference_focal(cam, 50.0)
         self.assertAlmostEqual(cmds.getAttr(shape + ".focalLength"), 50.0)
         # A setup GroomLab cannot read changes nothing.
@@ -6127,12 +6155,19 @@ class ReferenceTest(unittest.TestCase):
                        lambda: (cmds.setAttr(shape + ".lensSqueezeRatio", 1.0),
                                 cmds.setAttr(shape + ".horizontalFilmOffset", 0.1)),
                        lambda: (cmds.setAttr(shape + ".horizontalFilmOffset", 0.0),
-                                cmds.setAttr(shape + ".filmRollValue", 10.0))):
+                                cmds.setAttr(shape + ".filmRollValue", 10.0)),
+                       lambda: (cmds.setAttr(shape + ".filmRollValue", 0.0),
+                                cmds.setAttr(shape + ".cameraScale", 1.5)),
+                       lambda: (cmds.setAttr(shape + ".cameraScale", 1.0), cmds.setAttr(shape + ".postScale", 1.5)),
+                       lambda: (cmds.setAttr(shape + ".postScale", 1.0), cmds.setAttr(plane + ".rotate", 10.0)),
+                       lambda: (cmds.setAttr(plane + ".rotate", 0.0), cmds.setAttr(plane + ".squeezeCorrection", 1.2))):
             change()
             with self.assertRaises(ValueError):
                 self.ref.set_film_setup(cam)
             self.assertFalse(self.ref.film_setup(cam))
-        cmds.setAttr(shape + ".filmRollValue", 0.0)
+        cmds.setAttr(plane + ".squeezeCorrection", 1.0)
+        self.ref.set_film_setup(cam)  # all put back: read again
+        self.assertTrue(self.ref.film_setup(cam))
 
     def test_adopting_a_camera_keeps_its_film_setup(self):
         """A camera of the artist's own becomes a reference as it is: its film back and image plane

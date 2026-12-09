@@ -291,6 +291,55 @@ void bindReference(py::module_& m) {
         "2 Horizontal, 3 Vertical, 4 To Size, which takes the plane's own size): {width_in, height_in, whole, square}.");
 
     m.def(
+        "film_setup_extent",
+        [](const py::dict& d) {
+            auto num = [&](const char* key, double fallback) {
+                return d.contains(key) ? d[key].cast<double>() : fallback;
+            };
+            const int fit = d.contains("fit") ? d["fit"].cast<int>() : 1;
+            if (fit < 0 || fit > 4) throw py::value_error("image plane fit: 0 Fill, 1 Best, 2 Horizontal, 3 Vertical, 4 To Size");
+            FilmSetup s;
+            s.filmWidthIn = num("film_width_in", 0.0);
+            s.filmHeightIn = num("film_height_in", 0.0);
+            s.imageWidthPx = num("image_width", 0.0);
+            s.imageHeightPx = num("image_height", 0.0);
+            s.fit = static_cast<ImagePlaneFit>(fit);
+            s.sizeXIn = num("size_x_in", 0.0);
+            s.sizeYIn = num("size_y_in", 0.0);
+            s.offsetXIn = num("offset_x_in", 0.0);
+            s.offsetYIn = num("offset_y_in", 0.0);
+            s.rotateDegrees = num("rotate", 0.0);
+            s.squeezeCorrection = num("squeeze_correction", 1.0);
+            s.coverageX = num("coverage_x", -1.0);
+            s.coverageY = num("coverage_y", -1.0);
+            s.coverageOriginX = num("coverage_origin_x", 0.0);
+            s.coverageOriginY = num("coverage_origin_y", 0.0);
+            s.lensSqueezeRatio = num("lens_squeeze_ratio", 1.0);
+            s.cameraScale = num("camera_scale", 1.0);
+            s.preScale = num("pre_scale", 1.0);
+            s.postScale = num("post_scale", 1.0);
+            s.filmOffsetXIn = num("film_offset_x_in", 0.0);
+            s.filmOffsetYIn = num("film_offset_y_in", 0.0);
+            s.filmTranslateH = num("film_translate_h", 0.0);
+            s.filmTranslateV = num("film_translate_v", 0.0);
+            s.filmRollDegrees = num("film_roll", 0.0);
+            const FilmSetupExtent r = filmSetupExtent(s);
+            py::dict out;
+            out["width_in"] = r.extent.widthIn;
+            out["height_in"] = r.extent.heightIn;
+            out["whole"] = r.extent.whole;
+            out["square"] = r.extent.square;
+            out["why"] = r.why;
+            return out;
+        },
+        py::arg("setup"),
+        "A camera's own film setup (camera_solve.h filmSetupExtent; keys: film_width_in, film_height_in, image_width, "
+        "image_height, fit, size_x_in, size_y_in, offset_x_in, offset_y_in, rotate, squeeze_correction, coverage_x, "
+        "coverage_y, coverage_origin_x, coverage_origin_y, lens_squeeze_ratio, camera_scale, pre_scale, post_scale, "
+        "film_offset_x_in, film_offset_y_in, film_translate_h, film_translate_v, film_roll): {width_in, height_in, whole, "
+        "square, why} (why empty: GroomLab can use it).");
+
+    m.def(
         "morph_to_pins",
         [](const std::vector<std::array<double, 3>>& points, const py::list& pins, const py::list& views, double stiffness,
            bool symmetric, int axis) {

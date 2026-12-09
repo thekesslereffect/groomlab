@@ -97,4 +97,33 @@ struct PhotoFilmExtent {
 PhotoFilmExtent photoFilmExtent(double filmWidthIn, double filmHeightIn, ImagePlaneFit fit, double imageWidthPx,
                                 double imageHeightPx, double sizeXIn = 0.0, double sizeYIn = 0.0);
 
+// A camera's film back and its image plane as Maya has them (the attributes of those names), for
+// filmSetupExtent: what a camera lined up by hand uses for its photo.
+struct FilmSetup {
+    double filmWidthIn = 0.0, filmHeightIn = 0.0;    // horizontalFilmAperture, verticalFilmAperture
+    double imageWidthPx = 0.0, imageHeightPx = 0.0;  // the photo
+    // The image plane: fit, sizeX and sizeY (To Size), offsetX and offsetY (inches), rotate
+    // (degrees), squeezeCorrection, and the part of the photo it shows (coverage, pixels; a
+    // negative coverage: the whole photo).
+    ImagePlaneFit fit = ImagePlaneFit::Best;
+    double sizeXIn = 0.0, sizeYIn = 0.0;
+    double offsetXIn = 0.0, offsetYIn = 0.0, rotateDegrees = 0.0, squeezeCorrection = 1.0;
+    double coverageX = -1.0, coverageY = -1.0, coverageOriginX = 0.0, coverageOriginY = 0.0;
+    // The camera: lensSqueezeRatio, cameraScale, preScale, postScale, horizontalFilmOffset and
+    // verticalFilmOffset (inches), filmTranslateH, filmTranslateV, filmRollValue (degrees).
+    double lensSqueezeRatio = 1.0, cameraScale = 1.0, preScale = 1.0, postScale = 1.0;
+    double filmOffsetXIn = 0.0, filmOffsetYIn = 0.0, filmTranslateH = 0.0, filmTranslateV = 0.0, filmRollDegrees = 0.0;
+};
+
+// The film a photo spans as a camera's own setup puts it (photoFilmExtent), and `why` it cannot be
+// used (empty: it can): the gate crops the photo, the plane stretches, squeezes, rotates, moves or
+// crops it, or the camera squeezes, scales, offsets, moves or rolls its film. GroomLab maps the
+// photo onto a centred, unscaled film only; any of those would line the photo up wrong, so a setup
+// with one is refused (the extent then zero).
+struct FilmSetupExtent {
+    PhotoFilmExtent extent;
+    std::string why;
+};
+FilmSetupExtent filmSetupExtent(const FilmSetup& setup);
+
 }  // namespace groomlab
