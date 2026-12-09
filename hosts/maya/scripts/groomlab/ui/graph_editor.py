@@ -3446,7 +3446,7 @@ class GraphEditor(QtWidgets.QWidget):
                 # The scalp or a collider rewired (the Attribute Editor, a script): a Scalp or
                 # ColliderMesh node's panel shows the mesh it reads now.
                 root = plug.partialName(useLongNames=True, useFullAttributePath=True).split("[")[0].split(".")[0]
-                if root in ("inMesh", "colliderMeshes", "extraScalps") and widgets.alive(self):
+                if root in ("inMesh", "colliderMeshes", "extraScalps", "sceneCurves") and widgets.alive(self):
                     self.params.scene_soon()
                 return
             if not (message & om.MNodeMessage.kAttributeSet):

@@ -132,6 +132,20 @@ GuidesPtr toDrivers(const std::vector<GuideCurveData>& curves, const std::map<un
 // The node's driver curves as the current DG context shows them (an MDGContextGuard picks a time).
 GuidesPtr driverCurvesFromNode(const MObject& node);
 
+// A scene curve an ImportCurves node of source "scene" reads (a sceneCurves element).
+struct SceneCurveData {
+    std::uint64_t id = 0;  // logical index of the sceneCurves element
+    std::string name;      // its sceneCurveName: the name the node reads it under
+    MObject curve;         // nurbsCurve data (world space)
+};
+// Scene curves by name (GroomData::sceneCurves): a degree-1 curve's points as they are, a smoother
+// one sampled evenly by arc length, densely enough to keep its shape (the node resamples them); its
+// ID its logical index; nothing rooted or turned.
+// Elements without a name or a curve are left out.
+std::map<std::string, GuidesPtr> toSceneCurves(const std::vector<SceneCurveData>& curves);
+// The node's scene curves as the current DG context shows them.
+std::map<std::string, GuidesPtr> sceneCurvesFromNode(const MObject& node);
+
 // A simulated (or otherwise animated) curve posing one hierarchy guide.
 struct SimCurveData {
     std::uint64_t guideId = 0;

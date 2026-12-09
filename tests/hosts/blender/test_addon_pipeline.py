@@ -140,6 +140,58 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(pipeline.remove_drivers(self.head), 1)
         scene.frame_set(1)
 
+    def test_scene_curves_feed_import_curves_and_bake(self):
+        """An ImportCurves node's Curves from Selection (Maya's Use Selected): curve objects' splines
+        become its guides, live (a point moved moves the hair); Bake Node to Guides makes them guides
+        of their own; cleared, the node has none and the groom no error."""
+        groom.create_groom(bpy.context, self.head, preset="hair_basics", guide_count=20)
+        bpy.context.scene.groomlab.groom = self.head
+        self.head.groomlab.preview_density = 0.1
+        groom.flush()
+        rt = groom.ensure(self.head)
+        g = process.call("get_graph", session=rt.session)["graph"]
+        g["nodes"] = [n if n["name"] != "guides" else {"name": "guides", "type": "ImportCurves", "params": {}}
+                      for n in g["nodes"]]
+        g["connections"] = [c for c in g["connections"] if c["to"] != "guides"]
+        g["connections"].append({"from": "scalp", "to": "guides", "input": "scalp"})
+        process.call("set_graph", session=rt.session, graph=g)
+        # Two curve objects on the top of the head: one spline each, one of them drawn tip first.
+        pts = np.array([v.co[:] for v in self.head.data.vertices])
+        top = pts[np.argsort(pts[:, 2])[-40:]]
+        made = []
+        for i, root in enumerate(top[[0, 20]]):
+            data = bpy.data.curves.new("hairCurve%d" % i, "CURVE")
+            data.dimensions = "3D"
+            spline = data.splines.new("POLY")
+            line = [root, root + (0.01, 0.0, 0.03), root + (0.03, 0.0, 0.05)]
+            if i:
+                line.reverse()
+            spline.points.add(len(line) - 1)
+            for p, co in zip(spline.points, line):
+                p.co = (float(co[0]), float(co[1]), float(co[2]), 1.0)
+            obj = bpy.data.objects.new("hairCurve%d" % i, data)
+            bpy.context.scene.collection.objects.link(obj)
+            made.append(obj)
+        names = pipeline.curves_from_selection(self.head, "guides", made)
+        self.assertEqual(names, [o.name for o in made])
+        node = next(n for n in json.loads(self.head.groomlab.graph_json)["nodes"] if n["name"] == "guides")
+        self.assertEqual(node["params"].get("source"), "scene")
+        groom.flush()
+        hair = bu.hair_arrays(self.head.groomlab.hair)[0]
+        self.assertGreater(len(hair), 0)
+        # Live: a point of a curve moved moves the hair.
+        made[0].data.splines[0].points[2].co = (*(top[0] + (0.03, 0.0, 0.09)), 1.0)
+        made[0].data.update_tag()
+        groom.sync(self.head)
+        self.assertGreater(float(bu.hair_arrays(self.head.groomlab.hair)[0][:, 2].max()), float(hair[:, 2].max()) + 0.01)
+        # Baked: the node's two guides, a group of their own.
+        self.assertEqual(bpy.ops.groomlab.bake_to_guides(node="guides", group="baked"), {"FINISHED"})
+        info = process.call("guides_info", session=rt.session)
+        self.assertEqual(next(x for x in info["groups"] if x["name"] == "baked")["guides"], 2)
+        # Cleared: no curves, no hair from them.
+        self.assertTrue(pipeline.clear_scene_curves(self.head, "curves"))
+        self.assertEqual(len(self.head.groomlab.scene_curves), 0)
+
     def test_driver_curves_from_hierarchy_guides(self):
         """Create Driver on a groom made the default way (guides in the hierarchy, no Guides object):
         the curves follow the hierarchy's guides, one per guide on each guide's own points."""

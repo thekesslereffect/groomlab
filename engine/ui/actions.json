@@ -80,6 +80,7 @@
     "cards.coverage": {"label": "Coverage error", "tip": "Color each card by how well it covers its own strands, seen from 13 directions round the groom: green fits, yellow so-so, red misses its hair or covers air. The worst cards and the groom's totals (IoU, excess, see-through) show below. Measured when switched on and when the cards change, never while brushing", "checkable": true, "hosts": ["blender"]},
     "cards.bakeMaps": {"label": "Bake Maps", "tip": "Depth, coverage, tangent, attribute, color, AO and normal maps for the atlas (TGA, Unreal's hair card layout) into the .blend's groomlab cards folder; the cards view shows them", "hosts": ["blender"]},
     "cards.bakeScalp": {"label": "Bake Scalp", "tip": "The groom baked onto its scalp's UVs (hair color and coverage) into the .blend's groomlab cards folder, with a hair cap mesh that shows it under the cards: no bare skin between low LOD cards", "hosts": ["blender"]},
+    "node.curvesFromSelection": {"label": "Curves from Selection", "tip": "The selected curve objects become this ImportCurves node's guides, live: reshape or animate them and the guides follow (Bake Node to Guides makes them brushable)", "hosts": ["blender"]},
     "node.prototypeFromSelection": {"label": "Object(s) from Selection", "tip": "Instance the selected meshes with this node (several: variants, one per instance; they are hidden: only their instances show and render)", "hosts": ["blender"]},
     "add.jiggle": {"label": "Jiggle", "tip": "A Jiggle node before the output: strands lag behind the scalp's motion and settle"},
 

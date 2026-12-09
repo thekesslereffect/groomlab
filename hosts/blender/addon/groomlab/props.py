@@ -88,6 +88,13 @@ class GroomLabCollider(bpy.types.PropertyGroup):
     object: PointerProperty(type=bpy.types.Object)
 
 
+class GroomLabSceneCurves(bpy.types.PropertyGroup):
+    """A curve object whose splines ImportCurves nodes of source "scene" read under a name (Maya's
+    sceneCurves): sent as posed on every frame (pipeline.sync_scene_curves)."""
+    # name: the curves' name (an ImportCurves node's `curves`); several objects may share it
+    object: PointerProperty(type=bpy.types.Object)
+
+
 class GroomLabDriver(bpy.types.PropertyGroup):
     """A driver curve (DriveGuides): a curve object an animator rigs, the guides attached to it
     following it (pipeline.sync_drivers sends it as posed on every frame). Its twist about its own
@@ -165,6 +172,7 @@ class GroomLabObject(bpy.types.PropertyGroup):
     colliders: CollectionProperty(type=GroomLabCollider)  # Add > Collider's meshes
     extra_scalps: CollectionProperty(type=GroomLabCollider)  # Add > Scalp's meshes (Maya's extraScalps), in order
     drivers: CollectionProperty(type=GroomLabDriver)  # Simulate > Drivers' curves (DriveGuides)
+    scene_curves: CollectionProperty(type=GroomLabSceneCurves)  # ImportCurves nodes' curve objects, by name
     driver_bind: StringProperty()  # the drivers as bound and the guides attached (DriverBind's JSON)
 
 
@@ -223,7 +231,7 @@ class GroomLabScene(bpy.types.PropertyGroup):
     add_type: EnumProperty(name="Node", items=_types, description="The kind of node to add")
 
 
-classes = (GroomLabParam, GroomLabNode, GroomLabCollider, GroomLabDriver, GroomLabObject, GroomLabScene)
+classes = (GroomLabParam, GroomLabNode, GroomLabCollider, GroomLabSceneCurves, GroomLabDriver, GroomLabObject, GroomLabScene)
 
 
 def register():

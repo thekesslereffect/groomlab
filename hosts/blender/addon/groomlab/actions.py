@@ -91,6 +91,7 @@ BINDINGS = {
     "files.collect": ("groomlab.collect_files", {}),
     "add.scalp": ("groomlab.add_scalp", {}),
     "node.prototypeFromSelection": ("groomlab.prototype_from_selection", {}),
+    "node.curvesFromSelection": ("groomlab.curves_from_selection", {}),
     "cards.lodHero": ("groomlab.cards_lod", {"lod": "hero"}),
     "cards.lodMid": ("groomlab.cards_lod", {"lod": "mid"}),
     "cards.lodLow": ("groomlab.cards_lod", {"lod": "low"}),

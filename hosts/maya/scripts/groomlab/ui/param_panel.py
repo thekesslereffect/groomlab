@@ -797,14 +797,16 @@ class ParamPanel(QtWidgets.QScrollArea):
     # -- What a source node reads from the scene ---------------------------------
 
     def scene_inputs(self, op_type):
-        """For Scalp, ColliderMesh and Guides nodes: the mesh or guides they read in the scene, and
-        a mesh field (mesh_field) or buttons to change them."""
+        """For Scalp, ColliderMesh, Guides and ImportCurves nodes: the mesh, guides or curves they read
+        in the scene, and a mesh field (mesh_field) or buttons to change them."""
         import groomlab
         from maya import cmds
         groom = self.editor.groom
-        if op_type not in ("Scalp", "Guides", "ColliderMesh") or not groom or not cmds.objExists(groom):
+        if op_type not in ("Scalp", "Guides", "ColliderMesh", "ImportCurves") or not groom or not cmds.objExists(groom):
             return None
         model, node = self.editor.model, self.node
+        if op_type == "ImportCurves":
+            return self.scene_curves_row()
         other_scalp = None  # a Scalp node reading another of the groom's scalps: its name
         if op_type == "Scalp" and model.param(node, "input") != "scalp":
             other_scalp = model.param(node, "input")
@@ -875,6 +877,67 @@ class ParamPanel(QtWidgets.QScrollArea):
             line(0, "Groom has", text, [("Groups...", self.open_groups, "See the groups in the Groom Tools")])
         return box
 
+    def scene_curves_row(self):
+        """An ImportCurves node's scene curves: the curves connected under its `curves` name (none
+        while it reads a file), Use Selected (the selected curves, or groups of them, under that name,
+        the node switched to them) and Select."""
+        import groomlab
+        from maya import cmds
+        groom, model, node = self.editor.groom, self.editor.model, self.node
+        name = model.param(node, "curves") or "curves"
+        from_scene = model.param(node, "source") == "scene"
+        curves = groomlab.scene_curves(groom, name)
+        box = QtWidgets.QFrame()
+        box.setObjectName("sceneCurves")
+        t = theme.current()
+        box.setStyleSheet("QFrame { background: %s; border-radius: %dpx; }"
+                          % (t.color("ui.panel"), int(t.get("ui.radius", 8))))
+        grid = QtWidgets.QGridLayout(box)
+        grid.setContentsMargins(6, 6, 6, 6)
+        grid.addWidget(QtWidgets.QLabel("Scene curves"), 0, 0)
+        if curves:
+            shown = ", ".join(c.split("|")[-2] if c.count("|") > 1 else c.split("|")[-1] for c in curves[:3])
+            text = "%d: %s%s" % (len(curves), shown, "..." if len(curves) > 3 else "")
+        else:
+            text = "none yet"
+        if not from_scene:
+            text += " (reading the file)"
+        label = QtWidgets.QLabel("<b>%s</b>" % text)
+        label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        grid.addWidget(label, 0, 1)
+        use = QtWidgets.QPushButton("Use Selected")
+        use.setObjectName("sceneCurvesUse")
+        use.setToolTip("The selected curves (or groups of them) become this node's guides, live: reshape or "
+                       "animate them and the guides follow (Bake Node to Guides makes them brushable)")
+        use.clicked.connect(lambda _=False: self.use_selected_curves())
+        grid.addWidget(use, 0, 2)
+        select = QtWidgets.QPushButton("Select")
+        select.setToolTip("Select these curves in the scene")
+        select.setEnabled(bool(curves))
+        select.clicked.connect(lambda _=False: cmds.select([c for c in curves if cmds.objExists(c)]))
+        grid.addWidget(select, 0, 3)
+        return box
+
+    def use_selected_curves(self, selection=None):
+        """Use Selected in an ImportCurves node's panel: the selected curves connected under the
+        node's `curves` name (groomlab.set_scene_curves), its source set to the scene; one undo step."""
+        import groomlab
+        from maya import cmds
+        groom, model, node = self.editor.groom, self.editor.model, self.node
+        selection = cmds.ls(selection=True, long=True) if selection is None else selection
+        name = model.param(node, "curves") or "curves"
+        try:
+            with groomlab.undo_chunk("use selected curves"):
+                shapes = groomlab.set_scene_curves(groom, selection, name)
+                if model.param(node, "source") != "scene":
+                    self.editor.set_param(node, "source", "scene")
+        except (RuntimeError, ValueError) as e:
+            self.editor.report(str(e))
+            return None
+        self.editor.report("%d curves now feed %s" % (len(shapes), node))
+        later(lambda: self.node and self.show_node(self.node))
+        return shapes
+
     def scalp_choice(self, current, others):
         """A Scalp node's menu of the groom's scalps (scalp: its own, then the others by name):
         choosing one sets the node's input, and the panel shows that scalp's mesh."""
@@ -906,7 +969,7 @@ class ParamPanel(QtWidgets.QScrollArea):
         def refresh():
             self._scene_pending = False
             if (widgets.alive(self) and self.node and self.node in self.editor.model.order
-                    and self.editor.model.node_type(self.node) in ("Scalp", "ColliderMesh")):  # (any scalp)
+                    and self.editor.model.node_type(self.node) in ("Scalp", "ColliderMesh", "ImportCurves")):
                 self.show_node(self.node)
         QtCore.QTimer.singleShot(0, refresh)
 

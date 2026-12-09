@@ -124,6 +124,12 @@ grooms) or hair cards instead ([Game export](/docs/game-export)).
 - **Alembic curves** (from Houdini or XGen): **GroomLab > Import > Alembic Curves...**, or
   `groomlab.import_guides_from_alembic(groom, path)`. In the app and Blender, an **ImportCurves**
   node reads an Alembic file's curves.
+- **Live curves in the scene:** set an **ImportCurves** node's **Source** to **scene**, select
+  curves (or a group of them) and click **Use Selected** in its settings (Blender: curve objects,
+  **Curves from Selection**). The curves stay live: reshape or animate them and the guides follow.
+  **Bake Node to Guides...** in the node's settings turns them into guides you can brush. Groom
+  files keep a copy of the curves, so the app and renders show the same guides. Script:
+  `groomlab.import_guides_from_scene_curves(groom, curves)`.
 
 ## Transfer to a new scalp
 

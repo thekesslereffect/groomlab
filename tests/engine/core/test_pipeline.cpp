@@ -1382,6 +1382,9 @@ TEST(GroomFile, TurnsWorldDirectionsWithItsPoints) {
     z.data = groomData(scalp);
     z.data.graphJson = worldDirectionGraph(false);
     z.data.meshes["ball"] = ball();
+    auto curves = std::make_shared<GuideSet>();
+    curves->add(4, test::straightCurve({0, 0, 1}, {0.2f, 0.3f, 1.5f}, 6));
+    z.data.sceneCurves["hair"] = curves;
     z.upAxis = "Z";
     GroomFile y = z;
     convertUpAxis(y, "Y");
@@ -1392,6 +1395,15 @@ TEST(GroomFile, TurnsWorldDirectionsWithItsPoints) {
     const ScalpMesh& b = *y.data.meshes.at("ball");
     EXPECT_EQ(b.points()[3], turn(z.data.meshes.at("ball")->points()[3]));
     EXPECT_EQ(b.restPoints()[3], turn(z.data.meshes.at("ball")->restPoints()[3]));
+    ASSERT_TRUE(y.data.sceneCurves.count("hair"));  // scene curves turn too
+    EXPECT_EQ(y.data.sceneCurves.at("hair")->guides()[0].points[5], turn(curves->guides()[0].points[5]));
+    // ... and a groom file keeps them (IDs, points).
+    const GroomFile back = groomFileFromJson(groomFileToJson(z));
+    ASSERT_TRUE(back.data.sceneCurves.count("hair"));
+    const GuideSet& kept = *back.data.sceneCurves.at("hair");
+    ASSERT_EQ(kept.size(), 1u);
+    EXPECT_EQ(kept.guides()[0].id, 4u);
+    EXPECT_EQ(kept.guides()[0].points, curves->guides()[0].points);
 
     const StrandsPtr a = Groom(z.data).evaluate(1.0f, 0.5);
     const StrandsPtr c = Groom(y.data).evaluate(1.0f, 0.5);

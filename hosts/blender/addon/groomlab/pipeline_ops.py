@@ -1094,6 +1094,33 @@ class GROOMLAB_OT_prototype_from_selection(_Tipped, GroomOperator):
         return {"FINISHED"}
 
 
+class GROOMLAB_OT_curves_from_selection(_Tipped, GroomOperator):
+    """The selected curve objects become this ImportCurves node's guides, live: reshape or animate them and the guides follow (Bake Node to Guides makes them brushable)"""
+    bl_idname = "groomlab.curves_from_selection"
+    bl_label = "Curves from Selection"
+    bl_options = {"REGISTER", "UNDO"}
+
+    node: StringProperty(name="Node", options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        scalp = active_groom(context)
+        node = self.node
+        if not node:
+            from . import graph_editor
+            n = graph_editor.active_node(context)
+            node = getattr(n, "gl_name", "") if n is not None else ""
+        curves = [o for o in context.selected_objects if o.type in pipeline.CURVE_TYPES and o is not scalp]
+        if not node or not curves:
+            self.report({"ERROR"}, "Select the curve objects (and pick the ImportCurves node)")
+            return {"CANCELLED"}
+        try:
+            names = pipeline.curves_from_selection(scalp, node, curves)
+        except HelperError as e:
+            return _fail(self, e)
+        _say(self, "%d curve objects now feed %s" % (len(names), node))
+        return {"FINISHED"}
+
+
 class GROOMLAB_OT_cards_lod(_Tipped, GroomOperator):
     """Set this Cards node for a budget: triangles, card count, texture variations, atlas size"""
     bl_idname = "groomlab.cards_lod"
@@ -1321,7 +1348,7 @@ classes = (GROOMLAB_OT_export_unreal_groom, GROOMLAB_OT_export_unity_strands, GR
            GROOMLAB_OT_simulate_clear, GROOMLAB_OT_add_feathers, GROOMLAB_OT_add_braid, GROOMLAB_OT_add_bun, GROOMLAB_OT_add_cards,
            GROOMLAB_OT_add_collider, GROOMLAB_OT_add_sample, GROOMLAB_OT_transfer_groom, GROOMLAB_OT_turntable,
            GROOMLAB_OT_find_missing_files, GROOMLAB_OT_collect_files, GROOMLAB_OT_add_scalp,
-           GROOMLAB_OT_prototype_from_selection, GROOMLAB_OT_cards_lod, GROOMLAB_OT_card_stats,
+           GROOMLAB_OT_prototype_from_selection, GROOMLAB_OT_curves_from_selection, GROOMLAB_OT_cards_lod, GROOMLAB_OT_card_stats,
            GROOMLAB_OT_copy_graph_to_grooms, GROOMLAB_OT_import_alembic_curves,
            GROOMLAB_OT_bake_to_guides, GROOMLAB_OT_drivers_create, GROOMLAB_OT_drivers_attach,
            GROOMLAB_OT_drivers_detach, GROOMLAB_OT_drivers_bind, GROOMLAB_OT_drivers_remove)

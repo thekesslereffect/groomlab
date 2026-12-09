@@ -8,6 +8,7 @@
 #include "groomlab/alembic_io.h"
 #include "groomlab/alembic_operators.h"
 #include "groomlab/graph.h"
+#include "groomlab/groom.h"
 #include "groomlab/operators.h"
 
 namespace groomlab {
@@ -114,6 +115,39 @@ TEST(ImportCurves, ObjectFilterAndErrors) {
     g.graph.node(g.import).params().set("path", tempPath("groomlab_missing.abc"));
     EXPECT_THROW(g.eval(1.0), GraphError);
     std::remove(path.c_str());
+}
+
+// Source "scene": the host's curves of the node's name (the external "curves:<name>"), rooted and
+// resampled as a file's; a new set of curves is read again (the cache keyed by their hash).
+TEST(ImportCurves, SceneCurvesAreReadByName) {
+    ImportGraph g(std::string(), true);
+    g.graph.node(g.import).params().set("source", std::string("scene"));
+    g.graph.node(g.import).params().set("curves", std::string("hair"));
+    g.graph.node(g.import).params().set("samples", std::int64_t{8});
+    EXPECT_FALSE(g.eval(1.0));  // none yet: no guides
+
+    auto sceneOf = [](std::size_t count) {
+        const StrandSet s = tipFirstGuides(count, 0.2f);
+        auto set = std::make_shared<GuideSet>();
+        for (std::size_t i = 0; i < s.strandCount(); ++i) {
+            set->add(10 + i, std::vector<Vec3f>(s.strandPoints(i), s.strandPoints(i) + s.strandPointCount(i)));
+        }
+        return GuidesPtr(set);
+    };
+    setSceneCurveExternals(g.externals, {{"hair", sceneOf(3)}, {"other", sceneOf(1)}});
+    GuidesPtr guides = g.eval(1.0);
+    ASSERT_TRUE(guides);
+    ASSERT_EQ(guides->size(), 3u);
+    EXPECT_EQ(guides->guides()[0].id, 10u);
+    for (const Guide& guide : guides->guides()) {
+        EXPECT_EQ(guide.points.size(), 8u);
+        EXPECT_GE(guide.root.face, 0);
+        EXPECT_NEAR(guide.points.front().y, 0.0f, 1e-5f);  // flipped: the root on the plane
+    }
+    setSceneCurveExternals(g.externals, {{"hair", sceneOf(5)}});
+    EXPECT_EQ(g.eval(1.0)->size(), 5u);
+    g.graph.node(g.import).params().set("curves", std::string("other"));
+    EXPECT_EQ(g.eval(1.0)->size(), 1u);
 }
 
 }  // namespace

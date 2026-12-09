@@ -497,6 +497,11 @@ public:
     // Other meshes for ColliderMesh nodes, by name; a null mesh removes the name.
     void setMeshes(std::map<std::string, MeshPtr> meshes);
     void setMesh(const std::string& name, MeshPtr mesh);
+    // Scene curves for ImportCurves nodes of source "scene", by name (GroomData::sceneCurves); a
+    // null or empty set removes the name.
+    void setSceneCurves(std::map<std::string, GuidesPtr> curves);
+    void setSceneCurve(const std::string& name, GuidesPtr curves);
+    const std::map<std::string, GuidesPtr>& sceneCurves() const { return data_.sceneCurves; }
     // The scalp's earlier frames (Jiggle); null: none. Each frame holds the points of the scalp
     // joined with the other scalps (joinedScalp: every scalp's own earlier points, so hair on a
     // moving other scalp jiggles too), or the groom's own scalp's alone (the other scalps then

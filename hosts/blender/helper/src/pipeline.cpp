@@ -1613,6 +1613,34 @@ json setDrivers(Session& s, const json& args) {
     return {{"drivers", drivers->size()}};
 }
 
+// set_scene_curves: the curves ImportCurves nodes of source "scene" read by name (GroomData::
+// sceneCurves; Maya's sceneCurves), in place of all the session had.
+json setSceneCurves(Session& s, const json& args) {
+    const json& map = need(args, "curves");
+    if (!map.is_object()) fail("bad_request", "curves is {name: [{id, points}]}");
+    std::map<std::string, GuidesPtr> next;
+    json counts = json::object();
+    for (const auto& [name, list] : map.items()) {
+        if (name.empty() || name.find(':') != std::string::npos) fail("bad_request", "pick another curves name than '" + name + "'");
+        if (!list.is_array()) fail("bad_request", "curves is {name: [{id, points}]}");
+        auto set = std::make_shared<GuideSet>();
+        for (const json& c : list) {
+            if (!c.is_object() || !c.contains("id") || !c["id"].is_number_integer()) fail("bad_request", "a curve needs an integer id");
+            const json& flat = need(c, "points");
+            if (!flat.is_array() || flat.size() % 3 != 0) fail("bad_request", "a curve's points are x, y, z, ...");
+            std::vector<Vec3f> points;
+            for (std::size_t i = 0; i + 2 < flat.size(); i += 3) {
+                points.push_back(s.space.toGroom(flat[i].get<float>(), flat[i + 1].get<float>(), flat[i + 2].get<float>()));
+            }
+            if (points.size() >= 2) set->add(c["id"].get<std::uint64_t>(), std::move(points));
+        }
+        counts[name] = set->size();
+        if (!set->empty()) next[name] = set;
+    }
+    s.groom->setSceneCurves(std::move(next));
+    return {{"curves", counts}};
+}
+
 json driverBindJson(const Session& s) {
     const std::string& text = s.groom->driverBindJson();
     DriverBind bind;
@@ -1686,7 +1714,7 @@ bool isPipelineCommand(const std::string& cmd) {
         "bake_scale_maps", "bake_follicle_map", "scale_mesh", "strand_mesh", "set_scalp_frames", "simulate_status", "simulate_range", "simulate_poll",
         "simulate_cancel", "simulate_bake", "simulate_clear", "set_meshes", "set_scalps", "meshes_info", "transfer",
         "transfer_markers", "sample_meshes", "cards_preset", "card_stats", "bake_to_guides", "import_alembic_curves", "bake_cards", "bake_scalp", "card_view",
-        "set_drivers", "driver_bind", "set_driver_bind", "bind_drivers", "attach_guides", "detach_guides"};
+        "set_drivers", "driver_bind", "set_driver_bind", "bind_drivers", "attach_guides", "detach_guides", "set_scene_curves"};
     return kCommands.count(cmd) > 0;
 }
 
@@ -1744,6 +1772,7 @@ json runPipelineCommand(const std::string& cmd, const json& args, BlockReader& b
         return driverCommand(s, cmd, args);
     }
     if (cmd == "set_meshes") return setMeshes(s, args, blocks);
+    if (cmd == "set_scene_curves") return setSceneCurves(s, args);
     if (cmd == "set_scalps") return setScalps(s, args, blocks);
     if (cmd == "meshes_info") return meshesJson(s);
     if (cmd == "transfer") return transfer(s, args, blocks);

@@ -1176,6 +1176,20 @@ void GroomSession::setMeshes(std::map<std::string, MeshPtr> meshes) {
     data_.meshes = std::move(meshes);
 }
 
+void GroomSession::setSceneCurves(std::map<std::string, GuidesPtr> curves) {
+    for (auto it = curves.begin(); it != curves.end();) it = it->second && !it->second->empty() ? std::next(it) : curves.erase(it);
+    if (curves == data_.sceneCurves) return;
+    data_.sceneCurves = std::move(curves);
+}
+
+void GroomSession::setSceneCurve(const std::string& name, GuidesPtr curves) {
+    if (curves && !curves->empty()) {
+        data_.sceneCurves[name] = std::move(curves);
+    } else {
+        data_.sceneCurves.erase(name);
+    }
+}
+
 void GroomSession::setMesh(const std::string& name, MeshPtr mesh) {
     if (mesh) {
         data_.meshes[name] = std::move(mesh);
@@ -1585,6 +1599,7 @@ void GroomSession::fillExternals(ExternalInputs& externals) const {
         setGroomExternals(externals, scalp_, guides_, activeHierarchy_, parts_, flow_);
     }
     setMeshExternals(externals, data_.meshes);          // "mesh:<name>" for ColliderMesh nodes
+    setSceneCurveExternals(externals, data_.sceneCurves);  // "curves:<name>" for ImportCurves nodes
     // The driver curves as bound and as they are now, in the space the graph evaluates in (on the
     // rest pose while following), for DriveGuides nodes. Their anchors are on the scalp before any
     // subdivision (cageScalp_: its faces whatever the level), and so is their carry.

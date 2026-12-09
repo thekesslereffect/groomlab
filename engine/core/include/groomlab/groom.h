@@ -53,6 +53,11 @@ struct GroomData {
     // Other meshes by name, read by ColliderMesh nodes (e.g. "collider" for Collide), world space,
     // each may carry a rest pose. Stored in groom files ("colliders": as they were when written).
     std::map<std::string, MeshPtr> meshes;
+    // Curves from the host's scene by name, read by ImportCurves nodes whose source is the scene
+    // (Maya: the groom's sceneCurves; Blender: the curve objects picked for the name), world space,
+    // as the host samples them (IDs: their order under the name). Stored in groom files
+    // ("sceneCurves": as they were when written), so every host evaluates them as the writer did.
+    std::map<std::string, GuidesPtr> sceneCurves;
     // The topology the groom was made on (ScalpMesh::topologyFingerprint: a groom file's
     // scalp.topology); 0: not known. A scalp set with another (another vertex order or
     // triangulation) is said in the evaluation's errors: the guides are rooted again by position.
@@ -89,6 +94,11 @@ void setGroomExternals(ExternalInputs& externals, const MeshPtr& scalp, const Gu
 // Registers each mesh as the external "mesh:<name>" (what a ColliderMesh node
 // of that name reads). Null meshes are skipped.
 void setMeshExternals(ExternalInputs& externals, const std::map<std::string, MeshPtr>& meshes);
+
+// The external an ImportCurves node of source "scene" reads for curves `name`: "curves:<name>".
+std::string sceneCurvesExternal(const std::string& name);
+// Registers each set of scene curves as sceneCurvesExternal(name). Null or empty sets are skipped.
+void setSceneCurveExternals(ExternalInputs& externals, const std::map<std::string, GuidesPtr>& curves);
 
 // Replaces the points of hierarchy guides found in `poses` (matched by ID)
 // and re-evaluates their children, which follow their posed parents. Poses

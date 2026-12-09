@@ -156,6 +156,9 @@ MObject GroomShape::aGuideCache;
 MObject GroomShape::aGuideCacheObject;
 MObject GroomShape::aGuideCurves;
 MObject GroomShape::aDriverCurves;
+MObject GroomShape::aSceneCurves;
+MObject GroomShape::aSceneCurve;
+MObject GroomShape::aSceneCurveName;
 MObject GroomShape::aDriverTwist;
 MObject GroomShape::aDriverBind;
 MObject GroomShape::aTime;
@@ -547,6 +550,7 @@ void GroomShape::markDirty(const MPlug& plug) {
     if (plug == aExtraScalps || plug == aExtraScalpMesh || plug == aExtraScalpName || plug == aExtraScalpRestMesh) live_.scalpsDirty = true;
     if (plug == aGuideCurves) live_.curvesDirty = true;
     if (plug == aDriverCurves || plug == aDriverTwist) live_.driversDirty = true;
+    if (plug == aSceneCurves || plug == aSceneCurve || plug == aSceneCurveName) live_.sceneCurvesDirty = true;
     for (int i = 0; i < kTextInputs; ++i) {
         if (plug == *textAttribute(i)) textDirty_[i] = true;
     }
@@ -556,7 +560,7 @@ MStatus GroomShape::preEvaluation(const MDGContext& context, const MEvaluationNo
     if (context.isNormal()) {
         for (const MObject* attr : {&aInMesh, &aRestMesh, &aColliderMeshes, &aColliderMesh, &aColliderName, &aColliderRestMesh,
                                     &aExtraScalps, &aExtraScalpMesh, &aExtraScalpName, &aExtraScalpRestMesh, &aGuideCurves, &aDriverCurves,
-                                    &aDriverTwist}) {
+                                    &aDriverTwist, &aSceneCurves, &aSceneCurve, &aSceneCurveName}) {
             MStatus status;
             if (evaluationNode.dirtyPlugExists(*attr, &status) && status) markDirty(MPlug(thisMObject(), *attr));
         }
@@ -761,6 +765,25 @@ MStatus GroomShape::initialize() {
     tAttr.setDisconnectBehavior(MFnAttribute::kDelete);
     // Driver curves (DriveGuides nodes, drive_guides.h): the curves an animator rigs, by logical
     // index (their IDs); and the drivers as bound (groomLabDrivers -bind), kept with the scene.
+    // Scene curves (ImportCurves nodes of source "scene"): curves connected under a name, the
+    // graph's external "curves:<name>" (groomlab.set_scene_curves).
+    aSceneCurve = tAttr.create("sceneCurve", "glsqc", MFnData::kNurbsCurve, MObject::kNullObj, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    tAttr.setStorable(false);
+    aSceneCurveName = tAttr.create("sceneCurveName", "glsqn", MFnData::kString, MObject::kNullObj, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    tAttr.setStorable(true);
+    {
+        MFnCompoundAttribute sceneAttr;
+        aSceneCurves = sceneAttr.create("sceneCurves", "glsq", &status);
+        CHECK_MSTATUS_AND_RETURN_IT(status);
+        sceneAttr.addChild(aSceneCurve);
+        sceneAttr.addChild(aSceneCurveName);
+        sceneAttr.setArray(true);
+        sceneAttr.setHidden(true);
+        sceneAttr.setDisconnectBehavior(MFnAttribute::kDelete);
+    }
+
     aDriverCurves = tAttr.create("driverCurves", "gldc", MFnData::kNurbsCurve, MObject::kNullObj, &status);
     CHECK_MSTATUS_AND_RETURN_IT(status);
     tAttr.setArray(true);
@@ -1212,7 +1235,7 @@ MStatus GroomShape::initialize() {
     tAttr.setStorable(false);
     tAttr.setHidden(true);
 
-    for (MObject* attr : {&aInMesh, &aRestMesh, &aFollowScalp, &aScalpTopology, &aScalpSplit, &aScaleSource, &aScaleReference, &aScaleTransformReference, &aGroomScale, &aScaleArea, &aScaleTransform, &aColliderMeshes, &aExtraScalps, &aRenderDensity, &aRenderWidthScale, &aRenderLengthScale, &aRenderView, &aSimGuides, &aGuideCache, &aGuideCacheObject, &aSimCaches, &aTransferMarkers, &aGuideCurves, &aDriverCurves, &aDriverTwist, &aDriverBind, &aTime, &aGraph, &aGuideData, &aPartData, &aGraphUi, &aViewNode, &aLocked, &aDisplayInstances, &aGuideSelection, &aSoftSelectRadius, &aStrandColorMode, &aStrandColorSource, &aStrandColorMin, &aStrandColorMax, &aDisplayRibbons, &aRibbonWidthScale, &aDisplayWidthCoverage, &aDisplayCoverageDensity, &aDisplayClumpLod, &aClumpLodError, &aDisplayLighting, &aDisplayShadows, &aDisplayHairShading, &aDisplaySelfShadowing, &aDisplayStrandVariation, &aGuideWidth, &aCorrectiveData, &aCorrectiveWeight, &aSculptData, &aSculptNode, &aFlowData, &aDisplayFlow, &aDisplayParts, &aGuideHighlight, &aShotSculpt, &aShotLayer, &aLodDistance, &aLodNear, &aLodFar, &aLodMinDensity,
+    for (MObject* attr : {&aInMesh, &aRestMesh, &aFollowScalp, &aScalpTopology, &aScalpSplit, &aScaleSource, &aScaleReference, &aScaleTransformReference, &aGroomScale, &aScaleArea, &aScaleTransform, &aColliderMeshes, &aSceneCurves, &aExtraScalps, &aRenderDensity, &aRenderWidthScale, &aRenderLengthScale, &aRenderView, &aSimGuides, &aGuideCache, &aGuideCacheObject, &aSimCaches, &aTransferMarkers, &aGuideCurves, &aDriverCurves, &aDriverTwist, &aDriverBind, &aTime, &aGraph, &aGuideData, &aPartData, &aGraphUi, &aViewNode, &aLocked, &aDisplayInstances, &aGuideSelection, &aSoftSelectRadius, &aStrandColorMode, &aStrandColorSource, &aStrandColorMin, &aStrandColorMax, &aDisplayRibbons, &aRibbonWidthScale, &aDisplayWidthCoverage, &aDisplayCoverageDensity, &aDisplayClumpLod, &aClumpLodError, &aDisplayLighting, &aDisplayShadows, &aDisplayHairShading, &aDisplaySelfShadowing, &aDisplayStrandVariation, &aGuideWidth, &aCorrectiveData, &aCorrectiveWeight, &aSculptData, &aSculptNode, &aFlowData, &aDisplayFlow, &aDisplayParts, &aGuideHighlight, &aShotSculpt, &aShotLayer, &aLodDistance, &aLodNear, &aLodFar, &aLodMinDensity,
                           &aLodWidthCompensation, &aCameraCull, &aCullMargin, &aBackfaceCull, &aBackfaceAngle, &aDisplayColor, &aUseMaterialColor, &aSculptDisplay, &aSculptDensity, &aSculptSegments, &aIsolateGroup, &aGuideColorMode, &aGuideColorLayer, &aGuidePoints, &aGuideSmoothing, &aHiddenGuideGroups, &aTubeViewGroup, &aMixedView, &aGuideGroupColors, &aBraidTubes, &aCardBlock, &aRenderMode, &aGroomFile, &aPreviewDensity, &aPreviewPointBudget, &aDisplayGuides, &aDisplayHair,
                           &aDisplayTubes, &aBrushTick, &aCardDensity, &aOutCards, &aOutRachis, &aOutMesh, &aDisplayCards, &aDisplayMesh, &aDisplayCardTextures, &aDisplayCardCoverage, &aDisplayOverlaysOnTop, &aCardMaps, &aScalpMaps, &aScalpMapDisplay, &aScalpMapChannel, &aOutStrandCount, &aLastError, &aOutVrayPluginData, &aOutFrame}) {
         CHECK_MSTATUS_AND_RETURN_IT(addAttribute(*attr));
@@ -1224,13 +1247,13 @@ MStatus GroomShape::initialize() {
                            &aScaleTransformReference, &aColliderMeshes, &aColliderMesh, &aColliderName, &aColliderRestMesh,
                            &aExtraScalps, &aExtraScalpMesh, &aExtraScalpName, &aExtraScalpRestMesh, &aSimGuides, &aSimCurve,
                            &aSimGuideId, &aGuideCache, &aGuideCacheObject, &aSimCaches, &aGuideCurves, &aDriverCurves, &aDriverTwist, &aDriverBind, &aTime, &aGraph,
-                           &aGuideData, &aCorrectiveData, &aCorrectiveWeight, &aSculptData, &aSculptNode, &aFlowData,
+                           &aSceneCurves, &aSceneCurve, &aSceneCurveName, &aGuideData, &aCorrectiveData, &aCorrectiveWeight, &aSculptData, &aSculptNode, &aFlowData,
                            &aPartData, &aScalpMaps, &aRenderDensity, &aRenderWidthScale, &aRenderLengthScale, &aRenderMode,
                            &aGroomFile}) {
         CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(*input, aOutVrayPluginData));
     }
     for (MObject* input : {&aInMesh, &aRestMesh, &aFollowScalp, &aScalpTopology, &aScaleSource, &aScaleReference, &aScaleTransformReference, &aColliderMeshes, &aColliderMesh, &aColliderName, &aColliderRestMesh,
-                           &aBraidTubes, &aExtraScalps, &aExtraScalpMesh, &aExtraScalpName, &aExtraScalpRestMesh, &aSimGuides, &aSimCurve, &aSimGuideId, &aGuideCache, &aGuideCacheObject, &aSimCaches, &aGuideCurves, &aDriverCurves, &aDriverTwist, &aDriverBind, &aTime, &aGraph, &aGuideData, &aCorrectiveData, &aCorrectiveWeight, &aSculptData, &aSculptNode, &aFlowData, &aPartData, &aPreviewDensity, &aPreviewPointBudget, &aRenderView, &aSculptDensity, &aSculptSegments, &aViewNode, &aBrushTick, &aCardDensity, &aDisplayCards, &aDisplayMesh, &aCardMaps, &aScalpMaps}) {
+                           &aBraidTubes, &aExtraScalps, &aExtraScalpMesh, &aExtraScalpName, &aExtraScalpRestMesh, &aSimGuides, &aSimCurve, &aSimGuideId, &aGuideCache, &aGuideCacheObject, &aSimCaches, &aGuideCurves, &aDriverCurves, &aDriverTwist, &aDriverBind, &aSceneCurves, &aSceneCurve, &aSceneCurveName, &aTime, &aGraph, &aGuideData, &aCorrectiveData, &aCorrectiveWeight, &aSculptData, &aSculptNode, &aFlowData, &aPartData, &aPreviewDensity, &aPreviewPointBudget, &aRenderView, &aSculptDensity, &aSculptSegments, &aViewNode, &aBrushTick, &aCardDensity, &aDisplayCards, &aDisplayMesh, &aCardMaps, &aScalpMaps}) {
         CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(*input, aOutStrandCount));
         CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(*input, aLastError));
         CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(*input, aOutCards));
@@ -1687,6 +1710,30 @@ MStatus GroomShape::evaluate(MDataBlock& data, Lane& lane) {
     lane.driversDirty = false;
     session.setDrivers(lane.drivers);
     if (readText(kDriverBindText)) session.setDriverBindJson(data.inputValue(aDriverBind).asString().asChar());
+    // Scene curves (ImportCurves): sampled again only when their plugs were dirtied and their data
+    // reads differently, as the drivers.
+    std::vector<SceneCurveData> sceneCurves;
+    {
+        MArrayDataHandle handles = data.inputArrayValue(aSceneCurves);
+        for (unsigned i = 0; i < handles.elementCount(); ++i, handles.next()) {
+            MDataHandle element = handles.inputValue();
+            sceneCurves.push_back({handles.elementIndex(), element.child(aSceneCurveName).asString().asChar(),
+                                   element.child(aSceneCurve).asNurbsCurve()});
+        }
+    }
+    if (lane.sceneCurvesDirty || lane.sceneCurves.empty()) {
+        std::uint64_t key = hash64(0x5CC0);
+        for (const SceneCurveData& c : sceneCurves) {
+            key = curveFingerprint(hashCombine(hashCombine(key, c.id), std::hash<std::string>{}(c.name)), c.curve);
+        }
+        lane.sceneCurvesDataKey = key;
+    }
+    if (lane.sceneCurvesDataKey != lane.sceneCurvesKey) {
+        lane.sceneCurves = toSceneCurves(sceneCurves);
+        lane.sceneCurvesKey = lane.sceneCurvesDataKey;
+    }
+    lane.sceneCurvesDirty = false;
+    session.setSceneCurves(lane.sceneCurves);
     // Colliders: converted (like the scalp) only when their plugs were dirtied or
     // their mesh data reads differently (a moving collider at another frame). With a rest mesh
     // connected (the same mesh undeformed), the mesh carries it as its rest pose: Collide and the
@@ -2241,6 +2288,7 @@ MStatus GroomShape::setDependentsDirty(const MPlug& plug, MPlugArray& affected) 
         plug == aColliderName || plug == aColliderRestMesh || plug == aExtraScalps || plug == aExtraScalpMesh ||
         plug == aExtraScalpName || plug == aExtraScalpRestMesh || plug == aSimGuides || plug == aSimCurve || plug == aGuideCache ||
         plug == aGuideCacheObject || plug == aSimCaches || plug == aGuideCurves || plug == aDriverCurves || plug == aDriverTwist || plug == aDriverBind || plug == aTime || plug == aGraph || plug == aGuideData ||
+        plug == aSceneCurves || plug == aSceneCurve || plug == aSceneCurveName ||
         plug == aPartData || plug == aFlowData || plug == aCorrectiveData || plug == aCorrectiveWeight || plug == aViewNode ||
         plug == aSculptData || plug == aSculptNode ||
         plug == aSculptDensity || plug == aSculptSegments || plug == aPreviewDensity || plug == aPreviewPointBudget || plug == aRenderView || plug == aCardDensity ||

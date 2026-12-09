@@ -137,6 +137,9 @@ public:
     static MObject aExtraScalpRestMesh;
     static MObject aGuideCurves;     // array of nurbsCurve (world space)
     static MObject aDriverTwist;     // array of double: each driver's twist, degrees at its tip (by its index)
+    static MObject aSceneCurves;     // array of compound: curves ImportCurves nodes read by name ("curves:<name>")
+    static MObject aSceneCurve;      // ... its nurbsCurve (world space)
+    static MObject aSceneCurveName;  // ... the name it is read under
     static MObject aDriverCurves;    // array of nurbsCurve (world space): DriveGuides nodes' drivers (drive_guides.h)
     static MObject aDriverBind;      // the drivers as bound (DriverBind's JSON; groomLabDrivers -bind)
     static MObject aTime;            // scene time
@@ -684,6 +687,7 @@ private:
         bool meshDirty = true;       // inMesh or restMesh (or their connections) changed
         bool curvesDirty = true;     // guideCurves changed (their CVs are fingerprinted only then)
         bool driversDirty = true;    // driverCurves changed (the same)
+        bool sceneCurvesDirty = true;  // sceneCurves changed (the same)
         bool collidersDirty = true;  // colliderMeshes (or their connections) changed
         bool scalpsDirty = true;     // extraScalps (or their connections) changed
         bool meshReconnected = false;
@@ -704,6 +708,9 @@ private:
         std::uint64_t driversDataKey = 0;          // fingerprint of the driver curves' data, taken when they were dirtied
         std::uint64_t driversKey = 0;              // what drivers was made from
         GuidesPtr drivers;                         // the driver curves (driverCurves), world space, by logical index
+        std::uint64_t sceneCurvesDataKey = 0;      // fingerprint of the scene curves' data, taken when they were dirtied
+        std::uint64_t sceneCurvesKey = 0;          // what sceneCurves was made from
+        std::map<std::string, GuidesPtr> sceneCurves;  // by name: the externals "curves:<name>"
         MeshPtr rawScalp;     // the scalp as converted from the mesh (the session lays the maps on it)
         std::string poseKey;  // guide cache file, object and time of posesFromCache
         GuidesPtr posesFromCache;

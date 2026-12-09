@@ -989,7 +989,7 @@ _watched = {}  # groom UUID -> callback id
 # default, the outputs they affect send none.) touch_procedurals writes only a real change.
 WATCHED = frozenset((
     "inMesh", "restMesh", "followScalp", "scalpTopology", "colliderMeshes", "extraScalps", "simGuides",
-    "guideCache", "guideCacheObject", "simCaches", "guideCurves", "graph", "guideData", "correctiveData",
+    "guideCache", "guideCacheObject", "simCaches", "guideCurves", "sceneCurves", "graph", "guideData", "correctiveData",
     "correctiveWeight", "sculptData", "sculptNode", "flowData", "partData", "scalpMaps", "renderDensity",
     "renderWidthScale", "renderLengthScale", "renderMode", "groomFile", CHANGES_ATTR))
 _touch_queued = set()

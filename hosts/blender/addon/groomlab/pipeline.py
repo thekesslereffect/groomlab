@@ -506,6 +506,119 @@ def driver_points(obj, scalp, depsgraph=None, count=DRIVER_SAMPLES):
     return _resampled(pts, count).astype(np.float32)
 
 
+CURVE_TYPES = ("CURVE", "CURVES")
+
+
+def curve_point_runs(obj, scalp, depsgraph=None):
+    """Each spline (or hair curve) of a curve object as posed now, its points in order (as Blender
+    resolves it), in the scalp object's space (its evaluated shape: hooks, armatures, modifiers)."""
+    depsgraph = depsgraph or bpy.context.evaluated_depsgraph_get()
+    evaluated = obj.evaluated_get(depsgraph)
+    scalp_eval = scalp.evaluated_get(depsgraph)
+    matrix = np.array(scalp_eval.matrix_world.inverted() @ evaluated.matrix_world, np.float64)
+    mesh = evaluated.to_mesh()
+    try:
+        n = len(mesh.vertices)
+        pts = np.empty(n * 3, np.float32)
+        mesh.vertices.foreach_get("co", pts)
+        pts = pts.reshape(-1, 3).astype(np.float64)
+        edges = np.empty(len(mesh.edges) * 2, np.int32)
+        mesh.edges.foreach_get("vertices", edges)
+    finally:
+        evaluated.to_mesh_clear()
+    # A curve's mesh: each spline's points in a row, an edge from each to the next (a cyclic one's
+    # last back to its first, left out).
+    following = {int(a): int(b) for a, b in edges.reshape(-1, 2) if b == a + 1}
+    runs, v = [], 0
+    while v < n:
+        run = [v]
+        while run[-1] in following:
+            run.append(following[run[-1]])
+        if len(run) >= 2:
+            runs.append(pts[run] @ matrix[:3, :3].T + matrix[:3, 3])
+        v = run[-1] + 1
+    return runs
+
+
+def kept_scene_curves(scalp):
+    """{name: [objects]} of the groom's scene curves still in the file (set_scene_curves'), in order."""
+    out = {}
+    for entry in scalp.groomlab.scene_curves:
+        if entry.object is not None and entry.object.type in CURVE_TYPES:
+            out.setdefault(entry.name, []).append(entry.object)
+    return out
+
+
+def sync_scene_curves(scalp, rt, depsgraph=None, force=False, read_pose=True):
+    """groom.sync's input hook: the groom's scene curves sent when they moved or were reshaped (a
+    frame, an edit), each spline in the scalp's space as posed now, as Maya's sceneCurves follow their
+    curves. True when sent."""
+    kept = kept_scene_curves(scalp)
+    if not kept and "sceneCurves" not in rt.keys:
+        return False
+    if not read_pose and "sceneCurves" in rt.keys:
+        return False
+    runs = {name: [r for obj in objs for r in curve_point_runs(obj, scalp, depsgraph)] for name, objs in kept.items()}
+    key = groom._key(*[x for name in sorted(runs) for x in (name, *runs[name])])
+    if not force and rt.keys.get("sceneCurves") == key:
+        return False
+    curves = {name: [{"id": i, "points": [float(v) for v in r.ravel()]} for i, r in enumerate(rs)]
+              for name, rs in runs.items()}
+    process.call("set_scene_curves", session=rt.session, curves=curves)
+    rt.keys["sceneCurves"] = key
+    return True
+
+
+groom.input_hooks.append(sync_scene_curves)
+
+
+def set_scene_curves(scalp, objects, name="curves"):
+    """Curve objects (each spline a curve) the groom's ImportCurves nodes of source "scene" read under
+    `name`, in place of those it had (Maya's set_scene_curves): kept posed frame by frame. Returns
+    their names."""
+    objs = [o for o in (objects if isinstance(objects, (list, tuple)) else [objects])
+            if o is not None and o.type in CURVE_TYPES and o != scalp]
+    if not objs:
+        raise HelperError("bad_request", "select curve objects")
+    if not name or not name.strip() or ":" in name:
+        raise HelperError("bad_request", "pick another name for the curves than %r" % name)
+    kept = scalp.groomlab.scene_curves
+    for i in reversed(range(len(kept))):
+        if kept[i].name == name:
+            kept.remove(i)
+    for o in objs:
+        entry = kept.add()
+        entry.name = name
+        entry.object = o
+    sync_scene_curves(scalp, _session(scalp), force=True)
+    groom.mark(scalp, "eval")
+    return [o.name for o in objs]
+
+
+def clear_scene_curves(scalp, name="curves"):
+    """The groom's scene curves named `name` dropped. Returns whether it had any."""
+    kept = scalp.groomlab.scene_curves
+    found = [i for i in range(len(kept)) if kept[i].name == name]
+    for i in reversed(found):
+        kept.remove(i)
+    sync_scene_curves(scalp, _session(scalp), force=True)
+    groom.mark(scalp, "eval")
+    return bool(found)
+
+
+def curves_from_selection(scalp, node, objects):
+    """An ImportCurves node's Curves from Selection: the curve objects its scene curves (its `curves`
+    name), the node switched to them. Returns their names."""
+    g = GraphEdits(scalp)
+    if g.node_type(node) != "ImportCurves":
+        raise HelperError("bad_request", "%s is not an ImportCurves node" % node)
+    names = set_scene_curves(scalp, objects, g.param(node, "curves", "curves") or "curves")
+    if g.param(node, "source", "file") != "scene":
+        g.set_param(node, "source", "scene")
+        g.finish()
+    return names
+
+
 def driver_twist(obj, depsgraph=None):
     """A driver curve object's twist (degrees at its tip), as animated at this frame."""
     evaluated = obj.evaluated_get(depsgraph) if depsgraph is not None else obj

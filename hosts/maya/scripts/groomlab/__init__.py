@@ -8,6 +8,7 @@ The functions live in modules by what they work on, each imported into the packa
     params     the graph (get_graph, set_graph, set_param), controls, keyed params
     paths      project, scene and asset folders, portable paths, shared libraries
     collision  colliders
+    scene_curves  curves in the scene ImportCurves nodes read by name
     extra_scalps  several scalps on one groom: other meshes the hair grows on
     guides     guides from curves, groups, selection, hierarchy tools, sculpt display
     brushes    sculpting brushes, the brush tool and its alphas
@@ -54,6 +55,8 @@ from groomlab.paths import (  # noqa: F401
     library_user_dir, portable_path, project_root, remember_scene_folder, resolve_path, scene_folder, _relative_to,
     _same_file, _unique_path)
 from groomlab.collision import add_collider, colliders, remove_collider, set_collider_friction  # noqa: F401
+from groomlab.scene_curves import (clear_scene_curves, import_guides_from_scene_curves, scene_curves,  # noqa: F401
+                                   set_scene_curves)
 from groomlab.extra_scalps import add_scalp, remove_scalp, scalps, valid_name as valid_scalp_name  # noqa: F401
 from groomlab.guides import (  # noqa: F401
     SELECT_CONTEXT, add_guide_group, add_guides, clear_guide_selection, clear_guides, color_guides_by_map,

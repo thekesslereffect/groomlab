@@ -79,6 +79,8 @@
         {"id": "node.prototypeFromSelection", "needs": ["type.Instance"], "hosts": ["blender"]},
         {"id": "node.prototypeFromSelection", "needs": ["type.Scales"], "hosts": ["blender"]},
         {"id": "node.bake", "needs": ["type.ToGuides"]},
+        {"id": "node.curvesFromSelection", "needs": ["type.ImportCurves"], "hosts": ["blender"]},
+        {"id": "node.bake", "needs": ["type.ImportCurves"]},
         {"id": "sculpt.brush", "needs": ["type.SculptGuides", "!node.sculpting"]},
         {"id": "sculpt.brush", "needs": ["type.SculptStrands", "!node.sculpting"]},
         {"id": "sculpt.done", "needs": ["type.SculptGuides", "node.sculpting"]},
