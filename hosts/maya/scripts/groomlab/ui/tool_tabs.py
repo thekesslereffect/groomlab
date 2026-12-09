@@ -2674,7 +2674,8 @@ class ReferenceTab(_GroomTab):
             return
         info = self.ref.reference_info(camera)
         state = (camera, info["locked"], info["visible"], round(info["opacity"], 4), info["depth"])
-        self.focal.setEnabled(not info["locked"])  # (a locked camera keeps its focal length)
+        # (a locked camera keeps its focal length, and so does one using its own film setup)
+        self.focal.setEnabled(not info["locked"] and not info["filmSetup"])
         if not self.focal.busy() and abs(self.focal.value() - info["focal"]) > 1e-4:
             self.focal.setValue(info["focal"])
         if state != (self._shown or (None,))[0:5]:

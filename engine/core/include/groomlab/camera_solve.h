@@ -75,4 +75,26 @@ double focalMmToPx(double focalMm, double imageWidth, double apertureInches);
 CameraVec3 eulerXYZDegrees(const CameraMat3& rotation);
 CameraMat3 rotationFromEulerXYZDegrees(const CameraVec3& degrees);
 
+// How an image plane sits on its camera's film gate (Maya's imagePlane.fit, in the attribute's
+// order). ToSize takes the plane's own sizeX and sizeY (inches, the film back's units); the
+// others scale the photo's pixels to the gate, keeping their aspect.
+enum class ImagePlaneFit { Fill = 0, Best = 1, Horizontal = 2, Vertical = 3, ToSize = 4 };
+
+// The part of the film gate a photo covers, in inches: the film width and height its pixels span.
+// `whole`: every pixel shows inside the gate (else the gate crops the photo). `square`: the
+// photo's pixels stay square on the gate (else the photo is stretched, as To Size does).
+struct PhotoFilmExtent {
+    double widthIn = 0.0;
+    double heightIn = 0.0;
+    bool whole = true;
+    bool square = true;
+};
+
+// The extent of an imageWidthPx x imageHeightPx photo on a filmWidthIn x filmHeightIn film back
+// (inches), fitted as `fit` (sizeXIn and sizeYIn: the plane's size, for ToSize). A photo that
+// fills the gate has widthIn = filmWidthIn and heightIn = filmHeightIn; a letterboxed one is
+// narrower or shorter. Non-positive sizes give a zero extent.
+PhotoFilmExtent photoFilmExtent(double filmWidthIn, double filmHeightIn, ImagePlaneFit fit, double imageWidthPx,
+                                double imageHeightPx, double sizeXIn = 0.0, double sizeYIn = 0.0);
+
 }  // namespace groomlab

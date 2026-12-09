@@ -457,6 +457,29 @@ CameraMat3 rotationFromEulerXYZDegrees(const CameraVec3& degrees) {
     return mul(rz, mul(ry, rx));
 }
 
+PhotoFilmExtent photoFilmExtent(double filmWidthIn, double filmHeightIn, ImagePlaneFit fit, double imageWidthPx,
+                                double imageHeightPx, double sizeXIn, double sizeYIn) {
+    PhotoFilmExtent e;
+    if (!(filmWidthIn > 0 && filmHeightIn > 0 && imageWidthPx > 0 && imageHeightPx > 0)) return e;
+    if (fit == ImagePlaneFit::ToSize) {
+        e.widthIn = sizeXIn > 0 ? sizeXIn : 0.0;
+        e.heightIn = sizeYIn > 0 ? sizeYIn : 0.0;
+    } else {
+        const double perPixelX = filmWidthIn / imageWidthPx, perPixelY = filmHeightIn / imageHeightPx;
+        double perPixel = perPixelX;  // Horizontal
+        if (fit == ImagePlaneFit::Fill) perPixel = std::max(perPixelX, perPixelY);
+        else if (fit == ImagePlaneFit::Best) perPixel = std::min(perPixelX, perPixelY);
+        else if (fit == ImagePlaneFit::Vertical) perPixel = perPixelY;
+        e.widthIn = perPixel * imageWidthPx;
+        e.heightIn = perPixel * imageHeightPx;
+    }
+    if (!(e.widthIn > 0 && e.heightIn > 0)) return PhotoFilmExtent{};
+    const double perPixelX = e.widthIn / imageWidthPx, perPixelY = e.heightIn / imageHeightPx;
+    e.square = std::abs(perPixelX - perPixelY) <= 1e-6 * std::max(perPixelX, perPixelY);
+    e.whole = e.widthIn <= filmWidthIn * (1.0 + 1e-9) && e.heightIn <= filmHeightIn * (1.0 + 1e-9);
+    return e;
+}
+
 CameraSolveResult solveCamera(const std::vector<CameraCorrespondence>& points, const CameraSolveOptions& options) {
     CameraSolveResult result;
     const bool fixFocal = options.fixFocal;

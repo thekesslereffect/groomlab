@@ -26,14 +26,17 @@ pick through the zoomed view.
 
 The photo fills the camera's film gate: the film back takes the image's aspect (36 mm
 wide) and the image plane is sized to it, so a pixel of the photo is a direction from
-the camera. The image plane shows only while looking through its camera.
+the camera. The image plane shows only while looking through its camera. A camera lined up
+by hand keeps its own film setup instead (glRefFilmSetup): GroomLab reads the photo's size
+on the film and the lens from it and never writes to it.
 
 Each camera keeps its settings in attributes that save with the scene: glReference,
 glRefImage (the photo, relative to the scene like GroomLab's other files), glRefWidth and
 glRefHeight (pixels), glRefPairs (the point pairs, JSON: [{"image": [u, v], "mesh": [x, y,
 z]}, ...], pixels from the photo's top-left, world space), glRefDepth ("front" or
-"behind"), glRefRms (the last solve's error in pixels, -1 before one) and glRefKeepFocal (a
-solve keeps the focal length: set by hand, or Keep focal length).
+"behind"), glRefRms (the last solve's error in pixels, -1 before one), glRefKeepFocal (a
+solve keeps the focal length: set by hand, or Keep focal length) and glRefFilmSetup (the
+camera's own film back, image plane and lens are used as they are).
 """
 
 import json
@@ -244,7 +247,7 @@ def _make_reference_camera(path, base, width, height, groom):
     transform = cmds.ls(transform, long=True)[0]
     shape = _shape(transform)
     for attr, kind in (("glReference", "bool"), ("glRefWidth", "long"), ("glRefHeight", "long"),
-                       ("glRefRms", "double"), ("glRefKeepFocal", "bool")):
+                       ("glRefRms", "double"), ("glRefKeepFocal", "bool"), ("glRefFilmSetup", "bool")):
         cmds.addAttr(transform, longName=attr, shortName=attr, attributeType=kind)
     for attr in ("glRefImage", "glRefPairs", "glRefDepth"):
         cmds.addAttr(transform, longName=attr, shortName=attr, dataType="string")
@@ -289,9 +292,10 @@ def image_plane_cameras():
 
 
 def adopt_camera(camera):
-    """Make a camera that already has a photo on an image plane a reference (as Import Photo
-    would: the film back takes the photo's aspect, the image plane covers the film gate, the
-    photo shows only through it). The photo stays where it is. Returns the camera. One undo step."""
+    """Make a camera that already has a photo on an image plane a reference. The photo stays where
+    it is, and so does the camera's own film setup (its film back and image plane as they are):
+    GroomLab uses it, unless it is one it cannot read, which is left as it is too and reported.
+    Returns the camera. One undo step."""
     transform = _transform(camera)
     shape = _shape(transform)
     if is_reference(transform):
@@ -304,9 +308,10 @@ def adopt_camera(camera):
     if not path or not os.path.isfile(path):
         raise ValueError("%s's image plane has no image file" % _short(transform))
     width, height = image_size(path)
+    groomlab.ensure_plugin()  # (reading the film setup goes through the plugin's Python bindings)
     with groomlab.undo_chunk("adopt reference camera"):
         for attr, kind in (("glReference", "bool"), ("glRefWidth", "long"), ("glRefHeight", "long"),
-                           ("glRefRms", "double"), ("glRefKeepFocal", "bool")):
+                           ("glRefRms", "double"), ("glRefKeepFocal", "bool"), ("glRefFilmSetup", "bool")):
             cmds.addAttr(transform, longName=attr, shortName=attr, attributeType=kind)
         for attr in ("glRefImage", "glRefPairs", "glRefDepth"):
             cmds.addAttr(transform, longName=attr, shortName=attr, dataType="string")
@@ -317,14 +322,13 @@ def adopt_camera(camera):
         cmds.setAttr(transform + ".glRefImage", groomlab.portable_path(path.replace("\\", "/")), type="string")
         cmds.setAttr(transform + ".glRefPairs", "[]", type="string")
         cmds.setAttr(transform + ".glRefDepth", "front", type="string")
-        aperture = cmds.getAttr(shape + ".horizontalFilmAperture")
-        cmds.setAttr(shape + ".verticalFilmAperture", aperture * height / float(width))
-        cmds.setAttr(plane + ".fit", 4)  # To Size: the photo covers the film gate
-        cmds.setAttr(plane + ".sizeX", aperture)
-        cmds.setAttr(plane + ".sizeY", aperture * height / float(width))
-        cmds.setAttr(plane + ".offsetX", 0.0)
-        cmds.setAttr(plane + ".offsetY", 0.0)
         cmds.setAttr(plane + ".displayOnlyIfCurrent", True)
+        try:
+            _film_extent(transform)
+        except ValueError as e:
+            cmds.warning("GroomLab: %s: adopted as it is, with the photo taken to cover the whole film gate" % e)
+        else:
+            set_film_setup(transform, True)
         _apply_depth(transform)
     return _name(transform)
 
@@ -515,19 +519,24 @@ def reference_opacity(camera):
 
 def set_reference_focal(camera, focal, keep=True):
     """The photo camera's focal length (mm, 9 to 1080: the solve's plausible lenses), set by hand; with `keep`
-    Keep focal length turns on, so a solve keeps it. A locked camera keeps its own (unlock it first)."""
+    Keep focal length turns on, so a solve keeps it. A locked camera keeps its own (unlock it first), and
+    so does one that uses its own film setup."""
     camera = _camera(camera)
     if is_locked(camera):
         raise RuntimeError("%s is locked: unlock it to change its focal length" % _short(camera))
+    if film_setup(camera):
+        raise ValueError("%s uses its own film setup: it keeps its own lens" % _short(camera))
     cmds.setAttr(_shape(camera) + ".focalLength", min(max(float(focal), 9.0), 1080.0))
     if keep:
         set_keep_focal(camera, True)
 
 
 def keep_focal(camera):
-    """Whether a solve keeps the camera's focal length (else 6 or more pairs solve it too)."""
+    """Whether a solve keeps the camera's focal length (else 6 or more pairs solve it too). A camera
+    that uses its own film setup keeps its lens."""
     camera = _camera(camera)
-    return cmds.attributeQuery("glRefKeepFocal", node=camera, exists=True) and         bool(cmds.getAttr(camera + ".glRefKeepFocal"))
+    return film_setup(camera) or (cmds.attributeQuery("glRefKeepFocal", node=camera, exists=True) and
+                                  bool(cmds.getAttr(camera + ".glRefKeepFocal")))
 
 
 def set_keep_focal(camera, on=True):
@@ -752,7 +761,8 @@ def complete_pairs(camera):
 
 def solve(camera, fix_focal=None, apply=True):
     """Line the camera up with its pairs: the position, rotation and (unless `fix_focal`, by
-    default the camera's Keep focal length) focal length that put every pair's mesh point on its image point (6 complete pairs, 4 with
+    default the camera's Keep focal length, which a camera using its own film setup always has)
+    focal length that put every pair's mesh point on its image point (6 complete pairs, 4 with
     the focal length kept). With `apply` the camera takes them (one undo step; its film back
     stays) and each pair keeps its error. Returns {"translate", "rotate", "focal" (mm), "rms"
     (pixels), "errors" (pixels, per complete pair)}."""
@@ -769,11 +779,11 @@ def solve(camera, fix_focal=None, apply=True):
             need, " with the focal length kept" if fix_focal else " (4 with the focal length kept)",
             _short(camera), len(complete)))
     width, height = cmds.getAttr(camera + ".glRefWidth"), cmds.getAttr(camera + ".glRefHeight")
+    aperture = photo_aperture(camera)
     flags = dict(imagePoint=[tuple(p["image"]) for _, p in complete],
                  worldPoint=[tuple(p["mesh"]) for _, p in complete],
                  imageSize=(width, height),
-                 filmBack=(cmds.getAttr(shape + ".horizontalFilmAperture"),
-                           cmds.getAttr(shape + ".verticalFilmAperture")),
+                 filmBack=(aperture, aperture * height / float(width)),
                  focal=cmds.getAttr(shape + ".focalLength"), camera=camera)
     if fix_focal:
         flags["fixFocal"] = True
@@ -784,7 +794,8 @@ def solve(camera, fix_focal=None, apply=True):
         with groomlab.undo_chunk("align reference"):
             cmds.setAttr(camera + ".rotateOrder", 0)
             cmds.xform(camera, worldSpace=True, translation=result["translate"], rotation=result["rotate"])
-            cmds.setAttr(shape + ".focalLength", result["focal"])
+            if not film_setup(camera):  # (a camera that uses its own film setup keeps its lens)
+                cmds.setAttr(shape + ".focalLength", result["focal"])
             data = pairs(camera)
             for (index, _), error in zip(complete, result["errors"]):
                 data[index]["error"] = error
@@ -794,13 +805,81 @@ def solve(camera, fix_focal=None, apply=True):
     return result
 
 
+# ---- The camera's own film setup -----------------------------------------------------------------
+
+FILM_SETUP_ATTR = "glRefFilmSetup"
+
+
+def film_setup(camera):
+    """Whether GroomLab uses the camera's own film setup: its film back and image plane as they are
+    (else it takes the photo to cover the whole film gate), and its lens as it is (else a solve may
+    set the focal length)."""
+    camera = _camera(camera)
+    return cmds.attributeQuery(FILM_SETUP_ATTR, node=camera, exists=True) and \
+        bool(cmds.getAttr(camera + "." + FILM_SETUP_ATTR))
+
+
+def _film_extent(camera):
+    """How much of the film gate the photo covers, as the camera's own film setup puts it:
+    {"width_in", "height_in", "whole", "square"}. ValueError when GroomLab cannot read the setup
+    exactly: the gate crops the photo, the plane stretches it, shows only part of it or is off the
+    film's centre, or the camera squeezes, offsets, moves or rolls its film."""
+    import groomlab_core
+    camera = _camera(camera)
+    shape = _shape(camera)
+    plane = image_plane(camera)
+    width, height = cmds.getAttr(camera + ".glRefWidth"), cmds.getAttr(camera + ".glRefHeight")
+    extent = groomlab_core.photo_film_extent(
+        cmds.getAttr(shape + ".horizontalFilmAperture"), cmds.getAttr(shape + ".verticalFilmAperture"),
+        int(cmds.getAttr(plane + ".fit")), width, height,
+        cmds.getAttr(plane + ".sizeX"), cmds.getAttr(plane + ".sizeY"))
+    name = _short(camera)
+    if not extent["whole"]:
+        raise ValueError("%s: the film gate crops its photo (its own film setup is not used)" % name)
+    if not extent["square"]:
+        raise ValueError("%s: its image plane stretches the photo (its own film setup is not used)" % name)
+    if abs(cmds.getAttr(plane + ".offsetX")) > 1e-6 or abs(cmds.getAttr(plane + ".offsetY")) > 1e-6:
+        raise ValueError("%s: its image plane is not centred on the film (its own film setup is not used)" % name)
+    if (abs(cmds.getAttr(plane + ".coverageOriginX")) > 0.5 or abs(cmds.getAttr(plane + ".coverageOriginY")) > 0.5
+            or cmds.getAttr(plane + ".coverageX") < width - 0.5 or cmds.getAttr(plane + ".coverageY") < height - 0.5):
+        raise ValueError("%s: its image plane shows only part of the photo (its own film setup is not used)" % name)
+    if abs(cmds.getAttr(shape + ".lensSqueezeRatio") - 1.0) > 1e-9:
+        raise ValueError("%s: its lens squeezes the film (its own film setup is not used)" % name)
+    if any(abs(cmds.getAttr(shape + "." + attr)) > 1e-9
+           for attr in ("horizontalFilmOffset", "verticalFilmOffset", "filmTranslateH", "filmTranslateV",
+                        "filmRollValue")):
+        raise ValueError("%s: its film is offset, moved or rolled (its own film setup is not used)" % name)
+    return extent
+
+
+def set_film_setup(camera, on=True):
+    """Use the camera's own film setup (its film back, image plane and lens as they are) for the
+    photo, or take the photo to cover the whole film gate and let a solve set the lens. ValueError
+    (nothing changes) for a setup GroomLab cannot read."""
+    camera = _camera(camera)
+    if on:
+        _film_extent(camera)
+    if not cmds.attributeQuery(FILM_SETUP_ATTR, node=camera, exists=True):
+        cmds.addAttr(camera, longName=FILM_SETUP_ATTR, shortName=FILM_SETUP_ATTR, attributeType="bool")
+    cmds.setAttr(camera + "." + FILM_SETUP_ATTR, bool(on))
+
+
+def photo_aperture(camera):
+    """The film width (inches) the photo's pixels span: the camera's horizontal film aperture, or
+    what its own film setup leaves of the gate for the photo."""
+    camera = _camera(camera)
+    if film_setup(camera):
+        return _film_extent(camera)["width_in"]
+    return cmds.getAttr(_shape(camera) + ".horizontalFilmAperture")
+
+
 def camera_dict(camera):
     """The reference camera as the core's reference code takes it: {"matrix" (its world matrix),
-    "focal_mm", "aperture_in" (the horizontal film aperture), "width", "height" (the photo's pixels)}."""
+    "focal_mm", "aperture_in" (the film width the photo spans), "width", "height" (the photo's pixels)}."""
     camera = _camera(camera)
     shape = _shape(camera)
     return {"matrix": cmds.getAttr(camera + ".worldMatrix[0]"), "focal_mm": cmds.getAttr(shape + ".focalLength"),
-            "aperture_in": cmds.getAttr(shape + ".horizontalFilmAperture"),
+            "aperture_in": photo_aperture(camera),
             "width": cmds.getAttr(camera + ".glRefWidth"), "height": cmds.getAttr(camera + ".glRefHeight")}
 
 
@@ -808,15 +887,16 @@ def focal_px(camera):
     """The camera's focal length in the photo's pixels."""
     camera = _camera(camera)
     shape = _shape(camera)
-    return cmds.getAttr(shape + ".focalLength") / 25.4 / cmds.getAttr(shape + ".horizontalFilmAperture") * \
+    return cmds.getAttr(shape + ".focalLength") / 25.4 / photo_aperture(camera) * \
         cmds.getAttr(camera + ".glRefWidth")
 
 
 def apply_solved_camera(camera, solved):
     """A solve from the core (groomlab_core.solve_reference_landmarks' dict: position, rotate_xyz,
-    focal_px, rms) onto the camera: its position, rotation and focal length (its film back stays),
-    the image plane's depth after it. No undo chunk of its own (the Reference window keeps its own
-    stack; scripts wrap it in theirs). False when the camera is locked (nothing changes)."""
+    focal_px, rms) onto the camera: its position, rotation and focal length (its film back stays,
+    and its lens too when it uses its own film setup), the image plane's depth after it. No undo
+    chunk of its own (the Reference window keeps its own stack; scripts wrap it in theirs). False
+    when the camera is locked (nothing changes)."""
     camera = _camera(camera)
     if is_locked(camera):
         return False
@@ -824,7 +904,8 @@ def apply_solved_camera(camera, solved):
     cmds.setAttr(camera + ".rotateOrder", 0)
     cmds.xform(camera, worldSpace=True, translation=tuple(solved["position"]), rotation=tuple(solved["rotate_xyz"]))
     width = cmds.getAttr(camera + ".glRefWidth")
-    cmds.setAttr(shape + ".focalLength", solved["focal_px"] * cmds.getAttr(shape + ".horizontalFilmAperture") * 25.4 / width)
+    if not film_setup(camera):  # (a camera that uses its own film setup keeps its lens)
+        cmds.setAttr(shape + ".focalLength", solved["focal_px"] * photo_aperture(camera) * 25.4 / width)
     cmds.setAttr(camera + ".glRefRms", solved.get("rms", -1.0))
     _apply_depth(camera)
     return True
@@ -839,6 +920,7 @@ def reference_info(camera):
             "opacity": reference_opacity(camera), "visible": reference_visible(camera),
             "depth": reference_depth(camera), "locked": is_locked(camera),
             "focal": cmds.getAttr(shape + ".focalLength"), "keepFocal": keep_focal(camera),
+            "filmSetup": film_setup(camera),
             "rms": cmds.getAttr(camera + ".glRefRms"), "pairs": pairs(camera)}
 
 
@@ -1047,7 +1129,7 @@ def _apply_photo(groom, camera, photo, found):
         cmds.xform(camera, worldSpace=True, matrix=matrix)
         if solved.get("focal_px"):
             shape = _shape(camera)
-            cmds.setAttr(shape + ".focalLength", float(solved["focal_px"]) * cmds.getAttr(shape + ".horizontalFilmAperture")
+            cmds.setAttr(shape + ".focalLength", float(solved["focal_px"]) * photo_aperture(camera)
                          * 25.4 / cmds.getAttr(camera + ".glRefWidth"))
         if was_locked:
             lock_reference(camera, True)

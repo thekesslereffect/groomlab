@@ -227,5 +227,52 @@ TEST(CameraSolve, EulerAnglesAndFocalUnitsRoundTrip) {
     EXPECT_NEAR(focalPxToMm(px, 1600.0, 36.0 / 25.4), 35.0, 1e-9);
 }
 
+TEST(CameraSolve, PhotoExtentFollowsTheImagePlanesFit) {
+    // A 9:16 photo on a 24 x 36 mm film back: fitted vertically it spans 20.25 mm of the 24 mm gate.
+    const double filmW = 24.0 / 25.4, filmH = 36.0 / 25.4, pxW = 1080.0, pxH = 1920.0;
+    PhotoFilmExtent e = photoFilmExtent(filmW, filmH, ImagePlaneFit::Vertical, pxW, pxH);
+    EXPECT_NEAR(e.widthIn, filmH * pxW / pxH, 1e-12);
+    EXPECT_NEAR(e.heightIn, filmH, 1e-12);
+    EXPECT_TRUE(e.whole);
+    EXPECT_TRUE(e.square);
+    // Horizontal fills the gate's width, so the photo runs past its top and bottom.
+    e = photoFilmExtent(filmW, filmH, ImagePlaneFit::Horizontal, pxW, pxH);
+    EXPECT_NEAR(e.widthIn, filmW, 1e-12);
+    EXPECT_TRUE(e.square);
+    EXPECT_FALSE(e.whole);
+    // Best shows all of it (letterboxed); Fill covers the gate and crops the rest.
+    e = photoFilmExtent(filmW, filmH, ImagePlaneFit::Best, pxW, pxH);
+    EXPECT_NEAR(e.widthIn, filmH * pxW / pxH, 1e-12);
+    EXPECT_TRUE(e.whole);
+    e = photoFilmExtent(filmW, filmH, ImagePlaneFit::Fill, pxW, pxH);
+    EXPECT_FALSE(e.whole);
+    // To Size is the plane's own size: a plane as tall as the gate and as wide as the photo's aspect.
+    e = photoFilmExtent(filmW, filmH, ImagePlaneFit::ToSize, pxW, pxH, filmH * pxW / pxH, filmH);
+    EXPECT_NEAR(e.widthIn, filmH * pxW / pxH, 1e-12);
+    EXPECT_NEAR(e.heightIn, filmH, 1e-12);
+    EXPECT_TRUE(e.whole);
+    EXPECT_TRUE(e.square);
+    // GroomLab's own cameras: the film back takes the photo's aspect and the plane is the film back.
+    e = photoFilmExtent(filmW, filmW * pxH / pxW, ImagePlaneFit::ToSize, pxW, pxH, filmW, filmW * pxH / pxW);
+    EXPECT_NEAR(e.widthIn, filmW, 1e-12);
+    EXPECT_TRUE(e.whole);
+    EXPECT_TRUE(e.square);
+    // ... and a plane stretched to the gate's shape stretches the photo's pixels.
+    e = photoFilmExtent(filmW, filmH, ImagePlaneFit::ToSize, pxW, pxH, filmW, filmH);
+    EXPECT_TRUE(e.whole);
+    EXPECT_FALSE(e.square);
+    // A photo with the gate's own aspect fills it whatever the fit.
+    e = photoFilmExtent(filmW, filmH, ImagePlaneFit::Fill, 1200.0, 1800.0);
+    EXPECT_NEAR(e.widthIn, filmW, 1e-12);
+    EXPECT_NEAR(e.heightIn, filmH, 1e-12);
+    EXPECT_TRUE(e.whole);
+    // Nothing to measure.
+    e = photoFilmExtent(filmW, filmH, ImagePlaneFit::Vertical, 0.0, pxH);
+    EXPECT_DOUBLE_EQ(e.widthIn, 0.0);
+    EXPECT_DOUBLE_EQ(e.heightIn, 0.0);
+    e = photoFilmExtent(filmW, filmH, ImagePlaneFit::ToSize, pxW, pxH);
+    EXPECT_DOUBLE_EQ(e.widthIn, 0.0);
+}
+
 }  // namespace
 }  // namespace groomlab

@@ -60,14 +60,30 @@ double numberAttr(const MFnDependencyNode& node, const char* name, double fallba
     return status ? plug.asDouble() : fallback;
 }
 
-// The film geometry a reference camera maps its photo with: the image fills the film gate
-// (the Python side sets the image plane to the film back's size, which has the image's aspect).
+bool boolAttr(const MFnDependencyNode& node, const char* name) {
+    MStatus status;
+    const MPlug plug = node.findPlug(name, true, &status);
+    return status && plug.asBool();
+}
+
+int intAttr(const MFnDependencyNode& node, const char* name, int fallback) {
+    MStatus status;
+    const MPlug plug = node.findPlug(name, true, &status);
+    return status ? plug.asInt() : fallback;
+}
+
+// The film geometry a reference camera maps its photo with: the image fills the film gate (the
+// Python side sets the image plane to the film back's size, which has the image's aspect), or, for
+// a camera that uses its own film setup (glRefFilmSetup), the part of the gate its image plane
+// leaves for the photo (groomlab/camera_solve.h's photoFilmExtent).
 struct PhotoCamera {
     MDagPath transform, shape;
     double width = 0.0, height = 0.0;  // pixels (glRefWidth, glRefHeight)
     double focalMm = 35.0, hfa = 1.0, vfa = 1.0, hfo = 0.0, vfo = 0.0;  // mm, inches
+    double photoW = 0.0, photoH = 0.0;  // the film (inches) the photo's pixels span
     double depth = 100.0;  // the image plane's distance from the eye
     MMatrix world, worldInverse;
+    std::string why;  // why the camera's own film setup is not used (empty: it is, or it is off)
 
     bool load(const std::string& name) {
         if (!findCamera(name.c_str(), transform, shape)) return false;
@@ -82,14 +98,49 @@ struct PhotoCamera {
         hfo = cam.horizontalFilmOffset();
         vfo = cam.verticalFilmOffset();
         // The image plane plugged into the camera (camera.imagePlane[0] <- imagePlaneShape.message).
+        MObject planeNode;
         MPlug planes = MFnDependencyNode(shape.node()).findPlug("imagePlane", true);
         if (!planes.isNull() && planes.numConnectedElements() > 0) {
             MPlugArray sources;
             planes.connectionByPhysicalIndex(0).connectedTo(sources, true, false);
-            if (sources.length() > 0) depth = numberAttr(MFnDependencyNode(sources[0].node()), "depth", depth);
+            if (sources.length() > 0) {
+                planeNode = sources[0].node();
+                depth = numberAttr(MFnDependencyNode(planeNode), "depth", depth);
+            }
         }
         world = transform.inclusiveMatrix();
         worldInverse = transform.inclusiveMatrixInverse();
+        photoW = hfa;
+        photoH = vfa;
+        if (!planeNode.isNull() && boolAttr(node, "glRefFilmSetup")) {
+            const MFnDependencyNode plane(planeNode);
+            const MFnDependencyNode film(shape.node());
+            const int fit = intAttr(plane, "fit", 1);
+            const PhotoFilmExtent extent = photoFilmExtent(hfa, vfa, static_cast<ImagePlaneFit>(fit), width, height,
+                                                           numberAttr(plane, "sizeX", 0.0), numberAttr(plane, "sizeY", 0.0));
+            if (!extent.whole) {
+                why = "the film gate crops the photo";
+            } else if (!extent.square) {
+                why = "the image plane stretches the photo";
+            } else if (std::abs(numberAttr(plane, "offsetX", 0.0)) > 1e-6 || std::abs(numberAttr(plane, "offsetY", 0.0)) > 1e-6) {
+                why = "the image plane is not centred on the film";
+            } else if (std::abs(numberAttr(plane, "coverageOriginX", 0.0)) > 0.5 ||
+                       std::abs(numberAttr(plane, "coverageOriginY", 0.0)) > 0.5 ||
+                       numberAttr(plane, "coverageX", width) < width - 0.5 ||
+                       numberAttr(plane, "coverageY", height) < height - 0.5) {
+                why = "the image plane shows only part of the photo";
+            } else if (std::abs(numberAttr(film, "lensSqueezeRatio", 1.0) - 1.0) > 1e-9) {
+                why = "the lens squeezes the film";
+            } else if (std::abs(hfo) > 1e-9 || std::abs(vfo) > 1e-9 ||
+                       std::abs(numberAttr(film, "filmTranslateH", 0.0)) > 1e-9 ||
+                       std::abs(numberAttr(film, "filmTranslateV", 0.0)) > 1e-9 ||
+                       std::abs(numberAttr(film, "filmRollValue", 0.0)) > 1e-9) {
+                why = "the film is offset, moved or rolled";
+            } else {
+                photoW = extent.widthIn;
+                photoH = extent.heightIn;
+            }
+        }
         return true;
     }
 
@@ -98,15 +149,15 @@ struct PhotoCamera {
         if (cameraSpace.z >= -1e-9) return false;
         const double xIn = focalMm * cameraSpace.x / -cameraSpace.z / kMmPerInch;
         const double yIn = focalMm * cameraSpace.y / -cameraSpace.z / kMmPerInch;
-        u = ((xIn - hfo) / hfa + 0.5) * width;
-        v = (0.5 - (yIn - vfo) / vfa) * height;
+        u = ((xIn - hfo) / photoW + 0.5) * width;
+        v = (0.5 - (yIn - vfo) / photoH) * height;
         return true;
     }
 
     // Photo pixels -> the world point on the image plane.
     MPoint onImagePlane(double u, double v) const {
-        const double xIn = (u / width - 0.5) * hfa + hfo;
-        const double yIn = (0.5 - v / height) * vfa + vfo;
+        const double xIn = (u / width - 0.5) * photoW + hfo;
+        const double yIn = (0.5 - v / height) * photoH + vfo;
         const double k = depth / (focalMm / kMmPerInch);
         return MPoint(xIn * k, yIn * k, -depth) * world;
     }
@@ -322,6 +373,11 @@ bool ReferenceFlowContext::begin(M3dView& view, short x, short y, bool erase) {
         MGlobal::displayWarning(MString("GroomLab reference flow: ") + camera.c_str() + " is not a reference camera");
         return false;
     }
+    if (!photo.why.empty()) {
+        MGlobal::displayWarning(MString("GroomLab reference flow: ") + camera.c_str() + ": " + photo.why.c_str() +
+                                " (its own film setup is not used)");
+        return false;
+    }
     MDagPath viewCamera;
     view.getCamera(viewCamera);
     if (viewCamera.node() != photo.shape.node()) {
@@ -419,7 +475,7 @@ int ReferenceFlowContext::strokeCount() const {
 MStatus ReferenceFlowContext::drawFeedback(MHWRender::MUIDrawManager& draw, const MHWRender::MFrameContext&) {
     return guarded("ReferenceFlowContext::drawFeedback", [&]() -> MStatus {
         PhotoCamera photo;
-        if (!photo.load(camera)) return MS::kSuccess;
+        if (!photo.load(camera) || !photo.why.empty()) return MS::kSuccess;  // (begin warned: nothing to draw on)
         draw.beginDrawable(MUIDrawManager::kNonSelectable);
         draw.beginDrawInXray();
         draw.setLineWidth(2.0f);

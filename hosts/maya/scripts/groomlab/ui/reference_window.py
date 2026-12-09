@@ -9,7 +9,8 @@ kept lined up (from the solve), so the viewport, renders and Arnold can look thr
 Two stages (the chips at the top left), each showing only what its step needs:
   - Align (one photo at a time): the landmarks over the photo and the mesh, the mesh's outline
     through the camera (Mesh over photo, under the photo). The panel: the pairs and their errors,
-    the camera (Focal Length, Keep focal length, Lock) and the scalp's shape (Morph to Photos).
+    the camera (its own film setup, Focal Length, Keep focal length, Lock) and the scalp's shape
+    (Morph to Photos).
     Next: Guides moves on.
   - Guides (experimental, every lined-up photo): the tools Guide Lines, Hair and Backdrop over the
     photo (no landmarks, no mesh outline), what it shows under it (Mask, Flow field, the generated
@@ -696,6 +697,14 @@ class ReferenceWindow(QtWidgets.QWidget):
         layout.addLayout(row)
 
         self._heading(layout, "CAMERA")
+        self.film_setup = QtWidgets.QCheckBox("Use the camera's own film setup")
+        self.film_setup.setObjectName("referenceFilmSetup")
+        self.film_setup.setMinimumHeight(widgets.SoftSlider.row_height())  # padded as the rows around it
+        self.film_setup.setToolTip("GroomLab uses this camera's film back, image plane and lens as they are, as a camera "
+                                   "lined up by hand has them, instead of taking the photo to cover the whole film gate "
+                                   "and solving the focal length")
+        self.film_setup.toggled.connect(self.set_film_setup)
+        layout.addWidget(self.film_setup)
         form = QtWidgets.QFormLayout()
         form.setLabelAlignment(QtCore.Qt.AlignRight)
         self.focal = widgets.SoftSlider(self.ref.DEFAULT_FOCAL, self.ref.FOCAL_RANGE[0], self.ref.FOCAL_RANGE[1],
@@ -1206,18 +1215,39 @@ class ReferenceWindow(QtWidgets.QWidget):
         if not on:
             self._edited(store=False)
 
+    def set_film_setup(self, on):
+        """The current photo's camera: GroomLab uses its own film setup, or takes the photo to cover
+        the whole film gate (the switch goes back when the camera's setup cannot be read)."""
+        try:
+            self._need_photo()
+            self.ref.set_film_setup(self.camera, on)
+        except (RuntimeError, ValueError) as e:
+            self.message.setText(str(e))
+            self._show_camera()
+            return
+        self._show_camera()
+        self._solve(apply=True, find_bad=True)
+        self._store()
+        self._redraw()
+
     def _show_camera(self):
         """The camera controls from the current photo's camera."""
         camera = self.camera if self.camera and cmds.objExists(self.camera) else None
         locked = bool(camera) and self.ref.is_locked(camera)
+        own = bool(camera) and self.ref.film_setup(camera)
+        if self.film_setup.isChecked() != own:
+            self.film_setup.blockSignals(True)
+            self.film_setup.setChecked(own)
+            self.film_setup.blockSignals(False)
+        self.film_setup.setEnabled(bool(camera))
         for widget, value in ((self.keep_focal, bool(camera) and self.ref.keep_focal(camera)), (self.lock, locked)):
             if widget.isChecked() != value:
                 widget.blockSignals(True)
                 widget.setChecked(value)
                 widget.blockSignals(False)
         for widget in (self.keep_focal, self.lock, self.focal):
-            widget.setEnabled(bool(camera))
-        self.focal.setEnabled(bool(camera) and not locked)
+            widget.setEnabled(bool(camera) and not own)  # (the camera's own film setup has them)
+        self.focal.setEnabled(bool(camera) and not own and not locked)
         if camera and not self.focal.busy():
             focal = cmds.getAttr(self.ref._shape(camera) + ".focalLength")
             if abs(self.focal.value() - focal) > 1e-4:
@@ -1794,7 +1824,7 @@ class ReferenceWindow(QtWidgets.QWidget):
             self.solve_label.setText("No photo yet: Import Photo... above.")
         elif solve.get("ok"):
             bad_count = sum(1 for b in solve.get("bad") or [] if b)
-            focal_mm = solve["focal_px"] * cmds.getAttr(self.ref._shape(self.camera) + ".horizontalFilmAperture") * 25.4 / \
+            focal_mm = solve["focal_px"] * self.ref.photo_aperture(self.camera) * 25.4 / \
                 max(1.0, solve["width"])
             text = "%s; camera lined up: %.2f px error, %.0f mm%s." % (
                 editor.summary(), solve["rms"], focal_mm, " (solved)" if solve.get("focal_solved") else " (kept)")

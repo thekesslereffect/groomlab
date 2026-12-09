@@ -6070,6 +6070,98 @@ class ReferenceTest(unittest.TestCase):
         cmds.tumble(cam, rotationAngles=(15, 25))
         self.assertNotEqual(cmds.xform(cam, query=True, worldSpace=True, matrix=True), before)
 
+    def test_a_camera_can_use_its_own_film_setup(self):
+        """A camera lined up by hand keeps its own film back, image plane and lens: the switch reads
+        the photo's size on the film from them, a solve leaves them alone, and a setup GroomLab
+        cannot read is refused."""
+        cam = self.ref.import_reference(self.photo, groom=self.groom)  # 64 x 48
+        shape = self.ref._shape(cam)
+        plane = self.ref.image_plane(cam)
+        # Off: the photo covers the whole film gate and a solve may set the lens.
+        self.assertFalse(self.ref.film_setup(cam))
+        self.assertFalse(self.ref.reference_info(cam)["filmSetup"])
+        self.assertFalse(self.ref.keep_focal(cam))
+        self.assertAlmostEqual(self.ref.photo_aperture(cam), cmds.getAttr(shape + ".horizontalFilmAperture"))
+        # By hand: a 36 x 24 mm film back, a 24 mm lens and the photo fitted vertically. It spans
+        # 32 mm of the gate's 36 mm width (24 mm / 48 px * 64 px), whole and unstretched.
+        cmds.setAttr(shape + ".horizontalFilmAperture", 36.0 / 25.4)
+        cmds.setAttr(shape + ".verticalFilmAperture", 24.0 / 25.4)
+        cmds.setAttr(shape + ".focalLength", 24.0)
+        cmds.setAttr(plane + ".fit", 3)  # Vertical
+        self.ref.set_film_setup(cam)
+        self.assertTrue(self.ref.film_setup(cam))
+        self.assertTrue(self.ref.reference_info(cam)["filmSetup"])
+        self.assertAlmostEqual(self.ref.photo_aperture(cam), 32.0 / 25.4)
+        self.assertAlmostEqual(self.ref.camera_dict(cam)["aperture_in"], 32.0 / 25.4)
+        self.assertAlmostEqual(self.ref.focal_px(cam), 24.0 / 32.0 * 64.0)
+        # The camera keeps its lens: a solve moves it and leaves the film back, plane and lens alone.
+        self.assertTrue(self.ref.keep_focal(cam))
+        with self.assertRaises(ValueError):
+            self.ref.set_reference_focal(cam, 50.0)
+        points = self.sphere_points(4)
+        for index, (point, image) in enumerate(zip(points, maya_projection(cam, points, 64, 48))):
+            self.ref.set_pair(cam, index, image=tuple(image), mesh=tuple(point))
+        result = self.ref.solve(cam)
+        self.assertAlmostEqual(result["focal"], 24.0)
+        self.assertGreaterEqual(cmds.getAttr(cam + ".glRefRms"), 0.0)
+        self.assertAlmostEqual(cmds.getAttr(shape + ".focalLength"), 24.0)
+        self.assertAlmostEqual(cmds.getAttr(shape + ".horizontalFilmAperture"), 36.0 / 25.4)
+        self.assertAlmostEqual(cmds.getAttr(shape + ".verticalFilmAperture"), 24.0 / 25.4)
+        self.assertEqual(cmds.getAttr(plane + ".fit"), 3)
+        self.ref.apply_solved_camera(cam, {"position": cmds.xform(cam, query=True, worldSpace=True, translation=True),
+                                           "rotate_xyz": (0.0, 0.0, 0.0), "focal_px": 80.0, "rms": 0.0})
+        self.assertAlmostEqual(cmds.getAttr(shape + ".focalLength"), 24.0)
+        # Off again: the whole gate, and the lens is GroomLab's to set.
+        self.ref.set_film_setup(cam, False)
+        self.assertAlmostEqual(self.ref.photo_aperture(cam), 36.0 / 25.4)
+        self.ref.set_reference_focal(cam, 50.0)
+        self.assertAlmostEqual(cmds.getAttr(shape + ".focalLength"), 50.0)
+        # A setup GroomLab cannot read changes nothing.
+        for change in (lambda: cmds.setAttr(plane + ".fit", 2),  # Horizontal: the gate crops the photo
+                       lambda: (cmds.setAttr(plane + ".fit", 4), cmds.setAttr(plane + ".sizeX", 36.0 / 25.4),
+                                cmds.setAttr(plane + ".sizeY", 24.0 / 25.4)),  # To Size, stretched to the gate
+                       lambda: (cmds.setAttr(plane + ".fit", 3), cmds.setAttr(plane + ".offsetX", 2.0)),
+                       lambda: (cmds.setAttr(plane + ".offsetX", 0.0), cmds.setAttr(plane + ".coverageX", 32)),
+                       lambda: (cmds.setAttr(plane + ".coverageX", 64),
+                                cmds.setAttr(shape + ".lensSqueezeRatio", 1.2)),
+                       lambda: (cmds.setAttr(shape + ".lensSqueezeRatio", 1.0),
+                                cmds.setAttr(shape + ".horizontalFilmOffset", 0.1)),
+                       lambda: (cmds.setAttr(shape + ".horizontalFilmOffset", 0.0),
+                                cmds.setAttr(shape + ".filmRollValue", 10.0))):
+            change()
+            with self.assertRaises(ValueError):
+                self.ref.set_film_setup(cam)
+            self.assertFalse(self.ref.film_setup(cam))
+        cmds.setAttr(shape + ".filmRollValue", 0.0)
+
+    def test_adopting_a_camera_keeps_its_film_setup(self):
+        """A camera of the artist's own becomes a reference as it is: its film back and image plane
+        stay, GroomLab uses them, and a setup it cannot read is left alone with the switch off."""
+        own = cmds.camera()[0]
+        shape = cmds.listRelatives(own, shapes=True, type="camera")[0]
+        cmds.setAttr(shape + ".horizontalFilmAperture", 36.0 / 25.4)
+        cmds.setAttr(shape + ".verticalFilmAperture", 24.0 / 25.4)
+        plane = cmds.imagePlane(camera=own, fileName=self.photo)[1]  # 64 x 48
+        cmds.setAttr(plane + ".fit", 3)  # Vertical: 32 mm of the 36 mm gate
+        adopted = self.ref.adopt_camera(own)
+        self.assertTrue(self.ref.is_reference(adopted))
+        self.assertTrue(self.ref.film_setup(adopted))
+        self.assertAlmostEqual(cmds.getAttr(shape + ".horizontalFilmAperture"), 36.0 / 25.4)
+        self.assertAlmostEqual(cmds.getAttr(shape + ".verticalFilmAperture"), 24.0 / 25.4)
+        self.assertEqual(cmds.getAttr(plane + ".fit"), 3)
+        self.assertAlmostEqual(self.ref.photo_aperture(adopted), 32.0 / 25.4)
+        # The photo cropped by the gate: adopted as it is, and GroomLab takes the whole gate.
+        other = cmds.camera()[0]
+        other_shape = cmds.listRelatives(other, shapes=True, type="camera")[0]
+        cmds.setAttr(other_shape + ".horizontalFilmAperture", 24.0 / 25.4)
+        cmds.setAttr(other_shape + ".verticalFilmAperture", 24.0 / 25.4)
+        other_plane = cmds.imagePlane(camera=other, fileName=self.photo)[1]
+        cmds.setAttr(other_plane + ".fit", 0)  # Fill: the photo runs past the gate
+        other = self.ref.adopt_camera(other)
+        self.assertFalse(self.ref.film_setup(other))
+        self.assertAlmostEqual(cmds.getAttr(other_shape + ".verticalFilmAperture"), 24.0 / 25.4)
+        self.assertEqual(cmds.getAttr(other_plane + ".fit"), 0)
+
     def test_the_2d_view_zooms_about_a_point_without_moving_the_camera(self):
         # Through a locked reference the view zooms and pans in 2D (the camera's own 2D Pan/Zoom,
         # which renders leave alone): the camera, its film and the solve stay; no undo steps.
@@ -6361,16 +6453,19 @@ class ReferenceTest(unittest.TestCase):
         cmds.file(path, open=True, force=True)
         groom = cmds.ls(type="groomLabShape")[0]
         self.assertEqual(fr.reference_hints(groom, cam), [{"points": [[80.0, 30.0], [80.0, 100.0]], "directed": True}])
-        # A camera of the artist's own with a photo on an image plane becomes a view.
+        # A camera of the artist's own with a photo on an image plane becomes a view, its own film
+        # back and image plane left as they are.
         own = cmds.camera()[0]
         cmds.imagePlane(camera=own, fileName=photo)
         self.assertIn(cmds.ls(own)[0], self.ref.image_plane_cameras())
+        shape = cmds.listRelatives(own, shapes=True, type="camera")[0]
+        film = (cmds.getAttr(shape + ".horizontalFilmAperture"), cmds.getAttr(shape + ".verticalFilmAperture"))
         adopted = self.ref.adopt_camera(own)
         self.assertTrue(self.ref.is_reference(adopted))
         self.assertEqual((cmds.getAttr(adopted + ".glRefWidth"), cmds.getAttr(adopted + ".glRefHeight")), (160, 120))
         shape = cmds.listRelatives(adopted, shapes=True, type="camera")[0]
-        self.assertAlmostEqual(cmds.getAttr(shape + ".horizontalFilmAperture") / cmds.getAttr(shape + ".verticalFilmAperture"),
-                               160.0 / 120.0, places=4)
+        self.assertEqual((cmds.getAttr(shape + ".horizontalFilmAperture"), cmds.getAttr(shape + ".verticalFilmAperture")),
+                         film)
 
 
     def test_reference_window_data_landmarks_solve_strokes_masks_and_generate(self):

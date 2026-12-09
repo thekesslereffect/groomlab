@@ -272,6 +272,25 @@ void bindReference(py::module_& m) {
         "focal_px, width, height, rms, errors} - a camera guides_from_reference takes. `initial`: a camera dict to start from.");
 
     m.def(
+        "photo_film_extent",
+        [](double filmWidthIn, double filmHeightIn, int fit, double imageWidth, double imageHeight, double sizeXIn,
+           double sizeYIn) {
+            if (fit < 0 || fit > 4) throw py::value_error("image plane fit: 0 Fill, 1 Best, 2 Horizontal, 3 Vertical, 4 To Size");
+            const PhotoFilmExtent e = photoFilmExtent(filmWidthIn, filmHeightIn, static_cast<ImagePlaneFit>(fit), imageWidth,
+                                                       imageHeight, sizeXIn, sizeYIn);
+            py::dict d;
+            d["width_in"] = e.widthIn;
+            d["height_in"] = e.heightIn;
+            d["whole"] = e.whole;
+            d["square"] = e.square;
+            return d;
+        },
+        py::arg("film_width_in"), py::arg("film_height_in"), py::arg("fit"), py::arg("image_width"), py::arg("image_height"),
+        py::arg("size_x_in") = 0.0, py::arg("size_y_in") = 0.0,
+        "How much of a film back (inches) a photo covers, fitted as Maya's image plane (`fit`: 0 Fill, 1 Best, "
+        "2 Horizontal, 3 Vertical, 4 To Size, which takes the plane's own size): {width_in, height_in, whole, square}.");
+
+    m.def(
         "morph_to_pins",
         [](const std::vector<std::array<double, 3>>& points, const py::list& pins, const py::list& views, double stiffness,
            bool symmetric, int axis) {
