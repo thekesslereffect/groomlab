@@ -315,7 +315,8 @@ its color. Every grooming tool works on them unchanged. The `Scales` node (Look)
 else about them: it puts one scale at each strand's root, sized by its own `Length` and `breadth`.
 The preset `dragon_scales` is the whole chain, `scales_from_guides` and `scales_from_flow` point
 them by guides and by flow arrows, `swept_spikes` bends them along the strands, `voronoi_scales`
-fits cells together.
+fits cells together. The plate presets start regular, every variation at 0 (roots evenly spread, no
+random size, spin, roll, stack or color, no offset), for you to add.
 
 - **Shape:** `plates` (the default: a plate mesh at each root along its strand, overlapping like
   roof tiles; the rest of this list) or `voronoi` (cells fitted tight round each root: Voronoi
@@ -354,11 +355,11 @@ fits cells together.
   default) tilts each scale about its base so its tip rises by its own plate height, over the
   next scale's base; `lift` adds degrees. `stack` raises each by a random fraction of its plate's
   height, so overlapping scales never share a depth (no z-fighting). Overlapping scales on the
-  skin stack rather than cut through each other: each tips up over the ones whose roots it covers
-  and lies on them, its own root kept on the skin. Where scales lie so thick that no tilt clears
-  them (every point under several, roots far nearer together than the plates are long), a root
-  rises at most four plates' height and the plate cuts into those under it a little, so a crowd of
-  them stays on the skin instead of piling up off it.
+  skin stack as shingles: the one upstream along the flow lies on top and turns about its root,
+  tipping up over those under it (at most about 35 degrees). A root never leaves the skin: where no
+  tilt clears the scales under it (roots nearer together than the plates are thick over that tilt,
+  side by side or crowded), it cuts into them a little at its root, mostly under the scales over
+  it, rather than floating over them.
 - **Conform:** `conform` (on) bends each scale onto the skin: every vertex laid onto the surface
   under it along the normal, at its height above the skin plus the offset, and pushed out where a
   fold would leave it inside, through the skin's signed distance field (the one Collide uses).

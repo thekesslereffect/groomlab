@@ -556,8 +556,8 @@ constexpr float kFieldTrust = 0.7071f;
 // cut through each other. The stacking orders them as shingles: of two overlapping scales the one
 // upstream along their flow (its tip over the other's base) lies on top, however little (level, the
 // larger hashed ID). From the bottom up, each scale settles over those under it as one rigid plate
-// (tilted and raised the least on average that clears their tops: settle), so it keeps its shape;
-// its own footprint and heights are then what the scales over it settle on.
+// (turned about its root, which never leaves the skin, the least on average that clears their tops:
+// settle), so it keeps its shape; its own footprint and heights are then what the scales over it settle on.
 
 // A scale lying on the skin, as the stacking sees it: its root, the skin's normal there, its frame
 // on the skin (across, along) and its plate's height and length.
@@ -574,16 +574,10 @@ struct StackScale {
 // scale over it would tip further, and every one over those).
 constexpr int kStackColumns = 12, kStackRows = 20;
 constexpr float kNoTop = -std::numeric_limits<float>::infinity();
-// Stacked, a scale's root rises over what lies under it this near its root (a share of its plate's
-// length); over what lies further out it tips up (stackOverlapping's settle). Rising past that costs
-// it kRootRiseCost more (of its reach) and stops kMostRootRise plates' height (and gaps) above it:
-// past that it cuts into those under it a little. Rows of plates wider and longer than they are
-// apart (every point under several, roots nearer together than the plates are thick over the
-// steepest tilt) no tilt clears; each lifted whole, every scale upstream of it with it a little
-// more, rose off the skin as a crowd (some 100 plates high over a sphere).
-constexpr float kRootShare = 0.15f;
-constexpr float kRootRiseCost = 0.25f;
-constexpr float kMostRootRise = 4.0f;
+// What a scale settling over others (stackOverlapping's settle) weighs a unit of cutting into them
+// against a unit of rise on average, per unit of its reach: clearing them comes first, then the
+// least tilt.
+constexpr float kClearWeight = 4.0f;
 
 struct StackGrid {
     float x0 = 0.0f, y0 = 0.0f, dx = 1.0f, dy = 1.0f;
@@ -654,7 +648,6 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
     // Each one's footprint: the rectangle its vertices span in its frame on the skin (its corners),
     // and how far that reaches from its root.
     std::vector<std::array<Vec3f, 4>> corners(count);
-    std::vector<std::array<float, 4>> spans(count);  // x0, x1, y0, y1 in its frame
     std::vector<float> radius(count, 0.0f);
     parallelFor(0, stackers.size(), [&](std::size_t i) {
         const std::size_t k = stackers[i];
@@ -668,7 +661,6 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             y0 = std::min(y0, d.dot(st.along));
             y1 = std::max(y1, d.dot(st.along));
         }
-        spans[k] = {x0, x1, y0, y1};
         corners[k] = {st.root + st.across * x0 + st.along * y0, st.root + st.across * x1 + st.along * y0,
                       st.root + st.across * x1 + st.along * y1, st.root + st.across * x0 + st.along * y1};
         float r = 0.0f;
@@ -707,25 +699,11 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
         const auto c = cellOf(info[k].root);
         cells[cellKey(c[0], c[1], c[2])].push_back(k);
     }
-    // How far into scale k's footprint (the ellipse in the rectangle its plate spans) a point on the
-    // skin lies: 1 at its middle, 0 at its rim, below 0 off it.
-    auto inside = [&](std::size_t k, const Vec3f& p) {
-        const Vec3f d = p - info[k].root;
-        const std::array<float, 4>& sp = spans[k];
-        const float hx = 0.5f * (sp[1] - sp[0]), hy = 0.5f * (sp[3] - sp[2]);
-        if (!(hx > 0.0f) || !(hy > 0.0f)) return -1.0f;
-        const float u = (d.dot(info[k].across) - 0.5f * (sp[0] + sp[1])) / hx, v = (d.dot(info[k].along) - 0.5f * (sp[2] + sp[3])) / hy;
-        return 1.0f - std::sqrt(u * u + v * v);
-    };
     // Which of two overlapping scales lies on top (decided the same way from either side): the one
-    // over the other's root more than that one is over its own (each root under the scales over it,
-    // on the skin: as shingles, its tip over the other's base, however deep they overlap; tipped up
-    // over those under it, none lifted off the skin whole, so none over it either). Over neither's
-    // root, or both alike: the one upstream along their flow (scales all one way are then in one
-    // order, no ring of them each over the next); level, the larger hashed ID.
+    // upstream along their flow, however little (its tip over the other's base, as shingles; scales
+    // all one way are then in one order, no ring of them each over the next); level, the larger
+    // hashed ID.
     auto onTop = [&](std::size_t a, std::size_t b) {
-        const float overB = inside(a, info[b].root), overA = inside(b, info[a].root);
-        if ((overB > 0.0f || overA > 0.0f) && std::abs(overB - overA) > 1e-4f) return overB > overA;
         const Vec3f d = info[b].root - info[a].root;
         const Vec3f f = info[a].along + info[b].along;
         const float s = d.dot(f);
@@ -772,16 +750,18 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
         if (remaining[k] > 0) waiting.push({remaining[k], k});
     }
     std::vector<StackGrid> grids(count);
+    std::vector<char> touched(count, 0);  // a ring turned round this round, or next to one
 
-    // Settles scale k over those under it (already settled), as one rigid plate: tilted and raised
-    // (a plane of rise over its frame: so much at its root, so much more per unit across and
-    // along), the least it can rise on average that clears their tops a little everywhere it lies
-    // over them and keeps it off the skin. Least on average, not least at its root: a shingle over
-    // the next one's base tips its tip up, base on the skin; one over a bump under its middle rises
-    // flat rather than levering its far end up (which every scale over that end would pile onto).
-    // Checked at its vertices and over its underside between them (an underside's quads are large:
-    // a dome under one, between its corners); whatever the turn leaves (it moves its points a
-    // little across) raises it whole. Its normals and tangents turn with it.
+    // Settles scale k over those under it (already settled), as one rigid plate turned about its
+    // root, which stays where it is on the skin (a plane of rise over its frame, none at its root: so
+    // much more per unit across and along): the tilt that clears their tops a little everywhere it
+    // lies over them and keeps it off the skin, rising least on average (a shingle over the next
+    // one's base tips its tip up). Where no tilt it may take clears them all (roots nearer together
+    // than the plates are thick over the steepest tilt), the one that cuts into them least: never
+    // lifted off its root (each lifted whole, every scale over it with it a little more, a crowd of
+    // them rose off the skin, a closed skin's rings most of all). Checked at its vertices and over
+    // its underside between them (an underside's quads are large: a dome under one, between its
+    // corners). Its normals and tangents turn with it.
     constexpr float kMaxTilt = 0.7f;  // the steepest rise per unit across or along (about 35 degrees)
     auto settle = [&](std::size_t k) {
         const StackScale& st = info[k];
@@ -808,7 +788,8 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
         struct Need {
             float x, y, rise;
         };
-        std::vector<Need> needs;
+        std::vector<Need> needs, skin;  // skin: what keeps each vertex off the skin (never given up)
+        skin.reserve(n);
         needs.reserve(n + static_cast<std::size_t>(kStackColumns * kStackRows));
         bool held = false;
         std::vector<std::array<float, 2>> local(n);
@@ -819,6 +800,7 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             my += q[v].y;
             reach = std::max({reach, std::abs(q[v].x), std::abs(q[v].y)});
             const float l = lift[first + v], top = topUnder(q[v].x, q[v].y);
+            skin.push_back({q[v].x, q[v].y, std::min(st.floor - l, 0.0f)});  // no lower than the skin, or than it lies
             if (top > kNoTop) {
                 needs.push_back({q[v].x, q[v].y, std::max(st.floor - l, top + gap - l)});
                 held = held || top + gap - l > 0.0f;
@@ -846,25 +828,24 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             }
         }
         if (!held) return;
-        // The tilt (b across, c along) of least rise on average, by a search narrowing in on it (the
-        // average rise is convex in the tilt); the rise at its root, the least that meets every need.
+        // The tilt (b across, c along) of least cost, by a search narrowing in on it (the cost is
+        // convex in the tilt); the rise at its root, the least that meets every need: none, its root
+        // stays.
         auto riseAt = [&](float b, float c) {
             float a = kNoTop;
             for (const Need& nd : needs) a = std::max(a, nd.rise - b * nd.x - c * nd.y);
             return a;
         };
-        // What the scales under it near its root raise its root by (kRootShare): over those
-        // further out it rather tips up, root on the skin.
-        float most = st.floor;
-        {
-            const float nearRoot = kRootShare * std::max(st.plateLength, 1e-6f);
-            for (const Need& nd : needs) {
-                if (nd.x * nd.x + nd.y * nd.y <= nearRoot * nearRoot) most = std::max(most, nd.rise);
-            }
-        }
-        auto cost = [&](float b, float c) {  // its average rise, a little for tilting at all, more for its root rising past `most`
-            const float root = riseAt(b, c);
-            return root + b * mx + c * my + 0.02f * reach * (std::abs(b) + std::abs(c)) + kRootRiseCost * reach * std::max(root - most, 0.0f);
+        // Its average rise, a little for tilting at all, much for cutting in (the rise its root
+        // would need to clear everything under it).
+        auto skinAt = [&](float b, float c) {
+            float a = kNoTop;
+            for (const Need& nd : skin) a = std::max(a, nd.rise - b * nd.x - c * nd.y);
+            return a;
+        };
+        auto cost = [&](float b, float c) {
+            return kClearWeight * reach * std::max(riseAt(b, c), 0.0f) + 1000.0f * reach * std::max(skinAt(b, c), 0.0f) + b * mx + c * my +
+                   0.02f * reach * (std::abs(b) + std::abs(c));
         };
         float bestB = 0.0f, bestC = 0.0f, best = cost(0.0f, 0.0f);
         float step = kMaxTilt / 3.0f;
@@ -886,7 +867,7 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             step /= 3.0f;
             span = 2;
         }
-        // Turned so its normal is the plane's (z up to (-b, -c, 1)) about its root, then raised.
+        // Turned so its normal is the plane's (z up to (-b, -c, 1)) about its root.
         const Vec3f m = Vec3f{-bestB, -bestC, 1.0f}.normalized();
         Vec3f u{bestC, -bestB, 0.0f};
         const float su = u.length();
@@ -899,30 +880,10 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             r2 = {t * u.x * u.z - sn * u.y, t * u.y * u.z + sn * u.x, cs + t * u.z * u.z};
         }
         auto turn = [&](const Vec3f& f) { return Vec3f{r0.dot(f), r1.dot(f), r2.dot(f)}; };
-        const float cap = most + kMostRootRise * (st.plateHeight + gap);  // past this, cut in a little
-        float raise = std::min(riseAt(bestB, bestC), cap);
         std::vector<Vec3f> moved(n);
-        for (std::size_t v = 0; v < n; ++v) moved[v] = turn(q[v]) + Vec3f{0.0f, 0.0f, raise};
-        // What the turn left (its points moved a little across, the plane's rise met at first
-        // order): checked again at its vertices and its triangles' middles.
-        float still = 0.0f;
-        auto check = [&](const Vec3f& f, float l) {
-            const float top = topUnder(f.x, f.y);
-            if (top > kNoTop) still = std::max(still, top + gap - l);
-            still = std::max(still, st.floor - l);
-        };
-        for (std::size_t v = 0; v < n; ++v) check(moved[v], lift[first + v] + moved[v].z - q[v].z);
-        for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
-            const std::uint32_t* tri = &mesh.triangles[static_cast<std::size_t>(t) * 3];
-            const std::size_t a = tri[0] - first, b = tri[1] - first, c = tri[2] - first;
-            float l = 0.0f;
-            for (const std::size_t v : {a, b, c}) l += lift[first + v] + moved[v].z - q[v].z;
-            check((moved[a] + moved[b] + moved[c]) / 3.0f, l / 3.0f);
-        }
-        still = std::min(still, std::max(cap - raise, 0.0f));
-        raise += still;
+        for (std::size_t v = 0; v < n; ++v) moved[v] = turn(q[v]);
         for (std::size_t v = 0; v < n; ++v) {
-            const Vec3f f = moved[v] + Vec3f{0.0f, 0.0f, still};
+            const Vec3f& f = moved[v];
             mesh.points[first + v] = st.root + toWorld(f);
             lift[first + v] += f.z - q[v].z;
             mesh.normals[first + v] = toWorld(turn(inFrame(mesh.normals[first + v])));
@@ -931,33 +892,55 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
         sc.x = toWorld(turn(inFrame(sc.x)));
         sc.y = toWorld(turn(inFrame(sc.y)));
         sc.z = toWorld(turn(inFrame(sc.z)));
-        sc.origin = st.root + toWorld(turn(inFrame(sc.origin - st.root)) + Vec3f{0.0f, 0.0f, raise});
+        sc.origin = st.root + toWorld(turn(inFrame(sc.origin - st.root)));
     };
 
     std::size_t done = 0;
     while (done < stackers.size()) {
         if (frontier.empty()) {
-            std::uint32_t pick = 0;
+            // Every ring left turned round at once: as many as wait on the fewest, none next to
+            // another picked this round (they settle side by side). One a round, a closed skin (the
+            // flow converging at a pole, turning round a whorl: rings everywhere) settled nearly one
+            // scale at a time.
+            std::size_t fewest = 0;
+            std::vector<Waiting> later;
             while (!waiting.empty()) {
                 const Waiting top = waiting.top();
-                waiting.pop();
-                if (!placed[top.second] && remaining[top.second] == top.first) {
-                    pick = top.second;
-                    break;
+                if (placed[top.second] || remaining[top.second] != top.first) {
+                    waiting.pop();
+                    continue;
                 }
+                if (!frontier.empty() && top.first > fewest) break;
+                waiting.pop();
+                fewest = top.first;
+                const std::uint32_t pick = top.second;
+                if (touched[pick]) {
+                    later.push_back(top);
+                    continue;
+                }
+                // The ring turned round at it: those it waited for lie over it instead (every
+                // overlapping pair still one over the other).
+                auto& under = below[pick];
+                for (const std::uint32_t j : under) {
+                    if (placed[j]) continue;
+                    below[j].push_back(pick);
+                    above[pick].push_back(j);
+                    waiting.push({++remaining[j], j});
+                }
+                under.erase(std::remove_if(under.begin(), under.end(), [&](std::uint32_t j) { return !placed[j]; }), under.end());
+                remaining[pick] = 0;
+                frontier.push_back(pick);
+                placed[pick] = 1;
+                touched[pick] = 1;
+                for (const std::uint32_t j : above[pick]) touched[j] = 1;
+                for (const std::uint32_t j : below[pick]) touched[j] = 1;
             }
-            // The ring turned round at it: those it waited for lie over it instead (every
-            // overlapping pair still one over the other).
-            auto& under = below[pick];
-            for (const std::uint32_t j : under) {
-                if (placed[j]) continue;
-                below[j].push_back(pick);
-                above[pick].push_back(j);
-                waiting.push({++remaining[j], j});
+            for (const Waiting& w : later) waiting.push(w);
+            for (const std::uint32_t k : frontier) {
+                touched[k] = 0;
+                for (const std::uint32_t j : above[k]) touched[j] = 0;
+                for (const std::uint32_t j : below[k]) touched[j] = 0;
             }
-            under.erase(std::remove_if(under.begin(), under.end(), [&](std::uint32_t j) { return !placed[j]; }), under.end());
-            remaining[pick] = 0;
-            frontier.push_back(pick);
         }
         for (const std::uint32_t k : frontier) placed[k] = 1;
         parallelFor(0, frontier.size(), [&](std::size_t i) {
@@ -978,7 +961,7 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
                 const std::uint32_t* tri = &mesh.triangles[static_cast<std::size_t>(t) * 3];
                 grid.raster(local[tri[0] - first], local[tri[1] - first], local[tri[2] - first], lift[tri[0]], lift[tri[1]], lift[tri[2]]);
             }
-        }, 8);
+        }, 1);  // a scale a task: a round is often a few scales (a long flow: each over the next)
         done += frontier.size();
         std::vector<std::uint32_t> next;
         for (const std::uint32_t k : frontier) {

@@ -414,19 +414,33 @@ float deepestOverlap(const ScaleMesh& mesh, const std::vector<std::pair<Vec3f, V
     return deepest;
 }
 
-TEST(Scales, OverlappingScalesStackWithoutCuttingThrough) {
+// The lowest point of every scale of `mesh` above a plane at y = 0: each root on it (0), never
+// lifted off it whole.
+float highestBase(const ScaleMesh& mesh) {
+    float base = 0.0f;
+    for (const ScaleMesh::Scale& sc : mesh.scales) {
+        float low = std::numeric_limits<float>::infinity();
+        for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) low = std::min(low, mesh.points[v].y);
+        base = std::max(base, low);
+    }
+    return base;
+}
+
+TEST(Scales, OverlappingScalesTipUpFromTheirRoots) {
     const MeshPtr plane = test::makePlane(8, 4.0f);
     std::vector<std::pair<Vec3f, Vec3f>> rays;  // straight down through the plane's middle
     for (int i = 0; i < 80; ++i) {
         for (int j = 0; j < 80; ++j) rays.push_back({Vec3f{0.5f + 0.0375f * static_cast<float>(i), 1.0f, 0.5f + 0.0375f * static_cast<float>(j)}, Vec3f{0, -1, 0}});
     }
     const float plateHeight = 0.8f * 0.14f;
-    // Side by side, half overlapping.
+    // Side by side, half overlapping: one rolls up over the other, both roots on the plane (the
+    // upper's root, on the lower's edge, cuts into it a little: never lifted off the skin).
     const auto beside = scalesOn(plane, strandsOnPlane(*plane, {{1.0f, 0, 2.0f}, {1.0f, 0, 2.35f}}, {1, 0, 0}, 1.5f, 0.8f));
-    EXPECT_LT(deepestOverlap(*beside, rays), 0.02f * plateHeight);
+    EXPECT_LT(deepestOverlap(*beside, rays), 0.3f * plateHeight);
+    EXPECT_LT(highestBase(*beside), 0.15f * plateHeight);
     float highest = 0.0f;
     for (const Vec3f& p : beside->points) highest = std::max(highest, p.y);
-    EXPECT_LT(highest, 2.5f * plateHeight);  // one just over the other, no higher
+    EXPECT_LT(highest, 4.0f * plateHeight);  // rolled up over the other, no higher
     // One behind the other: the one upstream (nearer the roots along the flow) lies on top, its
     // tip over the other's base.
     const auto inLine = scalesOn(plane, strandsOnPlane(*plane, {{1.0f, 0, 2.0f}, {2.0f, 0, 2.1f}}, {1, 0, 0}, 1.5f, 0.8f));
@@ -435,7 +449,9 @@ TEST(Scales, OverlappingScalesStackWithoutCuttingThrough) {
     ASSERT_EQ(over.size(), 2u);
     const auto upstream = inLine->scales[0].strand == 1 ? 0u : 1u;
     EXPECT_LT(over.at(upstream).second, over.at(1u - upstream).first);  // hit first from above
-    // Many, crowded at random on the plane, in a few directions: none through another.
+    // Many, crowded at random on the plane, in a few directions: every root on the plane, each tipped
+    // up over those under it; where no tilt clears them all (roots nearer together than the plates
+    // are thick), cut into them a little, never lifted.
     std::vector<Vec3f> roots;
     for (int k = 0; k < 60; ++k) {
         roots.push_back({0.4f + 2.4f * unitFloat(hash64(static_cast<std::uint64_t>(k))), 0.0f,
@@ -445,8 +461,9 @@ TEST(Scales, OverlappingScalesStackWithoutCuttingThrough) {
     const auto crowd = scalesOn(plane, strandsOnPlane(*plane, roots, along, 1.2f, 0.6f), 1.0, 4.0);
     std::size_t crossing = 0;
     const float deepest = deepestOverlap(*crowd, rays, &crossing);
-    EXPECT_LT(crossing, rays.size() / 200) << "deepest " << deepest;
-    EXPECT_LT(deepest, 0.1f * 0.6f * 0.14f);
+    EXPECT_LT(crossing, rays.size() / 5) << "deepest " << deepest;  // (mostly at roots, under the scales over them)
+    EXPECT_LT(deepest, 1.5f * 0.6f * 0.14f);
+    EXPECT_LT(highestBase(*crowd), 0.15f * 0.6f * 0.14f);
     // Each keeps its shape (moved as one plate: on a plane, the same distances between its
     // vertices as it has alone), so none warps.
     float warp = 0.0f;
@@ -464,8 +481,8 @@ TEST(Scales, OverlappingScalesStackWithoutCuttingThrough) {
 }
 
 // Omar_Test_014_scales (issue 161): a sheet 76 units square standing up (Y), bowed out along X
-// across Z, scales scattered at random down it, randomness off: none cuts through another, none
-// stands off the skin more than a few plates deep.
+// across Z, scales scattered at random down it, randomness off: every root on the skin, each tipped
+// up over those under it, cutting into them only a little where no tilt clears them.
 TEST(Scales, TheIssueSceneStacksCleanly) {
     const float xs[11] = {-2.737f, -1.55f, -0.49f, 0.34f, 0.85f, 1.041f, 0.85f, 0.34f, -0.49f, -1.55f, -2.737f};
     std::vector<Vec3f> points;
@@ -537,20 +554,24 @@ TEST(Scales, TheIssueSceneStacksCleanly) {
     std::size_t crossing = 0;
     const float deepest = deepestOverlap(*mesh, rays, &crossing);
     const float plate = 1.8f * 0.1f;  // the round plate's height at its width
-    float highest = 0.0f;
+    float highest = 0.0f, base = 0.0f;
     for (const ScaleMesh::Scale& sc : mesh->scales) {
-        float top = 0.0f;
+        float top = 0.0f, low = std::numeric_limits<float>::infinity();
         for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) {
             const Vec3f& q = mesh->points[v];
             const SurfacePoint sp = sheet->closestPoint(q);
-            top = std::max(top, (q - sp.position).dot(sp.normal));
+            const float h = (q - sp.position).dot(sp.normal);
+            top = std::max(top, h);
+            low = std::min(low, h);
         }
         highest = std::max(highest, top);
+        base = std::max(base, low);
     }
-    std::printf("[ issue161 ] %zu scales, %.0f ms, %zu of %zu rays through two, deepest %.3f, highest %.2f (%.1f plates)\n",
-                mesh->scales.size(), ms, crossing, rays.size(), deepest, highest, highest / plate);
-    EXPECT_LT(crossing, rays.size() / 200);
-    EXPECT_LT(deepest, 0.1f * plate);
+    std::printf("[ issue161 ] %zu scales, %.0f ms, %zu of %zu rays through two, deepest %.3f, highest %.2f (%.1f plates), highest base %.3f\n",
+                mesh->scales.size(), ms, crossing, rays.size(), deepest, highest, highest / plate, base);
+    EXPECT_LT(base, 0.15f * plate);  // every root on the skin
+    EXPECT_LT(crossing, rays.size() / 8);  // (mostly at roots, under the scales over them)
+    EXPECT_LT(deepest, 2.0f * plate);
     EXPECT_LT(highest, 22.0f * plate);  // shingles a few deep, tipped up over the ones under each, not piled up
 }
 
