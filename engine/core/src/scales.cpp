@@ -574,6 +574,16 @@ struct StackScale {
 // scale over it would tip further, and every one over those).
 constexpr int kStackColumns = 12, kStackRows = 20;
 constexpr float kNoTop = -std::numeric_limits<float>::infinity();
+// Stacked, a scale's root rises over what lies under it this near its root (a share of its plate's
+// length); over what lies further out it tips up (stackOverlapping's settle). Rising past that costs
+// it kRootRiseCost more (of its reach) and stops kMostRootRise plates' height (and gaps) above it:
+// past that it cuts into those under it a little. Rows of plates wider and longer than they are
+// apart (every point under several, roots nearer together than the plates are thick over the
+// steepest tilt) no tilt clears; each lifted whole, every scale upstream of it with it a little
+// more, rose off the skin as a crowd (some 100 plates high over a sphere).
+constexpr float kRootShare = 0.15f;
+constexpr float kRootRiseCost = 0.25f;
+constexpr float kMostRootRise = 4.0f;
 
 struct StackGrid {
     float x0 = 0.0f, y0 = 0.0f, dx = 1.0f, dy = 1.0f;
@@ -644,6 +654,7 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
     // Each one's footprint: the rectangle its vertices span in its frame on the skin (its corners),
     // and how far that reaches from its root.
     std::vector<std::array<Vec3f, 4>> corners(count);
+    std::vector<std::array<float, 4>> spans(count);  // x0, x1, y0, y1 in its frame
     std::vector<float> radius(count, 0.0f);
     parallelFor(0, stackers.size(), [&](std::size_t i) {
         const std::size_t k = stackers[i];
@@ -657,6 +668,7 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             y0 = std::min(y0, d.dot(st.along));
             y1 = std::max(y1, d.dot(st.along));
         }
+        spans[k] = {x0, x1, y0, y1};
         corners[k] = {st.root + st.across * x0 + st.along * y0, st.root + st.across * x1 + st.along * y0,
                       st.root + st.across * x1 + st.along * y1, st.root + st.across * x0 + st.along * y1};
         float r = 0.0f;
@@ -695,11 +707,25 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
         const auto c = cellOf(info[k].root);
         cells[cellKey(c[0], c[1], c[2])].push_back(k);
     }
+    // How far into scale k's footprint (the ellipse in the rectangle its plate spans) a point on the
+    // skin lies: 1 at its middle, 0 at its rim, below 0 off it.
+    auto inside = [&](std::size_t k, const Vec3f& p) {
+        const Vec3f d = p - info[k].root;
+        const std::array<float, 4>& sp = spans[k];
+        const float hx = 0.5f * (sp[1] - sp[0]), hy = 0.5f * (sp[3] - sp[2]);
+        if (!(hx > 0.0f) || !(hy > 0.0f)) return -1.0f;
+        const float u = (d.dot(info[k].across) - 0.5f * (sp[0] + sp[1])) / hx, v = (d.dot(info[k].along) - 0.5f * (sp[2] + sp[3])) / hy;
+        return 1.0f - std::sqrt(u * u + v * v);
+    };
     // Which of two overlapping scales lies on top (decided the same way from either side): the one
-    // upstream along their flow, however little (its tip over the other's base, as shingles; scales
-    // all one way are then in one order, no ring of them each over the next); level, the larger
-    // hashed ID.
+    // over the other's root more than that one is over its own (each root under the scales over it,
+    // on the skin: as shingles, its tip over the other's base, however deep they overlap; tipped up
+    // over those under it, none lifted off the skin whole, so none over it either). Over neither's
+    // root, or both alike: the one upstream along their flow (scales all one way are then in one
+    // order, no ring of them each over the next); level, the larger hashed ID.
     auto onTop = [&](std::size_t a, std::size_t b) {
+        const float overB = inside(a, info[b].root), overA = inside(b, info[a].root);
+        if ((overB > 0.0f || overA > 0.0f) && std::abs(overB - overA) > 1e-4f) return overB > overA;
         const Vec3f d = info[b].root - info[a].root;
         const Vec3f f = info[a].along + info[b].along;
         const float s = d.dot(f);
@@ -827,8 +853,18 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             for (const Need& nd : needs) a = std::max(a, nd.rise - b * nd.x - c * nd.y);
             return a;
         };
-        auto cost = [&](float b, float c) {  // its average rise, and a little for tilting at all
-            return riseAt(b, c) + b * mx + c * my + 0.02f * reach * (std::abs(b) + std::abs(c));
+        // What the scales under it near its root raise its root by (kRootShare): over those
+        // further out it rather tips up, root on the skin.
+        float most = st.floor;
+        {
+            const float nearRoot = kRootShare * std::max(st.plateLength, 1e-6f);
+            for (const Need& nd : needs) {
+                if (nd.x * nd.x + nd.y * nd.y <= nearRoot * nearRoot) most = std::max(most, nd.rise);
+            }
+        }
+        auto cost = [&](float b, float c) {  // its average rise, a little for tilting at all, more for its root rising past `most`
+            const float root = riseAt(b, c);
+            return root + b * mx + c * my + 0.02f * reach * (std::abs(b) + std::abs(c)) + kRootRiseCost * reach * std::max(root - most, 0.0f);
         };
         float bestB = 0.0f, bestC = 0.0f, best = cost(0.0f, 0.0f);
         float step = kMaxTilt / 3.0f;
@@ -863,7 +899,8 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             r2 = {t * u.x * u.z - sn * u.y, t * u.y * u.z + sn * u.x, cs + t * u.z * u.z};
         }
         auto turn = [&](const Vec3f& f) { return Vec3f{r0.dot(f), r1.dot(f), r2.dot(f)}; };
-        float raise = riseAt(bestB, bestC);
+        const float cap = most + kMostRootRise * (st.plateHeight + gap);  // past this, cut in a little
+        float raise = std::min(riseAt(bestB, bestC), cap);
         std::vector<Vec3f> moved(n);
         for (std::size_t v = 0; v < n; ++v) moved[v] = turn(q[v]) + Vec3f{0.0f, 0.0f, raise};
         // What the turn left (its points moved a little across, the plane's rise met at first
@@ -882,6 +919,7 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             for (const std::size_t v : {a, b, c}) l += lift[first + v] + moved[v].z - q[v].z;
             check((moved[a] + moved[b] + moved[c]) / 3.0f, l / 3.0f);
         }
+        still = std::min(still, std::max(cap - raise, 0.0f));
         raise += still;
         for (std::size_t v = 0; v < n; ++v) {
             const Vec3f f = moved[v] + Vec3f{0.0f, 0.0f, still};

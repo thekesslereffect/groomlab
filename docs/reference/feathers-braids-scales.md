@@ -353,7 +353,12 @@ fits cells together.
 - **Overlap like roof tiles:** density and the strands' length make the overlap; `tile` (1 by
   default) tilts each scale about its base so its tip rises by its own plate height, over the
   next scale's base; `lift` adds degrees. `stack` raises each by a random fraction of its plate's
-  height, so overlapping scales never share a depth (no z-fighting).
+  height, so overlapping scales never share a depth (no z-fighting). Overlapping scales on the
+  skin stack rather than cut through each other: each tips up over the ones whose roots it covers
+  and lies on them, its own root kept on the skin. Where scales lie so thick that no tilt clears
+  them (every point under several, roots far nearer together than the plates are long), a root
+  rises at most four plates' height and the plate cuts into those under it a little, so a crowd of
+  them stays on the skin instead of piling up off it.
 - **Conform:** `conform` (on) bends each scale onto the skin: every vertex laid onto the surface
   under it along the normal, at its height above the skin plus the offset, and pushed out where a
   fold would leave it inside, through the skin's signed distance field (the one Collide uses).
