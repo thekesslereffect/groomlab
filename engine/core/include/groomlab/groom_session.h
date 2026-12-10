@@ -712,10 +712,13 @@ public:
     // copy of the graph at the node's density (one per density), thinned to its maxStrands
     // (thinStrandsById), carried to the scalp now while following. A node whose strands did not
     // change hands the same pointer again. Hosts make the mesh of them (buildStrandMesh, and
-    // strandMeshPoints while strandMeshTopologyKey stays). Throws as the graph does; empty without a
-    // graph. releaseStrandMeshes drops the copies.
+    // strandMeshPoints while strandMeshTopologyKey stays). A node making tubes evaluates only what
+    // feeds its guides input (its options' tubes; no strands: an empty set). `tubesOnly`: only the
+    // nodes making tubes (a view whose strands are kept: a stroke the host previews, whose tubes
+    // still follow the brush). Throws as the graph does; empty without a graph.
+    // releaseStrandMeshes drops the copies.
     using StrandMeshSource = groomlab::StrandMeshSource;
-    std::vector<StrandMeshSource> evaluateStrandMeshes(double seconds);
+    std::vector<StrandMeshSource> evaluateStrandMeshes(double seconds, bool tubesOnly = false);
     void releaseStrandMeshes();
     // A brush stroke's first dab evaluates the stroke document (the graph at the request's density
     // times its sculptDensity, a cache of its own). Evaluated ahead, with the last evaluation's

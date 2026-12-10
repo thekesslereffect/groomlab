@@ -253,6 +253,69 @@ TEST(ToMeshTubes, ANodeMakesTheTubesOfTheGuidesPluggedIn) {
     EXPECT_TRUE(buildStrandMesh(*none[0].strands, nullptr, none[0].options).mesh.points.empty());
 }
 
+TEST(ToMeshTubes, TheTubesFollowAStrokeTheHostPreviews) {
+    // A stroke whose strands the host previews (the GPU: ViewRequest::stopAt keeps the view's
+    // strands): the tubes follow the brush still, the mesh made again on every dab; the strands of
+    // the ToMesh node are never evaluated for it (its mesh is its guides').
+    const GuideHierarchy h = tubesOnHead();
+    GroomData data;
+    data.scalp = head();
+    data.hierarchyJson = h.toJson();
+    data.graphJson = R"({
+      "version": 1,
+      "nodes": [
+        {"name": "scalp", "type": "Scalp"},
+        {"name": "guides", "type": "Guides"},
+        {"name": "scatter", "type": "Scatter", "params": {"density": 50.0}},
+        {"name": "interpolate", "type": "Interpolate"},
+        {"name": "toMesh", "type": "ToMesh", "params": {"make": "tubes"}},
+        {"name": "output", "type": "Output"}
+      ],
+      "connections": [
+        {"from": "scalp", "to": "scatter", "input": "scalp"},
+        {"from": "scatter", "to": "interpolate", "input": "strands"},
+        {"from": "guides", "to": "interpolate", "input": "guides"},
+        {"from": "scalp", "to": "interpolate", "input": "scalp"},
+        {"from": "interpolate", "to": "toMesh", "input": "strands"},
+        {"from": "guides", "to": "toMesh", "input": "guides"},
+        {"from": "toMesh", "to": "output", "input": "strands"}
+      ],
+      "output": "output"
+    })";
+    GroomSession session(data);
+    ViewRequest request;
+    request.wantStrandMeshes = true;
+    const ViewResult before = session.evaluate(request);
+    ASSERT_EQ(before.strandMeshes.size(), 1u);
+    ASSERT_TRUE(before.strandMeshes[0].options.tubes);
+    EXPECT_EQ(before.strandMeshes[0].strands->strandCount(), 0u) << "no strands evaluated for its mesh";
+    const RachisMesh was = buildTubeMesh(*before.strandMeshes[0].options.tubes, session.scalp().get());
+    // A dab: every tube twice as wide, the view's strands kept (the host draws the stroke).
+    auto preview = std::make_shared<GuideHierarchy>(*session.authoredHierarchy());
+    for (const HierarchyGuide& g : session.authoredHierarchy()->guides()) {
+        TubeProfile wider = g.tube;
+        for (float& w : wider.width) w *= 2.0f;
+        preview->setTube(g.id, wider);
+    }
+    preview->evaluate(session.scalp().get());
+    session.setPreviewHierarchy(preview);
+    ViewRequest dab = request;
+    dab.stopAt = "interpolate";
+    const ViewResult during = session.evaluate(dab);
+    EXPECT_EQ(during.strands, before.strands);  // the view keeps its strands
+    EXPECT_GT(during.versions.strandMeshes, before.versions.strandMeshes);
+    ASSERT_EQ(during.strandMeshes.size(), 1u);
+    ASSERT_TRUE(during.strandMeshes[0].options.tubes);
+    EXPECT_NE(during.strandMeshes[0].options.tubes, before.strandMeshes[0].options.tubes);
+    const RachisMesh now = buildTubeMesh(*during.strandMeshes[0].options.tubes, session.scalp().get());
+    ASSERT_EQ(now.points.size(), was.points.size());
+    float moved = 0.0f;
+    for (std::size_t i = 0; i < now.points.size(); ++i) moved = std::max(moved, (now.points[i] - was.points[i]).length());
+    EXPECT_GT(moved, 0.01f) << "the wider tubes";
+    // The same dab again: nothing new.
+    EXPECT_EQ(session.evaluate(dab).versions.strandMeshes, during.versions.strandMeshes);
+}
+
 TEST(ToMeshTubes, CarriedGuidesKeepTheirTubesOnTheMovedScalp) {
     // A following groom's tubes (carryGuides): each guide, its frame up and its root loop moved
     // with its root, as its strands are.

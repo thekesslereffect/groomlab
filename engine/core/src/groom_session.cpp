@@ -1954,6 +1954,23 @@ const ViewResult& GroomSession::evaluate(const ViewRequest& request) {
             }
             out.strands = previousStrands;
             out.follow = previousFollow;
+            // ToMesh nodes making tubes follow their guides though the strands are kept (a stroke
+            // the host previews): theirs made again, the other nodes' meshes as they were.
+            if (request.wantStrandMeshes && !out.strandMeshes.empty()) {
+                const std::vector<StrandMeshSource> tubes = evaluateStrandMeshes(request.time, true);
+                if (!tubes.empty()) {
+                    std::vector<StrandMeshSource> meshes = out.strandMeshes;
+                    for (StrandMeshSource& m : meshes) {
+                        for (const StrandMeshSource& t : tubes) {
+                            if (t.node == m.node) m = t;
+                        }
+                    }
+                    if (!sameStrandMeshes(meshes, out.strandMeshes)) {
+                        out.strandMeshes = std::move(meshes);
+                        ++out.versions.strandMeshes;
+                    }
+                }
+            }
         } catch (const std::exception& e) {
             failure_ = std::current_exception();
             errors.push_back(e.what());
@@ -2436,7 +2453,7 @@ StrandsPtr GroomSession::evaluateFullDensity(double seconds) {
 
 void GroomSession::releaseFullDensity() { fullDoc_.reset(); }
 
-std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(double seconds) {
+std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(double seconds, bool tubesOnly) {
     std::vector<StrandMeshSource> out;
     if (!doc_ || !parsed_) return out;
     // The nodes making the output (a compound's inner ones are left out: their paths have a '/').
@@ -2465,12 +2482,16 @@ std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(d
     for (const std::string& name : names) {
         const NodeId id = parsed_->nodesByName.at(name);
         const StrandMeshSettings settings = strandMeshSettings(parsed_->graph.node(id).params());
-        const float density = settings.density > 0.0f ? settings.density : 1.0f;
+        const bool tubes = settings.options.make == StrandMeshOptions::Make::Tubes;
+        if (tubesOnly && !tubes) continue;
+        // (Tubes: the guides, whatever the density: the first density's copy of the graph.)
+        const float density = tubes ? (docs.empty() ? (meshDocs_.empty() ? 1.0f : meshDocs_.begin()->first) : docs.begin()->first)
+                                    : settings.density > 0.0f ? settings.density : 1.0f;
         auto doc = docs.find(density);
         if (doc == docs.end()) {
             auto old = meshDocs_.find(density);
             std::unique_ptr<GraphDocument> made;
-            if (old != meshDocs_.end()) {
+            if (old != meshDocs_.end() && old->second) {
                 made = std::move(old->second);
             } else {
                 made = std::make_unique<GraphDocument>(parsed_->clone());
@@ -2483,6 +2504,24 @@ std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(d
         // Cards (the Cards nodes upstream build them): only when the node may make a mesh of them.
         ctx.buildCards = settings.options.make == StrandMeshOptions::Make::Auto ||
                          settings.options.make == StrandMeshOptions::Make::Cards;
+        if (tubes) {
+            // Its tubes: the guides plugged into its guides input, carried as strands are. Its
+            // strands are not evaluated (the mesh is the guides' alone: quick enough to follow a
+            // stroke).
+            static const StrandsPtr kNoStrands = std::make_shared<const StrandSet>();
+            StrandMeshOptions options = settings.options;
+            const Graph& graph = doc->second->graph;
+            const NodeId at = doc->second->nodesByName.at(name);
+            NodeId src = 0;
+            std::size_t output = 0;
+            if (graph.inputSource(at, 1, &src, &output)) {
+                GuidesPtr guides = valueAs<GuidesPtr>(doc->second->graph.evaluateOutput(src, output, ctx));
+                if (following_ && followRest_ && scalp_) guides = carryGuides(guides, *followRest_, *scalp_);
+                options.tubes = std::move(guides);
+            }
+            out.push_back({name, kNoStrands, options});
+            continue;
+        }
         const StrandsPtr in = doc->second->graph.evaluateStrands(doc->second->nodesByName.at(name), ctx);
         // The same strands on the same scalps as last time: the same result (hosts keep their mesh).
         MeshMemo memo;
@@ -2501,21 +2540,12 @@ std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(d
             }
             memo.out = following_ && followRest_ && scalp_ ? carryStrands(kept, *followRest_, *scalp_) : kept;
         }
-        StrandMeshOptions options = settings.options;
-        if (options.make == StrandMeshOptions::Make::Tubes) {
-            // Its tubes: the guides plugged into its guides input, carried as its strands are.
-            const Graph& graph = doc->second->graph;
-            const NodeId at = doc->second->nodesByName.at(name);
-            NodeId src = 0;
-            std::size_t output = 0;
-            if (graph.inputSource(at, 1, &src, &output)) {
-                GuidesPtr guides = valueAs<GuidesPtr>(doc->second->graph.evaluateOutput(src, output, ctx));
-                if (following_ && followRest_ && scalp_) guides = carryGuides(guides, *followRest_, *scalp_);
-                options.tubes = std::move(guides);
-            }
-        }
-        out.push_back({name, memo.out, options});
+        out.push_back({name, memo.out, settings.options});
         memos[name] = std::move(memo);
+    }
+    if (tubesOnly) {  // (the other nodes' copies and memos kept for the next whole evaluation)
+        for (auto& [density, doc] : docs) meshDocs_[density] = std::move(doc);
+        return out;
     }
     meshDocs_ = std::move(docs);
     meshMemos_ = std::move(memos);

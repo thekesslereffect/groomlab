@@ -162,6 +162,13 @@ class ToMeshTest(unittest.TestCase):
             edges.next()
         self.assertEqual(open_edges, 0)
         at_rest = points_of(live)
+        # A tube edit (the Tube brush's, set_tube): the mesh made again at once.
+        groomlab.set_tube(self.groom, group="children", width=0.08)
+        wider = points_of(live)
+        self.assertEqual(cmds.polyEvaluate(live, face=True), faces)
+        self.assertGreater(farthest(wider, at_rest), 0.01)
+        groomlab.set_tube(self.groom, group="children", width=0.04)
+        at_rest = points_of(live)
         cmds.currentTime(6)
         self.assertEqual(cmds.polyEvaluate(live, face=True), faces)
         self.assertGreater(farthest(points_of(live), at_rest), 1e-3)  # carried with the scalp
