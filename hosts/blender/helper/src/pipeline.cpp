@@ -613,6 +613,7 @@ json strandMesh(Session& s, const json& args) {
         request.time = s.seconds;
         request.wantBounds = false;
         const StrandMeshOptions options = meshOptions(args);
+        if (options.make == StrandMeshOptions::Make::Tubes) fail("bad_request", "make tubes is a ToMesh node's (the tubes of its guides input)");
         request.buildCards = options.make == StrandMeshOptions::Make::Auto || options.make == StrandMeshOptions::Make::Cards;
         request.gameExport = true;  // (meshes: as every host's To Mesh)
         feedSessionTime(s);

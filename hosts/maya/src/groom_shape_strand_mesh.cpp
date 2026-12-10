@@ -70,12 +70,14 @@ MStatus GroomShape::computeStrandMesh(MDataBlock& data, Lane& lane) {
     }
     std::vector<StrandsPtr> from;
     std::vector<float> widths;
+    std::vector<std::shared_ptr<const GuideSet>> tubes;
     for (const auto& s : sources) {
         from.push_back(s.strands);
         widths.push_back(s.options.widthScale);
+        tubes.push_back(s.options.tubes);
     }
-    // The same strands as last time (a cache hit: another input dirtied the plug): the same mesh.
-    if (lane.strandMeshMade && from == lane.strandMeshFrom && widths == lane.strandMeshWidths) {
+    // The same strands (and tubes) as last time (a cache hit: another input dirtied the plug): the same mesh.
+    if (lane.strandMeshMade && from == lane.strandMeshFrom && widths == lane.strandMeshWidths && tubes == lane.strandMeshTubes) {
         data.outputValue(aOutMesh).set(lane.strandMeshData);
         data.setClean(aOutMesh);
         return MS::kSuccess;
@@ -176,6 +178,7 @@ MStatus GroomShape::computeStrandMesh(MDataBlock& data, Lane& lane) {
     lane.strandMeshData = meshObject;
     lane.strandMeshFrom = std::move(from);
     lane.strandMeshWidths = std::move(widths);
+    lane.strandMeshTubes = std::move(tubes);
     lane.strandMeshMade = true;
     data.outputValue(aOutMesh).set(meshObject);
     data.setClean(aOutMesh);

@@ -33,8 +33,9 @@ namespace groomlab::maya {
 //                           the strands' channels (gl<Channel>: a double per strand channel, a
 //                           double array per point channel).
 //   -strandMesh/-smh        the groom as one polygon mesh (strand_geometry.h): -make/-mk
-//                           auto|strands|scales|feathers|cards|instances (auto: scales, else
-//                           instances, else cards, else feathers, else the strands), -style/-st
+//                           auto|strands|scales|feathers|cards|instances|tubes (auto: scales, else
+//                           instances, else cards, else feathers, else the strands; tubes: the
+//                           tubes of -node's guides, a node making guides), -style/-st
 //                           tube|ribbon, -sides/-sds n (tubes), -widthScale/-ws s,
 //                           -strandUVs/-suv (a second UV set "strandUVs": a grid cell per
 //                           strand), -node, -density, -maxCount (strands; scales, feathers,

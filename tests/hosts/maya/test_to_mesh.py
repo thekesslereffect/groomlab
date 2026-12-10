@@ -140,6 +140,42 @@ class ToMeshTest(unittest.TestCase):
         self.assertEqual(faces, cmds.polyEvaluate(made, triangle=True) // 2)  # quads, every one
         self.assertEqual(cmds.polyEvaluate(groomlab.to_mesh(self.groom)["mesh"], face=True), faces)  # auto: the instances
 
+    def test_tubes_of_the_guides_plugged_in(self):
+        # make "tubes": the tubes of a Guides node's guides, each closed (no open edge), quads but
+        # an odd cap's triangle; live on outMesh, following the scalp, and the same from Export
+        # Mesh and from To Mesh of the Guides node.
+        guides = gm.GraphModel.from_groom(self.groom).of_type("Guides")[0]
+        node = groomlab.add_to_mesh(self.groom, make="tubes", guides=guides)
+        model = gm.GraphModel.from_groom(self.groom)
+        self.assertEqual(model.param(node, "make"), "tubes")
+        self.assertEqual(model.source_of(node, "guides"), guides)
+        live = groomlab.to_mesh_shape(self.groom)
+        faces = cmds.polyEvaluate(live, face=True)
+        self.assertGreater(faces, 0)
+        self.assertGreaterEqual(cmds.polyEvaluate(live, triangle=True), 2 * faces - 2 * 12)  # quads (12 children tubes)
+        selection = om.MSelectionList()
+        selection.add(cmds.listRelatives(live, shapes=True, fullPath=True)[0])
+        edges = om.MItMeshEdge(selection.getDagPath(0))
+        open_edges = 0
+        while not edges.isDone():
+            open_edges += 1 if edges.onBoundary() else 0
+            edges.next()
+        self.assertEqual(open_edges, 0)
+        at_rest = points_of(live)
+        cmds.currentTime(6)
+        self.assertEqual(cmds.polyEvaluate(live, face=True), faces)
+        self.assertGreater(farthest(points_of(live), at_rest), 1e-3)  # carried with the scalp
+        cmds.currentTime(1)
+        snapshot = groomlab.to_mesh(self.groom, node=guides, make="tubes")["mesh"]
+        self.assertEqual(cmds.polyEvaluate(snapshot, face=True), faces)
+        self.assertLess(farthest(points_of(snapshot), at_rest), 1e-4)
+        with self.assertRaises(RuntimeError):
+            groomlab.to_mesh(self.groom, make="tubes")  # the output's strands: no guides
+        path = os.path.join(WORK_DIR, "tubes.obj").replace("\\", "/")
+        groomlab.export_mesh(self.groom, path, node=node)
+        with open(path) as f:
+            self.assertEqual(sum(1 for line in f.read().splitlines() if line.startswith("f ")), faces)
+
     def test_live_mesh_follows_the_scalp_and_simulate_with_a_fixed_topology(self):
         simulate = sim.add_simulate(self.groom, preset="fur")
         node = groomlab.add_to_mesh(self.groom, sides=4, max_strands=150)

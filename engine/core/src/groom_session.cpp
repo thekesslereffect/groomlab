@@ -2501,7 +2501,20 @@ std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(d
             }
             memo.out = following_ && followRest_ && scalp_ ? carryStrands(kept, *followRest_, *scalp_) : kept;
         }
-        out.push_back({name, memo.out, settings.options});
+        StrandMeshOptions options = settings.options;
+        if (options.make == StrandMeshOptions::Make::Tubes) {
+            // Its tubes: the guides plugged into its guides input, carried as its strands are.
+            const Graph& graph = doc->second->graph;
+            const NodeId at = doc->second->nodesByName.at(name);
+            NodeId src = 0;
+            std::size_t output = 0;
+            if (graph.inputSource(at, 1, &src, &output)) {
+                GuidesPtr guides = valueAs<GuidesPtr>(doc->second->graph.evaluateOutput(src, output, ctx));
+                if (following_ && followRest_ && scalp_) guides = carryGuides(guides, *followRest_, *scalp_);
+                options.tubes = std::move(guides);
+            }
+        }
+        out.push_back({name, memo.out, options});
         memos[name] = std::move(memo);
     }
     meshDocs_ = std::move(docs);

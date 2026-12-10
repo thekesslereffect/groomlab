@@ -731,11 +731,12 @@ private:
         StrandsPtr rachisMeshFrom;
         bool rachisMeshMade = false;
         MObject unusedRachisData;  // an empty mesh: outRachis while nothing is connected to it
-        // outMesh: the mesh, what it was made from (each ToMesh node's strands and
-        // widthScale), its topology key and points (strandMeshTopologyKey of each, joined).
+        // outMesh: the mesh, what it was made from (each ToMesh node's strands, widthScale and
+        // tubes' guides), its topology key and points (strandMeshTopologyKey of each, joined).
         MObject strandMeshData;
         std::vector<StrandsPtr> strandMeshFrom;
         std::vector<float> strandMeshWidths;
+        std::vector<std::shared_ptr<const GuideSet>> strandMeshTubes;
         std::uint64_t strandMeshKey = 0;
         unsigned strandMeshPoints = 0;
         bool strandMeshMade = false;

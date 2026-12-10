@@ -234,9 +234,11 @@ MStatus ConvertCmd::doIt(const MArgList& args) {
                 return fail(kName, e.what());
             }
             StrandsPtr strands;
+            GuidesPtr guides;  // (a node making guides: their tubes, -make tubes)
             if (const StrandsPtr* s = std::get_if<StrandsPtr>(&value); s && *s) {
                 strands = *s;
             } else if (const GuidesPtr* g = std::get_if<GuidesPtr>(&value); g && *g) {
+                guides = *g;
                 auto set = std::make_shared<StrandSet>();
                 for (const Guide& guide : (*g)->guides()) set->addStrand(guide.id, guide.points, {}, guide.root);
                 strands = set;
@@ -260,6 +262,11 @@ MStatus ConvertCmd::doIt(const MArgList& args) {
                                               flagDouble(db, kWidthScale[0], 1.0), 0.0, db.isFlagSet(kStrandUVs[0]));
                 } catch (const std::invalid_argument& e) {
                     return fail(kName, (std::string("-") + e.what()).c_str());
+                }
+                if (o.make == StrandMeshOptions::Make::Tubes) {
+                    // The guides' tubes: of a node making guides (a Guides node; a ToMesh node's guides input).
+                    if (!guides) return fail(kName, "-make tubes: -node must make guides (a Guides node)");
+                    o.tubes = guides;
                 }
                 const MeshPtr scalp = joinedScalpFromNode(groomPath.node());  // roots on every scalp of the groom
                 const std::optional<StrandSet> thinned = strandsForMesh(*strands, o, static_cast<std::size_t>(maxCount));

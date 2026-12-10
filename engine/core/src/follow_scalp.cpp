@@ -475,6 +475,23 @@ GuidesPtr carryGuidesBack(const GuidesPtr& guides, const ScalpMesh& from, const 
     return out ? GuidesPtr(out) : guides;
 }
 
+GuidesPtr carryGuides(const GuidesPtr& guides, const ScalpMesh& from, const ScalpMesh& to) {
+    if (!guides) return guides;
+    std::shared_ptr<GuideSet> out;
+    for (std::size_t g = 0; g < guides->guides().size(); ++g) {
+        const RootMotion move = rootMotion(from, to, guides->guides()[g].root);
+        if (move.still()) continue;
+        if (!out) out = std::make_shared<GuideSet>(*guides);
+        Guide& guide = out->guides()[g];
+        for (Vec3f& p : guide.points) p = move.point(p);
+        for (Vec3f& p : guide.rootRing) p = move.point(p);
+        guide.frameUp = move.direction(guide.frameUp);
+        guide.rootAcross = move.direction(guide.rootAcross);
+        if (guide.rootFootSet) guide.rootFoot = move.point(guide.rootFoot);
+    }
+    return out ? GuidesPtr(out) : guides;
+}
+
 GuidesPtr carryPosesBack(const GuidesPtr& poses, const GuideHierarchy& rooted, const ScalpMesh& from, const ScalpMesh& to) {
     if (!poses) return poses;
     std::shared_ptr<GuideSet> out;

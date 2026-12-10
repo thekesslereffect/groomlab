@@ -12,6 +12,7 @@
 #include "groomlab/export_view.h"
 #include "groomlab/frames.h"
 #include "groomlab/graph.h"
+#include "groomlab/guide_set.h"
 #include "groomlab/parallel.h"
 #include "groomlab/portable_math.h"
 #include "groomlab/scalp_mesh.h"
@@ -456,6 +457,11 @@ StrandMesh buildStrandMesh(const StrandSet& strands, const ScalpMesh* scalp, con
             appendMesh(out, placedInstances(strands, scalp, prototypes), MeshPart::Instances);
             return out;
         }
+        case StrandMeshOptions::Make::Tubes: {
+            StrandMesh out;
+            if (options.tubes) appendMesh(out, buildTubeMesh(*options.tubes, scalp), MeshPart::Tubes);
+            return out;
+        }
         case StrandMeshOptions::Make::Feathers: {
             StrandMesh out = strandTubes(strands, scalp, options);
             if (hasRachis(strands.featherLayers())) appendMesh(out, buildRachisMesh(strands.featherLayers()), MeshPart::Rachis);
@@ -525,10 +531,13 @@ void strandMeshPoints(const StrandSet& strands, const ScalpMesh* scalp, const St
 std::uint64_t strandMeshTopologyKey(const StrandSet& strands, const StrandMeshOptions& options) {
     const StrandMeshOptions::Make make = resolveMeshMake(strands, options);
     if (make != StrandMeshOptions::Make::Strands) {
-        // Scales and feathers: their topology is these strands' own (a new strand set, a new mesh).
+        // Scales and feathers: their topology is these strands' own (a new strand set, a new mesh);
+        // tubes their guides' (a new guide set, a new mesh).
         std::uint64_t key = hashCombine(hash64(0x70E5u), static_cast<std::uint64_t>(make));
         key = hashCombine(key, static_cast<std::uint64_t>(meshSides(options)));
-        return hashCombine(key, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&strands)));
+        const void* from = make == StrandMeshOptions::Make::Tubes ? static_cast<const void*>(options.tubes.get())
+                                                                  : static_cast<const void*>(&strands);
+        return hashCombine(key, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(from)));
     }
     std::uint64_t key = hashCombine(hash64(0x57A4D5u), static_cast<std::uint64_t>(meshSides(options)));
     key = hashCombine(key, options.strandUVs ? 1u : 0u);
@@ -546,7 +555,7 @@ bool sameStrandMeshes(const std::vector<StrandMeshSource>& a, const std::vector<
     for (std::size_t i = 0; i < a.size(); ++i) {
         const StrandMeshOptions &x = a[i].options, &y = b[i].options;
         if (a[i].node != b[i].node || a[i].strands != b[i].strands || x.make != y.make || x.style != y.style || x.sides != y.sides ||
-            x.widthScale != y.widthScale || x.minWidth != y.minWidth || x.strandUVs != y.strandUVs) {
+            x.widthScale != y.widthScale || x.minWidth != y.minWidth || x.strandUVs != y.strandUVs || x.tubes != y.tubes) {
             return false;
         }
     }
@@ -561,7 +570,8 @@ StrandMeshOptions::Make meshMake(const std::string& make, bool strict) {
     if (make == "feathers") return StrandMeshOptions::Make::Feathers;
     if (make == "cards") return StrandMeshOptions::Make::Cards;
     if (make == "instances") return StrandMeshOptions::Make::Instances;
-    if (strict && make != "auto") throw std::invalid_argument("make is auto, strands, scales, feathers, cards or instances");
+    if (make == "tubes") return StrandMeshOptions::Make::Tubes;
+    if (strict && make != "auto") throw std::invalid_argument("make is auto, strands, scales, feathers, cards, instances or tubes");
     return StrandMeshOptions::Make::Auto;
 }
 

@@ -3112,6 +3112,27 @@ class PipelineTest(HelperTestCase):
         self.assertIn("strandUVs", m["uvSets"])
         self.assertEqual(self.call("strand_mesh", session=s, nodes=True)["nodes"], [])  # no ToMesh node
 
+    def test_to_mesh_node_makes_the_tubes_of_its_guides(self):
+        # A ToMesh node making the tubes of the guides plugged into it (a groom with a hierarchy):
+        # closed tubes, quads but a cap's odd one; the groom's To Mesh asks for no tubes.
+        s = self.compat_session()
+        graph = self.call("get_graph", session=s)["graph"]
+        guides = next(n["name"] for n in graph["nodes"] if n["type"] == "Guides")
+        into = next(c for c in graph["connections"] if c["to"] == graph["output"] and c["input"] == "strands")
+        tubes = self.call("edit_graph", session=s, op="add_node", type="ToMesh")["name"]
+        self.call("edit_graph", session=s, op="insert_on_link", **{"from": into["from"]}, to=into["to"], input="strands",
+                  node=tubes)
+        self.call("set_param", session=s, node=tubes, param="make", value="tubes")
+        self.assertEqual(self.call("edit_graph", session=s, op="connect", **{"from": guides, "to": tubes, "input": "guides"})
+                         ["graphError"], "")
+        self.call("evaluate", session=s, density=0.1)  # (the view's evaluation hands the session its guides, as in Blender)
+        r = self.call("strand_mesh", session=s, nodes=True)
+        self.assertEqual(r["nodes"], [tubes])
+        faces = self.h.array(r["meshes"][tubes]["faceCounts"])
+        self.assertGreater(len(faces), 0)
+        self.assertGreater((faces == 4).sum(), 0.95 * len(faces))
+        self.assertEqual(self.h.request("strand_mesh", session=s, make="tubes")["error"]["code"], "bad_request")
+
     def test_scales_mesh_maps_and_instancer(self):
         s = self.head_session(preset="dragon_scales")
         r = self.call("scale_mesh", session=s)

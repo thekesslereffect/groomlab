@@ -157,6 +157,11 @@ def export_mesh(groom, path, node=None):
                   "strand_uvs": bool(p("strandUVs"))}
         cap = int(p("maxStrands"))
         kwargs["max_strands"] = cap if cap > 0 else 100000000
+        if p("make") == "tubes":  # (the tubes of the guides plugged into it)
+            source = model.source_of(node, "guides")
+            if source is None:
+                raise ValueError("%s makes tubes but nothing is plugged into its guides input" % node)
+            kwargs["node"] = source
     directory = os.path.dirname(os.path.abspath(path))
     if not os.path.isdir(directory):
         os.makedirs(directory)

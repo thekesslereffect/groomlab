@@ -70,6 +70,13 @@ struct Guide {
 // path drawn on it, starts at its root).
 bool drawnTipFirst(const std::vector<Vec3f>& points, const ScalpMesh& mesh);
 
+// A guide's tube (`spine`: along the guide's points, or its smoothed shape) given the root footprint
+// its hair fills (Interpolate's fillTubes) and the Tube brush and a ToMesh node draw it from: a
+// root-first tube's (or a slice's) root outline fixed on `scalp` (TubeSpine::setRootOnScalp, about
+// its rootAcross, at its rootFoot), else the footprint the guide's own points lay on the surface of
+// `normal` (the scalp's under its root).
+void layGuideFootprint(TubeSpine& spine, const Guide& g, const ScalpMesh& scalp, const Vec3f& normal);
+
 // Moves a curve rigidly so its first point sits on the closest point of the
 // mesh; returns that root. Points must not be empty.
 StrandRoot rootRigidly(std::vector<Vec3f>& points, const ScalpMesh& mesh);

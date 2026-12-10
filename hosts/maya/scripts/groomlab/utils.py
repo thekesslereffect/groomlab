@@ -34,7 +34,7 @@ from groomlab.bake import bake_guides  # noqa: F401  (Node to Guides: part of th
 DEFAULT_MAX_CURVES = 20000
 DEFAULT_MAX_STRANDS = 20000
 MESH_STYLES = ("tube", "ribbon")
-MESH_MAKES = ("auto", "strands", "scales", "feathers", "cards", "instances")  # what to_mesh and a ToMesh node make
+MESH_MAKES = ("auto", "strands", "scales", "feathers", "cards", "instances", "tubes")  # what to_mesh and a ToMesh node make
 GUIDE_MODES = ("keep", "replace")
 
 
@@ -193,8 +193,9 @@ def to_mesh(groom, node=None, make="auto", style="tube", sides=4, width_scale=1.
     `make` "strands": the strands as tubes or ribbons; "scales": the scales' plates bent onto the
     skin; "feathers": the barbs as tubes or ribbons and the rachis tubes; "cards": the Cards nodes'
     cards (quads, in one atlas); "instances": every instance's mesh where it sits (an Instance
-    node's scene meshes); "auto" (default): the scales when there are some, else instances, else
-    cards, else feathers, else the strands. For tubes, `style` "tube":
+    node's scene meshes); "tubes": the tubes of `node`'s guides (a node making guides, a Guides
+    node: plain tubes and root-first ones, closed at both ends); "auto" (default): the scales when
+    there are some, else instances, else cards, else feathers, else the strands. For tubes, `style` "tube":
     `sides`-sided tubes along each strand, as wide as its widths (times `width_scale`), the tip
     closed; "ribbon": flat strips as wide as the strand, lying along the scalp (their faces turned
     by the scalp's normal at the root, carried along the strand). UVs: u across, v root (0) to tip
@@ -238,7 +239,7 @@ def to_mesh_nodes(groom):
 
 @groomlab.undoable("add to mesh")
 def add_to_mesh(groom, after=None, make="auto", style="tube", sides=4, width_scale=1.0, density=None,
-                max_strands=DEFAULT_MAX_STRANDS, strand_uvs=False):
+                max_strands=DEFAULT_MAX_STRANDS, strand_uvs=False, guides=None):
     """A ToMesh node: what it is handed as a live polygon mesh (`make` as to_mesh: auto, strands,
     scales or feathers), drawn by the groom instead of the strands (its displayMesh) and given on
     its outMesh (to_mesh_shape connects a Maya mesh to it; export_mesh writes it). It goes right
@@ -247,8 +248,9 @@ def add_to_mesh(groom, after=None, make="auto", style="tube", sides=4, width_sca
     reading that node takes the settings instead. The node hands its strands on as they are. Its
     settings: `style` "tube" (`sides` around) or "ribbon", `width_scale` times the strands'
     widths, `density` (0-1) of the strands evaluated, at most `max_strands` (0: all; thinned by
-    strand ID) and `strand_uvs` (a second UV set, "strandUVs"). Every ToMesh node making the
-    output joins the one mesh. Returns the node's name."""
+    strand ID) and `strand_uvs` (a second UV set, "strandUVs"). `make` "tubes": the tubes of the
+    guides plugged into its guides input, `guides` (a node making guides, a Guides node) when
+    given. Every ToMesh node making the output joins the one mesh. Returns the node's name."""
     from groomlab import graph as gm
     if make not in MESH_MAKES:
         raise ValueError("make is %s, not %r" % (", ".join(MESH_MAKES), make))
@@ -279,6 +281,10 @@ def add_to_mesh(groom, after=None, make="auto", style="tube", sides=4, width_sca
             model.insert_after(after, node)
     for key, value in params.items():
         model.set_param(node, key, value)
+    if guides is not None:
+        if guides not in model.nodes:
+            raise ValueError("%s's graph has no node %r" % (groom, guides))
+        model.connect(guides, node, "guides")
     if node not in model.feeding_output():
         cmds.warning("GroomLab: %s does not make the output (it ends a branch): it makes no mesh" % node)
     model.save(groom)

@@ -17,6 +17,7 @@
 
 namespace groomlab {
 
+class GuideSet;
 class ParamSet;
 class ScalpMesh;
 using StrandsPtr = std::shared_ptr<const StrandSet>;
@@ -33,8 +34,10 @@ struct StrandMeshOptions {
     // Strands: tubes or ribbons round every strand; Scales: the scales' plates bent onto the skin
     // (scales.h buildScaleMesh); Feathers: the barbs as tubes or ribbons and the rachis tubes
     // (buildRachisMesh); Cards: the Cards nodes' cards (their quads, laid out in one atlas);
-    // Instances: every instance's prototype mesh where it sits (scales and bent ones as Scales).
-    enum class Make { Auto, Strands, Scales, Feathers, Cards, Instances };
+    // Instances: every instance's prototype mesh where it sits (scales and bent ones as Scales);
+    // Tubes: the guides' tubes (`tubes`: a ToMesh node's guides input), closed (buildTubeMesh).
+    // Auto never picks Tubes: only a ToMesh node set to them makes them.
+    enum class Make { Auto, Strands, Scales, Feathers, Cards, Instances, Tubes };
     Make make = Make::Auto;
     enum class Style { Tube, Ribbon };
     Style style = Style::Tube;
@@ -42,6 +45,9 @@ struct StrandMeshOptions {
     float widthScale = 1.0f;  // times each point's width (a diameter)
     float minWidth = 0.0f;    // no ring narrower than this (0: as the widths say)
     bool strandUVs = false;   // also lay every strand out in its own cell of a grid (uv2)
+    // Make::Tubes: the guides whose tubes make the mesh (a ToMesh node's guides input, as the
+    // session evaluated it: GroomSession::evaluateStrandMeshes); null: none, an empty mesh.
+    std::shared_ptr<const GuideSet> tubes;
 };
 
 // The strands as one mesh (RachisMesh's layout, buildRachisMesh's geometry): per strand a ring
@@ -55,7 +61,7 @@ struct StrandMeshOptions {
 // to mesh.u/v, the same faceUVs) put strand k in cell k of a ceil(sqrt(n)) square grid.
 // Strands with fewer than two points are skipped.
 // Each face's part of the mesh (StrandMesh::faceParts): a host's face sets or groups.
-enum class MeshPart : int { Strands = 0, Scales = 1, Rachis = 2, Cards = 3, Instances = 4 };
+enum class MeshPart : int { Strands = 0, Scales = 1, Rachis = 2, Cards = 3, Instances = 4, Tubes = 5 };
 struct StrandMesh {
     RachisMesh mesh;
     std::vector<float> u2, v2;
@@ -65,9 +71,22 @@ struct StrandMesh {
 // What `options.make` makes of these strands (Auto resolved; never Auto).
 StrandMeshOptions::Make resolveMeshMake(const StrandSet& strands, const StrandMeshOptions& options);
 
+// The guides' tubes (tube.h; plain tubes and root-first ones alike: every guide with hasTube and
+// two or more points) as one closed mesh, each tube as the Tube brush draws its surface (display.h
+// appendTubeSurface): its shape's outline at rings along its guide, turned, flattened and sized as
+// its sections say, rising from its root (a root-first tube's root loop as drawn, else its
+// footprint on `scalp` as its hair fills it: layGuideFootprint) and capped at both ends. Round a
+// ring: a plain round tube's 16 points, a shaped one's every other outline point and its corners;
+// a ring on each guide point and more between, about 24 spans along a tube. Every face along the
+// tube a quad, each cap a fan of quads round its middle (one triangle where a ring has an odd
+// count), all facing out. UVs: u round the ring (0..1, a seam column of its own), v root (0) to
+// tip (1), a cap's middle at u 0.5. featherIndex and faceFeather: the guide's index in `guides`;
+// featherCount: the tubes made.
+RachisMesh buildTubeMesh(const GuideSet& guides, const ScalpMesh* scalp);
+
 // To Mesh as every host asks for it (Maya's groomLabConvert -strandMesh, the Blender helper's
-// strand_mesh, the app's Strands to Mesh): `make` auto, strands, scales, feathers, cards or
-// instances; `style` tube or ribbon; a tube's `sides` 3 to kMaxMeshSides; `widthScale` above 0;
+// strand_mesh, the app's Strands to Mesh): `make` auto, strands, scales, feathers, cards,
+// instances or tubes (the caller sets StrandMeshOptions::tubes: a node's guides); `style` tube or ribbon; a tube's `sides` 3 to kMaxMeshSides; `widthScale` above 0;
 // `minWidth` 0 or more. Throws std::invalid_argument saying which is wrong.
 constexpr int kMaxMeshSides = 64;
 constexpr std::size_t kDefaultMeshStrands = 20000;  // a To Mesh's strands at most, by default

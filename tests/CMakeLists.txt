@@ -124,6 +124,7 @@ add_executable(groomlab_tests
     engine/core/test_semver.cpp
     engine/core/test_profile.cpp
     engine/core/test_strand_geometry.cpp
+    engine/core/test_to_mesh_tubes.cpp
     engine/core/test_strand_set.cpp
     engine/core/test_curve_refinement.cpp
     engine/core/test_stroke.cpp

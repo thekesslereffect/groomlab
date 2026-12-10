@@ -66,7 +66,7 @@ The Flow tool's card counts them and has the same command as **Clear All**. See
 
 **To Mesh...** makes a static mesh of the current frame. **Make** picks what it is made of:
 **auto** (the scales when the groom has some, else instances, else cards, else feathers, else the
-strands), **strands**, **scales**, **feathers**, **cards** or **instances**. The faces are quads
+strands), **strands**, **scales**, **feathers**, **cards**, **instances** or **tubes**. The faces are quads
 wherever the shape allows (a scale's tip, a tube's tip and a prototype's own triangles stay
 triangles).
 
@@ -82,6 +82,13 @@ triangles).
   export with.
 - **Instances:** every instance's mesh where it sits: an Instance node's scene mesh (or a Scales
   node's plates), each one a copy of its prototype with the prototype's UVs.
+- **Tubes:** the guides' tubes, as the Tube brush shows them: plain tubes and tubes drawn from the
+  root alike, each closed at both ends. Each tube rises from its root on the scalp (a tube drawn
+  from the root, from the loop you drew) and keeps its shape, flatness and twist along the guide.
+  Faces are quads; each end is a fan of quads round its middle. UVs run round the tube (u) and from
+  root (v 0) to tip (v 1). On a ToMesh node, plug a **Guides** node into its `guides` input: its
+  groups' tubes make the mesh (pick a level or groups on that Guides node). In Maya's To Mesh...,
+  set **Of** to a Guides node.
 
 For a mesh that follows the animation, add a **ToMesh** node in the Graph Editor. The groom
 draws its mesh in the viewport at once, in place of the strands (**Show mesh** in the node's
@@ -91,7 +98,8 @@ the simulation, and before a Noise it leaves the frizz out. It follows the scalp
 scalp on), Simulate (live or baked), keyed params and graph edits. A tube mesh keeps its vertices
 and faces from frame to frame; only the points move. Changing the node's density, strand count,
 style or sides rebuilds it. Each ToMesh node passes its strands on unchanged, and all of them
-share one mesh.
+share one mesh. A ToMesh node set to `tubes` makes its mesh of the guides plugged into its
+`guides` input, and the mesh follows them as you comb, pose or simulate the guides.
 
 **Mesh in Scene** in the node's panel makes a Maya mesh connected to the groom's `outMesh` (or
 selects the one already there), to sculpt or model further or to cache: export it with Maya's

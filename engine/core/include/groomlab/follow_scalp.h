@@ -148,6 +148,11 @@ std::uint64_t writeFollowRoots(const StrandSet& strands, const ScalpMesh& from, 
 // roots: where they are on `to` is where the strands they shape are carried back to. `guides`
 // itself when nothing moves.
 GuidesPtr carryGuidesBack(const GuidesPtr& guides, const ScalpMesh& from, const ScalpMesh& to);
+// Flat guides evaluated on `from` carried to `to`, each by its root's motion (a guide without a root
+// on the scalp stays): its points and its tube's frame up, root loop (rootRing), direction across
+// and footprint center, so a ToMesh node's tubes follow the scalp as its strands do (carryStrands).
+// `guides` itself when nothing moves.
+GuidesPtr carryGuides(const GuidesPtr& guides, const ScalpMesh& from, const ScalpMesh& to);
 
 // Guide poses (hierarchy guides by ID, in world space on `to`: simulated, cached) taken to
 // `from` by the inverse motion of their guide's root in `rooted`. Poses of guides `rooted`

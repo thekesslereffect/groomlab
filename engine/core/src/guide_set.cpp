@@ -10,6 +10,23 @@
 
 namespace groomlab {
 
+void layGuideFootprint(TubeSpine& spine, const Guide& g, const ScalpMesh& scalp, const Vec3f& normal) {
+    if (isRootTube(g.tube, 0) && scalp.contains(g.root)) {  // (a slice of one too: its own root shape)
+        spine.setRootOnScalp(normal, g.rootAcross.length() > 0.5f ? g.rootAcross : scalp.acrossAt(g.root));
+        if (g.rootFootSet) spine.setFootprintCenter(g.rootFoot);  // (a slice: its place in its root's footprint)
+        return;
+    }
+    if (g.points.size() >= 2) {
+        TubeSpine own(g.points.data(), g.points.size(), g.frameUp, g.tube);
+        own.setRootSurface(normal);
+        if (!own.empty()) {
+            spine.setFootprint(own);
+            return;
+        }
+    }
+    spine.setRootSurface(normal);
+}
+
 Guide& GuideSet::add(std::uint64_t id, std::vector<Vec3f> points) {
     Guide g;
     g.id = id;
