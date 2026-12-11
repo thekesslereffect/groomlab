@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -173,6 +174,15 @@ TEST(FeatherDesigner, TraceTheBarbsIntoAShape) {
     EXPECT_EQ(outline.front()[1], 0.0f);
     EXPECT_EQ(outline.back()[1], 0.0f);
     EXPECT_GT(outline[2][1], 0.05f);
+    // Three flow lines along barbs over each vane drawn (one side, mirrored), each from the
+    // shaft out; grown from them the barbs leave the shaft about as the params turn them.
+    ASSERT_EQ(traced.flow.size(), traced.left.empty() ? 3u : 6u);
+    for (const FeatherFlow& line : traced.flow) {
+        ASSERT_GE(line.points.size(), 2u);
+        EXPECT_EQ(line.points.front()[1], 0.0f);
+        EXPECT_GT(line.points.back()[1], 0.05f);
+    }
+    EXPECT_EQ(traceFeatherShape(plain, 4, 0).flow.size(), 0u);
     // Grown from the traced shape, the feather keeps about its size.
     const FeatherPreview again = featherDesignPreview(contour, featherShapeToJson(traced));
     ASSERT_EQ(again.error, "");
@@ -189,6 +199,60 @@ TEST(FeatherDesigner, TraceTheBarbsIntoAShape) {
     const std::string shaped = withFeatherShape(contour, featherShapeToJson(traced));
     EXPECT_EQ(featherShapeOf(shaped), featherShapeToJson(traced));
     EXPECT_EQ(featherShapeOf(contour), "");
+}
+
+// With GROOMLAB_FEATHER_PICTURES set to a folder, feather_trace.svg there: each preset design as
+// its params grow it (gray) under the shape traced from it as it grows (dark; its flow lines blue,
+// its outline red). For looking at, not checking.
+TEST(FeatherDesigner, TracePicture) {
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4996)  // std::getenv, read-only
+#endif
+    const char* dir = std::getenv("GROOMLAB_FEATHER_PICTURES");
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    if (!dir || !*dir) GTEST_SKIP() << "set GROOMLAB_FEATHER_PICTURES to a folder to write the picture";
+    const float scale = 300.0f, cell = 1.0f;
+    const std::vector<std::string> names = {"contour", "barred", "flight", "afterfeather"};
+    std::ostringstream body;
+    auto polyline = [&](const std::vector<CanvasPoint>& pts, float x0, const char* color, float width, float opacity) {
+        body << "<polyline fill=\"none\" stroke=\"" << color << "\" stroke-width=\"" << width << "\" stroke-opacity=\"" << opacity
+             << "\" points=\"";
+        for (const CanvasPoint& p : pts) body << (x0 + p[1]) * scale << ',' << (1.1f - p[0]) * scale << ' ';
+        body << "\"/>\n";
+    };
+    for (std::size_t d = 0; d < names.size(); ++d) {
+        const float x0 = cell * (static_cast<float>(d) + 0.5f);
+        const std::string params = presetDesign(names[d]);
+        const FeatherPreview plain = featherDesignPreview(params, std::nullopt, 0.8f);
+        const FeatherShape traced = traceFeatherShape(plain);
+        const FeatherPreview again = featherDesignPreview(params, featherShapeToJson(traced), 0.8f);
+        for (const auto& line : plain.lines) polyline(line, x0, "#b8b8b8", 2.5f, 1.0f);
+        for (const auto& line : again.lines) polyline(line, x0, "#3a2a1a", 0.8f, 0.9f);
+        for (const int side : {-1, 1}) {
+            std::vector<CanvasPoint> pts;
+            const FeatherOutline outline(traced.outline(side));
+            for (const FeatherPoint& p : outline.curve()) pts.push_back({p[0], p[1] * static_cast<float>(side)});
+            polyline(pts, x0, "#d6453d", 1.5f, 0.8f);
+        }
+        for (const FeatherFlow& flow : traced.flow) {
+            for (const int side : {flow.side, traced.left.empty() ? -flow.side : flow.side}) {
+                std::vector<CanvasPoint> pts;
+                const FeatherOutline curve(flow.points);
+                for (const FeatherPoint& p : curve.curve()) pts.push_back({p[0], p[1] * static_cast<float>(side)});
+                polyline(pts, x0, "#2f6fd6", 2.0f, 0.9f);
+            }
+        }
+        body << "<text x=\"" << (x0 - 0.45f) * scale << "\" y=\"20\" font-family=\"Segoe UI, Arial\" font-size=\"15\">" << names[d]
+             << ": params (gray), traced (dark)</text>\n";
+    }
+    std::filesystem::create_directories(dir);
+    std::ofstream out(std::filesystem::path(dir) / "feather_trace.svg");
+    out << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" << cell * static_cast<float>(names.size()) * scale << "\" height=\"" << 1.2f * scale
+        << "\">\n<rect width=\"100%\" height=\"100%\" fill=\"#fbfaf7\"/>\n"
+        << body.str() << "</svg>\n";
 }
 
 }  // namespace

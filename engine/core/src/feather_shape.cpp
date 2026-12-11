@@ -150,6 +150,10 @@ FeatherOutline::FeatherOutline(const std::vector<FeatherPoint>& points) {
 }
 
 bool FeatherOutline::hit(float along, float dirAlong, float dirOut, float* distance, float* at) const {
+    return hit(FeatherPoint{along, 0.0f}, dirAlong, dirOut, distance, at);
+}
+
+bool FeatherOutline::hit(const FeatherPoint& from, float dirAlong, float dirOut, float* distance, float* at) const {
     if (!valid()) return false;
     const float dirLength = std::sqrt(dirAlong * dirAlong + dirOut * dirOut);
     if (!(dirLength > 0.0f)) return false;
@@ -162,7 +166,7 @@ bool FeatherOutline::hit(float along, float dirAlong, float dirOut, float* dista
         const float ex = q[0] - p[0], ey = q[1] - p[1];
         const float denom = cross(dirAlong, dirOut, ex, ey);
         if (std::abs(denom) < 1e-12f * dirLength * (std::abs(ex) + std::abs(ey) + 1e-12f)) continue;  // parallel
-        const float ox = p[0] - along, oy = p[1];
+        const float ox = p[0] - from[0], oy = p[1] - from[1];
         const float t = cross(ox, oy, ex, ey) / denom;
         const float s = cross(ox, oy, dirAlong, dirOut) / denom;
         if (s < 0.0f || s > 1.0f || !(t > 1e-7f) || t >= best) continue;
@@ -188,51 +192,93 @@ FeatherPoint FeatherOutline::pointAt(float share) const {
 
 // ---- FeatherFlowField -------------------------------------------------------------------------
 
+constexpr float kHalfTurn = 3.14159265f;
+
+std::vector<FeatherPoint> featherFlowCurve(const FeatherFlow& line) {
+    if (line.points.size() < 2) return {};
+    std::vector<FeatherPoint> drawn = line.points;
+    if (drawn.front()[1] > drawn.back()[1]) std::reverse(drawn.begin(), drawn.end());  // drawn tip first
+    return smoothCurve(drawn);
+}
+
 FeatherFlowField::FeatherFlowField(const FeatherShape& shape) {
     for (const FeatherFlow& f : shape.flow) {
         if (f.points.size() < 2) continue;
-        std::vector<FeatherPoint> drawn = f.points;
-        if (drawn.front()[1] > drawn.back()[1]) std::reverse(drawn.begin(), drawn.end());  // drawn tip first
-        const std::vector<FeatherPoint> curve = smoothCurve(drawn);
-        // Its way at each end: the first and the last pieces long enough to have one.
-        auto heading = [&](std::size_t a, std::size_t b) {
-            return pm::atan2(curve[b][1] - curve[a][1], curve[b][0] - curve[a][0]);
-        };
-        std::size_t first = 1;
-        while (first + 1 < curve.size() && std::abs(curve[first][0] - curve[0][0]) + std::abs(curve[first][1] - curve[0][1]) < 1e-6f) ++first;
-        std::size_t last = curve.size() - 2;
-        while (last > 0 && std::abs(curve.back()[0] - curve[last][0]) + std::abs(curve.back()[1] - curve[last][1]) < 1e-6f) --last;
-        const float angle = heading(0, first);
-        const float end = heading(last, curve.size() - 1);
-        (f.side < 0 ? left_ : right_).push_back({curve.front()[0], angle, angle - end});
+        std::vector<FeatherPoint> curve;
+        for (const FeatherPoint& p : featherFlowCurve(f)) {  // (no pieces of no length: no way)
+            if (curve.empty() || std::abs(p[0] - curve.back()[0]) + std::abs(p[1] - curve.back()[1]) > 1e-6f) curve.push_back(p);
+        }
+        if (curve.size() < 2) continue;
+        // On straight from its end to its vane's outline (when it ends inside it).
+        const std::size_t n = curve.size();
+        const float endAlong = curve[n - 1][0] - curve[n - 2][0], endOut = curve[n - 1][1] - curve[n - 2][1];
+        float distance = 0.0f, at = 0.0f;
+        if (FeatherOutline(shape.outline(f.side)).hit(curve.back(), endAlong, endOut, &distance, &at)) {
+            curve.push_back({curve.back()[0] + endAlong * distance, curve.back()[1] + endOut * distance});
+        }
+        // The way each piece heads (unwound: no jumps of a whole turn), and the length to its end.
+        std::vector<float> heading(curve.size() - 1), arc(curve.size(), 0.0f);
+        for (std::size_t i = 1; i < curve.size(); ++i) {
+            float h = pm::atan2(curve[i][1] - curve[i - 1][1], curve[i][0] - curve[i - 1][0]);
+            if (i > 1) {
+                while (h - heading[i - 2] > kHalfTurn) h -= 2.0f * kHalfTurn;
+                while (h - heading[i - 2] < -kHalfTurn) h += 2.0f * kHalfTurn;
+            }
+            heading[i - 1] = h;
+            arc[i] = arc[i - 1] + std::hypot(curve[i][0] - curve[i - 1][0], curve[i][1] - curve[i - 1][1]);
+        }
+        Line line{curve.front()[0], heading.front(), {}};
+        std::size_t piece = 0;
+        for (int k = 0; k < kTurns; ++k) {
+            const float s = arc.back() * static_cast<float>(k) / static_cast<float>(kTurns - 1);
+            while (piece + 1 < heading.size() && arc[piece + 1] < s) ++piece;
+            line.turn[static_cast<std::size_t>(k)] = line.angle - heading[piece];
+        }
+        line.turn[0] = 0.0f;
+        (f.side < 0 ? left_ : right_).push_back(line);
     }
     for (std::vector<Line>* lines : {&left_, &right_}) {
         std::stable_sort(lines->begin(), lines->end(), [](const Line& a, const Line& b) { return a.along < b.along; });
     }
 }
 
-bool FeatherFlowField::at(int side, float along, float* angle, float* curl) const {
+bool FeatherFlowField::at(int side, float along, const Base& base, float* angle, Turn* turn) const {
     const std::vector<Line>& own = side < 0 ? left_ : right_;
     const std::vector<Line>& lines = !own.empty() ? own : (side < 0 ? right_ : left_);
     if (lines.empty()) return false;
+    auto t = [](int k) { return static_cast<float>(k) / static_cast<float>(kTurns - 1); };
+    // How far a line moves the params' angle and turn where it leaves the shaft, blended by f.
+    float byAngle = 0.0f;
+    Turn byTurn{};
+    auto add = [&](const Line& line, float f) {
+        float a = 0.0f, c = 0.0f;
+        base(line.along, &a, &c);
+        byAngle += (line.angle - a) * f;
+        for (int k = 0; k < kTurns; ++k) byTurn[static_cast<std::size_t>(k)] += (line.turn[static_cast<std::size_t>(k)] - c * t(k)) * f;
+    };
     if (along <= lines.front().along) {
-        *angle = lines.front().angle;
-        *curl = lines.front().curl;
-        return true;
+        add(lines.front(), 1.0f);
+    } else if (along >= lines.back().along) {
+        add(lines.back(), 1.0f);
+    } else {
+        const auto it = std::upper_bound(lines.begin(), lines.end(), along, [](float a, const Line& l) { return a < l.along; });
+        const float span = it->along - (it - 1)->along;
+        const float f = span > 0.0f ? (along - (it - 1)->along) / span : 0.0f;
+        add(*(it - 1), 1.0f - f);
+        add(*it, f);
     }
-    if (along >= lines.back().along) {
-        *angle = lines.back().angle;
-        *curl = lines.back().curl;
-        return true;
-    }
-    const auto it = std::upper_bound(lines.begin(), lines.end(), along, [](float a, const Line& l) { return a < l.along; });
-    const Line& b = *it;
-    const Line& a = *(it - 1);
-    const float span = b.along - a.along;
-    const float f = span > 0.0f ? (along - a.along) / span : 0.0f;
-    *angle = a.angle + (b.angle - a.angle) * f;
-    *curl = a.curl + (b.curl - a.curl) * f;
+    float curl = 0.0f;
+    base(along, angle, &curl);
+    *angle += byAngle;
+    for (int k = 0; k < kTurns; ++k) (*turn)[static_cast<std::size_t>(k)] = curl * t(k) + byTurn[static_cast<std::size_t>(k)];
     return true;
+}
+
+float FeatherFlowField::turnAt(const Turn& turn, float t) {
+    const float x = std::clamp(t, 0.0f, 1.0f) * static_cast<float>(kTurns - 1);
+    const int k = std::min(static_cast<int>(x), kTurns - 2);
+    const float f = x - static_cast<float>(k);
+    return turn[static_cast<std::size_t>(k)] + (turn[static_cast<std::size_t>(k + 1)] - turn[static_cast<std::size_t>(k)]) * f;
 }
 
 }  // namespace groomlab

@@ -4,6 +4,8 @@
 //   feather_shape.svg   a vane grown from lengthProfile (its tips miss the outline one would draw)
 //                       beside drawn shapes (tips on the outline; flow lines, a notch, a down zone)
 //   feather_designs.svg a Feather Designs node: shafts sharing two drawn designs by ID
+//   feather_flow.svg    one drawn vane with no flow lines, one, three, and three that curl more
+//                       toward the tip: how the barbs turn root to tip
 // Skipped without it.
 
 #include <gtest/gtest.h>
@@ -20,6 +22,7 @@
 #include "groomlab/feather_shape.h"
 #include "groomlab/graph_io.h"
 #include "groomlab/operators.h"
+#include "groomlab/ramp.h"
 #include "test_helpers.h"
 
 namespace groomlab {
@@ -209,6 +212,54 @@ TEST(FeatherPictures, DrawnShapes) {
         svg.text({7.75f, 0.25f}, "same shape, half shaft", 13.0f);
     }
     svg.write(dir / "feather_shape.svg");
+}
+
+TEST(FeatherPictures, FlowLines) {
+    const std::filesystem::path dir = pictureFolder();
+    if (dir.empty()) GTEST_SKIP() << "set GROOMLAB_FEATHER_PICTURES to a folder to write the pictures";
+    std::filesystem::create_directories(dir);
+    const float len = 2.0f;
+    Feather f({1.0f, 0.0f, 4.0f}, len);
+    Svg svg(10.0f, 3.05f, 100.0f);
+    // The contour preset's params: 55 degrees, turning from 1.2x at the root to 0.4x at the tip,
+    // 18 degrees of curl.
+    FeatherShape vane;
+    vane.right = {{0.1f, 0.0f}, {0.35f, 0.3f}, {0.75f, 0.27f}, {1.04f, 0.0f}};
+    auto grow = [&](const FeatherShape& shape, const Flat& at, const char* title) {
+        auto op = OperatorRegistry::instance().create(op::kPropagate);
+        op->params().set("count", std::int64_t{40});
+        op->params().set("segments", std::int64_t{12});
+        op->params().set("lengthRandom", 0.0);
+        op->params().set("angleRandom", 0.0);
+        op->params().set("droop", 0.0);
+        op->params().set("angle", 55.0);
+        op->params().set("angleProfile", Ramp{{0.0f, 1.2f}, {0.7f, 0.9f}, {1.0f, 0.4f}});
+        op->params().set("curl", 18.0);
+        op->params().set("shape", featherShapeToJson(shape));
+        drawBarbs(svg, f, at, *f.grow(*op));
+        drawShape(svg, f, at, shape);
+        svg.text({at[0] - 0.95f, 0.25f}, title, 13.0f);
+    };
+    auto line = [](int side, float along, std::initializer_list<FeatherPoint> rest) {
+        FeatherFlow flow{side, {{along, 0.0f}}};
+        for (const FeatherPoint& p : rest) flow.points.push_back(p);
+        return flow;
+    };
+    grow(vane, {1.2f, 2.75f}, "no flow lines: the params");
+    FeatherShape one = vane;
+    one.flow = {line(1, 0.45f, {{0.6f, 0.12f}, {0.72f, 0.2f}})};
+    grow(one, {3.6f, 2.75f}, "one line: all bent by it");
+    FeatherShape three = vane;
+    three.flow = {line(1, 0.2f, {{0.24f, 0.12f}, {0.32f, 0.24f}}), line(1, 0.5f, {{0.6f, 0.12f}, {0.72f, 0.2f}}),
+                  line(1, 0.8f, {{0.9f, 0.06f}, {0.99f, 0.09f}})};
+    grow(three, {6.0f, 2.75f}, "three lines: root to tip");
+    FeatherShape sweep = vane;
+    sweep.flow = {line(1, 0.2f, {{0.2f, 0.14f}, {0.24f, 0.27f}}), line(1, 0.5f, {{0.56f, 0.14f}, {0.75f, 0.2f}}),
+                  line(1, 0.8f, {{0.92f, 0.05f}, {1.0f, 0.05f}})};
+    sweep.flow.push_back(line(-1, 0.3f, {{0.3f, 0.12f}, {0.42f, 0.24f}}));
+    sweep.flow.push_back(line(-1, 0.7f, {{0.8f, 0.1f}, {0.92f, 0.13f}}));
+    grow(sweep, {8.4f, 2.75f}, "curl sweeps; left drawn apart");
+    svg.write(dir / "feather_flow.svg");
 }
 
 TEST(FeatherPictures, Designs) {

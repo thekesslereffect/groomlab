@@ -196,14 +196,16 @@ class FeatherCanvas(QtWidgets.QWidget):
                     on = self._lit("outline_point", k, side if drawn else -side)
                     r = 6.0 if on else 4.0
                     p.drawRect(QtCore.QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r))
+            flow_curves = core.feather_flow_curves(self.shape)  # the smooth curves the barbs run along
             for li, line in enumerate(shape.get("flow", [])):
                 on = self._lit("flow_point", li)
                 sign = -1.0 if line.get("side", 1) < 0 else 1.0
                 pts = [self.to_screen((q[0], q[1] * sign)) for q in line.get("points", [])]
-                if len(pts) < 2:
+                curve = [self.to_screen((q[0], q[1] * sign)) for q in flow_curves[li]] if li < len(flow_curves) else []
+                if len(pts) < 2 or len(curve) < 2:
                     continue
-                path = QtGui.QPainterPath(pts[0])
-                for q in pts[1:]:
+                path = QtGui.QPainterPath(curve[0])
+                for q in curve[1:]:
                     path.lineTo(q)
                 p.setPen(QtGui.QPen(flow, 3.0 if on else 2.0))
                 p.setBrush(QtCore.Qt.NoBrush)

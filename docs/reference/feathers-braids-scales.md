@@ -424,10 +424,15 @@ Curl, Width, HairColor, Clump, Cards...) shape and color them like hair.
     on its vane's outline laid flat (a barb keeps its shape at any length, so the length is where
     a ray from its root, its tip's way, crosses the outline). A side without an outline takes the
     other's; barbs `around` take the right's. `lengthRandom` still varies them.
-  - **Flow lines** (`flow`): barbs drawn on a vane from the shaft out. The barbs near one leave
-    the shaft at its angle and curl as it turns; between two lines linearly, past the first and
-    last the nearest's; a vane without lines takes the other's. No lines: `angle` and `curl` (with
-    their profiles) as ever.
+  - **Flow lines** (`flow`): barbs drawn on a vane from the shaft out (the smooth curve through
+    their points, `featherFlowCurve`). A barb leaving the shaft where a line does runs along it,
+    turning as the line turns along its length, and on straight past its end to the outline. The
+    lines bend the params' `angle` and `curl` (with their profiles) rather than replace them: a
+    line sets the barbs where it leaves the shaft; between two lines the params are moved by what
+    each moves them, blended linearly; past the first and the last, moved as much as the nearest
+    line moves them, so one line turns the whole vane as it turns the barbs near it, and they keep
+    changing root to tip as the params have them. A vane without lines takes the other's. No
+    lines: `angle` and `curl` as ever.
   - **Notches** (`notches`): places on a vane's outline (0 its start .. 1 its end, by arc
     length) where it parts as a V: the barbs whose tips reach the outline near one turn away
     from it about their roots, their tips staying on the outline, leaving a gap of `width` (a
@@ -546,7 +551,9 @@ does. Ctrl+Z and Ctrl+Shift+Z in the window are the host's Undo and Redo.
   the wheel over it widens it, right-click removes it.
 - **Down:** click or drag where the down zone ends (the dashed line); right-click it for none.
 - **Mirror** draws one vane for both (off: the left drawn on its own, from a copy). **Trace** draws
-  the shape from the barbs the design's params grow; **Clear** goes back to those params.
+  the shape from the barbs the design's params grow (`traceFeatherShape`: the outline through
+  their tips from where the down zone starts, three flow lines along barbs over each vane to bend
+  from there, the down line); **Clear** goes back to those params.
 - The side column picks the node and the design; **+** adds a design from a feather preset (the
   next ID, fitted to the scalp), the bin removes the picked one (the last stays); the picked
   design's **Name** and **Share** (its weight in PickDesign's `designs`) are edited under the list.
@@ -555,7 +562,7 @@ Everything the canvas does is core (`engine/core/include/groomlab/feather_design
 press hits, `featherShapeHit`; every edit, `moveFeatherOutlinePoint`, `addFeatherFlowLine`,
 `addFeatherNotch`, `setFeatherDown`...; the preview, `featherDesignPreview`; the trace,
 `traceFeatherShape`), so every host's canvas edits alike: the app's window, Maya's
-(`groomlab.ui.feather_designer_window`, through Python's `groomlab_core.feather_shape_hit`,
+(`groomlab.ui.feather_designer_window`, through Python's `groomlab_core.feather_shape_hit`, `feather_flow_curves`,
 `feather_shape_edit`, `feather_design_preview`, `trace_feather_design`) and Blender's
 (`feather_window.py`, through the helper's `feather_canvas` command) only draw it and send the
 edits through the Feather Designs edits below. Maya scripts edit the designs with

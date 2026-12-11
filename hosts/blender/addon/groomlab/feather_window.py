@@ -86,6 +86,7 @@ class Model(object):
         self.status = ""
         self.shape = ""
         self.curves = {}         # side -> the outline's curve [(along, out)]
+        self.flow_curves = []    # each flow line's smooth curve [(along, out)], as the shape's "flow"
         self.notch_points = []   # each notch's place on its outline (along, x)
         self.preview = EMPTY_PREVIEW
         self.batch = None        # the preview's lines, one batch (canvas space)
@@ -141,11 +142,12 @@ def refresh(context=None, force=False):
 def set_shape_shown(text):
     """The canvas's shape (its outlines and notches, from the core) without editing the design."""
     model.shape = text or ""
-    model.curves, model.notch_points = {}, []
+    model.curves, model.notch_points, model.flow_curves = {}, [], []
     if not model.shape:
         return
     for side in (-1, 1):
         model.curves[side] = [tuple(p) for p in _canvas("outline", shape=model.shape, side=side)["points"]]
+    model.flow_curves = [[tuple(p) for p in c] for c in _canvas("flow_curves", shape=model.shape)["curves"]]
     for n in json.loads(model.shape).get("notches", []):
         side = -1 if n.get("side", 1) < 0 else 1
         at = _canvas("outline_point", shape=model.shape, side=side, share=n.get("at", 0.5))["point"]
@@ -475,12 +477,13 @@ class FeatherCanvas(uikit.Widget):
                     cx, cy = self.to_screen((q[0], q[1] * side))
                     r = 4 * s
                     p.rect((cx - r, cy - r, 2 * r, 2 * r), red if drawn else t.panel, 1 * s, red, 1.4 * s)
-            for line in shape.get("flow", []):
+            for li, line in enumerate(shape.get("flow", [])):
                 sign = -1.0 if line.get("side", 1) < 0 else 1.0
                 pts = [self.to_screen((q[0], q[1] * sign)) for q in line.get("points", [])]
-                if len(pts) < 2:
+                curve = model.flow_curves[li] if li < len(model.flow_curves) else []
+                if len(pts) < 2 or len(curve) < 2:
                     continue
-                p.lines(pts, blue, 2.0)
+                p.lines([self.to_screen((q[0], q[1] * sign)) for q in curve], blue, 2.0)  # the smooth curve
                 for cx, cy in pts:
                     r = 3.5 * s
                     p.rect((cx - r, cy - r, 2 * r, 2 * r), blue, r)

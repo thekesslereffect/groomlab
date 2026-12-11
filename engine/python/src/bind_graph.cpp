@@ -204,6 +204,25 @@ void bindGraph(py::module_& m) {
         py::arg("text"), py::arg("side") = 1,
         "A drawn feather's vane outline (side -1 left, 1 right; a side not drawn takes the other's) as the barbs "
         "meet it: [(along, out)] in shaft lengths, root first; [] none.");
+    m.def(
+        "feather_flow_curves",
+        [](const std::string& text) {
+            FeatherShape shape;
+            try {
+                shape = featherShapeFromJson(text);
+            } catch (const std::runtime_error& e) {
+                throw py::value_error(std::string("not a feather shape: ") + e.what());
+            }
+            std::vector<std::vector<std::pair<float, float>>> out;
+            for (const FeatherFlow& line : shape.flow) {
+                out.emplace_back();
+                for (const FeatherPoint& p : featherFlowCurve(line)) out.back().emplace_back(p[0], p[1]);
+            }
+            return out;
+        },
+        py::arg("text"),
+        "A drawn feather's flow lines, each as the smooth curve the barbs near it run along: (along, out) from the "
+        "shaft, out toward the line's side (in the order of the shape's 'flow').");
     // The Feather Designer's canvas (feather_designer.h): shapes as their text ('' none), canvas
     // places as (along, x), x signed (+ the right vane); each edit returns the shape's new text.
     {

@@ -312,28 +312,50 @@ FeatherPreview featherDesignPreview(const std::string& designParams, const std::
     return out;
 }
 
-FeatherShape traceFeatherShape(const FeatherPreview& preview, int handles) {
+FeatherShape traceFeatherShape(const FeatherPreview& preview, int handles, int flowLines) {
     FeatherShape shape;
     const int between = std::clamp(handles, 1, 8);
-    float downTo = 0.0f;
+    const int lines = std::clamp(flowLines, 0, 8);
+    // The down zone: from where the first down barb leaves the shaft to where the last does.
+    float downFrom = std::numeric_limits<float>::infinity(), downTo = 0.0f;
+    for (std::size_t i = 0; i < preview.lines.size(); ++i) {
+        if (preview.kinds[i] != FeatherPreview::down || preview.lines[i].size() < 2) continue;
+        downFrom = std::min(downFrom, preview.lines[i].front()[0]);
+        downTo = std::max(downTo, preview.lines[i].front()[0]);
+    }
+    std::vector<FeatherFlow> leftFlow, rightFlow;
     for (const int side : {-1, 1}) {
         // The side's vane barbs (by where their tips lie), by where they leave the shaft.
-        std::vector<std::pair<float, FeatherPoint>> tips;  // (root along, tip as (along, out))
+        struct Tip {
+            float first;         // where it leaves the shaft
+            FeatherPoint second;  // its tip, (along, out)
+            std::size_t line;    // its line in the preview
+        };
+        std::vector<Tip> tips;
         for (std::size_t i = 0; i < preview.lines.size(); ++i) {
             const std::vector<CanvasPoint>& line = preview.lines[i];
             if (line.size() < 2) continue;
             const CanvasPoint& tip = line.back();
-            if (preview.kinds[i] == FeatherPreview::down) {
-                downTo = std::max(downTo, line.front()[0]);
-                continue;
-            }
             if (preview.kinds[i] != FeatherPreview::barb || (tip[1] < 0.0f) != (side < 0)) continue;
-            tips.push_back({line.front()[0], {tip[0], std::abs(tip[1])}});
+            tips.push_back({line.front()[0], {tip[0], std::abs(tip[1])}, i});
         }
         if (tips.empty()) continue;
         std::sort(tips.begin(), tips.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        // Flow lines along barbs spread over the vane (not its first and last): from the shaft
+        // through the barb's points a third and two thirds along, to its tip.
+        for (int k = 1; k <= lines && tips.size() >= 3; ++k) {
+            const auto at = static_cast<std::size_t>(std::lround(static_cast<double>(k) / (lines + 1) * static_cast<double>(tips.size() - 1)));
+            const std::vector<CanvasPoint>& barb = preview.lines[tips[at].line];
+            FeatherFlow flow{side, {{barb.front()[0], 0.0f}}};
+            for (const std::size_t p : {barb.size() / 3, (2 * barb.size()) / 3, barb.size() - 1}) {
+                if (p == 0) continue;
+                const FeatherPoint q{barb[p][0], std::abs(barb[p][1])};
+                if (std::abs(q[0] - flow.points.back()[0]) + std::abs(q[1] - flow.points.back()[1]) > 1e-4f) flow.points.push_back(q);
+            }
+            if (flow.points.size() >= 2) (side < 0 ? leftFlow : rightFlow).push_back(std::move(flow));
+        }
         std::vector<FeatherPoint>& points = pointsOf(shape, side);
-        points.push_back({tips.front().first, 0.0f});
+        points.push_back({std::min(tips.front().first, downFrom), 0.0f});  // (from the down zone's start: down grows there)
         for (int k = 1; k <= between; ++k) {
             const auto at = static_cast<std::size_t>(std::lround(static_cast<double>(k) / (between + 1) * static_cast<double>(tips.size() - 1)));
             points.push_back(tips[at].second);
@@ -347,6 +369,8 @@ FeatherShape traceFeatherShape(const FeatherPreview& preview, int handles) {
         }
         if (same) shape.left.clear();
     }
+    shape.flow = std::move(rightFlow);
+    if (shape.left.size() >= 2 || shape.right.size() < 2) shape.flow.insert(shape.flow.end(), leftFlow.begin(), leftFlow.end());
     if (!shape.empty() && downTo > 0.0f) shape.down = std::min(1.0f, downTo);
     return shape;
 }

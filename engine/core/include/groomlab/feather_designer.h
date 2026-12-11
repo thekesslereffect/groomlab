@@ -103,8 +103,10 @@ FeatherPreview featherDesignPreview(const std::string& designParams, const std::
                                     float shaftLength = 1.0f);
 
 // A shape drawn from a preview's barbs: each vane's outline through its barbs' tips (`handles`
-// points between where its first barb leaves the shaft and its tip), one side when the two match
-// (mirrored), the down zone where the down barbs end. Empty for a preview with no vane barbs.
-FeatherShape traceFeatherShape(const FeatherPreview& preview, int handles = 4);
+// points between where its first barb leaves the shaft and its tip), `flowLines` flow lines along
+// barbs spread over each vane (how they turn root to tip, to bend from there), one side when the
+// two match (mirrored), the down zone where the down barbs end. Empty for a preview with no vane
+// barbs.
+FeatherShape traceFeatherShape(const FeatherPreview& preview, int handles = 4, int flowLines = 3);
 
 }  // namespace groomlab

@@ -84,7 +84,9 @@ struct Barb {
     int group = 0;        // its split within the vane (0-based; a down barb: the vane's last)
     bool kept = true;     // false: thinned out of the preview (still shapes its split)
     bool down = false;    // a barb of the down zone: soft and curly, in no split
-    float bend = 0.0f;    // radians it curls within the vane over its length
+    float bend = 0.0f;    // radians it curls within the vane over its length (evenly)
+    bool turned = false;  // a shape's flow lines turn it: by `turn` along its length, not `bend`
+    FeatherFlowField::Turn turn{};
     std::size_t points = 0;
     float tipAlong = 0.0f, tipAcross = 0.0f;  // its tip in the feather laid flat, from its root (scene units)
     float outlineAt = -1.0f;  // with a shape: where its tip reaches its vane's outline (0 start .. 1 end)
@@ -114,7 +116,7 @@ struct ShaftPlan {
 // shaft toward the barb's side) and out of it (rise, toward the vane's normal); a down barb adds
 // its frizz, `kink` (radians in and out of the vane, summed from the root).
 void barbTurn(const Barb& b, float t, float lift, float droop, float kinkIn, float kinkOut, float* theta, float* rise) {
-    *theta = b.angle - b.bend * t + (b.side == 0 ? droop * t : 0.0f) + kinkIn;
+    *theta = b.angle - (b.turned ? FeatherFlowField::turnAt(b.turn, t) : b.bend * t) + (b.side == 0 ? droop * t : 0.0f) + kinkIn;
     *rise = (b.side == 0 ? 0.0f : lift - droop * t) + kinkOut;
 }
 
@@ -531,12 +533,16 @@ public:
                 }
                 const float vaneFrom = vaneDown ? vaneDownTo : from;
                 const int downHere = vaneDown ? perDown : 0;
-                // The barbs' angle and curl where they leave the shaft (radians): a shape's flow
-                // lines, else the params'.
-                auto flowAt = [&](float u, float* angle, float* bend) {
-                    if (shaped && flow.at(side, u, angle, bend)) return;
+                // The barbs' angle and curl where they leave the shaft (radians): the params',
+                // bent by a shape's flow lines.
+                const FeatherFlowField::Base paramsAt = [&](float u, float* angle, float* bend) {
                     *angle = baseAngle * angleProfile(u);
                     *bend = curl * curlProfile(u);
+                };
+                // (A barb the flow lines turn: `turn` set, `turned` true.)
+                auto flowAt = [&](float u, float* angle, float* bend, FeatherFlowField::Turn* turn, bool* turned) {
+                    *turned = shaped && flow.at(side, u, paramsAt, angle, turn);
+                    if (!*turned) paramsAt(u, angle, bend);
                 };
                 // A shape's barb as long as puts its tip, curled as designed, on the outline (its
                 // place there in outlineAt): false when it misses it.
@@ -587,13 +593,17 @@ public:
                     const float lengthVary = 1.0f + std::max(lengthRandom, 0.25f) * rng.uniform(-1.0f, 1.0f);
                     const float angleVary = std::max(angleRandom, 15.0f * kDegrees) * rng.uniform(-1.0f, 1.0f);
                     float angle = 0.0f, bend = 0.0f;
-                    flowAt(b.u, &angle, &bend);
+                    FeatherFlowField::Turn turn{};
+                    bool turned = false;
+                    flowAt(b.u, &angle, &bend, &turn, &turned);
                     if (shaped) {
                         // As long as the vane's barb there would be (to the outline), times downLength.
                         Barb vaneBarb = b;
                         vaneBarb.down = false;
                         vaneBarb.angle = angle;
                         vaneBarb.bend = bend;
+                        vaneBarb.turned = turned;
+                        vaneBarb.turn = turn;
                         vaneBarb.points = barbPoints;
                         if (!reachOutline(vaneBarb)) continue;
                         b.length = vaneBarb.length * downLength * lengthVary;
@@ -620,7 +630,7 @@ public:
                     const float lengthVary = 1.0f + lengthRandom * rng.uniform(-1.0f, 1.0f);
                     const float angleVary = angleRandom * rng.uniform(-1.0f, 1.0f);
                     float angle = 0.0f, bend = 0.0f;
-                    flowAt(b.u, &angle, &bend);
+                    flowAt(b.u, &angle, &bend, &b.turn, &b.turned);
                     b.angle = angle + angleVary;
                     b.spin = around ? phase + kGoldenAngle * static_cast<float>(i) : 0.0f;
                     b.bend = bend;

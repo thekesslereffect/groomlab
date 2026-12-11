@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <map>
 #include <set>
@@ -791,6 +792,82 @@ TEST(Propagate, ShapeFlowLinesSetTheAngle) {
         const Vec3f d0 = pts[1] - pts[0], d1 = pts[n - 1] - pts[n - 2];
         EXPECT_GT(std::atan2(d0.z * side, d0.x), std::atan2(d1.z * side, d1.x) + 0.2f);
     }
+}
+
+TEST(Propagate, ShapeFlowLinesBendTheParamsAngle) {
+    // The params turn the barbs from 60 degrees at the root to 20 at the tip. One straight line at
+    // 0.5 along, at 25 degrees (the params give 40 there): every barb turns 15 degrees toward the
+    // tip, still changing root to tip as the params have it. Two more lines, at 0.2 and 0.8, set
+    // the barbs there and blend what they move between.
+    OneShaft f;
+    auto op = f.propagate();
+    FeatherShape shape;
+    shape.right = {{0.0f, 0.0f}, {0.2f, 0.4f}, {0.8f, 0.4f}, {1.2f, 0.0f}};
+    const float deg = kPi / 180.0f;
+    auto straight = [&](float along, float degrees) {
+        return FeatherFlow{1, {{along, 0.0f}, {along + 0.2f * std::cos(degrees * deg), 0.2f * std::sin(degrees * deg)}}};
+    };
+    shape.flow = {straight(0.5f, 25.0f)};
+    op->params().set("shape", featherShapeToJson(shape));
+    op->params().set("angle", 60.0);
+    op->params().set("angleProfile", Ramp::linear(1.0f, 1.0f / 3.0f));
+    op->params().set("curl", 0.0);
+    auto angles = [&](const StrandSet& out, const std::function<float(float)>& expected) {
+        for (std::size_t s = 1; s < out.strandCount(); ++s) {
+            const Vec3f* pts = out.strandPoints(s);
+            const float u = channel(out, "shaftU", s);
+            const float side = channel(out, "side", s);
+            const Vec3f d = (pts[1] - pts[0]).normalized();
+            EXPECT_NEAR(std::atan2(d.z * side, d.x), expected(u), 2e-3f) << "at " << u;
+        }
+    };
+    auto params = [&](float u) { return (60.0f - 40.0f * u) * deg; };
+    angles(*f.run(*op), [&](float u) { return params(u) - 15.0f * deg; });
+    // Three lines: 0.2 at 60 (the params' 52: +8), 0.5 at 25 (-15), 0.8 at 28 (the params' 28: 0).
+    shape.flow = {straight(0.8f, 28.0f), straight(0.2f, 60.0f), straight(0.5f, 25.0f)};
+    op->params().set("shape", featherShapeToJson(shape));
+    angles(*f.run(*op), [&](float u) {
+        const float by = u <= 0.2f ? 8.0f : u <= 0.5f ? 8.0f - 23.0f * (u - 0.2f) / 0.3f : u <= 0.8f ? -15.0f + 15.0f * (u - 0.5f) / 0.3f : 0.0f;
+        return params(u) + by * deg;
+    });
+}
+
+TEST(Propagate, ShapeBarbsRunAlongAFlowLine) {
+    // A line that leaves the shaft steeply and sweeps toward the tip: the barb leaving the shaft
+    // where it does runs along it (the params' own even curl none here, so every barb does), and
+    // on straight past its end to the outline.
+    OneShaft f;
+    auto op = f.propagate();
+    op->params().set("count", std::int64_t{40});
+    op->params().set("segments", std::int64_t{24});
+    op->params().set("lift", 0.0);
+    FeatherShape shape;
+    shape.right = {{0.0f, 0.0f}, {0.2f, 0.5f}, {0.9f, 0.5f}, {1.2f, 0.0f}};
+    const FeatherFlow drawn{1, {{0.4f, 0.0f}, {0.42f, 0.1f}, {0.5f, 0.2f}, {0.65f, 0.26f}}};
+    shape.flow = {drawn};
+    op->params().set("shape", featherShapeToJson(shape));
+    const StrandsPtr out = f.run(*op);
+    const FeatherOutline curve(drawn.points);  // (the smooth curve through its points)
+    const std::vector<FeatherPoint>& line = curve.curve();
+    float lineLength = 0.0f;
+    for (std::size_t i = 1; i < line.size(); ++i) lineLength += std::hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+    std::size_t near = 0;
+    for (std::size_t s = 1; s < out->strandCount(); ++s) {
+        if (channel(*out, "side", s) < 0) continue;
+        if (near == 0 || std::abs(channel(*out, "shaftU", s) - 0.4f) < std::abs(channel(*out, "shaftU", near) - 0.4f)) near = s;
+    }
+    ASSERT_GT(near, 0u);
+    const Vec3f* pts = out->strandPoints(near);
+    float walked = 0.0f;
+    for (std::size_t i = 1; i < out->strandPointCount(near) && walked < lineLength; ++i) {
+        walked += (pts[i] - pts[i - 1]).length();
+        const FeatherPoint p{0.4f + (pts[i].x - pts[0].x), pts[i].z - pts[0].z};
+        float closest = std::numeric_limits<float>::infinity();
+        for (const FeatherPoint& q : line) closest = std::min(closest, std::hypot(p[0] - q[0], p[1] - q[1]));
+        EXPECT_LT(closest, 0.012f) << "point " << i << " of the barb";
+    }
+    const Vec3f& tip = pts[out->strandPointCount(near) - 1];
+    EXPECT_GT(tip.z - pts[0].z, 0.3f) << "on past the line's end, to the outline";
 }
 
 TEST(Propagate, ShapeNotchesPartTheVane) {

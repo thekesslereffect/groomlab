@@ -1634,6 +1634,15 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
         self.assertGreater(len(outline), 3)
         self.assertAlmostEqual(outline[0][0], 0.1, places=6)
         self.assertEqual(outline[0][1], 0.0)
+        # A flow line drawn tip first: its smooth curve from the shaft out, through its points.
+        flowing = gl.feather_shape_text('{"right": [[0.1, 0], [0.5, 0.3], [1, 0]], '
+                                        '"flow": [{"side": 1, "points": [[0.6, 0.2], [0.45, 0.1], [0.4, 0]]}]}')
+        curves = gl.feather_flow_curves(flowing)
+        self.assertEqual(len(curves), 1)
+        self.assertGreater(len(curves[0]), 3)
+        self.assertAlmostEqual(curves[0][0][0], 0.4, places=6)
+        self.assertAlmostEqual(curves[0][-1][1], 0.2, places=6)
+        self.assertEqual(gl.feather_flow_curves(shape), [])
         edit.set_feather_design_shape(node, "primary", shape)
         self.assertEqual(edit.feather_design_shape(node, "primary"), shape)
         edit.remove_feather_design(node, "down")

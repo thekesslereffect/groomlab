@@ -235,8 +235,11 @@ void FeatherCanvas::paintEvent(QPaintEvent*) {
             if (line.points.size() < 2) continue;
             const bool on = lit.part == FeatherPart::flowPoint && lit.index == static_cast<int>(li);
             const float sign = line.side < 0 ? -1.0f : 1.0f;
-            QPainterPath path(toScreen({line.points[0][0], line.points[0][1] * sign}));
-            for (std::size_t i = 1; i < line.points.size(); ++i) path.lineTo(toScreen({line.points[i][0], line.points[i][1] * sign}));
+            // The smooth curve the barbs run along, through its points.
+            const std::vector<FeatherPoint> curve = featherFlowCurve(line);
+            if (curve.size() < 2) continue;
+            QPainterPath path(toScreen({curve[0][0], curve[0][1] * sign}));
+            for (std::size_t i = 1; i < curve.size(); ++i) path.lineTo(toScreen({curve[i][0], curve[i][1] * sign}));
             p.setPen(QPen(flow, on ? 3.0 : 2.0));
             p.setBrush(Qt::NoBrush);
             p.drawPath(path);

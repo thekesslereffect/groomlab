@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -72,6 +73,10 @@ std::string featherShapeToJson(const FeatherShape& shape);
 // that are not finite are dropped.
 FeatherShape featherShapeFromJson(const std::string& text);
 
+// A flow line as the smooth curve through its points, from the shaft out (drawn tip first: turned
+// round), what the barbs near it run along.
+std::vector<FeatherPoint> featherFlowCurve(const FeatherFlow& line);
+
 // A vane's outline as the smooth curve through its points, for finding where barbs end.
 class FeatherOutline {
 public:
@@ -86,6 +91,8 @@ public:
     // outline: `distance` along the ray (in its direction's lengths) and `at`, the place on the
     // outline (0 its start .. 1 its end, by arc length). False when the ray misses it.
     bool hit(float along, float dirAlong, float dirOut, float* distance, float* at) const;
+    // The same from any point `from` (along, out) of the vane.
+    bool hit(const FeatherPoint& from, float dirAlong, float dirOut, float* distance, float* at) const;
     // The point `share` of the way along the outline (0 its start .. 1 its end), by arc length.
     FeatherPoint pointAt(float share) const;
     // The smooth curve, densely sampled (its first point the outline's first).
@@ -97,19 +104,35 @@ private:
 };
 
 // The flow lines as the barbs' angle (radians from the shaft toward the vane's side, where a
-// barb leaves it) and curl (radians it turns back toward the shaft's tip over its length, as
-// Propagate's curl), along the shaft: a line's own where it leaves the shaft, linear between two
-// lines, the nearest's past the first and the last.
+// barb leaves it) and turn (radians it has turned back toward the shaft's tip at each point along
+// its length), along the shaft. A line's turn is its own, drawn: the way it heads at each point of
+// its length, carried on straight past its end to the outline, so a barb leaving the shaft where
+// a line does, as long as the line (to the outline), runs along it. The lines bend the design's
+// own angle and curl (its params', which change along the shaft and curl a barb evenly): a line's
+// own where it leaves the shaft; between two lines, the params' moved by what each line moves
+// them, blended linearly; past the first and the last, the params' moved as much as the nearest
+// line moves them. So one line turns the barbs all along the vane as it turns those near it, and
+// they keep changing root to tip as the params have them; with lines all along the shaft, the
+// lines alone set them.
 class FeatherFlowField {
 public:
+    // A barb's turn at kTurns points evenly along its length (root to tip; the first 0).
+    static constexpr int kTurns = 17;
+    using Turn = std::array<float, kTurns>;
+    // The params' angle and curl at `along` (radians; a curl turns the barb evenly), what the
+    // lines bend.
+    using Base = std::function<void(float along, float* angle, float* curl)>;
     explicit FeatherFlowField(const FeatherShape& shape);
     // On `side` (-1, +1; 0: the right's) at `along`: false when no flow line was drawn (on
     // either side: a side without lines takes the other's).
-    bool at(int side, float along, float* angle, float* curl) const;
+    bool at(int side, float along, const Base& base, float* angle, Turn* turn) const;
+    // The turn `t` of the way along a barb (0 root .. 1 tip), between the points of `turn`.
+    static float turnAt(const Turn& turn, float t);
 
 private:
     struct Line {
-        float along, angle, curl;
+        float along, angle;
+        Turn turn;
     };
     std::vector<Line> left_, right_;  // sorted by along
 };

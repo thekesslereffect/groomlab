@@ -2127,6 +2127,15 @@ json Helper::run(const std::string& cmd, const json& args) {
             for (const FeatherPoint& p : outline.curve()) out.push_back({p[0], p[1]});
             return {{"points", out}};
         }
+        if (op == "flow_curves") {  // each flow line's smooth curve, (along, out) from the shaft
+            json out = json::array();
+            for (const FeatherFlow& line : shape.flow) {
+                json curve = json::array();
+                for (const FeatherPoint& p : featherFlowCurve(line)) curve.push_back({p[0], p[1]});
+                out.push_back(std::move(curve));
+            }
+            return {{"curves", out}};
+        }
         if (op == "outline_point") {
             const FeatherPoint p = FeatherOutline(shape.outline(whole("side") < 0 ? -1 : 1)).pointAt(num("share"));
             return {{"point", {p[0], p[1]}}};

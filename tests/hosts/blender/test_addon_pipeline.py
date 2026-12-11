@@ -478,6 +478,11 @@ class PipelineOpsTest(unittest.TestCase):
         preview = pipeline.feather_canvas("preview", params=designs[0]["params"], shape=notched["shape"])
         self.assertEqual(preview["error"], "")
         self.assertGreater(preview["kinds"].count("barb"), 20)
+        flowing = pipeline.feather_canvas("add_flow_line", shape=starter, stroke=[[0.4, 0.0], [0.45, 0.1], [0.6, 0.2]])
+        curves = pipeline.feather_canvas("flow_curves", shape=flowing["shape"])["curves"]
+        self.assertEqual(len(curves), 1)
+        self.assertGreater(len(curves[0]), 3)  # the smooth curve the barbs run along, from the shaft
+        self.assertAlmostEqual(curves[0][0][1], 0.0, places=6)
         # The Feather Designer window (feather_window.py): the node's designs, a handle dragged on the
         # canvas (one edit when released), Esc putting a drag back, a right-click removing a notch,
         # Mirror off and Clear; Add, Rename, Share and Remove from its side column.
