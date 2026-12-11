@@ -359,7 +359,9 @@ random size, spin, roll, stack or color, no offset), for you to add.
   height, so overlapping scales never share a depth (no z-fighting). Overlapping scales on the
   skin stack as shingles: the one upstream along the flow lies on top and turns about the line
   across its root, its tip up over those under it (at most about 35 degrees; never rolled to a
-  side, so the rows stay even). Where scales overlap, that is more than the lift. A root never leaves the skin: where no
+  side, so the rows stay even). `lift` is added after that, about the same line: every scale
+  turns up by the same angle over how it rests, whatever its size or the size of the one under
+  it. A root never leaves the skin: where no
   tilt clears the scales under it (roots nearer together than the plates are thick over that tilt,
   side by side or crowded), it cuts into them a little at its root, mostly under the scales over
   it, rather than floating over them.

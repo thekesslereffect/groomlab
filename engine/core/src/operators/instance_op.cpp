@@ -347,7 +347,7 @@ public:
                     .soft(0, 1)
                     .adv()
                     .when("shape", {"plates"}),
-                ParamSpec{"lift", 0.0, "Degrees each tip turns up off the skin, along the flow (on top of tile's rise; mappable)",
+                ParamSpec{"lift", 0.0, "Degrees each tip turns up off the skin, along the flow, over how it rests on the scales under it: the same angle for every scale, whatever its size (on top of tile's rise) (mappable)",
                           "angle"}
                     .soft(-90, 90)
                     .when("shape", {"plates"}),
@@ -359,7 +359,7 @@ public:
                     .soft(0, 2)
                     .when("shape", {"plates"}),
                 ParamSpec{"stack", 0.02, "A random height of their own, a fraction of the plate's: overlapping scales "
-                                         "never share a depth (no z-fighting; mappable)", "fraction"}
+                                         "never share a depth, no z-fighting (mappable)", "fraction"}
                     .range(0, 1)
                     .soft(0, 0.2)
                     .adv()
@@ -390,7 +390,7 @@ public:
                 ParamSpec{"scaleRandom", 0.1, "Each scale's size up to this share more or less, at random (mappable)", "fraction"}
                     .range(0, 1)
                     .in("Random"),
-                ParamSpec{"spinRandom", 0.0, "Random turn about the skin's normal, either way, 0-1 (1: half a turn; mappable)",
+                ParamSpec{"spinRandom", 0.0, "Random turn about the skin's normal, either way, 0-1, 1: half a turn (mappable)",
                           "fraction"}
                     .range(0, 1)
                     .in("Random")

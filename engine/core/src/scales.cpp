@@ -574,6 +574,7 @@ struct StackScale {
     Vec3f root, normal, across, along;
     float plateHeight = 0.0f, plateLength = 0.0f;
     float floor = 0.0f;  // the least it stands off the skin (its offset)
+    float lift = 0.0f;   // radians its tip turns up over how it rests (the same for every scale, whatever its size)
 };
 
 // A scale's footprint over its frame on the skin: a grid over its extent, each cell's middle the
@@ -652,7 +653,6 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
     for (std::size_t k = 0; k < count; ++k) {
         if (info[k].stacks && mesh.scales[k].vertexCount > 0) stackers.push_back(static_cast<std::uint32_t>(k));
     }
-    if (stackers.size() < 2) return;
     // Each one's footprint: the rectangle its vertices span in its frame on the skin (its corners),
     // and how far that reaches from its root.
     std::vector<std::array<Vec3f, 4>> corners(count);
@@ -758,6 +758,11 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
         if (remaining[k] > 0) waiting.push({remaining[k], k});
     }
     std::vector<StackGrid> grids(count);
+    // Lifted (any of them): each one's grid as it rests as if none were (restGrids), what the lift
+    // is added over.
+    bool anyLifted = false;
+    for (const std::uint32_t k : stackers) anyLifted = anyLifted || info[k].lift != 0.0f;
+    std::vector<StackGrid> restGrids(anyLifted ? count : 0);
     std::vector<char> touched(count, 0);  // a ring turned round this round, or next to one
 
     // Settles scale k over those under it (already settled), as one rigid plate turned about its
@@ -778,102 +783,153 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
         const float gap = 0.12f * std::max(st.plateHeight, 1e-3f * st.plateLength);
         auto inFrame = [&](const Vec3f& w) { return Vec3f{w.dot(st.across), w.dot(st.along), w.dot(st.normal)}; };
         auto toWorld = [&](const Vec3f& f) { return st.across * f.x + st.along * f.y + st.normal * f.z; };
-        // The highest top under a point of it (in its frame), -infinity over none.
-        auto topUnder = [&](float x, float y) {
-            const Vec3f p = st.root + st.across * x + st.along * y;
-            float top = kNoTop;
-            for (const std::uint32_t j : below[k]) {
-                const Vec3f d = p - info[j].root;
-                top = std::max(top, grids[j].lookup(d.dot(info[j].across), d.dot(info[j].along)));
-            }
-            return top;
-        };
         std::vector<Vec3f> q(n);
         for (std::size_t v = 0; v < n; ++v) q[v] = inFrame(mesh.points[first + v] - st.root);
-        // What it must rise by where: over the tops under it (and a little), and never under the
-        // skin (nor its offset off it), at its vertices and at the middles of a grid over its
-        // underside.
-        struct Need {
-            float x, y, rise;
-        };
-        std::vector<Need> needs, skin;  // skin: what keeps each vertex off the skin (never given up)
-        skin.reserve(n);
-        needs.reserve(n + static_cast<std::size_t>(kStackColumns * kStackRows));
-        bool held = false;
-        std::vector<std::array<float, 2>> local(n);
-        float mx = 0.0f, my = 0.0f, reach = 1e-6f;
-        for (std::size_t v = 0; v < n; ++v) {
-            local[v] = {q[v].x, q[v].y};
-            mx += q[v].x;
-            my += q[v].y;
-            reach = std::max({reach, std::abs(q[v].x), std::abs(q[v].y)});
-            const float l = lift[first + v], top = topUnder(q[v].x, q[v].y);
-            skin.push_back({q[v].x, q[v].y, std::min(st.floor - l, 0.0f)});  // no lower than the skin, or than it lies
-            if (top > kNoTop) {
-                needs.push_back({q[v].x, q[v].y, std::max(st.floor - l, top + gap - l)});
-                held = held || top + gap - l > 0.0f;
-            } else if (l < st.floor + st.plateHeight) {  // near the skin (its top's vertices never are)
-                needs.push_back({q[v].x, q[v].y, st.floor - l});
-            }
-        }
-        mx /= static_cast<float>(std::max<std::size_t>(n, 1));
-        my /= static_cast<float>(std::max<std::size_t>(n, 1));
-        StackGrid under;
-        under.frame(local);
-        for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
-            const std::uint32_t* tri = &mesh.triangles[static_cast<std::size_t>(t) * 3];
-            under.raster(local[tri[0] - first], local[tri[1] - first], local[tri[2] - first], -lift[tri[0]], -lift[tri[1]], -lift[tri[2]]);
-        }
-        for (int r = 0; r < kStackRows; ++r) {
-            for (int c = 0; c < kStackColumns; ++c) {
-                const float low = -under.at(c, r);  // its underside there
-                if (!(low < std::numeric_limits<float>::infinity())) continue;  // off it
-                const float x = under.x0 + (static_cast<float>(c) + 0.5f) * under.dx, y = under.y0 + (static_cast<float>(r) + 0.5f) * under.dy;
-                const float top = topUnder(x, y);
-                if (!(top > kNoTop)) continue;  // over the skin alone: its vertices keep it off that
-                held = held || top + gap - low > 0.0f;
-                needs.push_back({x, y, top + gap - low});
-            }
-        }
-        if (!held) return;
-        // The tilt along it (c) of least cost, by a search narrowing in on it (the cost is
-        // convex in the tilt); the rise at its root, the least that meets every need: none, its root
-        // stays.
-        auto riseAt = [&](float b, float c) {
-            float a = kNoTop;
-            for (const Need& nd : needs) a = std::max(a, nd.rise - b * nd.x - c * nd.y);
-            return a;
-        };
-        // Its average rise, a little for tilting at all, much for cutting in (the rise its root
-        // would need to clear everything under it).
-        auto skinAt = [&](float b, float c) {
-            float a = kNoTop;
-            for (const Need& nd : skin) a = std::max(a, nd.rise - b * nd.x - c * nd.y);
-            return a;
-        };
-        auto cost = [&](float b, float c) {
-            return kClearWeight * reach * std::max(riseAt(b, c), 0.0f) + 1000.0f * reach * std::max(skinAt(b, c), 0.0f) + b * mx + c * my +
-                   0.02f * reach * (std::abs(b) + std::abs(c));
-        };
-        // Along it only (c: its tip up or down about the line across its root), never rolled
-        // across (b): rolled, each scale leaned its own way, and the rows came out at random.
-        const float bestB = 0.0f;
-        float bestC = 0.0f, best = cost(0.0f, 0.0f);
-        float step = kMaxTilt / 6.0f;
-        int span = 6;
-        for (int pass = 0; pass < 4; ++pass) {
-            const float c0 = bestC;
-            for (int j = -span; j <= span; ++j) {
-                const float c = std::clamp(c0 + step * static_cast<float>(j), -kMaxTilt, kMaxTilt);
-                const float e = cost(0.0f, c);
-                if (e < best - 1e-7f) {
-                    best = e;
-                    bestC = c;
+        // How it rests over the tops under it (tops: their grids), the tilt along it: none over
+        // none of them.
+        auto restOn = [&](const std::vector<StackGrid>& tops) {
+            // The highest top under a point of it (in its frame), -infinity over none.
+            auto topUnder = [&](float x, float y) {
+                const Vec3f p = st.root + st.across * x + st.along * y;
+                float top = kNoTop;
+                for (const std::uint32_t j : below[k]) {
+                    const Vec3f d = p - info[j].root;
+                    top = std::max(top, tops[j].lookup(d.dot(info[j].across), d.dot(info[j].along)));
+                }
+                return top;
+            };
+            // What it must rise by where: over the tops under it (and a little), and never under the
+            // skin (nor its offset off it), at its vertices and at the middles of a grid over its
+            // underside.
+            struct Need {
+                float x, y, rise;
+            };
+            std::vector<Need> needs, skin;  // skin: what keeps each vertex off the skin (never given up)
+            skin.reserve(n);
+            needs.reserve(n + static_cast<std::size_t>(kStackColumns * kStackRows));
+            bool held = false;
+            std::vector<std::array<float, 2>> local(n);
+            float mx = 0.0f, my = 0.0f, reach = 1e-6f;
+            for (std::size_t v = 0; v < n; ++v) {
+                local[v] = {q[v].x, q[v].y};
+                mx += q[v].x;
+                my += q[v].y;
+                reach = std::max({reach, std::abs(q[v].x), std::abs(q[v].y)});
+                const float l = lift[first + v], top = topUnder(q[v].x, q[v].y);
+                skin.push_back({q[v].x, q[v].y, std::min(st.floor - l, 0.0f)});  // no lower than the skin, or than it lies
+                if (top > kNoTop) {
+                    needs.push_back({q[v].x, q[v].y, std::max(st.floor - l, top + gap - l)});
+                    held = held || top + gap - l > 0.0f;
+                } else if (l < st.floor + st.plateHeight) {  // near the skin (its top's vertices never are)
+                    needs.push_back({q[v].x, q[v].y, st.floor - l});
                 }
             }
-            step /= 4.0f;
-            span = 4;
+            mx /= static_cast<float>(std::max<std::size_t>(n, 1));
+            my /= static_cast<float>(std::max<std::size_t>(n, 1));
+            StackGrid under;
+            under.frame(local);
+            for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
+                const std::uint32_t* tri = &mesh.triangles[static_cast<std::size_t>(t) * 3];
+                under.raster(local[tri[0] - first], local[tri[1] - first], local[tri[2] - first], -lift[tri[0]], -lift[tri[1]], -lift[tri[2]]);
+            }
+            for (int r = 0; r < kStackRows; ++r) {
+                for (int c = 0; c < kStackColumns; ++c) {
+                    const float low = -under.at(c, r);  // its underside there
+                    if (!(low < std::numeric_limits<float>::infinity())) continue;  // off it
+                    const float x = under.x0 + (static_cast<float>(c) + 0.5f) * under.dx, y = under.y0 + (static_cast<float>(r) + 0.5f) * under.dy;
+                    const float top = topUnder(x, y);
+                    if (!(top > kNoTop)) continue;  // over the skin alone: its vertices keep it off that
+                    held = held || top + gap - low > 0.0f;
+                    needs.push_back({x, y, top + gap - low});
+                }
+            }
+            // The tilt along it (c) of least cost, by a search narrowing in on it (the cost is
+            // convex in the tilt); the rise at its root, the least that meets every need: none, its root
+            // stays.
+            auto riseAt = [&](float b, float c) {
+                float a = kNoTop;
+                for (const Need& nd : needs) a = std::max(a, nd.rise - b * nd.x - c * nd.y);
+                return a;
+            };
+            // Its average rise, a little for tilting at all, much for cutting in (the rise its root
+            // would need to clear everything under it).
+            auto skinAt = [&](float b, float c) {
+                float a = kNoTop;
+                for (const Need& nd : skin) a = std::max(a, nd.rise - b * nd.x - c * nd.y);
+                return a;
+            };
+            auto cost = [&](float b, float c) {
+                return kClearWeight * reach * std::max(riseAt(b, c), 0.0f) + 1000.0f * reach * std::max(skinAt(b, c), 0.0f) + b * mx + c * my +
+                       0.02f * reach * (std::abs(b) + std::abs(c));
+            };
+            // Along it only (c: its tip up or down about the line across its root), never rolled
+            // across (b): rolled, each scale leaned its own way, and the rows came out at random.
+            float bestC = 0.0f, best = cost(0.0f, 0.0f);
+            float step = kMaxTilt / 6.0f;
+            int span = 6;
+            for (int pass = 0; pass < 4 && held; ++pass) {
+                const float c0 = bestC;
+                for (int j = -span; j <= span; ++j) {
+                    const float c = std::clamp(c0 + step * static_cast<float>(j), -kMaxTilt, kMaxTilt);
+                    const float e = cost(0.0f, c);
+                    if (e < best - 1e-7f) {
+                        best = e;
+                        bestC = c;
+                    }
+                }
+                step /= 4.0f;
+                span = 4;
+            }
+            return bestC;
+        };
+        // Then its lift on top of how it rests, the same angle for every scale whatever its size:
+        // how it rests as if nothing were lifted (over those under it as they rest), turned up by
+        // its lift, and as much more as clears them as they lie, lifted (a lift mapped lower than
+        // theirs). Lifted first, the settling tipped it back down onto the one under it, by as much
+        // as that one is thick; settled over them lifted, it took their lift and its own again.
+        // Turned down into the skin (a negative lift), it rests as it settled.
+        const float rest = restOn(anyLifted ? restGrids : grids);
+        float bestC = rest;
+        const float bestB = 0.0f;
+        if (anyLifted) {
+            float lifted = pm::tan(std::clamp(pm::atan(rest) + st.lift, -1.45f, 1.45f));
+            if (st.lift < 0.0f) {
+                float cut = kNoTop;
+                for (std::size_t v = 0; v < n; ++v) cut = std::max(cut, std::min(st.floor - lift[first + v], 0.0f) - lifted * q[v].y);
+                if (cut > 0.0f) lifted = rest;
+            }
+            bestC = std::max(lifted, below[k].empty() ? lifted : restOn(grids));
         }
+        // Its rest (as if nothing were lifted), for the scales over it.
+        auto turnBy = [](float c) {
+            // Turned so its normal is the plane's (z up to (0, -c, 1)) about its root.
+            std::array<Vec3f, 3> r{Vec3f{1, 0, 0}, Vec3f{0, 1, 0}, Vec3f{0, 0, 1}};
+            if (std::abs(c) > 1e-9f) {
+                const float cs = 1.0f / std::sqrt(1.0f + c * c), sn = std::abs(c) * cs, t = 1.0f - cs;
+                const Vec3f u{c > 0.0f ? 1.0f : -1.0f, 0.0f, 0.0f};
+                r[0] = {cs + t * u.x * u.x, t * u.x * u.y - sn * u.z, t * u.x * u.z + sn * u.y};
+                r[1] = {t * u.x * u.y + sn * u.z, cs + t * u.y * u.y, t * u.y * u.z - sn * u.x};
+                r[2] = {t * u.x * u.z - sn * u.y, t * u.y * u.z + sn * u.x, cs + t * u.z * u.z};
+            }
+            return r;
+        };
+        if (anyLifted) {
+            const auto r = turnBy(rest);
+            std::vector<std::array<float, 2>> at(n);
+            std::vector<float> high(n);
+            for (std::size_t v = 0; v < n; ++v) {
+                const Vec3f f{r[0].dot(q[v]), r[1].dot(q[v]), r[2].dot(q[v])};
+                at[v] = {f.x, f.y};
+                high[v] = lift[first + v] + f.z - q[v].z;
+            }
+            StackGrid& g = restGrids[k];
+            g.frame(at);
+            for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
+                const std::uint32_t* tri = &mesh.triangles[static_cast<std::size_t>(t) * 3];
+                g.raster(at[tri[0] - first], at[tri[1] - first], at[tri[2] - first], high[tri[0] - first], high[tri[1] - first], high[tri[2] - first]);
+            }
+        }
+        if (bestC == 0.0f) return;
         // Turned so its normal is the plane's (z up to (-b, -c, 1)) about its root.
         const Vec3f m = Vec3f{-bestB, -bestC, 1.0f}.normalized();
         Vec3f u{bestC, -bestB, 0.0f};
@@ -955,7 +1011,8 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             const StackScale& st = info[k];
             const ScaleMesh::Scale& sc = mesh.scales[k];
             const std::size_t first = sc.firstVertex, n = sc.vertexCount;
-            if (!below[k].empty()) settle(k);
+            const bool settled = !below[k].empty() || st.lift != 0.0f;
+            if (settled) settle(k);
             // Its own footprint and heights (where it now lies), for the scales over it.
             std::vector<std::array<float, 2>> local(n);
             for (std::size_t v = 0; v < n; ++v) {
@@ -968,6 +1025,7 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
                 const std::uint32_t* tri = &mesh.triangles[static_cast<std::size_t>(t) * 3];
                 grid.raster(local[tri[0] - first], local[tri[1] - first], local[tri[2] - first], lift[tri[0]], lift[tri[1]], lift[tri[2]]);
             }
+            if (anyLifted && !settled) restGrids[k] = grid;  // (unlifted, over nothing: as it lies)
         }, 1);  // a scale a task: a round is often a few scales (a long flow: each over the next)
         done += frontier.size();
         std::vector<std::uint32_t> next;
@@ -1225,7 +1283,9 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
         const Vec3f along = yLength > 0.0f ? p.y / yLength : Vec3f{0, 1, 0};
         const float plateLength = proto.length * yLength, plateHeight = proto.height * zLength;
         const float tileAngle = plateLength > 0.0f ? pm::atan2(std::max(inst.tile, 0.0f) * plateHeight, plateLength) : 0.0f;
-        const float angle = deformed ? 0.0f : inst.lift + tileAngle;
+        // (A scale that stacks takes its lift after it settles over those under it: stackOverlapping.)
+        const bool stacks = !sc.quad && inst.onSkin && !deformed && proto.mesh;
+        const float angle = deformed ? 0.0f : (stacks ? 0.0f : inst.lift) + tileAngle;
         const float ca = pm::cos(angle), sa = pm::sin(angle);
         const Vec3f yDir = along * ca + normal * sa, zDir = normal * ca - along * sa;
         // (A deformed instance's offset is in its origin already: off the strand along +X.)
@@ -1237,7 +1297,8 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
         sc.origin = p.origin + normal * raise;
         {
             StackScale& st = stackScales[k];
-            st.stacks = !sc.quad && inst.onSkin && !deformed && proto.mesh;
+            st.stacks = stacks;
+            st.lift = stacks ? inst.lift : 0.0f;
             st.root = p.origin;
             st.normal = normal;
             const Vec3f across = p.x - normal * p.x.dot(normal);
@@ -1256,7 +1317,7 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
                                         (sc.quad ? 1u : 0u) | (bend ? 2u : 0u) | (follow ? 4u : 0u) |
                                             (alongStrand ? 8u + 16u * inst.deformAxis : 0u));
         for (const Vec3f& v : {sc.x, sc.y, sc.z, sc.origin, normal}) key = hashFloat(hashFloat(hashFloat(key, v.x), v.y), v.z);
-        key = hashFloat(key, inst.offset);
+        key = hashFloat(hashFloat(key, inst.offset), stacks ? inst.lift : 0.0f);
         if (alongStrand) key = hashFloat(key, p.distance);
         if (follow || alongStrand) {
             const Vec3f* pts = strands.strandPoints(s);

@@ -426,6 +426,31 @@ float highestBase(const ScaleMesh& mesh) {
     return base;
 }
 
+// Lift turns every scale up by the same angle over how it rests, whatever its size and whatever
+// lies under it (lifted before the stacking, the stacking tipped it back down onto the one under it:
+// by that one's thickness, not the lift).
+TEST(Scales, LiftTurnsEveryScaleByTheSameAngle) {
+    const MeshPtr plane = test::makePlane(8, 4.0f);
+    auto pitches = [&](float length, double lift) {
+        // One behind the other (the upstream one over the other's base) and one alone.
+        const auto mesh = scalesOn(plane, strandsOnPlane(*plane, {{0.4f, 0, 1.0f}, {0.4f + 0.6f * length, 0, 1.05f}, {0.4f, 0, 3.0f}}, {1, 0, 0},
+                                                         length, 0.5f * length),
+                                   0.0, lift);
+        std::map<std::uint64_t, float> byStrand;
+        for (const ScaleMesh::Scale& sc : mesh->scales) byStrand[sc.strand] = std::asin(std::clamp(sc.y.normalized().y, -1.0f, 1.0f));
+        return byStrand;
+    };
+    for (const float length : {0.5f, 1.5f}) {
+        const auto flat = pitches(length, 0.0), lifted = pitches(length, 10.0);
+        ASSERT_EQ(flat.size(), 3u);
+        ASSERT_EQ(lifted.size(), 3u);
+        for (const auto& [strand, pitch] : flat) {
+            const float turned = (lifted.at(strand) - pitch) * 57.29578f;
+            EXPECT_NEAR(turned, 10.0f, 1.0f) << "length " << length << ", strand " << strand;
+        }
+    }
+}
+
 TEST(Scales, OverlappingScalesTipUpFromTheirRoots) {
     const MeshPtr plane = test::makePlane(8, 4.0f);
     std::vector<std::pair<Vec3f, Vec3f>> rays;  // straight down through the plane's middle
@@ -570,7 +595,7 @@ TEST(Scales, TheIssueSceneStacksCleanly) {
     std::printf("[ issue161 ] %zu scales, %.0f ms, %zu of %zu rays through two, deepest %.3f, highest %.2f (%.1f plates), highest base %.3f\n",
                 mesh->scales.size(), ms, crossing, rays.size(), deepest, highest, highest / plate, base);
     EXPECT_LT(base, 0.15f * plate);  // every root on the skin
-    EXPECT_LT(crossing, rays.size() / 8);  // (mostly at roots, under the scales over them)
+    EXPECT_LT(crossing, rays.size() / 7);  // (mostly at roots, under the scales over them; tipped up by the lift)
     EXPECT_LT(deepest, 2.0f * plate);
     EXPECT_LT(highest, 22.0f * plate);  // shingles a few deep, tipped up over the ones under each, not piled up
 }
