@@ -87,6 +87,7 @@ class Model(object):
         self.shape = ""
         self.curves = {}         # side -> the outline's curve [(along, out)]
         self.flow_curves = []    # each flow line's smooth curve [(along, out)], as the shape's "flow"
+        self.hover = None        # the canvas part under the pointer (the core's hit), lit a size up
         self.notch_points = []   # each notch's place on its outline (along, x)
         self.preview = EMPTY_PREVIEW
         self.batch = None        # the preview's lines, one batch (canvas space)
@@ -143,6 +144,7 @@ def set_shape_shown(text):
     """The canvas's shape (its outlines and notches, from the core) without editing the design."""
     model.shape = text or ""
     model.curves, model.notch_points, model.flow_curves = {}, [], []
+    model.hover = None  # (found again as the pointer moves: its part may be gone)
     if not model.shape:
         return
     for side in (-1, 1):
@@ -473,9 +475,10 @@ class FeatherCanvas(uikit.Widget):
                 _dashed(p, [self.to_screen((q[0], q[1] * side)) for q in curve], red, 1.6, 6 * s, 4 * s)
                 own = shape.get("left" if side < 0 else "right", [])
                 drawn = len(own) >= 2
-                for q in (own if drawn else shape.get("right" if side < 0 else "left", [])):
+                for k, q in enumerate(own if drawn else shape.get("right" if side < 0 else "left", [])):
                     cx, cy = self.to_screen((q[0], q[1] * side))
-                    r = 4 * s
+                    # (the handle under the pointer, or dragged, a size up; a mirrored image's with its own)
+                    r = (6 if self.lit("outline_point", k, side if drawn else -side) else 4) * s
                     p.rect((cx - r, cy - r, 2 * r, 2 * r), red if drawn else t.panel, 1 * s, red, 1.4 * s)
             for li, line in enumerate(shape.get("flow", [])):
                 sign = -1.0 if line.get("side", 1) < 0 else 1.0
@@ -483,19 +486,22 @@ class FeatherCanvas(uikit.Widget):
                 curve = model.flow_curves[li] if li < len(model.flow_curves) else []
                 if len(pts) < 2 or len(curve) < 2:
                     continue
-                p.lines([self.to_screen((q[0], q[1] * sign)) for q in curve], blue, 2.0)  # the smooth curve
+                on = self.lit("flow_point", li)
+                p.lines([self.to_screen((q[0], q[1] * sign)) for q in curve], blue, 3.0 if on else 2.0)  # the smooth curve
                 for cx, cy in pts:
-                    r = 3.5 * s
+                    r = (5.0 if on else 3.5) * s
                     p.rect((cx - r, cy - r, 2 * r, 2 * r), blue, r)
             k = self.scale()
-            for along, xx, side, width in model.notch_points:
+            for ni, (along, xx, side, width) in enumerate(model.notch_points):
                 cx, cy = self.to_screen((along, xx))
                 half = max(5.0 * s, width * k * 0.5)
-                p.lines([(cx + side * 7 * s, cy + half), (cx - side * 3 * s, cy), (cx + side * 7 * s, cy - half)], yellow, 2.2)
+                p.lines([(cx + side * 7 * s, cy + half), (cx - side * 3 * s, cy), (cx + side * 7 * s, cy - half)], yellow,
+                        3.4 if self.lit("notch", ni) else 2.2)
             if shape.get("down", 0.0) > 0.0:
                 a = shape["down"]
-                _dashed(p, [self.to_screen((a, -model.half_width)), self.to_screen((a, model.half_width))], t.textSoft,
-                        1.4, 8 * s, 3 * s)
+                on = self.lit("down", -1) or self.lit("down", 0)
+                _dashed(p, [self.to_screen((a, -model.half_width)), self.to_screen((a, model.half_width))],
+                        t.text if on else t.textSoft, 2.2 if on else 1.4, 8 * s, 3 * s)
         if model.stroke and len(model.stroke) > 1:
             _dashed(p, [self.to_screen(q) for q in model.stroke], t.accent, 2.0, 2 * s, 3 * s)
         if not shape and self.editable():
@@ -504,6 +510,26 @@ class FeatherCanvas(uikit.Widget):
         elif not self.editable():
             p.text("No design to draw: Add > Feathers grows a Feather Designs node", (x + 10 * s, y + h * 0.5, w - 20 * s,
                    20 * s), t.textMuted, t.small_size, "center")
+
+    def hovered(self, win, sx, sy):
+        """The part under the pointer (lit a size up, as the app's and Maya's canvases light it):
+        True when it changed."""
+        hit = None
+        if model.shape and model.drag is None and model.stroke is None and self.editable():
+            hit = self.hit(win, sx, sy)
+            if hit["part"] in ("none", "outline_span"):
+                hit = None
+        key = None if hit is None else (hit["part"], hit["side"], hit["index"])
+        old = None if model.hover is None else (model.hover["part"], model.hover["side"], model.hover["index"])
+        model.hover = hit
+        return key != old
+
+    def lit(self, part, index, side=None):
+        """Whether the dragged part, else the hovered one, is `part` `index` (on `side`, given)."""
+        h = model.drag if model.drag is not None else model.hover
+        if not h or h["part"] != part or h["index"] != index:
+            return False
+        return side is None or h["side"] == side
 
     # Editing (the core's)
     def _apply(self, op, **args):
@@ -886,6 +912,14 @@ class GROOMLAB_GT_feather_designer(bpy.types.Gizmo):
         hover = widget.id if widget is not None else None
         if hover != state.hover:
             state.hover_since = time.time()
+            context.region.tag_redraw()
+        # The canvas part under the pointer, lit a size up (none off the canvas).
+        canvas = widget if isinstance(widget, FeatherCanvas) else None
+        moved = (x, y) != state.mouse
+        if canvas is not None and moved and canvas.hovered(win, x, y):
+            context.region.tag_redraw()
+        elif canvas is None and model.hover is not None:
+            model.hover = None
             context.region.tag_redraw()
         state.hover, state.mouse = hover, (x, y)
         return 0 if inside else -1

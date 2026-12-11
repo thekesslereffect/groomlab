@@ -538,7 +538,10 @@ on the current groom; Blender's drawn over the 3D view, as the GroomLab window i
 Feather Designs node's designs flat: the shaft up the middle (root at the bottom), the picked
 design's barbs as it grows them on one shaft as long as the node's shafts (`featherShaftLength`:
 the Scatter's length, so a design shaped by its params shows as it grows on the groom, in any
-scene's units; in its own colors), and its drawn shape over them. Every drag shows its barbs as it
+scene's units; in its own colors), and its drawn shape over them. The drawing shapes the design's
+vane (`withFeatherShape`: its first Propagate growing off the design's own shafts); its other
+Propagates (the afterfeather's fluff, barbules on it) keep their params, and Trace reads the vane's
+barbs alone (the preview's `vane`). Every drag shows its barbs as it
 goes and is one undo step when released; Esc (or a right-click) during a drag puts it back. The
 part under the pointer is lit; Delete (or Backspace; X in Blender) removes it, as a right-click
 does. Ctrl+Z and Ctrl+Shift+Z in the window are the host's Undo and Redo.

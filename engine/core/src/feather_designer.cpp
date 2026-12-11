@@ -253,7 +253,9 @@ FeatherShape starterFeatherShape() {
 FeatherPreview featherDesignPreview(const std::string& designParams, const std::optional<std::string>& shapeJson, float shaftLength) {
     FeatherPreview out;
     try {
-        const std::string params = shapeJson ? withFeatherShape(designParams, *shapeJson) : designParams;
+        // (Its vane's barbs told apart by a groupId none sets: groupId's last.)
+        constexpr int kVaneGroup = (1 << 20) - 1;
+        const std::string params = withFeatherVaneGroup(shapeJson ? withFeatherShape(designParams, *shapeJson) : designParams, kVaneGroup);
         const std::unique_ptr<Operator> design = operatorFromJson(op::kCompound, params);
         const float length = shaftLength > 0.0f && std::isfinite(shaftLength) ? shaftLength : 1.0f;
         // A flat scalp (normal +Y) under one straight shaft along +X: its right vane toward +Z.
@@ -277,6 +279,7 @@ FeatherPreview featherDesignPreview(const std::string& designParams, const std::
         }
         const std::vector<float>* isShaft = barbs->strandChannel("isShaft");
         const std::vector<float>* isDown = barbs->strandChannel("isDown");
+        const std::vector<float>* group = barbs->strandChannel("groupId");
         std::array<const std::vector<float>*, 3> strandColor{}, pointColor{};
         bool colored = false;
         for (int k = 0; k < 3; ++k) {
@@ -304,6 +307,7 @@ FeatherPreview featherDesignPreview(const std::string& designParams, const std::
                                 : isDown && (*isDown)[s] > 0.5f ? FeatherPreview::down
                                                                 : FeatherPreview::barb);
             if (colored) out.colors.push_back(std::move(colors));
+            out.vane.push_back(!group || (*group)[s] == static_cast<float>(kVaneGroup) ? 1 : 0);
         }
     } catch (const std::exception& e) {
         out = FeatherPreview{};
@@ -316,10 +320,11 @@ FeatherShape traceFeatherShape(const FeatherPreview& preview, int handles, int f
     FeatherShape shape;
     const int between = std::clamp(handles, 1, 8);
     const int lines = std::clamp(flowLines, 0, 8);
+    auto ofVane = [&](std::size_t i) { return i >= preview.vane.size() || preview.vane[i] != 0; };
     // The down zone: from where the first down barb leaves the shaft to where the last does.
     float downFrom = std::numeric_limits<float>::infinity(), downTo = 0.0f;
     for (std::size_t i = 0; i < preview.lines.size(); ++i) {
-        if (preview.kinds[i] != FeatherPreview::down || preview.lines[i].size() < 2) continue;
+        if (preview.kinds[i] != FeatherPreview::down || preview.lines[i].size() < 2 || !ofVane(i)) continue;
         downFrom = std::min(downFrom, preview.lines[i].front()[0]);
         downTo = std::max(downTo, preview.lines[i].front()[0]);
     }
@@ -336,7 +341,7 @@ FeatherShape traceFeatherShape(const FeatherPreview& preview, int handles, int f
             const std::vector<CanvasPoint>& line = preview.lines[i];
             if (line.size() < 2) continue;
             const CanvasPoint& tip = line.back();
-            if (preview.kinds[i] != FeatherPreview::barb || (tip[1] < 0.0f) != (side < 0)) continue;
+            if (preview.kinds[i] != FeatherPreview::barb || !ofVane(i) || (tip[1] < 0.0f) != (side < 0)) continue;
             tips.push_back({line.front()[0], {tip[0], std::abs(tip[1])}, i});
         }
         if (tips.empty()) continue;

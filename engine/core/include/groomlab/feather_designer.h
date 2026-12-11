@@ -92,6 +92,9 @@ struct FeatherPreview {
     std::vector<Kind> kinds;
     // Each line's points' colors (linear RGB; empty: the design colors none).
     std::vector<std::vector<std::array<float, 3>>> colors;
+    // Each line: whether the design's vane grew it (feather_designs.h withFeatherShape: what its
+    // drawing shapes), not another of its Propagates (an afterfeather's fluff, barbules).
+    std::vector<unsigned char> vane;
     std::string error;  // why the design grew nothing ("" it did)
 };
 
@@ -102,7 +105,7 @@ struct FeatherPreview {
 FeatherPreview featherDesignPreview(const std::string& designParams, const std::optional<std::string>& shapeJson = std::nullopt,
                                     float shaftLength = 1.0f);
 
-// A shape drawn from a preview's barbs: each vane's outline through its barbs' tips (`handles`
+// A shape drawn from a preview's vane's barbs (FeatherPreview::vane): each vane's outline through its barbs' tips (`handles`
 // points between where its first barb leaves the shaft and its tip), `flowLines` flow lines along
 // barbs spread over each vane (how they turn root to tip, to bend from there), one side when the
 // two match (mirrored), the down zone where the down barbs end. Empty for a preview with no vane

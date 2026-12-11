@@ -201,6 +201,41 @@ TEST(FeatherDesigner, TraceTheBarbsIntoAShape) {
     EXPECT_EQ(featherShapeOf(contour), "");
 }
 
+TEST(FeatherDesigner, OnlyTheVaneIsDrawn) {
+    // The afterfeather design: a vane, a fluffy afterfeather off the same shafts, and barbules on
+    // the fluff. The drawing shapes the vane alone; the preview tells its barbs apart; a trace
+    // reads them only, and grown from it the fluff is as its params grow it.
+    const std::string params = presetDesign("afterfeather");
+    const std::string shaped = withFeatherShape(params, featherShapeToJson(starterFeatherShape()));
+    EXPECT_EQ(featherShapeOf(shaped), featherShapeToJson(starterFeatherShape()));
+    int withShape = 0;
+    const json design = json::parse(shaped);
+    for (const json& n : design["definition"]["graph"]["nodes"]) {
+        if (n.value("type", std::string()) != "Propagate") continue;
+        const bool has = !n["params"].value("shape", std::string()).empty();
+        withShape += has ? 1 : 0;
+        EXPECT_EQ(has, n.value("name", std::string()) == "vane") << n.value("name", std::string());
+    }
+    EXPECT_EQ(withShape, 1);
+    const FeatherPreview plain = featherDesignPreview(params, std::nullopt, 0.8f);
+    ASSERT_EQ(plain.error, "");
+    ASSERT_EQ(plain.vane.size(), plain.lines.size());
+    auto count = [](const FeatherPreview& p, bool vane) {
+        int n = 0;
+        for (std::size_t i = 0; i < p.lines.size(); ++i) n += p.kinds[i] != FeatherPreview::shaft && (p.vane[i] != 0) == vane ? 1 : 0;
+        return n;
+    };
+    EXPECT_GT(count(plain, true), 40);
+    EXPECT_GT(count(plain, false), 40);
+    const FeatherShape traced = traceFeatherShape(plain);
+    ASSERT_FALSE(traced.empty());
+    // (Its outline through the vane's tips: the vane starts a fifth up the shaft, the fluff below.)
+    EXPECT_GT(traced.outline(1).front()[0], 0.15f);
+    const FeatherPreview again = featherDesignPreview(params, featherShapeToJson(traced), 0.8f);
+    ASSERT_EQ(again.error, "");
+    EXPECT_EQ(count(again, false), count(plain, false)) << "the fluff as its params grow it";
+}
+
 // With GROOMLAB_FEATHER_PICTURES set to a folder, feather_trace.svg there: each preset design as
 // its params grow it (gray) under the shape traced from it as it grows (dark; its flow lines blue,
 // its outline red). For looking at, not checking.

@@ -229,24 +229,58 @@ void propagatesIn(json& params, std::vector<json*>* out) {
     }
 }
 
+// The design's vane's params (featherShapeOf): the first Propagate of its own graph whose shafts
+// come straight from one of its Inputs, else its first Propagate (nullptr: none).
+json* vaneIn(json& params) {
+    std::vector<json*> propagates;
+    propagatesIn(params, &propagates);
+    if (propagates.empty()) return nullptr;
+    json& graph = params["definition"]["graph"];
+    std::set<std::string> inputs;
+    for (const json& node : graph["nodes"]) {
+        if (node.is_object() && node.value("type", std::string()) == "Input") inputs.insert(node.value("name", std::string()));
+    }
+    std::set<std::string> fed;  // the Propagates whose shafts an Input feeds
+    if (graph.contains("connections") && graph["connections"].is_array()) {
+        for (const json& c : graph["connections"]) {
+            if (!c.is_object() || !inputs.count(c.value("from", std::string()))) continue;
+            if (c.value("input", std::string("shafts")) == "shafts") fed.insert(c.value("to", std::string()));
+        }
+    }
+    for (json& node : graph["nodes"]) {
+        if (node.is_object() && node.value("type", std::string()) == "Propagate" && fed.count(node.value("name", std::string()))) {
+            return &node["params"];
+        }
+    }
+    return propagates.front();
+}
+
 }  // namespace
 
 std::string featherShapeOf(const std::string& designParams) {
     json params = parsed(designParams, "the design's params");
-    std::vector<json*> propagates;
-    propagatesIn(params, &propagates);
-    for (const json* p : propagates) {
-        return p->contains("shape") && (*p)["shape"].is_string() ? (*p)["shape"].get<std::string>() : std::string();
-    }
-    return {};
+    const json* vane = vaneIn(params);
+    return vane && vane->contains("shape") && (*vane)["shape"].is_string() ? (*vane)["shape"].get<std::string>() : std::string();
 }
 
 std::string withFeatherShape(const std::string& designParams, const std::string& shapeJson) {
     json params = parsed(designParams, "the design's params");
+    json* vane = vaneIn(params);
+    if (!vane) throw GraphError("the design grows no barbs (no Propagate) to shape");
     std::vector<json*> propagates;
     propagatesIn(params, &propagates);
-    if (propagates.empty()) throw GraphError("the design grows no barbs (no Propagate) to shape");
-    for (json* p : propagates) (*p)["shape"] = shapeJson;
+    for (json* p : propagates) {
+        if (p != vane && p->contains("shape")) p->erase("shape");
+    }
+    (*vane)["shape"] = shapeJson;
+    return params.dump();
+}
+
+std::string withFeatherVaneGroup(const std::string& designParams, int groupId) {
+    json params = parsed(designParams, "the design's params");
+    json* vane = vaneIn(params);
+    if (!vane) throw GraphError("the design grows no barbs (no Propagate) to shape");
+    (*vane)["groupId"] = groupId;
     return params.dump();
 }
 

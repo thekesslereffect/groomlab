@@ -61,11 +61,17 @@ bool isFeatherDesigns(const std::string& compoundParams);
 // params that are not one.
 std::vector<FeatherDesignSlot> featherDesignsOf(const std::string& compoundParams, FeatherDesignsSettings* settings = nullptr);
 
-// A design's drawn shape (feather_shape.h text, "" none): its first Propagate's `shape`; and its
-// Compound params (JSON text) with `shapeJson` set on every Propagate in it ("" none). GraphError
-// for params that are not JSON, or (setting) a design with no Propagate.
+// A design's drawn shape (feather_shape.h text, "" none): its vane's `shape`; and its Compound
+// params (JSON text) with `shapeJson` set on its vane ("" none; any other Propagate's shape
+// cleared). The vane is the Propagate the drawing shapes: the first growing off the design's own
+// shafts (its `shafts` input fed by the design's Input), else its first Propagate. A design's other
+// Propagates (an afterfeather's fluff, barbules grown on barbs) keep their params. GraphError for
+// params that are not JSON, or (setting) a design with no Propagate.
 std::string featherShapeOf(const std::string& designParams);
 std::string withFeatherShape(const std::string& designParams, const std::string& shapeJson);
+// The design's params with its vane's `groupId` set to `groupId`: what the Feather Designer's
+// preview tells the vane's barbs by. GraphError as withFeatherShape.
+std::string withFeatherVaneGroup(const std::string& designParams, int groupId);
 
 // The ID for a design added to `designs`: one above the highest (1 for none).
 int nextFeatherDesignId(const std::vector<FeatherDesignSlot>& designs);
