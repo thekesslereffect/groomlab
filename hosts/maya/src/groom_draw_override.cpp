@@ -1001,7 +1001,7 @@ void GroomSubSceneOverride::updateGuarded(MHWRender::MSubSceneContainer& contain
         } else if (item.id == DisplayItemId::ScalpMap) {
             // The same geometry with the map's image as it is now (a stroke's preview, a rewritten file).
             ItemBuffers& map = items_[name.asChar()];
-            if (texture && map.shader && map.shaderKind == 8) bindItemTexture(map, texture);
+            if (texture && map.shader && (map.shaderKind == 8 || map.shaderKind == 13)) bindItemTexture(map, texture);  // (13: lit)
         } else {
             restyleItem(container, name, item.color.data(), item.lineWidth);
         }
