@@ -854,6 +854,9 @@ public:
     // the scalp as Add > Feathers fits it); *made / *given the name it got in the node.
     std::vector<std::string> featherDesignsNodes() const;
     std::vector<FeatherDesignSlot> featherDesignsIn(const std::string& node) const;
+    // How long node `node`'s shafts are: the Feather Designer's preview grows on a shaft this long
+    // (graph_inserts.h featherShaftLength).
+    double featherShaftLength(const std::string& node) const;
     std::string setFeatherDesignShape(const std::string& node, const std::string& design, const std::string& shapeJson);
     std::string addFeatherDesign(const std::string& node, const std::string& design, const std::string& presetJson, double weight = 1.0,
                                  std::string* made = nullptr);

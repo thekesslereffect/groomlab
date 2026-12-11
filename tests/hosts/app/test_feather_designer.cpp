@@ -10,6 +10,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QKeyEvent>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QToolButton>
@@ -105,6 +106,30 @@ TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
         if (canvas->preview().kinds[i] == FeatherPreview::barb) tipMost = std::max(tipMost, std::abs(canvas->preview().lines[i].back()[1]));
     }
     EXPECT_GT(tipMost, started.right[1][1]) << "the barbs reach the wider outline";
+
+    // The handle under the pointer is lit; Esc puts a drag back (no edit); Delete removes what is
+    // under the pointer, as a right-click does.
+    const QPointF moved = canvas->toScreen({canvas->shape().right[1][0], canvas->shape().right[1][1]});
+    mouse(canvas, QEvent::MouseMove, moved);
+    EXPECT_EQ(canvas->hovered().part, FeatherPart::outlinePoint);
+    EXPECT_EQ(canvas->hovered().index, 1);
+    const FeatherShape kept = canvas->shape();
+    const std::size_t undoKept = doc->undoIndex();
+    mouse(canvas, QEvent::MouseButtonPress, moved);
+    mouse(canvas, QEvent::MouseMove, moved + QPointF(30.0, 30.0));
+    EXPECT_TRUE(canvas->busy());
+    QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(canvas, &esc);
+    EXPECT_FALSE(canvas->busy());
+    EXPECT_EQ(canvas->shape().right, kept.right);
+    mouse(canvas, QEvent::MouseButtonRelease, moved + QPointF(30.0, 30.0));
+    EXPECT_EQ(doc->undoIndex(), undoKept) << "a drag put back is no edit";
+    ASSERT_TRUE(canvas->removeAt({kept.right[1][0], kept.right[1][1]}));
+    EXPECT_EQ(canvas->shape().right.size(), kept.right.size() - 1);
+    EXPECT_EQ(doc->undoIndex(), undoKept + 1);
+    EXPECT_FALSE(canvas->removeAt({0.5f, 0.9f})) << "nothing there";
+    AppActions::bindings(window).at("edit.undo").trigger(nullptr, false);
+    EXPECT_EQ(canvas->shape().right.size(), kept.right.size());
 
     // A flow line drawn out from the shaft; Mirror off draws the left on its own.
     designer->findChild<QToolButton*>(QStringLiteral("featherToolFlow"))->click();

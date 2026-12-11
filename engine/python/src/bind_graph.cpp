@@ -315,8 +315,10 @@ void bindGraph(py::module_& m) {
             "(feather_designer.h); `shape` drawn in place of its own ('' its own).");
         m.def(
             "trace_feather_design",
-            [textOf](const std::string& params, int handles) { return textOf(traceFeatherShape(featherDesignPreview(params), handles)); },
-            py::arg("params"), py::arg("handles") = 4,
+            [textOf](const std::string& params, int handles, double length) {
+                return textOf(traceFeatherShape(featherDesignPreview(params, std::nullopt, static_cast<float>(length > 0.0 ? length : 1.0)), handles));
+            },
+            py::arg("params"), py::arg("handles") = 4, py::arg("length") = 1.0,
             "A drawn shape traced from the barbs a design's params grow ('' none): Trace (feather_designer.h).");
     }
     m.def("renamed_braid_tubes", &renamedBraidTubes, py::arg("shown"), py::arg("old"), py::arg("new"),
@@ -1321,6 +1323,10 @@ void bindGraph(py::module_& m) {
         .def("set_feather_design_weight",
              [](GraphEdit& e, const std::string& node, const std::string& name, double weight) { setFeatherDesignWeight(e, node, name, weight); },
              py::arg("node"), py::arg("name"), py::arg("weight"), "A design's share of the shafts (graph_inserts.h).")
+        .def("feather_shaft_length",
+             [](const GraphEdit& e, const std::string& node, double scalpSize) { return featherShaftLength(e, node, scalpSize); },
+             py::arg("node"), py::arg("scalp_size") = 0.0,
+             "How long the node's shafts are: the preview's shaft length (graph_inserts.h featherShaftLength).")
         .def("feather_design_shape", [](const GraphEdit& e, const std::string& node, const std::string& name) { return featherDesignShape(e, node, name); },
              py::arg("node"), py::arg("name"), "A design's drawn shape (feather_shape.h text), '' none (graph_inserts.h).")
         .def("set_feather_design_shape",

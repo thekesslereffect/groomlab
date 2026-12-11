@@ -156,6 +156,13 @@ def set_feather_design_shape(groom, node, design, shape):
     _edit_designs(groom, lambda e: e.set_feather_design_shape(node, design, shape or ""))
 
 
+def feather_shaft_length(groom, node):
+    """How long node `node`'s shafts are (the Feather Designer grows its preview on a shaft this
+    long: graph_inserts.h featherShaftLength)."""
+    from groomlab import graph as gm, presets
+    return gm.GraphModel.from_groom(groom)._edit().feather_shaft_length(node, presets.scalp_size(groom) or 0.0)
+
+
 def feather_design_shape(groom, node, design):
     """Design `design`'s drawn feather (its text), '' none."""
     from groomlab import graph as gm

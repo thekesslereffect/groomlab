@@ -291,6 +291,12 @@ FeatherNodes insertFeathers(GraphEdit& edit, const std::vector<FeatherDesign>& d
 std::vector<std::string> featherDesignsNodes(const GraphEdit& edit);
 // The designs of Feather Designs node `node`, in order, and its settings.
 std::vector<FeatherDesignSlot> featherDesignsIn(const GraphEdit& edit, const std::string& node, FeatherDesignsSettings* settings = nullptr);
+// How long node `node`'s shafts are (scene units): the length of the Scatter they come from (through
+// the nodes shaping them, Add > Feathers' Interpolate), else 0.4 x `scalpSize` (the presets'
+// shafts against their scalp: hand-placed guides' lengths vary), else 1. The Feather Designer grows
+// its preview on a shaft this long: a design shaped by its params (lengths fitted to the scalp)
+// shows as it grows on the groom, whatever the scene's units.
+double featherShaftLength(const GraphEdit& edit, const std::string& node, double scalpSize = 0.0);
 // Adds `design` (a preset's feather, as insertFeathers takes it) with share `weight` and the next
 // ID, a groom group of its own as insertFeathers makes it. Returns its name in the node.
 std::string addFeatherDesign(GraphEdit& edit, const std::string& node, const FeatherDesign& design, double weight = 1.0);

@@ -10,8 +10,9 @@ every edit (feather_designer.h, through groomlab_core's feather_shape_hit / feat
 the canvas edits as the app's does: Outline (drag a handle; click the outline to add one,
 right-click a handle to remove it; on a design with no drawn shape a click starts one), Flow (draw
 a stroke out from the shaft), Notch (click the outline; drag it along, the wheel widens it), Down
-(click or drag the line). Right-click removes. Mirror, Trace, Clear. Every drag shows its barbs as
-it goes and is one undo step when released.
+(click or drag the line). Right-click, or Delete over it, removes what is under the pointer (lit).
+Mirror, Trace, Clear. Every drag shows its barbs as it goes and is one undo step when released; Esc
+puts a drag back. Ctrl+Z and Ctrl+Shift+Z in the window are Maya's Undo and Redo.
 
 Right: the Feather Designs node, its designs (+ from a feather preset, the bin removes one), the
 picked design's name and share.
@@ -24,7 +25,7 @@ import json
 
 from groomlab.ui.qt import QtCore, QtGui, QtWidgets
 
-from groomlab.ui import theme, widgets
+from groomlab.ui import qt, theme, widgets
 
 _window = None
 
@@ -84,7 +85,10 @@ class FeatherCanvas(QtWidgets.QWidget):
         self.drag = None  # the hit a drag moves
         self.moved = False
         self.stroke = None  # a flow stroke being drawn: [(along, x)]
+        self.hover = None  # the hit under the pointer (lit)
+        self.before = ""  # the shape when the press came (Esc puts it back)
         self.half_width = 0.5
+        self.setFocusPolicy(QtCore.Qt.ClickFocus)  # (a press: Esc and Delete come here)
 
     def sizeHint(self):
         return QtCore.QSize(theme.px(460), theme.px(600))
@@ -187,10 +191,13 @@ class FeatherCanvas(QtWidgets.QWidget):
                 points = own if drawn else shape.get("right" if side < 0 else "left", [])
                 p.setPen(QtGui.QPen(outline, 1.4))
                 p.setBrush(QtGui.QBrush(outline) if drawn else QtGui.QBrush(QtGui.QColor(t.token("panel"))))
-                for h in points:
+                for k, h in enumerate(points):
                     c = self.to_screen((h[0], h[1] * side))
-                    p.drawRect(QtCore.QRectF(c.x() - 4, c.y() - 4, 8, 8))
-            for line in shape.get("flow", []):
+                    on = self._lit("outline_point", k, side if drawn else -side)
+                    r = 6.0 if on else 4.0
+                    p.drawRect(QtCore.QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r))
+            for li, line in enumerate(shape.get("flow", [])):
+                on = self._lit("flow_point", li)
                 sign = -1.0 if line.get("side", 1) < 0 else 1.0
                 pts = [self.to_screen((q[0], q[1] * sign)) for q in line.get("points", [])]
                 if len(pts) < 2:
@@ -198,13 +205,14 @@ class FeatherCanvas(QtWidgets.QWidget):
                 path = QtGui.QPainterPath(pts[0])
                 for q in pts[1:]:
                     path.lineTo(q)
-                p.setPen(QtGui.QPen(flow, 2.0))
+                p.setPen(QtGui.QPen(flow, 3.0 if on else 2.0))
                 p.setBrush(QtCore.Qt.NoBrush)
                 p.drawPath(path)
                 p.setBrush(flow)
                 for q in pts:
-                    p.drawEllipse(q, 3.5, 3.5)
-            for n in shape.get("notches", []):
+                    p.drawEllipse(q, 5.0 if on else 3.5, 5.0 if on else 3.5)
+            for ni, n in enumerate(shape.get("notches", [])):
+                on = self._lit("notch", ni)
                 side = -1 if n.get("side", 1) < 0 else 1
                 at = core.feather_outline_point(self.shape, side, n.get("at", 0.5))
                 c = self.to_screen((at[0], at[1] * side))
@@ -212,11 +220,12 @@ class FeatherCanvas(QtWidgets.QWidget):
                 v = QtGui.QPainterPath(c + QtCore.QPointF(side * 7.0, -w))
                 v.lineTo(c - QtCore.QPointF(side * 3.0, 0.0))
                 v.lineTo(c + QtCore.QPointF(side * 7.0, w))
-                p.setPen(QtGui.QPen(notch, 2.2, QtCore.Qt.SolidLine, QtCore.Qt.RoundCap, QtCore.Qt.RoundJoin))
+                p.setPen(QtGui.QPen(notch, 3.4 if on else 2.2, QtCore.Qt.SolidLine, QtCore.Qt.RoundCap, QtCore.Qt.RoundJoin))
                 p.setBrush(QtCore.Qt.NoBrush)
                 p.drawPath(v)
             if shape.get("down", 0.0) > 0.0:
-                p.setPen(QtGui.QPen(QtGui.QColor(t.token("textSoft")), 1.4, QtCore.Qt.DashDotLine))
+                on = self._lit("down")
+                p.setPen(QtGui.QPen(QtGui.QColor(t.token("text" if on else "textSoft")), 2.2 if on else 1.4, QtCore.Qt.DashDotLine))
                 p.drawLine(self.to_screen((shape["down"], -self.half_width)), self.to_screen((shape["down"], self.half_width)))
         if self.stroke and len(self.stroke) > 1:
             p.setPen(QtGui.QPen(flow, 2.0, QtCore.Qt.DotLine))
@@ -230,6 +239,63 @@ class FeatherCanvas(QtWidgets.QWidget):
 
     # -- Editing (the core's edits)
 
+    def _lit(self, part, index=-1, side=None):
+        """Whether the part is under the pointer, or dragged (drawn a size up)."""
+        hit = self.drag if self.drag is not None else self.hover
+        if not hit or hit["part"] != part:
+            return False
+        if index >= 0 and hit["index"] != index:
+            return False
+        return side is None or hit["side"] == side
+
+    def remove_at(self, at):
+        """What is at `at` (canvas space) removed, as a right-click there does: one undo step. False:
+        nothing there to remove."""
+        if not self.editable or self.busy() or not self.shape:
+            return False
+        hit = _core().feather_shape_hit(self.shape, at, self.reach())
+        part = hit["part"]
+        if part == "outline_point":
+            _, changed = self._edit("remove_outline_point", side=hit["side"], index=hit["index"])
+        elif part == "flow_point":
+            _, changed = self._edit("remove_flow_line", line=hit["index"])
+        elif part == "notch":
+            _, changed = self._edit("remove_notch", notch=hit["index"])
+        elif part == "down":
+            _, changed = self._edit("set_down", along=0.0)
+        else:
+            changed = False
+        if changed:
+            self.hover = None
+            self.update()
+            self.committed.emit(self.shape)
+        return changed
+
+    def cancel_drag(self):
+        """A drag going on put back as it was before the press (Esc). False: none going on."""
+        if not self.busy():
+            return False
+        self.drag, self.moved, self.stroke = None, False, None
+        self.shape = self.before
+        self._frame()
+        self.update()
+        self.edited.emit(self.shape)  # (the barbs as they were)
+        return True
+
+    def keyPressEvent(self, event):
+        if event.key() == QtCore.Qt.Key_Escape and self.cancel_drag():
+            return
+        if event.key() in (QtCore.Qt.Key_Delete, QtCore.Qt.Key_Backspace) and self.underMouse() and \
+                self.remove_at(self.from_screen(self.mapFromGlobal(QtGui.QCursor.pos()))):
+            return
+        super(FeatherCanvas, self).keyPressEvent(event)
+
+    def leaveEvent(self, event):
+        if not self.busy() and self.hover is not None:
+            self.hover = None
+            self.update()
+        super(FeatherCanvas, self).leaveEvent(event)
+
     def _edit(self, op, **args):
         text, made, changed = _core().feather_shape_edit(self.shape, op, **args)
         self.shape = text
@@ -239,25 +305,16 @@ class FeatherCanvas(QtWidgets.QWidget):
         if not self.editable:
             return
         at = self.from_screen(event.pos())
+        if event.button() == QtCore.Qt.RightButton:
+            if self.busy():
+                self.cancel_drag()  # (a right-click during a drag puts it back, as Esc)
+            else:
+                self.remove_at(at)
+            return
         hit = _core().feather_shape_hit(self.shape, at, self.reach())
         part = hit["part"]
         self.drag, self.moved = None, False
-        if event.button() == QtCore.Qt.RightButton:
-            changed = True
-            if part == "outline_point":
-                _, changed = self._edit("remove_outline_point", side=hit["side"], index=hit["index"])
-            elif part == "flow_point":
-                self._edit("remove_flow_line", line=hit["index"])
-            elif part == "notch":
-                self._edit("remove_notch", notch=hit["index"])
-            elif part == "down":
-                self._edit("set_down", along=0.0)
-            else:
-                changed = False
-            if changed:
-                self.update()
-                self.committed.emit(self.shape)
-            return
+        self.before = self.shape
         if event.button() != QtCore.Qt.LeftButton:
             return
         if not self.shape:
@@ -299,7 +356,12 @@ class FeatherCanvas(QtWidgets.QWidget):
             return
         if self.drag is None:
             if self.editable:
-                part = _core().feather_shape_hit(self.shape, at, self.reach())["part"]
+                hover = _core().feather_shape_hit(self.shape, at, self.reach())
+                part = hover["part"]
+                hover = hover if part != "none" else None
+                if hover != self.hover:
+                    self.hover = hover
+                    self.update()
                 self.setCursor(QtCore.Qt.SizeAllCursor if part in ("outline_point", "flow_point", "notch", "down") else
                                QtCore.Qt.PointingHandCursor if part == "outline_span" else QtCore.Qt.CrossCursor)
             return
@@ -353,6 +415,7 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         self.node = None
         self.designs = []
         self.selected = -1
+        self.shaft_length = 1.0
         self._filling = False
         self._stamp = None
         outer = QtWidgets.QHBoxLayout(self)
@@ -473,9 +536,34 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         self._timer.setInterval(400)
         self._timer.timeout.connect(self._poll)
         self._timer.start()
+        # Maya's Undo and Redo with their keys taken while the focus is in the window (Qt widgets
+        # would otherwise keep Ctrl+Z from Maya's hotkeys), as the Graph Editor takes them.
+        self._shortcuts = []
+        for keys, redo in ((("Ctrl+Z",), False), (("Ctrl+Y", "Ctrl+Shift+Z"), True)):
+            for key in keys:
+                shortcut = qt.QShortcut(QtGui.QKeySequence(key), self)
+                shortcut.setContext(QtCore.Qt.WidgetWithChildrenShortcut)
+                shortcut.activated.connect(lambda r=redo: self.step_history(r))
+                shortcut.activatedAmbiguously.connect(lambda r=redo: self.step_history(r))
+                self._shortcuts.append(shortcut)
         self.refresh()
 
     # ---- Filling
+
+    def step_history(self, redo=False):
+        """Maya's undo (redo): the designs follow at once."""
+        if self.canvas.busy():
+            return False
+        from maya import cmds
+        try:
+            if redo:
+                cmds.redo()
+            else:
+                cmds.undo()
+        except RuntimeError:
+            return False
+        self.refresh()
+        return True
 
     def _poll(self):
         if not self.isVisible() or self.canvas.busy():
@@ -499,6 +587,7 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
             self.node = nodes[0] if nodes else None
         picked = self.designs[self.selected]["name"] if 0 <= self.selected < len(self.designs) else None
         self.designs = api.feather_designs_in(self.groom, self.node) if self.node else []
+        self.shaft_length = api.feather_shaft_length(self.groom, self.node) if self.node else 1.0
         self.selected = 0 if self.designs else -1
         self._filling = True
         try:
@@ -548,7 +637,7 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
     def show_preview(self, shape):
         if not 0 <= self.selected < len(self.designs):
             return
-        preview = _core().feather_design_preview(self.designs[self.selected]["params"], shape or "")
+        preview = _core().feather_design_preview(self.designs[self.selected]["params"], shape or "", self.shaft_length)
         if preview["error"]:
             self.status.setText("The design grows nothing to show: %s" % preview["error"])
         self.canvas.set_preview(preview)
@@ -605,7 +694,7 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
     def trace(self):
         if not self._design():
             return False
-        shape = _core().trace_feather_design(self.designs[self.selected]["params"])
+        shape = _core().trace_feather_design(self.designs[self.selected]["params"], length=self.shaft_length)
         if not shape:
             self.status.setText("The design's params grow no vane barbs to trace")
             return False

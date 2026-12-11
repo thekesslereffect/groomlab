@@ -241,7 +241,7 @@ class DefinitionsTest(unittest.TestCase):
         self.assertEqual(texts(review), ["Density Heatmap", "Turntable"])
         self.assertIn(("prop", "show_hud"), review)  # Strand Count HUD: a checkbox (checkable)
         self.assertEqual(texts(drawn(bpy.types.GROOMLAB_MT_main_utilities)),
-                         ["Guides to Curves", "Curves to Guides...", "Strands to Curves...",  # (Blender's curve objects)
+                         ["Feather Designer...", "Guides to Curves", "Curves to Guides...", "Strands to Curves...",  # (Blender's curve objects)
                           "To Mesh...", "Bake Node to Guides...", "Bake Scale Maps", "Bake Follicle Map", "Delete All Flow Arrows",
                           "Transfer Groom to Scalp...",
                           "Copy Graph to Other Grooms...", "Find Missing Files...", "Collect Files"])

@@ -172,6 +172,11 @@ std::vector<FeatherDesignSlot> GroomDocument::featherDesignsIn(const std::string
     }
 }
 
+double GroomDocument::featherShaftLength(const std::string& node) const {
+    const std::optional<double> size = paramScalpSize(file().data.scalp.get(), session().groomScale());
+    return groomlab::featherShaftLength(GraphEdit(graph_.dump()), node, size.value_or(0.0));
+}
+
 namespace {
 
 // A Feather Designs node's edit on the whole graph (the node graph may show a compound: the

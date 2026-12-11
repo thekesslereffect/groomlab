@@ -1154,6 +1154,33 @@ std::vector<FeatherDesignSlot> featherDesignsIn(const GraphEdit& edit, const std
     return featherDesignsOf(featherDesignsNodeParams(graphOf(edit), node).dump(), settings);
 }
 
+double featherShaftLength(const GraphEdit& edit, const std::string& node, double scalpSize) {
+    const json g = graphOf(edit);
+    std::string at = sourceOf(g, node, "shafts");
+    for (int hops = 0; hops < 16 && !at.empty(); ++hops) {
+        const json* n = nullptr;
+        for (const json& m : g["nodes"]) {
+            if (m.is_object() && m.value("name", std::string()) == at) n = &m;
+        }
+        if (n == nullptr) break;
+        const std::string type = n->value("type", std::string());
+        if (type == "Scatter") {
+            const json params = n->value("params", json::object());
+            const auto length = params.find("length");
+            if (length != params.end() && length->is_number() && length->get<double>() > 0.0) return length->get<double>();
+            break;
+        }
+        if (type == "Guides") break;
+        std::string next;
+        for (const char* input : {"strands", "shafts", "a"}) {
+            next = sourceOf(g, at, input);
+            if (!next.empty()) break;
+        }
+        at = next;
+    }
+    return scalpSize > 0.0 ? 0.4 * scalpSize : 1.0;
+}
+
 std::string addFeatherDesign(GraphEdit& edit, const std::string& node, const FeatherDesign& design, double weight) {
     const json g = graphOf(edit);
     FeatherDesignsSettings settings;

@@ -1208,6 +1208,27 @@ class GraphEditorTest(unittest.TestCase):
             mouse(QtCore.QEvent.MouseButtonRelease, wider)
             saved = json.loads(groomlab.feather_design_shape(self.groom, node, "contour"))
             self.assertAlmostEqual(saved["right"][1][1], json.loads(canvas.shape)["right"][1][1], places=4)
+            # The handle under the pointer is lit; Esc puts a drag back (nothing saved); Delete
+            # removes what is under the pointer; Ctrl+Z in the window is Maya's undo.
+            kept = canvas.shape
+            moved = canvas.to_screen((saved["right"][1][0], saved["right"][1][1]))
+            mouse(QtCore.QEvent.MouseMove, moved)
+            self.assertEqual((canvas.hover or {}).get("part"), "outline_point")
+            mouse(QtCore.QEvent.MouseButtonPress, moved)
+            mouse(QtCore.QEvent.MouseMove, moved + QtCore.QPointF(30.0, 30.0))
+            self.assertTrue(canvas.busy())
+            QtWidgets.QApplication.sendEvent(canvas, QtGui.QKeyEvent(QtCore.QEvent.KeyPress, QtCore.Qt.Key_Escape,
+                                                                     QtCore.Qt.NoModifier))
+            self.assertFalse(canvas.busy())
+            self.assertEqual(canvas.shape, kept)
+            mouse(QtCore.QEvent.MouseButtonRelease, moved + QtCore.QPointF(30.0, 30.0))
+            self.assertEqual(groomlab.feather_design_shape(self.groom, node, "contour"), kept)
+            self.assertTrue(canvas.remove_at((saved["right"][1][0], saved["right"][1][1])))
+            self.assertEqual(len(json.loads(groomlab.feather_design_shape(self.groom, node, "contour"))["right"]),
+                             len(saved["right"]) - 1)
+            self.assertFalse(canvas.remove_at((0.5, 0.9)))
+            self.assertTrue(panel.step_history(redo=False))
+            self.assertEqual(canvas.shape, kept)
             # A flow line drawn out from the shaft; Mirror off draws the left on its own.
             panel.set_tool("Flow")
             start, end = canvas.to_screen((0.5, 0.0)), canvas.to_screen((0.75, 0.2))

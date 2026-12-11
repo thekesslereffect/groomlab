@@ -1202,6 +1202,17 @@ TEST(GraphInserts, BraidsAndFeathersLandAlikeInEveryHost) {
     EXPECT_EQ(edit.nodeType(designs), "Compound");
     EXPECT_EQ(featherDesignsNodes(edit), std::vector<std::string>{designs});
     EXPECT_EQ(source(edit, designs, "shafts"), made.shafts);
+    // The shafts' length (the Feather Designer's preview grows on it): the Scatter's, through the
+    // Interpolate shaping them.
+    const nlohmann::json scatterParams = nlohmann::json::parse(edit.toJson());
+    double scattered = 0.0;
+    for (const nlohmann::json& n : scatterParams["nodes"]) {
+        if (n.value("name", std::string()) == source(edit, made.shafts, "strands")) scattered = n["params"].value("length", 0.0);
+    }
+    EXPECT_GT(scattered, 0.0);
+    EXPECT_DOUBLE_EQ(featherShaftLength(edit, designs, 30.0), scattered);
+    EXPECT_DOUBLE_EQ(featherShaftLength(edit, made.shafts, 30.0), 12.0);  // (no shafts: the scalp's)
+    EXPECT_DOUBLE_EQ(featherShaftLength(edit, made.shafts), 1.0);
     FeatherDesignsSettings settings;
     const std::vector<FeatherDesignSlot> slots = featherDesignsIn(edit, designs, &settings);
     ASSERT_EQ(slots.size(), 2u);

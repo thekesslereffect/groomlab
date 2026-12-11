@@ -919,6 +919,18 @@ def node_generators(node):
     return {"exposeParams": expose, "innerParams": inner, "nodeChannels": channels}
 
 
+def _feather_designs(node):
+    """Whether Compound `node` is a Feather Designs node (Add > Feathers makes one: graph_inserts.h)."""
+    scalp = _node_scalp(node)
+    if scalp is None:
+        return False
+    from . import pipeline
+    try:
+        return node.gl_name in pipeline.feather_designs_nodes(scalp)
+    except Exception:  # noqa: BLE001 - a groom the helper cannot answer for: no Designer button
+        return False
+
+
 def _node_scalp(node):
     """The groom whose graph holds `node` (its tree's)."""
     tree = getattr(node, "id_data", None)
@@ -960,8 +972,11 @@ def draw_pinned_actions(layout, context, node):
     container = graph_ui.get("graph/nodeActions", {}) or {}
     items = [i for i in graph_ui.resolve(container.get("items", []), state, values) if i["kind"] == "action"]
     items = [i for i in items if i["id"] in graph_ui.ACTIONS or i["id"] in actions.BINDINGS]
+    designer = node.gl_type == "Compound" and _feather_designs(node)
+    if designer:  # a Feather Designs node: its designs drawn (feather_window.py), as Maya's and the app's
+        layout.operator("groomlab.feather_designer", text="Feather Designer...").node = node.gl_name
     if not items:
-        return []
+        return ["featherDesigner.open"] if designer else []
     col = layout.column(align=True)
     ctx = menu_context(context, node)
     row = None
@@ -975,7 +990,7 @@ def draw_pinned_actions(layout, context, node):
     if node.gl_type == "Cards":
         _draw_card_coverage(col, node)
     col.separator()
-    return [i["id"] for i in items]
+    return (["featherDesigner.open"] if designer else []) + [i["id"] for i in items]
 
 
 def _draw_card_coverage(layout, node):

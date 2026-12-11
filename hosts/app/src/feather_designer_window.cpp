@@ -12,6 +12,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
+#include <QCursor>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -68,6 +70,57 @@ FeatherCanvas::FeatherCanvas(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("featherCanvas"));
     setMinimumSize(280, 360);
     setMouseTracking(true);
+    setFocusPolicy(Qt::ClickFocus);  // (a press: Esc and Delete come here)
+}
+
+void FeatherCanvas::setHover(const FeatherHit& hit) {
+    if (hit.part == hover_.part && hit.side == hover_.side && hit.index == hover_.index && hit.point == hover_.point) return;
+    hover_ = hit;
+    update();
+}
+
+void FeatherCanvas::leaveEvent(QEvent*) {
+    if (!busy()) setHover({});
+}
+
+bool FeatherCanvas::removeAt(const CanvasPoint& at) {
+    if (!editable_ || busy() || shape_.empty()) return false;
+    const FeatherHit hit = featherShapeHit(shape_, at, reach());
+    bool changed = true;
+    switch (hit.part) {
+        case FeatherPart::outlinePoint: changed = removeFeatherOutlinePoint(shape_, hit.side, hit.index); break;
+        case FeatherPart::flowPoint: removeFeatherFlowLine(shape_, hit.index); break;
+        case FeatherPart::notch: removeFeatherNotch(shape_, hit.index); break;
+        case FeatherPart::down: setFeatherDown(shape_, 0.0f); break;
+        default: changed = false;
+    }
+    if (!changed) return false;
+    setHover({});
+    update();
+    emit committed(shape_);
+    return true;
+}
+
+bool FeatherCanvas::cancelDrag() {
+    if (!busy()) return false;
+    drag_ = {};
+    moved_ = false;
+    stroking_ = false;
+    stroke_.clear();
+    shape_ = before_;
+    frame();
+    update();
+    emit edited(shape_);  // (the barbs as they were)
+    return true;
+}
+
+void FeatherCanvas::keyPressEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Escape && cancelDrag()) return;
+    if ((event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) && underMouse() &&
+        removeAt(fromScreen(mapFromGlobal(QCursor::pos())))) {
+        return;
+    }
+    QWidget::keyPressEvent(event);
 }
 
 void FeatherCanvas::setShape(const FeatherShape& shape) {
@@ -165,22 +218,34 @@ void FeatherCanvas::paintEvent(QPaintEvent*) {
             const bool drawn = (s < 0 ? shape_.left : shape_.right).size() >= 2;
             p.setPen(QPen(outline, 1.4));
             p.setBrush(drawn ? QBrush(outline) : QBrush(handleFill));
-            for (const FeatherPoint& h : shape_.outline(s)) {
-                p.drawRect(QRectF(toScreen({h[0], h[1] * static_cast<float>(s)}) - QPointF(4, 4), QSizeF(8, 8)));
+            const std::vector<FeatherPoint>& handles = shape_.outline(s);
+            for (std::size_t k = 0; k < handles.size(); ++k) {
+                const FeatherPoint& h = handles[k];
+                // The handle under the pointer, or dragged, a size up (a mirrored image's lit with its own).
+                const FeatherHit& lit = drag_.part != FeatherPart::none ? drag_ : hover_;
+                const bool on = lit.part == FeatherPart::outlinePoint && lit.index == static_cast<int>(k) &&
+                                (lit.side == s || (!drawn && lit.side == -s));
+                const double r = on ? 6.0 : 4.0;
+                p.drawRect(QRectF(toScreen({h[0], h[1] * static_cast<float>(s)}) - QPointF(r, r), QSizeF(2 * r, 2 * r)));
             }
         }
-        for (const FeatherFlow& line : shape_.flow) {
+        const FeatherHit& lit = drag_.part != FeatherPart::none ? drag_ : hover_;
+        for (std::size_t li = 0; li < shape_.flow.size(); ++li) {
+            const FeatherFlow& line = shape_.flow[li];
             if (line.points.size() < 2) continue;
+            const bool on = lit.part == FeatherPart::flowPoint && lit.index == static_cast<int>(li);
             const float sign = line.side < 0 ? -1.0f : 1.0f;
             QPainterPath path(toScreen({line.points[0][0], line.points[0][1] * sign}));
             for (std::size_t i = 1; i < line.points.size(); ++i) path.lineTo(toScreen({line.points[i][0], line.points[i][1] * sign}));
-            p.setPen(QPen(flow, 2.0));
+            p.setPen(QPen(flow, on ? 3.0 : 2.0));
             p.setBrush(Qt::NoBrush);
             p.drawPath(path);
             p.setBrush(flow);
-            for (const FeatherPoint& q : line.points) p.drawEllipse(toScreen({q[0], q[1] * sign}), 3.5, 3.5);
+            for (const FeatherPoint& q : line.points) p.drawEllipse(toScreen({q[0], q[1] * sign}), on ? 5.0 : 3.5, on ? 5.0 : 3.5);
         }
-        for (const FeatherNotch& n : shape_.notches) {
+        for (std::size_t ni = 0; ni < shape_.notches.size(); ++ni) {
+            const FeatherNotch& n = shape_.notches[ni];
+            const bool on = lit.part == FeatherPart::notch && lit.index == static_cast<int>(ni);
             const int s = n.side < 0 ? -1 : 1;
             const FeatherPoint at = FeatherOutline(shape_.outline(s)).pointAt(n.at);
             const QPointF c = toScreen({at[0], at[1] * static_cast<float>(s)});
@@ -189,12 +254,13 @@ void FeatherCanvas::paintEvent(QPaintEvent*) {
             v.moveTo(c + QPointF(s * 7.0, -w));
             v.lineTo(c - QPointF(s * 3.0, 0.0));
             v.lineTo(c + QPointF(s * 7.0, w));
-            p.setPen(QPen(notch, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setPen(QPen(notch, on ? 3.4 : 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             p.setBrush(Qt::NoBrush);
             p.drawPath(v);
         }
         if (shape_.down > 0.0f) {
-            p.setPen(QPen(theme::textSoft(), 1.4, Qt::DashDotLine));
+            p.setPen(QPen(lit.part == FeatherPart::down ? theme::text() : theme::textSoft(), lit.part == FeatherPart::down ? 2.2 : 1.4,
+                          Qt::DashDotLine));
             p.drawLine(toScreen({shape_.down, -halfWidth_}), toScreen({shape_.down, halfWidth_}));
         }
     }
@@ -213,23 +279,17 @@ void FeatherCanvas::mousePressEvent(QMouseEvent* event) {
     if (!editable_) return;
     const CanvasPoint at = fromScreen(event->position());
     const FeatherHit hit = featherShapeHit(shape_, at, reach());
-    drag_ = {};
-    moved_ = false;
     if (event->button() == Qt::RightButton) {
-        bool changed = true;
-        switch (hit.part) {
-            case FeatherPart::outlinePoint: changed = removeFeatherOutlinePoint(shape_, hit.side, hit.index); break;
-            case FeatherPart::flowPoint: removeFeatherFlowLine(shape_, hit.index); break;
-            case FeatherPart::notch: removeFeatherNotch(shape_, hit.index); break;
-            case FeatherPart::down: setFeatherDown(shape_, 0.0f); break;
-            default: changed = false;
-        }
-        if (changed) {
-            update();
-            emit committed(shape_);
+        if (busy()) {
+            cancelDrag();  // (a right-click during a drag puts it back, as Esc)
+        } else {
+            removeAt(at);
         }
         return;
     }
+    drag_ = {};
+    moved_ = false;
+    before_ = shape_;
     if (event->button() != Qt::LeftButton) return;
     if (shape_.empty()) {
         if (tool_ != Tool::outline) return;
@@ -284,6 +344,7 @@ void FeatherCanvas::mouseMoveEvent(QMouseEvent* event) {
     if (drag_.part == FeatherPart::none) {
         if (editable_) {
             const FeatherHit hover = featherShapeHit(shape_, at, reach());
+            setHover(hover);
             const bool handle = hover.part == FeatherPart::outlinePoint || hover.part == FeatherPart::flowPoint ||
                                 hover.part == FeatherPart::notch || hover.part == FeatherPart::down;
             setCursor(handle ? Qt::SizeAllCursor : hover.part == FeatherPart::outlineSpan ? Qt::PointingHandCursor : Qt::CrossCursor);
@@ -387,6 +448,9 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
     canvas_ = new FeatherCanvas();
     connect(canvas_, &FeatherCanvas::edited, this, [this](const FeatherShape& shape) { showPreview(shape); });
     connect(canvas_, &FeatherCanvas::committed, this, [this](const FeatherShape& shape) { setShape(shape); });
+    // The main window's Undo and Redo (Ctrl+Z, Ctrl+Shift+Z) work here too: its actions, this window's.
+    if (main_->undo_) addAction(main_->undo_);
+    if (main_->redo_) addAction(main_->redo_);
     left->addWidget(canvas_, 1);
     hint_ = new QLabel(toolHint(FeatherCanvas::Tool::outline));
     hint_->setObjectName(QStringLiteral("featherHint"));
@@ -532,6 +596,7 @@ void FeatherDesignerWindow::refresh() {
     nodes_->setCurrentText(node_);
     const std::string picked = selected_ >= 0 && selected_ < static_cast<int>(designs_.size()) ? designs_[static_cast<std::size_t>(selected_)].name : "";
     designs_ = doc && !node_.isEmpty() ? doc->featherDesignsIn(node_.toStdString()) : std::vector<FeatherDesignSlot>{};
+    shaftLength_ = doc && !node_.isEmpty() ? static_cast<float>(doc->featherShaftLength(node_.toStdString())) : 1.0f;
     list_->clear();
     selected_ = designs_.empty() ? -1 : 0;
     for (std::size_t i = 0; i < designs_.size(); ++i) {
@@ -576,7 +641,8 @@ void FeatherDesignerWindow::fillDesign() {
 void FeatherDesignerWindow::showPreview(const FeatherShape& shape) {
     if (selected_ < 0 || selected_ >= static_cast<int>(designs_.size())) return;
     FeatherPreview preview = featherDesignPreview(designs_[static_cast<std::size_t>(selected_)].params,
-                                                  shape.empty() ? std::nullopt : std::optional<std::string>(featherShapeToJson(shape)));
+                                                  shape.empty() ? std::nullopt : std::optional<std::string>(featherShapeToJson(shape)),
+                                                  shaftLength_);
     if (!preview.error.empty()) say(tr("The design grows nothing to show: %1").arg(QString::fromStdString(preview.error)));
     canvas_->setPreview(std::move(preview));
 }
@@ -629,7 +695,8 @@ bool FeatherDesignerWindow::setShape(const FeatherShape& shape) {
 
 bool FeatherDesignerWindow::trace() {
     if (selected_ < 0 || selected_ >= static_cast<int>(designs_.size())) return false;
-    const FeatherShape shape = traceFeatherShape(featherDesignPreview(designs_[static_cast<std::size_t>(selected_)].params));
+    const FeatherShape shape =
+        traceFeatherShape(featherDesignPreview(designs_[static_cast<std::size_t>(selected_)].params, std::nullopt, shaftLength_));
     if (shape.empty()) {
         say(tr("The design's params grow no vane barbs to trace"));
         return false;

@@ -14,7 +14,9 @@
 // the outline; the wheel over one widens it; right-click removes it) and the down zone's line
 // (Down: click or drag it). Mirror draws one vane for both. Trace draws the shape from the barbs
 // the design's params grow; Clear goes back to those params. Every drag shows its barbs as it
-// goes and is one undo step when released.
+// goes and is one undo step when released; Esc puts a drag back. Delete (or Backspace) removes
+// what is under the pointer, as a right-click does; the part under it is lit. Ctrl+Z and
+// Ctrl+Shift+Z in the window are the main window's Undo and Redo.
 //
 // Right: the Feather Designs node, its designs (Add one from a feather preset, Remove), and the
 // picked design's name and share of the shafts.
@@ -56,6 +58,12 @@ public:
     const FeatherShape& shape() const { return shape_; }
     const FeatherPreview& preview() const { return preview_; }
     bool busy() const { return drag_.part != FeatherPart::none || stroking_; }
+    const FeatherHit& hovered() const { return hover_; }
+    // What is at `at` (canvas space) removed, as a right-click there does: one undo step. False:
+    // nothing there to remove.
+    bool removeAt(const CanvasPoint& at);
+    // A drag going on put back as it was before the press (Esc). False: none going on.
+    bool cancelDrag();
 
     // Canvas space (feather_designer.h) to widget pixels and back; pixels a canvas unit.
     QPointF toScreen(const CanvasPoint& p) const;
@@ -74,8 +82,11 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void leaveEvent(QEvent* event) override;
 
 private:
+    void setHover(const FeatherHit& hit);
     float reach() const;  // a press's reach, canvas units
     void frame();         // the view fitted to the shape and the barbs
 
@@ -84,6 +95,8 @@ private:
     Tool tool_ = Tool::outline;
     bool editable_ = false;
     FeatherHit drag_;   // what a drag moves (part none: no drag)
+    FeatherHit hover_;  // what is under the pointer (lit)
+    FeatherShape before_;  // the shape when the press came (Esc puts it back)
     bool moved_ = false;
     bool stroking_ = false;
     std::vector<CanvasPoint> stroke_;
@@ -139,6 +152,7 @@ private:
     std::vector<QToolButton*> tools_;
     QString node_;
     std::vector<FeatherDesignSlot> designs_;
+    float shaftLength_ = 1.0f;  // the node's shafts' (the preview grows on one this long)
     int selected_ = -1;
     bool filling_ = false;
 };

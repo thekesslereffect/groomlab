@@ -1358,6 +1358,68 @@ def add_feathers(scalp, design="contour", source="scatter", weights=None, curves
     return {k: r.get(k) for k in ("shafts", "split", "designs", "merge")}
 
 
+# ---- The Feather Designer (issue 178): a Feather Designs node's designs, every host's edits ----------
+
+def feather_designs_nodes(scalp):
+    """The graph's Feather Designs nodes (Compounds Add > Feathers makes), in the graph's order."""
+    return list(call(scalp, "feather_designs").get("nodes") or [])
+
+
+def feather_designs_in(scalp, node=""):
+    """Node `node`'s designs ("" the first Feather Designs node's): dicts of name, id, weight, params
+    (the design Compound's, JSON text) and shape (its drawn shape's text, "" none)."""
+    return list(call(scalp, "feather_designs", node=node or "").get("designs") or [])
+
+
+def feather_shaft_length(scalp, node=""):
+    """How long node `node`'s shafts are (the Feather Designer grows its preview on a shaft this long:
+    graph_inserts.h featherShaftLength)."""
+    return float(call(scalp, "feather_designs", node=node or "").get("shaftLength") or 1.0)
+
+
+def _edit_designs(scalp, **args):
+    g = GraphEdits(scalp)
+    r = g.edit(**args)
+    g.finish()
+    return r
+
+
+def set_feather_design_shape(scalp, node, design, shape):
+    """Design `design`'s drawn shape (the shape's text, "" none: its params shape it), on each of its
+    Propagates. One undo step."""
+    _edit_designs(scalp, op="set_feather_design_shape", node=node, design=design, shape=shape or "")
+
+
+def add_feather_design(scalp, node, preset="contour", weight=1.0, name=""):
+    """A design from preset feathers_<preset> (fitted to the scalp) joins node `node`, with the next
+    ID and share `weight`. Returns its name (unique in the node)."""
+    return _edit_designs(scalp, op="add_feather_design", node=node, design=preset, weight=float(weight),
+                         name=name or preset).get("name")
+
+
+def remove_feather_design(scalp, node, design):
+    """Design `design` leaves node `node` (its shafts go to the others; the IDs stay)."""
+    _edit_designs(scalp, op="remove_feather_design", node=node, design=design)
+
+
+def rename_feather_design(scalp, node, design, new_name):
+    """Design `design` renamed; returns the name it got (unique in the node)."""
+    return _edit_designs(scalp, op="rename_feather_design", node=node, design=design, newName=new_name).get("name")
+
+
+def set_feather_design_weight(scalp, node, design, weight):
+    """Design `design`'s share of the shafts."""
+    _edit_designs(scalp, op="set_feather_design_weight", node=node, design=design, weight=float(weight))
+
+
+def feather_canvas(op, **args):
+    """The Feather Designer canvas's core work (feather_designer.h, through the helper: it needs no
+    groom): op "hit", "outline", "outline_point", "outline_share", "mirrored", "starter", "preview",
+    "trace", or one of the shape's edits (move_outline_point, add_outline_point, ...: answers the
+    shape's new text, the index made and whether it changed)."""
+    return process.call("feather_canvas", op=op, **args)
+
+
 def add_braid(scalp, curves=None, style="three", group="braids", width=0.25, frequency=1.0, region=0.25,
               dutch=False, feed=None, tightness=None):
     """Add > Braid on Curves (Maya's add_braid): curve objects `curves` (drawn from the scalp along the

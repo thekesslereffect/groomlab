@@ -526,12 +526,17 @@ design's own Compound: Propagate with its shape, the nodes shaping its barbs) ->
 | `PickDesign` | Gives every shaft the design it grows (`featherDesign`) | `pickBy`, `designs`, `select` (mappable), `channel`, `seed` |
 | `KeepDesign` | Keeps the shafts of one design, for its chain | `id` |
 
-**The Feather Designer (GroomLab > Utilities > Feather Designer..., in the app and in Maya; or the
-Designer button on a Feather Designs node's settings in the app, Feather Designer... among its
-actions in Maya's Graph Editor).** A window of its own, never modal (Maya: on the current groom), that draws a Feather
-Designs node's designs flat: the shaft up the middle (root at the bottom), the picked design's
-barbs as it grows them on one shaft of length 1 (in its own colors), and its drawn shape over them.
-Every drag shows its barbs as it goes and is one undo step when released.
+**The Feather Designer (GroomLab > Utilities > Feather Designer..., in the app, Maya and Blender; or
+the Designer button on a Feather Designs node's settings in the app, Feather Designer... among its
+actions in Maya's and Blender's Graph Editor).** A window of its own, never modal (Maya and Blender:
+on the current groom; Blender's drawn over the 3D view, as the GroomLab window is), that draws a
+Feather Designs node's designs flat: the shaft up the middle (root at the bottom), the picked
+design's barbs as it grows them on one shaft as long as the node's shafts (`featherShaftLength`:
+the Scatter's length, so a design shaped by its params shows as it grows on the groom, in any
+scene's units; in its own colors), and its drawn shape over them. Every drag shows its barbs as it
+goes and is one undo step when released; Esc (or a right-click) during a drag puts it back. The
+part under the pointer is lit; Delete (or Backspace; X in Blender) removes it, as a right-click
+does. Ctrl+Z and Ctrl+Shift+Z in the window are the host's Undo and Redo.
 
 - **Outline:** drag a handle (red) to shape a vane; click the outline to add a handle, right-click
   one to remove it (three stay). On a design with no drawn shape, a click starts one.
@@ -549,13 +554,17 @@ Every drag shows its barbs as it goes and is one undo step when released.
 Everything the canvas does is core (`engine/core/include/groomlab/feather_designer.h`: what a
 press hits, `featherShapeHit`; every edit, `moveFeatherOutlinePoint`, `addFeatherFlowLine`,
 `addFeatherNotch`, `setFeatherDown`...; the preview, `featherDesignPreview`; the trace,
-`traceFeatherShape`), so every host's canvas edits alike: the app's window and Maya's
+`traceFeatherShape`), so every host's canvas edits alike: the app's window, Maya's
 (`groomlab.ui.feather_designer_window`, through Python's `groomlab_core.feather_shape_hit`,
-`feather_shape_edit`, `feather_design_preview`, `trace_feather_design`) only draw it and send the
+`feather_shape_edit`, `feather_design_preview`, `trace_feather_design`) and Blender's
+(`feather_window.py`, through the helper's `feather_canvas` command) only draw it and send the
 edits through the Feather Designs edits below. Maya scripts edit the designs with
 `groomlab.feather_designs_nodes`, `feather_designs_in`, `set_feather_design_shape`,
-`add_feather_design`, `rename_feather_design`, `set_feather_design_weight` and
-`remove_feather_design`, each one undo step.
+`add_feather_design`, `rename_feather_design`, `set_feather_design_weight`,
+`remove_feather_design` and `feather_shaft_length`, each edit one undo step; Blender's add-on has
+the same names in `pipeline.py` (the helper's `feather_designs` command and its `edit_graph` ops
+`add_feather_design`, `remove_feather_design`, `rename_feather_design`,
+`set_feather_design_weight`, `set_feather_design_shape`).
 
 **Designs and presets.** The presets `feathers_contour` (a rounded vane lying on the body, a few
 splits), `feathers_down` (short shafts, fluffy curly barbs all around), `feathers_flight` (a
