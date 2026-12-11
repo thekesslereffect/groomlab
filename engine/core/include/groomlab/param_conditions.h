@@ -20,8 +20,15 @@ std::string conditionText(const nlohmann::json& value);
 
 // Whether `condition` ({"param", "in"}) holds for `value`, the node's value of its param: its text
 // (conditionText) among `in`; a numeric one ({"param", "above"}) while the value (a number, or a
-// switch as 0 or 1) is above `above` (a map: it holds). No condition (not an object, or no param): it holds.
+// switch as 0 or 1) is above `above` (a map: it holds); a list one ({"param", "names"}) while the
+// value, a text, names at least `names` (instancePrototypeNames). No condition (not an object, or no
+// param): it holds.
 bool conditionHolds(const nlohmann::json& condition, const nlohmann::json& value);
+
+// What UIs call a param labelled by an item of a list (its spec's "labelFrom": {"param", "index"},
+// ParamSpec::labelFrom), `value` the node's value of that param: the item's name (a built-in's
+// without its "groomlab:"), "" when it names none (then the spec's label).
+std::string paramListLabel(const nlohmann::json& spec, const nlohmann::json& value);
 
 // Whether a node at `nodeVersion` has the param of `spec` (a param's spec as JSON): not when a later
 // version of its operator added it ("addedIn", ParamSpec::added). Such a node does nothing with the

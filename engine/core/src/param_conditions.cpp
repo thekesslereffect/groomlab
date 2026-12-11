@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "groomlab/param_conditions.h"
 
+#include "groomlab/instances.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -29,6 +31,10 @@ bool conditionHolds(const nlohmann::json& condition, const nlohmann::json& value
         if (value.is_object()) return true;  // (a map: it varies, so what it shows for shows)
         const double v = value.is_number() ? value.get<double>() : value.is_boolean() ? (value.get<bool>() ? 1.0 : 0.0) : 0.0;
         return v > above->get<double>();
+    }
+    const auto names = condition.find("names");
+    if (names != condition.end() && names->is_number()) {
+        return value.is_string() && static_cast<double>(instancePrototypeNames(value.get<std::string>()).size()) >= names->get<double>();
     }
     const std::string text = conditionText(value);
     const auto in = condition.find("in");
@@ -97,6 +103,21 @@ bool paramShown(const nlohmann::json& params, const std::string& name, const std
         if (spec && std::find(seen.begin(), seen.end(), spec->value("name", std::string())) != seen.end()) return true;
     }
     return true;
+}
+
+std::string paramListLabel(const nlohmann::json& spec, const nlohmann::json& value) {
+    if (!spec.is_object() || !value.is_string()) return {};
+    const auto from = spec.find("labelFrom");
+    if (from == spec.end() || !from->is_object()) return {};
+    const auto index = from->find("index");
+    if (index == from->end() || !index->is_number_integer() || index->get<std::int64_t>() < 0) return {};
+    const std::vector<std::string> names = instancePrototypeNames(value.get<std::string>());
+    const auto i = static_cast<std::size_t>(index->get<std::int64_t>());
+    if (i >= names.size()) return {};
+    std::string name = names[i];
+    const std::string builtIn = "groomlab:";
+    if (name.compare(0, builtIn.size(), builtIn) == 0) name.erase(0, builtIn.size());
+    return name;
 }
 
 }  // namespace groomlab

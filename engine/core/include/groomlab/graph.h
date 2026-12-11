@@ -324,6 +324,10 @@ struct ParamCondition {
     // Numeric (in its place): holds while the param's value is above this (Interpolate's falloff
     // while limitDistance is above 0). JSON {"param", "above"}.
     std::optional<double> above;
+    // A list (in its place): holds while the param's text names at least this many
+    // (instancePrototypeNames: Scales' share of each prototype while the list names it). JSON
+    // {"param", "names"}.
+    std::optional<int> names;
 
     bool empty() const { return param.empty(); }
 };
@@ -372,6 +376,11 @@ struct ParamSpec {
     // What UIs call it, when not its name made readable (Instance's prototype: "Object(s)"). Empty:
     // the name's words.
     std::string label = {};
+    // What UIs call it by an item of a list another param names (Scales' share of each prototype:
+    // the prototype's name; paramListLabel): that param (labelFrom) and the item (labelIndex, from 0).
+    // Empty, or no such item: `label`.
+    std::string labelFrom = {};
+    int labelIndex = 0;
     // What UIs show for each of `choices` (the same order), when not the value itself. Empty: the values.
     std::vector<std::string> choiceLabels = {};
     // The param whose row UIs show it on, after that one's field (a falloff beside its mode). Empty:
@@ -515,6 +524,21 @@ struct ParamSpec {
         ParamSpec s = *this;
         s.showWhen.param = std::move(param);
         s.showWhen.in = std::move(values);
+        return s;
+    }
+    // Shown while text param `param` names at least `count` (a list ParamCondition).
+    ParamSpec whenNames(std::string param, int count) const {
+        ParamSpec s = *this;
+        s.showWhen.param = std::move(param);
+        s.showWhen.in.clear();
+        s.showWhen.names = count;
+        return s;
+    }
+    // Labelled by item `index` of the list text param `param` names (labelFrom).
+    ParamSpec labelledBy(std::string param, int index) const {
+        ParamSpec s = *this;
+        s.labelFrom = std::move(param);
+        s.labelIndex = index;
         return s;
     }
     // Shown while number param `param` is above `value` (a numeric ParamCondition).

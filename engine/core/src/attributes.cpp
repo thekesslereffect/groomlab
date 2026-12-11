@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include "groomlab/graph_io.h"
+#include "groomlab/instances.h"
 #include "groomlab/param_conditions.h"
 #include "groomlab/operators.h"
 
@@ -61,6 +62,9 @@ bool shown(const Operator& op, const std::vector<ParamSpec>& specs, const ParamS
         const bool* b = std::get_if<bool>(&value);  // (a switch: 1 on, as conditionHolds reads it)
         const double v = d ? *d : i ? static_cast<double>(*i) : b ? (*b ? 1.0 : 0.0) : 0.0;
         holds = std::holds_alternative<MapRef>(value) || v > *spec.showWhen.above;  // (a map: it varies)
+    } else if (spec.showWhen.names) {
+        const std::string* text = std::get_if<std::string>(&value);
+        holds = text && static_cast<int>(instancePrototypeNames(*text).size()) >= *spec.showWhen.names;
     } else {
         const std::string text = conditionText(value);
         for (const std::string& v : spec.showWhen.in) holds = holds || v == text;

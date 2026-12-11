@@ -353,6 +353,13 @@ random size, spin, roll, stack or color, no offset), for you to add.
   lowest +Z, wherever the origin is: a mesh modelled about the origin lies as one modelled from
   it. Several names are variants (above): the preset
   takes the keeled plate on the back and the shield on the belly by a map of the normal.
+- **Each prototype's share:** with several prototypes the node shows a slider for each,
+  labelled by its name (`share1`, `share2`... up to eight; a ninth and later count as 100%). Each
+  scale picks a prototype with odds as its share is of all of theirs: 100%, 50%, 50% gives the
+  first half the scales. They are mappable: paint a share higher where that plate should be more
+  common, 0 where it should not be at all. All the same, the picks are as without them. With
+  `variantBy` `map`, the `variant` value picks within the shares (0-1 across them, each as wide as
+  its share).
 - **Overlap like roof tiles:** density and the strands' length make the overlap; `lift` tilts
   each scale up about its base by that many degrees; `tile` (1 by default, 0 in the presets)
   tilts it further, so its tip rises by its own plate height over the next scale's base. `stack` raises each by a random fraction of its plate's

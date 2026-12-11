@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "groomlab/curve.h"
+#include "groomlab/param_conditions.h"
 #include "groomlab/graph.h"
 #include "groomlab/graph_controls.h"
 #include "groomlab/graph_edit.h"
@@ -631,7 +632,25 @@ std::string settingTargetsJson(const std::string& graphJson) {
         for (const nlohmann::json& p : it->second) {
             if (!p.value("mappable", false)) continue;
             const std::string key = name + "." + p.value("name", std::string());
-            others.push_back({{"id", key}, {"label", key}, {"node", name}, {"param", p.value("name", std::string())}, {"type", type},
+            // The node's value of a param (its default when the graph leaves it out).
+            auto valueOf = [&](const std::string& param) {
+                const nlohmann::json values = n.value("params", nlohmann::json::object());
+                if (values.is_object() && values.contains(param)) return values[param];
+                for (const nlohmann::json& q : it->second) {
+                    if (q.value("name", std::string()) == param) return q.value("default", nlohmann::json());
+                }
+                return nlohmann::json();
+            };
+            // One for each item of a list (Scales' share of each prototype): those the list names,
+            // by the item's name.
+            const nlohmann::json when = p.value("showWhen", nlohmann::json());
+            if (when.is_object() && when.contains("names") && !conditionHolds(when, valueOf(when.value("param", std::string())))) continue;
+            std::string label = key;
+            if (p.contains("labelFrom")) {
+                const std::string item = paramListLabel(p, valueOf(p["labelFrom"].value("param", std::string())));
+                if (!item.empty()) label += " (" + item + ")";
+            }
+            others.push_back({{"id", key}, {"label", label}, {"node", name}, {"param", p.value("name", std::string())}, {"type", type},
                               {"hint", p.value("description", std::string())}, {"map", paramMapName(name, p.value("name", std::string()))}});
         }
     }

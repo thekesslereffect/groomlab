@@ -691,6 +691,14 @@ void bindGraph(py::module_& m) {
         py::arg("params_json"), py::arg("name"), py::arg("values_json"),
         "Whether a param shows: its showWhen holds for the node's values ({param: value}), and up the chain.");
     m.def(
+        "param_list_label",
+        [](const std::string& specJson, const std::string& valueJson) {
+            return paramListLabel(nlohmann::json::parse(specJson), nlohmann::json::parse(valueJson));
+        },
+        py::arg("spec_json"), py::arg("value_json"),
+        "What UIs call a param labelled by an item of a list (its spec's labelFrom), the node's value of "
+        "that param given: the item's name, '' when it names none (param_conditions.h paramListLabel).");
+    m.def(
         "node_search_rank",
         [](const std::string& text, const py::dict& words) {
             NodeSearchWords w;

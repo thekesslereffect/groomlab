@@ -16,10 +16,12 @@
 #include "groomlab/flow.h"
 #include "groomlab/frames.h"
 #include "groomlab/graph.h"
+#include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
 #include "groomlab/groom_session.h"
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/operators.h"
+#include "groomlab/param_conditions.h"
 #include "groomlab/random.h"
 #include "groomlab/scales.h"
 #include "test_helpers.h"
@@ -210,6 +212,63 @@ TEST(Scales, VariantsByIdAndByMap) {
     ctx.externals = &ext;
     const StrandsPtr byChannel = valueAs<StrandsPtr>(op->evaluate(ctx, {Value(StrandsPtr(strands))}));
     for (const auto& i : byChannel->instances()->instances) EXPECT_EQ(i.variant, i.strand <= 20 ? 0 : 1);
+}
+
+// Each prototype's share (share1, share2...): the odds a scale picks it, painted per strand; all
+// the same, the picks as without them. Shown, and labelled, by the list.
+TEST(Scales, SharesWeighTheVariants) {
+    ScaleGraph sg(uvSphere(5.0f), 2.0);
+    sg.params().set("prototype", std::string("groomlab:scale groomlab:scaleRound, groomlab:scaleShield"));
+    const std::uint64_t even = sg.eval()->instances()->contentHash();
+    for (const char* share : {"share1", "share2", "share3"}) sg.params().set(share, 0.4);
+    EXPECT_EQ(sg.eval()->instances()->contentHash(), even);  // (the same odds)
+    auto counts = [&]() {
+        std::map<int, std::size_t> n;
+        for (const auto& i : sg.eval()->instances()->instances) ++n[i.variant];
+        return n;
+    };
+    // 3 : 1 : 0.
+    sg.params().set("share1", 1.0);
+    sg.params().set("share2", 1.0 / 3.0);
+    sg.params().set("share3", 0.0);
+    auto n = counts();
+    const std::size_t total = sg.eval()->instances()->size();
+    EXPECT_EQ(n[2], 0u);
+    EXPECT_NEAR(static_cast<double>(n[0]) / static_cast<double>(total), 0.75, 0.08);
+    // Painted: the top half all the first plate, the bottom half all the last.
+    MapRef top, bottom;
+    top.source = bottom.source = MapRef::Source::Expression;
+    top.name = "$y > 0 ? 1 : 0";
+    bottom.name = "$y > 0 ? 0 : 1";
+    sg.params().set("share1", top);
+    sg.params().set("share2", 0.0);
+    sg.params().set("share3", bottom);
+    const StrandsPtr painted = sg.eval();
+    const auto index = strandIndex(*painted);
+    for (const auto& i : painted->instances()->instances) {
+        const float y = painted->strandPoints(index.at(i.strand))[0].y;
+        if (std::abs(y) > 1e-3f) EXPECT_EQ(i.variant, y > 0.0f ? 0 : 2) << y;
+    }
+
+    // A row for each the list names (two at least), by its name.
+    const nlohmann::json specs = nlohmann::json::parse(operatorSpecsJson());
+    nlohmann::json share2, share3;
+    for (const nlohmann::json& op : specs) {
+        if (op.value("type", std::string()) != op::kScales) continue;
+        for (const nlohmann::json& p : op["params"]) {
+            if (p["name"] == "share2") share2 = p;
+            if (p["name"] == "share3") share3 = p;
+        }
+    }
+    ASSERT_TRUE(share3.is_object());
+    EXPECT_TRUE(share3.value("mappable", false));
+    const nlohmann::json two = "groomlab:scale, myScale", three = "groomlab:scale myScale \"My Plate\"";
+    EXPECT_FALSE(conditionHolds(share3["showWhen"], two));
+    EXPECT_TRUE(conditionHolds(share3["showWhen"], three));
+    EXPECT_TRUE(conditionHolds(share2["showWhen"], two));
+    EXPECT_EQ(paramListLabel(share2, two), "myScale");
+    EXPECT_EQ(paramListLabel(share3, three), "My Plate");
+    EXPECT_EQ(paramListLabel(share3, two), "");
 }
 
 // Each vertex's height above the skin: along the closest point's normal.

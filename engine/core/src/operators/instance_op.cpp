@@ -45,6 +45,8 @@ namespace {
 
 constexpr float kTwoPi = 6.2831853f;
 constexpr float kDegrees = 0.017453293f;
+// Scales' share params (share1...): a prototype past them has a share of 1.
+constexpr int kShares = 8;
 
 // The hair as a volume on a grid (the strands' segments in cells, closed by a cell), for how deep a
 // point lies under its outer surface: straight in (depth) or along an axis from its side
@@ -486,6 +488,25 @@ public:
                     .in("Symmetry")
                     .when("symmetry", {"true"}),
             };
+            // Each prototype's share of the scales, after variant: a row for each the list names
+            // (labelled by its name), painted to have more of one where it is painted higher.
+            std::vector<ParamSpec> shares;
+            for (int i = 0; i < kShares; ++i) {
+                shares.push_back(ParamSpec{"share" + std::to_string(i + 1), 1.0,
+                                           "This prototype's share of the scales (its place in the list), against the "
+                                           "others': each scale picks one with these odds, 100% each the same odds "
+                                           "for all (variantBy map: the variant param picks within these shares) "
+                                           "(mappable)",
+                                           "fraction"}
+                                     .atLeast(0)
+                                     .soft(0, 1)
+                                     .named("Share " + std::to_string(i + 1))
+                                     .labelledBy("prototype", i)
+                                     .in("Variants")
+                                     .whenNames("prototype", std::max(i + 1, 2)));
+            }
+            const auto variant = std::find_if(specs.begin(), specs.end(), [](const ParamSpec& p) { return p.name == "variant"; });
+            specs.insert(variant == specs.end() ? specs.end() : variant + 1, shares.begin(), shares.end());
         } else {
             specs = {
                 ParamSpec{"prototype", std::string("instance"),
@@ -635,6 +656,7 @@ private:
         float lift = 0.0f, tile = 0.0f, stack = 0.0f;
         float gap = 0.0f, thickness = 0.0f, corners = 0.0f, bulge = 0.0f, bulgeLean = 0.0f, bevel = 0.0f, affect = 1.0f, partsGap = 0.0f;  // Voronoi's
         float plateLength = -1.0f, breadth = -1.0f;  // Scales sized by the node
+        std::array<float, kShares> shares{};          // Scales' share of each prototype (shared)
         std::size_t count = 0;
         std::uint64_t kept = 0;  // which of the node's `count` tries are kept (bit k)
     };
@@ -674,6 +696,15 @@ private:
         const std::vector<std::string> names = instancePrototypeNames(params().getString("prototype"));
         const bool byMap = variantBy == "map" && names.size() > 1;
         const ScalarField variant(params(), "variant", scalp);
+        // Scales' share of each prototype (the first kShares; the rest 1 each): read per strand with
+        // several (one past the list reads offset again, unused).
+        const bool shared = scales && names.size() > 1;
+        auto shareField = [&](int i) {
+            return ScalarField(params(), shared && static_cast<std::size_t>(i) < names.size() ? "share" + std::to_string(i + 1) : std::string("offset"),
+                               scalp);
+        };
+        const std::array<ScalarField, kShares> shareFields = {shareField(0), shareField(1), shareField(2), shareField(3),
+                                                              shareField(4), shareField(5), shareField(6), shareField(7)};
         if (!scales) probability.validate(*in);
         scale.validate(*in);
         if (fitted) aspect.validate(*in);
@@ -707,10 +738,11 @@ private:
         }
         const ScalarField plateLengthField(params(), sizeByNode ? "plateLength" : "offset", scalp);
         const ScalarField breadthField(params(), sizeByNode ? "breadth" : "offset", scalp);
-        const std::array<const ScalarField*, 20> extras = {&plateLengthField, &breadthField, &bulgeLeanField, &partsGapField, &offsetField, &scaleRandomField,     &spinRandomField,  &tMinField,
-                                                           &tMaxField,   &exposureFalloffField, &axisFalloffField, &liftField,
-                                                           &tileField,   &stackField,           &gapField,         &thicknessField,
-                                                           &cornersField, &bulgeField,          &bevelField,       &affectField};
+        const std::array<const ScalarField*, 20 + kShares> extras = {
+            &plateLengthField, &breadthField,   &bulgeLeanField,       &partsGapField,    &offsetField,      &scaleRandomField, &spinRandomField,
+            &tMinField,        &tMaxField,      &exposureFalloffField, &axisFalloffField, &liftField,        &tileField,        &stackField,
+            &gapField,         &thicknessField, &cornersField,         &bulgeField,       &bevelField,       &affectField,      &shareFields[0],
+            &shareFields[1],   &shareFields[2], &shareFields[3],       &shareFields[4],   &shareFields[5],   &shareFields[6],   &shareFields[7]};
         bool extrasConstant = true, extrasReadAttributes = false;
         for (const ScalarField* f : extras) {
             f->validate(*in);
@@ -774,7 +806,8 @@ private:
                                            &spinRandomField, &tMinField, &tMaxField, &exposureFalloffField, &axisFalloffField,
                                            &liftField, &tileField, &stackField, &gapField, &thicknessField, &cornersField,
                                            &bulgeField, &bevelField, &affectField, &plateLengthField, &breadthField,
-                                           &bulgeLeanField, &partsGapField})) {
+                                           &bulgeLeanField, &partsGapField, &shareFields[0], &shareFields[1], &shareFields[2],
+                                           &shareFields[3], &shareFields[4], &shareFields[5], &shareFields[6], &shareFields[7]})) {
                     return false;
                 }
                 spliceChanges = changes;
@@ -897,6 +930,9 @@ private:
             d.size = scale.at(*in, s);
             d.ratio = fitted ? std::max(aspect.at(*in, s), 0.0f) : 1.0f;
             d.variant = byMap ? variant.at(*in, s) : 0.0f;
+            if (shared) {
+                for (std::size_t i = 0; i < kShares && i < names.size(); ++i) d.shares[i] = std::max(shareFields[i].at(*in, s), 0.0f);
+            }
             d.offset = offsetField.at(*in, s);
             d.scaleRandom = std::clamp(scaleRandomField.at(*in, s), 0.0f, 1.0f);
             d.spinRandom = std::clamp(spinRandomField.at(*in, s), 0.0f, 1.0f);
@@ -952,6 +988,26 @@ private:
                 if (variantCount > 1) {
                     const float pick = byMap ? std::clamp(d.variant, 0.0f, 1.0f) : unitFloat(hash64(id ^ 0x7A21A47ull));
                     which = std::min(static_cast<std::size_t>(pick * static_cast<float>(variantCount)), variantCount - 1);
+                    // Scales: by their shares, each its slice of 0-1 as wide as its share of their
+                    // sum (all the same: the even slices above). None: as above.
+                    if (shared) {
+                        auto share = [&](std::size_t i) { return i < kShares ? d.shares[i] : 1.0f; };
+                        float sum = 0.0f;
+                        bool even = true;
+                        for (std::size_t i = 0; i < variantCount; ++i) {
+                            sum += share(i);
+                            even = even && share(i) == share(0);
+                        }
+                        if (!even && sum > 0.0f) {
+                            const float target = pick * sum;
+                            float upTo = 0.0f;
+                            for (std::size_t i = 0; i < variantCount; ++i) {
+                                if (share(i) > 0.0f) which = i;  // (the last with any: rounding past the end)
+                                upTo += share(i);
+                                if (share(i) > 0.0f && target < upTo) break;
+                            }
+                        }
+                    }
                 }
                 inst.prototype = prototypes[which];
                 inst.variant = static_cast<std::uint16_t>(which);
@@ -1163,7 +1219,8 @@ private:
         longest_.made(output, {&probabilityRead, &scale, &aspectRead, &variantRead, &offsetField, &scaleRandomField, &spinRandomField,
                                &tMinField, &tMaxField, &exposureFalloffField, &axisFalloffField, &liftField, &tileField, &stackField,
                                &gapField, &thicknessField, &cornersField, &bulgeField, &bevelField, &affectField, &plateLengthField,
-                               &breadthField, &bulgeLeanField, &partsGapField});
+                               &breadthField, &bulgeLeanField, &partsGapField, &shareFields[0], &shareFields[1], &shareFields[2],
+                               &shareFields[3], &shareFields[4], &shareFields[5], &shareFields[6], &shareFields[7]});
         *result = output;
         return true;
     }

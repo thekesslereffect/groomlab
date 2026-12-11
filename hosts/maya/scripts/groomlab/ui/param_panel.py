@@ -73,6 +73,7 @@ class ParamPanel(QtWidgets.QScrollArea):
         self.inside_labels = {}  # param -> (name, tip) its fill field shows (a number's row)
         self.inside_fields = {}  # param -> the fill field showing its name
         self.built_units = {}  # param -> the unit its row shows, for a param whose unit depends on another
+        self.built_labels = {}  # param -> the name its row shows, for one labelled by a list's item (labelFrom)
         self.layer_heads, self.layer_rows, self.layer_buttons = {}, {}, {}  # a layer stack's (add_layer_panel)
         body = QtWidgets.QWidget()
         form = QtWidgets.QFormLayout(body)
@@ -258,7 +259,10 @@ class ParamPanel(QtWidgets.QScrollArea):
         """A param's row name (with a ◆ when exposed as an input) and its tooltip: what it does and
         what its right-click offers."""
         model = self.editor.model
-        text = (spec.get("label") or pretty(spec["name"])) + (" ◆" if spec["name"] in model.param_inputs(name) else "")
+        listed = self.list_label(name, spec)
+        if spec.get("labelFrom"):
+            self.built_labels[spec["name"]] = listed
+        text = (listed or spec.get("label") or pretty(spec["name"])) + (" ◆" if spec["name"] in model.param_inputs(name) else "")
         tip = "%s: %s" % (spec["name"], spec["description"])
         if spec.get("channel") in ATTRIBUTE_TIPS:
             tip = ATTRIBUTE_TIPS[spec["channel"]] + "\n" + tip
@@ -274,6 +278,23 @@ class ParamPanel(QtWidgets.QScrollArea):
             tip += ("\nRight-click > Set Key, or S over it: key it (red: a key on this frame, pink: animated, "
                     "yellow: driven)" if why is None else "\nNot keyable: " + why)
         return text, tip
+
+    def list_label(self, name, spec):
+        """What a param labelled by an item of a list is called now (its spec's labelFrom: Scales'
+        share of each prototype, by the prototype's name), "" when the list names none (the core's
+        paramListLabel, every host's)."""
+        source = (spec.get("labelFrom") or {}).get("param")
+        if not source:
+            return ""
+        import groomlab_core
+        try:
+            value = self.editor.model.param(name, source)
+        except gm.GraphError:
+            return ""
+        try:
+            return groomlab_core.param_list_label(json.dumps(spec), json.dumps(value))
+        except (TypeError, ValueError):
+            return ""
 
     def label_inside(self, param):
         """Whether the param's fill field shows its name now (a mappable param's does while it is a
@@ -392,6 +413,10 @@ class ParamPanel(QtWidgets.QScrollArea):
         for section, header, entries in self.sections:
             for spec, row in entries:
                 if spec.get("unitWhen") and self.built_units.get(spec["name"]) != unit_of(spec, value_of):
+                    QtCore.QTimer.singleShot(0, lambda n=node: self.node == n and self.show_node(n))
+                    return
+                # One labelled by a list's item (Scales' share of a prototype): anew when the list changed.
+                if spec.get("labelFrom") and self.built_labels.get(spec["name"]) != self.list_label(node, spec):
                     QtCore.QTimer.singleShot(0, lambda n=node: self.node == n and self.show_node(n))
                     return
         for section, header, entries in self.sections:
@@ -594,6 +619,7 @@ class ParamPanel(QtWidgets.QScrollArea):
         self.row_labels = []
         self.row_label_of, self.inside_labels, self.inside_fields = {}, {}, {}
         self.built_units = {}
+        self.built_labels = {}
         self.error_line = None
         self.expression = None
         self.script_panel = script_editor.ScriptNodePanel(self.editor, name)
