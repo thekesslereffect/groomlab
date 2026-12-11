@@ -355,8 +355,10 @@ TEST(Scales, TileAndLiftRaiseTheTips) {
 }
 
 // The Scales node on strands made by hand (on `skin`), flat (no tile, lift, stack or randomness).
-std::shared_ptr<const ScaleMesh> scalesOn(const MeshPtr& skin, const StrandsPtr& strands, double tile = 0.0, double lift = 0.0) {
+std::shared_ptr<const ScaleMesh> scalesOn(const MeshPtr& skin, const StrandsPtr& strands, double tile = 0.0, double lift = 0.0,
+                                          double maxTilt = 35.0) {
     auto op = OperatorRegistry::instance().create(op::kScales);
+    op->params().set("maxTilt", maxTilt);
     op->params().set("sizeBy", std::string("strands"));
     op->params().set("prototype", std::string("groomlab:scale"));
     op->params().set("scaleRandom", 0.0);
@@ -602,6 +604,26 @@ TEST(Scales, OverlappingScalesTipUpFromTheirRoots) {
         }
     }
     EXPECT_LT(warp, 1e-3f);
+}
+
+// Max tilt: broad scales crowded side by side climb over one another, each tipped further than the
+// one under it, up to 35 degrees; a lower max tilt holds every one at most that far over tile.
+TEST(Scales, MaxTiltHoldsCrowdedScalesLevel) {
+    const MeshPtr plane = test::makePlane(8, 4.0f);
+    std::vector<Vec3f> roots;
+    for (int k = 0; k < 60; ++k) {
+        roots.push_back({0.4f + 2.4f * unitFloat(hash64(static_cast<std::uint64_t>(k))), 0.0f,
+                         0.4f + 3.2f * unitFloat(hash64(static_cast<std::uint64_t>(k) + 1000))});
+    }
+    auto steepest = [&](double maxTilt) {
+        const auto mesh = scalesOn(plane, strandsOnPlane(*plane, roots, {1, 0, 0}, 1.2f, 0.9f), 0.0, 0.0, maxTilt);
+        float high = 0.0f;
+        for (const ScaleMesh::Scale& sc : mesh->scales) high = std::max(high, std::asin(std::clamp(sc.y.normalized().y, -1.0f, 1.0f)) * 57.29578f);
+        return high;
+    };
+    EXPECT_GT(steepest(35.0), 20.0f);  // (they do climb)
+    EXPECT_LT(steepest(5.0), 5.0f + 0.2f);
+    EXPECT_LT(steepest(0.0), 0.2f);    // flat on the skin, cutting into one another
 }
 
 // Omar_Test_014_scales (issue 161): a sheet 76 units square standing up (Y), bowed out along X

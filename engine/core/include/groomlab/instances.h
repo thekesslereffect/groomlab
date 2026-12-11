@@ -112,6 +112,9 @@ public:
         float lift = 0.0f;           // radians the tip turns up, about +X at the base
         float tile = 0.0f;           // 0-1: the tip rises by this much of the plate's height
         float stack = 0.0f;          // a height of its own (a fraction of the plate's), against z-fighting
+        // The steepest its stacking may tip it over the scales under it, rise per unit along (0.7:
+        // about 35 degrees, the default). Lower: it cuts into them rather than tipping further.
+        float maxTilt = 0.7f;
         // Which way +Y points on the skin: the strand's chord, root to tip (false), or its direction
         // near the root (aimRoot: the root to the point a tenth of its length along, at least its
         // first segment; a strand curling back still points the scale the way it leaves the skin).

@@ -366,6 +366,15 @@ public:
                     .soft(0, 0.2)
                     .adv()
                     .when("shape", {"plates"}),
+                ParamSpec{"maxTilt", 35.0,
+                          "Degrees the stacking may tip a scale up at most to clear the scales under it (on top of "
+                          "tile and lift). Lower keeps broad, crowded scales at an even angle, cutting into their "
+                          "neighbours where they overlap instead (mappable)",
+                          "angle"}
+                    .range(0, 80)
+                    .soft(0, 35)
+                    .named("Max Tilt")
+                    .when("shape", {"plates"}),
                 ParamSpec{"conform", true, "Bend each onto the skin, every vertex at its height above the surface under it"},
                 ParamSpec{"follow", std::string("skin"),
                           "skin (flat on the skin, tilted by lift and tile) or strand (the base on the skin, the rest "
@@ -653,7 +662,7 @@ private:
         float chance = 0.0f, size = 0.0f, ratio = 1.0f, variant = 0.0f;
         // Its mapped numbers (each the node's where a number).
         float tMin = 0.0f, tMax = 0.0f, scaleRandom = 0.0f, spinRandom = 0.0f, offset = 0.0f;
-        float lift = 0.0f, tile = 0.0f, stack = 0.0f;
+        float lift = 0.0f, tile = 0.0f, stack = 0.0f, maxTilt = 0.7f;
         float gap = 0.0f, thickness = 0.0f, corners = 0.0f, bulge = 0.0f, bulgeLean = 0.0f, bevel = 0.0f, affect = 1.0f, partsGap = 0.0f;  // Voronoi's
         float plateLength = -1.0f, breadth = -1.0f;  // Scales sized by the node
         std::array<float, kShares> shares{};          // Scales' share of each prototype (shared)
@@ -719,6 +728,7 @@ private:
         const ScalarField axisFalloffField(params(), scales ? "offset" : "axisFalloff", scalp);
         const ScalarField liftField(params(), scales ? "lift" : "offset", scalp), tileField(params(), scales ? "tile" : "offset", scalp);
         const ScalarField stackField(params(), scales ? "stack" : "offset", scalp);
+        const ScalarField maxTiltField(params(), scales ? "maxTilt" : "offset", scalp);
         // Voronoi scales' (plates and Instance read offset again, unused).
         const bool voronoi = scales && params().getString("shape") == "voronoi";
         if (scales && !voronoi && params().getString("shape") != "plates") throw GraphError("Scales: shape must be plates or voronoi");
@@ -738,8 +748,8 @@ private:
         }
         const ScalarField plateLengthField(params(), sizeByNode ? "plateLength" : "offset", scalp);
         const ScalarField breadthField(params(), sizeByNode ? "breadth" : "offset", scalp);
-        const std::array<const ScalarField*, 20 + kShares> extras = {
-            &plateLengthField, &breadthField,   &bulgeLeanField,       &partsGapField,    &offsetField,      &scaleRandomField, &spinRandomField,
+        const std::array<const ScalarField*, 21 + kShares> extras = {
+            &maxTiltField,     &plateLengthField, &breadthField,   &bulgeLeanField,       &partsGapField,    &offsetField,      &scaleRandomField, &spinRandomField,
             &tMinField,        &tMaxField,      &exposureFalloffField, &axisFalloffField, &liftField,        &tileField,        &stackField,
             &gapField,         &thicknessField, &cornersField,         &bulgeField,       &bevelField,       &affectField,      &shareFields[0],
             &shareFields[1],   &shareFields[2], &shareFields[3],       &shareFields[4],   &shareFields[5],   &shareFields[6],   &shareFields[7]};
@@ -804,7 +814,7 @@ private:
                 if (!spliceFirst || spliceFirst->size() != in->strandCount() + 1 || in->instances() || !last->instances() ||
                     !longest_.local(last, {&probabilityRead, &scale, &aspectRead, &variantRead, &offsetField, &scaleRandomField,
                                            &spinRandomField, &tMinField, &tMaxField, &exposureFalloffField, &axisFalloffField,
-                                           &liftField, &tileField, &stackField, &gapField, &thicknessField, &cornersField,
+                                           &liftField, &tileField, &stackField, &maxTiltField, &gapField, &thicknessField, &cornersField,
                                            &bulgeField, &bevelField, &affectField, &plateLengthField, &breadthField,
                                            &bulgeLeanField, &partsGapField, &shareFields[0], &shareFields[1], &shareFields[2],
                                            &shareFields[3], &shareFields[4], &shareFields[5], &shareFields[6], &shareFields[7]})) {
@@ -940,6 +950,9 @@ private:
                 d.lift = liftField.at(*in, s) * kDegrees;
                 d.tile = std::max(tileField.at(*in, s), 0.0f);
                 d.stack = std::clamp(stackField.at(*in, s), 0.0f, 1.0f);
+                // Rise per unit along; 35 degrees (the default) the 0.7 it has always been.
+                const float tiltDegrees = std::clamp(maxTiltField.at(*in, s), 0.0f, 80.0f);
+                d.maxTilt = std::abs(tiltDegrees - 35.0f) < 1e-3f ? 0.7f : std::tan(tiltDegrees * kDegrees);
                 if (sizeByNode) {
                     d.plateLength = std::max(plateLengthField.at(*in, s), 0.0f);
                     d.breadth = std::max(breadthField.at(*in, s), 0.0f);
@@ -976,7 +989,7 @@ private:
         const std::size_t variantCount = prototypes.size();
         auto write = [&](std::size_t s, const StrandDraw& d, InstanceSet::Instance* at) {
             const float tMin = d.tMin, tMax = d.tMax, scaleRandom = d.scaleRandom, spinRandom = d.spinRandom, offset = d.offset;
-            const float lift = d.lift, tile = d.tile, stack = d.stack;
+            const float lift = d.lift, tile = d.tile, stack = d.stack, maxTilt = d.maxTilt;
             for (std::size_t k = 0; k < count; ++k) {
                 const std::uint64_t id = instanceId(s, k);
                 if (!(d.kept >> k & 1u)) continue;
@@ -1029,6 +1042,7 @@ private:
                     inst.lift = lift;
                     inst.tile = tile;
                     inst.stack = stack;
+                    inst.maxTilt = maxTilt;
                     inst.followStrand = followStrand;
                     inst.aimRoot = aimRoot;
                     inst.plateLength = d.plateLength;
@@ -1217,7 +1231,7 @@ private:
             if (spliceLast && spliceLast->instances() != output->instances()) spareSet_ = spliceLast->instances();
         }
         longest_.made(output, {&probabilityRead, &scale, &aspectRead, &variantRead, &offsetField, &scaleRandomField, &spinRandomField,
-                               &tMinField, &tMaxField, &exposureFalloffField, &axisFalloffField, &liftField, &tileField, &stackField,
+                               &tMinField, &tMaxField, &exposureFalloffField, &axisFalloffField, &liftField, &tileField, &stackField, &maxTiltField,
                                &gapField, &thicknessField, &cornersField, &bulgeField, &bevelField, &affectField, &plateLengthField,
                                &breadthField, &bulgeLeanField, &partsGapField, &shareFields[0], &shareFields[1], &shareFields[2],
                                &shareFields[3], &shareFields[4], &shareFields[5], &shareFields[6], &shareFields[7]});

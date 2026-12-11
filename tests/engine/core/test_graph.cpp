@@ -2785,14 +2785,19 @@ TEST(ParamSpecs, EveryOperatorsRangesAreSound) {
             if (p.contains("showWhen")) {
                 // By a param's value alone (never by an input linked: graph.h ParamCondition).
                 const nlohmann::json& when = p["showWhen"];
-                ASSERT_EQ(when.size(), 2u) << what << ": showWhen is {param, in} or {param, above}: " << when.dump();
-                ASSERT_TRUE(when.contains("param") && (when.contains("in") || when.contains("above"))) << what << ": " << when.dump();
+                ASSERT_EQ(when.size(), 2u) << what << ": showWhen is {param, in}, {param, above} or {param, names}: " << when.dump();
+                ASSERT_TRUE(when.contains("param") && (when.contains("in") || when.contains("above") || when.contains("names")))
+                    << what << ": " << when.dump();
                 const std::string other = when["param"].get<std::string>();
                 ASSERT_TRUE(byName.count(other)) << what << " shows when " << other;
                 EXPECT_NE(other, p["name"].get<std::string>()) << what << " shows by itself";
                 if (when.contains("above")) {
                     // (Numeric: by a number param.)
                     EXPECT_TRUE(byName[other]["default"].is_number()) << what << " shows above " << other << ", not a number";
+                } else if (when.contains("names")) {
+                    // (By how many names a text param lists: a Scales node's share of each prototype.)
+                    EXPECT_TRUE(byName[other]["default"].is_string()) << what << " shows by the names in " << other << ", not text";
+                    EXPECT_GE(when["names"].get<int>(), 1) << what;
                 } else {
                     const nlohmann::json& choices = byName[other]["choices"];
                     for (const nlohmann::json& v : when["in"]) {

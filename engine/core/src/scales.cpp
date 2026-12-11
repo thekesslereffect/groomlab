@@ -575,6 +575,7 @@ struct StackScale {
     float plateHeight = 0.0f, plateLength = 0.0f;
     float floor = 0.0f;  // the least it stands off the skin (its offset)
     float lift = 0.0f;   // radians its tip turns up over how it rests (the same for every scale, whatever its size)
+    float maxTilt = 0.7f;  // the steepest rise per unit along its settling may take (InstanceSet::Instance::maxTilt)
 };
 
 // A scale's footprint over its frame on the skin: a grid over its extent, each cell's middle the
@@ -775,9 +776,11 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
     // them rose off the skin, a closed skin's rings most of all). Checked at its vertices and over
     // its underside between them (an underside's quads are large: a dome under one, between its
     // corners). Its normals and tangents turn with it.
-    constexpr float kMaxTilt = 0.7f;  // the steepest rise per unit across or along (about 35 degrees)
     auto settle = [&](std::size_t k) {
         const StackScale& st = info[k];
+        // The steepest rise per unit along (the node's max tilt; 0.7 by default, about 35 degrees):
+        // steeper than that, it cuts into those under it instead.
+        const float maxTilt = std::clamp(st.maxTilt, 0.0f, 5.7f);
         ScaleMesh::Scale& sc = mesh.scales[k];
         const std::size_t first = sc.firstVertex, n = sc.vertexCount;
         const float gap = 0.12f * std::max(st.plateHeight, 1e-3f * st.plateLength);
@@ -865,12 +868,12 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             // Along it only (c: its tip up or down about the line across its root), never rolled
             // across (b): rolled, each scale leaned its own way, and the rows came out at random.
             float bestC = 0.0f, best = cost(0.0f, 0.0f);
-            float step = kMaxTilt / 6.0f;
+            float step = maxTilt / 6.0f;
             int span = 6;
-            for (int pass = 0; pass < 4 && held; ++pass) {
+            for (int pass = 0; pass < 4 && held && maxTilt > 0.0f; ++pass) {
                 const float c0 = bestC;
                 for (int j = -span; j <= span; ++j) {
-                    const float c = std::clamp(c0 + step * static_cast<float>(j), -kMaxTilt, kMaxTilt);
+                    const float c = std::clamp(c0 + step * static_cast<float>(j), -maxTilt, maxTilt);
                     const float e = cost(0.0f, c);
                     if (e < best - 1e-7f) {
                         best = e;
@@ -1322,6 +1325,7 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
             StackScale& st = stackScales[k];
             st.stacks = stacks;
             st.lift = stacks ? inst.lift : 0.0f;
+            st.maxTilt = inst.maxTilt;
             st.root = p.origin;
             st.normal = normal;
             const Vec3f across = p.x - normal * p.x.dot(normal);
@@ -1341,6 +1345,7 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
                                             (alongStrand ? 8u + 16u * inst.deformAxis : 0u));
         for (const Vec3f& v : {sc.x, sc.y, sc.z, sc.origin, normal}) key = hashFloat(hashFloat(hashFloat(key, v.x), v.y), v.z);
         key = hashFloat(hashFloat(key, inst.offset), stacks ? inst.lift : 0.0f);
+        if (stacks && inst.maxTilt != 0.7f) key = hashFloat(key, inst.maxTilt);
         if (alongStrand) key = hashFloat(key, p.distance);
         if (follow || alongStrand) {
             const Vec3f* pts = strands.strandPoints(s);

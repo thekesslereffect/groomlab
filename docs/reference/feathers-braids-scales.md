@@ -328,7 +328,7 @@ random size, spin, roll, stack or color, no offset), for you to add.
   strands stretch) and its root width instead, so a Width, Transform or guides upstream size them
   (without widths the breadth is `aspect` of the length). `size` (mappable) scales both. `scaleRandom` varies the size, `spinRandom` turns each about
   the normal (1: half a turn either way). `offset` is the height above the skin. One scale per
-  strand. `lift`, `tile`, `stack`, `offset`, `scaleRandom` and `spinRandom` are mappable, read at
+  strand. `lift`, `tile`, `stack`, `maxTilt`, `offset`, `scaleRandom` and `spinRandom` are mappable, read at
   each scale's strand.
 - **Which way:** `aim` `tip` (the default) points each scale along its strand's chord, root to
   tip: where a strand as long as its plate puts the plate's tip, and steady under the noise and
@@ -367,8 +367,11 @@ random size, spin, roll, stack or color, no offset), for you to add.
   narrow or broad (a scale's height follows its breadth). `stack` raises each by a random fraction of its plate's
   height, so overlapping scales never share a depth (no z-fighting). Overlapping scales on the
   skin stack as shingles: the one upstream along the flow lies on top and turns about the line
-  across its root, its tip up over those under it (at most about 35 degrees; never rolled to a
-  side, so the rows stay even). `lift` is added after that, about the same line: every scale
+  across its root, its tip up over those under it (at most `maxTilt` degrees, 35 by default; never
+  rolled to a side, so the rows stay even). Broad scales crowded side by side climb over one
+  another, each tipped further than the one under it, up to that limit: a lower `maxTilt` (a few
+  degrees) holds them all at an even angle, cutting into their neighbours where they overlap
+  instead; 0 lays them flat at `tile`'s angle. `lift` is added after that, about the same line: every scale
   turns up by the same angle over how it rests, whatever its size or the size of the one under
   it. A root never leaves the skin: where no
   tilt clears the scales under it (roots nearer together than the plates are thick over that tilt,
