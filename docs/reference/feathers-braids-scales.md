@@ -408,8 +408,10 @@ Curl, Width, HairColor, Clump, Cards...) shape and color them like hair.
   `angleProfile`), bends `curl` degrees within the vane over its length (times `curlProfile`,
   positive toward the tip), rises `lift` degrees out of the vane at the shaft and bends
   `droop` degrees down over its length (a cupped vane). `splits` gathers neighbouring barbs into
-  that many groups per vane, their tips `splitAmount` of the way to the group's middle barb (the
-  gaps of a ruffled feather). `lengthRandom` and `angleRandom` vary each barb (seeded by its
+  about that many groups per vane (cut at random), the barbs near each cut gathering at their tips
+  `splitAmount` of the way to the barb half a usual group in from it (in a group no longer than
+  usual, its middle barb): the gaps of a ruffled feather, while a long group's barbs between keep
+  the way the flow lines and angle give them. `lengthRandom` and `angleRandom` vary each barb (seeded by its
   ID); `width` sets the barbs' width (0: the shaft's where the barb grows); `keepShaft` keeps
   the shafts in the output.
 - **A drawn shape** (`shape`, issue 178: what the Feather Designer edits). `lengthProfile` is how

@@ -314,6 +314,38 @@ TEST(Propagate, SplitsGatherNeighbouringBarbs) {
     EXPECT_TRUE(allFinite(*b));
 }
 
+TEST(Propagate, SplitsKeepTheirBarbsWayAwayFromTheCuts) {
+    // Few splits on many barbs (random cuts: long splits): a barb's tip gathers no farther than
+    // toward the barb half a usual split in from its cut, so the barbs of a long split keep their
+    // way instead of turning toward its far middle barb.
+    OneShaft f;
+    auto plain = f.propagate();
+    plain->params().set("count", std::int64_t{60});
+    auto split = f.propagate();
+    split->params().set("count", std::int64_t{60});
+    split->params().set("splits", 2.0);
+    split->params().set("splitAmount", 1.0);
+    const std::size_t reach = 15;  // half of 60 barbs / 2 splits
+    for (const std::int64_t seed : {0, 1, 2, 3, 4, 5, 6, 7}) {
+        plain->params().set("seed", seed);
+        split->params().set("seed", seed);
+        const StrandsPtr a = f.run(*plain);
+        const StrandsPtr b = f.run(*split);
+        ASSERT_EQ(a->strandCount(), b->strandCount());
+        auto tip = [](const StrandSet& s, std::size_t i) { return s.strandPoints(i)[s.strandPointCount(i) - 1]; };
+        for (std::size_t i = 1; i < a->strandCount(); ++i) {
+            float farthest = 0.0f;
+            for (const std::size_t k : {i >= reach ? i - reach : 0, i + reach}) {
+                if (k < 1 || k >= a->strandCount() || channel(*a, "side", k) != channel(*a, "side", i)) continue;
+                farthest = std::max(farthest, (tip(*a, k) - tip(*a, i)).length());
+            }
+            const float moved = (tip(*b, i) - tip(*a, i)).length();
+            EXPECT_LE(moved, farthest + 1e-5f) << seed << " " << i;
+        }
+        EXPECT_TRUE(allFinite(*b));
+    }
+}
+
 TEST(Propagate, WorksFromGuidesAndFreeCurves) {
     // Hand-placed guides as shafts, through a Guides node: rooted, their maps come along.
     auto scalp = test::makePlane(8, 2.0f);

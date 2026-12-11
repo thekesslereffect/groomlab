@@ -366,7 +366,7 @@ public:
                 .soft(0, 10)
                 .in("Splits"),
             ParamSpec{"splitAmount", 0.6,
-                      "How far the barbs of a split gather toward its middle barb at their tips, 0-1 (mappable, per shaft)",
+                      "How far the barbs near each split gather together at their tips, 0-1 (mappable, per shaft)",
                       "fraction"}
                 .range(0, 1)
                 .in("Splits"),
@@ -1061,10 +1061,17 @@ public:
                         for (std::size_t j = 0; j < b.points; ++j) q[j] += shift;
                     }
                 }
-                // Splits: each barb's tip gathers toward the middle barb of its split.
+                // Splits: a split's barbs near its cuts gather at their tips toward the barb half a
+                // usual split in from the cut (in a split no longer than usual, its middle barb), so
+                // the vane parts at each cut; a longer split's barbs between keep their way (the
+                // flow lines', the angle's), not turned toward a far middle.
                 // (Only with `splits` asked for: a notch's groups alone part at the notch, not gathered.)
                 const int splitGroups = plan.groups[v] - (b1 > b0 && plan.barbs[b0].down ? 1 : 0);
                 if (splitAmount > 0.0f && splitGroups > 1 && numbersHere.splits > 1.0f) {
+                    std::size_t vaneBarbs = 0;
+                    for (std::size_t k = b0; k < b1; ++k) vaneBarbs += plan.barbs[k].down ? 0 : 1;
+                    const std::size_t reach = std::max<std::size_t>(
+                        1, static_cast<std::size_t>(std::lround(0.5f * static_cast<float>(vaneBarbs) / numbersHere.splits)));
                     std::size_t g0 = b0;
                     while (g0 < b1) {
                         std::size_t g1 = g0;
@@ -1073,11 +1080,16 @@ public:
                             g0 = g1;
                             continue;
                         }
-                        // (The middle barb as it was: a copy of it alone, it gathers too.)
-                        const Vec3f* middle = vanePoints.data() + ((g0 + g1) / 2 - b0) * stride;
-                        centers.assign(middle, middle + stride);
-                        const Vec3f* c = centers.data();
+                        // Where each end's barbs gather: `reach` in from the cut, at most the middle.
+                        // (Those two barbs as they were: copies, as the barbs move.)
+                        const std::size_t mid = (g0 + g1) / 2;
+                        const std::size_t low = std::min(g0 + reach, mid), high = std::max(g1 - 1 - std::min(reach, g1 - 1 - g0), mid);
+                        centers.assign(vanePoints.data() + (low - b0) * stride, vanePoints.data() + (low - b0 + 1) * stride);
+                        centers.insert(centers.end(), vanePoints.data() + (high - b0) * stride,
+                                       vanePoints.data() + (high - b0 + 1) * stride);
                         for (std::size_t k = g0; k < g1; ++k) {
+                            if (k >= low && k <= high) continue;  // between: as they grow
+                            const Vec3f* c = centers.data() + (k < low ? 0 : stride);
                             Vec3f* q = vanePoints.data() + (k - b0) * stride;
                             for (std::size_t j = 1; j < plan.barbs[k].points; ++j) {
                                 const float w = splitAmount * static_cast<float>(j) * step;

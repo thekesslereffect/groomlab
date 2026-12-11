@@ -450,9 +450,9 @@
   },
   "feathers_afterfeather": {
    "channels": {
-    "point.colorB": "51fc02775cf5e57a",
-    "point.colorG": "90575f31bf7b2924",
-    "point.colorR": "0245ed500e9ef5d2",
+    "point.colorB": "eda43a878c0d22ea",
+    "point.colorG": "2156858570c47a0f",
+    "point.colorR": "4e51a01194e12b0c",
     "strand.barbIndex": "0cc15a7718166ac6",
     "strand.clumpId": "bc592b6547371cb8",
     "strand.colorB": "33f009bd23edf7d4",
@@ -467,20 +467,20 @@
     "strand.shaftU": "8cb8dfe980440ffe",
     "strand.side": "05cf5a0841bb2fe6",
     "strand.specular": "2e317b7407f10b26",
-    "strand.vaneNormalX": "750f4867240e9195",
-    "strand.vaneNormalY": "629cea22a60618ac",
-    "strand.vaneNormalZ": "7215b1f32a28ff60",
-    "strand.vaneTipU": "29f0434f9cc3befa",
+    "strand.vaneNormalX": "917f636023e3f3e1",
+    "strand.vaneNormalY": "30e7feeebd702323",
+    "strand.vaneNormalZ": "02f4c7ab19c5cd84",
+    "strand.vaneTipU": "65afacc9581571f8",
     "strand.vaneTipV": "bfd3a3c7db3289ae",
-    "strand.vaneU": "684166d5053723f0"
+    "strand.vaneU": "93aa675eb6a0a9eb"
    },
-   "everything": "87f6cb8040b6d212",
+   "everything": "4338dd0db9025d37",
    "ids": "d4cd893c387c02f4",
-   "points": 908996,
-   "positions": "fc8a1df70fdf77bf",
+   "points": 908726,
+   "positions": "d5705b31d83718f6",
    "roots": "b857798ad3499341",
    "strands": 198198,
-   "widths": "67468a991338b121"
+   "widths": "790dd283dc532025"
   },
   "feathers_barred": {
    "channels": {
@@ -510,13 +510,13 @@
     "strand.vaneTipV": "0680454078df9031",
     "strand.vaneU": "fe3c4786f0986e6b"
    },
-   "everything": "d1c0f542d0a5eea7",
+   "everything": "59148454a99afada",
    "ids": "eeba676015557d46",
    "points": 265902,
-   "positions": "0981fe90fec5348d",
+   "positions": "381c0480ab1b734a",
    "roots": "374f4d5f08ad4024",
    "strands": 22750,
-   "widths": "80ad8e91213604b7"
+   "widths": "5c65d8b2c81fcc6b"
   },
   "feathers_contour": {
    "channels": {
@@ -534,13 +534,13 @@
     "strand.vaneTipV": "a151d1c9b9bf2893",
     "strand.vaneU": "673e7c54b7b9f7a5"
    },
-   "everything": "d6ebf316b1d46ed9",
+   "everything": "35ab376fde11d682",
    "ids": "a8030cdcf1120f7f",
    "points": 103558,
-   "positions": "ec86551603e6a1ee",
+   "positions": "7de92223999306b8",
    "roots": "1fa40968ed072dfa",
    "strands": 14742,
-   "widths": "7245a9a64743daf6"
+   "widths": "87f976fc47645b59"
   },
   "feathers_down": {
    "channels": {
@@ -594,13 +594,13 @@
     "strand.vaneTipV": "0680454078df9031",
     "strand.vaneU": "fe3c4786f0986e6b"
    },
-   "everything": "5a1c25278269838a",
+   "everything": "1f580f1d1f040803",
    "ids": "eeba676015557d46",
    "points": 265902,
-   "positions": "0981fe90fec5348d",
+   "positions": "381c0480ab1b734a",
    "roots": "374f4d5f08ad4024",
    "strands": 22750,
-   "widths": "80ad8e91213604b7"
+   "widths": "5c65d8b2c81fcc6b"
   },
   "feathers_flight": {
    "channels": {
@@ -618,13 +618,13 @@
     "strand.vaneTipV": "5041932900b4cd79",
     "strand.vaneU": "7e6f45a99000b264"
    },
-   "everything": "332756d3b175d2ef",
+   "everything": "9b54c2c5667edaf9",
    "ids": "c7ad5b05413a7f32",
    "points": 55384,
-   "positions": "62b9d9ce9e5b6b0c",
+   "positions": "7a6408dbb2579605",
    "roots": "c078a2fc55f1cc0a",
    "strands": 7896,
-   "widths": "1dca6e0d7a18a3e0"
+   "widths": "4c19468f6a7d5a2d"
   },
   "feathers_iridescent": {
    "channels": {
@@ -654,13 +654,13 @@
     "strand.vaneTipV": "0680454078df9031",
     "strand.vaneU": "fe3c4786f0986e6b"
    },
-   "everything": "bef5ab0c15bf0042",
+   "everything": "3e618909b5ece4a4",
    "ids": "eeba676015557d46",
    "points": 265902,
-   "positions": "0981fe90fec5348d",
+   "positions": "381c0480ab1b734a",
    "roots": "374f4d5f08ad4024",
    "strands": 22750,
-   "widths": "80ad8e91213604b7"
+   "widths": "5c65d8b2c81fcc6b"
   },
   "feathers_spotted": {
    "channels": {
@@ -689,13 +689,13 @@
     "strand.vaneTipV": "0680454078df9031",
     "strand.vaneU": "fe3c4786f0986e6b"
    },
-   "everything": "e95a6d54e5c95493",
+   "everything": "0aa8f194f69074c0",
    "ids": "eeba676015557d46",
    "points": 265902,
-   "positions": "0981fe90fec5348d",
+   "positions": "381c0480ab1b734a",
    "roots": "374f4d5f08ad4024",
    "strands": 22750,
-   "widths": "80ad8e91213604b7"
+   "widths": "5c65d8b2c81fcc6b"
   },
   "flow_with_guides": {
    "channels": {
@@ -799,13 +799,13 @@
     "strand.vaneTipV": "011e6ba912a113e1",
     "strand.vaneU": "d8b5172718e6ce7b"
    },
-   "everything": "35da7c154b061a80",
+   "everything": "1aa80fac67607ced",
    "ids": "a5872ccd8e038a9d",
    "points": 5020,
-   "positions": "c834bb3b4ca443d2",
+   "positions": "d967e72f090d17f4",
    "roots": "11d349cd79470c72",
    "strands": 705,
-   "widths": "4d02f090f67de092"
+   "widths": "8891439d220fc5f4"
   },
   "layered_feathers": {
    "channels": {
@@ -816,20 +816,20 @@
     "strand.rachis": "493be311cd6897cf",
     "strand.shaftU": "86468fd286b86c15",
     "strand.side": "ed58e5d47ab00772",
-    "strand.vaneNormalX": "3cc3b590cd197443",
-    "strand.vaneNormalY": "794a2c14c1517280",
-    "strand.vaneNormalZ": "6fda831fcb6748dc",
+    "strand.vaneNormalX": "f518fc7d6e8da100",
+    "strand.vaneNormalY": "2e2fc55cd32e2b35",
+    "strand.vaneNormalZ": "1ac868de8c79ec71",
     "strand.vaneTipU": "96659f288cff287b",
     "strand.vaneTipV": "b5fdd724a031d8d3",
     "strand.vaneU": "54ea631a499a141d"
    },
-   "everything": "2985a1702d3caca4",
+   "everything": "dee75d15509966d9",
    "ids": "252d8c2be301b249",
    "points": 147940,
-   "positions": "fa1e9d0f6871a7fb",
+   "positions": "db90302f1af057b7",
    "roots": "e3681135a30a5c17",
    "strands": 21060,
-   "widths": "ca5fd6bd9b37d942"
+   "widths": "e5e9e3f4c0536fd1"
   },
   "merge_layers": {
    "channels": {
