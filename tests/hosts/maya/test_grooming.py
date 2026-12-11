@@ -2951,6 +2951,33 @@ class GroomingTest(unittest.TestCase):
         self.assertEqual(groomlab.errors(self.groom), [])
         self.assertEqual(len(five["designs"]), 1)
 
+    def test_feather_designs_edited_from_scripts(self):
+        # The Feather Designer's edits (groomlab.feathers): a design's drawn shape, a design added
+        # from a preset, renamed, shared out, removed; each one undo step.
+        groomlab.add_feathers(self.groom, ["contour", "down"], keep_hair=False)
+        node, = groomlab.feather_designs_nodes(self.groom)
+        self.assertEqual([d["name"] for d in groomlab.feather_designs_in(self.groom, node)], ["contour", "down"])
+        self.assertEqual(groomlab.feather_designs_in(self.groom, "output"), [])
+        import groomlab_core
+        shape = groomlab_core.starter_feather_shape()
+        groomlab.set_feather_design_shape(self.groom, node, "contour", shape)
+        self.assertEqual(groomlab.feather_design_shape(self.groom, node, "contour"), shape)
+        self.assertEqual(groomlab.errors(self.groom), [])
+        cmds.undo()
+        self.assertEqual(groomlab.feather_design_shape(self.groom, node, "contour"), "")
+        made = groomlab.add_feather_design(self.groom, node, "flight", weight=0.5)
+        self.assertEqual(made, "flight")
+        self.assertEqual(groomlab.rename_feather_design(self.groom, node, made, "primary"), "primary")
+        groomlab.set_feather_design_weight(self.groom, node, "primary", 2.0)
+        designs = groomlab.feather_designs_in(self.groom, node)
+        self.assertEqual([(d["name"], d["id"], d["weight"]) for d in designs],
+                         [("contour", 1, 1.0), ("down", 2, 1.0), ("primary", 3, 2.0)])
+        groomlab.remove_feather_design(self.groom, node, "down")
+        self.assertEqual([d["id"] for d in groomlab.feather_designs_in(self.groom, node)], [1, 3])
+        self.assertEqual(groomlab.errors(self.groom), [])
+        with self.assertRaises(Exception):
+            groomlab.remove_feather_design(self.groom, node, "nope")
+
     def abc_curves(self, path, namespace):
         """{object: curve count} of an Alembic file's curves objects (AbcImport makes a curve each)."""
         if not cmds.pluginInfo("AbcImport", query=True, loaded=True):

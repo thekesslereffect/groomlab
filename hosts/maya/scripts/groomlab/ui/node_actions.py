@@ -269,6 +269,12 @@ def node_actions(self, name):
             action.setToolTip(info["description"])
         preset.setMenu(preset_menu)
         buttons.append(preset)
+    elif node_type == "Compound" and groom and name in groomlab.feather_designs_nodes(groom):
+        def designer():
+            from groomlab.ui import feather_designer_window
+            feather_designer_window.show(node=name)
+        buttons.append(("Feather Designer...", "Draw this node's feather designs: their outlines, flow lines, notches and "
+                        "down, the barbs growing inside the drawing", lambda _=False: later(designer)))
     elif node_type == "ToMesh":
         show = QtWidgets.QCheckBox("Show mesh")
         show.setObjectName("nodeAction_ShowMesh")

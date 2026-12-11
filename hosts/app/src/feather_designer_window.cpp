@@ -44,23 +44,6 @@ QColor fromLinear(const std::array<float, 3>& c) {
     return {v(c[0]), v(c[1]), v(c[2])};
 }
 
-// The share along `side`'s outline nearest a canvas place (a notch dragged along it).
-float shareOnOutline(const FeatherShape& shape, int side, const CanvasPoint& at) {
-    const std::vector<FeatherPoint> curve = FeatherOutline(shape.outline(side)).curve();
-    if (curve.size() < 2) return 0.0f;
-    const float sign = side < 0 ? -1.0f : 1.0f;
-    float total = 0.0f, best = std::numeric_limits<float>::infinity(), bestArc = 0.0f;
-    for (std::size_t i = 1; i < curve.size(); ++i) {
-        const float ax = curve[i - 1][1] * sign, ay = curve[i - 1][0], bx = curve[i][1] * sign, by = curve[i][0];
-        const float dx = bx - ax, dy = by - ay, length = std::hypot(dx, dy);
-        const float t = length > 0.0f ? std::clamp(((at[1] - ax) * dx + (at[0] - ay) * dy) / (length * length), 0.0f, 1.0f) : 0.0f;
-        const float d = std::hypot(at[1] - (ax + dx * t), at[0] - (ay + dy * t));
-        if (d < best) best = d, bestArc = total + length * t;
-        total += length;
-    }
-    return total > 0.0f ? bestArc / total : 0.0f;
-}
-
 QString toolHint(FeatherCanvas::Tool tool) {
     switch (tool) {
         case FeatherCanvas::Tool::outline:
@@ -310,7 +293,7 @@ void FeatherCanvas::mouseMoveEvent(QMouseEvent* event) {
     switch (drag_.part) {
         case FeatherPart::outlinePoint: moveFeatherOutlinePoint(shape_, drag_.side, drag_.index, at); break;
         case FeatherPart::flowPoint: moveFeatherFlowPoint(shape_, drag_.index, drag_.point, at); break;
-        case FeatherPart::notch: moveFeatherNotch(shape_, drag_.index, shareOnOutline(shape_, drag_.side, at)); break;
+        case FeatherPart::notch: moveFeatherNotch(shape_, drag_.index, featherOutlineShare(shape_, drag_.side, at)); break;
         case FeatherPart::down: setFeatherDown(shape_, at[0]); break;
         default: return;
     }

@@ -71,6 +71,9 @@ void removeFeatherFlowLine(FeatherShape& shape, int line);
 // A notch on `side`'s outline at `share` of its length (0-1), its width the default; returns its index.
 int addFeatherNotch(FeatherShape& shape, int side, float share);
 void moveFeatherNotch(FeatherShape& shape, int notch, float share);
+// The share (0-1, by length) along `side`'s outline nearest canvas place `at`: where a notch
+// dragged there goes.
+float featherOutlineShare(const FeatherShape& shape, int side, const CanvasPoint& at);
 void setFeatherNotchWidth(FeatherShape& shape, int notch, float width);
 void removeFeatherNotch(FeatherShape& shape, int notch);
 // The down zone up to `along` (0 none, at most 1).

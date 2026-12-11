@@ -1159,6 +1159,93 @@ class GraphEditorTest(unittest.TestCase):
         finally:
             os.environ.pop("GROOMLAB_USER_CARD_PRESETS", None)
 
+    def test_feather_designer_window(self):
+        # GroomLab > Utilities > Feather Designer... (issue 178): the current groom's Feather Designs
+        # node, its designs drawn on the canvas (a drag previews and lands as one undo step),
+        # traced, cleared, mirrored; designs added, renamed, shared out, removed.
+        from groomlab.ui import menu
+        from groomlab.ui.qt import QtCore, QtGui, QtWidgets
+        groomlab.add_feathers(self.groom, ["contour", "down"])
+        cmds.select(self.groom)
+        panel = menu.open_feather_designer()
+        try:
+            node, = groomlab.feather_designs_nodes(self.groom)
+            self.assertEqual(panel.node, node)
+            self.assertEqual([d["name"] for d in panel.designs], ["contour", "down"])
+            canvas = panel.canvas
+            self.assertEqual(canvas.shape, "")
+            self.assertGreater(len(canvas.preview["lines"]), 10)
+            panel.resize(940, 680)
+            wait(100)
+            # Trace, then Clear; an undo brings the traced shape back (the window follows).
+            self.assertTrue(panel.trace(), panel.status.text())
+            self.assertNotEqual(groomlab.feather_design_shape(self.groom, node, "contour"), "")
+            self.assertTrue(panel.clear_shape())
+            self.assertEqual(canvas.shape, "")
+            cmds.undo()
+            panel._poll()
+            self.assertNotEqual(canvas.shape, "")
+
+            def mouse(kind, at, button=QtCore.Qt.LeftButton):
+                held = QtCore.Qt.NoButton if kind == QtCore.QEvent.MouseButtonRelease else button
+                event = QtGui.QMouseEvent(kind, at, canvas.mapToGlobal(at.toPoint()), button, held, QtCore.Qt.NoModifier)
+                QtWidgets.QApplication.sendEvent(canvas, event)
+
+            # A handle dragged wider: the barbs follow while it drags; one undo step on release.
+            self.assertTrue(panel.clear_shape())
+            middle = QtCore.QPointF(canvas.width() / 2.0, canvas.height() / 2.0)
+            mouse(QtCore.QEvent.MouseButtonPress, middle)
+            mouse(QtCore.QEvent.MouseButtonRelease, middle)
+            started = json.loads(canvas.shape)
+            handle = canvas.to_screen((started["right"][1][0], started["right"][1][1]))
+            wider = handle + QtCore.QPointF(40.0, 0.0)
+            mouse(QtCore.QEvent.MouseButtonPress, handle)
+            mouse(QtCore.QEvent.MouseMove, (handle + wider) / 2.0)
+            mouse(QtCore.QEvent.MouseMove, wider)
+            self.assertGreater(json.loads(canvas.shape)["right"][1][1], started["right"][1][1])
+            self.assertEqual(json.loads(groomlab.feather_design_shape(self.groom, node, "contour"))["right"][1],
+                             started["right"][1], "not saved while it drags")
+            mouse(QtCore.QEvent.MouseButtonRelease, wider)
+            saved = json.loads(groomlab.feather_design_shape(self.groom, node, "contour"))
+            self.assertAlmostEqual(saved["right"][1][1], json.loads(canvas.shape)["right"][1][1], places=4)
+            # A flow line drawn out from the shaft; Mirror off draws the left on its own.
+            panel.set_tool("Flow")
+            start, end = canvas.to_screen((0.5, 0.0)), canvas.to_screen((0.75, 0.2))
+            mouse(QtCore.QEvent.MouseButtonPress, start)
+            for k in range(1, 9):
+                mouse(QtCore.QEvent.MouseMove, start + (end - start) * (k / 8.0))
+            mouse(QtCore.QEvent.MouseButtonRelease, end)
+            self.assertEqual(len(json.loads(canvas.shape)["flow"]), 1)
+            self.assertTrue(panel.set_mirror(False))
+            self.assertIn("left", json.loads(canvas.shape))
+            self.assertFalse(panel.mirror.isChecked())
+            # The designs.
+            self.assertTrue(panel.add_design("flight"), panel.status.text())
+            self.assertEqual(panel.designs[panel.selected]["name"], "flight")
+            self.assertEqual(panel.designs[2]["id"], 3)
+            self.assertTrue(panel.rename_design("primary"))
+            self.assertEqual(panel.designs[2]["name"], "primary")
+            self.assertTrue(panel.set_share(2.5))
+            self.assertEqual(groomlab.feather_designs_in(self.groom, node)[2]["weight"], 2.5)
+            self.assertTrue(panel.remove_design())
+            self.assertEqual(len(panel.designs), 2)
+            self.assertEqual(groomlab.errors(self.groom), [])
+            if os.environ.get("GROOMLAB_GUI_GRAB"):  # a picture of the window to look at
+                panel.pick_design(0)
+                shape = canvas.shape
+                import groomlab_core
+                shape = groomlab_core.feather_shape_edit(shape, "add_notch", side=1, share=0.62)[0]
+                shape = groomlab_core.feather_shape_edit(shape, "set_down", along=0.22)[0]
+                panel.set_shape(shape)
+                wait(100)
+                panel.grab().save(os.path.join(os.environ["GROOMLAB_GUI_GRAB"], "feather_designer_maya.png"))
+                panel.add_design("barred")
+                panel.trace()
+                wait(100)
+                panel.grab().save(os.path.join(os.environ["GROOMLAB_GUI_GRAB"], "feather_designer_maya_barred.png"))
+        finally:
+            panel.close()
+
     def test_card_atlas_window(self):
         # GroomLab > Card Atlas... opens the window (never modal): New Atlas, Add makes blocks laid out
         # on the atlas, a block's fields edit its card and root band, a rectangle dragged on the
@@ -4556,7 +4643,7 @@ class DockableWindowsTest(unittest.TestCase):
             entries = [utilities + "|" + i for i in cmds.menu(utilities, query=True, itemArray=True)
                        if not cmds.menuItem(i, query=True, divider=True)]
             self.assertEqual([cmds.menuItem(i, query=True, label=True) for i in entries],
-                             ["Card Atlas...", "Guides to Curves", "Curves to Guides...", "Tubes to Curves...",
+                             ["Card Atlas...", "Feather Designer...", "Guides to Curves", "Curves to Guides...", "Tubes to Curves...",
                               "Convert Tubes to GroomLab Tubes", "Strands to Curves...", "To Mesh...",
                               "Bake Node to Guides...", "Bake Scale Maps", "Bake Follicle Map", "Delete All Flow Arrows",
                               "Transfer Groom to Scalp...",

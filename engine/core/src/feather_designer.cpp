@@ -224,6 +224,12 @@ void moveFeatherNotch(FeatherShape& shape, int notch, float share) {
     if (notch >= 0 && notch < static_cast<int>(shape.notches.size())) shape.notches[static_cast<std::size_t>(notch)].at = std::clamp(share, 0.0f, 1.0f);
 }
 
+float featherOutlineShare(const FeatherShape& shape, int side, const CanvasPoint& at) {
+    const int s = sideSign(side);
+    if (shape.outline(s).size() < 2) return 0.0f;
+    return nearestOnCurve(FeatherOutline(shape.outline(s)).curve(), at, s).first;
+}
+
 void setFeatherNotchWidth(FeatherShape& shape, int notch, float width) {
     if (notch >= 0 && notch < static_cast<int>(shape.notches.size())) {
         shape.notches[static_cast<std::size_t>(notch)].width = std::clamp(width, 0.0f, 0.5f);

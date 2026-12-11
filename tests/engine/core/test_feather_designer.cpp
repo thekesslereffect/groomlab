@@ -94,6 +94,7 @@ TEST(FeatherDesigner, MirrorFlowNotchesAndDown) {
     const FeatherPoint at = FeatherOutline(shape.right).pointAt(0.5f);
     hit = featherShapeHit(shape, {at[0], at[1]}, 0.02f);
     EXPECT_EQ(hit.part, FeatherPart::notch);
+    EXPECT_NEAR(featherOutlineShare(shape, 1, {at[0], at[1] + 0.01f}), 0.5f, 0.03f) << "a notch dragged there stays put";
     moveFeatherNotch(shape, 0, 1.5f);
     EXPECT_EQ(shape.notches[0].at, 1.0f);
     setFeatherNotchWidth(shape, 0, 0.1f);

@@ -17,7 +17,7 @@
     "sample.wolf": {"label": "Wolf", "tip": "A sitting wolf (body, eyes, nails, mouth), at the origin, its body selected: then Create Groom from Selection",
                     "tips": {"app": "A new groom on a sitting wolf's body, its eyes, nails and mouth a prop beside it (asked first when the open groom has unsaved changes)"}},
     "sample.buddy": {"label": "Buddy (rig)", "tip": "Buddy, a posable character rig (skinned body, eyes, teeth, tongue; joints and controls), at the origin, its body selected: then Create Groom from Selection, and pose it", "hosts": ["maya", "blender"]},
-    "featherDesigner.open": {"label": "Feather Designer...", "tip": "Draw the feathers of a Feather Designs node: each design's vane outlines, flow lines, notches and down, its barbs growing inside the drawing as you go", "hosts": ["app"]},
+    "featherDesigner.open": {"label": "Feather Designer...", "tip": "Draw the feathers of a Feather Designs node: each design's vane outlines, flow lines, notches and down, its barbs growing inside the drawing as you go", "hosts": ["maya", "app"]},
     "cardAtlas.open": {"label": "Card Atlas...", "tip": "Hair card textures made block by block: each block a groom of its own on a root band, all baked into one texture set and exported as maps and UV-ready card shapes", "hosts": ["maya", "app"]},
 
     "file.import": {"label": "Import Groom File...", "tip": "A groom from a .groom file (exported from Maya or saved by the standalone app), on the selected mesh when it is the file's scalp, else on a mesh made from the file",

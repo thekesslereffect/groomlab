@@ -11,6 +11,7 @@
 #include "groomlab/attributes.h"
 #include "groomlab/braid_tubes.h"
 #include "groomlab/display.h"
+#include "groomlab/feather_designer.h"
 #include "groomlab/feather_designs.h"
 #include "groomlab/feather_shape.h"
 #include "groomlab/field.h"
@@ -203,6 +204,121 @@ void bindGraph(py::module_& m) {
         py::arg("text"), py::arg("side") = 1,
         "A drawn feather's vane outline (side -1 left, 1 right; a side not drawn takes the other's) as the barbs "
         "meet it: [(along, out)] in shaft lengths, root first; [] none.");
+    // The Feather Designer's canvas (feather_designer.h): shapes as their text ('' none), canvas
+    // places as (along, x), x signed (+ the right vane); each edit returns the shape's new text.
+    {
+        auto shapeOf = [](const std::string& text) {
+            try {
+                return featherShapeFromJson(text);
+            } catch (const std::runtime_error& e) {
+                throw py::value_error(std::string("not a feather shape: ") + e.what());
+            }
+        };
+        auto textOf = [](const FeatherShape& shape) { return shape.empty() ? std::string() : featherShapeToJson(shape); };
+        auto at = [](const std::pair<float, float>& p) { return CanvasPoint{p.first, p.second}; };
+        m.def(
+            "feather_shape_hit",
+            [shapeOf](const std::string& text, std::pair<float, float> place, float reach) {
+                const FeatherHit hit = featherShapeHit(shapeOf(text), {place.first, place.second}, reach);
+                static const char* kParts[] = {"none", "outline_point", "outline_span", "flow_point", "notch", "down"};
+                py::dict d;
+                d["part"] = kParts[static_cast<int>(hit.part)];
+                d["side"] = hit.side;
+                d["index"] = hit.index;
+                d["point"] = hit.point;
+                d["share"] = hit.share;
+                return d;
+            },
+            py::arg("text"), py::arg("at"), py::arg("reach"),
+            "What a press at canvas place `at` (along, x) hits within `reach` (shaft lengths): {part ('none', "
+            "'outline_point', 'outline_span', 'flow_point', 'notch', 'down'), side, index, point, share} (feather_designer.h).");
+        m.def(
+            "feather_shape_edit",
+            [shapeOf, textOf, at](const std::string& text, const std::string& op, py::kwargs args) {
+                FeatherShape shape = shapeOf(text);
+                auto i = [&](const char* k) { return args[k].cast<int>(); };
+                auto f = [&](const char* k) { return args[k].cast<float>(); };
+                auto p = [&](const char* k) { return at(args[k].cast<std::pair<float, float>>()); };
+                int made = -1;
+                bool done = true;
+                if (op == "move_outline_point") moveFeatherOutlinePoint(shape, i("side"), i("index"), p("to"));
+                else if (op == "add_outline_point") made = addFeatherOutlinePoint(shape, i("side"), p("at"));
+                else if (op == "remove_outline_point") done = removeFeatherOutlinePoint(shape, i("side"), i("index"));
+                else if (op == "add_flow_line") {
+                    std::vector<CanvasPoint> stroke;
+                    for (const auto& q : args["stroke"].cast<std::vector<std::pair<float, float>>>()) stroke.push_back(at(q));
+                    made = addFeatherFlowLine(shape, stroke);
+                    done = made >= 0;
+                } else if (op == "move_flow_point") moveFeatherFlowPoint(shape, i("line"), i("point"), p("to"));
+                else if (op == "remove_flow_line") removeFeatherFlowLine(shape, i("line"));
+                else if (op == "add_notch") made = addFeatherNotch(shape, i("side"), f("share"));
+                else if (op == "move_notch") moveFeatherNotch(shape, i("notch"), f("share"));
+                else if (op == "set_notch_width") setFeatherNotchWidth(shape, i("notch"), f("width"));
+                else if (op == "remove_notch") removeFeatherNotch(shape, i("notch"));
+                else if (op == "set_down") setFeatherDown(shape, f("along"));
+                else if (op == "set_mirrored") setFeatherShapeMirrored(shape, args["mirrored"].cast<bool>());
+                else throw py::value_error("no feather shape edit '" + op + "'");
+                return py::make_tuple(textOf(shape), made, done);
+            },
+            py::arg("text"), py::arg("op"),
+            "One edit of a drawn feather (feather_designer.h): op 'move_outline_point' (side, index, to), "
+            "'add_outline_point' (side, at), 'remove_outline_point' (side, index), 'add_flow_line' (stroke), "
+            "'move_flow_point' (line, point, to), 'remove_flow_line' (line), 'add_notch' (side, share), 'move_notch' "
+            "(notch, share), 'set_notch_width' (notch, width), 'remove_notch' (notch), 'set_down' (along), "
+            "'set_mirrored' (mirrored); places (along, x). Returns (text, index made or -1, whether it changed).");
+        m.def(
+            "feather_outline_share",
+            [shapeOf](const std::string& text, int side, std::pair<float, float> place) {
+                return featherOutlineShare(shapeOf(text), side, {place.first, place.second});
+            },
+            py::arg("text"), py::arg("side"), py::arg("at"),
+            "The share (0-1, by length) along a vane's outline nearest canvas place `at` (along, x): a notch dragged there.");
+        m.def("feather_shape_mirrored", [shapeOf](const std::string& text) { return featherShapeMirrored(shapeOf(text)); },
+              py::arg("text"), "Whether one vane is drawn for both (the left mirrors the right).");
+        m.def("starter_feather_shape", [textOf] { return textOf(starterFeatherShape()); },
+              "A feather to start drawing from: a rounded right vane, the left mirroring it.");
+        m.def(
+            "feather_outline_point",
+            [shapeOf](const std::string& text, int side, float share) {
+                const FeatherPoint p = FeatherOutline(shapeOf(text).outline(side)).pointAt(share);
+                return std::make_pair(p[0], p[1]);
+            },
+            py::arg("text"), py::arg("side"), py::arg("share"),
+            "The place `share` (0-1, by length) along a vane's outline, (along, out): where a notch sits.");
+        m.def(
+            "feather_design_preview",
+            [](const std::string& params, const std::string& shape, float length) {
+                const FeatherPreview preview = featherDesignPreview(params, shape.empty() ? std::nullopt : std::optional<std::string>(shape), length);
+                static const char* kKinds[] = {"barb", "down", "shaft"};
+                py::list lines, kinds, colors;
+                for (std::size_t i = 0; i < preview.lines.size(); ++i) {
+                    py::list line;
+                    for (const CanvasPoint& q : preview.lines[i]) line.append(py::make_tuple(q[0], q[1]));
+                    lines.append(line);
+                    kinds.append(kKinds[static_cast<int>(preview.kinds[i])]);
+                }
+                for (const auto& c : preview.colors) {
+                    py::list strand;
+                    for (const auto& rgb : c) strand.append(py::make_tuple(rgb[0], rgb[1], rgb[2]));
+                    colors.append(strand);
+                }
+                py::dict d;
+                d["lines"] = lines;
+                d["kinds"] = kinds;
+                d["colors"] = colors;
+                d["error"] = preview.error;
+                return d;
+            },
+            py::arg("params"), py::arg("shape") = std::string(), py::arg("length") = 1.0f,
+            "A design (its Compound params) grown on one straight shaft, as the canvas shows it: {lines [[(along, x)]], "
+            "kinds ('barb', 'down', 'shaft'), colors ([[(r, g, b)]] linear per point, [] none), error} "
+            "(feather_designer.h); `shape` drawn in place of its own ('' its own).");
+        m.def(
+            "trace_feather_design",
+            [textOf](const std::string& params, int handles) { return textOf(traceFeatherShape(featherDesignPreview(params), handles)); },
+            py::arg("params"), py::arg("handles") = 4,
+            "A drawn shape traced from the barbs a design's params grow ('' none): Trace (feather_designer.h).");
+    }
     m.def("renamed_braid_tubes", &renamedBraidTubes, py::arg("shown"), py::arg("old"), py::arg("new"),
           "Show Tubes' names once node `old` is renamed `new` (the same when it was not shown).");
     m.def("braid_section_color", &braidSectionColor, py::arg("section"),
