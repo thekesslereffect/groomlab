@@ -609,7 +609,9 @@ void FeatherDesignerWindow::refresh() {
     if (nodes.empty()) node_.clear();
     nodes_->setCurrentText(node_);
     const std::string picked = selected_ >= 0 && selected_ < static_cast<int>(designs_.size()) ? designs_[static_cast<std::size_t>(selected_)].name : "";
-    designs_ = doc && !node_.isEmpty() ? doc->featherDesignsIn(node_.toStdString()) : std::vector<FeatherDesignSlot>{};
+    FeatherDesignsSettings settings;
+    designs_ = doc && !node_.isEmpty() ? doc->featherDesignsIn(node_.toStdString(), &settings) : std::vector<FeatherDesignSlot>{};
+    byMaps_ = settings.pickBy == "maps";
     shaftLength_ = doc && !node_.isEmpty() ? static_cast<float>(doc->featherShaftLength(node_.toStdString())) : 1.0f;
     list_->clear();
     selected_ = designs_.empty() ? -1 : 0;
@@ -637,6 +639,7 @@ void FeatherDesignerWindow::fillDesign() {
         name_->setText(QString::fromStdString(d.name));
         id_->setText(tr("ID %1: the shafts whose featherDesign is %1 grow it").arg(d.id));
         share_->setValue(d.weight);
+        share_->setVisible(!byMaps_);  // (picking by maps reads no shares)
         try {
             const std::string text = featherShapeOf(d.params);
             if (!text.empty()) shape = featherShapeFromJson(text);

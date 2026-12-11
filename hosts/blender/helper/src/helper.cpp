@@ -2086,13 +2086,15 @@ json Helper::run(const std::string& cmd, const json& args) {
         std::string node = optString(args, "node", "");
         if (std::find(nodes.begin(), nodes.end(), node) == nodes.end()) node = nodes.empty() ? std::string() : nodes.front();
         json designs = json::array();
+        FeatherDesignsSettings settings;
         if (!node.empty()) {
-            for (const FeatherDesignSlot& d : featherDesignsIn(edit, node)) {
+            for (const FeatherDesignSlot& d : featherDesignsIn(edit, node, &settings)) {
                 designs.push_back({{"name", d.name}, {"id", d.id}, {"weight", d.weight}, {"params", d.params},
                                    {"shape", featherShapeOf(d.params)}});
             }
         }
         return {{"nodes", nodes}, {"node", node.empty() ? json() : json(node)}, {"designs", designs},
+                {"pickBy", node.empty() ? std::string() : settings.pickBy},
                 {"shaftLength", node.empty() ? 1.0 : featherShaftLength(edit, node, scalpSize(s).value_or(0.0))}};
     }
     if (cmd == "feather_canvas") {

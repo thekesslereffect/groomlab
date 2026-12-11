@@ -155,6 +155,7 @@ private:
     std::vector<QToolButton*> tools_;
     QString node_;
     std::vector<FeatherDesignSlot> designs_;
+    bool byMaps_ = false;  // the node picks by the designs' maps: no Share
     float shaftLength_ = 1.0f;  // the node's shafts' (the preview grows on one this long)
     int selected_ = -1;
     bool filling_ = false;

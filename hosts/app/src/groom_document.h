@@ -853,7 +853,8 @@ public:
     // it was refused. A design added is a preset's feather ((name, the preset's JSON), fitted to
     // the scalp as Add > Feathers fits it); *made / *given the name it got in the node.
     std::vector<std::string> featherDesignsNodes() const;
-    std::vector<FeatherDesignSlot> featherDesignsIn(const std::string& node) const;
+    // (`settings`: the node's pickBy, channel, seed.)
+    std::vector<FeatherDesignSlot> featherDesignsIn(const std::string& node, FeatherDesignsSettings* settings = nullptr) const;
     // How long node `node`'s shafts are: the Feather Designer's preview grows on a shaft this long
     // (graph_inserts.h featherShaftLength).
     double featherShaftLength(const std::string& node) const;

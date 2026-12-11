@@ -416,6 +416,7 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         self.groom = None
         self.node = None
         self.designs = []
+        self.by_maps = False  # the node picks by the designs' maps: no Share
         self.selected = -1
         self.shaft_length = 1.0
         self._filling = False
@@ -594,6 +595,7 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
             self.node = nodes[0] if nodes else None
         picked = self.designs[self.selected]["name"] if 0 <= self.selected < len(self.designs) else None
         self.designs = api.feather_designs_in(self.groom, self.node) if self.node else []
+        self.by_maps = bool(self.node) and api.feather_designs_pick_by(self.groom, self.node) == "maps"
         self.shaft_length = api.feather_shaft_length(self.groom, self.node) if self.node else 1.0
         self.selected = 0 if self.designs else -1
         self._filling = True
@@ -630,6 +632,7 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
                 self.item.title.setText(d["name"])
                 self.id_label.setText("ID %d: the shafts whose featherDesign is %d grow it" % (d["id"], d["id"]))
                 self.share.setValue(d["weight"])
+                self.share.setVisible(not self.by_maps)  # (picking by maps reads no shares)
                 shape = _api().feather_design_shape(self.groom, self.node, d["name"]) or ""
             self.mirror.setChecked(not shape or _core().feather_shape_mirrored(shape))
             self.mirror.setEnabled(any_design and bool(shape))

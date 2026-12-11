@@ -97,6 +97,7 @@ class Model(object):
         self.stroke = None       # a flow stroke being drawn: [(along, x)]
         self.previewed = 0.0
         self.share = None        # a share being scrubbed (set when the press ends)
+        self.by_maps = False     # the node picks by the designs' maps: no Share
 
     def busy(self):
         return self.drag is not None or self.stroke is not None or self.share is not None
@@ -130,6 +131,7 @@ def refresh(context=None, force=False):
             model.node = model.nodes[0] if model.nodes else None
         model.designs = pipeline.feather_designs_in(scalp, model.node) if model.node else []
         model.shaft_length = pipeline.feather_shaft_length(scalp, model.node) if model.node else 1.0
+        model.by_maps = bool(model.node) and pipeline.feather_designs_pick_by(scalp, model.node) == "maps"
     except (HelperError, RuntimeError) as e:
         model.nodes, model.node, model.designs = [], None, []
         model.status = str(e)
@@ -812,7 +814,8 @@ def content(layout, context):
         for i, line in enumerate(textwrap.wrap("ID %d: the shafts whose featherDesign is %d grow it" % (d["id"], d["id"]),
                                                max(20, int(sw / (6.0 * s))))):
             layout.add(uikit.Label("featherDesignId:%d" % i, take(14 * s), line, style="hint"))
-        layout.add(uikit.Slider("featherDesignShare", take(row), _share_value()))
+        if not model.by_maps:  # (picking by maps reads no shares)
+            layout.add(uikit.Slider("featherDesignShare", take(row), _share_value()))
         layout.add(uikit.Button("featherDesignPaint", take(row), "Paint where it grows", lambda ctx: paint_design(),
                                 tooltip="Paint where this design grows on the groom (the node then picks by the designs' "
                                         "maps). The designs are layers in the list's order: the first is the base, "

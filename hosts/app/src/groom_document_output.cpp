@@ -164,9 +164,9 @@ std::vector<std::string> GroomDocument::featherGuideGroups() {
 
 std::vector<std::string> GroomDocument::featherDesignsNodes() const { return groomlab::featherDesignsNodes(GraphEdit(graph_.dump())); }
 
-std::vector<FeatherDesignSlot> GroomDocument::featherDesignsIn(const std::string& node) const {
+std::vector<FeatherDesignSlot> GroomDocument::featherDesignsIn(const std::string& node, FeatherDesignsSettings* settings) const {
     try {
-        return groomlab::featherDesignsIn(GraphEdit(graph_.dump()), node);
+        return groomlab::featherDesignsIn(GraphEdit(graph_.dump()), node, settings);
     } catch (const std::exception&) {
         return {};  // (no such node, or not a Feather Designs node)
     }

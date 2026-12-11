@@ -1371,6 +1371,12 @@ def feather_designs_in(scalp, node=""):
     return list(call(scalp, "feather_designs", node=node or "").get("designs") or [])
 
 
+def feather_designs_pick_by(scalp, node=""):
+    """How node `node` ("" the first Feather Designs node) shares its shafts out: "random", "map",
+    "maps" or "channel" ("" no such node)."""
+    return str(call(scalp, "feather_designs", node=node or "").get("pickBy") or "")
+
+
 def feather_shaft_length(scalp, node=""):
     """How long node `node`'s shafts are (the Feather Designer grows its preview on a shaft this long:
     graph_inserts.h featherShaftLength)."""

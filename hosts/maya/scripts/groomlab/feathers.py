@@ -156,6 +156,16 @@ def set_feather_design_shape(groom, node, design, shape):
     _edit_designs(groom, lambda e: e.set_feather_design_shape(node, design, shape or ""))
 
 
+def feather_designs_pick_by(groom, node):
+    """How Feather Designs node `node` shares its shafts out: "random", "map", "maps" or "channel"
+    ("" when it is not one)."""
+    from groomlab import graph as gm
+    edit = gm.GraphModel.from_groom(groom)._edit()
+    if node not in edit.feather_designs_nodes():
+        return ""
+    return edit.feather_designs(node)["pick_by"]
+
+
 def feather_shaft_length(groom, node):
     """How long node `node`'s shafts are (the Feather Designer grows its preview on a shaft this
     long: graph_inserts.h featherShaftLength)."""

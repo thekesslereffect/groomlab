@@ -163,6 +163,10 @@ TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
             if (n.value("name", std::string()) == nodes[0]) pickBy = n.value("params", nlohmann::json::object()).value("pickBy", std::string());
         }
         EXPECT_EQ(pickBy, "maps");
+        // Picking by maps reads no shares: no Share slider.
+        const QWidget* share = designer->findChild<QWidget*>(QStringLiteral("featherDesignShare"));
+        ASSERT_NE(share, nullptr);
+        EXPECT_TRUE(share->isHidden());
     }
     ASSERT_TRUE(designer->removeDesign());
     EXPECT_EQ(designer->designs().size(), 2u);
