@@ -1705,6 +1705,20 @@ DisplayGeometry scaleGeometry(const ScaleMesh& scales) {
         g.uvs[v * 2] = scales.uvs[v][1];
         g.uvs[v * 2 + 1] = scales.uvs[v][0];
     }, 4096);
+    // A host's mesh: laid out by its frame as a built-in plate's uvs are (along it from its root,
+    // across from its middle), not by its own uvs (a layout for a render's textures, its seams and
+    // islands anywhere: the viewport's shading, which reads them, drew a checker over it).
+    parallelFor(0, scales.scales.size(), [&](std::size_t k) {
+        const ScaleMesh::Scale& sc = scales.scales[k];
+        if (!sc.hostMesh) return;
+        const float yy = sc.y.dot(sc.y), xx = sc.x.dot(sc.x);
+        if (!(yy > 1e-20f) || !(xx > 1e-20f)) return;
+        for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) {
+            const Vec3f d = scales.points[v] - sc.origin;
+            g.uvs[static_cast<std::size_t>(v) * 2] = std::clamp(d.dot(sc.y) / yy, 0.0f, 1.0f);
+            g.uvs[static_cast<std::size_t>(v) * 2 + 1] = std::clamp(0.5f + d.dot(sc.x) / xx, 0.0f, 1.0f);
+        }
+    }, 64);
     g.indices = scales.triangles;
     return g;
 }

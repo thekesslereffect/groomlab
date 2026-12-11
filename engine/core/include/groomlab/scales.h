@@ -100,6 +100,9 @@ struct ScaleMesh {
         // row-major matrix as InstanceSet::Placed has them (what an engine's instance takes).
         Vec3f x, y, z, origin;
         bool quad = false;  // drawn as a flat quad (the viewport's preview)
+        // Its prototype is a host's mesh: its uvs are that mesh's own layout (for a render's
+        // textures), so the viewport shades it by its frame (scaleGeometry), as a built-in plate's.
+        bool hostMesh = false;
         void matrix(float out[16]) const;
     };
     std::vector<Scale> scales;

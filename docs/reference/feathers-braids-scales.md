@@ -353,17 +353,20 @@ random size, spin, roll, stack or color, no offset), for you to add.
   lowest +Z, wherever the origin is: a mesh modelled about the origin lies as one modelled from
   it. Several names are variants (above): the preset
   takes the keeled plate on the back and the shield on the belly by a map of the normal.
-- **Overlap like roof tiles:** density and the strands' length make the overlap; `tile` (1 by
-  default) tilts each scale about its base so its tip rises by its own plate height, over the
-  next scale's base; `lift` adds degrees. `stack` raises each by a random fraction of its plate's
+- **Overlap like roof tiles:** density and the strands' length make the overlap; `lift` tilts
+  each scale up about its base by that many degrees; `tile` (1 by default, 0 in the presets)
+  tilts it further, so its tip rises by its own plate height over the next scale's base. `stack` raises each by a random fraction of its plate's
   height, so overlapping scales never share a depth (no z-fighting). Overlapping scales on the
-  skin stack as shingles: the one upstream along the flow lies on top and turns about its root,
-  tipping up over those under it (at most about 35 degrees). A root never leaves the skin: where no
+  skin stack as shingles: the one upstream along the flow lies on top and turns about the line
+  across its root, its tip up over those under it (at most about 35 degrees; never rolled to a
+  side, so the rows stay even). Where scales overlap, that is more than the lift. A root never leaves the skin: where no
   tilt clears the scales under it (roots nearer together than the plates are thick over that tilt,
   side by side or crowded), it cuts into them a little at its root, mostly under the scales over
   it, rather than floating over them.
-- **Conform:** `conform` (on) bends each scale onto the skin: every vertex laid onto the surface
-  under it along the normal, at its height above the skin plus the offset, and pushed out where a
+- **Conform:** `conform` (on) bends each scale onto the skin: every vertex laid onto the skin
+  under it along the normal, at its height above the skin plus the offset. The skin under a scale
+  is smoothed first (a curved surface fitted under its footprint), so a scale bends with the
+  body's curve but not with each crease and vein of a sculpted skin. It is pushed out where a
   fold would leave it inside, through the skin's signed distance field (the one Collide uses).
   The bent scales are kept per scale and bent again only when their strand, the skin or the
   prototype changed (about 0.75 s for 50,000 scales of ~100 vertices on 24 threads; a rebuild

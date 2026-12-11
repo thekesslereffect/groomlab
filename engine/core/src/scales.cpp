@@ -395,6 +395,7 @@ struct Proto {
     Vec3f base;
     float minY = 0.0f, length = 1.0f, height = 0.1f;
     std::uint64_t signature = 0;
+    bool host = false;  // a host's mesh (not a built-in plate)
 };
 
 // A prototype's point (or normal) in the roles a deformed instance gives its axes: the long axis
@@ -835,7 +836,7 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             }
         }
         if (!held) return;
-        // The tilt (b across, c along) of least cost, by a search narrowing in on it (the cost is
+        // The tilt along it (c) of least cost, by a search narrowing in on it (the cost is
         // convex in the tilt); the rise at its root, the least that meets every need: none, its root
         // stays.
         auto riseAt = [&](float b, float c) {
@@ -854,25 +855,24 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             return kClearWeight * reach * std::max(riseAt(b, c), 0.0f) + 1000.0f * reach * std::max(skinAt(b, c), 0.0f) + b * mx + c * my +
                    0.02f * reach * (std::abs(b) + std::abs(c));
         };
-        float bestB = 0.0f, bestC = 0.0f, best = cost(0.0f, 0.0f);
-        float step = kMaxTilt / 3.0f;
-        int span = 3;
+        // Along it only (c: its tip up or down about the line across its root), never rolled
+        // across (b): rolled, each scale leaned its own way, and the rows came out at random.
+        const float bestB = 0.0f;
+        float bestC = 0.0f, best = cost(0.0f, 0.0f);
+        float step = kMaxTilt / 6.0f;
+        int span = 6;
         for (int pass = 0; pass < 4; ++pass) {
-            const float b0 = bestB, c0 = bestC;
-            for (int i = -span; i <= span; ++i) {
-                for (int j = -span; j <= span; ++j) {
-                    const float b = std::clamp(b0 + step * static_cast<float>(i), -kMaxTilt, kMaxTilt);
-                    const float c = std::clamp(c0 + step * static_cast<float>(j), -kMaxTilt, kMaxTilt);
-                    const float e = cost(b, c);
-                    if (e < best - 1e-7f) {
-                        best = e;
-                        bestB = b;
-                        bestC = c;
-                    }
+            const float c0 = bestC;
+            for (int j = -span; j <= span; ++j) {
+                const float c = std::clamp(c0 + step * static_cast<float>(j), -kMaxTilt, kMaxTilt);
+                const float e = cost(0.0f, c);
+                if (e < best - 1e-7f) {
+                    best = e;
+                    bestC = c;
                 }
             }
-            step /= 3.0f;
-            span = 2;
+            step /= 4.0f;
+            span = 4;
         }
         // Turned so its normal is the plane's (z up to (-b, -c, 1)) about its root.
         const Vec3f m = Vec3f{-bestB, -bestC, 1.0f}.normalized();
@@ -1114,11 +1114,13 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
     std::vector<Proto> protos(set->prototypes.size());
     for (std::size_t p = 0; p < protos.size(); ++p) {
         const InstancePrototype* mesh = builtinPrototype(set->prototypes[p]);
+        const bool host = !mesh;
         if (!mesh && prototypes) {
             mesh = prototypes(set->prototypes[p]);
             if (mesh && !mesh->found) mesh = nullptr;
         }
         protos[p] = protoOf(mesh);
+        protos[p].host = host && protos[p].mesh;
     }
     auto protoFor = [&](const InstanceSet::Placed& p) -> const Proto& {
         static const Proto kNone;
@@ -1155,6 +1157,7 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
         sc.vertexCount = quad[k] ? 4u : static_cast<std::uint32_t>(proto.mesh->points.size());
         sc.triangleCount = quad[k] ? 2u : static_cast<std::uint32_t>(proto.mesh->triangles.size() / 3);
         sc.quad = quad[k] != 0;
+        sc.hostMesh = !sc.quad && proto.host;
         vertices += sc.vertexCount;
         triangles += sc.triangleCount;
     }
@@ -1344,6 +1347,90 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
             }
             return;
         }
+        // The skin at a point on the root's tangent plane, along the normal (false: none found).
+        // The field's direction is the skin's normal where the point is over the skin; off an open
+        // edge it points away from the edge, across (a point laid along it lands on the edge: the
+        // plate crushed onto it), so the mesh answers there.
+        auto skinUnder = [&](const Vec3f& onPlane, Vec3f* surface, Vec3f* surfaceNormal) {
+            float height = 0.0f;
+            if (field && field->sample(onPlane, &height, surfaceNormal) && surfaceNormal->length() > 1e-6f &&
+                surfaceNormal->normalized().dot(normal) > kFieldTrust) {
+                *surface = onPlane - *surfaceNormal * height;
+                *surfaceNormal = surfaceNormal->normalized();
+                return true;
+            }
+            const SurfacePoint sp = skin->closestPoint(onPlane, searchRadius);
+            if (sp.root.face < 0 || !(sp.normal.length() > 1e-6f)) return false;
+            // Past an open edge the closest point is on the edge: the skin carried on along its
+            // slope there (the part of the point across it kept), so the plate hangs over the edge
+            // whole. Over the skin that part is nothing.
+            *surfaceNormal = sp.normal.normalized();
+            const Vec3f d = onPlane - sp.position;
+            *surface = sp.position + (d - *surfaceNormal * d.dot(*surfaceNormal));
+            return true;
+        };
+        // The skin under the plate smoothed: its height over the root's tangent plane a quadratic
+        // (the body's curve under it), fitted to the skin at a grid over the plate's footprint. Laid
+        // onto the skin point by point, a plate took every crease and vein of a sculpted skin and
+        // came out crumpled; on the smooth skin under it, it bends with the body only (a bump
+        // standing out of it still pushes it out: pushOutOf).
+        const Vec3f e1 = anyPerpendicular(normal).normalized(), e2 = normal.cross(e1);
+        double fit[6] = {0, 0, 0, 0, 0, 0};
+        float fitU = 0.0f, fitV = 0.0f, fitSize = 1.0f;
+        bool smooth = false;
+        if (bend) {
+            float u0 = std::numeric_limits<float>::infinity(), u1 = -u0, w0 = u0, w1 = -u0;
+            for (std::size_t v = 0; v < sc.vertexCount; ++v) {
+                const Vec3f q = proto.mesh->points[v] - proto.base;
+                const Vec3f d = sc.origin + sc.x * q.x + sc.y * q.y + sc.z * q.z - p.origin;
+                u0 = std::min(u0, d.dot(e1));
+                u1 = std::max(u1, d.dot(e1));
+                w0 = std::min(w0, d.dot(e2));
+                w1 = std::max(w1, d.dot(e2));
+            }
+            fitU = 0.5f * (u0 + u1);
+            fitV = 0.5f * (w0 + w1);
+            fitSize = std::max({0.5f * (u1 - u0), 0.5f * (w1 - w0), 1e-6f});
+            constexpr int kFitGrid = 7;
+            double ata[6][7] = {};
+            int samples = 0;
+            for (int i = 0; i < kFitGrid; ++i) {
+                for (int j = 0; j < kFitGrid; ++j) {
+                    const float a = -1.0f + 2.0f * static_cast<float>(i) / (kFitGrid - 1), b = -1.0f + 2.0f * static_cast<float>(j) / (kFitGrid - 1);
+                    const Vec3f onPlane = p.origin + e1 * (fitU + a * fitSize) + e2 * (fitV + b * fitSize);
+                    Vec3f surface, surfaceNormal;
+                    if (!skinUnder(onPlane, &surface, &surfaceNormal)) continue;
+                    const double row[6] = {1.0, a, b, double(a) * a, double(a) * b, double(b) * b};
+                    const double h = (surface - p.origin).dot(normal);
+                    for (int r = 0; r < 6; ++r) {
+                        for (int c = 0; c < 6; ++c) ata[r][c] += row[r] * row[c];
+                        ata[r][6] += row[r] * h;
+                    }
+                    ++samples;
+                }
+            }
+            // Solved (Gaussian elimination, partial pivoting); too few samples: point by point.
+            smooth = samples >= 12;
+            for (int c = 0; c < 6 && smooth; ++c) {
+                int pivot = c;
+                for (int r = c + 1; r < 6; ++r) {
+                    if (std::abs(ata[r][c]) > std::abs(ata[pivot][c])) pivot = r;
+                }
+                if (std::abs(ata[pivot][c]) < 1e-12) {
+                    smooth = false;
+                    break;
+                }
+                for (int k2 = 0; k2 < 7; ++k2) std::swap(ata[c][k2], ata[pivot][k2]);
+                for (int r = 0; r < 6; ++r) {
+                    if (r == c) continue;
+                    const double f = ata[r][c] / ata[c][c];
+                    for (int k2 = c; k2 < 7; ++k2) ata[r][k2] -= f * ata[c][k2];
+                }
+            }
+            if (smooth) {
+                for (int c = 0; c < 6; ++c) fit[c] = ata[c][6] / ata[c][c];
+            }
+        }
         for (std::size_t v = 0; v < sc.vertexCount; ++v) {
             const Vec3f q = proto.mesh->points[v] - proto.base;  // from its base
             const Vec3f& m = proto.mesh->normals[v];
@@ -1359,28 +1446,19 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
                 const Vec3f base = p.origin;
                 const float h = (w - base).dot(normal);
                 const Vec3f onPlane = w - normal * h;
-                float height = 0.0f;
                 Vec3f surfaceNormal;
                 Vec3f surface;
                 bool hit = false;
-                // The field's direction is the skin's normal where the point is over the skin; off
-                // an open edge it points away from the edge, across (a point laid along it lands on
-                // the edge: the plate crushed onto it), so the mesh answers there.
-                if (field && field->sample(onPlane, &height, &surfaceNormal) && surfaceNormal.length() > 1e-6f &&
-                    surfaceNormal.normalized().dot(normal) > kFieldTrust) {
-                    surface = onPlane - surfaceNormal * height;
+                if (smooth) {
+                    const Vec3f d = onPlane - base;
+                    const double a = (d.dot(e1) - fitU) / fitSize, b = (d.dot(e2) - fitV) / fitSize;
+                    const double f = fit[0] + fit[1] * a + fit[2] * b + fit[3] * a * a + fit[4] * a * b + fit[5] * b * b;
+                    const double fa = (fit[1] + 2.0 * fit[3] * a + fit[4] * b) / fitSize, fb = (fit[2] + fit[4] * a + 2.0 * fit[5] * b) / fitSize;
+                    surface = onPlane + normal * static_cast<float>(f);
+                    surfaceNormal = normal - e1 * static_cast<float>(fa) - e2 * static_cast<float>(fb);
                     hit = true;
                 } else {
-                    const SurfacePoint sp = skin->closestPoint(onPlane, searchRadius);
-                    if (sp.root.face >= 0 && sp.normal.length() > 1e-6f) {
-                        // Past an open edge the closest point is on the edge: the skin carried on
-                        // along its slope there (the part of the point across it kept), so the
-                        // plate hangs over the edge whole. Over the skin that part is nothing.
-                        surfaceNormal = sp.normal.normalized();
-                        const Vec3f d = onPlane - sp.position;
-                        surface = sp.position + (d - surfaceNormal * d.dot(surfaceNormal));
-                        hit = true;
-                    }
+                    hit = skinUnder(onPlane, &surface, &surfaceNormal);
                 }
                 if (hit && surfaceNormal.length() > 1e-6f) {
                     surfaceNormal = surfaceNormal.normalized();
