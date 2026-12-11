@@ -53,6 +53,7 @@ add_library(groomlab_core_objects OBJECT
     src/feather_shape.cpp
     src/feather_designer.cpp
     src/feather_designs.cpp
+    src/feather_design_parts.cpp
     src/gltf_writer.cpp
     src/field.cpp
     src/frame_time.cpp

@@ -294,6 +294,36 @@ void bindGraph(py::module_& m) {
             "The share (0-1, by length) along a vane's outline nearest canvas place `at` (along, x): a notch dragged there.");
         m.def("feather_shape_mirrored", [shapeOf](const std::string& text) { return featherShapeMirrored(shapeOf(text)); },
               py::arg("text"), "Whether one vane is drawn for both (the left mirrors the right).");
+        // The parts of a feather (feather_designs.h): every design one standard Compound.
+        m.def("standard_feather_design", [] { return standardFeatherDesignParams(); },
+              "A new design's params (JSON text): the standard Compound with its plain feather's values.");
+        m.def("is_standard_feather_design", [](const std::string& params) { return isStandardFeatherDesign(params); },
+              py::arg("params"), "Whether a design's params are the standard Compound's (the designer's controls).");
+        m.def(
+            "feather_design_controls",
+            [](const std::string& params) {
+                py::list out;
+                for (const FeatherDesignControl& c : featherDesignControls(params)) {
+                    py::dict d;
+                    d["group"] = c.group;
+                    d["name"] = c.name;
+                    d["label"] = c.label;
+                    d["description"] = c.description;
+                    d["kind"] = c.kind;
+                    d["unit"] = c.unit;
+                    d["value"] = py::module_::import("json").attr("loads")(c.value);
+                    d["choices"] = c.choices;
+                    d["min"] = c.min ? py::object(py::float_(*c.min)) : py::object(py::none());
+                    d["max"] = c.max ? py::object(py::float_(*c.max)) : py::object(py::none());
+                    d["soft_min"] = c.softMin ? py::object(py::float_(*c.softMin)) : py::object(py::none());
+                    d["soft_max"] = c.softMax ? py::object(py::float_(*c.softMax)) : py::object(py::none());
+                    out.append(d);
+                }
+                return out;
+            },
+            py::arg("params"),
+            "A standard design's controls, part by part: [{group, name, label, description, kind (float, int, bool, "
+            "choice, color), unit, value, choices, min, max, soft_min, soft_max}] (feather_designs.h).");
         m.def("starter_feather_shape", [textOf] { return textOf(starterFeatherShape()); },
               "A feather to start drawing from: a rounded right vane, the left mirroring it.");
         m.def(
@@ -1342,6 +1372,19 @@ void bindGraph(py::module_& m) {
         .def("set_feather_design_weight",
              [](GraphEdit& e, const std::string& node, const std::string& name, double weight) { setFeatherDesignWeight(e, node, name, weight); },
              py::arg("node"), py::arg("name"), py::arg("weight"), "A design's share of the shafts (graph_inserts.h).")
+        .def("set_feather_design_value",
+             [](GraphEdit& e, const std::string& node, const std::string& name, const std::string& control, py::object value) {
+                 setFeatherDesignValue(e, node, name, control, py::module_::import("json").attr("dumps")(value).cast<std::string>());
+             },
+             py::arg("node"), py::arg("name"), py::arg("control"), py::arg("value"),
+             "Sets a control of a standard design (feather_design_controls) (graph_inserts.h).")
+        .def("start_feather_design_from",
+             [](GraphEdit& e, const std::string& node, const std::string& name, const std::string& presetName, const std::string& preset) {
+                 startFeatherDesignFrom(e, node, name, FeatherDesign{presetName, preset});
+             },
+             py::arg("node"), py::arg("name"), py::arg("preset_name"), py::arg("preset"),
+             "Design `name` started again from a preset's design (fitted preset JSON): its values, the drawn shape kept "
+             "(graph_inserts.h).")
         .def("feather_shaft_length",
              [](const GraphEdit& e, const std::string& node, double scalpSize) { return featherShaftLength(e, node, scalpSize); },
              py::arg("node"), py::arg("scalp_size") = 0.0,

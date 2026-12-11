@@ -253,7 +253,8 @@ std::string sculptedBraid(const GraphEdit& edit, const std::string& sculpt);
 
 // A feather design: its name (contour, down, ...) and the graph of its preset feathers_<name>,
 // fitted to the scalp (presetGraphJson): its Compound node grows the barbs, its Scatter's
-// density and length are the shafts'.
+// density and length are the shafts'. No preset (presetJson ""): a new standard design
+// (standardFeatherDesignParams), named `name` ("feather" for none).
 struct FeatherDesign {
     std::string name;
     std::string presetJson;
@@ -308,6 +309,12 @@ void removeFeatherDesign(GraphEdit& edit, const std::string& node, const std::st
 std::string renameFeatherDesign(GraphEdit& edit, const std::string& node, const std::string& name, const std::string& newName);
 // Sets design `name`'s share of the shafts (0 or more).
 void setFeatherDesignWeight(GraphEdit& edit, const std::string& node, const std::string& name, double weight);
+// Sets control `control` of design `name` (feather_designs.h featherDesignControls) to `valueJson`.
+void setFeatherDesignValue(GraphEdit& edit, const std::string& node, const std::string& name, const std::string& control,
+                           const std::string& valueJson);
+// Design `name` started again from `from` (a preset's design: every value of it, the design's drawn
+// shape, name, ID, share and groom groups kept: featherDesignStartedFrom).
+void startFeatherDesignFrom(GraphEdit& edit, const std::string& node, const std::string& name, const FeatherDesign& from);
 // The drawn shape (feather_shape.h text, "" none) of design `name`: its first Propagate's; and sets
 // it on every Propagate of the design (GraphError for text that is not a shape, or a design with
 // no Propagate).

@@ -119,13 +119,19 @@ void propagatesIn(json& params, std::vector<json*>* out) {
     }
 }
 
-// The design's vane's params (featherShapeOf): the first Propagate of its own graph whose shafts
-// come straight from one of its Inputs, else its first Propagate (nullptr: none).
+// The design's vane's params (featherShapeOf): its Propagate named vane (a standard design's),
+// else the first Propagate of its own graph whose shafts come straight from one of its Inputs,
+// else its first Propagate (nullptr: none).
 json* vaneIn(json& params) {
     std::vector<json*> propagates;
     propagatesIn(params, &propagates);
     if (propagates.empty()) return nullptr;
     json& graph = params["definition"]["graph"];
+    for (json& node : graph["nodes"]) {
+        if (node.is_object() && node.value("type", std::string()) == "Propagate" && node.value("name", std::string()) == "vane") {
+            return &node["params"];
+        }
+    }
     std::set<std::string> inputs;
     for (const json& node : graph["nodes"]) {
         if (node.is_object() && node.value("type", std::string()) == "Input") inputs.insert(node.value("name", std::string()));

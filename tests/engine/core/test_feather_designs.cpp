@@ -6,12 +6,19 @@
 
 #include <array>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <map>
+#include <sstream>
 #include <nlohmann/json.hpp>
 #include <set>
 
+#include "groomlab/feather_designer.h"
 #include "groomlab/feather_designs.h"
+#include "groomlab/graph_edit.h"
+#include "groomlab/graph_inserts.h"
 #include "groomlab/graph_io.h"
+#include "groomlab/presets.h"
 #include "groomlab/groom_session.h"
 #include "groomlab/operators.h"
 #include "groomlab/scalp_maps.h"
@@ -543,6 +550,144 @@ TEST(FeatherDesigns, PaintingADesignShowsItThroughTheOnesOver) {
     EXPECT_EQ(*std::min_element(white.begin(), white.end()), 1.0f);
     EXPECT_EQ(featherDesignCovers(session.data().graphJson, base.map), (std::vector<std::string>{mid.map, top.map}));
     EXPECT_EQ(featherDesignCovers(session.data().graphJson, "elsewhere"), std::vector<std::string>{});
+}
+
+// ---- The parts of a feather: every design one standard Compound, its controls part by part.
+
+std::string presetText(const std::string& name) {
+    std::ifstream in(std::filesystem::u8path(presetPath("feathers_" + name, {GROOMLAB_SHIPPED_PRESETS})));
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// The design a feather preset holds (its Compound's params).
+std::string presetDesign(const std::string& name) {
+    const json preset = json::parse(presetText(name));
+    for (const json& n : preset["nodes"]) {
+        if (n.value("type", std::string()) == "Compound") return n["params"].dump();
+    }
+    return "";
+}
+
+const json* controlNamed(const std::vector<FeatherDesignControl>& controls, const std::string& name, json* value) {
+    for (const FeatherDesignControl& c : controls) {
+        if (c.name == name) {
+            *value = json::parse(c.value);
+            return value;
+        }
+    }
+    return nullptr;
+}
+
+TEST(FeatherParts, EveryDesignHasTheSameControlsPartByPart) {
+    const std::string plain = standardFeatherDesignParams();
+    ASSERT_TRUE(isStandardFeatherDesign(plain));
+    EXPECT_FALSE(isStandardFeatherDesign(designParams(4)));  // a graph of its own
+    EXPECT_THROW(featherDesignControls(designParams(4)), GraphError);
+    const std::vector<FeatherDesignControl> controls = featherDesignControls(plain);
+    ASSERT_GT(controls.size(), 40u);
+    // The parts in the designer's order, each control once, every one with a value of its kind.
+    std::vector<std::string> groups;
+    std::set<std::string> names;
+    for (const FeatherDesignControl& c : controls) {
+        if (groups.empty() || groups.back() != c.group) groups.push_back(c.group);
+        EXPECT_TRUE(names.insert(c.name).second) << c.name;
+        EXPECT_FALSE(c.label.empty()) << c.name;
+        const json v = json::parse(c.value);
+        if (c.kind == "float" || c.kind == "int") EXPECT_TRUE(v.is_number()) << c.name;
+        else if (c.kind == "bool") EXPECT_TRUE(v.is_boolean()) << c.name;
+        else if (c.kind == "color") EXPECT_TRUE(v.is_array() && v.size() == 3) << c.name;
+        else if (c.kind == "choice") EXPECT_NE(std::find(c.choices.begin(), c.choices.end(), v.get<std::string>()), c.choices.end()) << c.name;
+        else ADD_FAILURE() << c.name << " is a " << c.kind;
+    }
+    EXPECT_EQ(groups, (std::vector<std::string>{"Shaft", "Vane", "Down", "Afterfeather", "Color", "Pattern", "Iridescence"}));
+    // A plain feather: no down, no afterfeather, no pattern.
+    json v;
+    ASSERT_TRUE(controlNamed(controls, "down", &v));
+    EXPECT_EQ(v.get<double>(), 0.0);
+    ASSERT_TRUE(controlNamed(controls, "fluffCount", &v));
+    EXPECT_EQ(v.get<int>(), 0);
+    ASSERT_TRUE(controlNamed(controls, "pattern", &v));
+    EXPECT_EQ(v.get<std::string>(), "none");
+
+    // Set: each kind takes its own values, rounded or held in range; anything else is refused.
+    std::string made = withFeatherDesignValue(plain, "count", "12.6");
+    made = withFeatherDesignValue(made, "pattern", "\"bars\"");
+    made = withFeatherDesignValue(made, "keepShaft", "false");
+    made = withFeatherDesignValue(made, "dye", "[0.2, 1.5, -1]");
+    made = withFeatherDesignValue(made, "angle", "-500");
+    const std::vector<FeatherDesignControl> after = featherDesignControls(made);
+    ASSERT_TRUE(controlNamed(after, "count", &v));
+    EXPECT_EQ(v, json(13));
+    ASSERT_TRUE(controlNamed(after, "pattern", &v));
+    EXPECT_EQ(v, json("bars"));
+    ASSERT_TRUE(controlNamed(after, "keepShaft", &v));
+    EXPECT_EQ(v, json(false));
+    ASSERT_TRUE(controlNamed(after, "dye", &v));
+    EXPECT_EQ(v, json::array({0.2, 1.0, 0.0}));
+    EXPECT_THROW(withFeatherDesignValue(plain, "count", "\"many\""), GraphError);
+    EXPECT_THROW(withFeatherDesignValue(plain, "pattern", "\"stripes\""), GraphError);
+    EXPECT_THROW(withFeatherDesignValue(plain, "dye", "[1, 2]"), GraphError);
+    EXPECT_THROW(withFeatherDesignValue(plain, "nope", "1"), GraphError);
+    EXPECT_TRUE(isStandardFeatherDesign(made));
+
+    // A part turned on grows: the afterfeather adds fluff, down adds down barbs; off parts leave the
+    // feather as it was.
+    auto lines = [](const std::string& params) { return featherDesignPreview(params, std::nullopt, 1.0f).lines.size(); };
+    const std::size_t base = lines(plain);
+    ASSERT_GT(base, 0u);
+    EXPECT_GT(lines(withFeatherDesignValue(plain, "fluffCount", "12")), base);
+    EXPECT_GT(lines(withFeatherDesignValue(plain, "down", "0.3")), base);
+}
+
+TEST(FeatherParts, EveryFeatherPresetIsADesignsStartingValues) {
+    // The shipped feather designs are standard designs, only their values differ; plain is the
+    // standard one as it is.
+    for (const char* name : {"plain", "contour", "barred", "down", "flight", "afterfeather", "iridescent", "spotted", "eye_spot"}) {
+        const std::string design = presetDesign(name);
+        ASSERT_FALSE(design.empty()) << name;
+        EXPECT_TRUE(isStandardFeatherDesign(design)) << name;
+        EXPECT_NO_THROW(featherDesignControls(design)) << name;
+        EXPECT_GT(featherDesignPreview(design, std::nullopt, 1.0f).lines.size(), 0u) << name;
+    }
+    EXPECT_EQ(json::parse(presetDesign("plain")), json::parse(standardFeatherDesignParams()));
+    // The parts the presets turn on.
+    json v;
+    ASSERT_TRUE(controlNamed(featherDesignControls(presetDesign("afterfeather")), "fluffCount", &v));
+    EXPECT_GT(v.get<int>(), 0);
+    ASSERT_TRUE(controlNamed(featherDesignControls(presetDesign("barred")), "pattern", &v));
+    EXPECT_EQ(v.get<std::string>(), "bars");
+    ASSERT_TRUE(controlNamed(featherDesignControls(presetDesign("down")), "sides", &v));
+    EXPECT_EQ(v.get<std::string>(), "around");
+}
+
+TEST(FeatherParts, ADesignStartsFromAPresetKeepingItsDrawingAndGroups) {
+    // A Feather Designs node with one plain design: drawn, then started from the barred preset.
+    GraphEdit edit(defaultGraphJson());
+    const FeatherNodes made = insertFeathers(edit, {FeatherDesign{"plain", presetGraphJson(presetText("plain"), std::nullopt)}});
+    ASSERT_EQ(made.designs.size(), 1u);
+    const std::string node = made.designs[0];
+    const std::string added = addFeatherDesign(edit, node, FeatherDesign{"", ""});  // a new design: the standard one
+    EXPECT_EQ(added, "feather");
+    const std::string design = featherDesignsIn(edit, node)[0].name;
+    const std::string shape = featherShapeToJson(starterFeatherShape());
+    setFeatherDesignShape(edit, node, design, shape);
+    setFeatherDesignValue(edit, node, design, "curl", "33");
+    const std::map<std::string, int> groupsBefore = featherGroups(edit);
+    startFeatherDesignFrom(edit, node, design, FeatherDesign{"barred", presetGraphJson(presetText("barred"), std::nullopt)});
+    const FeatherDesignSlot slot = featherDesignsIn(edit, node)[0];
+    EXPECT_EQ(slot.name, design);
+    EXPECT_EQ(featherShapeOf(slot.params), shape);  // its drawing kept
+    EXPECT_EQ(featherGroups(edit), groupsBefore);   // its groom groups kept
+    json v;
+    ASSERT_TRUE(controlNamed(featherDesignControls(slot.params), "pattern", &v));
+    EXPECT_EQ(v.get<std::string>(), "bars");  // the preset's values
+    ASSERT_TRUE(controlNamed(featherDesignControls(slot.params), "curl", &v));
+    EXPECT_EQ(v.get<double>(), 18.0);  // (its own curl gone)
+    // Only from a standard design.
+    EXPECT_THROW(featherDesignStartedFrom(slot.params, designParams(3)), GraphError);
+    EXPECT_THROW(setFeatherDesignValue(edit, node, design, "count", "\"x\""), GraphError);
 }
 
 }  // namespace

@@ -359,16 +359,22 @@ TEST(Presets, FittingReachesInsideCompoundsAndKeyedControls) {
     const json fitted = json::parse(fitPresetJson(text.str(), 20.0));
     const json& node = nodeOfType(fitted, "Compound");
     const json& original = nodeOfType(design, "Compound");
-    EXPECT_NEAR(node["params"]["vaneWidth"].get<double>(), original["params"]["vaneWidth"].get<double>() * 10.0, 1e-9);
-    EXPECT_NEAR(node["params"]["barbWidth"].get<double>(), original["params"]["barbWidth"].get<double>() * 10.0, 1e-9);
-    EXPECT_EQ(node["params"]["count"], original["params"]["count"]) << "no unit";
     const json& inner = node["params"]["definition"]["graph"];
     const json& was = original["params"]["definition"]["graph"];
-    EXPECT_NEAR(nodeNamed(inner, "propagate")["params"]["length"].get<double>(),
-                nodeNamed(was, "propagate")["params"]["length"].get<double>() * 10.0, 1e-9);
+    EXPECT_NEAR(nodeNamed(inner, "width")["params"]["width"].get<double>(),
+                nodeNamed(was, "width")["params"]["width"].get<double>() * 10.0, 1e-9);
+    EXPECT_EQ(nodeNamed(inner, "vane")["params"]["count"], nodeNamed(was, "vane")["params"]["count"]) << "no unit";
+    // Its exposed values too (a design's own, set in the Feather Designer).
+    json withOwn = design;
+    for (json& n : withOwn["nodes"]) {
+        if (n["type"] == "Compound") n["params"]["barbWidth"] = 0.004;
+    }
+    EXPECT_NEAR(nodeOfType(json::parse(fitPresetJson(withOwn.dump(), 20.0)), "Compound")["params"]["barbWidth"].get<double>(), 0.04, 1e-9);
+    EXPECT_NEAR(nodeNamed(inner, "vane")["params"]["length"].get<double>(),
+                nodeNamed(was, "vane")["params"]["length"].get<double>() * 10.0, 1e-9);
     EXPECT_NEAR(nodeNamed(inner, "ruffle")["params"]["amplitude"].get<double>(),
                 nodeNamed(was, "ruffle")["params"]["amplitude"].get<double>() * 10.0, 1e-9);
-    EXPECT_EQ(nodeNamed(inner, "propagate")["params"]["angle"], nodeNamed(was, "propagate")["params"]["angle"]);
+    EXPECT_EQ(nodeNamed(inner, "vane")["params"]["angle"], nodeNamed(was, "vane")["params"]["angle"]);
     EXPECT_NEAR(nodeOfType(fitted, "Scatter")["params"]["density"].get<double>(), 14.0 / 100.0, 1e-9);
 
     // A keyed length's control value scales like the length; a keyed count's does not.

@@ -18,6 +18,7 @@
 // copies the shaft's channels), so nodes after can tell the designs apart.
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -99,6 +100,50 @@ std::string withFeatherShape(const std::string& designParams, const std::string&
 // The design's params with its vane's `groupId` set to `groupId`: what the Feather Designer's
 // preview tells the vane's barbs by. GraphError as withFeatherShape.
 std::string withFeatherVaneGroup(const std::string& designParams, int groupId);
+
+// ---- The parts of a feather (the Feather Designer's controls). Every design is one standard
+// Compound: the same nodes, the same exposed params, only their values differ, so any feather is
+// made by setting values and a preset is only a design's starting values:
+//
+//   shafts (Input) -> shaftLength (Length) -> vane (Propagate: the barbs, their splits, the down
+//   zone, the shaft) -> ruffle (Noise) -> frizz (Curl) -> unzip (Curl, at the base: unzipMask) ->
+//   color (HairColor) -> pattern (FeatherColor: the pattern, the down's color, iridescence) ->
+//   width (Width) -> merge
+//   shaftLength -> afterfeather (Propagate: the fluff at the base, none at count 0) -> fluff (Curl)
+//   -> fluffFrizz (Noise) -> barbules (Propagate, none at count 0) -> fluffColor (HairColor) ->
+//   fluffWidth (Width) -> merge
+//
+// Each part's controls are exposed params of the Compound (its own values, else its inner node's).
+
+// One control of a design: an exposed param, under its part (group), with its value.
+struct FeatherDesignControl {
+    std::string group;        // the part: "Shaft", "Vane", "Down", "Afterfeather", "Color", "Pattern", "Iridescence"
+    std::string name;         // the exposed param ("count")
+    std::string label;        // what the designer shows ("Barbs")
+    std::string description;  // its tip
+    std::string kind;         // "float", "int", "bool", "choice" or "color"
+    std::string unit;         // the inner param's unit ("degrees", "fraction", "length"...; "" none)
+    std::string value;        // JSON text: a number, true/false, a choice's name, [r, g, b]
+    std::vector<std::string> choices;              // a choice's
+    std::optional<double> min, max;                // the most it takes
+    std::optional<double> softMin, softMax;        // where a slider runs
+};
+
+// A new design's params: the standard Compound with its plain feather's values (a contour feather,
+// no down, no afterfeather, one color, no pattern).
+std::string standardFeatherDesignParams();
+// Whether a design's params are the standard Compound's (its nodes and exposed params).
+bool isStandardFeatherDesign(const std::string& designParams);
+// The design's controls, part by part in the designer's order. GraphError for a design that is not
+// standard (its own graph: its params only through its node).
+std::vector<FeatherDesignControl> featherDesignControls(const std::string& designParams);
+// The design's params with control `name` set to `valueJson` (a number for a float or int, rounded
+// for an int; true/false; one of a choice's; [r, g, b] 0-1; within its min and max). GraphError for
+// a design that is not standard, no such control or a value it cannot take.
+std::string withFeatherDesignValue(const std::string& designParams, const std::string& name, const std::string& valueJson);
+// Design `designParams` started again from `fromParams` (a preset's design, standard too): every
+// value from it, the design's own drawn shape and groom groups kept. GraphError for one not standard.
+std::string featherDesignStartedFrom(const std::string& designParams, const std::string& fromParams);
 
 // The ID for a design added to `designs`: one above the highest (1 for none).
 int nextFeatherDesignId(const std::vector<FeatherDesignSlot>& designs);

@@ -584,6 +584,11 @@ struct DesignPart {
 };
 
 DesignPart designPartOf(const FeatherDesign& design) {
+    if (design.presetJson.empty()) {  // a new design: the standard one's plain feather
+        DesignPart part;
+        part.compound = {{"name", design.name}, {"type", "Compound"}, {"params", json::parse(standardFeatherDesignParams())}};
+        return part;
+    }
     const json preset = json::parse(design.presetJson, nullptr, false);
     if (preset.is_discarded() || !preset.is_object()) throw GraphError("the feather design " + design.name + " is not a graph");
     DesignPart part;
@@ -1198,10 +1203,10 @@ std::string addFeatherDesign(GraphEdit& edit, const std::string& node, const Fea
     std::vector<FeatherDesignSlot> slots = featherDesignsOf(featherDesignsNodeParams(g, node).dump(), &settings);
     std::map<std::string, int> groups = featherGroupsOf(g);
     FeatherDesignSlot slot;
-    slot.name = featherDesignName(slots, design.name);
+    slot.name = featherDesignName(slots, design.name.empty() ? std::string("feather") : design.name);
     slot.id = nextFeatherDesignId(slots);
     slot.weight = weight;
-    slot.params = groupedDesignParams(designPartOf(design), design.name, &groups).dump();
+    slot.params = groupedDesignParams(designPartOf(design), design.name.empty() ? std::string("feather") : design.name, &groups).dump();
     const std::string name = slot.name;
     slots.push_back(std::move(slot));
     writeFeatherDesigns(edit, node, slots, settings);
@@ -1243,6 +1248,23 @@ void setFeatherDesignWeight(GraphEdit& edit, const std::string& node, const std:
     FeatherDesignsSettings settings;
     std::vector<FeatherDesignSlot> slots = featherDesignsIn(edit, node, &settings);
     slots[designIndex(slots, node, name)].weight = weight;
+    writeFeatherDesigns(edit, node, slots, settings);
+}
+
+void setFeatherDesignValue(GraphEdit& edit, const std::string& node, const std::string& name, const std::string& control,
+                           const std::string& valueJson) {
+    FeatherDesignsSettings settings;
+    std::vector<FeatherDesignSlot> slots = featherDesignsIn(edit, node, &settings);
+    FeatherDesignSlot& slot = slots[designIndex(slots, node, name)];
+    slot.params = withFeatherDesignValue(slot.params, control, valueJson);
+    writeFeatherDesigns(edit, node, slots, settings);
+}
+
+void startFeatherDesignFrom(GraphEdit& edit, const std::string& node, const std::string& name, const FeatherDesign& from) {
+    FeatherDesignsSettings settings;
+    std::vector<FeatherDesignSlot> slots = featherDesignsIn(edit, node, &settings);
+    FeatherDesignSlot& slot = slots[designIndex(slots, node, name)];
+    slot.params = featherDesignStartedFrom(slot.params, designPartOf(from).compound.value("params", json::object()).dump());
     writeFeatherDesigns(edit, node, slots, settings);
 }
 
