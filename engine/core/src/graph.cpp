@@ -107,16 +107,17 @@ const char* portTypeName(PortType type) {
         case PortType::Curve: return "Curve";
         case PortType::Curves: return "Curves";
         case PortType::Value: return "Value";
+        case PortType::FeatherDesign: return "FeatherDesign";
     }
     return "Unknown";
 }
 
 PortType portTypeFromName(const std::string& name) {
     for (const PortType type : {PortType::Strands, PortType::Guides, PortType::Mesh, PortType::Field, PortType::Curve,
-                                PortType::Curves, PortType::Value}) {
+                                PortType::Curves, PortType::Value, PortType::FeatherDesign}) {
         if (name == portTypeName(type)) return type;
     }
-    throw GraphError("unknown port type '" + name + "' (Strands, Guides, Mesh, Field, Curve, Curves or Value)");
+    throw GraphError("unknown port type '" + name + "' (Strands, Guides, Mesh, Field, Curve, Curves, Value or FeatherDesign)");
 }
 
 std::uint64_t mapParamsKey(const ParamSet& params, const EvalContext& ctx) {

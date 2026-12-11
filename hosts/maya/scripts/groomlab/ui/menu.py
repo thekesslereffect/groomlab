@@ -2244,7 +2244,7 @@ def open_card_atlas():
 
 
 def open_feather_designer():
-    """GroomLab > Utilities > Feather Designer...: the Feather Designs nodes' designs drawn (never modal)."""
+    """GroomLab > Utilities > Feather Designer...: the Grow Feathers nodes' designs drawn (never modal)."""
     from groomlab.ui import feather_designer_window
     return feather_designer_window.show()
 

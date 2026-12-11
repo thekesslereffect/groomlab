@@ -26,6 +26,12 @@
 // (the other inputs stay). An Input node named "iteration" of type "Field"
 // yields the pass index (0-based) as a constant field, so inner params
 // exposed as inputs can vary per pass.
+//
+// A feather design (its definition marked {"featherDesign": 1}: feather_designs.h) is a Compound
+// that grows nothing itself: it has no inputs and gives its own params (definition and exposed
+// values) as a FeatherDesign value, which a Grow Feathers node grows on its shafts with the other
+// designs wired into it. Its inner graph (Input shafts -> the parts of the feather) is what each
+// of those shafts grows.
 
 #include <algorithm>
 #include <memory>
@@ -35,6 +41,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "groomlab/feather_designs.h"
 #include "groomlab/field.h"
 #include "groomlab/graph.h"
 #include "groomlab/graph_io.h"
@@ -92,6 +99,7 @@ public:
     }
     std::vector<PortSpec> inputs() const override {
         const auto d = definition();
+        if (d && d->design) return {};
         return d ? d->inputs : fallbackInputs();
     }
     // The exposed params, each its inner param's spec under its own name: each can be an input of
@@ -137,6 +145,7 @@ public:
     }
     PortSpec output() const override {
         const auto d = definition();
+        if (d && d->design) return {"design", PortType::FeatherDesign};
         if (d) return d->output;
         // A library node that cannot run hands its first input on: that input's type.
         const std::vector<PortSpec> in = fallbackInputs();
@@ -144,7 +153,7 @@ public:
     }
     std::vector<std::string> externalInputs() const override {
         const auto d = definition();
-        return d ? d->externals : std::vector<std::string>{};
+        return d && !d->design ? d->externals : std::vector<std::string>{};
     }
     // What the inner nodes would add to their own keys (the inner graph keeps
     // no cache of its own): their salts (file stamps), and the context they
@@ -183,6 +192,11 @@ public:
             if (library.empty()) throw GraphError("Compound: " + definitionError());
             ctx.note("Error: library node '" + library + "' cannot run and hands its input on: " + definitionError());
             return inputs.empty() ? Value{} : inputs.front();
+        }
+        if (d->design) {  // a feather design: its params, for a Grow Feathers node to grow
+            // (Every one of them goes on into the node growing it, repeat too: each read here.)
+            for (const ParamSpec& spec : paramSpecs()) (void)params().get(spec.name);
+            return FeatherDesignPtr(std::make_shared<const FeatherDesignValue>(FeatherDesignValue{paramsJson(params())}));
         }
         std::lock_guard<std::mutex> lock(d->mutex);
         Graph& graph = d->doc->graph;
@@ -235,14 +249,14 @@ public:
 
     bool forEachActiveInner(const std::string& prefix, const ActiveNodeVisitor& visit) const override {
         const auto d = definition();
-        if (!d) return true;
+        if (!d || d->design) return true;  // (a design's inner nodes run in the Grow Feathers node)
         std::lock_guard<std::mutex> lock(d->mutex);
         applyExposed(*d);  // the inner params as they evaluate
         return d->doc->graph.forEachActiveUpstream(d->doc->output, visit, prefix);
     }
     void softParts(const EvalContext& ctx, std::vector<SoftPart>* out) const override {
         const auto d = definition();
-        if (!d) return;
+        if (!d || d->design) return;
         std::lock_guard<std::mutex> lock(d->mutex);
         applyExposed(*d);
         for (SoftPart& part : d->doc->graph.softParts(d->doc->output, ctx)) {
@@ -253,13 +267,13 @@ public:
     // on: the nodes after it read them too.
     PartsPtr partsFound() const override {
         const auto d = definition();
-        if (!d) return nullptr;
+        if (!d || d->design) return nullptr;
         std::lock_guard<std::mutex> lock(d->mutex);
         return d->doc->graph.foundParts(d->doc->output);
     }
     bool handsOnParts() const override {
         const auto d = definition();
-        if (!d) return false;
+        if (!d || d->design) return false;
         std::lock_guard<std::mutex> lock(d->mutex);
         applyExposed(*d);
         return d->doc->graph.handsOnParts(d->doc->output);
@@ -279,6 +293,7 @@ private:
         std::vector<std::string> externals;
         std::map<std::string, Shown> shown;  // a library node's params by name
         std::vector<Value> held;  // the last evaluation's inputs (identityHash)
+        bool design = false;      // a feather design's (marked featherDesign): it gives its params
         std::mutex mutex;
     };
 
@@ -384,6 +399,7 @@ private:
         }
         // A library node's header: how its params show (node_library.h).
         const nlohmann::json header = nlohmann::json::parse(text, nullptr, false);
+        d->design = header.is_object() && header.contains(kFeatherDesignMark);
         if (header.is_object() && header.contains("glnode") && header.contains("params") && header["params"].is_array()) {
             for (const nlohmann::json& p : header["params"]) {
                 if (!p.is_object() || !p.contains("name") || !p["name"].is_string()) continue;

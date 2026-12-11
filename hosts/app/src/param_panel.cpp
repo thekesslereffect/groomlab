@@ -622,8 +622,11 @@ void ParamPanel::build() {
     }
     presets_->setVisible(spec->value("type", std::string()) == "Simulate");
     {
+        // On a Grow Feathers node, and on a Feather Design node wired into one (the designer there,
+        // the design picked).
         const std::vector<std::string> designs = document_->featherDesignsNodes();
-        designer_->setVisible(std::find(designs.begin(), designs.end(), node_) != designs.end() && document_->scope().empty());
+        const bool grows = std::find(designs.begin(), designs.end(), node_) != designs.end() || !document_->featherDesignGrower(node_).empty();
+        designer_->setVisible(grows && document_->scope().empty());
     }
     description_->setText(QString::fromStdString(spec->value("description", std::string())));
     description_->setVisible(!description_->text().isEmpty());

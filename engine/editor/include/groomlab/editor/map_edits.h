@@ -267,8 +267,8 @@ struct ParamPaint {
 // param as every host links it (wireParamMap: the map's Map node wired into the param, its 0-1
 // multiplying the param's own value, so white is the param as it was; a param naming a map takes
 // the name), with a channel through that output of the Map node (masks packed in one color map,
-// made color). A Feather Designs node's design map (<name>Map) sets the node to pick by the
-// designs' maps (pickBy maps) in the same graph; a stroke on it lowers the designs' over it
+// made color). A Grow Feathers node's design map (map<id>) sets the node to pick by the designs'
+// maps (pickBy maps) in the same graph, the param at 1 when a Map node is wired into it; a stroke on it lowers the designs' over it
 // (featherDesignCovers).
 // Throws std::invalid_argument for no such node, a kind or channel it cannot be, no guides for a
 // guide layer, a gray guide layer for a channel, and what createMap refuses.

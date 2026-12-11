@@ -528,10 +528,10 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
     title->setProperty("role", "title");
     side->addWidget(title);
 
-    auto* nodeBlock = new CardBlock(tr("Feather Designs"), inner);
+    auto* nodeBlock = new CardBlock(tr("Grow Feathers"), inner);
     nodes_ = new QComboBox();
     nodes_->setObjectName(QStringLiteral("featherDesignsNode"));
-    nodes_->setToolTip(tr("The Feather Designs node whose designs are drawn (Add > Feathers makes one)"));
+    nodes_->setToolTip(tr("The Grow Feathers node whose designs are drawn (Add > Feathers makes one)"));
     connect(nodes_, &QComboBox::currentIndexChanged, this, [this] {
         if (!filling_) pickNode(nodes_->currentText());
     });
@@ -545,7 +545,7 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
         connect(b, &QToolButton::clicked, this, [run = std::move(run)] { run(); });
         designsBlock->addAction(b);
     };
-    glyph("plus", "featherDesignAdd", tr("Add a plain feather, the next ID: make it your own with its parts below"),
+    glyph("plus", "featherDesignAdd", tr("Add a plain feather, the next ID: make it your own with its parts below (no feathers yet: grows them on the groom)"),
           [this] { addDesign(); });
     glyph("glyph_delete", "featherDesignRemove", tr("Remove this design (its shafts grow none)"), [this] { removeDesign(); });
     list_ = new QListWidget();
@@ -561,11 +561,11 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
         auto* column = new QVBoxLayout(empty);
         column->setContentsMargins(4, 6, 4, 4);
         column->setSpacing(4);
-        auto* t = new QLabel(tr("No Feather Designs node"), empty);
+        auto* t = new QLabel(tr("No feathers yet"), empty);
         t->setProperty("role", "emptyTitle");
         t->setAlignment(Qt::AlignCenter);
         column->addWidget(t);
-        auto* text = new QLabel(tr("Add > Feathers grows feathers from a Feather Designs node: its designs are drawn here."), empty);
+        auto* text = new QLabel(tr("Click + to grow feathers on the groom: a Grow Feathers node, a Feather Design node wired into it for each design. They are drawn here."), empty);
         text->setProperty("role", "emptyText");
         text->setAlignment(Qt::AlignCenter);
         text->setWordWrap(true);
@@ -579,7 +579,7 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
     item_ = box;
     name_ = new QLineEdit();
     name_->setObjectName(QStringLiteral("featherDesignName"));
-    name_->setToolTip(tr("The design's name (its nodes inside the Feather Designs node are named after it)"));
+    name_->setToolTip(tr("The design's name: its Feather Design node's"));
     connect(name_, &QLineEdit::editingFinished, this, [this] {
         if (!filling_ && selected_ >= 0 && name_->text().trimmed().toStdString() != designs_[static_cast<std::size_t>(selected_)].name) {
             renameDesign(name_->text().trimmed());
@@ -744,8 +744,17 @@ bool FeatherDesignerWindow::pickNode(const QString& node) {
     GroomDocument* doc = main_->document();
     const std::vector<std::string> nodes = doc ? doc->featherDesignsNodes() : std::vector<std::string>{};
     if (std::find(nodes.begin(), nodes.end(), node.toStdString()) == nodes.end()) {
-        say(tr("No Feather Designs node %1").arg(node));
-        return false;
+        // A Feather Design node: the Grow Feathers node it is wired into, it picked.
+        const std::string grower = doc ? doc->featherDesignGrower(node.toStdString()) : std::string();
+        if (grower.empty()) {
+            say(tr("No Grow Feathers node %1").arg(node));
+            return false;
+        }
+        pickNode(QString::fromStdString(grower));
+        for (std::size_t i = 0; i < designs_.size(); ++i) {
+            if (designs_[i].name == node.toStdString()) pickDesign(static_cast<int>(i));
+        }
+        return true;
     }
     node_ = node;
     selected_ = -1;
@@ -809,12 +818,24 @@ bool FeatherDesignerWindow::setMirror(bool mirrored) {
 
 bool FeatherDesignerWindow::addDesign(const QString& preset) {
     GroomDocument* doc = main_->document();
-    if (!doc || node_.isEmpty()) {
-        say(tr("No Feather Designs node to add to (Add > Feathers makes one)"));
-        return false;
-    }
+    if (!doc) return false;
     // (A plain one: the plain feather preset, fitted to the scalp, named "feather".)
     const std::string from = preset.isEmpty() ? std::string("plain") : preset.toStdString();
+    if (node_.isEmpty()) {
+        // No feathers yet: Add > Feathers with this design (scattered shafts shaped by the guides,
+        // a Grow Feathers node and its Feather Design node, merged with the hair), one undo step.
+        if (!main_->addFeathers({QString::fromStdString(from)}, false)) {
+            say(tr("Cannot add feathers: %1").arg(main_->lastReport()));
+            return false;
+        }
+        refresh();
+        const std::vector<std::string> nodes = doc->featherDesignsNodes();
+        if (nodes.empty()) return false;
+        pickNode(QString::fromStdString(nodes.back()));
+        if (!designs_.empty()) pickDesign(0);
+        say(tr("Added feathers: %1").arg(QString::fromStdString(from)));
+        return true;
+    }
     const std::string path = presetPath("feathers_" + from, presetDirectories());
     std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
     if (path.empty() || !in) {
@@ -877,7 +898,10 @@ bool FeatherDesignerWindow::renameDesign(const QString& name) {
 bool FeatherDesignerWindow::paintDesign() {
     if (!main_->document() || selected_ < 0 || selected_ >= static_cast<int>(designs_.size())) return false;
     const std::string name = designs_[static_cast<std::size_t>(selected_)].name;  // (a copy: painting refreshes the list)
-    if (!main_->paintParam(node_, QString::fromStdString(designMapExposed(name)), QStringLiteral("vertices"))) {
+    // The Grow Feathers node's map<id> for it, a Map node of the map (<design>Map) wired in: seen in
+    // the graph, and the node picking by the designs' maps.
+    const std::string param = designMapParam(designs_[static_cast<std::size_t>(selected_)].id);
+    if (!main_->paintParam(node_, QString::fromStdString(param), QStringLiteral("vertices"), true, QString::fromStdString(name + "Map"))) {
         say(tr("Cannot paint the design %1").arg(QString::fromStdString(name)));
         return false;
     }

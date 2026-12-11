@@ -1160,15 +1160,24 @@ class GraphEditorTest(unittest.TestCase):
             os.environ.pop("GROOMLAB_USER_CARD_PRESETS", None)
 
     def test_feather_designer_window(self):
-        # GroomLab > Utilities > Feather Designer... (issue 178): the current groom's Feather Designs
-        # node, its designs drawn on the canvas (a drag previews and lands as one undo step),
+        # GroomLab > Utilities > Feather Designer... (issue 178): the current groom's Grow Feathers
+        # node, its designs (a Feather Design node each) drawn on the canvas (a drag previews and lands as one undo step),
         # traced, cleared, mirrored; designs added, renamed, shared out, removed.
         from groomlab.ui import menu
         from groomlab.ui.qt import QtCore, QtGui, QtWidgets
-        groomlab.add_feathers(self.groom, ["contour", "down"])
         cmds.select(self.groom)
         panel = menu.open_feather_designer()
         try:
+            # + with no feathers yet grows them (add_feathers with that design), one undo step.
+            self.assertEqual(panel.node, None)
+            self.assertTrue(panel.add_design(), panel.status.text())
+            grown, = groomlab.feather_designs_nodes(self.groom)
+            self.assertEqual(panel.node, grown)
+            self.assertEqual([d["name"] for d in panel.designs], ["plain"])
+            cmds.undo()
+            self.assertEqual(groomlab.feather_designs_nodes(self.groom), [])
+            groomlab.add_feathers(self.groom, ["contour", "down"])
+            panel.refresh()
             node, = groomlab.feather_designs_nodes(self.groom)
             self.assertEqual(panel.node, node)
             self.assertEqual([d["name"] for d in panel.designs], ["contour", "down"])
@@ -1263,12 +1272,17 @@ class GraphEditorTest(unittest.TestCase):
             self.assertEqual(panel.designs[2]["name"], "primary")
             self.assertTrue(panel.set_share(2.5))
             self.assertEqual(groomlab.feather_designs_in(self.groom, node)[2]["weight"], 2.5)
-            # Painted where it grows: its map made, the node picking by the designs' maps.
+            # Painted where it grows: its map made, a Map node of it wired into the node's map3, the
+            # node picking by the designs' maps.
             self.assertTrue(panel.paint_design(), panel.status.text())
-            self.assertIn(node + "_primaryMap", groomlab.list_maps(self.groom))
+            self.assertIn("primaryMap", groomlab.list_maps(self.groom))
+            graph = groomlab.get_graph(self.groom)
+            mapped = [c for c in graph["connections"] if c["to"] == node and c["input"] == "map3"]
+            self.assertEqual(len(mapped), 1)
+            self.assertEqual([n["type"] for n in graph["nodes"] if n["name"] == mapped[0]["from"]], ["Map"])
             from groomlab.ui import palette
             # The Groom Tools' Paint tab shows the design's map picked (the brush paints it).
-            self.assertEqual(palette._window.paint_tab.current(), node + "_primaryMap")
+            self.assertEqual(palette._window.paint_tab.current(), "primaryMap")
             self.assertEqual(palette._window.tabs.currentIndex(), palette.TABS.index("paint"))
             palette._window.close()
             self.assertTrue(panel.by_maps)

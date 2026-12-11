@@ -53,11 +53,18 @@ TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
     ASSERT_TRUE(window.openGroom(QString::fromStdString(featherSample())));
     GroomDocument* doc = window.document();
 
-    // No Feather Designs node yet: nothing to draw.
+    // No Grow Feathers node yet: nothing to draw.
     FeatherDesignerWindow* designer = window.openFeatherDesigner();
     ASSERT_TRUE(designer);
     EXPECT_TRUE(designer->designs().empty());
-    EXPECT_FALSE(designer->addDesign(QStringLiteral("contour")));
+    // + with no feathers yet grows them (Add > Feathers with that design), one undo step.
+    ASSERT_TRUE(designer->addDesign(QStringLiteral("contour"))) << designer->status().toStdString();
+    ASSERT_EQ(doc->featherDesignsNodes().size(), 1u);
+    EXPECT_EQ(designer->node().toStdString(), doc->featherDesignsNodes()[0]);
+    ASSERT_EQ(designer->designs().size(), 1u);
+    EXPECT_EQ(designer->designs()[0].name, "contour");
+    EXPECT_EQ(doc->undo(), "");
+    EXPECT_TRUE(doc->featherDesignsNodes().empty());
 
     // Add > Feathers makes one: the open window shows its designs.
     ASSERT_TRUE(window.addFeathers({QStringLiteral("contour"), QStringLiteral("down")}, false));
@@ -181,18 +188,32 @@ TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
     EXPECT_EQ(designer->designs()[2].name, "primary");
     ASSERT_TRUE(designer->setShare(2.5));
     EXPECT_DOUBLE_EQ(doc->featherDesignsIn(nodes[0])[2].weight, 2.5);
-    // Painted where it grows: its map made black (a design over the base: nowhere yet), the node
-    // picking by the designs' maps.
+    // Painted where it grows: its map (primaryMap) made black (a design over the base: nowhere
+    // yet), a Map node of it wired into the node's map3, the node picking by the designs' maps.
     ASSERT_TRUE(designer->paintDesign()) << designer->status().toStdString();
     {
-        const PaintedMap* map = doc->map(nodes[0] + "_primaryMap");
+        const PaintedMap* map = doc->map("primaryMap");
         ASSERT_NE(map, nullptr);
         EXPECT_EQ(map->kind, "vertices");
-        std::string pickBy;
+        std::string pickBy, mapNode;
+        double weight = 0.0;
         for (const auto& n : doc->graph().value("nodes", nlohmann::json::array())) {
-            if (n.value("name", std::string()) == nodes[0]) pickBy = n.value("params", nlohmann::json::object()).value("pickBy", std::string());
+            const nlohmann::json params = n.value("params", nlohmann::json::object());
+            if (n.value("name", std::string()) == nodes[0]) {
+                pickBy = params.value("pickBy", std::string());
+                weight = params.value("map3", 0.0);
+            }
+            if (n.value("type", std::string()) == "Map" && params.value("name", std::string()) == "primaryMap") mapNode = n.value("name", std::string());
         }
         EXPECT_EQ(pickBy, "maps");
+        EXPECT_EQ(weight, 1.0) << "the map alone says where it grows";
+        ASSERT_FALSE(mapNode.empty());
+        bool wired = false;
+        for (const auto& c : doc->graph().value("connections", nlohmann::json::array())) {
+            wired = wired || (c.value("from", std::string()) == mapNode && c.value("to", std::string()) == nodes[0] &&
+                              c.value("input", std::string()) == "map3");
+        }
+        EXPECT_TRUE(wired) << "a Map node wired into the design's map";
         // Picking by maps reads no shares: no Share slider.
         const QWidget* share = designer->findChild<QWidget*>(QStringLiteral("featherDesignShare"));
         ASSERT_NE(share, nullptr);

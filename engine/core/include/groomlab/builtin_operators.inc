@@ -84,6 +84,7 @@ GROOMLAB_OPERATOR_ELSEWHERE(GuideCache)  // Guides -> Guides, posed from an Alem
 GROOMLAB_OPERATOR(DriveGuides)           // Curves -> Curves (posed by rigged driver curves: externals "drivers", "driverBind": drive_guides.h)
 GROOMLAB_OPERATOR(SkinResponse)          // Curves -> Curves (risen, laid down and parted by the skin's squash and stretch: external "scalpPose")
 // [feathers]
+GROOMLAB_OPERATOR(GrowFeathers)          // Curves (shafts) + FeatherDesign (each design) -> Strands (each shaft grows its design)
 GROOMLAB_OPERATOR(Propagate)             // Curves (shafts) -> Strands (barbs grown off each shaft: feathers)
 GROOMLAB_OPERATOR(Plume)                 // Strands (feathers) (+ Mesh collider) -> Strands (laid over one another and off the body)
 GROOMLAB_OPERATOR(PickDesign)            // Curves (shafts) -> Strands (each shaft's featherDesign: the design it grows)

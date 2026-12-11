@@ -18,7 +18,7 @@
 // what is under the pointer, as a right-click does; the part under it is lit. Ctrl+Z and
 // Ctrl+Shift+Z in the window are the main window's Undo and Redo.
 //
-// Right: the Feather Designs node, its designs (+ adds a plain feather, Remove), the picked
+// Right: the Grow Feathers node, its designs (+ adds a plain feather, Remove), the picked
 // design's name and share of the shafts, and its parts: every design is the same feather
 // (feather_designs.h featherDesignControls), its shaft, vane, down, afterfeather, color, pattern
 // and iridescence each a block of controls. Start from sets them all from a feather preset, the

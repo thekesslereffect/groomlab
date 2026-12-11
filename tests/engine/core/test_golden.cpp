@@ -652,6 +652,12 @@ std::vector<Case> cases() {
          R"({"name": "pick", "type": "PickDesign", "params": {"designs": "1:2 3:1", "seed": 1}},
             {"name": "op", "type": "KeepDesign", "params": {"id": 3}})",
          link("interp", "pick", "strands") + "," + link("pick", "op", "strands")},
+        // Grow Feathers: two Feather Design nodes wired in, shared 2:1 by shaft ID, each shaft growing its own.
+        {"GrowFeathers", "op",
+         R"({"name": "d1", "type": "Compound", "params": {"definition": {"featherDesign": 1, "inputs": [{"name": "shafts", "type": "Curves"}], "graph": {"nodes": [{"name": "shafts", "type": "Input", "params": {"name": "shafts", "type": "Curves"}}, {"name": "vane", "type": "Propagate", "params": {"count": 3, "segments": 3, "keepShaft": false}}], "connections": [{"from": "shafts", "to": "vane", "input": "shafts"}], "output": "vane"}}}},
+            {"name": "d2", "type": "Compound", "params": {"definition": {"featherDesign": 1, "inputs": [{"name": "shafts", "type": "Curves"}], "graph": {"nodes": [{"name": "shafts", "type": "Input", "params": {"name": "shafts", "type": "Curves"}}, {"name": "vane", "type": "Propagate", "params": {"count": 5, "segments": 3, "keepShaft": false}}], "connections": [{"from": "shafts", "to": "vane", "input": "shafts"}], "output": "vane"}}}},
+            {"name": "op", "type": "GrowFeathers", "params": {"designs": 2, "share1": 2.0, "seed": 1}})",
+         link("interp", "op", "shafts") + "," + link("d1", "op", "design1") + "," + link("d2", "op", "design2")},
         // A shading transition: strands half way from design 1 to 2, those morphing toward 2 mixed
         // with their red shading.
         {"BlendShading", "op",
@@ -1175,7 +1181,7 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         "PropagateShape.start", "PropagateShape.end", "PropagateShape.length", "PropagateShape.asymmetry",
         "PropagateShape.angle", "PropagateShape.down", "PropagateShape.splits", "PropagateShape.splitAmount",
         // Designs by shares of shaft IDs (pickBy random), not by a map.
-        "PickDesign.select"};
+        "PickDesign.select", "GrowFeathers.select"};
     const Case& c = GetParam();
     const json graph = json::parse(graphFor(c));
     const json* op = nullptr;

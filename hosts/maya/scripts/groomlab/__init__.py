@@ -117,7 +117,7 @@ from groomlab.braids import (  # noqa: F401
     add_braid, add_bun, add_instances, instance_object_names, set_instance_prototype)
 from groomlab.feathers import (  # noqa: F401
     add_feather_design, add_feathers, create_feather_cards, create_rachis_mesh, export_rachis, feather_design_controls,
-    feather_design_shape, feather_designs, feather_designs_in, feather_designs_nodes, feather_designs_pick_by,
+    feather_design_grower, feather_design_shape, feather_designs, feather_designs_in, feather_designs_nodes, feather_designs_pick_by,
     feather_groups, feather_guide_groups, feather_shaft_length, rachis_mesh, rachis_width, remove_feather_design,
     rename_feather_design, set_feather_design_shape, set_feather_design_value, set_feather_design_weight,
     set_rachis_width, start_feather_design_from)

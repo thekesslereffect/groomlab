@@ -354,7 +354,7 @@ public:
                 .adv(),
             notAnimatable({"morphDesigns", std::string(""),
                            "The other feather designs' vanes, by design ID (JSON: {\"2\": that vane's Propagate "
-                           "params}; Feather Designs writes it): a shaft on a transition toward one (its "
+                           "params}; Grow Feathers writes it): a shaft on a transition toward one (its "
                            "featherMorphTo, PickDesign's) grows its drawn shape featherMorphShape of the way to "
                            "that design's, and its plumage (barb count, length, angle, curl, their profiles, the "
                            "down) featherMorphPlumage of the way"})

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The Feather Designer (GroomLab > Utilities > Feather Designer..., or Feather Designer... on a
-Feather Designs node's actions; issue 178): a feather drawn flat, its barbs growing live inside the
+Grow Feathers node's actions; issue 178): a feather drawn flat, its barbs growing live inside the
 drawing. A plain window over Maya, never modal, on the current groom (groomlab.active_groom), as
 the app's (hosts/app/src/feather_designer_window.h) is.
 
@@ -15,7 +15,7 @@ or the wheel, widens the picked one, 0 closes it), Down
 Mirror, Trace, Clear. Every drag shows its barbs as it goes and is one undo step when released; Esc
 puts a drag back. Ctrl+Z and Ctrl+Shift+Z in the window are Maya's Undo and Redo.
 
-Right: the Feather Designs node, its designs (+ adds a plain feather, the bin removes one), the
+Right: the Grow Feathers node, its designs (a Feather Design node each) (+ adds a plain feather, the bin removes one), the
 picked design's name and share, and its parts: every design is the same feather (the core's
 feather_design_controls), its shaft, vane, down, afterfeather, color, pattern and iridescence each a
 block of controls. Start from sets them all from a feather preset, the drawing kept. A slider's drag
@@ -521,16 +521,17 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         title.setProperty("role", "title")
         side.addWidget(title)
 
-        node_block = widgets.Block("Feather Designs")
+        node_block = widgets.Block("Grow Feathers")
         self.nodes = QtWidgets.QComboBox()
         self.nodes.setObjectName("featherDesignsNode")
-        self.nodes.setToolTip("The Feather Designs node whose designs are drawn (Add > Feathers makes one)")
+        self.nodes.setToolTip("The Grow Feathers node whose designs are drawn (Add > Feathers makes one)")
         self.nodes.currentIndexChanged.connect(lambda *_: None if self._filling else self.pick_node(self.nodes.currentText()))
         node_block.labeled("Node", self.nodes)
         side.addWidget(node_block)
 
         designs_block = widgets.Block("Designs", actions=(
-            widgets.glyph_button("plus", "Add a plain feather, the next ID: make it your own with its parts below",
+            widgets.glyph_button("plus", "Add a plain feather, the next ID: make it your own with its parts below "
+                                 "(no feathers yet: grows them on the groom)",
                                  lambda *_: self.add_design()),
             widgets.glyph_button("delete", "Remove this design (its shafts grow none)", lambda *_: self.remove_design())))
         for b, name in zip((designs_block.head.itemAt(i).widget() for i in range(1, 3)),
@@ -541,14 +542,14 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         self.list.setProperty("role", "rows")
         self.list.currentRowChanged.connect(lambda row: None if self._filling or row < 0 else self.pick_design(row))
         designs_block.add(self.list)
-        self.empty = widgets.EmptyState("layers", "No Feather Designs node",
-                                        "Add > Feathers grows feathers from a Feather Designs node: its designs are drawn here.")
+        self.empty = widgets.EmptyState("layers", "No feathers yet",
+                                        "Click + to grow feathers on the groom: a Grow Feathers node, a Feather Design node wired into it for each design. They are drawn here.")
         designs_block.add(self.empty)
         self.item = widgets.ItemBox()
         self.item.setObjectName("featherDesignBox")
         self.name = QtWidgets.QLineEdit()
         self.name.setObjectName("featherDesignName")
-        self.name.setToolTip("The design's name (its nodes inside the Feather Designs node are named after it)")
+        self.name.setToolTip("The design's name: its Feather Design node's")
         self.name.editingFinished.connect(self._name_edited)
         name_row, _ = widgets.field_row("Name", self.name)
         self.item.add(name_row)
@@ -835,8 +836,16 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         return result, True
 
     def pick_node(self, node):
+        if self.groom and node not in _api().feather_designs_nodes(self.groom):
+            # A Feather Design node: the Grow Feathers node it is wired into, it picked.
+            grower = _api().feather_design_grower(self.groom, node)
+            if grower and self.pick_node(grower):
+                names = [d["name"] for d in self.designs]
+                if node in names:
+                    self.pick_design(names.index(node))
+                return True
         if not self.groom or node not in _api().feather_designs_nodes(self.groom):
-            self.status.setText("No Feather Designs node %s" % node)
+            self.status.setText("No Grow Feathers node %s" % node)
             return False
         self.node, self.designs, self.selected = node, [], -1
         self.refresh()
@@ -886,9 +895,21 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
 
     def add_design(self, preset=None):
         """A design from feather preset `preset` (None: a plain feather), the next ID."""
-        if not self.groom or not self.node:
-            self.status.setText("No Feather Designs node to add to (Add > Feathers makes one)")
+        if not self.groom:
+            self.status.setText("No groom to add feathers to")
             return False
+        if not self.node:
+            # No feathers yet: Add > Feathers with this design (scattered shafts shaped by the guides,
+            # a Grow Feathers node and its Feather Design node, merged with the hair), one undo step.
+            design = preset or "plain"
+            made, ok = self._run("add feathers", lambda: _api().add_feathers(self.groom, design))
+            if not ok:
+                return False
+            self.refresh()
+            self.pick_node(made["designs"][0])
+            self.pick_design(0)
+            self.status.setText("Added feathers: %s" % design)
+            return True
         made, ok = self._run("add the design", lambda: _api().add_feather_design(self.groom, self.node, preset))
         if not ok:
             return False
@@ -931,7 +952,11 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         design = self._design()
         if not design or not self.groom:
             return False
-        name, ok = self._run("paint the design", lambda: _api().paint_param(self.groom, self.node, design + "Map", kind="vertices"))
+        # The Grow Feathers node's map<id> for it, a Map node of the map (<design>Map) wired in: seen
+        # in the graph, and the node picking by the designs' maps.
+        param = self.designs[self.selected]["map_param"]
+        name, ok = self._run("paint the design", lambda: _api().paint_param(self.groom, self.node, param, kind="vertices",
+                                                                             name=design + "Map", map_node=True))
         if ok:
             # The Groom Tools' Paint tab on the design's map, as the Graph Editor's Paint does: the
             # brush and the list show the map being painted, not the one picked before.

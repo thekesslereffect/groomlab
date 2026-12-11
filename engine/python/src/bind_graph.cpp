@@ -1331,17 +1331,20 @@ void bindGraph(py::module_& m) {
              py::arg("designs"), py::arg("weights") = std::vector<double>(), py::arg("source") = std::string("scatter"),
              py::arg("group") = std::string("feathers"), py::arg("keep_hair") = true, py::arg("density") = py::none(),
              py::arg("groom_size") = py::none(),
-             "Add > Feathers (graph_inserts.h): designs [(name, fitted preset JSON)] on shafts in one Feather Designs node; "
-             "returns {shafts, split (None), designs ([the Feather Designs node]), merges ([]), merge}.")
+             "Add > Feathers (graph_inserts.h): designs [(name, fitted preset JSON)], a Feather Design node each, grown on "
+             "shafts by one Grow Feathers node; returns {shafts, split (None), designs ([the Grow Feathers node]), merges "
+             "([]), merge}.")
         .def("exclude_from_hair_guides", [](GraphEdit& e, const std::string& group) { return excludeFromHairGuides(e, group); },
              py::arg("group"), "The hair's Guides nodes leave guide group `group` out (graph_inserts.h); True when that changed.")
         .def("feather_groups", [](const GraphEdit& e) { return featherGroups(e); },
              "{groupName: groupId} of the feather designs in the graph (graph_inserts.h).")
         .def("feather_guide_groups", [](const GraphEdit& e) { return featherGuideGroups(e); },
              "The guide groups whose Guides nodes feed a feather design, in the graph's order (graph_inserts.h).")
-        // A Feather Designs node's designs (issue 178): the Feather Designer and the hosts' panels.
+        // A Grow Feathers node's designs (issue 178): the Feather Designer and the hosts' panels.
         .def("feather_designs_nodes", [](const GraphEdit& e) { return featherDesignsNodes(e); },
-             "The graph's Feather Designs nodes, in its order (graph_inserts.h).")
+             "The graph's Grow Feathers nodes, in its order (graph_inserts.h).")
+        .def("feather_design_grower", [](const GraphEdit& e, const std::string& design) { return featherDesignGrower(e, design); },
+             py::arg("design"), "The Grow Feathers node Feather Design node `design` is wired into, '' none (graph_inserts.h).")
         .def("feather_designs",
              [](const GraphEdit& e, const std::string& node) {
                  FeatherDesignsSettings settings;
@@ -1353,6 +1356,7 @@ void bindGraph(py::module_& m) {
                      d["id"] = slot.id;
                      d["weight"] = slot.weight;
                      d["params"] = slot.params;
+                     d["map_param"] = designMapParam(slot.id);
                      designs.append(d);
                  }
                  py::dict out;
@@ -1363,14 +1367,16 @@ void bindGraph(py::module_& m) {
                  return out;
              },
              py::arg("node"),
-             "Feather Designs node `node`'s designs [{name, id, weight, params}] and settings {pick_by, channel, seed} "
+             "Grow Feathers node `node`'s designs [{name (its Feather Design node), id (its input), weight, params, "
+             "map_param (where it grows: the node's param to paint)}] and settings {pick_by, channel, seed} "
              "(graph_inserts.h featherDesignsIn).")
         .def("add_feather_design",
              [](GraphEdit& e, const std::string& node, const std::string& name, const std::string& preset, double weight) {
                  return addFeatherDesign(e, node, FeatherDesign{name, preset}, weight);
              },
              py::arg("node"), py::arg("name"), py::arg("preset"), py::arg("weight") = 1.0,
-             "Adds a design (name, fitted preset JSON) with the next ID; returns its name in the node (graph_inserts.h).")
+             "Adds a design (name, fitted preset JSON): a Feather Design node wired into the next input; returns its node's "
+             "name (graph_inserts.h).")
         .def("remove_feather_design", [](GraphEdit& e, const std::string& node, const std::string& name) { removeFeatherDesign(e, node, name); },
              py::arg("node"), py::arg("name"), "Takes design `name` away, not the last (graph_inserts.h).")
         .def("rename_feather_design",

@@ -626,46 +626,184 @@ json groupedDesignParams(const DesignPart& part, const std::string& group, std::
     return params;
 }
 
-// Feather Designs node `node`'s params (GraphError for any other node).
-json featherDesignsNodeParams(const json& g, const std::string& node) {
+// Grow Feathers node `node`'s JSON (GraphError for any other node).
+const json& growNodeOf(const json& g, const std::string& node) {
     const json* n = nodeOf(g, node);
     if (!n) throw GraphError("no node '" + node + "'");
-    const json params = n->value("params", json::object());
-    if (n->value("type", std::string()) != "Compound" || !isFeatherDesigns(params.dump())) {
-        throw GraphError("'" + node + "' is not a Feather Designs node");
-    }
-    return params;
+    if (n->value("type", std::string()) != "GrowFeathers") throw GraphError("'" + node + "' is not a Grow Feathers node");
+    return *n;
 }
 
-// Rewrites Feather Designs node `node` with `designs` (its own params, links and place kept).
+// The Feather Design nodes wired into Grow Feathers node `node`: {id: design node}, by its inputs'
+// numbers (design<id>).
+std::map<int, std::string> wiredDesigns(const json& g, const std::string& node) {
+    std::map<int, std::string> out;
+    for (const json& c : g["connections"]) {
+        if (!c.is_object() || c.value("to", std::string()) != node) continue;
+        const std::string input = c.value("input", std::string());
+        if (input.rfind("design", 0) != 0 || input.size() <= 6) continue;
+        const std::string digits = input.substr(6);
+        if (!std::all_of(digits.begin(), digits.end(), [](char ch) { return std::isdigit(static_cast<unsigned char>(ch)); })) continue;
+        out[std::stoi(digits)] = c.value("from", std::string());
+    }
+    return out;
+}
+
+std::vector<FeatherDesignSlot> readFeatherDesigns(const json& g, const std::string& node, FeatherDesignsSettings* settings) {
+    const json params = growNodeOf(g, node).value("params", json::object());
+    if (settings) {
+        *settings = FeatherDesignsSettings{};
+        auto text = [&](const char* key, std::string* out) {
+            if (params.contains(key) && params[key].is_string()) *out = params[key].get<std::string>();
+        };
+        auto number = [&](const char* key, double* out) {
+            if (params.contains(key) && params[key].is_number()) *out = params[key].get<double>();
+        };
+        text("pickBy", &settings->pickBy);
+        text("channel", &settings->channel);
+        if (params.contains("seed") && params["seed"].is_number_integer()) settings->seed = params["seed"].get<std::int64_t>();
+        number("blend", &settings->blend);
+        number("shapeBlend", &settings->shapeBlend);
+        number("plumageBlend", &settings->plumageBlend);
+        number("shadingBlend", &settings->shadingBlend);
+    }
+    std::vector<FeatherDesignSlot> out;
+    for (const auto& [id, design] : wiredDesigns(g, node)) {
+        const json* n = nodeOf(g, design);
+        if (!n || n->value("type", std::string()) != "Compound") continue;
+        FeatherDesignSlot slot;
+        slot.name = design;
+        slot.id = id;
+        const json share = params.value(designShareParam(id), json(1.0));
+        slot.weight = share.is_number() ? share.get<double>() : 1.0;
+        json designParams = n->value("params", json::object());
+        if (designParams.contains("definition") && designParams["definition"].is_string()) {
+            designParams["definition"] = json::parse(designParams["definition"].get<std::string>(), nullptr, false);
+        }
+        slot.params = designParams.dump();
+        if (params.contains(designMapParam(id))) slot.map = params[designMapParam(id)].dump();
+        out.push_back(std::move(slot));
+    }
+    return out;
+}
+
+// Rewires Grow Feathers node `node` to grow `designs`, in their order (design1, design2...): each
+// design's node made (named slot.name, its params the slot's), renamed (a slot of an ID wired to
+// a node of another name) or set; the nodes no slot keeps removed (left when they feed anything
+// else); each one's share, map (its map<id> value, or the Map node wired into its old map<id>
+// moved along) and the settings set.
 void writeFeatherDesigns(GraphEdit& edit, const std::string& node, const std::vector<FeatherDesignSlot>& designs,
                          const FeatherDesignsSettings& settings) {
-    const json made = json::parse(featherDesignsParams(designs, settings));
+    if (designs.empty()) throw GraphError("a Grow Feathers node keeps one design at least");
+    if (designs.size() > static_cast<std::size_t>(kMaxFeatherDesigns)) {
+        throw GraphError("a Grow Feathers node grows " + std::to_string(kMaxFeatherDesigns) + " designs at most");
+    }
     json g = graphOf(edit);
+    const json params = growNodeOf(g, node).value("params", json::object());
+    const std::map<int, std::string> was = wiredDesigns(g, node);
+    // The Map nodes wired into the old maps (source node, its output), by old ID.
+    std::map<int, std::pair<std::string, std::string>> mapLinks;
+    for (const json& c : g["connections"]) {
+        if (!c.is_object() || c.value("to", std::string()) != node) continue;
+        const std::string input = c.value("input", std::string());
+        for (int id = 1; id <= kMaxFeatherDesigns; ++id) {
+            if (input == designMapParam(id)) mapLinks[id] = {c.value("from", std::string()), c.value("output", std::string())};
+        }
+    }
+    // Every design and map input taken off: wired again below in the slots' order.
+    for (const auto& [id, design] : was) edit.disconnect(node, designInput(id));
+    for (const auto& [id, link] : mapLinks) edit.disconnect(node, designMapParam(id));
+    // A slot's name another node of the graph has (not a design of this node's): refused.
+    std::set<std::string> ours;
+    for (const auto& [id, design] : was) ours.insert(design);
+    for (const FeatherDesignSlot& d : designs) {
+        if (edit.hasNode(d.name) && !ours.count(d.name)) throw GraphError("a node named '" + d.name + "' is in the graph already");
+    }
+    // Renamed: a slot whose ID's node has another name (none has the slot's yet).
+    std::set<std::string> kept;
+    for (const FeatherDesignSlot& d : designs) {
+        const auto old = was.find(d.id);
+        if (old != was.end() && old->second != d.name && !edit.hasNode(d.name)) edit.renameNode(old->second, d.name);
+        kept.insert(d.name);
+    }
+    // Removed: the nodes no slot keeps, unless they feed something else.
+    g = graphOf(edit);
+    for (const auto& [id, design] : was) {
+        if (kept.count(design) || !edit.hasNode(design)) continue;
+        if (linksFrom(g, design).empty()) edit.removeNode(design);
+    }
+    // Made or set, and wired in.
+    const auto at = nodePosition(edit, node);
+    for (std::size_t k = 0; k < designs.size(); ++k) {
+        const FeatherDesignSlot& d = designs[k];
+        const int id = static_cast<int>(k) + 1;
+        json own = json::parse(d.params.empty() ? std::string("{}") : d.params, nullptr, false);
+        if (!own.is_object()) throw GraphError("the design '" + d.name + "': its params are not valid text");
+        if (!edit.hasNode(d.name)) {
+            std::optional<double> x, y;
+            if (at) {
+                x = at->first - kInsertColumn;
+                y = at->second + static_cast<double>(k + 1) * kInsertRow;
+            }
+            edit.addNode("Compound", d.name, own.dump(), x, y);
+        } else {
+            json gg = graphOf(edit);
+            for (json& n : gg["nodes"]) {
+                if (n.is_object() && n.value("name", std::string()) == d.name) n["params"] = own;
+            }
+            edit = GraphEdit(gg.dump());
+        }
+    }
+    // The node's own params: the designs' count, shares and maps by their new IDs, the settings.
+    g = graphOf(edit);
     for (json& n : g["nodes"]) {
         if (!n.is_object() || n.value("name", std::string()) != node) continue;
-        if (!n.contains("params") || !n["params"].is_object()) n["params"] = json::object();
-        // The designs' maps go with their names: the old ones' values dropped, the slots' set.
-        const json old = n["params"].contains("definition") ? n["params"]["definition"] : json::object();
-        if (old.is_object() && old.contains("expose") && old["expose"].is_object()) {
-            for (const auto& [exposed, target] : old["expose"].items()) {
-                if (target.is_string() && target.get<std::string>().rfind("pick.map", 0) == 0) n["params"].erase(exposed);
+        json& p = n["params"];
+        for (int id = 1; id <= kMaxFeatherDesigns; ++id) {
+            p.erase(designShareParam(id));
+            p.erase(designMapParam(id));
+        }
+        p["designs"] = static_cast<std::int64_t>(designs.size());
+        p["pickBy"] = settings.pickBy;
+        p["channel"] = settings.channel;
+        p["seed"] = settings.seed;
+        p["blend"] = settings.blend;
+        p["shapeBlend"] = settings.shapeBlend;
+        p["plumageBlend"] = settings.plumageBlend;
+        p["shadingBlend"] = settings.shadingBlend;
+        json inputs = json::array();  // its param inputs but the maps (those wired again below)
+        for (const json& name : n.value("paramInputs", json::array())) {
+            if (name.is_string() && name.get<std::string>().rfind("map", 0) != 0) inputs.push_back(name);
+        }
+        for (std::size_t k = 0; k < designs.size(); ++k) {
+            const int id = static_cast<int>(k) + 1;
+            p[designShareParam(id)] = designs[k].weight;
+            p[designMapParam(id)] = id == 1 ? 1.0 : 0.0;
+            if (!designs[k].map.empty()) {
+                const json map = json::parse(designs[k].map, nullptr, false);
+                if (!map.is_discarded()) p[designMapParam(id)] = map;
             }
+            if (mapLinks.count(designs[k].id)) inputs.push_back(designMapParam(id));
         }
-        for (const auto& [key, value] : made.items()) {
-            if (key == "definition" || made["definition"]["expose"].value(key, std::string()).rfind("pick.map", 0) != 0) continue;
-            n["params"][key] = value;
-        }
-        n["params"]["definition"] = made["definition"];
+        if (inputs.empty()) n.erase("paramInputs");
+        else n["paramInputs"] = inputs;
     }
     edit = GraphEdit(g.dump());
+    for (std::size_t k = 0; k < designs.size(); ++k) {
+        const int id = static_cast<int>(k) + 1;
+        edit.connect(designs[k].name, node, designInput(id));
+        const auto link = mapLinks.find(designs[k].id);
+        if (link != mapLinks.end() && edit.hasNode(link->second.first)) {
+            edit.connect(link->second.first, node, designMapParam(id), link->second.second);
+        }
+    }
 }
 
 std::size_t designIndex(const std::vector<FeatherDesignSlot>& designs, const std::string& node, const std::string& name) {
     for (std::size_t i = 0; i < designs.size(); ++i) {
         if (designs[i].name == name) return i;
     }
-    throw GraphError("the Feather Designs node '" + node + "' has no design '" + name + "'");
+    throw GraphError("the Grow Feathers node '" + node + "' has no design '" + name + "'");
 }
 
 }  // namespace
@@ -1074,6 +1212,17 @@ BraidSculptNodes insertBraidSculpt(GraphEdit& edit, const std::string& braid, st
     return out;
 }
 
+// featherDesignName(taken, name), unique among the graph's nodes too: a design is a node.
+static std::string freshDesignName(const GraphEdit& edit, std::vector<FeatherDesignSlot> taken, const std::string& name) {
+    for (;;) {
+        std::string given = featherDesignName(taken, name);
+        if (!edit.hasNode(given)) return given;
+        FeatherDesignSlot held;
+        held.name = std::move(given);
+        taken.push_back(std::move(held));
+    }
+}
+
 FeatherNodes insertFeathers(GraphEdit& edit, const std::vector<FeatherDesign>& designs, const std::vector<double>& weights,
                             const std::string& source, const std::string& group, bool keepHair, std::optional<double> density,
                             std::optional<double> groomSize) {
@@ -1085,7 +1234,7 @@ FeatherNodes insertFeathers(GraphEdit& edit, const std::vector<FeatherDesign>& d
     const std::string out = edit.outputNode();
     if (out.empty()) throw GraphError("the graph has no output to grow feathers into");
     FeatherNodes made;
-    std::vector<std::string> row;  // the nodes made for the shafts, then the Feather Designs node
+    std::vector<std::string> row;  // the nodes made for the shafts, then the Grow Feathers node
     std::string shaftOutput;
     if (source == "scatter") {
         const json g = graphOf(edit);
@@ -1121,28 +1270,35 @@ FeatherNodes insertFeathers(GraphEdit& edit, const std::vector<FeatherDesign>& d
             throw GraphError("the shafts come from scatter, guides or a node of the graph (node or node.output), not '" + source + "'");
         }
     }
-    // One Feather Designs node: each design a groom group of its own (groupId, groupName on its
-    // Propagates); the same design again joins its group.
+    // One Grow Feathers node, a Feather Design node wired into it for each design: each design a
+    // groom group of its own (groupId, groupName on its Propagates); the same design again joins
+    // its group.
     std::map<std::string, int> groups = featherGroupsOf(graphOf(edit));
+    const std::string feathers = addNodeAt(edit, "GrowFeathers", "growFeathers",
+                                           json{{"designs", static_cast<std::int64_t>(designs.size())}}, groomSize);
+    edit.connect(made.shafts, feathers, "shafts", shaftOutput);
+    made.designs.push_back(feathers);
     std::vector<FeatherDesignSlot> slots;
     for (std::size_t i = 0; i < designs.size(); ++i) {
         FeatherDesignSlot slot;
-        slot.name = featherDesignName(slots, designs[i].name);
-        slot.id = nextFeatherDesignId(slots);
+        slot.name = freshDesignName(edit, slots, designs[i].name.empty() ? std::string("feather") : designs[i].name);
+        slot.id = static_cast<int>(i) + 1;
         slot.weight = shares[i];
         slot.params = groupedDesignParams(parts[i], designs[i].name, &groups).dump();
         slots.push_back(std::move(slot));
     }
-    const std::string feathers =
-        addNodeAt(edit, "Compound", "featherDesigns", json::parse(featherDesignsParams(slots)), groomSize);
-    edit.connect(made.shafts, feathers, "shafts", shaftOutput);
-    made.designs.push_back(feathers);
-    // A row under the output: the shafts, then the designs.
+    writeFeatherDesigns(edit, feathers, slots, FeatherDesignsSettings{});
+    // A row under the output: the shafts, then the Grow Feathers node; its designs in a column
+    // under the node before it.
     row.push_back(feathers);
     if (const auto at = nodePosition(edit, out)) {
         const double y = at->second + 2.0 * kInsertRow;
         const double x = at->first - static_cast<double>(row.size() + 1) * kInsertColumn;
         for (std::size_t i = 0; i < row.size(); ++i) setNodePosition(edit, row[i], x + static_cast<double>(i) * kInsertColumn, y);
+        const double designsX = x + static_cast<double>(row.size() - 2) * kInsertColumn;
+        for (std::size_t i = 0; i < slots.size(); ++i) {
+            setNodePosition(edit, slots[i].name, designsX, y + static_cast<double>(i + 1) * kInsertRow);
+        }
     }
     if (keepHair && !sourceOf(graphOf(edit), out, "strands").empty()) {
         made.merge = addNodeAt(edit, "Merge", "feathersMerge", nullptr, groomSize);
@@ -1156,18 +1312,20 @@ FeatherNodes insertFeathers(GraphEdit& edit, const std::vector<FeatherDesign>& d
 
 std::map<std::string, int> featherGroups(const GraphEdit& edit) { return featherGroupsOf(graphOf(edit)); }
 
-std::vector<std::string> featherDesignsNodes(const GraphEdit& edit) {
+std::vector<std::string> featherDesignsNodes(const GraphEdit& edit) { return ofType(graphOf(edit), "GrowFeathers"); }
+
+std::string featherDesignGrower(const GraphEdit& edit, const std::string& design) {
     const json g = graphOf(edit);
-    std::vector<std::string> out;
-    for (const json& n : g["nodes"]) {
-        if (!n.is_object() || n.value("type", std::string()) != "Compound") continue;
-        if (isFeatherDesigns(n.value("params", json::object()).dump())) out.push_back(n.value("name", std::string()));
+    for (const std::string& grow : ofType(g, "GrowFeathers")) {
+        for (const auto& [id, node] : wiredDesigns(g, grow)) {
+            if (node == design) return grow;
+        }
     }
-    return out;
+    return {};
 }
 
 std::vector<FeatherDesignSlot> featherDesignsIn(const GraphEdit& edit, const std::string& node, FeatherDesignsSettings* settings) {
-    return featherDesignsOf(featherDesignsNodeParams(graphOf(edit), node).dump(), settings);
+    return readFeatherDesigns(graphOf(edit), node, settings);
 }
 
 double featherShaftLength(const GraphEdit& edit, const std::string& node, double scalpSize) {
@@ -1200,10 +1358,10 @@ double featherShaftLength(const GraphEdit& edit, const std::string& node, double
 std::string addFeatherDesign(GraphEdit& edit, const std::string& node, const FeatherDesign& design, double weight) {
     const json g = graphOf(edit);
     FeatherDesignsSettings settings;
-    std::vector<FeatherDesignSlot> slots = featherDesignsOf(featherDesignsNodeParams(g, node).dump(), &settings);
+    std::vector<FeatherDesignSlot> slots = readFeatherDesigns(g, node, &settings);
     std::map<std::string, int> groups = featherGroupsOf(g);
     FeatherDesignSlot slot;
-    slot.name = featherDesignName(slots, design.name.empty() ? std::string("feather") : design.name);
+    slot.name = freshDesignName(edit, slots, design.name.empty() ? std::string("feather") : design.name);
     slot.id = nextFeatherDesignId(slots);
     slot.weight = weight;
     slot.params = groupedDesignParams(designPartOf(design), design.name.empty() ? std::string("feather") : design.name, &groups).dump();
@@ -1217,7 +1375,7 @@ void removeFeatherDesign(GraphEdit& edit, const std::string& node, const std::st
     FeatherDesignsSettings settings;
     std::vector<FeatherDesignSlot> slots = featherDesignsIn(edit, node, &settings);
     const std::size_t i = designIndex(slots, node, name);
-    if (slots.size() == 1) throw GraphError("a Feather Designs node keeps one design at least");
+    if (slots.size() == 1) throw GraphError("a Grow Feathers node keeps one design at least");
     slots.erase(slots.begin() + static_cast<std::ptrdiff_t>(i));
     writeFeatherDesigns(edit, node, slots, settings);
 }
@@ -1228,8 +1386,8 @@ std::string renameFeatherDesign(GraphEdit& edit, const std::string& node, const 
     const std::size_t i = designIndex(slots, node, name);
     std::vector<FeatherDesignSlot> others = slots;
     others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
-    const std::string given = featherDesignName(others, newName);
-    if (given == name) return name;
+    if (featherDesignName(others, newName) == name) return name;
+    const std::string given = freshDesignName(edit, others, newName);
     // Its groom group goes by the new name too, unless another design shares the group.
     json params = json::parse(slots[i].params);
     std::vector<json*> propagates;
@@ -1296,7 +1454,8 @@ std::vector<std::string> featherGuideGroups(const GraphEdit& edit) {
     const json g = graphOf(edit);
     std::set<std::string> designs;
     for (const json& n : g["nodes"]) {
-        if (n.is_object() && !propagatesOf(n).empty()) designs.insert(n.value("name", std::string()));
+        const bool grows = n.is_object() && (n.value("type", std::string()) == "GrowFeathers" || !propagatesOf(n).empty());
+        if (grows) designs.insert(n.value("name", std::string()));
     }
     std::vector<std::string> found;
     for (const std::string& guides : ofType(g, "Guides")) {

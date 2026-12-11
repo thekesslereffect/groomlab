@@ -442,14 +442,16 @@ class PipelineOpsTest(unittest.TestCase):
         bpy.context.view_layer.update()
         groom.sync(head, evaluate_now=False)
         self.assertNotEqual(rt.keys.get("colliders"), key)
-        # Feathers: two designs sharing scattered shafts in one Feather Designs node, merged with the hair.
+        # Feathers: two Feather Design nodes sharing scattered shafts in one Grow Feathers node, merged
+        # with the hair.
         select_only(head)
         compounds = types_of(head).count("Compound")
         self.assertEqual(bpy.ops.groomlab.add_feathers(design="contour, down", weights="3 1", source="scatter"),
                          {"FINISHED"})
         t = types_of(head)
         self.assertEqual(t.count("Split"), 0)
-        self.assertEqual(t.count("Compound"), compounds + 1)
+        self.assertEqual(t.count("Compound"), compounds + 2)
+        self.assertEqual(t.count("GrowFeathers"), 1)
         self.assertGreaterEqual(t.count("Merge"), 1)
         self.assertEqual(process.call("node_status", session=rt.session).get("graphError", ""), "")
         # The Feather Designer's edits (every host's, graph_inserts.h): the node's designs with their IDs,
@@ -457,6 +459,8 @@ class PipelineOpsTest(unittest.TestCase):
         node = pipeline.feather_designs_nodes(head)[0]
         designs = pipeline.feather_designs_in(head, node)
         self.assertEqual([(d["name"], d["id"], d["weight"]) for d in designs], [("contour", 1, 3.0), ("down", 2, 1.0)])
+        self.assertEqual([d["mapParam"] for d in designs], ["map1", "map2"])
+        self.assertEqual(pipeline.feather_design_grower(head, "down"), node)
         self.assertEqual(designs[0]["shape"], "")
         starter = pipeline.feather_canvas("starter")["shape"]
         pipeline.set_feather_design_shape(head, node, "contour", starter)
@@ -556,9 +560,10 @@ class PipelineOpsTest(unittest.TestCase):
         self.assertEqual(fw.model.design()["name"], "wing")
         self.assertTrue(fw.set_share(2.5))
         self.assertEqual(fw.model.design()["weight"], 2.5)
-        # Painted where it grows: its map made, the Paint tool on it.
+        # Painted where it grows: its map made (a Map node of it wired into the node's map3), the
+        # Paint tool on it.
         self.assertTrue(fw.paint_design(), fw.model.status)
-        self.assertEqual(bpy.context.scene.groomlab_tools.paint_map, node + "_wingMap")
+        self.assertEqual(bpy.context.scene.groomlab_tools.paint_map, "wingMap")
         self.assertTrue(fw.model.by_maps)  # picking by maps: no Share slider
         self.assertTrue(fw.remove_design())
         self.assertEqual([d["name"] for d in fw.model.designs], ["contour", "down"])

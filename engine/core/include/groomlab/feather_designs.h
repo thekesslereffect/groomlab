@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// Feather designs (issue 178): a groom's feather designs in one node, each shaft growing the
-// design whose ID it carries.
+// Feather designs (issue 178): feathers grown on shafts, each shaft growing one of the designs
+// wired into a Grow Feathers node.
 //
-// The node is a Compound ("Feather Designs") whose inner graph this header writes and reads, so
-// everything a compound has (maps, fitting to a scalp, channels, the hosts' graph editors) holds
-// for it as it is:
+//   featherGuides (shafts) ──shafts──▶ growFeathers (GrowFeathers) ──▶ the output
+//   contour (Feather Design) ──design1──▶ growFeathers
+//   Map "contourMap" ──────────map1────▶ growFeathers   (where design 1 grows, pickBy maps)
+//   down (Feather Design) ─────design2──▶ growFeathers
 //
-//   shafts (Input) -> pick (PickDesign: each shaft's featherDesign) -> keep_<design> (KeepDesign:
-//   the shafts of that design's ID) -> <design> (a Compound: Propagate with its shape, the nodes
-//   shaping its barbs) -> merge, merge2... (Merge: every design's feathers) -> the output
+// A Feather Design node is a Compound marked a design ({"featherDesign": 1} in its definition):
+// the standard feather's parts (Shaft, Vane, Down...) as its exposed params, its drawn shape on its
+// vane. It grows nothing itself: it gives its params (a FeatherDesign value) to the Grow Feathers
+// node, which picks each shaft's design (by shares, a map, each design's own map or a channel:
+// its pickBy), morphs the feathers across the transitions between designs, and grows them: each
+// design's inner graph run on its own shafts (featherGrowParams below).
 //
-// Each design is named (its Compound's name), numbered (its ID: the featherDesign value of the
-// shafts it grows, 1 and up, kept when others are added or taken away) and has a share of the
-// shafts (picked at random by shaft ID, or by a 0-1 map). Its barbs carry the ID on (Propagate
-// copies the shaft's channels), so nodes after can tell the designs apart.
+// A design's ID is the number of the Grow Feathers input it is wired into (design1: 1): the
+// featherDesign value its shafts and their barbs carry, so nodes after can tell the designs apart.
 
 #include <cstdint>
 #include <optional>
@@ -36,19 +38,22 @@ constexpr const char* kFeatherMorphShapeChannel = "featherMorphShape";
 constexpr const char* kFeatherMorphPlumageChannel = "featherMorphPlumage";
 constexpr const char* kFeatherMorphShadingChannel = "featherMorphShading";
 
-// One design of a Feather Designs compound.
+// The mark of a Feather Design node: a key of its Compound's definition.
+constexpr const char* kFeatherDesignMark = "featherDesign";
+
+// One design a Grow Feathers node grows.
 struct FeatherDesignSlot {
-    std::string name;     // its Compound's name in the inner graph (letters, digits, _; not a letter first: _ added)
-    int id = 1;           // the featherDesign of the shafts it grows: 1 and up, one a design
-    double weight = 1.0;  // its share of the shafts (PickDesign's random and map picks; maps: its map's weight)
+    std::string name;     // its Feather Design node's name
+    int id = 1;           // the Grow Feathers input it feeds (design<id>): the featherDesign of its shafts
+    double weight = 1.0;  // its share of the shafts (share<id>: pickBy random and map)
     std::string params;   // its Compound's params, JSON text: {"definition": {...}, exposed values...}
-    // Where it grows (pickBy maps): its map param's value as JSON text, a number or a map
-    // ({"texture": ...}, {"guide": ...}); empty: its default (the first design 1 everywhere, the
-    // others 0: the designs are layers, the first the base). The node shows it as <name>Map.
+    // Where it grows (pickBy maps): the Grow Feathers node's map<id> as JSON text, a number or a map
+    // ({"colorSet": ...}, {"texture": ...}); empty: unset (the first design 1 everywhere, the others
+    // 0: the designs are layers, the first the base) or a Map node wired into it.
     std::string map;
 };
 
-// How the shafts are shared out: PickDesign's pickBy ("random": by shaft ID, "map": by its
+// How the shafts are shared out (a Grow Feathers node's params, as PickDesign's): pickBy ("random": by shaft ID, "map": by its
 // select param, "maps": by each design's own map, "channel": the ID a channel of the shafts
 // holds), the channel for "channel", the seed for "random" (and a transition's mix), the
 // transitions' width for "map", "maps" and "channel".
@@ -65,29 +70,34 @@ struct FeatherDesignsSettings {
 // has weight 1; ids below 1 and weights below 0 are GraphErrors).
 std::string designWeightsText(const std::vector<std::pair<int, double>>& weights);
 std::vector<std::pair<int, double>> parseDesignWeights(const std::string& text);
-// PickDesign's param for design `id`'s map (pickBy maps): "map<id>"; and the Feather Designs
-// node's for the design named `name`: "<name>Map".
+// A Grow Feathers node's (and PickDesign's) params for design `id`: its input ("design<id>"), its
+// map (pickBy maps: "map<id>") and its share (pickBy random and map: "share<id>"); and the most
+// inputs it has.
+inline std::string designInput(int id) { return "design" + std::to_string(id); }
 inline std::string designMapParam(int id) { return "map" + std::to_string(id); }
-inline std::string designMapExposed(const std::string& name) { return name + "Map"; }
+inline std::string designShareParam(int id) { return "share" + std::to_string(id); }
+constexpr int kMaxFeatherDesigns = 32;
 
-// The Feather Designs compound's params as JSON text (its definition, and its exposed pickBy,
-// channel, seed, blend and each design's map set). GraphError for no design, a name or ID used twice, a name the inner graph
-// takes (shafts, pick, keep_..., merge...), an ID below 1, or a design's params with no definition.
-std::string featherDesignsParams(const std::vector<FeatherDesignSlot>& designs, const FeatherDesignsSettings& settings = {});
+// What a Grow Feathers node runs on its shafts once each carries its design (PickDesign's
+// featherDesign and morph channels): a Compound's params, JSON text, whose inner graph is
+//
+//   shafts (Input) -> keep_<design> (KeepDesign: the shafts of its ID) -> <design> (its Compound,
+//   its vane given the other designs' to morph toward) -> merge, merge2... (Merge: every design's
+//   feathers) -> shade_<design>... (BlendShading: the shading transitions) -> the output
+//
+// GraphError for no design, a name or ID used twice, an ID below 1 or a design's params with no
+// definition.
+std::string featherGrowParams(const std::vector<FeatherDesignSlot>& designs);
 
-// Whether a Compound's params (JSON text) are a Feather Designs compound's.
-bool isFeatherDesigns(const std::string& compoundParams);
+// Whether a Compound's params (JSON text) are a Feather Design node's (marked kFeatherDesignMark).
+bool isFeatherDesign(const std::string& compoundParams);
 
 // Painting a design (pickBy maps): the scalp maps a stroke on vertex map `map` lowers as it raises
-// it (BrushTool's covers), so the design shows through the ones layered above it. When a Feather
-// Designs node of `graphJson` (inside compounds too) reads `map` as a design's map (in the param:
-// {"colorSet": map}, or a Map node of it wired into the param), the vertex maps the designs after
-// it read the same way, in order; else none.
+// it (BrushTool's covers), so the design shows through the ones layered above it. When a Grow
+// Feathers node of `graphJson` (inside compounds too) reads `map` as a design's map (in its map<id>:
+// {"colorSet": map}, or a Map node of it wired into it), the vertex maps the designs after it read
+// the same way, in order; else none.
 std::vector<std::string> featherDesignCovers(const std::string& graphJson, const std::string& map);
-
-// The designs a Feather Designs compound's params hold, in order, and its settings. GraphError for
-// params that are not one.
-std::vector<FeatherDesignSlot> featherDesignsOf(const std::string& compoundParams, FeatherDesignsSettings* settings = nullptr);
 
 // A design's drawn shape (feather_shape.h text, "" none): its vane's `shape`; and its Compound
 // params (JSON text) with `shapeJson` set on its vane ("" none; any other Propagate's shape

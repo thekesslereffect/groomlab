@@ -1337,11 +1337,12 @@ def guides_from_curves(scalp, objects, group):
 def add_feathers(scalp, design="contour", source="scatter", weights=None, curves=None, group="feathers",
                  keep_hair=True, density=None):
     """Add > Feathers (Maya's add_feathers): barbs on shafts, a design from the preset feathers_<design>
-    (or several sharing the shafts in one Feather Designs node, `weights` their shares). `source` "scatter": a new
+    (or several sharing the shafts, a Feather Design node each wired into one Grow Feathers node,
+    `weights` their shares). `source` "scatter": a new
     Scatter shaped by the guides; "guides": the guide group `group` (curve objects `curves` join it
     first), each guide a hand-placed feather; "node" or "node.output": what a node of the graph gives.
     Merged with the hair before the output (`keep_hair`). Every host's graph edit (graph_inserts.h
-    insertFeathers). Returns {"shafts", "split" (None), "designs" ([the Feather Designs node]), "merge"}."""
+    insertFeathers). Returns {"shafts", "split" (None), "designs" ([the Grow Feathers node]), "merge"}."""
     designs = [design] if isinstance(design, str) else list(design)
     if source == "guides":  # the guides before the graph reads them
         _ensure_group(scalp, group)
@@ -1358,21 +1359,27 @@ def add_feathers(scalp, design="contour", source="scatter", weights=None, curves
     return {k: r.get(k) for k in ("shafts", "split", "designs", "merge")}
 
 
-# ---- The Feather Designer (issue 178): a Feather Designs node's designs, every host's edits ----------
+# ---- The Feather Designer (issue 178): a Grow Feathers node's designs, every host's edits ----------
 
 def feather_designs_nodes(scalp):
-    """The graph's Feather Designs nodes (Compounds Add > Feathers makes), in the graph's order."""
+    """The graph's Grow Feathers nodes (Add > Feathers makes one), in the graph's order."""
     return list(call(scalp, "feather_designs").get("nodes") or [])
 
 
+def feather_design_grower(scalp, design):
+    """The Grow Feathers node Feather Design node `design` is wired into ("" none)."""
+    return str((call(scalp, "feather_designs").get("growers") or {}).get(design) or "")
+
+
 def feather_designs_in(scalp, node=""):
-    """Node `node`'s designs ("" the first Feather Designs node's): dicts of name, id, weight, params
-    (the design Compound's, JSON text) and shape (its drawn shape's text, "" none)."""
+    """Node `node`'s designs ("" the first Grow Feathers node's): dicts of name (its Feather Design
+    node), id (its input), weight, params (that node's, JSON text), mapParam (the node's param saying
+    where it grows) and shape (its drawn shape's text, "" none)."""
     return list(call(scalp, "feather_designs", node=node or "").get("designs") or [])
 
 
 def feather_designs_pick_by(scalp, node=""):
-    """How node `node` ("" the first Feather Designs node) shares its shafts out: "random", "map",
+    """How node `node` ("" the first Grow Feathers node) shares its shafts out: "random", "map",
     "maps" or "channel" ("" no such node)."""
     return str(call(scalp, "feather_designs", node=node or "").get("pickBy") or "")
 

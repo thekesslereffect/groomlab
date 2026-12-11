@@ -837,7 +837,7 @@ public:
     // ColliderMesh of that name: the graph left alone (*made its name).
     std::string addCollider(const std::string& meshName, std::string* made = nullptr);
     // Feathers, every host's (graph_inserts.h insertFeathers): each design a preset's feather
-    // Compound ((name, the preset's JSON): feathers_<design>), all in one Feather Designs node
+    // Compound ((name, the preset's JSON): feathers_<design>), a Feather Design node each wired into one Grow Feathers node
     // (`weights` their shares, empty: equal), merged with the hair before the output.
     // `source` "scatter": a new Scatter shaped by the guides; "guides": guide group `group` (made
     // when missing), each of its guides a hand-placed feather; "node" or "node.output": what a node
@@ -848,11 +848,13 @@ public:
     // feather design), in the graph's order; a "feathers" group the graph does not read yet too
     // (Maya's feather_guide_groups).
     std::vector<std::string> featherGuideGroups();
-    // The Feather Designer (feather_designer_window.h): the graph's Feather Designs nodes, a node's
+    // The Feather Designer (feather_designer_window.h): the graph's Grow Feathers nodes, a node's
     // designs (none: not one), and their edits (graph_inserts.h), each one undo step; "" or why
     // it was refused. A design added is a preset's feather ((name, the preset's JSON), fitted to
     // the scalp as Add > Feathers fits it); *made / *given the name it got in the node.
     std::vector<std::string> featherDesignsNodes() const;
+    // The Grow Feathers node Feather Design node `design` is wired into ("" none).
+    std::string featherDesignGrower(const std::string& design) const;
     // (`settings`: the node's pickBy, channel, seed.)
     std::vector<FeatherDesignSlot> featherDesignsIn(const std::string& node, FeatherDesignsSettings* settings = nullptr) const;
     // How long node `node`'s shafts are: the Feather Designer's preview grows on a shaft this long

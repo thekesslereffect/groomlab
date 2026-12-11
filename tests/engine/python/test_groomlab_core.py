@@ -1604,7 +1604,8 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
         self.assertEqual(edit.insert_scalp("ear"), {"scalp": "scalp_ear", "scatter": None, "interpolate": None, "merge": None})
 
     def test_feather_designs(self):
-        # Add > Feathers grows its designs in one Feather Designs node (graph_inserts.h, issue 178);
+        # Add > Feathers grows its designs, a Feather Design node each, in one Grow Feathers node
+        # (graph_inserts.h, issue 178);
         # the Feather Designer edits its designs and their drawn shapes through these.
         presets = os.path.join(os.path.dirname(__file__), "..", "..", "..", "engine", "assets", "presets")
 
@@ -1646,7 +1647,8 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
         edit.set_feather_design_shape(node, "primary", shape)
         self.assertEqual(edit.feather_design_shape(node, "primary"), shape)
         edit.remove_feather_design(node, "down")
-        self.assertEqual([d["id"] for d in edit.feather_designs(node)["designs"]], [1, 3])
+        designs = edit.feather_designs(node)["designs"]
+        self.assertEqual([(d["name"], d["id"], d["map_param"]) for d in designs], [("contour", 1, "map1"), ("primary", 2, "map2")])
         with self.assertRaises(gl.GraphError):
             edit.feather_designs("output")
 

@@ -509,15 +509,19 @@ Curl, Width, HairColor, Clump, Cards...) shape and color them like hair.
 | `Plume` | Lays feathers (Propagate's output, by `featherId`) over one another and off the body (Yeti's Plume): ranks them (`rankBy` `rootDistance` along `direction`, or with none each neighbouring pair against its own mean direction, `length`, `channel` or `random`; `invert`) and turns each up about its root, lowest first, until it lies `offset` above every lower feather under it (each a height map of its vane) and `bodyOffset` above the scalp and the `collider` input. `stiffness` 1 rigid, lower bends; roots stay on the skin; deterministic on any thread count; full evaluation | `offset` (mappable, per feather: the gap kept over it), `bodyOffset` (mappable, per feather), `rankBy`, `direction`, `rankChannel`, `invert`, `iterations`, `stiffness`, `maxAngle`, `depth` (all mappable, per feather: its shaft's), `strength` (mappable, per feather), `seed` |
 | `Split` | Routes each strand (or guide: guides in, guides out) to one of four outputs `a`, `b`, `c`, `d`, by their weights' shares: in `random` mode by strand ID (stable: a thinner preview keeps each strand's output), in `map` mode by `select`, a 0-1 value per strand (a painted map, a channel) that picks the share it falls in (weights 1 1 0 0: under 0.5 to a, the rest to b). Every strand goes to exactly one output. Several feather designs on one set of shafts, or any look split by a map | `mode`, `weightA`-`weightD` (mappable: each strand's shares where it is), `select` (mappable), `seed` |
 
-**Feather Designs (design IDs, issue 178).** One node holds a groom's feather designs, each named
-and numbered, and every shaft grows the design whose ID it carries (`featherDesign`), however many
-designs there are. It is a Compound whose inner graph the core writes and reads
-(`engine/core/include/groomlab/feather_designs.h`: `featherDesignsParams`, `featherDesignsOf`), so
-maps, fitting and every host's graph editor treat it as any compound:
+**Grow Feathers and Feather Design nodes (design IDs, issue 178).** Each design is a **Feather
+Design** node: a Compound whose definition is marked `{"featherDesign": 1}` (`kFeatherDesignMark`;
+its inner graph Input `shafts` -> the parts of the feather). It takes no input and gives its params
+(exposed values included) as one `FeatherDesign` value: a port type of its own, so it wires only
+into a **Grow Feathers** node's design inputs (`design1`, `design2`... as many as its `designs`).
+The input a design is wired into is its ID: every shaft grows the design whose ID it carries
+(`featherDesign`), however many designs there are. Grow Feathers picks each shaft's design (as
+PickDesign does: `pickDesigns`), then grows each design wired in on its own shafts through a
+Compound the core writes (`feather_designs.h` `featherGrowParams`, kept between evaluations so only
+what changed runs again):
 
-`shafts` (Input) -> `pick` (**PickDesign**) -> `keep_<design>` (**KeepDesign**) -> `<design>` (the
-design's own Compound: Propagate with its shape, the nodes shaping its barbs) -> `merge`, `merge2`...
--> the output.
+`shafts` (Input) -> `keep_<design>` (**KeepDesign**) -> `<design>` (the design's parts, unmarked)
+-> `merge`, `merge2`... -> the output.
 
 - **PickDesign** writes `featherDesign` on every shaft: `pickBy` `random` (by shaft ID, by the
   `designs` shares, `id:share` each: `1:3 2:1`), `map` (`select`, a 0-1 value per shaft, falls
@@ -525,13 +529,15 @@ design's own Compound: Propagate with its shape, the nodes shaping its barbs) ->
   each covers the ones under it as far as its map is white, the first, the base, 1 everywhere
   and the others 0 until painted; each shaft grows the design that covers the most there, none
   where no layer covers it; the shares not read) or `channel` (the ID a channel of the shafts holds, rounded: a guide
-  attribute, a painted value). The node exposes `pickBy`, `select`, `channel`, `blend`, `shapeBlend`, `plumageBlend`,
-  `shadingBlend`, `seed` and each design's
-  map as `<design>Map` (`contourMap`; it goes with the design when renamed).
-  **Painting a design** (the Feather Designer's **Paint where it grows**, a `<design>Map`'s Paint
-  button: every host's Paint on a setting, the editor's `paintParam`): its map made as the design
+  attribute, a painted value). Grow Feathers has `pickBy`, `select`, `channel`, `blend`, `shapeBlend`, `plumageBlend`,
+  `shadingBlend`, `seed`, and for each design input its share `share<id>` (`random`, `map`) and
+  map `map<id>` (`maps`: 1 for the first, 0 for the others; mappable, a Map node wired in; the
+  designer's edits move a design's share and Map node with it).
+  **Painting a design** (the Feather Designer's **Paint where it grows**: every host's Paint on a
+  setting, the editor's `paintParam` with a Map node): its map (`<design>Map`) made as the design
   shows now (white for the base, black for the others: a param at 0 starts black,
-  `paramNumberOf`) and the node set to `pickBy` `maps`. A stroke on a design's gray vertex map
+  `paramNumberOf`), a Map node of it wired into `map<id>` (the param then 1: the map alone says
+  where it grows) and the node set to `pickBy` `maps`. A stroke on a design's gray vertex map
   lowers the maps of the designs after it by each dab's own weight (`featherDesignCovers`;
   BrushTool's covers, previewed live through `StrokeHost::previewCoverMaps`), so the design shows
   through them; Ctrl (painting it away) and smoothing leave them be. An exposed param's
@@ -579,10 +585,11 @@ design's own Compound: Propagate with its shape, the nodes shaping its barbs) ->
 | `BlendShading` | Mixes another design's shading (its `shading` input: the same strands through that design's color nodes) into the feathers on a transition toward it | `id` |
 
 **The Feather Designer (GroomLab > Utilities > Feather Designer..., in the app, Maya and Blender; or
-the Designer button on a Feather Designs node's settings in the app, Feather Designer... among its
-actions in Maya's and Blender's Graph Editor).** A window of its own, never modal (Maya and Blender:
+the Designer button on a Grow Feathers or Feather Design node's settings in the app, Feather
+Designer... among its actions in Maya's and Blender's Graph Editor; from a design, the Grow Feathers
+node it is wired into, `featherDesignGrower`, with it picked).** A window of its own, never modal (Maya and Blender:
 on the current groom; Blender's drawn over the 3D view, as the GroomLab window is), that draws a
-Feather Designs node's designs flat: the shaft up the middle (root at the bottom), the picked
+Grow Feathers node's designs flat: the shaft up the middle (root at the bottom), the picked
 design's barbs as it grows them on one shaft as long as the node's shafts (`featherShaftLength`:
 the Scatter's length, so a design shaped by its params shows as it grows on the groom, in any
 scene's units; in its own colors), and its drawn shape over them. The drawing shapes the design's
@@ -628,8 +635,8 @@ press hits, `featherShapeHit`; every edit, `moveFeatherOutlinePoint`, `addFeathe
 (`groomlab.ui.feather_designer_window`, through Python's `groomlab_core.feather_shape_hit`, `feather_flow_curves`,
 `feather_shape_edit`, `feather_design_preview`, `trace_feather_design`) and Blender's
 (`feather_window.py`, through the helper's `feather_canvas` command) only draw it and send the
-edits through the Feather Designs edits below. Maya scripts edit the designs with
-`groomlab.feather_designs_nodes`, `feather_designs_in`, `set_feather_design_shape`,
+edits through the Grow Feathers edits below. Maya scripts edit the designs with
+`groomlab.feather_designs_nodes`, `feather_design_grower`, `feather_designs_in`, `set_feather_design_shape`,
 `add_feather_design`, `rename_feather_design`, `set_feather_design_weight`,
 `set_feather_design_value`, `start_feather_design_from`, `feather_design_controls`,
 `remove_feather_design` and `feather_shaft_length`, each edit one undo step; Blender's add-on has
@@ -666,16 +673,17 @@ Color patterns) are whole grooms of feathers; each design in them is a Compound
 ```python
 groomlab.add_feathers(groom, "contour")                                  # shafts: a Scatter shaped by the guides
 groomlab.add_feathers(groom, "flight", source="guides", curves=curves)   # hand-placed: guide group "feathers"
-made = groomlab.add_feathers(groom, ["contour", "down"], weights=[3, 1])  # Feather Designs: 3/4 contour, 1/4 down
+made = groomlab.add_feathers(groom, ["contour", "down"], weights=[3, 1])  # Grow Feathers: 3/4 contour, 1/4 down
 groomlab.feather_designs()                                               # ["afterfeather", "barred", "contour", ...]
 ```
 
-It returns the nodes it made (`shafts`, `designs`: the one Feather Designs node, `merge`;
-`split` is None, kept for scripts of before) and is one undo step. The designs, any number, go
-in one Feather Designs node (see Feather Designs above); the core's edits of its designs
+It returns the nodes it made (`shafts`, `designs`: the one Grow Feathers node, `merge`;
+`split` is None, kept for scripts of before) and is one undo step. The designs, any number, are
+Feather Design nodes wired into one Grow Feathers node (see above); the core's edits of its designs
 (`graph_inserts.h`: `addFeatherDesign`, `removeFeatherDesign`, `renameFeatherDesign`,
 `setFeatherDesignWeight`, `setFeatherDesignShape`; Python's `GraphEdit.add_feather_design`...)
-keep each design's ID, so the shafts keep the design they grow. Each
+make, rename and remove the design nodes (their names unique in the graph) and wire them again in
+the designs' order, each one's share and map going with it. Each
 design is a groom group of its own (its Propagate's `groupId` 1, 2, ... and `groupName` the
 design's name; the same design added again joins its group; `groomlab.feather_groups(groom)`
 lists them), so the Unreal export gives hair and each design their own group. The

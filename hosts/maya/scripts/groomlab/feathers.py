@@ -77,7 +77,7 @@ def feather_groups(groom):
 def add_feathers(groom, design="contour", source="scatter", weights=None, density=None, curves=None,
                  group="feathers", keep_hair=True, cards=False, cards_lod=None):
     """Grow feathers; returns {"shafts", "split", "designs", "merge", "cards"}: the node names made
-    ("designs": [the Feather Designs node]; "split": None, kept for callers of before).
+    ("designs": [the Grow Feathers node]; "split": None, kept for callers of before).
 
     Every shaft grows barbs (a Propagate node inside the design, a Compound from the preset
     feathers_<design>: "contour", "down", "flight", "afterfeather" or "barred", fitted to the scalp's size). `source` says
@@ -88,7 +88,7 @@ def add_feathers(groom, design="contour", source="scatter", weights=None, densit
                  feather. `curves` become guides of that group first; the group is left out of
                  the Guides nodes that grow the hair;
       "node" or "node.output": what an existing node gives (a Split's "b", say).
-    The designs (one, or a list of any length) go in one Feather Designs node (feather_designs.h:
+    The designs (one, or a list of any length) go in one Grow Feathers node (feather_designs.h:
     each shaft grows the design whose ID it carries), `weights` their shares of the shafts
     (default: equal). The feathers are merged with the hair before the output (`keep_hair`
     False: they replace it). With `cards`, the feathers get game cards of their own
@@ -98,7 +98,7 @@ def add_feathers(groom, design="contour", source="scatter", weights=None, densit
     designs = [design] if isinstance(design, str) else list(design)
     parts = [_feather_design(groom, d) for d in designs]
     model = gm.GraphModel.from_groom(groom)
-    # Every host's (graph_inserts.h insertFeathers): the shafts and one Feather Designs node with
+    # Every host's (graph_inserts.h insertFeathers): the shafts and one Grow Feathers node with
     # the designs (each a groom group of its own: Unreal gives it its own material, LODs and physics).
     edit = model._edit()
     with gm._core_errors():
@@ -117,19 +117,26 @@ def add_feathers(groom, design="contour", source="scatter", weights=None, densit
             "cards": made_cards}
 
 
-# The Feather Designs node's designs (feather_designs.h), every host's edits (graph_inserts.h):
+# A Grow Feathers node's designs (feather_designs.h), every host's edits (graph_inserts.h):
 # the Feather Designer window (groomlab.ui.feather_designer_window) and scripts.
 
 
 def feather_designs_nodes(groom):
-    """The groom's Feather Designs nodes (add_feathers makes one), in the graph's order."""
+    """The groom's Grow Feathers nodes (add_feathers makes one), in the graph's order."""
     from groomlab import graph as gm
     return list(gm.GraphModel.from_groom(groom)._edit().feather_designs_nodes())
 
 
+def feather_design_grower(groom, design):
+    """The Grow Feathers node Feather Design node `design` is wired into ("" none)."""
+    from groomlab import graph as gm
+    return gm.GraphModel.from_groom(groom)._edit().feather_design_grower(design)
+
+
 def feather_designs_in(groom, node):
-    """Feather Designs node `node`'s designs: [{"name", "id", "weight", "params"}] in their order
-    (params: the design's Compound params as JSON text); [] when it is not one."""
+    """Grow Feathers node `node`'s designs: [{"name", "id", "weight", "params", "map_param"}] in their
+    order (name: its Feather Design node; params: that node's params as JSON text; map_param: the
+    node's param saying where it grows); [] when it is not one."""
     from groomlab import graph as gm
     edit = gm.GraphModel.from_groom(groom)._edit()
     if node not in edit.feather_designs_nodes():
@@ -157,7 +164,7 @@ def set_feather_design_shape(groom, node, design, shape):
 
 
 def feather_designs_pick_by(groom, node):
-    """How Feather Designs node `node` shares its shafts out: "random", "map", "maps" or "channel"
+    """How Grow Feathers node `node` shares its shafts out: "random", "map", "maps" or "channel"
     ("" when it is not one)."""
     from groomlab import graph as gm
     edit = gm.GraphModel.from_groom(groom)._edit()
@@ -182,7 +189,7 @@ def feather_design_shape(groom, node, design):
 @undoable("add feather design")
 def add_feather_design(groom, node, preset=None, weight=1.0, name=None):
     """A design from the preset feathers_<preset> (fitted to the scalp; None: a plain feather, named
-    "feather") added to Feather Designs node `node` with the next ID and share `weight`; returns its
+    "feather") added to Grow Feathers node `node` with the next ID and share `weight`; returns its
     name in the node."""
     _, text = _feather_design(groom, preset or "plain")
     return _edit_designs(groom, lambda e: e.add_feather_design(node, name or preset or "feather", text, float(weight)))

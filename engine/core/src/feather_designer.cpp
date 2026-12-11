@@ -256,8 +256,11 @@ FeatherPreview featherDesignPreview(const std::string& designParams, const std::
     try {
         // (Its vane's barbs told apart by a groupId none sets: groupId's last.)
         constexpr int kVaneGroup = (1 << 20) - 1;
-        const std::string params = withFeatherVaneGroup(shapeJson ? withFeatherShape(designParams, *shapeJson) : designParams, kVaneGroup);
-        const std::unique_ptr<Operator> design = operatorFromJson(op::kCompound, params);
+        nlohmann::json params = nlohmann::json::parse(
+            withFeatherVaneGroup(shapeJson ? withFeatherShape(designParams, *shapeJson) : designParams, kVaneGroup));
+        // Grown here as a Grow Feathers node grows it: unmarked, a Compound of its parts.
+        if (params.contains("definition") && params["definition"].is_object()) params["definition"].erase(kFeatherDesignMark);
+        const std::unique_ptr<Operator> design = operatorFromJson(op::kCompound, params.dump());
         const float length = shaftLength > 0.0f && std::isfinite(shaftLength) ? shaftLength : 1.0f;
         // A flat scalp (normal +Y) under one straight shaft along +X: its right vane toward +Z.
         const float half = 2.0f * length;

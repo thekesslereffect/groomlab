@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Feather designs (issue 178): PickDesign, KeepDesign and the Feather Designs compound that holds a
-// groom's designs, each shaft growing the design whose ID it carries.
+// Feather designs (issue 178): Feather Design nodes wired into a Grow Feathers node, each shaft
+// growing the design whose ID it carries; PickDesign and KeepDesign, which it runs.
 
 #include <gtest/gtest.h>
 
@@ -89,6 +89,45 @@ struct Shafts {
     StrandsPtr run(const Operator& op) const { return run(op, shafts); }
 };
 
+// A Feather Design node's params: `params` marked a design.
+std::string marked(const std::string& params) {
+    json p = json::parse(params);
+    p["definition"][kFeatherDesignMark] = 1;
+    return p.dump();
+}
+
+// A Grow Feathers node growing `designs` (each on its input design<id>) by `settings`, and its
+// inputs: the shafts, then each design's value on its input.
+struct Grow {
+    std::unique_ptr<Operator> node;
+    std::vector<Value> inputs;
+
+    Grow(const StrandsPtr& shafts, const std::vector<FeatherDesignSlot>& designs, const FeatherDesignsSettings& settings = {}) {
+        node = OperatorRegistry::instance().create(op::kGrowFeathers);
+        int most = 1;
+        for (const FeatherDesignSlot& d : designs) most = std::max(most, d.id);
+        node->params().set("designs", static_cast<std::int64_t>(most));
+        node->params().set("pickBy", settings.pickBy);
+        node->params().set("channel", settings.channel);
+        node->params().set("seed", settings.seed);
+        node->params().set("blend", settings.blend);
+        node->params().set("shapeBlend", settings.shapeBlend);
+        node->params().set("plumageBlend", settings.plumageBlend);
+        node->params().set("shadingBlend", settings.shadingBlend);
+        inputs.assign(static_cast<std::size_t>(most) + 1, Value{});
+        inputs[0] = shafts;
+        for (const FeatherDesignSlot& d : designs) {
+            node->params().set(designShareParam(d.id), d.weight);
+            inputs[static_cast<std::size_t>(d.id)] = FeatherDesignPtr(std::make_shared<const FeatherDesignValue>(FeatherDesignValue{marked(d.params)}));
+        }
+    }
+    StrandsPtr run(const Shafts& f) const {
+        EvalContext ctx;
+        ctx.externals = &f.ext;
+        return valueAs<StrandsPtr>(node->evaluate(ctx, inputs));
+    }
+};
+
 TEST(FeatherDesigns, WeightsText) {
     EXPECT_EQ(designWeightsText({{1, 3.0}, {4, 0.5}}), "1:3 4:0.5");
     const auto parsed = parseDesignWeights(" 1:3, 4:0.5 7 ");
@@ -103,58 +142,69 @@ TEST(FeatherDesigns, WeightsText) {
     EXPECT_THROW(parseDesignWeights("1:2x"), GraphError);
 }
 
-TEST(FeatherDesigns, ParamsRoundTrip) {
+TEST(FeatherDesigns, GrowParams) {
+    // What a Grow Feathers node runs: each design's chain on its shafts (keep_<name> -> <name>),
+    // the merges chained past a Merge's four sides; a design's mark taken off inside (it grows).
     std::vector<FeatherDesignSlot> designs;
-    for (int i = 0; i < 6; ++i) {  // more than a Merge's four sides: merges chained
+    for (int i = 0; i < 6; ++i) {
         FeatherDesignSlot d;
         d.name = "design" + std::to_string(i);
         d.id = 2 * i + 1;
         d.weight = 1.0 + i;
-        d.params = designParams(3 + i);
+        d.params = marked(designParams(3 + i));
         designs.push_back(d);
     }
-    FeatherDesignsSettings settings;
-    settings.pickBy = "channel";
-    settings.channel = "tract";
-    settings.seed = 5;
-    const std::string params = featherDesignsParams(designs, settings);
-    EXPECT_TRUE(isFeatherDesigns(params));
-    EXPECT_FALSE(isFeatherDesigns(designs[0].params));
-    FeatherDesignsSettings back;
-    const std::vector<FeatherDesignSlot> read = featherDesignsOf(params, &back);
-    ASSERT_EQ(read.size(), designs.size());
-    for (std::size_t i = 0; i < designs.size(); ++i) {
-        EXPECT_EQ(read[i].name, designs[i].name);
-        EXPECT_EQ(read[i].id, designs[i].id);
-        EXPECT_EQ(read[i].weight, designs[i].weight);
-        EXPECT_EQ(json::parse(read[i].params), json::parse(designs[i].params));
+    EXPECT_TRUE(isFeatherDesign(designs[0].params));
+    EXPECT_FALSE(isFeatherDesign(designParams(3)));
+    EXPECT_TRUE(isFeatherDesign(standardFeatherDesignParams()));
+    const json params = json::parse(featherGrowParams(designs));
+    EXPECT_FALSE(isFeatherDesign(params.dump()));
+    std::set<std::string> names;
+    for (const json& n : params["definition"]["graph"]["nodes"]) {
+        names.insert(n["name"].get<std::string>());
+        if (n["name"] == "design0") EXPECT_FALSE(n["params"]["definition"].contains(kFeatherDesignMark));
     }
-    EXPECT_EQ(back.pickBy, "channel");
-    EXPECT_EQ(back.channel, "tract");
-    EXPECT_EQ(back.seed, 5);
-    // Read again and written: the same.
-    EXPECT_EQ(featherDesignsParams(read, back), params);
-    EXPECT_EQ(nextFeatherDesignId(read), 12);
-    EXPECT_EQ(featherDesignName(read, "design0"), "design02");
-    EXPECT_EQ(featherDesignName(read, "flight left"), "flight_left");
-    EXPECT_EQ(featherDesignName(read, "2tail"), "_2tail");
-    EXPECT_EQ(featherDesignName(read, "pick"), "design_pick");
+    for (const char* name : {"shafts", "keep_design0", "design0", "keep_design5", "design5", "merge", "merge2"}) {
+        EXPECT_EQ(names.count(name), 1u) << name;
+    }
+    EXPECT_EQ(names.count("pick"), 0u) << "the node picks before it";
+    EXPECT_EQ(nextFeatherDesignId(designs), 12);
+    EXPECT_EQ(featherDesignName(designs, "design0"), "design02");
+    EXPECT_EQ(featherDesignName(designs, "flight left"), "flight_left");
+    EXPECT_EQ(featherDesignName(designs, "2tail"), "_2tail");
+    // A design named as the inner graph's own nodes: its inner node renamed.
+    std::vector<FeatherDesignSlot> merge = {designs[0]};
+    merge[0].name = "merge";
+    EXPECT_NE(featherGrowParams(merge).find("\"design_merge\""), std::string::npos);
 
     // What is not a design list.
-    EXPECT_THROW(featherDesignsParams({}), GraphError);
+    EXPECT_THROW(featherGrowParams({}), GraphError);
     std::vector<FeatherDesignSlot> twice = {designs[0], designs[0]};
     twice[1].id = 9;
-    EXPECT_THROW(featherDesignsParams(twice), GraphError);  // one name twice
+    EXPECT_THROW(featherGrowParams(twice), GraphError);  // one name twice
     twice[1].name = "other";
     twice[1].id = designs[0].id;
-    EXPECT_THROW(featherDesignsParams(twice), GraphError);  // one ID twice
+    EXPECT_THROW(featherGrowParams(twice), GraphError);  // one ID twice
     std::vector<FeatherDesignSlot> bad = {designs[0]};
-    bad[0].name = "merge";
-    EXPECT_THROW(featherDesignsParams(bad), GraphError);
-    bad[0].name = "fine";
     bad[0].params = "{}";
-    EXPECT_THROW(featherDesignsParams(bad), GraphError);
-    EXPECT_THROW(featherDesignsOf(designs[0].params), GraphError);
+    EXPECT_THROW(featherGrowParams(bad), GraphError);
+}
+
+TEST(FeatherDesigns, ADesignNodeGivesItsParams) {
+    // A Feather Design node (a Compound marked a design) takes no input and gives its params,
+    // exposed values set on it included, as a FeatherDesign value.
+    const std::unique_ptr<Operator> design = operatorFromJson(op::kCompound, standardFeatherDesignParams());
+    EXPECT_TRUE(design->inputs().empty());
+    EXPECT_EQ(design->output().type, PortType::FeatherDesign);
+    design->params().set("count", std::int64_t{17});
+    EvalContext ctx;
+    const FeatherDesignPtr value = valueAs<FeatherDesignPtr>(design->evaluate(ctx, {}));
+    ASSERT_TRUE(value);
+    EXPECT_EQ(json::parse(value->params)["count"], 17);
+    EXPECT_TRUE(isFeatherDesign(value->params));
+    EXPECT_TRUE(portTypesMatch(PortType::FeatherDesign, PortType::FeatherDesign));
+    EXPECT_FALSE(portTypesMatch(PortType::FeatherDesign, PortType::Strands));
+    EXPECT_FALSE(portTypesMatch(PortType::Strands, PortType::FeatherDesign));
 }
 
 TEST(PickDesign, SharesByIdMapOrChannel) {
@@ -346,27 +396,31 @@ TEST(PickDesign, MapsPickWhereEachDesignsMapIs) {
     for (const float d : *f.run(*op, shafts)->strandChannel(kFeatherDesignChannel)) EXPECT_EQ(d, 0.0f);
 }
 
-TEST(FeatherDesigns, EachDesignsMapOnTheNode) {
-    // The node shows each design's map under its name (contourMap), only with pickBy maps, and
-    // reads it back.
-    std::vector<FeatherDesignSlot> designs(2);
-    designs[0] = {"contour", 1, 1.0, designParams(4)};
-    designs[1] = {"flight", 3, 1.0, designParams(7), R"({"attribute": "wings"})"};
-    FeatherDesignsSettings settings;
-    settings.pickBy = "maps";
-    const std::string params = featherDesignsParams(designs, settings);
-    const std::unique_ptr<Operator> node = operatorFromJson(op::kCompound, params);
+TEST(FeatherDesigns, EachDesignsInputShareAndMap) {
+    // A Grow Feathers node has a design input, a share and a map for each of its designs: the
+    // shares with pickBy random and map, the maps (a Map node wired in) with pickBy maps.
+    const std::unique_ptr<Operator> node = OperatorRegistry::instance().create(op::kGrowFeathers);
+    node->params().set("designs", std::int64_t{3});
+    const std::vector<PortSpec> inputs = node->inputs();
+    ASSERT_EQ(inputs.size(), 4u);
+    EXPECT_EQ(inputs[0].name, "shafts");
+    EXPECT_EQ(inputs[3].name, "design3");
+    EXPECT_EQ(inputs[3].type, PortType::FeatherDesign);
+    EXPECT_TRUE(inputs[3].optional);
     std::map<std::string, ParamSpec> specs;
     for (const ParamSpec& spec : nodeParamSpecs(*node)) specs.emplace(spec.name, spec);
-    ASSERT_EQ(specs.count("contourMap"), 1u);
-    ASSERT_EQ(specs.count("flightMap"), 1u);
-    EXPECT_TRUE(paramMappable(specs.at("flightMap")));
-    EXPECT_EQ(specs.at("flightMap").showWhen.param, "pickBy") << "only with pickBy maps";
-    EXPECT_EQ(specs.at("flightMap").showWhen.in, std::vector<std::string>{"maps"});
+    ASSERT_EQ(specs.count("map3"), 1u);
+    ASSERT_EQ(specs.count("share3"), 1u);
+    EXPECT_EQ(specs.count("map4"), 0u);
+    EXPECT_TRUE(paramMappable(specs.at("map3")));
+    EXPECT_EQ(specs.at("map3").showWhen.in, std::vector<std::string>{"maps"});
+    EXPECT_EQ(specs.at("share3").showWhen.in, (std::vector<std::string>{"random", "map"}));
     EXPECT_EQ(specs.at("select").showWhen.in, std::vector<std::string>{"map"});
-    const std::vector<FeatherDesignSlot> back = featherDesignsOf(params);
-    EXPECT_EQ(back[0].map, "");
-    EXPECT_EQ(json::parse(back[1].map).value("attribute", std::string()), "wings");
+    EXPECT_EQ(std::get<double>(specs.at("map1").defaultValue), 1.0) << "the base everywhere";
+    EXPECT_EQ(std::get<double>(specs.at("map2").defaultValue), 0.0);
+    // No design wired in: no feathers.
+    Shafts f(4);
+    EXPECT_EQ(Grow(f.shafts, {}).run(f)->strandCount(), 0u);
 }
 
 TEST(FeatherDesigns, ShadingBlendsOnATransition) {
@@ -381,8 +435,6 @@ TEST(FeatherDesigns, ShadingBlendsOnATransition) {
     settings.pickBy = "channel";
     settings.channel = "tract";
     settings.blend = 1.0;
-    const std::string params = featherDesignsParams(designs, settings);
-    EXPECT_EQ(featherDesignsOf(params).size(), 2u) << "the shading's nodes are no designs";
     auto tagged = std::make_shared<StrandSet>(*f.shafts);
     std::vector<float>& tract = tagged->addStrandChannel("tract", 1.0f);
     for (std::size_t s = 0; s < tract.size(); ++s) tract[s] = 1.0f + static_cast<float>(s / 40) / 39.0f;
@@ -403,17 +455,14 @@ TEST(FeatherDesigns, ShadingBlendsOnATransition) {
         *plain = sums[1] / counts[1];
     };
     {
-        const std::unique_ptr<Operator> node = operatorFromJson(op::kCompound, params);
-        const StrandsPtr out = f.run(*node, StrandsPtr(tagged));
+        const StrandsPtr out = Grow(tagged, designs, settings).run(f);
         double morphing = 0.0, plain = 0.0;
         redness(*out, &morphing, &plain);
         EXPECT_GT(morphing, plain + 0.15) << "the plain feathers near red redden";
     }
     {
-        json off = json::parse(params);
-        off["shadingBlend"] = 0.0;
-        const std::unique_ptr<Operator> node = operatorFromJson(op::kCompound, off.dump());
-        const StrandsPtr out = f.run(*node, StrandsPtr(tagged));
+        settings.shadingBlend = 0.0;
+        const StrandsPtr out = Grow(tagged, designs, settings).run(f);
         EXPECT_EQ(out->strandChannel(kFeatherMorphShadingChannel), nullptr);
     }
 }
@@ -448,10 +497,7 @@ TEST(FeatherDesigns, EachShaftGrowsItsDesign) {
     designs[1].name = "flight";
     designs[1].id = 5;
     designs[1].params = designParams(7);
-    const std::unique_ptr<Operator> node = operatorFromJson(op::kCompound, featherDesignsParams(designs));
-    ASSERT_EQ(node->inputs().size(), 1u);
-    EXPECT_EQ(node->inputs()[0].name, "shafts");
-    const StrandsPtr out = f.run(*node);
+    const StrandsPtr out = Grow(f.shafts, designs).run(f);
     std::string error;
     ASSERT_TRUE(out->validate(&error)) << error;
     const std::vector<float>* design = out->strandChannel(kFeatherDesignChannel);
@@ -482,8 +528,7 @@ TEST(FeatherDesigns, EachShaftGrowsItsDesign) {
     EXPECT_GT(flight, 15);
 
     // One design alone: no Merge, every shaft.
-    const std::unique_ptr<Operator> one = operatorFromJson(op::kCompound, featherDesignsParams({designs[1]}));
-    EXPECT_EQ(f.run(*one)->strandCount(), 64u * 14u);
+    EXPECT_EQ(Grow(f.shafts, {designs[1]}).run(f)->strandCount(), 64u * 14u);
 }
 
 TEST(FeatherDesigns, PaintingADesignShowsItThroughTheOnesOver) {
@@ -494,14 +539,19 @@ TEST(FeatherDesigns, PaintingADesignShowsItThroughTheOnesOver) {
     designs[0] = {"base", 1, 1.0, designParams(4)};
     designs[1] = {"mid", 2, 1.0, designParams(5)};
     designs[2] = {"top", 3, 1.0, designParams(6)};
-    const json node = {{"name", "plumage"}, {"type", "Compound"}, {"params", json::parse(featherDesignsParams(designs))}};
+    json nodes = json::array({{{"name", "plumage"}, {"type", "GrowFeathers"}, {"params", {{"designs", 3}, {"map1", 1.0}, {"map2", 0.0}, {"map3", 0.0}}}}});
+    json links = json::array();
+    for (const FeatherDesignSlot& d : designs) {
+        nodes.push_back({{"name", d.name}, {"type", "Compound"}, {"params", json::parse(marked(d.params))}});
+        links.push_back({{"from", d.name}, {"to", "plumage"}, {"input", designInput(d.id)}});
+    }
     GroomData data;
     data.scalp = test::makeSphere(24, 48);
-    data.graphJson = json{{"nodes", json::array({node})}, {"connections", json::array()}, {"output", "plumage"}}.dump();
+    data.graphJson = json{{"nodes", nodes}, {"connections", links}, {"output", "plumage"}}.dump();
     GroomSession session(data);
     SessionStrokeHost host(session);
-    EXPECT_EQ(paramNumberOf(data.graphJson, "plumage", "baseMap"), 1.0) << "the base everywhere";
-    EXPECT_EQ(paramNumberOf(data.graphJson, "plumage", "topMap"), 0.0) << "the others nowhere";
+    EXPECT_EQ(paramNumberOf(data.graphJson, "plumage", "map1"), 1.0) << "the base everywhere";
+    EXPECT_EQ(paramNumberOf(data.graphJson, "plumage", "map3"), 0.0) << "the others nowhere";
 
     auto values = [&](const std::string& map) { return session.scalpMaps().maps.at(map).values; };
     auto peak = [](const std::vector<float>& v) { return *std::max_element(v.begin(), v.end()); };
@@ -513,7 +563,7 @@ TEST(FeatherDesigns, PaintingADesignShowsItThroughTheOnesOver) {
     tool.settings.brush.strength = 1.0f;
 
     // The top painted across the front: from black.
-    const ParamMapBinding top = paintParamMap(host, tool.settings, "plumage", "topMap");
+    const ParamMapBinding top = paintParamMap(host, tool.settings, "plumage", "map3");
     EXPECT_EQ(peak(values(top.map)), 0.0f) << "starts black: nowhere yet";
     EXPECT_EQ(featherDesignCovers(session.data().graphJson, top.map), std::vector<std::string>{}) << "nothing over the top";
     ASSERT_TRUE(tool.stroke(host, view, across, 1.0f, 0));
@@ -521,7 +571,7 @@ TEST(FeatherDesigns, PaintingADesignShowsItThroughTheOnesOver) {
     EXPECT_GT(peak(topPainted), 0.9f);
 
     // The mid painted over the same spot: it rises, the top over it falls there.
-    const ParamMapBinding mid = paintParamMap(host, tool.settings, "plumage", "midMap");
+    const ParamMapBinding mid = paintParamMap(host, tool.settings, "plumage", "map2");
     EXPECT_EQ(peak(values(mid.map)), 0.0f);
     EXPECT_EQ(featherDesignCovers(session.data().graphJson, mid.map), std::vector<std::string>{top.map});
     ASSERT_TRUE(tool.stroke(host, view, across, 1.0f, 0));
@@ -545,7 +595,7 @@ TEST(FeatherDesigns, PaintingADesignShowsItThroughTheOnesOver) {
     EXPECT_EQ(values(top.map), topBefore);
 
     // The base: white to start, the two over it covered.
-    const ParamMapBinding base = paintParamMap(host, tool.settings, "plumage", "baseMap");
+    const ParamMapBinding base = paintParamMap(host, tool.settings, "plumage", "map1");
     const std::vector<float> white = values(base.map);
     EXPECT_EQ(*std::min_element(white.begin(), white.end()), 1.0f);
     EXPECT_EQ(featherDesignCovers(session.data().graphJson, base.map), (std::vector<std::string>{mid.map, top.map}));
@@ -663,7 +713,7 @@ TEST(FeatherParts, EveryFeatherPresetIsADesignsStartingValues) {
 }
 
 TEST(FeatherParts, ADesignStartsFromAPresetKeepingItsDrawingAndGroups) {
-    // A Feather Designs node with one plain design: drawn, then started from the barred preset.
+    // A Grow Feathers node with one plain design: drawn, then started from the barred preset.
     GraphEdit edit(defaultGraphJson());
     const FeatherNodes made = insertFeathers(edit, {FeatherDesign{"plain", presetGraphJson(presetText("plain"), std::nullopt)}});
     ASSERT_EQ(made.designs.size(), 1u);
@@ -688,6 +738,73 @@ TEST(FeatherParts, ADesignStartsFromAPresetKeepingItsDrawingAndGroups) {
     // Only from a standard design.
     EXPECT_THROW(featherDesignStartedFrom(slot.params, designParams(3)), GraphError);
     EXPECT_THROW(setFeatherDesignValue(edit, node, design, "count", "\"x\""), GraphError);
+}
+
+
+TEST(FeatherDesigns, TheDesignsAreNodesWiredIntoGrowFeathers) {
+    // Add > Feathers: a Grow Feathers node fed the shafts and a Feather Design node for each design
+    // (design1, design2...), feeding the output. The designer's edits make, rename and remove those
+    // nodes and wire them again in order; a design's Map node moves along with it.
+    GraphEdit edit(defaultGraphJson());
+    const FeatherNodes made = insertFeathers(edit, {FeatherDesign{"contour", presetGraphJson(presetText("contour"), std::nullopt)},
+                                                    FeatherDesign{"flight", presetGraphJson(presetText("flight"), std::nullopt)}});
+    ASSERT_EQ(made.designs.size(), 1u);
+    const std::string grow = made.designs[0];
+    EXPECT_EQ(edit.nodeType(grow), "GrowFeathers");
+    EXPECT_EQ(featherDesignsNodes(edit), std::vector<std::string>{grow});
+    std::vector<FeatherDesignSlot> designs = featherDesignsIn(edit, grow);
+    ASSERT_EQ(designs.size(), 2u);
+    EXPECT_EQ(designs[0].name, "contour");
+    EXPECT_EQ(designs[1].name, "flight");
+    EXPECT_EQ(designs[1].id, 2);
+    EXPECT_EQ(edit.nodeType("contour"), "Compound");
+    EXPECT_TRUE(isFeatherDesign(designs[0].params));
+    EXPECT_EQ(edit.outputType("contour"), "FeatherDesign");
+    EXPECT_TRUE(edit.problems().empty()) << edit.problems().front();
+
+    // A third design, a Map node wired into the second's map (as painting with a Map node does).
+    const std::string third = addFeatherDesign(edit, grow, FeatherDesign{"", ""});
+    EXPECT_EQ(third, "feather");
+    edit.addNode("Map", "flightMap", R"({"name": "flightMask"})");
+    {
+        json g = json::parse(edit.toJson());
+        for (json& n : g["nodes"]) {
+            if (n["name"] == grow) n["paramInputs"] = json::array({"map2"});
+        }
+        edit = GraphEdit(g.dump());
+    }
+    edit.connect("flightMap", grow, "map2");
+    setFeatherDesignWeight(edit, grow, "feather", 3.0);
+    EXPECT_EQ(featherDesignsIn(edit, grow)[2].weight, 3.0);
+
+    // Renamed: the node, its links with it.
+    EXPECT_EQ(renameFeatherDesign(edit, grow, "contour", "scales"), "scales");
+    EXPECT_FALSE(edit.hasNode("contour"));
+    EXPECT_EQ(featherDesignsIn(edit, grow)[0].name, "scales");
+    EXPECT_EQ(renameFeatherDesign(edit, grow, "scales", "output"), "output2") << "another node's name";
+
+    // The first removed: its node gone, the others up an input each, the Map node with its design.
+    removeFeatherDesign(edit, grow, "output2");
+    EXPECT_FALSE(edit.hasNode("output2"));
+    designs = featherDesignsIn(edit, grow);
+    ASSERT_EQ(designs.size(), 2u);
+    EXPECT_EQ(designs[0].name, "flight");
+    EXPECT_EQ(designs[0].id, 1);
+    EXPECT_EQ(designs[1].name, "feather");
+    EXPECT_EQ(designs[1].weight, 3.0) << "its share moved with it";
+    const json g = json::parse(edit.toJson());
+    std::string mapInto;
+    for (const json& c : g["connections"]) {
+        if (c["from"] == "flightMap") mapInto = c["input"].get<std::string>();
+    }
+    EXPECT_EQ(mapInto, "map1");
+    EXPECT_EQ(paramNumberOf(edit.toJson(), grow, "designs"), 2.0);
+    EXPECT_THROW(removeFeatherDesign(edit, grow, "nothing"), GraphError);
+    removeFeatherDesign(edit, grow, "feather");
+    EXPECT_THROW(removeFeatherDesign(edit, grow, "flight"), GraphError) << "one design at least";
+    EXPECT_THROW(featherDesignsIn(edit, "flight"), GraphError) << "not a Grow Feathers node";
+    // Each design's map is the node's param map<id>; painted, it picks by maps.
+    EXPECT_EQ(featherGuideGroups(edit), std::vector<std::string>{});
 }
 
 }  // namespace

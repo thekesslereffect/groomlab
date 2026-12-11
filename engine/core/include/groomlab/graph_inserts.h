@@ -252,45 +252,51 @@ std::string braidSculptNode(const GraphEdit& edit, const std::string& braid);
 std::string sculptedBraid(const GraphEdit& edit, const std::string& sculpt);
 
 // A feather design: its name (contour, down, ...) and the graph of its preset feathers_<name>,
-// fitted to the scalp (presetGraphJson): its Compound node grows the barbs, its Scatter's
-// density and length are the shafts'. No preset (presetJson ""): a new standard design
+// fitted to the scalp (presetGraphJson): its Compound node is the design (a Feather Design node),
+// its Scatter's density and length are the shafts'. No preset (presetJson ""): a new standard design
 // (standardFeatherDesignParams), named `name` ("feather" for none).
 struct FeatherDesign {
     std::string name;
     std::string presetJson;
 };
 
-// The nodes insertFeathers made ("" none): the shafts' node, the Feather Designs node growing
-// them (designs, one: feather_designs.h) and the Merge with the hair. (split and merges: the
-// Split and Merges of grooms made before Feather Designs; empty.)
+// The nodes insertFeathers made ("" none): the shafts' node, the Grow Feathers node growing them
+// (designs, one: feather_designs.h) and the Merge with the hair. (split and merges: the Split and
+// Merges of grooms made before Grow Feathers; empty.)
 struct FeatherNodes {
     std::string shafts, split, merge;
     std::vector<std::string> designs, merges;
 };
 
-// Add > Feathers: barbs grown on shafts by one or more designs, in one Feather Designs node
-// (feather_designs.h: each shaft grows the design whose ID it carries, `weights` the designs'
-// shares of the shafts, default equal; the same design twice is two designs, name2 the second).
+// Add > Feathers: barbs grown on shafts by one Grow Feathers node, a Feather Design node wired
+// into it for each design (feather_designs.h: each shaft grows the design whose ID it carries,
+// `weights` the designs' shares of the shafts, default equal; the same design twice is two
+// designs, name2 the second).
 // `source` "scatter": a new Scatter (`density` shafts per unit area, default the first design's)
 // shaped by the hair's Guides through an Interpolate; "guides": the first Guides node of guide
 // group `group` (a new one when there is none; the host makes the group), left out of the hair's
 // Guides; else a node of the graph ("node" or "node.output"). Each design is a groom group of its
 // own (groupId and groupName on its Propagates; the same design again joins its group). The
 // feathers are merged with the hair before the output, or with `keepHair` false (or no hair) feed
-// it alone. Placed in a row under the output. GraphError for no design, a weight count that
+// it alone. Placed in a row under the output, the designs in a column under the shafts. GraphError for no design, a weight count that
 // differs, a design with no Compound, a source that is no node, or no output. Returns the nodes made.
 FeatherNodes insertFeathers(GraphEdit& edit, const std::vector<FeatherDesign>& designs, const std::vector<double>& weights = {},
                             const std::string& source = "scatter", const std::string& group = "feathers", bool keepHair = true,
                             std::optional<double> density = std::nullopt, std::optional<double> groomSize = std::nullopt);
 
-// ---- A Feather Designs node's designs (issue 178), as the Feather Designer and every host's
-// panel edit them. `node` a Feather Designs node (GraphError for any other); a design is named by
-// its name in the node (featherDesignsOf's slots). Each edit rewrites the node's inner graph and
-// keeps its own params (pickBy, channel, seed), its links and its place.
+// ---- A Grow Feathers node's designs (issue 178), as the Feather Designer and every host's panel
+// edit them. `node` a Grow Feathers node (GraphError for any other); a design is named by its
+// Feather Design node's name. Each edit sets the design nodes (made, renamed, set or removed) and
+// rewires them into the node in the designs' order (design1, design2...: their IDs), each one's
+// share and map (a Map node wired into its map<id> moved along) with it; the node keeps its
+// other params, links and place.
 
-// The graph's Feather Designs nodes, in its order.
+// The graph's Grow Feathers nodes, in its order.
 std::vector<std::string> featherDesignsNodes(const GraphEdit& edit);
-// The designs of Feather Designs node `node`, in order, and its settings.
+// The Grow Feathers node Feather Design node `design` is wired into ("" none): every host's Designer
+// button on a design opens the Feather Designer there, the design picked.
+std::string featherDesignGrower(const GraphEdit& edit, const std::string& design);
+// The designs of Grow Feathers node `node`, in its inputs' order, and its settings.
 std::vector<FeatherDesignSlot> featherDesignsIn(const GraphEdit& edit, const std::string& node, FeatherDesignsSettings* settings = nullptr);
 // How long node `node`'s shafts are (scene units): the length of the Scatter they come from (through
 // the nodes shaping them, Add > Feathers' Interpolate), else 0.4 x `scalpSize` (the presets'
@@ -298,14 +304,15 @@ std::vector<FeatherDesignSlot> featherDesignsIn(const GraphEdit& edit, const std
 // its preview on a shaft this long: a design shaped by its params (lengths fitted to the scalp)
 // shows as it grows on the groom, whatever the scene's units.
 double featherShaftLength(const GraphEdit& edit, const std::string& node, double scalpSize = 0.0);
-// Adds `design` (a preset's feather, as insertFeathers takes it) with share `weight` and the next
-// ID, a groom group of its own as insertFeathers makes it. Returns its name in the node.
+// Adds `design` (a preset's feather, as insertFeathers takes it: a new Feather Design node wired
+// into the node's next input) with share `weight`, a groom group of its own as insertFeathers
+// makes it. Returns its node's name.
 std::string addFeatherDesign(GraphEdit& edit, const std::string& node, const FeatherDesign& design, double weight = 1.0);
-// Takes design `name` away (its ID is not given again: the shafts carrying it grow nothing).
-// GraphError for the node's last design or no such design.
+// Takes design `name` away: its node removed (kept when it feeds another node too), the designs
+// after it moving up an input. GraphError for the node's last design or no such design.
 void removeFeatherDesign(GraphEdit& edit, const std::string& node, const std::string& name);
-// Renames design `name` (featherDesignName: made a node name, unique in the node); its groom group
-// takes the name too. Returns the name it got.
+// Renames design `name`'s node (featherDesignName: made a node name, unique in the graph); its groom
+// group takes the name too. Returns the name it got.
 std::string renameFeatherDesign(GraphEdit& edit, const std::string& node, const std::string& name, const std::string& newName);
 // Sets design `name`'s share of the shafts (0 or more).
 void setFeatherDesignWeight(GraphEdit& edit, const std::string& node, const std::string& name, double weight);
@@ -326,7 +333,8 @@ void setFeatherDesignShape(GraphEdit& edit, const std::string& node, const std::
 std::map<std::string, int> featherGroups(const GraphEdit& edit);
 
 // The guide groups whose guides grow one feather each: the groups of the Guides nodes (their
-// `group`) feeding a feather design (a Propagate, or a Compound with one), in the graph's order.
+// `group`) feeding a feather design (a Propagate, a Compound with one or a Grow Feathers node), in
+// the graph's order.
 std::vector<std::string> featherGuideGroups(const GraphEdit& edit);
 
 }  // namespace groomlab

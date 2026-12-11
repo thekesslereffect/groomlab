@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The Feather Designer (GroomLab > Utilities > Feather Designer..., or Feather Designer... on a
-Feather Designs node's actions; issue 178): a feather drawn flat, its barbs growing live inside the
+Grow Feathers node's actions; issue 178): a feather drawn flat, its barbs growing live inside the
 drawing. Drawn over the 3D view in the app's look (uikit.py), as the GroomLab window is (window.py),
 on the current groom; the app's (hosts/app/src/feather_designer_window.h) and Maya's
 (feather_designer_window.py) in Blender.
@@ -14,7 +14,7 @@ along, the wheel over it widens it), Down (click or drag the line). A right-clic
 it, removes what is under the pointer; Esc puts a drag back. Mirror, Trace, Clear. A drag shows its
 barbs as it goes and is one undo step when released.
 
-Right: the Feather Designs node, its designs (+ adds a plain feather, Remove), the picked
+Right: the Grow Feathers node, its designs (a Feather Design node each) (+ adds a plain feather, Remove), the picked
 design's name and share, and its parts: every design is the same feather (the core's
 featherDesignControls), its shaft, vane, down, afterfeather, color, pattern and iridescence each a
 folding section of controls, one open at a time. Start from sets them all from a feather preset, the
@@ -231,7 +231,7 @@ def _edit(label, what, fn):
     """A design edit through the pipeline (the helper's graph edit), one Blender undo step."""
     scalp = _scalp()
     if scalp is None or not model.node:
-        model.status = "No Feather Designs node (Add > Feathers makes one)"
+        model.status = "No Grow Feathers node (Add > Feathers makes one)"
         return None, False
     result, ok = _run(what, lambda: fn(scalp))
     if ok:
@@ -242,7 +242,16 @@ def _edit(label, what, fn):
 
 def pick_node(node):
     if node not in model.nodes:
-        model.status = "No Feather Designs node %s" % node
+        # A Feather Design node: the Grow Feathers node it is wired into, it picked.
+        scalp = _scalp()
+        from . import pipeline
+        grower = pipeline.feather_design_grower(scalp, node) if scalp is not None else ""
+        if grower and grower in model.nodes and pick_node(grower):
+            names = [d["name"] for d in model.designs]
+            if node in names:
+                pick_design(names.index(node))
+            return True
+        model.status = "No Grow Feathers node %s" % node
         return False
     model.node, model.designs, model.selected = node, [], -1
     refresh(force=True)
@@ -303,8 +312,22 @@ def set_mirror(on):
 
 
 def add_design(preset=None):
-    """A design from feather preset `preset` (None: a plain feather), the next ID."""
+    """A design from feather preset `preset` (None: a plain feather), the next ID; with no Grow
+    Feathers node yet, Add > Feathers with it (scattered shafts shaped by the guides, a Grow Feathers
+    node and its Feather Design node, merged with the hair), one undo step."""
     from . import pipeline
+    scalp = _scalp()
+    if scalp is not None and not model.node:
+        design = preset or "plain"
+        made, ok = _run("add feathers", lambda: pipeline.add_feathers(scalp, design))
+        if not ok:
+            return False
+        _push_undo("Add Feathers")
+        refresh(force=True)
+        pick_node((made.get("designs") or [""])[0])
+        pick_design(0)
+        model.status = "Added feathers: %s" % design
+        return True
     made, ok = _edit("Add Design", "add the design", lambda s: pipeline.add_feather_design(s, model.node, preset))
     if ok:
         names = [d["name"] for d in model.designs]
@@ -359,7 +382,11 @@ def paint_design():
         return False
     import bpy
     from . import tools
-    _, ok = _run("paint the design", lambda: tools.map_for_param(scalp, model.node, d["name"] + "Map", kind="vertices"))
+    # The Grow Feathers node's map<id> for it, a Map node of the map (<design>Map) wired in: seen in
+    # the graph, and the node picking by the designs' maps.
+    param = d.get("mapParam") or "map%d" % int(d["id"])
+    _, ok = _run("paint the design", lambda: tools.map_for_param(scalp, model.node, param, kind="vertices", map_node=True,
+                                                                  name=d["name"] + "Map"))
     if ok:
         _push_undo("Paint Design")
         tools.pick(bpy.context, "paint")
@@ -555,7 +582,7 @@ def _color_rests():
 
 def _name_value():
     return _Value("Name", "STRING", lambda: (model.design() or {}).get("name", ""), rename_design,
-                  "The design's name (its nodes inside the Feather Designs node are named after it)")
+                  "The design's name: its Feather Design node's")
 
 
 # ---- The canvas -----------------------------------------------------------------------------------
@@ -690,7 +717,7 @@ class FeatherCanvas(uikit.Widget):
             p.text("Grown from the design's params. Click with Outline to draw its shape, or Trace the barbs.",
                    (x + 10 * s, y + h - 30 * s, w - 20 * s, 20 * s), t.textMuted, t.small_size, "center")
         elif not self.editable():
-            p.text("No design to draw: Add > Feathers grows a Feather Designs node", (x + 10 * s, y + h * 0.5, w - 20 * s,
+            p.text("No design to draw: Add > Feathers grows a Grow Feathers node", (x + 10 * s, y + h * 0.5, w - 20 * s,
                    20 * s), t.textMuted, t.small_size, "center")
 
     def hovered(self, win, sx, sy):
@@ -949,17 +976,17 @@ def content(layout, context):
         y -= h + gap
         return r
 
-    layout.add(uikit.Label("title:node", take(row * 0.8), "Feather Designs", style="title"))
+    layout.add(uikit.Label("title:node", take(row * 0.8), "Grow Feathers", style="title"))
     nodes = uikit.Choice("Node", [(n, n, "") for n in model.nodes], lambda: model.node or "", pick_node,
-                         tooltip="The Feather Designs node whose designs are drawn (Add > Feathers makes one)",
-                         placeholder="No Feather Designs node")
+                         tooltip="The Grow Feathers node whose designs are drawn (Add > Feathers makes one)",
+                         placeholder="No Grow Feathers node")
     dd = uikit.Dropdown("featherDesignsNode", take(row), nodes)
     dd.disabled = not model.nodes
     layout.add(dd)
     layout.add(uikit.Label("title:designs", take(row * 0.8), "Designs", style="title"))
     if not model.nodes:
-        for i, line in enumerate(textwrap.wrap("Add > Feathers grows feathers from a Feather Designs node: its designs "
-                                               "are drawn here.", max(20, int(sw / (6.0 * s))))):
+        for i, line in enumerate(textwrap.wrap("Click + to grow feathers on the groom: a Grow Feathers node, a Feather Design node "
+                                               "wired into it for each design. They are drawn here.", max(20, int(sw / (6.0 * s))))):
             layout.add(uikit.Label("empty:%d" % i, take(14 * s), line, style="hint"))
     for i, d in enumerate(model.designs):
         r = take(row)
@@ -968,8 +995,9 @@ def content(layout, context):
                                "%d  %s" % (d["id"], d["name"]), bright=True))
     r = take(row)
     add = uikit.Button("featherDesignAdd", (r[0] + r[2] - 2 * row - gap, r[1], row, row), "", lambda ctx: add_design(),
-                       icon="ui_plus", tooltip="Add a plain feather, the next ID: make it your own with its parts below")
-    add.disabled = not model.nodes
+                       icon="ui_plus", tooltip="Add a plain feather, the next ID: make it your own with its parts below "
+                                               "(no feathers yet: grows them on the groom)")
+    add.disabled = _scalp() is None
     layout.add(add)
     rm = uikit.Button("featherDesignRemove", (r[0] + r[2] - row, r[1], row, row), "", lambda ctx: remove_design(),
                       icon="ui_glyph_delete", tooltip="Remove this design (its shafts grow none)")
@@ -1290,13 +1318,13 @@ class GROOMLAB_OT_feather_designer_wheel(bpy.types.Operator):
 
 
 class GROOMLAB_OT_feather_designer(bpy.types.Operator):
-    """Draw the feathers of a Feather Designs node: each design's vane outlines, flow lines, notches and
+    """Draw the feathers of a Grow Feathers node: each design's vane outlines, flow lines, notches and
     down, its barbs growing inside the drawing as you go"""
     bl_idname = "groomlab.feather_designer"
     bl_label = "Feather Designer..."
     bl_options = {"REGISTER"}
 
-    node: bpy.props.StringProperty(name="Node", description="The Feather Designs node to draw ('' the first)")
+    node: bpy.props.StringProperty(name="Node", description="The Grow Feathers node to draw ('' the first)")
 
     def execute(self, context):
         show(context, self.node)

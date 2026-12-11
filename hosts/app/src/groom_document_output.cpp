@@ -164,11 +164,15 @@ std::vector<std::string> GroomDocument::featherGuideGroups() {
 
 std::vector<std::string> GroomDocument::featherDesignsNodes() const { return groomlab::featherDesignsNodes(GraphEdit(graph_.dump())); }
 
+std::string GroomDocument::featherDesignGrower(const std::string& design) const {
+    return groomlab::featherDesignGrower(GraphEdit(graph_.dump()), design);
+}
+
 std::vector<FeatherDesignSlot> GroomDocument::featherDesignsIn(const std::string& node, FeatherDesignsSettings* settings) const {
     try {
         return groomlab::featherDesignsIn(GraphEdit(graph_.dump()), node, settings);
     } catch (const std::exception&) {
-        return {};  // (no such node, or not a Feather Designs node)
+        return {};  // (no such node, or not a Grow Feathers node)
     }
 }
 
@@ -179,7 +183,7 @@ double GroomDocument::featherShaftLength(const std::string& node) const {
 
 namespace {
 
-// A Feather Designs node's edit on the whole graph (the node graph may show a compound: the
+// A Grow Feathers node's edit on the whole graph (the node graph may show a compound: the
 // scope comes back after), one undo step named `label`.
 std::string editFeatherDesigns(GroomDocument& doc, std::string& scope, const std::string& label, const std::function<void(GraphEdit&)>& run) {
     const std::string open = scope;

@@ -175,7 +175,8 @@ json standardDefinition() {
     for (const DesignControl& p : kParts) expose[p.name] = p.target;
     return {{"graph", {{"nodes", nodes}, {"connections", links}, {"output", "merge"}}},
             {"inputs", json::array({{{"name", "shafts"}, {"type", "Curves"}}})},
-            {"expose", expose}};
+            {"expose", expose},
+            {kFeatherDesignMark, 1}};
 }
 
 const json& standard() {

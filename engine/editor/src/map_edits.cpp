@@ -2,6 +2,7 @@
 #include "groomlab/editor/map_edits.h"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <stdexcept>
 #include <system_error>
@@ -616,22 +617,34 @@ std::string typedParamMapName(const std::string& node, const std::string& param,
 
 namespace {
 
-// A feather design's map painted (a Feather Designs node's <name>Map): the node picking by the
-// designs' maps (pickBy maps), so the painting shows. `graph` with it set; "" when it was.
+// A feather design's map painted (a Grow Feathers node's map<id>): the node picking by the
+// designs' maps (pickBy maps), so the painting shows; with a Map node wired into the param, the
+// param at 1 (a design over the base starts at 0: the map's 0-1 multiplies it, so the map alone
+// says where the design grows). `graph` with that set; "" when it was.
 std::string pickingByMaps(const std::string& graph, const std::string& node, const std::string& param) {
+    if (param.rfind("map", 0) != 0 || param.size() <= 3) return {};
+    const std::string digits = param.substr(3);
+    if (!std::all_of(digits.begin(), digits.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) return {};
     nlohmann::json g = nlohmann::json::parse(graph, nullptr, false);
     if (!g.is_object() || !g.contains("nodes") || !g["nodes"].is_array()) return {};
+    bool wired = false;
+    for (const nlohmann::json& c : g.value("connections", nlohmann::json::array())) {
+        wired = wired || (c.is_object() && c.value("to", std::string()) == node && c.value("input", std::string()) == param);
+    }
     for (nlohmann::json& n : g["nodes"]) {
-        if (!n.is_object() || n.value("name", std::string()) != node || n.value("type", std::string()) != "Compound") continue;
-        if (!n.contains("params") || !n["params"].is_object()) return {};
+        if (!n.is_object() || n.value("name", std::string()) != node || n.value("type", std::string()) != "GrowFeathers") continue;
+        if (!n.contains("params") || !n["params"].is_object()) n["params"] = nlohmann::json::object();
         nlohmann::json& params = n["params"];
-        const std::string text = params.dump();
-        if (!isFeatherDesigns(text)) return {};
-        bool design = false;
-        for (const FeatherDesignSlot& d : featherDesignsOf(text)) design = design || designMapExposed(d.name) == param;
-        if (!design || params.value("pickBy", std::string()) == "maps") return {};
-        params["pickBy"] = "maps";
-        return g.dump();
+        bool changed = false;
+        if (params.value("pickBy", std::string()) != "maps") {
+            params["pickBy"] = "maps";
+            changed = true;
+        }
+        if (wired && (!params.contains(param) || (params[param].is_number() && params[param].get<double>() != 1.0))) {
+            params[param] = 1.0;
+            changed = true;
+        }
+        return changed ? g.dump() : std::string();
     }
     return {};
 }

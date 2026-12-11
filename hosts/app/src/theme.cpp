@@ -655,6 +655,7 @@ QColor portColor(const std::string& portType) {
                        : type == "field"  ? "Field"
                        : type == "curve"  ? "Curve"
                        : type == "value"  ? "Value"
+                       : type == "featherdesign" ? "FeatherDesign"
                                           : "Curves";  // and anything else
     const QColor themedColor = themed({"graph", "ports"}, name);
     return themedColor.isValid() ? themedColor : sharedGraphColor("portColors", name);
@@ -665,7 +666,7 @@ QColor nodeBody() { return themed({"graph"}, "node"); }
 bool isPortType(const std::string& portType) {
     std::string type = portType;
     std::transform(type.begin(), type.end(), type.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    for (const char* known : {"strands", "guides", "mesh", "field", "curve", "curves", "value"}) {
+    for (const char* known : {"strands", "guides", "mesh", "field", "curve", "curves", "value", "featherdesign"}) {
         if (type == known) return true;
     }
     return false;
@@ -1283,7 +1284,7 @@ std::vector<QColor> namedColors() {
         out.push_back(categoryIconColor(c));
     }
     for (const char* c : {"source", "grow", "shape", "look", "field", "utility", "color", "motion", "feathers"}) out.push_back(nodeCategoryColor(c));
-    for (const char* p : {"strands", "guides", "mesh", "field", "curve", "curves"}) out.push_back(portColor(p));
+    for (const char* p : {"strands", "guides", "mesh", "field", "curve", "curves", "featherdesign"}) out.push_back(portColor(p));
     return out;
 }
 }  // namespace groomlab::app::theme

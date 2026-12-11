@@ -3,7 +3,7 @@
 // GROOMLAB_FEATHER_PICTURES set to a folder, writes SVGs of the evaluated barbs there (top view):
 //   feather_shape.svg   a vane grown from lengthProfile (its tips miss the outline one would draw)
 //                       beside drawn shapes (tips on the outline; flow lines, a notch, a down zone)
-//   feather_designs.svg a Feather Designs node: shafts sharing two drawn designs by ID
+//   feather_designs.svg a Grow Feathers node: shafts sharing two drawn designs by ID
 //   feather_transition.svg a row of shafts painted from design 1 to design 2: a sharp border,
 //                       then blend 1 (the shafts mixing and their shapes morphing across)
 //   feather_flow.svg    one drawn vane with no flow lines, one, three, and three that curl more
@@ -264,6 +264,32 @@ TEST(FeatherPictures, FlowLines) {
     svg.write(dir / "feather_flow.svg");
 }
 
+// A Grow Feathers node growing `designs`, each wired into its input design<id>.
+struct GrowNode {
+    std::unique_ptr<Operator> node;
+    std::vector<Value> designs;
+
+    explicit GrowNode(const std::vector<FeatherDesignSlot>& slots, const FeatherDesignsSettings& settings = {}) {
+        node = OperatorRegistry::instance().create(op::kGrowFeathers);
+        int most = 1;
+        for (const FeatherDesignSlot& d : slots) most = std::max(most, d.id);
+        node->params().set("designs", static_cast<std::int64_t>(most));
+        node->params().set("pickBy", settings.pickBy);
+        node->params().set("channel", settings.channel);
+        node->params().set("blend", settings.blend);
+        designs.assign(static_cast<std::size_t>(most), Value{});
+        for (const FeatherDesignSlot& d : slots) {
+            node->params().set(designShareParam(d.id), d.weight);
+            designs[static_cast<std::size_t>(d.id - 1)] = FeatherDesignPtr(std::make_shared<const FeatherDesignValue>(FeatherDesignValue{d.params}));
+        }
+    }
+    StrandsPtr run(const EvalContext& ctx, const StrandsPtr& shafts) const {
+        std::vector<Value> inputs = {Value(shafts)};
+        inputs.insert(inputs.end(), designs.begin(), designs.end());
+        return valueAs<StrandsPtr>(node->evaluate(ctx, inputs));
+    }
+};
+
 TEST(FeatherPictures, Designs) {
     const std::filesystem::path dir = pictureFolder();
     if (dir.empty()) GTEST_SKIP() << "set GROOMLAB_FEATHER_PICTURES to a folder to write the pictures";
@@ -291,7 +317,7 @@ TEST(FeatherPictures, Designs) {
     std::vector<FeatherDesignSlot> designs(2);
     designs[0] = {"covert", 1, 2.0, design(round, 14)};
     designs[1] = {"flight", 2, 1.0, design(slim, 18)};
-    const std::unique_ptr<Operator> node = operatorFromJson(op::kCompound, featherDesignsParams(designs));
+    const GrowNode node(designs);
 
     MeshPtr scalp = test::makePlane(8, 6.0f);
     auto shafts = std::make_shared<StrandSet>();
@@ -308,7 +334,7 @@ TEST(FeatherPictures, Designs) {
     ext.set("scalp", scalp, 1);
     EvalContext ctx;
     ctx.externals = &ext;
-    const StrandsPtr out = valueAs<StrandsPtr>(node->evaluate(ctx, {Value(StrandsPtr(shafts))}));
+    const StrandsPtr out = node.run(ctx, shafts);
     Svg svg(6.4f, 6.4f, 110.0f);
     const char* colors[] = {"#888", "#2a8a7a", "#d0702a"};
     for (std::size_t s = 0; s < out->strandCount(); ++s) {
@@ -321,7 +347,7 @@ TEST(FeatherPictures, Designs) {
         const bool shaft = channelAt(*out, "isShaft", s) > 0.5f;
         svg.line(pts, colors[d >= 0 && d <= 2 ? d : 0], shaft ? 2.0f : 0.9f, {}, 0.9f);
     }
-    svg.text({0.15f, 0.3f}, "Feather Designs: covert (1, teal) 2 : flight (2, orange) 1, by shaft ID");
+    svg.text({0.15f, 0.3f}, "Grow Feathers: covert (1, teal) 2 : flight (2, orange) 1, by shaft ID");
     svg.write(dir / "feather_designs.svg");
 }
 
@@ -371,7 +397,7 @@ TEST(FeatherPictures, Transition) {
         settings.pickBy = "channel";
         settings.channel = "tract";
         settings.blend = blend;
-        const std::unique_ptr<Operator> node = operatorFromJson(op::kCompound, featherDesignsParams(designs, settings));
+        const GrowNode node(designs, settings);
         // The row, painted 1 at the left to 2 at the right.
         auto shafts = std::make_shared<StrandSet>();
         std::vector<float> tract;
@@ -387,7 +413,7 @@ TEST(FeatherPictures, Transition) {
         ext.set("scalp", scalp, 1);
         EvalContext ctx;
         ctx.externals = &ext;
-        const StrandsPtr out = valueAs<StrandsPtr>(node->evaluate(ctx, {Value(StrandsPtr(shafts))}));
+        const StrandsPtr out = node.run(ctx, shafts);
         const float y0 = blend > 0.0 ? 4.4f : 2.2f;
         for (std::size_t s = 0; s < out->strandCount(); ++s) {
             std::vector<Flat> pts;

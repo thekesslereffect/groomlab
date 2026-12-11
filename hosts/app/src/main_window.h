@@ -276,7 +276,7 @@ public:
     // of its own over the document whose grooms are the blocks.
     CardAtlasWindow* openCardAtlas();
     CardAtlasWindow* cardAtlasWindow() const { return cardAtlasWindow_; }
-    // GroomLab > Feather Designer...: the Feather Designs nodes' designs drawn on a canvas
+    // GroomLab > Feather Designer...: the Grow Feathers nodes' designs drawn on a canvas
     // (feather_designer_window.h), a window of its own; `node` picked when given.
     FeatherDesignerWindow* openFeatherDesigner(const QString& node = {});
     FeatherDesignerWindow* featherDesignerWindow() const { return featherDesignerWindow_; }

@@ -903,7 +903,8 @@ class GraphApiTest(unittest.TestCase):
 
     def test_value_nodes_drive_any_param(self):
         # Every param of every node can be an input, but the few that set a node's own ports.
-        ports = {"Compound.definition", "Script.definition", "Expression.output", "Input.name", "Input.type", "Value.kind"}
+        ports = {"Compound.definition", "Script.definition", "Expression.output", "Input.name", "Input.type", "Value.kind",
+                 "GrowFeathers.designs"}
         for op_type in self.catalog.types():
             for spec in self.catalog.spec(op_type)["params"]:
                 self.assertEqual(gm.linkable(spec), "%s.%s" % (op_type, spec["name"]) not in ports,

@@ -313,7 +313,7 @@ def recolor_all():
 
 def _socket_class(port_type):
     color = _rgb(TYPE_COLORS.get(port_type, (200, 200, 200)))
-    kind = {"Curves": "strands or guides"}.get(port_type, port_type)
+    kind = {"Curves": "strands or guides", "FeatherDesign": "feather design"}.get(port_type, port_type)
 
     def draw(self, context, layout, node, text):
         layout.label(text=text)
@@ -333,7 +333,7 @@ def _socket_class(port_type):
     })
 
 
-SOCKET_CLASSES = [_socket_class(t) for t in ("Strands", "Guides", "Mesh", "Field", "Curve", "Curves", "Value", "Any")]
+SOCKET_CLASSES = [_socket_class(t) for t in ("Strands", "Guides", "Mesh", "Field", "Curve", "Curves", "Value", "FeatherDesign", "Any")]
 
 
 def socket_idname(port_type):

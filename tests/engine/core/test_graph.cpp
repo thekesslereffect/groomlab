@@ -1181,8 +1181,8 @@ TEST(GraphInserts, BraidsAndFeathersLandAlikeInEveryHost) {
     EXPECT_EQ(sculptedBraid(edit, ""), "");
 
 
-    // Two designs sharing scattered shafts in one Feather Designs node, merged with the hair before
-    // the output.
+    // Two designs sharing scattered shafts, a Feather Design node each wired into one Grow Feathers
+    // node, merged with the hair before the output.
     auto design = [](const std::string& name) {
         std::ifstream in(std::filesystem::u8path(presetPath("feathers_" + name, {GROOMLAB_SHIPPED_PRESETS})));
         std::stringstream text;
@@ -1199,7 +1199,10 @@ TEST(GraphInserts, BraidsAndFeathersLandAlikeInEveryHost) {
     EXPECT_TRUE(made.merges.empty());
     ASSERT_EQ(made.designs.size(), 1u);
     const std::string designs = made.designs.front();
-    EXPECT_EQ(edit.nodeType(designs), "Compound");
+    EXPECT_EQ(edit.nodeType(designs), "GrowFeathers");
+    EXPECT_EQ(edit.nodeType("contour"), "Compound");
+    EXPECT_EQ(source(edit, designs, "design1"), "contour");
+    EXPECT_EQ(source(edit, designs, "design2"), "down");
     EXPECT_EQ(featherDesignsNodes(edit), std::vector<std::string>{designs});
     EXPECT_EQ(source(edit, designs, "shafts"), made.shafts);
     // The shafts' length (the Feather Designer's preview grows on it): the Scatter's, through the
@@ -1246,7 +1249,8 @@ TEST(GraphInserts, BraidsAndFeathersLandAlikeInEveryHost) {
     EXPECT_EQ(many.shafts, made.shafts);
     std::vector<std::string> names;
     for (const FeatherDesignSlot& slot : featherDesignsIn(edit, many.designs.front())) names.push_back(slot.name);
-    EXPECT_EQ(names, (std::vector<std::string>{"down", "down2", "contour", "down3", "contour2"}));
+    // (Their nodes' names unique in the graph: contour2 is the hand-placed design's.)
+    EXPECT_EQ(names, (std::vector<std::string>{"down2", "down3", "contour3", "down4", "contour4"}));
     EXPECT_EQ(featherGroups(edit).at("down"), 2);
 
     EXPECT_THROW(insertFeathers(edit, {}), GraphError);
@@ -1254,9 +1258,9 @@ TEST(GraphInserts, BraidsAndFeathersLandAlikeInEveryHost) {
     EXPECT_THROW(insertFeathers(edit, {design("down")}, {}, "nothing"), GraphError);
     EXPECT_THROW(insertFeathers(edit, {FeatherDesign{"empty", R"({"nodes": []})"}}), GraphError);
 
-    // A Feather Designs node's designs, edited: added with the next ID, its own groom group;
+    // A Grow Feathers node's designs, edited: added on the next input, its own groom group;
     // renamed (its group too); a share; a drawn shape on its Propagates; taken away, not the last.
-    EXPECT_EQ(addFeatherDesign(edit, designs, design("contour"), 0.5), "contour2");
+    EXPECT_EQ(addFeatherDesign(edit, designs, design("contour"), 0.5), "contour5");
     std::vector<FeatherDesignSlot> now = featherDesignsIn(edit, designs);
     ASSERT_EQ(now.size(), 3u);
     EXPECT_EQ(now[2].id, 3);
@@ -1266,39 +1270,42 @@ TEST(GraphInserts, BraidsAndFeathersLandAlikeInEveryHost) {
     EXPECT_EQ(nodePosition(edit, designs), std::make_pair(1000.0 - kInsertColumn - kInsertColumn, 2.0 * kInsertRow));
     EXPECT_EQ(renameFeatherDesign(edit, designs, "down", "fluff"), "fluff");
     {
-        // A design's map (pickBy maps), set on the node under its name: it goes with the design.
+        // A design's map (pickBy maps), set on the node's map<id>: it goes with the design.
         json g = json::parse(edit.toJson());
         for (json& n : g["nodes"]) {
-            if (n["name"] == designs) n["params"]["fluffMap"] = {{"attribute", "where"}, {"min", 0.0}, {"max", 1.0}};
+            if (n["name"] == designs) n["params"]["map2"] = {{"attribute", "where"}, {"min", 0.0}, {"max", 1.0}};
         }
         edit = GraphEdit(g.dump());
     }
     EXPECT_EQ(featherDesignsIn(edit, designs)[1].map, R"({"attribute":"where","max":1.0,"min":0.0})");
-    EXPECT_EQ(renameFeatherDesign(edit, designs, "fluff", "contour"), "contour3") << "a name another design has";
-    EXPECT_EQ(featherGroups(edit).count("contour3"), 1u);
-    EXPECT_EQ(param(edit, designs, "fluffMap"), json()) << "the old name's map gone";
-    EXPECT_EQ(param(edit, designs, "contour3Map").value("attribute", std::string()), "where");
+    EXPECT_EQ(renameFeatherDesign(edit, designs, "fluff", "contour"), "contour6") << "a name other nodes have";
+    EXPECT_EQ(featherGroups(edit).count("contour6"), 1u);
+    EXPECT_EQ(source(edit, designs, "design2"), "contour6");
+    EXPECT_EQ(param(edit, designs, "map2").value("attribute", std::string()), "where");
     EXPECT_EQ(featherDesignsIn(edit, designs)[1].map, R"({"attribute":"where","max":1.0,"min":0.0})");
-    setFeatherDesignWeight(edit, designs, "contour3", 2.0);
+    setFeatherDesignWeight(edit, designs, "contour6", 2.0);
     EXPECT_EQ(featherDesignsIn(edit, designs)[1].weight, 2.0);
-    EXPECT_EQ(featherDesignsIn(edit, designs)[1].id, 2) << "a design keeps its ID";
+    EXPECT_EQ(featherDesignsIn(edit, designs)[1].id, 2);
     EXPECT_EQ(featherDesignShape(edit, designs, "contour"), "");
     setFeatherDesignShape(edit, designs, "contour", R"({"right": [[0.1, 0], [0.5, 0.3], [1, 0]]})");
     EXPECT_NE(featherDesignShape(edit, designs, "contour").find("right"), std::string::npos);
     EXPECT_THROW(setFeatherDesignShape(edit, designs, "contour", "{\"right\": 3}"), GraphError);
     setFeatherDesignShape(edit, designs, "contour", "");
     EXPECT_EQ(featherDesignShape(edit, designs, "contour"), "");
-    removeFeatherDesign(edit, designs, "contour3");
+    removeFeatherDesign(edit, designs, "contour6");
+    EXPECT_FALSE(edit.hasNode("contour6"));
     now = featherDesignsIn(edit, designs);
     ASSERT_EQ(now.size(), 2u);
-    EXPECT_EQ(now[1].id, 3) << "IDs are not given again";
+    EXPECT_EQ(now[1].name, "contour5");
+    EXPECT_EQ(now[1].id, 2) << "the designs after it up an input";
+    EXPECT_EQ(now[1].weight, 0.5);
     EXPECT_EQ(addFeatherDesign(edit, designs, design("down")), "down");
-    EXPECT_EQ(featherDesignsIn(edit, designs).back().id, 4);
+    EXPECT_EQ(featherDesignsIn(edit, designs).back().id, 3);
     removeFeatherDesign(edit, designs, "down");
-    removeFeatherDesign(edit, designs, "contour2");
+    removeFeatherDesign(edit, designs, "contour5");
     EXPECT_THROW(removeFeatherDesign(edit, designs, "contour"), GraphError) << "the last design";
     EXPECT_THROW(removeFeatherDesign(edit, designs, "nothing"), GraphError);
-    EXPECT_THROW(featherDesignsIn(edit, made.shafts), GraphError) << "not a Feather Designs node";
+    EXPECT_THROW(featherDesignsIn(edit, made.shafts), GraphError) << "not a Grow Feathers node";
     EXPECT_NO_THROW(edit.checkConnections());
     EXPECT_FALSE(excludeFromHairGuides(edit, "flight")) << "already left out";
 }

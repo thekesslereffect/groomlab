@@ -2078,7 +2078,7 @@ json Helper::run(const std::string& cmd, const json& args) {
         return {{"groups", featherGroups(edit)}, {"guideGroups", featherGuideGroups(edit)}};
     }
     if (cmd == "feather_designs") {
-        // The Feather Designer (issue 178): the graph's Feather Designs nodes and node `node`'s
+        // The Feather Designer (issue 178): the graph's Grow Feathers nodes and node `node`'s
         // designs (the first node's without one) with their drawn shapes (graph_inserts.h).
         Session& s = session(args);
         const GraphEdit edit(graphText(*s.groom));
@@ -2090,10 +2090,14 @@ json Helper::run(const std::string& cmd, const json& args) {
         if (!node.empty()) {
             for (const FeatherDesignSlot& d : featherDesignsIn(edit, node, &settings)) {
                 designs.push_back({{"name", d.name}, {"id", d.id}, {"weight", d.weight}, {"params", d.params},
-                                   {"shape", featherShapeOf(d.params)}});
+                                   {"mapParam", designMapParam(d.id)}, {"shape", featherShapeOf(d.params)}});
             }
         }
-        return {{"nodes", nodes}, {"node", node.empty() ? json() : json(node)}, {"designs", designs},
+        json growers = json::object();  // {Feather Design node: the Grow Feathers node it is wired into}
+        for (const std::string& grow : nodes) {
+            for (const FeatherDesignSlot& d : featherDesignsIn(edit, grow)) growers[d.name] = grow;
+        }
+        return {{"nodes", nodes}, {"node", node.empty() ? json() : json(node)}, {"designs", designs}, {"growers", growers},
                 {"pickBy", node.empty() ? std::string() : settings.pickBy},
                 {"shaftLength", node.empty() ? 1.0 : featherShaftLength(edit, node, scalpSize(s).value_or(0.0))}};
     }
@@ -2316,7 +2320,7 @@ json Helper::run(const std::string& cmd, const json& args) {
     if (cmd == "port_types") {
         // Which port types a link joins (the core's portTypesMatch, output type first): {out: [ins]}.
         static const PortType kTypes[] = {PortType::Strands, PortType::Guides, PortType::Mesh, PortType::Field,
-                                          PortType::Curve,   PortType::Curves, PortType::Value};
+                                          PortType::Curve,   PortType::Curves, PortType::Value, PortType::FeatherDesign};
         json table = json::object();
         for (PortType out : kTypes) {
             json ins = json::array();

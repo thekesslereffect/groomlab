@@ -29,8 +29,6 @@ const std::string kMergePrefix = "merge";
 const std::string kShadingKeepPrefix = "toward_";
 const std::string kShadingLookPrefix = "look_";
 const std::string kShadingBlendPrefix = "shade_";
-// The definition's mark: a Feather Designs compound's (the version of its layout).
-const char* const kMark = "featherDesigns";
 
 bool takenName(const std::string& name) {
     for (const std::string& prefix : {kKeepPrefix, kMergePrefix, kShadingKeepPrefix, kShadingLookPrefix, kShadingBlendPrefix}) {
@@ -194,6 +192,7 @@ bool shadingOf(const json& designParams, json* out, std::set<std::string>* write
     json params = designParams;
     json definition = definitionOf(params);
     if (!definition.is_object() || !definition.contains("graph")) return false;
+    definition.erase(kFeatherDesignMark);  // (a plain Compound: it shades the strands it is fed)
     json& graph = definition["graph"];
     json kept = json::array();
     std::map<std::string, std::string> firstInput;  // a spliced node -> its first input's name
@@ -264,56 +263,29 @@ bool shadingOf(const json& designParams, json* out, std::set<std::string>* write
 
 }  // namespace
 
-std::string featherDesignsParams(const std::vector<FeatherDesignSlot>& designs, const FeatherDesignsSettings& settings) {
-    if (designs.empty()) throw GraphError("Feather Designs: no design");
+std::string featherGrowParams(const std::vector<FeatherDesignSlot>& designs) {
+    if (designs.empty()) throw GraphError("Grow Feathers: no design");
     std::set<std::string> names;
     std::set<int> ids;
     for (const FeatherDesignSlot& d : designs) {
-        if (!nodeName(d.name)) throw GraphError("Feather Designs: '" + d.name + "' is not a design name (letters, digits, _)");
-        if (takenName(d.name)) throw GraphError("Feather Designs: '" + d.name + "' is a name the node uses itself");
-        if (!names.insert(d.name).second) throw GraphError("Feather Designs: two designs named '" + d.name + "'");
-        if (d.id < 1) throw GraphError("Feather Designs: design '" + d.name + "' needs an ID of 1 or more");
-        if (!ids.insert(d.id).second) throw GraphError("Feather Designs: two designs numbered " + std::to_string(d.id));
+        if (!nodeName(d.name)) throw GraphError("Grow Feathers: '" + d.name + "' is not a design name (letters, digits, _)");
+        if (!names.insert(d.name).second) throw GraphError("Grow Feathers: two designs named '" + d.name + "'");
+        if (d.id < 1) throw GraphError("Grow Feathers: design '" + d.name + "' needs an ID of 1 or more");
+        if (!ids.insert(d.id).second) throw GraphError("Grow Feathers: two designs numbered " + std::to_string(d.id));
     }
+    // Each design's node in the inner graph: its own name, unless the graph's own nodes take it.
+    auto inner = [](const FeatherDesignSlot& d) { return takenName(d.name) ? "design_" + d.name : d.name; };
 
     json nodes = json::array();
     json links = json::array();
     nodes.push_back({{"name", kShafts}, {"type", "Input"}, {"params", {{"name", kShafts}, {"type", "Curves"}}}});
-    std::vector<std::pair<int, double>> weights;
-    for (const FeatherDesignSlot& d : designs) weights.emplace_back(d.id, std::max(d.weight, 0.0));
-    json pickParams = {{"designs", designWeightsText(weights)},
-                       {"pickBy", settings.pickBy},
-                       {"channel", settings.channel},
-                       {"seed", settings.seed},
-                       {"blend", settings.blend},
-                       {"shapeBlend", settings.shapeBlend},
-                       {"plumageBlend", settings.plumageBlend},
-                       {"shadingBlend", settings.shadingBlend}};
-    // Each design's map (pickBy maps), exposed under its name.
-    json expose = {{"pickBy", kPick + ".pickBy"},
-                   {"select", kPick + ".select"},
-                   {"channel", kPick + ".channel"},
-                   {"blend", kPick + ".blend"},
-                   {"shapeBlend", kPick + ".shapeBlend"},
-                   {"plumageBlend", kPick + ".plumageBlend"},
-                   {"shadingBlend", kPick + ".shadingBlend"},
-                   {"seed", kPick + ".seed"}};
-    json maps = json::object();
-    for (const FeatherDesignSlot& d : designs) {
-        expose[designMapExposed(d.name)] = kPick + "." + designMapParam(d.id);
-        if (d.map.empty()) continue;
-        const json map = parsed(d.map, "a design's map");
-        pickParams[designMapParam(d.id)] = map;
-        maps[designMapExposed(d.name)] = map;
-    }
-    nodes.push_back({{"name", kPick}, {"type", "PickDesign"}, {"params", pickParams}});
-    links.push_back({{"from", kShafts}, {"to", kPick}, {"input", "strands"}});
     for (const FeatherDesignSlot& d : designs) {
         json params = parsed(d.params.empty() ? std::string("{}") : d.params, "a design's params");
-        const json definition = definitionOf(params);
+        json definition = definitionOf(params);
         if (!definition.is_object() || !definition.contains("graph")) {
-            throw GraphError("Feather Designs: design '" + d.name + "' has no definition (a Compound's params)");
+            throw GraphError("Grow Feathers: design '" + d.name + "' has no definition (a Compound's params)");
         }
+        definition.erase(kFeatherDesignMark);  // (here it grows: a plain Compound)
         params["definition"] = definition;
         // Its vane morphs toward the other designs' vanes on a transition (PickDesign's blend):
         // their drawn shapes and grow params, by ID.
@@ -331,14 +303,14 @@ std::string featherDesignsParams(const std::vector<FeatherDesignSlot>& designs, 
         if (definition.contains("inputs") && definition["inputs"].is_array() && !definition["inputs"].empty()) {
             input = definition["inputs"][0].value("name", kShafts);
         }
-        const std::string keep = kKeepPrefix + d.name;
+        const std::string keep = kKeepPrefix + inner(d);
         nodes.push_back({{"name", keep}, {"type", "KeepDesign"}, {"params", {{"id", d.id}}}});
-        nodes.push_back({{"name", d.name}, {"type", "Compound"}, {"params", params}});
-        links.push_back({{"from", kPick}, {"to", keep}, {"input", "strands"}});
-        links.push_back({{"from", keep}, {"to", d.name}, {"input", input}});
+        nodes.push_back({{"name", inner(d)}, {"type", "Compound"}, {"params", params}});
+        links.push_back({{"from", kShafts}, {"to", keep}, {"input", "strands"}});
+        links.push_back({{"from", keep}, {"to", inner(d)}, {"input", input}});
     }
     // The designs' feathers joined four at a time, each Merge's first side the one before.
-    std::string output = designs.front().name;
+    std::string output = inner(designs.front());
     std::size_t next = 1, merges = 0;
     while (next < designs.size()) {
         const std::string merge = merges == 0 ? kMergePrefix : kMergePrefix + std::to_string(merges + 1);
@@ -347,11 +319,11 @@ std::string featherDesignsParams(const std::vector<FeatherDesignSlot>& designs, 
         links.push_back({{"from", output}, {"to", merge}, {"input", "a"}});
         for (const char* side : {"b", "c", "d"}) {
             if (next >= designs.size()) break;
-            links.push_back({{"from", designs[next++].name}, {"to", merge}, {"input", side}});
+            links.push_back({{"from", inner(designs[next++])}, {"to", merge}, {"input", side}});
         }
         output = merge;
     }
-    // The shading transitions (PickDesign's shadingBlend): for each design with color nodes, the
+    // The shading transitions (the pick's shadingBlend): for each design with color nodes, the
     // feathers morphing toward it, given its shading alone, mixed into theirs; with each one's
     // own shading taken off first (the channels any design's color nodes write).
     if (designs.size() > 1) {
@@ -366,8 +338,8 @@ std::string featherDesignsParams(const std::vector<FeatherDesignSlot>& designs, 
         std::string strip;
         for (const std::string& w : writes) strip += (strip.empty() ? "" : " ") + w;
         for (const auto& [d, shading] : shadings) {
-            const std::string toward = kShadingKeepPrefix + d->name, look = kShadingLookPrefix + d->name;
-            const std::string shade = kShadingBlendPrefix + d->name;
+            const std::string toward = kShadingKeepPrefix + inner(*d), look = kShadingLookPrefix + inner(*d);
+            const std::string shade = kShadingBlendPrefix + inner(*d);
             std::string input = kShafts;
             const json def = definitionOf(shading);
             if (def.contains("inputs") && def["inputs"].is_array() && !def["inputs"].empty()) {
@@ -385,30 +357,19 @@ std::string featherDesignsParams(const std::vector<FeatherDesignSlot>& designs, 
     }
 
     json definition = {{"graph", {{"version", 1}, {"nodes", nodes}, {"connections", links}, {"output", output}}},
-                       {"inputs", json::array({{{"name", kShafts}, {"type", "Curves"}}})},
-                       {"expose", expose},
-                       {kMark, 1}};
-    json params = {{"definition", definition},
-                   {"pickBy", settings.pickBy},
-                   {"channel", settings.channel},
-                   {"seed", settings.seed},
-                   {"blend", settings.blend},
-                   {"shapeBlend", settings.shapeBlend},
-                   {"plumageBlend", settings.plumageBlend},
-                   {"shadingBlend", settings.shadingBlend}};
-    params.update(maps);
-    return params.dump();
+                       {"inputs", json::array({{{"name", kShafts}, {"type", "Curves"}}})}};
+    return json{{"definition", definition}}.dump();
 }
 
-bool isFeatherDesigns(const std::string& compoundParams) {
+bool isFeatherDesign(const std::string& compoundParams) {
     const json params = json::parse(compoundParams, nullptr, false);
     const json definition = definitionOf(params);
-    return definition.is_object() && definition.contains(kMark);
+    return definition.is_object() && definition.contains(kFeatherDesignMark);
 }
 
 namespace {
 
-// The vertex map a Feather Designs node's param reads: {"colorSet": name} in the param, or a Map
+// The vertex map a Grow Feathers node's param reads: {"colorSet": name} in the param, or a Map
 // node's map wired into it ("" none).
 std::string designMapRead(const json& graph, const std::string& node, const json& params, const std::string& param) {
     if (params.is_object() && params.contains(param) && params[param].is_object()) {
@@ -429,18 +390,29 @@ std::string designMapRead(const json& graph, const std::string& node, const json
 void coversIn(const json& graph, const std::string& map, std::vector<std::string>& out) {
     for (const json& n : graph.value("nodes", json::array())) {
         if (!out.empty()) return;
-        if (!n.is_object() || n.value("type", std::string()) != "Compound") continue;
+        if (!n.is_object()) continue;
+        const std::string type = n.value("type", std::string());
         const json params = n.value("params", json::object());
-        const std::string text = params.dump();
-        if (!isFeatherDesigns(text)) {
+        if (type == "Compound") {
             const json definition = definitionOf(params);
             if (definition.is_object()) coversIn(definition.value("graph", json::object()), map, out);
             continue;
         }
+        if (type != "GrowFeathers") continue;
+        // Its designs in their inputs' order: those wired in, each its map<id>.
         const std::string name = n.value("name", std::string());
+        std::set<int> wired;
+        for (const json& c : graph.value("connections", json::array())) {
+            const std::string input = c.is_object() ? c.value("input", std::string()) : std::string();
+            if (c.value("to", std::string()) != name || input.rfind("design", 0) != 0) continue;
+            try {
+                wired.insert(std::stoi(input.substr(6)));
+            } catch (const std::exception&) {
+            }
+        }
         bool above = false;
-        for (const FeatherDesignSlot& d : featherDesignsOf(text)) {
-            const std::string read = designMapRead(graph, name, params, designMapExposed(d.name));
+        for (const int id : wired) {
+            const std::string read = designMapRead(graph, name, params, designMapParam(id));
             if (above && !read.empty() && read != map) out.push_back(read);
             if (read == map) above = true;
         }
@@ -461,71 +433,6 @@ std::vector<std::string> featherDesignCovers(const std::string& graphJson, const
     }
     return out;
 }
-
-std::vector<FeatherDesignSlot> featherDesignsOf(const std::string& compoundParams, FeatherDesignsSettings* settings) {
-    const json params = parsed(compoundParams, "the node's params");
-    const json definition = definitionOf(params);
-    if (!definition.is_object() || !definition.contains(kMark)) throw GraphError("not a Feather Designs node");
-    const json graph = definition.value("graph", json::object());
-    const json nodes = graph.value("nodes", json::array());
-    const json links = graph.value("connections", json::array());
-    std::map<std::string, const json*> byName;
-    for (const json& n : nodes) {
-        if (n.is_object() && n.contains("name") && n["name"].is_string()) byName[n["name"].get<std::string>()] = &n;
-    }
-    const json* pick = byName.count(kPick) ? byName[kPick] : nullptr;
-    const json pickParams = pick ? pick->value("params", json::object()) : json::object();
-    std::map<int, double> weights;
-    for (const auto& [id, weight] : parseDesignWeights(pickParams.value("designs", std::string()))) weights[id] = weight;
-    if (settings) {
-        auto text = [&](const char* key, const std::string& fallback) {
-            if (params.contains(key) && params[key].is_string()) return params[key].get<std::string>();
-            if (pickParams.contains(key) && pickParams[key].is_string()) return pickParams[key].get<std::string>();
-            return fallback;
-        };
-        *settings = FeatherDesignsSettings{};
-        settings->pickBy = text("pickBy", settings->pickBy);
-        settings->channel = text("channel", settings->channel);
-        if (params.contains("seed") && params["seed"].is_number_integer()) settings->seed = params["seed"].get<std::int64_t>();
-        else if (pickParams.contains("seed") && pickParams["seed"].is_number_integer()) settings->seed = pickParams["seed"].get<std::int64_t>();
-        auto number = [&](const char* key, double* out) {
-            if (params.contains(key) && params[key].is_number()) *out = params[key].get<double>();
-            else if (pickParams.contains(key) && pickParams[key].is_number()) *out = pickParams[key].get<double>();
-        };
-        number("blend", &settings->blend);
-        number("shapeBlend", &settings->shapeBlend);
-        number("plumageBlend", &settings->plumageBlend);
-        number("shadingBlend", &settings->shadingBlend);
-    }
-    std::vector<FeatherDesignSlot> out;
-    for (const json& n : nodes) {
-        if (!n.is_object() || n.value("type", std::string()) != "KeepDesign") continue;
-        const std::string keep = n.value("name", std::string());
-        if (keep.rfind(kKeepPrefix, 0) != 0) continue;  // (a shading transition's)
-        std::string design;
-        for (const json& l : links) {
-            if (l.is_object() && l.value("from", std::string()) == keep) design = l.value("to", std::string());
-        }
-        const auto it = byName.find(design);
-        if (it == byName.end()) continue;  // (a keep feeding nothing)
-        FeatherDesignSlot slot;
-        slot.name = design;
-        const json keepParams = n.value("params", json::object());
-        slot.id = keepParams.contains("id") && keepParams["id"].is_number() ? keepParams["id"].get<int>() : 1;
-        slot.weight = weights.count(slot.id) ? weights[slot.id] : 0.0;
-        json designParams = it->second->value("params", json::object());
-        // (Its vane's morphDesigns: the others', made again from them.)
-        if (json* vane = vaneIn(designParams)) vane->erase("morphDesigns");
-        slot.params = designParams.dump();
-        // Its map: the node's own value, else the pick's.
-        const std::string exposed = designMapExposed(design), own = designMapParam(slot.id);
-        if (params.contains(exposed)) slot.map = params[exposed].dump();
-        else if (pickParams.contains(own)) slot.map = pickParams[own].dump();
-        out.push_back(std::move(slot));
-    }
-    return out;
-}
-
 
 std::string featherShapeOf(const std::string& designParams) {
     json params = parsed(designParams, "the design's params");
