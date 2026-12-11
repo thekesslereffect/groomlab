@@ -1753,12 +1753,13 @@ class GraphEditorTest(unittest.TestCase):
         self.editor.hide()
 
     def test_feather_nodes(self):
-        # Propagate and Plume sit under Feathers in the Add Node menu (Split under Utility);
+        # Propagate, Plume, PickDesign and KeepDesign sit under Feathers in the Add Node menu (Split
+        # under Utility);
         # Propagate's profiles edit with the curve editor; Split shows its four outputs, one feeding
         # Propagate.
         from groomlab.ui import widgets
         categories = dict(self.ge.categories(self.editor.catalog))
-        self.assertEqual(categories["Feathers"], ["Propagate", "Plume"])
+        self.assertEqual(categories["Feathers"], ["Propagate", "Plume", "PickDesign", "KeepDesign"])
         self.assertIn("Split", categories["Utility"])
         self.editor.scene.clearSelection()
         split = self.editor.add_node("Split")

@@ -442,14 +442,15 @@ class PipelineOpsTest(unittest.TestCase):
         bpy.context.view_layer.update()
         groom.sync(head, evaluate_now=False)
         self.assertNotEqual(rt.keys.get("colliders"), key)
-        # Feathers: two designs sharing scattered shafts, merged with the hair.
+        # Feathers: two designs sharing scattered shafts in one Feather Designs node, merged with the hair.
         select_only(head)
+        compounds = types_of(head).count("Compound")
         self.assertEqual(bpy.ops.groomlab.add_feathers(design="contour, down", weights="3 1", source="scatter"),
                          {"FINISHED"})
         t = types_of(head)
-        self.assertEqual(t.count("Split"), 1)
-        self.assertGreaterEqual(t.count("Compound"), 2)
-        self.assertGreaterEqual(t.count("Merge"), 2)
+        self.assertEqual(t.count("Split"), 0)
+        self.assertEqual(t.count("Compound"), compounds + 1)
+        self.assertGreaterEqual(t.count("Merge"), 1)
         self.assertEqual(process.call("node_status", session=rt.session).get("graphError", ""), "")
         # Braid on a curve object drawn from the scalp: the braids group, its Guides node, the Braid node.
         pts = bu.th.to_blender(bu.th.HEAD[0])

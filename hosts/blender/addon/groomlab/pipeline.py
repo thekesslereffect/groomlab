@@ -1337,11 +1337,11 @@ def guides_from_curves(scalp, objects, group):
 def add_feathers(scalp, design="contour", source="scatter", weights=None, curves=None, group="feathers",
                  keep_hair=True, density=None):
     """Add > Feathers (Maya's add_feathers): barbs on shafts, a design from the preset feathers_<design>
-    (or several sharing the shafts through a Split, `weights` their shares). `source` "scatter": a new
+    (or several sharing the shafts in one Feather Designs node, `weights` their shares). `source` "scatter": a new
     Scatter shaped by the guides; "guides": the guide group `group` (curve objects `curves` join it
     first), each guide a hand-placed feather; "node" or "node.output": what a node of the graph gives.
     Merged with the hair before the output (`keep_hair`). Every host's graph edit (graph_inserts.h
-    insertFeathers). Returns {"shafts", "split", "designs", "merge"}."""
+    insertFeathers). Returns {"shafts", "split" (None), "designs" ([the Feather Designs node]), "merge"}."""
     designs = [design] if isinstance(design, str) else list(design)
     if source == "guides":  # the guides before the graph reads them
         _ensure_group(scalp, group)

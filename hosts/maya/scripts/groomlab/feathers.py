@@ -76,7 +76,8 @@ def feather_groups(groom):
 @undoable("feathers")
 def add_feathers(groom, design="contour", source="scatter", weights=None, density=None, curves=None,
                  group="feathers", keep_hair=True, cards=False, cards_lod=None):
-    """Grow feathers; returns {"shafts", "split", "designs", "merge", "cards"}: the node names made.
+    """Grow feathers; returns {"shafts", "split", "designs", "merge", "cards"}: the node names made
+    ("designs": [the Feather Designs node]; "split": None, kept for callers of before).
 
     Every shaft grows barbs (a Propagate node inside the design, a Compound from the preset
     feathers_<design>: "contour", "down", "flight", "afterfeather" or "barred", fitted to the scalp's size). `source` says
@@ -87,7 +88,8 @@ def add_feathers(groom, design="contour", source="scatter", weights=None, densit
                  feather. `curves` become guides of that group first; the group is left out of
                  the Guides nodes that grow the hair;
       "node" or "node.output": what an existing node gives (a Split's "b", say).
-    Several designs (a list) share the shafts through a Split node, `weights` their shares
+    The designs (one, or a list of any length) go in one Feather Designs node (feather_designs.h:
+    each shaft grows the design whose ID it carries), `weights` their shares of the shafts
     (default: equal). The feathers are merged with the hair before the output (`keep_hair`
     False: they replace it). With `cards`, the feathers get game cards of their own
     (create_feather_cards: a Cards node on the feather branch, `cards_lod` its preset).
@@ -96,8 +98,8 @@ def add_feathers(groom, design="contour", source="scatter", weights=None, densit
     designs = [design] if isinstance(design, str) else list(design)
     parts = [_feather_design(groom, d) for d in designs]
     model = gm.GraphModel.from_groom(groom)
-    # Every host's (graph_inserts.h insertFeathers): the shafts, the split, the designs (each a
-    # groom group of its own: Unreal gives it its own material, LODs and physics), their merges.
+    # Every host's (graph_inserts.h insertFeathers): the shafts and one Feather Designs node with
+    # the designs (each a groom group of its own: Unreal gives it its own material, LODs and physics).
     edit = model._edit()
     with gm._core_errors():
         made = edit.insert_feathers(parts, [] if weights is None else [float(w) for w in weights], str(source), group,

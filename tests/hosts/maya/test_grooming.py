@@ -2930,35 +2930,26 @@ class GroomingTest(unittest.TestCase):
         self.assertEqual(cmds.getAttr(self.groom + ".outStrandCount"), hair + 7 * (1 + 140))
 
     def test_two_feather_designs_share_the_shafts(self):
-        # A Split sends three quarters of the shafts to contour feathers and the rest to down; the
-        # two designs are merged and replace the hair.
+        # One Feather Designs node: three quarters of the shafts grow contour feathers, the rest
+        # down; the feathers replace the hair. Any number of designs.
         made = groomlab.add_feathers(self.groom, ["contour", "down"], weights=[3, 1], keep_hair=False)
         self.assertEqual(groomlab.errors(self.groom), [])
         graph = groomlab.get_graph(self.groom)
         nodes = {n["name"]: n for n in graph["nodes"]}
-        split = made["split"]
-        self.assertEqual(nodes[split]["type"], "Split")
-        self.assertEqual((nodes[split]["params"]["weightA"], nodes[split]["params"]["weightB"]), (3.0, 1.0))
-        self.assertEqual(nodes[split]["params"]["weightC"], 0.0)
-        contour, down = made["designs"]
-        self.assertIn({"from": split, "to": contour, "input": "shafts"}, graph["connections"])
-        self.assertIn({"from": split, "to": down, "input": "shafts", "output": "b"}, graph["connections"])
+        self.assertIsNone(made["split"])
         self.assertIsNone(made["merge"])
-        merged = next(c["from"] for c in graph["connections"] if c["to"] == "output")
-        self.assertEqual(nodes[merged]["type"], "Merge")
+        designs, = made["designs"]
+        self.assertEqual(nodes[designs]["type"], "Compound")
+        self.assertIn({"from": made["shafts"], "to": designs, "input": "shafts"}, graph["connections"])
+        self.assertIn({"from": designs, "to": "output", "input": "strands"}, graph["connections"])
+        inner = {n["name"]: n for n in nodes[designs]["params"]["definition"]["graph"]["nodes"]}
+        self.assertEqual(inner["pick"]["params"]["designs"], "1:3 2:1")
+        self.assertEqual((inner["contour"]["type"], inner["down"]["type"]), ("Compound", "Compound"))
         both = cmds.getAttr(self.groom + ".outStrandCount")
         self.assertGreater(both, 1000)
-        # A third design on the Split's free output: nothing grows there until it has a share.
-        third = groomlab.add_feathers(self.groom, "flight", source=split + ".c")
+        five = groomlab.add_feathers(self.groom, ["contour", "down", "flight", "barred", "afterfeather"], keep_hair=False)
         self.assertEqual(groomlab.errors(self.groom), [])
-        self.assertIn({"from": split, "to": third["designs"][0], "input": "shafts", "output": "c"},
-                      groomlab.get_graph(self.groom)["connections"])
-        self.assertEqual(cmds.getAttr(self.groom + ".outStrandCount"), both)
-        groomlab.set_param(self.groom, split, "weightC", 1.0)
-        self.assertEqual(groomlab.errors(self.groom), [])
-        self.assertNotEqual(cmds.getAttr(self.groom + ".outStrandCount"), both)
-        with self.assertRaises(ValueError):
-            groomlab.add_feathers(self.groom, ["contour"] * 5)
+        self.assertEqual(len(five["designs"]), 1)
 
     def abc_curves(self, path, namespace):
         """{object: curve count} of an Alembic file's curves objects (AbcImport makes a curve each)."""

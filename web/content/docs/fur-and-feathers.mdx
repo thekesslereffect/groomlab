@@ -57,8 +57,9 @@ nodes after it: Noise, Curl, Width, HairColor, FeatherColor, Clump and Cards all
   flight feathers and tails, where every feather is placed by hand. See
   [Hand-placed flight feathers](#hand-placed-flight-feathers).
 - **Assortments:** several designs separated by commas, with their shares
-  (`groomlab.add_feathers(groom, ["contour", "down"], weights=[3, 1])`): a **Split** node (outputs
-  `a` to `d`, by fraction or by a painted map) gives each design its share of the feathers.
+  (`groomlab.add_feathers(groom, ["contour", "down"], weights=[3, 1])`): one **Feather Designs**
+  node holds them all, as many as you like, each numbered, and gives each its share of the
+  feathers (at random by feather, by a painted map, or by a value the guides carry).
 
 ### Hand-placed flight feathers
 

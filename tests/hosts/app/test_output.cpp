@@ -6,6 +6,7 @@
 // themes switched live with the user's themes folder, File > Open Recent and autosave. The
 // offscreen platform; the glass prompts answered by their labels, no dialog ever opens.
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -242,7 +243,7 @@ TEST(AppOutput, FeathersAndBraidsAskInThePrompt) {
     ASSERT_TRUE(designs.contains(QStringLiteral("contour")));
     ASSERT_TRUE(designs.contains(QStringLiteral("down")));
 
-    // An assortment of scattered feathers: two designs through a Split, merged with the hair. The
+    // An assortment of scattered feathers: two designs in one Feather Designs node, merged with the hair. The
     // prompt's words: "scattered feathers" and "one feather per guide", never shafts.
     bindings.at("add.feathers").trigger(nullptr, false);
     ASSERT_TRUE(window.overlay()->promptShown());
@@ -256,11 +257,13 @@ TEST(AppOutput, FeathersAndBraidsAskInThePrompt) {
     }
     window.overlay()->setPromptLine(QStringLiteral("contour 3, down 1"));
     ASSERT_TRUE(window.overlay()->choosePrompt(QStringLiteral("Scattered feathers")));
-    EXPECT_EQ(countOfType(*doc, "Compound"), 2u) << window.lastReport().toStdString();
-    const std::string split = nodeOfType(*doc, "Split");
-    ASSERT_FALSE(split.empty());
-    EXPECT_EQ(doc->param(split, "weightA"), json(3.0));
-    EXPECT_EQ(doc->param(split, "weightB"), json(1.0));
+    EXPECT_EQ(countOfType(*doc, "Compound"), 1u) << "one Feather Designs node: " << window.lastReport().toStdString();
+    EXPECT_TRUE(nodeOfType(*doc, "Split").empty());
+    const std::string designsNode = nodeOfType(*doc, "Compound");
+    const json inner = doc->param(designsNode, "definition")["graph"]["nodes"];
+    const auto pick = std::find_if(inner.begin(), inner.end(), [](const json& n) { return n.value("type", "") == "PickDesign"; });
+    ASSERT_NE(pick, inner.end());
+    EXPECT_EQ((*pick)["params"]["designs"], json("1:3 2:1"));
     EXPECT_EQ(chainToOutput(*doc).front(), "Merge") << "the feathers merged with the hair before the output";
     EXPECT_EQ(doc->undoText(), "Undo add feathers");
     EXPECT_EQ(doc->undo(), "");

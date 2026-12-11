@@ -540,12 +540,16 @@ Color patterns) are whole grooms of feathers; each design in them is a Compound
 ```python
 groomlab.add_feathers(groom, "contour")                                  # shafts: a Scatter shaped by the guides
 groomlab.add_feathers(groom, "flight", source="guides", curves=curves)   # hand-placed: guide group "feathers"
-made = groomlab.add_feathers(groom, ["contour", "down"], weights=[3, 1])  # a Split: 3/4 contour, 1/4 down
-groomlab.add_feathers(groom, "flight", source=made["split"] + ".c")      # a third design on the Split's c
+made = groomlab.add_feathers(groom, ["contour", "down"], weights=[3, 1])  # Feather Designs: 3/4 contour, 1/4 down
 groomlab.feather_designs()                                               # ["afterfeather", "barred", "contour", ...]
 ```
 
-It returns the nodes it made (`shafts`, `split`, `designs`, `merge`) and is one undo step. Each
+It returns the nodes it made (`shafts`, `designs`: the one Feather Designs node, `merge`;
+`split` is None, kept for scripts of before) and is one undo step. The designs, any number, go
+in one Feather Designs node (see Feather Designs above); the core's edits of its designs
+(`graph_inserts.h`: `addFeatherDesign`, `removeFeatherDesign`, `renameFeatherDesign`,
+`setFeatherDesignWeight`, `setFeatherDesignShape`; Python's `GraphEdit.add_feather_design`...)
+keep each design's ID, so the shafts keep the design they grow. Each
 design is a groom group of its own (its Propagate's `groupId` 1, 2, ... and `groupName` the
 design's name; the same design added again joins its group; `groomlab.feather_groups(groom)`
 lists them), so the Unreal export gives hair and each design their own group. The

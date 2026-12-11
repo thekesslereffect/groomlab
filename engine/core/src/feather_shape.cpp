@@ -39,9 +39,13 @@ std::vector<FeatherPoint> pointsOf(const json& j, const char* what) {
     return out;
 }
 
+// A value as the text writes it: to 6 decimals (a millionth of the shaft), as a double, so a float
+// of 0.3 is written 0.3, not 0.30000001192092896.
+double written(float v) { return std::round(static_cast<double>(v) * 1e6) / 1e6; }
+
 json pointsJson(const std::vector<FeatherPoint>& points) {
     json out = json::array();
-    for (const FeatherPoint& p : points) out.push_back({p[0], p[1]});
+    for (const FeatherPoint& p : points) out.push_back({written(p[0]), written(p[1])});
     return out;
 }
 
@@ -77,10 +81,10 @@ std::string featherShapeToJson(const FeatherShape& shape) {
     }
     if (!shape.notches.empty()) {
         json notches = json::array();
-        for (const FeatherNotch& n : shape.notches) notches.push_back({{"side", n.side}, {"at", n.at}, {"width", n.width}});
+        for (const FeatherNotch& n : shape.notches) notches.push_back({{"side", n.side}, {"at", written(n.at)}, {"width", written(n.width)}});
         j["notches"] = std::move(notches);
     }
-    if (shape.down > 0.0f) j["down"] = shape.down;
+    if (shape.down > 0.0f) j["down"] = written(shape.down);
     return j.empty() ? std::string() : j.dump();
 }
 
