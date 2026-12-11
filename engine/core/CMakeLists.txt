@@ -51,6 +51,7 @@ add_library(groomlab_core_objects OBJECT
     src/export_view.cpp
     src/feathers.cpp
     src/feather_shape.cpp
+    src/feather_designs.cpp
     src/gltf_writer.cpp
     src/field.cpp
     src/frame_time.cpp
@@ -157,6 +158,7 @@ add_library(groomlab_core_objects OBJECT
     src/operators/braid_op.cpp
     src/operators/extra_ops.cpp
     src/operators/feather_ops.cpp
+    src/operators/feather_design_ops.cpp
     src/operators/plume_op.cpp
     src/operators/cinematic_ops.cpp
     src/operators/color_ops.cpp

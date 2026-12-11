@@ -640,6 +640,18 @@ std::vector<Case> cases() {
             {"name": "op", "type": "Propagate", "params": {"count": 4, "segments": 3, "keepShaft": false}})",
          R"({"from": "interp", "to": "split", "input": "strands"},
             {"from": "split", "to": "op", "input": "shafts", "output": "b"})"},
+        // A drawn feather (issue 178): barbs ending on the outlines, flow lines, a notch, a down zone.
+        {"PropagateShape", "op",
+         R"({"name": "op", "type": "Propagate", "params": {"count": 6, "segments": 4, "curl": 15.0, "droop": 10.0, "downCount": 3, "seed": 2,
+             "shape": "{\"right\": [[0.1, 0], [0.3, 0.25], [0.7, 0.3], [1.05, 0]], \"left\": [[0.1, 0], [0.4, 0.12], [1.0, 0]], \"flow\": [{\"side\": 1, \"points\": [[0.5, 0], [0.6, 0.15]]}], \"notches\": [{\"side\": 1, \"at\": 0.5}], \"down\": 0.3}"}})",
+         link("interp", "op", "shafts")},
+        // Feather designs (issue 178): each shaft's design by shares, then one design's shafts.
+        {"PickDesign", "op", R"({"name": "op", "type": "PickDesign", "params": {"designs": "1:2 3:1", "seed": 1}})",
+         link("interp", "op", "strands")},
+        {"KeepDesign", "op",
+         R"({"name": "pick", "type": "PickDesign", "params": {"designs": "1:2 3:1", "seed": 1}},
+            {"name": "op", "type": "KeepDesign", "params": {"id": 3}})",
+         link("interp", "pick", "strands") + "," + link("pick", "op", "strands")},
         // Subdivide (Resample's subdivide mode): a render's one level (each segment halved along the
         // smooth curve).
         {"Subdivide", "op", R"({"name": "op", "type": "Resample", "params": {"mode": "subdivide", "levels": 1}})",
@@ -1148,7 +1160,14 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         "SplitMapFeathers.downCurl", "SplitMapFeathers.downFrizz", "PropagateGuidesAround.asymmetry",
         "PropagateGuidesAround.splits", "PropagateGuidesAround.splitAmount", "SplitMapFeathers.splits",
         "SplitMapFeathers.splitAmount", "PropagateDown.splits", "PropagateDown.splitAmount",
-        "InstanceExposure.variant", "InstanceExposure.fitScale", "InstanceExposure.aspect"};
+        "InstanceExposure.variant", "InstanceExposure.fitScale", "InstanceExposure.aspect",
+        // A drawn feather: its outlines set where barbs start and end and how long they are, its down
+        // line the down zone, its flow lines (a vane with none borrows the other's) the angle; no
+        // random splits (its notch parts the vane alone).
+        "PropagateShape.start", "PropagateShape.end", "PropagateShape.length", "PropagateShape.asymmetry",
+        "PropagateShape.angle", "PropagateShape.down", "PropagateShape.splits", "PropagateShape.splitAmount",
+        // Designs by shares of shaft IDs (pickBy random), not by a map.
+        "PickDesign.select"};
     const Case& c = GetParam();
     const json graph = json::parse(graphFor(c));
     const json* op = nullptr;

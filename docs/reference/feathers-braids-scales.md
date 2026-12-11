@@ -412,12 +412,12 @@ Curl, Width, HairColor, Clump, Cards...) shape and color them like hair.
   gaps of a ruffled feather). `lengthRandom` and `angleRandom` vary each barb (seeded by its
   ID); `width` sets the barbs' width (0: the shaft's where the barb grows); `keepShaft` keeps
   the shafts in the output.
-- **A drawn shape** (`shape`, issue 178: what the Feather Creator edits). `lengthProfile` is how
+- **A drawn shape** (`shape`, issue 178: what the Feather Designer edits). `lengthProfile` is how
   long each barb is, not where the vane's edge falls: once `angle` and `curl` bend a barb its tip
   lands elsewhere. A shape is the feather drawn flat instead, in shaft lengths (`along` the shaft
   from its root, `out` from it), so it scales with every shaft it grows on
   (`engine/core/include/groomlab/feather_shape.h`, as text:
-  `{"left": [[along, out], ...], "right": [...], "flow": [{"side": 1, "points": [...]}], "notches": [{"side": -1, "at": 0.4}], "down": 0.2}`):
+  `{"left": [[along, out], ...], "right": [...], "flow": [{"side": 1, "points": [...]}], "notches": [{"side": -1, "at": 0.4, "width": 0.04}], "down": 0.2}`):
   - **Outlines** (`left`, `right`): each vane's edge, a smooth curve through its points, from
     where it leaves the shaft (where the vane's barbs begin) to where it ends (past the shaft's tip
     or back on it). Each barb is exactly as long as puts its tip, curled and drooped as designed,
@@ -428,9 +428,12 @@ Curl, Width, HairColor, Clump, Cards...) shape and color them like hair.
     the shaft at its angle and curl as it turns; between two lines linearly, past the first and
     last the nearest's; a vane without lines takes the other's. No lines: `angle` and `curl` (with
     their profiles) as ever.
-  - **Notches** (`notches`): places on a vane's outline (0 its start .. 1 its end) where it
-    parts: the barbs reaching it on either side fall into different splits (`clumpId`), which
-    `splitAmount` gathers (random `splits` add their own).
+  - **Notches** (`notches`): places on a vane's outline (0 its start .. 1 its end, by arc
+    length) where it parts as a V: the barbs whose tips reach the outline near one turn away
+    from it about their roots, their tips staying on the outline, leaving a gap of `width` (a
+    share of the outline's length, 0.04 when left out; 0 a split alone) that closes over three
+    widths either side. The barbs on either side fall into different splits (`clumpId`);
+    `splitAmount` gathers splits only when random `splits` are asked for too.
   - **Down** (`down`): the down zone runs from the vane's start up to there along the shaft; down
     barbs are `downLength` times the vane's barb there.
   With a shape, `start`, `end`, `length`, `lengthProfile`, `asymmetry` and `down` are its own and
@@ -498,6 +501,30 @@ Curl, Width, HairColor, Clump, Cards...) shape and color them like hair.
 | `Propagate` | Grows barbs off every strand or guide it is fed (the shafts): feathers, ferns, plumes. Outputs strands: the shafts (`keepShaft`) and their barbs, with vane space; a down zone at the base | `sides`, `count`, `start`, `end` (both mappable, per shaft), `segments`, `length` (mappable, per shaft), `lengthProfile` (ramp), `asymmetry`, `angle` (both mappable, per shaft), `angleProfile`, `curl` (mappable, per shaft), `curlProfile`, `lift`, `droop`, `shape` (a drawn feather: outlines, flow lines, notches, down), `splits`, `splitAmount`, `lengthRandom`, `angleRandom`, `down` (all mappable, per shaft), `downCount`, `downLength`, `downCurl`, `downFrizz` (all mappable, per shaft), `downSegments`, `width` (mappable, per shaft), `keepShaft`, `shaftWidth` (mappable, per shaft), `shaftWidthProfile` (ramp), `shaftSides`, `shaftSegments`, `rootOnShaft`, `groupId`, `groupName`, `seed` |
 | `Plume` | Lays feathers (Propagate's output, by `featherId`) over one another and off the body (Yeti's Plume): ranks them (`rankBy` `rootDistance` along `direction`, or with none each neighbouring pair against its own mean direction, `length`, `channel` or `random`; `invert`) and turns each up about its root, lowest first, until it lies `offset` above every lower feather under it (each a height map of its vane) and `bodyOffset` above the scalp and the `collider` input. `stiffness` 1 rigid, lower bends; roots stay on the skin; deterministic on any thread count; full evaluation | `offset` (mappable, per feather: the gap kept over it), `bodyOffset` (mappable, per feather), `rankBy`, `direction`, `rankChannel`, `invert`, `iterations`, `stiffness`, `maxAngle`, `depth` (all mappable, per feather: its shaft's), `strength` (mappable, per feather), `seed` |
 | `Split` | Routes each strand (or guide: guides in, guides out) to one of four outputs `a`, `b`, `c`, `d`, by their weights' shares: in `random` mode by strand ID (stable: a thinner preview keeps each strand's output), in `map` mode by `select`, a 0-1 value per strand (a painted map, a channel) that picks the share it falls in (weights 1 1 0 0: under 0.5 to a, the rest to b). Every strand goes to exactly one output. Several feather designs on one set of shafts, or any look split by a map | `mode`, `weightA`-`weightD` (mappable: each strand's shares where it is), `select` (mappable), `seed` |
+
+**Feather Designs (design IDs, issue 178).** One node holds a groom's feather designs, each named
+and numbered, and every shaft grows the design whose ID it carries (`featherDesign`), however many
+designs there are. It is a Compound whose inner graph the core writes and reads
+(`engine/core/include/groomlab/feather_designs.h`: `featherDesignsParams`, `featherDesignsOf`), so
+maps, fitting and every host's graph editor treat it as any compound:
+
+`shafts` (Input) -> `pick` (**PickDesign**) -> `keep_<design>` (**KeepDesign**) -> `<design>` (the
+design's own Compound: Propagate with its shape, the nodes shaping its barbs) -> `merge`, `merge2`...
+-> the output.
+
+- **PickDesign** writes `featherDesign` on every shaft: `pickBy` `random` (by shaft ID, by the
+  `designs` shares, `id:share` each: `1:3 2:1`), `map` (`select`, a 0-1 value per shaft, falls
+  among the shares) or `channel` (the ID a channel of the shafts holds, rounded: a guide
+  attribute, a painted value). The node exposes `pickBy`, `channel` and `seed`.
+- **KeepDesign** passes on the shafts of design `id` alone.
+- A design's ID stays when others are added or taken away (`nextFeatherDesignId`: one above the
+  highest). Its barbs carry it (Propagate copies the shaft's channels), so nodes after can tell the
+  designs apart (`$featherDesign`); Merge numbers each design's feathers on from the last's.
+
+| Operator | What it does | Main parameters |
+| --- | --- | --- |
+| `PickDesign` | Gives every shaft the design it grows (`featherDesign`) | `pickBy`, `designs`, `select` (mappable), `channel`, `seed` |
+| `KeepDesign` | Keeps the shafts of one design, for its chain | `id` |
 
 **Designs and presets.** The presets `feathers_contour` (a rounded vane lying on the body, a few
 splits), `feathers_down` (short shafts, fluffy curly barbs all around), `feathers_flight` (a

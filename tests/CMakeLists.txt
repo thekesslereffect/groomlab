@@ -43,6 +43,8 @@ add_executable(groomlab_tests
     engine/core/test_strand_lod.cpp
     engine/core/test_expression.cpp
     engine/core/test_feathers.cpp
+    engine/core/test_feather_designs.cpp
+    engine/core/test_feather_pictures.cpp
     engine/core/test_feather_cards.cpp
     engine/core/test_geometry.cpp
     engine/core/test_golden.cpp

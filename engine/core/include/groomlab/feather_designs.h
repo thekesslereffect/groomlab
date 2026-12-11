@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+// Feather designs (issue 178): a groom's feather designs in one node, each shaft growing the
+// design whose ID it carries.
+//
+// The node is a Compound ("Feather Designs") whose inner graph this header writes and reads, so
+// everything a compound has (maps, fitting to a scalp, channels, the hosts' graph editors) holds
+// for it as it is:
+//
+//   shafts (Input) -> pick (PickDesign: each shaft's featherDesign) -> keep_<design> (KeepDesign:
+//   the shafts of that design's ID) -> <design> (a Compound: Propagate with its shape, the nodes
+//   shaping its barbs) -> merge, merge2... (Merge: every design's feathers) -> the output
+//
+// Each design is named (its Compound's name), numbered (its ID: the featherDesign value of the
+// shafts it grows, 1 and up, kept when others are added or taken away) and has a share of the
+// shafts (picked at random by shaft ID, or by a 0-1 map). Its barbs carry the ID on (Propagate
+// copies the shaft's channels), so nodes after can tell the designs apart.
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace groomlab {
+
+// The strand channel holding the design a shaft grows (PickDesign writes it; 0: none).
+constexpr const char* kFeatherDesignChannel = "featherDesign";
+
+// One design of a Feather Designs compound.
+struct FeatherDesignSlot {
+    std::string name;     // its Compound's name in the inner graph (letters, digits, _; not a letter first: _ added)
+    int id = 1;           // the featherDesign of the shafts it grows: 1 and up, one a design
+    double weight = 1.0;  // its share of the shafts (PickDesign's random and map picks)
+    std::string params;   // its Compound's params, JSON text: {"definition": {...}, exposed values...}
+};
+
+// How the shafts are shared out: PickDesign's pickBy ("random": by shaft ID, "map": by its
+// select param, "channel": the ID a channel of the shafts holds), the channel for "channel", the
+// seed for "random".
+struct FeatherDesignsSettings {
+    std::string pickBy = "random";
+    std::string channel = kFeatherDesignChannel;
+    std::int64_t seed = 0;
+};
+
+// PickDesign's `designs` text: "id:weight" a design, in order ("1:3 2:1"); and back (an id alone
+// has weight 1; ids below 1 and weights below 0 are GraphErrors).
+std::string designWeightsText(const std::vector<std::pair<int, double>>& weights);
+std::vector<std::pair<int, double>> parseDesignWeights(const std::string& text);
+
+// The Feather Designs compound's params as JSON text (its definition, and its exposed pickBy,
+// channel and seed set). GraphError for no design, a name or ID used twice, a name the inner graph
+// takes (shafts, pick, keep_..., merge...), an ID below 1, or a design's params with no definition.
+std::string featherDesignsParams(const std::vector<FeatherDesignSlot>& designs, const FeatherDesignsSettings& settings = {});
+
+// Whether a Compound's params (JSON text) are a Feather Designs compound's.
+bool isFeatherDesigns(const std::string& compoundParams);
+
+// The designs a Feather Designs compound's params hold, in order, and its settings. GraphError for
+// params that are not one.
+std::vector<FeatherDesignSlot> featherDesignsOf(const std::string& compoundParams, FeatherDesignsSettings* settings = nullptr);
+
+// The ID for a design added to `designs`: one above the highest (1 for none).
+int nextFeatherDesignId(const std::vector<FeatherDesignSlot>& designs);
+
+// `name` made a node name for a design (letters, digits and _; "_" before a digit first; "design"
+// for none), and one no other of `designs` has (name2, name3...).
+std::string featherDesignName(const std::vector<FeatherDesignSlot>& designs, const std::string& name);
+
+}  // namespace groomlab

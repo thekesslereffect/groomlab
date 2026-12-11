@@ -634,7 +634,7 @@ TEST(Propagate, WindAfterTheFeatherBlowsTheBarbsAndHoldsTheShaft) {
     EXPECT_GT(barbsMoved, 10u);
 }
 
-// ---- A drawn shape (issue 178: the Feather Creator) ---------------------------------------------
+// ---- A drawn shape (issue 178: the Feather Designer) ---------------------------------------------
 
 // The distance from (a, b) to a polyline.
 float distanceToCurve(const std::vector<FeatherPoint>& curve, float a, float b) {
@@ -661,7 +661,7 @@ FeatherShape twoVanes() {
 TEST(FeatherShape, TextRoundTrips) {
     FeatherShape shape = twoVanes();
     shape.flow.push_back({-1, {{0.3f, 0.0f}, {0.45f, 0.1f}}});
-    shape.notches.push_back({1, 0.4f});
+    shape.notches.push_back({1, 0.4f, 0.06f});
     shape.down = 0.2f;
     const std::string text = featherShapeToJson(shape);
     EXPECT_EQ(featherShapeFromJson(text), shape);
@@ -794,25 +794,41 @@ TEST(Propagate, ShapeFlowLinesSetTheAngle) {
 }
 
 TEST(Propagate, ShapeNotchesPartTheVane) {
+    // A notch halfway along the right outline: a gap of its width opens there, the tips still on
+    // the outline, and the vane is two splits; no splits asked for, so neither half gathers.
     OneShaft f;
     auto op = f.propagate();
+    op->params().set("count", std::int64_t{40});
     FeatherShape shape = twoVanes();
-    shape.notches.push_back({1, 0.5f});
+    shape.notches.push_back({1, 0.5f, 0.1f});
     op->params().set("shape", featherShapeToJson(shape));
-    const StrandsPtr out = f.run(*op);
-    std::set<float> leftClumps, rightClumps;
-    for (std::size_t s = 1; s < out->strandCount(); ++s) {
-        (channel(*out, "side", s) > 0 ? rightClumps : leftClumps).insert(channel(*out, "clumpId", s));
+    const FeatherOutline right(shape.right);
+    const FeatherPoint notch = right.pointAt(0.5f);
+    float outlineLength = 0.0f;
+    for (std::size_t i = 1; i < right.curve().size(); ++i) {
+        outlineLength += std::hypot(right.curve()[i][0] - right.curve()[i - 1][0], right.curve()[i][1] - right.curve()[i - 1][1]);
     }
+    auto nearest = [&](const StrandSet& out, std::set<float>* rightClumps, std::set<float>* leftClumps) {
+        float closest = std::numeric_limits<float>::infinity();
+        for (std::size_t s = 1; s < out.strandCount(); ++s) {
+            const bool onRight = channel(out, "side", s) > 0;
+            (onRight ? rightClumps : leftClumps)->insert(channel(out, "clumpId", s));
+            if (!onRight) continue;
+            const Vec3f tip = out.strandPoints(s)[out.strandPointCount(s) - 1];
+            EXPECT_LT(distanceToCurve(right.curve(), tip.x - 0.5f, tip.z - 1.0f), 1e-4f) << "tips stay on the outline";
+            closest = std::min(closest, std::hypot(tip.x - 0.5f - notch[0], tip.z - 1.0f - notch[1]));
+        }
+        return closest;
+    };
+    std::set<float> leftClumps, rightClumps;
+    const float gap = nearest(*f.run(*op), &rightClumps, &leftClumps);
+    EXPECT_GT(gap, 0.9f * 0.5f * 0.1f * outlineLength);
     EXPECT_EQ(leftClumps.size(), 1u);
     EXPECT_EQ(rightClumps.size(), 2u);
-    // Without the notch, one split a vane.
+    // Without the notch: a tip near where it was, one split a vane.
     op->params().set("shape", featherShapeToJson(twoVanes()));
-    const StrandsPtr plain = f.run(*op);
-    std::set<float> plainRight;
-    for (std::size_t s = 1; s < plain->strandCount(); ++s) {
-        if (channel(*plain, "side", s) > 0) plainRight.insert(channel(*plain, "clumpId", s));
-    }
+    std::set<float> plainLeft, plainRight;
+    EXPECT_LT(nearest(*f.run(*op), &plainRight, &plainLeft), 0.5f * 0.5f * 0.1f * outlineLength);
     EXPECT_EQ(plainRight.size(), 1u);
 }
 

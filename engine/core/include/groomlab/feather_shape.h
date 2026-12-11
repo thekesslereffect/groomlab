@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// A feather drawn flat (issue 178: the Feather Creator): its vanes' outlines, the barbs' flow,
+// A feather drawn flat (issue 178: the Feather Designer): its vanes' outlines, the barbs' flow,
 // the notches where the vane parts and the down zone, in the feather's own 2D space. A Propagate
 // node with a `shape` grows each shaft's barbs to reach the outline: a barb's length is where
 // its tip, curled as designed, lands on its vane's edge.
@@ -32,12 +32,15 @@ struct FeatherFlow {
     bool operator==(const FeatherFlow& o) const { return side == o.side && points == o.points; }
 };
 
-// Where a vane parts: the barbs whose tips reach its outline on either side of `at` gather into
-// different splits (Propagate's splitAmount gathers each).
+// Where a vane parts, as a V cut into its edge: the barbs whose tips reach the outline near `at`
+// turn away from it about their roots (their tips staying on the outline), leaving a gap of
+// `width` there that closes over three widths either side, and the barbs on either side fall into
+// different splits (clumpId).
 struct FeatherNotch {
-    int side = 1;      // -1 the left vane, +1 the right one
-    float at = 0.5f;   // the place on that vane's outline, 0 its start .. 1 its end, by arc length
-    bool operator==(const FeatherNotch& o) const { return side == o.side && at == o.at; }
+    int side = 1;         // -1 the left vane, +1 the right one
+    float at = 0.5f;      // the place on that vane's outline, 0 its start .. 1 its end, by arc length
+    float width = 0.04f;  // the gap at the edge, a share of the outline's length (0: a split alone)
+    bool operator==(const FeatherNotch& o) const { return side == o.side && at == o.at && width == o.width; }
 };
 
 struct FeatherShape {
@@ -61,11 +64,11 @@ struct FeatherShape {
 };
 
 // The shape as text: {"left": [[along, out], ...], "right": [...], "flow": [{"side": 1,
-// "points": [...]}], "notches": [{"side": -1, "at": 0.4}], "down": 0.2}, the parts it has only;
+// "points": [...]}], "notches": [{"side": -1, "at": 0.4, "width": 0.04}], "down": 0.2}, the parts it has only;
 // an empty shape is "".
 std::string featherShapeToJson(const FeatherShape& shape);
 // Blank text: the empty shape. Throws std::runtime_error for text that is not a shape. Out of
-// range values are clamped (out and down at least 0, a notch's at 0-1, a side's sign); points
+// range values are clamped (out and down at least 0, a notch's at 0-1 and width 0-0.5, a side's sign); points
 // that are not finite are dropped.
 FeatherShape featherShapeFromJson(const std::string& text);
 
@@ -83,6 +86,8 @@ public:
     // outline: `distance` along the ray (in its direction's lengths) and `at`, the place on the
     // outline (0 its start .. 1 its end, by arc length). False when the ray misses it.
     bool hit(float along, float dirAlong, float dirOut, float* distance, float* at) const;
+    // The point `share` of the way along the outline (0 its start .. 1 its end), by arc length.
+    FeatherPoint pointAt(float share) const;
     // The smooth curve, densely sampled (its first point the outline's first).
     const std::vector<FeatherPoint>& curve() const { return curve_; }
 

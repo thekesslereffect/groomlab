@@ -77,7 +77,7 @@ std::string featherShapeToJson(const FeatherShape& shape) {
     }
     if (!shape.notches.empty()) {
         json notches = json::array();
-        for (const FeatherNotch& n : shape.notches) notches.push_back({{"side", n.side}, {"at", n.at}});
+        for (const FeatherNotch& n : shape.notches) notches.push_back({{"side", n.side}, {"at", n.at}, {"width", n.width}});
         j["notches"] = std::move(notches);
     }
     if (shape.down > 0.0f) j["down"] = shape.down;
@@ -115,6 +115,11 @@ FeatherShape featherShapeFromJson(const std::string& text) {
             const auto at = static_cast<float>(n["at"].get<double>());
             if (!std::isfinite(at)) continue;
             notch.at = std::clamp(at, 0.0f, 1.0f);
+            if (n.contains("width")) {
+                if (!n["width"].is_number()) throw std::runtime_error("a notch's width must be a number");
+                const auto width = static_cast<float>(n["width"].get<double>());
+                notch.width = std::isfinite(width) ? std::clamp(width, 0.0f, 0.5f) : notch.width;
+            }
             shape.notches.push_back(notch);
         }
     }
@@ -165,6 +170,16 @@ bool FeatherOutline::hit(float along, float dirAlong, float dirOut, float* dista
     *distance = best;
     *at = bestAt;
     return true;
+}
+
+FeatherPoint FeatherOutline::pointAt(float share) const {
+    if (!valid()) return {0.0f, 0.0f};
+    const float s = std::clamp(share, 0.0f, 1.0f) * arc_.back();
+    const auto it = std::upper_bound(arc_.begin(), arc_.end(), s);
+    const std::size_t i = std::min(static_cast<std::size_t>(std::max<std::ptrdiff_t>(it - arc_.begin(), 1)), curve_.size() - 1);
+    const float span = arc_[i] - arc_[i - 1];
+    const float f = span > 0.0f ? std::clamp((s - arc_[i - 1]) / span, 0.0f, 1.0f) : 0.0f;
+    return {curve_[i - 1][0] + (curve_[i][0] - curve_[i - 1][0]) * f, curve_[i - 1][1] + (curve_[i][1] - curve_[i - 1][1]) * f};
 }
 
 // ---- FeatherFlowField -------------------------------------------------------------------------
