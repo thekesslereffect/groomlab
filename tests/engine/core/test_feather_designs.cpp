@@ -651,7 +651,7 @@ TEST(FeatherParts, EveryDesignHasTheSameControlsPartByPart) {
         else if (c.kind == "choice") EXPECT_NE(std::find(c.choices.begin(), c.choices.end(), v.get<std::string>()), c.choices.end()) << c.name;
         else ADD_FAILURE() << c.name << " is a " << c.kind;
     }
-    EXPECT_EQ(groups, (std::vector<std::string>{"Shaft", "Vane", "Down", "Afterfeather", "Color", "Pattern", "Iridescence"}));
+    EXPECT_EQ(groups, (std::vector<std::string>{"Shaft", "Vane", "Down", "Afterfeather", "Color", "Underside", "Pattern", "Iridescence"}));
     // A plain feather: no down, no afterfeather, no pattern.
     json v;
     ASSERT_TRUE(controlNamed(controls, "down", &v));
@@ -805,6 +805,39 @@ TEST(FeatherDesigns, TheDesignsAreNodesWiredIntoGrowFeathers) {
     EXPECT_THROW(featherDesignsIn(edit, "flight"), GraphError) << "not a Grow Feathers node";
     // Each design's map is the node's param map<id>; painted, it picks by maps.
     EXPECT_EQ(featherGuideGroups(edit), std::vector<std::string>{});
+}
+TEST(FeatherParts, ADesignsUndersideIsTheGroomsLook) {
+    // The Underside part sets the design's FeatherColor underside; the groom's look (what the hosts
+    // build their shading from) sees it through the design node wired into Grow Feathers.
+    json value;
+    ASSERT_TRUE(controlNamed(featherDesignControls(standardFeatherDesignParams()), "underAmount", &value));
+    EXPECT_EQ(value.get<double>(), 0.0);
+    const std::string pale =
+        withFeatherDesignValue(withFeatherDesignValue(standardFeatherDesignParams(), "underAmount", "0.6"), "underColor", "[0.9, 0.9, 0.85]");
+    ASSERT_TRUE(controlNamed(featherDesignControls(pale), "underAmount", &value));
+    EXPECT_DOUBLE_EQ(value.get<double>(), 0.6);
+
+    // A design made before the part was added (its controls without the underside's) is still a
+    // standard one, and setting its underside adds the control.
+    json older = json::parse(standardFeatherDesignParams());
+    older["definition"]["expose"].erase("underAmount");
+    older["definition"]["expose"].erase("underColor");
+    EXPECT_TRUE(isStandardFeatherDesign(older.dump()));
+    const json set = json::parse(withFeatherDesignValue(older.dump(), "underAmount", "0.4"));
+    EXPECT_EQ(set["definition"]["expose"]["underAmount"], "pattern.underStrength");
+
+    for (const auto& [design, underside] : {std::pair{standardFeatherDesignParams(), false}, std::pair{pale, true}}) {
+        json nodes = json::array({{{"name", "plumage"}, {"type", "GrowFeathers"}, {"params", {{"designs", 1}}}},
+                                  {{"name", "contour"}, {"type", "Compound"}, {"params", json::parse(marked(design))}}});
+        json links = json::array({{{"from", "contour"}, {"to", "plumage"}, {"input", designInput(1)}}});
+        GroomData data;
+        data.scalp = test::makeSphere(8, 16);
+        data.graphJson = json{{"nodes", nodes}, {"connections", links}, {"output", "plumage"}}.dump();
+        GroomSession session(data);
+        const HairLook look = session.hairLook();
+        EXPECT_EQ(look.underside, underside);
+        EXPECT_TRUE(look.colorsByRgb) << "a feather color: per point RGB";
+    }
 }
 
 }  // namespace

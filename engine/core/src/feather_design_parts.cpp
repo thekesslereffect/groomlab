@@ -85,6 +85,10 @@ const DesignControl kParts[] = {
     {"Color", "specular", "color.specular", "Shine", nullptr},
     {"Color", "roughness", "color.roughness", "Roughness", nullptr},
 
+    {"Underside", "underAmount", "pattern.underStrength", "Amount",
+     "How far the feather goes to its underside color seen from below (the vane's side toward the skin), 0-1 (0: the same both sides)"},
+    {"Underside", "underColor", "pattern.underColor", "Color", "The feather's color seen from below: pale flight feather undersides, a grey belly side"},
+
     {"Pattern", "pattern", "pattern.pattern", "Pattern", "A pattern on the vane: bars, chevrons, spots, a fringe, an eye (none: one color)"},
     {"Pattern", "patternAmount", "pattern.strength", "Amount", nullptr},
     {"Pattern", "patternMelanin", "pattern.melanin", "Melanin", "The pattern's darkness, 0-1"},
@@ -141,7 +145,8 @@ json standardDefinition() {
         node("pattern", "FeatherColor",
              {{"pattern", "none"}, {"melanin", 0.0}, {"dye", json::array({0.95, 0.95, 0.92})}, {"vanes", "both"}, {"count", 6.0},
               {"width", 0.42}, {"angle", 12.0}, {"sharpness", 0.75}, {"offsetRandom", 0.25}, {"scaleRandom", 0.08},
-              {"angleRandom", 4.0}, {"downColor", json::array({0.92, 0.91, 0.88})}, {"downStrength", 1.0}, {"iridescence", 0.0},
+              {"angleRandom", 4.0}, {"downColor", json::array({0.92, 0.91, 0.88})}, {"downStrength", 1.0}, {"underStrength", 0.0},
+              {"underColor", json::array({0.8, 0.78, 0.72})}, {"iridescence", 0.0},
               {"iridescenceColor", json::array({0.04, 0.45, 0.12})}, {"iridescenceShift", 0.22}, {"iridescenceOn", "all"}}, 7, 0),
         node("width", "Width", {{"width", 0.004}, {"profile", json::array({json::array({0, 1}), json::array({1, 0.3})})},
                                 {"randomness", 0.0}, {"tipTaper", 0.0}}, 8, 0),
@@ -215,7 +220,15 @@ std::set<std::string> linkSet(const json& definition) {
 bool standardParams(const json& params) {
     if (!params.is_object() || !params.contains("definition") || !params["definition"].is_object()) return false;
     const json& d = params["definition"];
-    return nodeTypes(d) == nodeTypes(standard()) && linkSet(d) == linkSet(standard()) && d.value("expose", json()) == standard()["expose"];
+    if (nodeTypes(d) != nodeTypes(standard()) || linkSet(d) != linkSet(standard())) return false;
+    // Its controls the standard's (one made before a part was added lacks that part's: an edit adds it).
+    const json expose = d.value("expose", json());
+    const json& all = standard()["expose"];
+    if (!expose.is_object()) return false;
+    for (const auto& [name, target] : expose.items()) {
+        if (!all.contains(name) || all[name] != target) return false;
+    }
+    return true;
 }
 
 json standardOrThrow(const std::string& designParams) {
@@ -373,6 +386,7 @@ std::string withFeatherDesignValue(const std::string& designParams, const std::s
         set = value;
     }
     params[name] = set;
+    params["definition"]["expose"][name] = part->target;  // (a design made before its part lacks it)
     return params.dump();
 }
 

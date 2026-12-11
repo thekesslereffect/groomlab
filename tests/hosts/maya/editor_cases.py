@@ -1298,7 +1298,7 @@ class GraphEditorTest(unittest.TestCase):
             def value(control):
                 return next(c["value"] for c in groomlab.feather_design_controls(self.groom, node, "feather") if c["name"] == control)
             self.assertEqual(sorted(panel.part_blocks),
-                             sorted(["Shaft", "Vane", "Down", "Afterfeather", "Color", "Pattern", "Iridescence"]))
+                             sorted(["Shaft", "Vane", "Down", "Afterfeather", "Color", "Underside", "Pattern", "Iridescence"]))
             self.assertTrue(panel.set_part("count", 24), panel.status.text())
             self.assertEqual(value("count"), 24)
             self.assertEqual(panel.part_control("count").value(), 24)

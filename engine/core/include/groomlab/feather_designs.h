@@ -127,7 +127,7 @@ std::string withFeatherVaneGroup(const std::string& designParams, int groupId);
 
 // One control of a design: an exposed param, under its part (group), with its value.
 struct FeatherDesignControl {
-    std::string group;        // the part: "Shaft", "Vane", "Down", "Afterfeather", "Color", "Pattern", "Iridescence"
+    std::string group;        // the part: "Shaft", "Vane", "Down", "Afterfeather", "Color", "Underside", "Pattern", "Iridescence"
     std::string name;         // the exposed param ("count")
     std::string label;        // what the designer shows ("Barbs")
     std::string description;  // its tip

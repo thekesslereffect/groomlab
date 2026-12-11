@@ -622,7 +622,9 @@ does. Ctrl+Z and Ctrl+Shift+Z in the window are the host's Undo and Redo.
   the barbs start and end), **Vane** (sides, barbs, length, asymmetry, angle, curl, lift, droop,
   splits, ruffle, frizz, barb width), **Down** (how far up, its barbs, length, curl, frizz, color),
   **Afterfeather** (the fluff at the base: barbs, length, reach, curl, frizz, barbules, the vane's
-  base unzipping, its color), **Color** (melanin, redness, dye, tip color, shine), **Pattern**
+  base unzipping, its color), **Color** (melanin, redness, dye, tip color, shine), **Underside** (the color
+  seen from below, the vane's side toward the skin, and how far it goes to it: pale flight
+  feather undersides, a grey belly side; every host's shading shows it), **Pattern**
   (none, bars, chevrons, spots, a fringe, an eye: its color, count, width, angle) and
   **Iridescence**. A slider's drag shows its barbs as it goes and is one undo step when released.
   Every design is the same feather, its parts set by these controls, not a type picked once: a

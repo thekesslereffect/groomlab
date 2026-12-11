@@ -572,7 +572,7 @@ class PipelineOpsTest(unittest.TestCase):
         self.assertTrue(fw.add_design(), fw.model.status)
         self.assertEqual(fw.model.design()["name"], "feather")
         self.assertEqual(sorted({c["group"] for c in fw.model.controls}),
-                         sorted(["Shaft", "Vane", "Down", "Afterfeather", "Color", "Pattern", "Iridescence"]))
+                         sorted(["Shaft", "Vane", "Down", "Afterfeather", "Color", "Underside", "Pattern", "Iridescence"]))
         self.assertTrue(fw.set_part("count", 24), fw.model.status)
         self.assertEqual(fw.part_value("count"), 24)
         fw.model.part = ("fluffCount", 10)  # (as a slider scrubbing it leaves it)

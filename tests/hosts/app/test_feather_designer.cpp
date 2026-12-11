@@ -236,7 +236,7 @@ TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
         }
         return nlohmann::json();
     };
-    for (const char* group : {"Shaft", "Vane", "Down", "Afterfeather", "Color", "Pattern", "Iridescence"}) {
+    for (const char* group : {"Shaft", "Vane", "Down", "Afterfeather", "Color", "Underside", "Pattern", "Iridescence"}) {
         EXPECT_NE(designer->partBlock(QString::fromLatin1(group)), nullptr) << group;
     }
     auto* barbs = qobject_cast<ValueSlider*>(designer->partControl(QStringLiteral("count")));

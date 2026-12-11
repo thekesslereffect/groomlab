@@ -429,7 +429,10 @@ bool Graph::forEachActiveUpstream(NodeId id, const ActiveNodeVisitor& visit, con
         if (!visit(path, *node.op)) return false;
         if (!node.op->forEachActiveInner(path.empty() ? prefix : path + "/", visit)) return false;
         for (std::size_t i = 0; i < specs.size() && i < node.inputs.size(); ++i) {
-            if (specs[i].type != PortType::Strands && specs[i].type != PortType::Curves) continue;
+            // (A Feather Design's nodes run in the Grow Feathers node it is wired into: theirs too.)
+            if (specs[i].type != PortType::Strands && specs[i].type != PortType::Curves &&
+                specs[i].type != PortType::FeatherDesign)
+                continue;
             if (!node.op->inputActive(i)) continue;
             if (!walk(node.inputs[i])) return false;
         }

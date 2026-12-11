@@ -249,7 +249,9 @@ public:
 
     bool forEachActiveInner(const std::string& prefix, const ActiveNodeVisitor& visit) const override {
         const auto d = definition();
-        if (!d || d->design) return true;  // (a design's inner nodes run in the Grow Feathers node)
+        if (!d) return true;
+        // (A design's inner nodes run in the Grow Feathers node it is wired into, its params as here:
+        // its looks, an underside or iridescence, are the groom's.)
         std::lock_guard<std::mutex> lock(d->mutex);
         applyExposed(*d);  // the inner params as they evaluate
         return d->doc->graph.forEachActiveUpstream(d->doc->output, visit, prefix);
