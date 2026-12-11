@@ -526,6 +526,31 @@ design's own Compound: Propagate with its shape, the nodes shaping its barbs) ->
 | `PickDesign` | Gives every shaft the design it grows (`featherDesign`) | `pickBy`, `designs`, `select` (mappable), `channel`, `seed` |
 | `KeepDesign` | Keeps the shafts of one design, for its chain | `id` |
 
+**The Feather Designer (app: GroomLab > Utilities > Feather Designer..., or the Designer button on
+a Feather Designs node's settings).** A window of its own, never modal, that draws a Feather
+Designs node's designs flat: the shaft up the middle (root at the bottom), the picked design's
+barbs as it grows them on one shaft of length 1 (in its own colors), and its drawn shape over them.
+Every drag shows its barbs as it goes and is one undo step when released.
+
+- **Outline:** drag a handle (red) to shape a vane; click the outline to add a handle, right-click
+  one to remove it (three stay). On a design with no drawn shape, a click starts one.
+- **Flow:** draw a stroke out from the shaft: the barbs near it bend along it (blue; its first
+  point stays on the shaft). Right-click it to remove it.
+- **Notch:** click the outline for a V gap between the barbs (orange); drag it along the outline,
+  the wheel over it widens it, right-click removes it.
+- **Down:** click or drag where the down zone ends (the dashed line); right-click it for none.
+- **Mirror** draws one vane for both (off: the left drawn on its own, from a copy). **Trace** draws
+  the shape from the barbs the design's params grow; **Clear** goes back to those params.
+- The side column picks the node and the design; **+** adds a design from a feather preset (the
+  next ID, fitted to the scalp), the bin removes the picked one (the last stays); the picked
+  design's **Name** and **Share** (its weight in PickDesign's `designs`) are edited under the list.
+
+Everything the canvas does is core (`engine/core/include/groomlab/feather_designer.h`: what a
+press hits, `featherShapeHit`; every edit, `moveFeatherOutlinePoint`, `addFeatherFlowLine`,
+`addFeatherNotch`, `setFeatherDown`...; the preview, `featherDesignPreview`; the trace,
+`traceFeatherShape`), so Maya's and Blender's canvases will edit alike; the app's window only draws
+it and sends the edits through the Feather Designs edits below (`setFeatherDesignShape`).
+
 **Designs and presets.** The presets `feathers_contour` (a rounded vane lying on the body, a few
 splits), `feathers_down` (short shafts, fluffy curly barbs all around), `feathers_flight` (a
 long, stiff, asymmetric vane) and `feathers_afterfeather` (a contour vane whose base turns to

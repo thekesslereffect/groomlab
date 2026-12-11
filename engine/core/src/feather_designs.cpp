@@ -212,6 +212,44 @@ std::vector<FeatherDesignSlot> featherDesignsOf(const std::string& compoundParam
     return out;
 }
 
+namespace {
+
+// The Propagates' params in a Compound's params (and its compounds'), to read or set in place.
+void propagatesIn(json& params, std::vector<json*>* out) {
+    if (!params.is_object() || !params.contains("definition") || !params["definition"].is_object()) return;
+    json& graph = params["definition"]["graph"];
+    if (!graph.is_object() || !graph.contains("nodes") || !graph["nodes"].is_array()) return;
+    for (json& node : graph["nodes"]) {
+        if (!node.is_object()) continue;
+        const std::string type = node.value("type", std::string());
+        if (type != "Propagate" && type != "Compound") continue;
+        if (!node.contains("params") || !node["params"].is_object()) node["params"] = json::object();
+        if (type == "Propagate") out->push_back(&node["params"]);
+        else propagatesIn(node["params"], out);
+    }
+}
+
+}  // namespace
+
+std::string featherShapeOf(const std::string& designParams) {
+    json params = parsed(designParams, "the design's params");
+    std::vector<json*> propagates;
+    propagatesIn(params, &propagates);
+    for (const json* p : propagates) {
+        return p->contains("shape") && (*p)["shape"].is_string() ? (*p)["shape"].get<std::string>() : std::string();
+    }
+    return {};
+}
+
+std::string withFeatherShape(const std::string& designParams, const std::string& shapeJson) {
+    json params = parsed(designParams, "the design's params");
+    std::vector<json*> propagates;
+    propagatesIn(params, &propagates);
+    if (propagates.empty()) throw GraphError("the design grows no barbs (no Propagate) to shape");
+    for (json* p : propagates) (*p)["shape"] = shapeJson;
+    return params.dump();
+}
+
 int nextFeatherDesignId(const std::vector<FeatherDesignSlot>& designs) {
     int most = 0;
     for (const FeatherDesignSlot& d : designs) most = std::max(most, d.id);

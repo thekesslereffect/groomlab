@@ -75,6 +75,7 @@ void MainWindow::buildPanels() {
     connect(params_, &ParamPanel::message, this, [this](const QString& text) { report(text); });
     connect(params_, &ParamPanel::paintParamRequested, this,
             [this](const std::string& node, const std::string& name) { paintParam(QString::fromStdString(node), QString::fromStdString(name)); });
+    connect(params_, &ParamPanel::featherDesignerRequested, this, [this](const std::string& node) { openFeatherDesigner(QString::fromStdString(node)); });
 
     graphParams_ = new ParamPanel();
     shell_->setPanelContent(AppShell::Panel::Node, tr("Node Settings"), theme::blue(), graphParams_);
@@ -83,6 +84,8 @@ void MainWindow::buildPanels() {
     connect(graphParams_, &ParamPanel::message, this, [this](const QString& text) { report(text); });
     connect(graphParams_, &ParamPanel::paintParamRequested, this,
             [this](const std::string& node, const std::string& name) { paintParam(QString::fromStdString(node), QString::fromStdString(name)); });
+    connect(graphParams_, &ParamPanel::featherDesignerRequested, this,
+            [this](const std::string& node) { openFeatherDesigner(QString::fromStdString(node)); });
 
     // The Properties dock's Groom workspace (main_window_properties.cpp: properties.json).
     buildProperties();

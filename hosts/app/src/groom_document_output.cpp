@@ -162,6 +162,70 @@ std::vector<std::string> GroomDocument::featherGuideGroups() {
     return groups;
 }
 
+std::vector<std::string> GroomDocument::featherDesignsNodes() const { return groomlab::featherDesignsNodes(GraphEdit(graph_.dump())); }
+
+std::vector<FeatherDesignSlot> GroomDocument::featherDesignsIn(const std::string& node) const {
+    try {
+        return groomlab::featherDesignsIn(GraphEdit(graph_.dump()), node);
+    } catch (const std::exception&) {
+        return {};  // (no such node, or not a Feather Designs node)
+    }
+}
+
+namespace {
+
+// A Feather Designs node's edit on the whole graph (the node graph may show a compound: the
+// scope comes back after), one undo step named `label`.
+std::string editFeatherDesigns(GroomDocument& doc, std::string& scope, const std::string& label, const std::function<void(GraphEdit&)>& run) {
+    const std::string open = scope;
+    scope.clear();
+    const std::string error = doc.editGraph(label, [&](json& g) {
+        GraphEdit edit(g.dump());
+        run(edit);
+        g = json::parse(edit.toJson());
+    });
+    scope = open;
+    return error;
+}
+
+}  // namespace
+
+std::string GroomDocument::setFeatherDesignShape(const std::string& node, const std::string& design, const std::string& shapeJson) {
+    return editFeatherDesigns(*this, scope_, "feather shape", [&](GraphEdit& e) { groomlab::setFeatherDesignShape(e, node, design, shapeJson); });
+}
+
+std::string GroomDocument::addFeatherDesign(const std::string& node, const std::string& design, const std::string& presetJson, double weight,
+                                            std::string* made) {
+    std::string fitted;
+    try {
+        fitted = presetGraphJson(presetJson, paramScalpSize(file().data.scalp.get(), session().groomScale()));
+    } catch (const std::exception& e) {
+        return "cannot read the feather design " + design + ": " + e.what();
+    }
+    std::string name;
+    const std::string error = editFeatherDesigns(*this, scope_, "add feather design",
+                                                 [&](GraphEdit& e) { name = groomlab::addFeatherDesign(e, node, {design, fitted}, weight); });
+    if (error.empty() && made) *made = name;
+    return error;
+}
+
+std::string GroomDocument::removeFeatherDesign(const std::string& node, const std::string& design) {
+    return editFeatherDesigns(*this, scope_, "remove feather design", [&](GraphEdit& e) { groomlab::removeFeatherDesign(e, node, design); });
+}
+
+std::string GroomDocument::renameFeatherDesign(const std::string& node, const std::string& design, const std::string& newName, std::string* given) {
+    std::string name;
+    const std::string error = editFeatherDesigns(*this, scope_, "rename feather design",
+                                                 [&](GraphEdit& e) { name = groomlab::renameFeatherDesign(e, node, design, newName); });
+    if (error.empty() && given) *given = name;
+    return error;
+}
+
+std::string GroomDocument::setFeatherDesignWeight(const std::string& node, const std::string& design, double weight) {
+    return editFeatherDesigns(*this, scope_, "feather design share",
+                              [&](GraphEdit& e) { groomlab::setFeatherDesignWeight(e, node, design, weight); });
+}
+
 std::string GroomDocument::addFeathers(const std::vector<std::pair<std::string, std::string>>& designs, const std::vector<double>& weights,
                                        const std::string& source, const std::string& group, std::string* made) {
     const MeshPtr& scalp = file().data.scalp;

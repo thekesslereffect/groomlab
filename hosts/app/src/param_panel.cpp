@@ -216,6 +216,17 @@ ParamPanel::ParamPanel(QWidget* parent) : QWidget(parent) {
     presets_->hide();
     connect(presets_, &QAbstractButton::clicked, this, [this] { showPresets(); });
     titleRow->addWidget(presets_);
+    designer_ = new RoundButton(this);
+    designer_->setObjectName(QStringLiteral("featherDesignerOpen"));
+    designer_->setText(tr("Designer"));
+    designer_->setDiameter(22);
+    designer_->setRadius(8.0);
+    designer_->setPadding(10);
+    designer_->setFontSize(11);
+    designer_->setToolTip(tr("Draw this node's feather designs in the Feather Designer"));
+    designer_->hide();
+    connect(designer_, &QAbstractButton::clicked, this, [this] { emit featherDesignerRequested(node_); });
+    titleRow->addWidget(designer_);
     layout->addLayout(titleRow);
     // The node's actions (buildActions): right under its title, outside the rows' scroll area.
     actions_ = new QWidget(this);
@@ -578,6 +589,7 @@ void ParamPanel::build() {
     scroll_->setVisible(spec != nullptr);
     upgrade_->hide();
     presets_->hide();
+    designer_->hide();
     type_.clear();
     buildActions();
     if (!spec) {
@@ -609,6 +621,10 @@ void ParamPanel::build() {
         upgrade_->show();
     }
     presets_->setVisible(spec->value("type", std::string()) == "Simulate");
+    {
+        const std::vector<std::string> designs = document_->featherDesignsNodes();
+        designer_->setVisible(std::find(designs.begin(), designs.end(), node_) != designs.end() && document_->scope().empty());
+    }
     description_->setText(QString::fromStdString(spec->value("description", std::string())));
     description_->setVisible(!description_->text().isEmpty());
     refreshNote();

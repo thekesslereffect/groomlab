@@ -1210,14 +1210,7 @@ void setFeatherDesignWeight(GraphEdit& edit, const std::string& node, const std:
 
 std::string featherDesignShape(const GraphEdit& edit, const std::string& node, const std::string& name) {
     const std::vector<FeatherDesignSlot> slots = featherDesignsIn(edit, node);
-    json params = json::parse(slots[designIndex(slots, node, name)].params);
-    std::vector<json*> propagates;
-    propagatesIn(params, &propagates);
-    for (const json* p : propagates) {
-        if (p->contains("shape") && (*p)["shape"].is_string()) return (*p)["shape"].get<std::string>();
-        return {};
-    }
-    return {};
+    return featherShapeOf(slots[designIndex(slots, node, name)].params);
 }
 
 void setFeatherDesignShape(GraphEdit& edit, const std::string& node, const std::string& name, const std::string& shapeJson) {
@@ -1231,12 +1224,11 @@ void setFeatherDesignShape(GraphEdit& edit, const std::string& node, const std::
     FeatherDesignsSettings settings;
     std::vector<FeatherDesignSlot> slots = featherDesignsIn(edit, node, &settings);
     FeatherDesignSlot& slot = slots[designIndex(slots, node, name)];
-    json params = json::parse(slot.params);
-    std::vector<json*> propagates;
-    propagatesIn(params, &propagates);
-    if (propagates.empty()) throw GraphError("the design '" + name + "' grows no barbs (no Propagate) to shape");
-    for (json* p : propagates) (*p)["shape"] = text;
-    slot.params = params.dump();
+    try {
+        slot.params = withFeatherShape(slot.params, text);
+    } catch (const GraphError& e) {
+        throw GraphError("the design '" + name + "': " + e.what());
+    }
     writeFeatherDesigns(edit, node, slots, settings);
 }
 

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+// GroomLab > Feather Designer... (issue 178): a feather drawn flat, its barbs growing live inside
+// the drawing, a window of its own, never modal. It edits the designs of the graph's Feather
+// Designs nodes (feather_designs.h, made by Add > Feathers): each design a feather the shafts
+// carrying its ID grow.
+//
+// Left, the canvas: the shaft up the middle (root at the bottom), the picked design's barbs as it
+// grows them on one shaft, and its drawn shape over them (feather_designer.h holds what a press
+// hits and every edit, so Maya's and Blender's canvases edit alike): the vanes' outlines (drag a
+// handle; Outline: click the outline to add one, right-click a handle to remove it), flow lines
+// (Flow: draw a stroke out from the shaft; right-click one to remove it), notches (Notch: click
+// the outline; the wheel over one widens it; right-click removes it) and the down zone's line
+// (Down: click or drag it). Mirror draws one vane for both. Trace draws the shape from the barbs
+// the design's params grow; Clear goes back to those params. Every drag shows its barbs as it
+// goes and is one undo step when released.
+//
+// Right: the Feather Designs node, its designs (Add one from a feather preset, Remove), and the
+// picked design's name and share of the shafts.
+
+#include <vector>
+
+#include <QPointF>
+#include <QString>
+#include <QWidget>
+
+#include "groomlab/feather_designer.h"
+#include "groomlab/feather_designs.h"
+
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QToolButton;
+class QCheckBox;
+
+namespace groomlab::app {
+
+class MainWindow;
+class ValueSlider;
+
+// The canvas: the preview's barbs under the shape's handles.
+class FeatherCanvas : public QWidget {
+    Q_OBJECT
+public:
+    enum class Tool { outline, flow, notch, down };
+
+    explicit FeatherCanvas(QWidget* parent = nullptr);
+    // The shape shown and edited (not while a drag runs), the barbs under it, whether it edits.
+    void setShape(const FeatherShape& shape);
+    void setPreview(FeatherPreview preview);
+    void setEditable(bool editable);
+    void setTool(Tool tool);
+    Tool tool() const { return tool_; }
+    const FeatherShape& shape() const { return shape_; }
+    const FeatherPreview& preview() const { return preview_; }
+    bool busy() const { return drag_.part != FeatherPart::none || stroking_; }
+
+    // Canvas space (feather_designer.h) to widget pixels and back; pixels a canvas unit.
+    QPointF toScreen(const CanvasPoint& p) const;
+    CanvasPoint fromScreen(const QPointF& at) const;
+    double scale() const;
+
+    QSize sizeHint() const override { return {460, 600}; }
+
+signals:
+    void edited(const groomlab::FeatherShape& shape);     // while a drag runs (the barbs follow)
+    void committed(const groomlab::FeatherShape& shape);  // an edit settled: one undo step
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+
+private:
+    float reach() const;  // a press's reach, canvas units
+    void frame();         // the view fitted to the shape and the barbs
+
+    FeatherShape shape_;
+    FeatherPreview preview_;
+    Tool tool_ = Tool::outline;
+    bool editable_ = false;
+    FeatherHit drag_;   // what a drag moves (part none: no drag)
+    bool moved_ = false;
+    bool stroking_ = false;
+    std::vector<CanvasPoint> stroke_;
+    float halfWidth_ = 0.5f;  // the canvas' x reaches -halfWidth_..halfWidth_
+};
+
+class FeatherDesignerWindow : public QWidget {
+    Q_OBJECT
+public:
+    explicit FeatherDesignerWindow(MainWindow* main, QWidget* parent = nullptr);
+
+    // Filled again from the document (its graph changed, another groom picked): the node and
+    // design picked stay when they still are.
+    void refresh();
+
+    // What its controls do (scripts and tests call them too). Each returns false (and says why in
+    // the status line) when it cannot.
+    bool pickNode(const QString& node);
+    bool pickDesign(int index);
+    bool setShape(const FeatherShape& shape);  // the picked design's drawn shape (empty: its params shape it)
+    bool trace();                              // the shape drawn from the barbs its params grow
+    bool clearShape();
+    bool setMirror(bool mirrored);
+    bool addDesign(const QString& preset);     // a feathers_<preset> design, the next ID
+    bool removeDesign();
+    bool renameDesign(const QString& name);
+    bool setShare(double share);
+
+    QString node() const { return node_; }
+    int selectedDesign() const { return selected_; }
+    const std::vector<FeatherDesignSlot>& designs() const { return designs_; }
+    FeatherCanvas* canvas() const { return canvas_; }
+    QString status() const;
+
+private:
+    void fillDesign();      // the picked design's box and the canvas
+    void showPreview(const FeatherShape& shape);
+    void say(const QString& text);
+
+    MainWindow* main_;
+    FeatherCanvas* canvas_ = nullptr;
+    QComboBox* nodes_ = nullptr;
+    QListWidget* list_ = nullptr;
+    QWidget* empty_ = nullptr;
+    QWidget* item_ = nullptr;
+    QLineEdit* name_ = nullptr;
+    ValueSlider* share_ = nullptr;
+    QLabel* id_ = nullptr;
+    QCheckBox* mirror_ = nullptr;
+    QComboBox* presets_ = nullptr;
+    QLabel* hint_ = nullptr;
+    QLabel* status_ = nullptr;
+    std::vector<QToolButton*> tools_;
+    QString node_;
+    std::vector<FeatherDesignSlot> designs_;
+    int selected_ = -1;
+    bool filling_ = false;
+};
+
+}  // namespace groomlab::app

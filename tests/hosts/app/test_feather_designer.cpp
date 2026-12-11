@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: Apache-2.0
+// GroomLab > Feather Designer... in the app (feather_designer_window.h, issue 178): a Feather
+// Designs node's designs drawn on the canvas (a drag, its barbs following, one undo step on
+// release), traced, cleared, mirrored, and the designs added, renamed, shared out and removed.
+
+#include <cstdlib>
+#include <filesystem>
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QListWidget>
+#include <QMouseEvent>
+#include <QToolButton>
+
+#include <gtest/gtest.h>
+
+#include "app_actions.h"
+#include "feather_designer_window.h"
+#include "groom_document.h"
+#include "groomlab/feather_designs.h"
+#include "main_window.h"
+
+namespace groomlab::app {
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string featherSample() {
+    const fs::path dir = fs::temp_directory_path() / "groomlab_app_feather_designer";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path copy = dir / "sample.groom";
+    fs::copy_file(fs::u8path(std::string(GROOMLAB_TEST_DATA) + "/strokes/strokes.groom"), copy, fs::copy_options::overwrite_existing);
+    return copy.u8string();
+}
+
+void mouse(QWidget* w, QEvent::Type type, const QPointF& at, Qt::MouseButton button = Qt::LeftButton) {
+    const Qt::MouseButtons held = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::MouseButtons(button);
+    QMouseEvent e(type, at, w->mapToGlobal(at), button, held, Qt::NoModifier);
+    QApplication::sendEvent(w, &e);
+}
+
+TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
+    MainWindow window;
+    window.resize(1280, 800);
+    ASSERT_TRUE(window.openGroom(QString::fromStdString(featherSample())));
+    GroomDocument* doc = window.document();
+
+    // No Feather Designs node yet: nothing to draw.
+    FeatherDesignerWindow* designer = window.openFeatherDesigner();
+    ASSERT_TRUE(designer);
+    EXPECT_TRUE(designer->designs().empty());
+    EXPECT_FALSE(designer->addDesign(QStringLiteral("contour")));
+
+    // Add > Feathers makes one: the open window shows its designs.
+    ASSERT_TRUE(window.addFeathers({QStringLiteral("contour"), QStringLiteral("down")}, false));
+    const std::vector<std::string> nodes = doc->featherDesignsNodes();
+    ASSERT_EQ(nodes.size(), 1u);
+    EXPECT_EQ(designer->node().toStdString(), nodes[0]);
+    ASSERT_EQ(designer->designs().size(), 2u);
+    EXPECT_EQ(designer->designs()[0].name, "contour");
+    EXPECT_EQ(designer->selectedDesign(), 0);
+    FeatherCanvas* canvas = designer->canvas();
+    EXPECT_TRUE(canvas->shape().empty()) << "grown from its params";
+    EXPECT_GT(canvas->preview().lines.size(), 10u);
+    designer->resize(940, 680);
+    designer->show();
+    QCoreApplication::processEvents();
+
+    // Trace: the shape drawn from its barbs, one undo step; Clear goes back.
+    ASSERT_TRUE(designer->trace()) << designer->status().toStdString();
+    EXPECT_FALSE(canvas->shape().empty());
+    EXPECT_NE(featherShapeOf(doc->featherDesignsIn(nodes[0])[0].params), "");
+    EXPECT_EQ(doc->undoText(), "Undo feather shape");
+    ASSERT_TRUE(designer->clearShape());
+    EXPECT_TRUE(canvas->shape().empty());
+    AppActions::bindings(window).at("edit.undo").trigger(nullptr, false);
+    EXPECT_FALSE(canvas->shape().empty()) << "an undo: the window follows";
+
+    // A click on an empty canvas starts a feather; a handle dragged moves, the barbs following
+    // as it goes and the edit landing (one undo step) when released.
+    ASSERT_TRUE(designer->clearShape());
+    const QPointF middle(canvas->width() / 2.0, canvas->height() / 2.0);
+    mouse(canvas, QEvent::MouseButtonPress, middle);
+    mouse(canvas, QEvent::MouseButtonRelease, middle);
+    ASSERT_FALSE(canvas->shape().empty());
+    const FeatherShape started = canvas->shape();
+    ASSERT_GE(started.right.size(), 3u);
+    const QPointF handle = canvas->toScreen({started.right[1][0], started.right[1][1]});
+    const QPointF wider = handle + QPointF(40.0, 0.0);
+    const std::size_t undoBefore = doc->undoIndex();
+    mouse(canvas, QEvent::MouseButtonPress, handle);
+    mouse(canvas, QEvent::MouseMove, (handle + wider) / 2.0);
+    mouse(canvas, QEvent::MouseMove, wider);
+    EXPECT_GT(canvas->shape().right[1][1], started.right[1][1]);
+    EXPECT_EQ(doc->undoIndex(), undoBefore) << "not while it drags";
+    mouse(canvas, QEvent::MouseButtonRelease, wider);
+    EXPECT_EQ(doc->undoIndex(), undoBefore + 1);
+    const FeatherShape saved = featherShapeFromJson(featherShapeOf(doc->featherDesignsIn(nodes[0])[0].params));
+    EXPECT_NEAR(saved.right[1][1], canvas->shape().right[1][1], 1e-4f);
+    float tipMost = 0.0f;
+    for (std::size_t i = 0; i < canvas->preview().lines.size(); ++i) {
+        if (canvas->preview().kinds[i] == FeatherPreview::barb) tipMost = std::max(tipMost, std::abs(canvas->preview().lines[i].back()[1]));
+    }
+    EXPECT_GT(tipMost, started.right[1][1]) << "the barbs reach the wider outline";
+
+    // A flow line drawn out from the shaft; Mirror off draws the left on its own.
+    designer->findChild<QToolButton*>(QStringLiteral("featherToolFlow"))->click();
+    const QPointF from = canvas->toScreen({0.5f, 0.0f}), to = canvas->toScreen({0.75f, 0.2f});
+    mouse(canvas, QEvent::MouseButtonPress, from);
+    for (int k = 1; k <= 8; ++k) mouse(canvas, QEvent::MouseMove, from + (to - from) * (k / 8.0));
+    mouse(canvas, QEvent::MouseButtonRelease, to);
+    EXPECT_EQ(canvas->shape().flow.size(), 1u);
+    ASSERT_TRUE(designer->setMirror(false));
+    EXPECT_FALSE(featherShapeMirrored(canvas->shape()));
+    EXPECT_FALSE(designer->findChild<QCheckBox*>(QStringLiteral("featherMirror"))->isChecked());
+
+    // The designs: one added from a preset (the next ID), renamed, its share set, removed.
+    ASSERT_TRUE(designer->addDesign(QStringLiteral("flight"))) << designer->status().toStdString();
+    ASSERT_EQ(designer->designs().size(), 3u);
+    EXPECT_EQ(designer->designs()[static_cast<std::size_t>(designer->selectedDesign())].name, "flight");
+    EXPECT_EQ(designer->designs()[2].id, 3);
+    ASSERT_TRUE(designer->renameDesign(QStringLiteral("primary")));
+    EXPECT_EQ(designer->designs()[2].name, "primary");
+    ASSERT_TRUE(designer->setShare(2.5));
+    EXPECT_DOUBLE_EQ(doc->featherDesignsIn(nodes[0])[2].weight, 2.5);
+    ASSERT_TRUE(designer->removeDesign());
+    EXPECT_EQ(designer->designs().size(), 2u);
+    ASSERT_TRUE(designer->pickDesign(1));
+    EXPECT_EQ(designer->designs()[1].name, "down");
+
+    if (const char* grab = std::getenv("GROOMLAB_APP_GRAB")) {  // a picture of the window to look at
+        ASSERT_TRUE(designer->pickDesign(0));
+        FeatherShape shape = canvas->shape();
+        addFeatherNotch(shape, 1, 0.62f);
+        setFeatherNotchWidth(shape, 0, 0.08f);
+        setFeatherDown(shape, 0.22f);
+        ASSERT_TRUE(designer->setShape(shape));
+        QCoreApplication::processEvents();
+        designer->grab().save(QString::fromUtf8(grab) + QStringLiteral("/feather_designer_app.png"));
+        // A colored design, its shape traced from its barbs.
+        ASSERT_TRUE(designer->addDesign(QStringLiteral("barred")));
+        ASSERT_TRUE(designer->trace());
+        QCoreApplication::processEvents();
+        designer->grab().save(QString::fromUtf8(grab) + QStringLiteral("/feather_designer_barred.png"));
+    }
+}
+
+}  // namespace
+}  // namespace groomlab::app
