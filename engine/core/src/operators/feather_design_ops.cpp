@@ -42,6 +42,45 @@ int pickShare(const std::vector<std::pair<int, double>>& designs, double total, 
     return last;  // (x 1: the last with a share)
 }
 
+// A shaft's pick on a transition: the design it grows, the other design (0: none) and how far its
+// shape morphs toward it.
+struct Pick {
+    int id = 0, toward = 0;
+    float morph = 0.0f;
+};
+
+// Between designs `a` (below) and `b`, `t` of the way across their transition (0..1): b with
+// chance t (by the shaft's own random `r`), each morphing toward the other as far as it is across.
+Pick across(int a, int b, double t, double r) {
+    if (t <= 0.0) return {a, 0, 0.0f};
+    if (t >= 1.0) return {b, 0, 0.0f};
+    if (r < t) return {b, a, static_cast<float>(1.0 - t)};
+    return {a, b, static_cast<float>(t)};
+}
+
+// pickBy map: where `x` falls among the shares, a transition `blend` wide (of the whole 0-1, at
+// most each side's share) at each border between two designs.
+Pick pickMap(const std::vector<std::pair<int, double>>& designs, double total, double x, double blend, double r) {
+    const int id = pickShare(designs, total, x);
+    if (!(blend > 0.0) || !(total > 0.0)) return {id, 0, 0.0f};
+    // The borders (as 0-1) and the designs either side, with their shares.
+    const double at = std::clamp(x, 0.0, 1.0);
+    double edge = 0.0, before = 0.0;
+    int below = 0;
+    for (const auto& [design, weight] : designs) {
+        if (weight <= 0.0) continue;
+        const double share = weight / total;
+        if (below != 0) {
+            const double half = std::min({0.5 * blend, 0.5 * before, 0.5 * share});
+            if (half > 0.0 && std::abs(at - edge) < half) return across(below, design, (at - (edge - half)) / (2.0 * half), r);
+        }
+        below = design;
+        before = share;
+        edge += share;
+    }
+    return {id, 0, 0.0f};
+}
+
 class PickDesignOp : public Operator {
 public:
     std::string typeName() const override { return op::kPickDesign; }
@@ -49,7 +88,9 @@ public:
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Strands}; }
-    std::vector<ChannelWrite> channelWrites() const override { return {{kFeatherDesignChannel, ""}}; }
+    std::vector<ChannelWrite> channelWrites() const override {
+        return {{kFeatherDesignChannel, ""}, {kFeatherMorphToChannel, ""}, {kFeatherMorphChannel, ""}};
+    }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             notAnimatable({"pickBy", std::string("random"),
@@ -71,7 +112,13 @@ public:
                            "painted value)"})
                 .readsChannel()
                 .when("pickBy", {"channel"}),
-            notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv().when("pickBy", {"random"}),
+            notAnimatable({"blend", 0.0,
+                           "How wide the change from one design to the next (map: of select's 0-1; channel: of the "
+                           "way from one ID to the next, a painted 1.5 halfway). Within it the shafts mix the two "
+                           "and their drawn shapes morph from one to the other (0: a sharp border)"})
+                .range(0, 1)
+                .when("pickBy", {"map", "channel"}),
+            notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv(),
         };
     }
 
@@ -79,49 +126,61 @@ public:
         const StrandsPtr in = curvesOf(inputs, op::kPickDesign);
         const std::string pickBy = params().getString("pickBy");
         auto out = std::make_shared<StrandSet>(*in);
-        std::vector<float>* designs = out->mutableStrandChannel(kFeatherDesignChannel);
-        if (!designs) designs = &out->addStrandChannel(kFeatherDesignChannel, 0.0f);
         const std::size_t n = in->strandCount();
+        const double blend = std::clamp(params().getDouble("blend"), 0.0, 1.0);
+        const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
+        const std::vector<StrandId>& ids = in->ids();
+        // Each shaft's own random (its design's pick, and its side of a transition).
+        auto random = [&](std::size_t s, std::uint64_t salt) { return unitFloat(hashCombine(ids[s], seed ^ salt)); };
+        std::vector<Pick> picks(n);
         if (pickBy == "channel") {
             const std::string name = params().getString("channel");
             const std::vector<float>* from = in->strandChannel(name);
-            if (!from) {
-                ctx.note("No channel '" + name + "' on the shafts: none grows a design");
-                std::fill(designs->begin(), designs->end(), 0.0f);
-            } else if (from != in->strandChannel(kFeatherDesignChannel)) {
-                for (std::size_t s = 0; s < n; ++s) {
-                    const float v = (*from)[s];
-                    (*designs)[s] = std::isfinite(v) ? std::max(0.0f, std::round(v)) : 0.0f;
-                }
-            } else {
-                for (float& v : *designs) v = std::isfinite(v) ? std::max(0.0f, std::round(v)) : 0.0f;
+            if (!from) ctx.note("No channel '" + name + "' on the shafts: none grows a design");
+            for (std::size_t s = 0; s < n && from; ++s) {
+                const float v = (*from)[s];
+                if (!std::isfinite(v) || v <= 0.0f) continue;
+                // A whole ID; between two, the nearer (blend: a transition across the middle).
+                const double below = std::floor(v), f = v - below;
+                const double t = blend > 0.0 ? std::clamp((f - (0.5 - 0.5 * blend)) / blend, 0.0, 1.0) : (f < 0.5 ? 0.0 : 1.0);
+                picks[s] = across(static_cast<int>(below), static_cast<int>(below) + 1, t, random(s, 0xB1E9Dull));
             }
-            return StrandsPtr(out);
-        }
-        if (pickBy != "random" && pickBy != "map") throw GraphError("PickDesign: pickBy must be random, map or channel");
-        std::vector<std::pair<int, double>> shares;
-        try {
-            shares = parseDesignWeights(params().getString("designs"));
-        } catch (const GraphError& e) {
-            throw GraphError(std::string("PickDesign: ") + e.what());
-        }
-        double total = 0.0;
-        for (const auto& [id, weight] : shares) total += weight;
-        if (!(total > 0.0)) ctx.note("No design has a share: none grows");
-        if (pickBy == "random") {
-            const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
-            const std::vector<StrandId>& ids = in->ids();
-            parallelFor(0, n, [&](std::size_t s) {
-                const double x = unitFloat(hashCombine(ids[s], seed ^ 0xDE5161ull));
-                (*designs)[s] = static_cast<float>(pickShare(shares, total, x));
-            }, 4096);
         } else {
-            const ScalarField select(params(), "select", scalpOf(ctx));
-            select.validate(*in);
-            parallelFor(0, n, [&](std::size_t s) {
-                const float x = select.at(*in, s);
-                (*designs)[s] = static_cast<float>(pickShare(shares, total, std::isfinite(x) ? x : 0.0));
-            }, 4096);
+            if (pickBy != "random" && pickBy != "map") throw GraphError("PickDesign: pickBy must be random, map or channel");
+            std::vector<std::pair<int, double>> shares;
+            try {
+                shares = parseDesignWeights(params().getString("designs"));
+            } catch (const GraphError& e) {
+                throw GraphError(std::string("PickDesign: ") + e.what());
+            }
+            double total = 0.0;
+            for (const auto& [id, weight] : shares) total += weight;
+            if (!(total > 0.0)) ctx.note("No design has a share: none grows");
+            if (pickBy == "random") {
+                parallelFor(0, n, [&](std::size_t s) { picks[s].id = pickShare(shares, total, random(s, 0xDE5161ull)); }, 4096);
+            } else {
+                const ScalarField select(params(), "select", scalpOf(ctx));
+                select.validate(*in);
+                parallelFor(0, n, [&](std::size_t s) {
+                    const float x = select.at(*in, s);
+                    picks[s] = pickMap(shares, total, std::isfinite(x) ? x : 0.0, blend, random(s, 0xB1E9Dull));
+                }, 4096);
+            }
+        }
+        auto channel = [&](const char* name) {
+            std::vector<float>* c = out->mutableStrandChannel(name);
+            return c ? c : &out->addStrandChannel(name, 0.0f);
+        };
+        std::vector<float>& designs = *channel(kFeatherDesignChannel);
+        for (std::size_t s = 0; s < n; ++s) designs[s] = static_cast<float>(std::max(picks[s].id, 0));
+        // The transitions (with a blend, or to clear an earlier pick's).
+        if (blend > 0.0 || in->strandChannel(kFeatherMorphToChannel) || in->strandChannel(kFeatherMorphChannel)) {
+            std::vector<float>& toward = *channel(kFeatherMorphToChannel);
+            std::vector<float>& morph = *channel(kFeatherMorphChannel);
+            for (std::size_t s = 0; s < n; ++s) {
+                toward[s] = static_cast<float>(std::max(picks[s].toward, 0));
+                morph[s] = picks[s].toward > 0 ? picks[s].morph : 0.0f;
+            }
         }
         return StrandsPtr(out);
     }

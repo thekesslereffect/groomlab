@@ -60,6 +60,10 @@ nodes after it: Noise, Curl, Width, HairColor, FeatherColor, Clump and Cards all
   (`groomlab.add_feathers(groom, ["contour", "down"], weights=[3, 1])`): one **Feather Designs**
   node holds them all, as many as you like, each numbered, and gives each its share of the
   feathers (at random by feather, by a painted map, or by a value the guides carry).
+- **Transitions between designs:** with a map or a value picking the designs, the Feather Designs
+  node's **Blend** widens each border into a transition: across it the feathers mix the two
+  designs, and drawn feathers change shape gradually from one design's outline to the next (a
+  painted 1.5 is halfway from design 1 to design 2). Each feather keeps its own design's colors.
 
 **Drawing a feather: the Feather Designer.** In the standalone app, Maya and Blender, **GroomLab >
 Utilities > Feather Designer...** (or the Feather Designs node's **Designer** button) opens a window where

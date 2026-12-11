@@ -4,6 +4,8 @@
 //   feather_shape.svg   a vane grown from lengthProfile (its tips miss the outline one would draw)
 //                       beside drawn shapes (tips on the outline; flow lines, a notch, a down zone)
 //   feather_designs.svg a Feather Designs node: shafts sharing two drawn designs by ID
+//   feather_transition.svg a row of shafts painted from design 1 to design 2: a sharp border,
+//                       then blend 1 (the shafts mixing and their shapes morphing across)
 //   feather_flow.svg    one drawn vane with no flow lines, one, three, and three that curl more
 //                       toward the tip: how the barbs turn root to tip
 // Skipped without it.
@@ -321,6 +323,85 @@ TEST(FeatherPictures, Designs) {
     }
     svg.text({0.15f, 0.3f}, "Feather Designs: covert (1, teal) 2 : flight (2, orange) 1, by shaft ID");
     svg.write(dir / "feather_designs.svg");
+}
+
+TEST(FeatherPictures, Transition) {
+    const std::filesystem::path dir = pictureFolder();
+    if (dir.empty()) GTEST_SKIP() << "set GROOMLAB_FEATHER_PICTURES to a folder to write the pictures";
+    std::filesystem::create_directories(dir);
+    auto design = [](const FeatherShape& shape, int count) {
+        const json definition = {
+            {"graph",
+             {{"version", 1},
+              {"nodes",
+               json::array({{{"name", "shafts"}, {"type", "Input"}, {"params", {{"name", "shafts"}, {"type", "Curves"}}}},
+                            {{"name", "propagate"},
+                             {"type", "Propagate"},
+                             {"params",
+                              {{"count", count},
+                               {"segments", 8},
+                               {"droop", 0.0},
+                               {"lengthRandom", 0.0},
+                               {"angleRandom", 0.0},
+                               {"shape", featherShapeToJson(shape)}}}}})},
+              {"connections", json::array({{{"from", "shafts"}, {"to", "propagate"}, {"input", "shafts"}}})},
+              {"output", "propagate"}}},
+            {"inputs", json::array({{{"name", "shafts"}, {"type", "Curves"}}})}};
+        return json{{"definition", definition}}.dump();
+    };
+    // A round covert, and a long slim flight feather with a notch and curling flow.
+    FeatherShape round;
+    round.right = {{0.1f, 0.0f}, {0.35f, 0.33f}, {0.8f, 0.24f}, {1.02f, 0.0f}};
+    round.down = 0.22f;
+    FeatherShape slim;
+    slim.left = {{0.1f, 0.0f}, {0.5f, 0.06f}, {1.02f, 0.0f}};
+    slim.right = {{0.1f, 0.0f}, {0.4f, 0.16f}, {0.85f, 0.14f}, {1.05f, 0.0f}};
+    slim.flow = {{1, {{0.3f, 0.0f}, {0.4f, 0.1f}, {0.5f, 0.15f}}}, {1, {{0.8f, 0.0f}, {0.92f, 0.07f}, {1.0f, 0.1f}}}};
+    slim.notches = {{1, 0.6f, 0.06f}};
+    std::vector<FeatherDesignSlot> designs(2);
+    designs[0] = {"covert", 1, 1.0, design(round, 24)};
+    designs[1] = {"flight", 2, 1.0, design(slim, 30)};
+
+    MeshPtr scalp = test::makePlane(8, 12.0f);
+    constexpr int kShafts = 14;
+    Svg svg(13.0f, 4.6f, 90.0f);
+    const char* colors[] = {"#888", "#2a8a7a", "#d0702a"};
+    for (const double blend : {0.0, 1.0}) {
+        FeatherDesignsSettings settings;
+        settings.pickBy = "channel";
+        settings.channel = "tract";
+        settings.blend = blend;
+        const std::unique_ptr<Operator> node = operatorFromJson(op::kCompound, featherDesignsParams(designs, settings));
+        // The row, painted 1 at the left to 2 at the right.
+        auto shafts = std::make_shared<StrandSet>();
+        std::vector<float> tract;
+        for (int i = 0; i < kShafts; ++i) {
+            const Vec3f root{0.0f, 0.0f, 0.5f + 0.9f * static_cast<float>(i)};
+            std::vector<Vec3f> pts;
+            for (int k = 0; k <= 6; ++k) pts.push_back(root + Vec3f{0.32f * static_cast<float>(k), 0.0f, 0.0f});
+            shafts->addStrand(static_cast<StrandId>(i + 1) * 7919u, pts, std::vector<float>(pts.size(), 0.01f), scalp->closestPoint(root).root);
+            tract.push_back(1.0f + static_cast<float>(i) / static_cast<float>(kShafts - 1));
+        }
+        shafts->addStrandChannel("tract", 0.0f) = tract;
+        ExternalInputs ext;
+        ext.set("scalp", scalp, 1);
+        EvalContext ctx;
+        ctx.externals = &ext;
+        const StrandsPtr out = valueAs<StrandsPtr>(node->evaluate(ctx, {Value(StrandsPtr(shafts))}));
+        const float y0 = blend > 0.0 ? 4.4f : 2.2f;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            std::vector<Flat> pts;
+            for (std::size_t i = 0; i < out->strandPointCount(s); ++i) {
+                const Vec3f& p = out->strandPoints(s)[i];
+                pts.push_back({p.z, y0 - p.x});
+            }
+            const int d = static_cast<int>(channelAt(*out, kFeatherDesignChannel, s));
+            svg.line(pts, colors[d >= 0 && d <= 2 ? d : 0], channelAt(*out, "isShaft", s) > 0.5f ? 1.6f : 0.7f, {}, 0.9f);
+        }
+        svg.text({0.1f, y0 - 1.95f}, blend > 0.0 ? "blend 1: mixed and morphed from covert (teal) to flight (orange)"
+                                                  : "blend 0: a sharp border", 13.0f);
+    }
+    svg.write(dir / "feather_transition.svg");
 }
 
 }  // namespace

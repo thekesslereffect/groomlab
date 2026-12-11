@@ -18,11 +18,14 @@
 #include <cstdio>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <nlohmann/json.hpp>
 
 #include "groomlab/color_patterns.h"
 #include "groomlab/curve.h"
+#include "groomlab/feather_designs.h"
 #include "groomlab/feather_shape.h"
 #include "groomlab/feathers.h"
 #include "groomlab/field.h"
@@ -145,6 +148,17 @@ FeatherShape shapeOf(const ParamSet& params) {
         throw GraphError(std::string("Propagate: shape: ") + e.what());
     }
 }
+
+// A drawn shape as Propagate reads it: the shape, its vanes' outlines and its flow lines; or one
+// morphed `w` of the way toward another design's (a shaft on a transition between designs).
+struct ShapeParts {
+    FeatherShape shape;
+    FeatherOutline left, right;
+    FeatherFlowField flow;
+    explicit ShapeParts(const FeatherShape& s) : shape(s), left(s.outline(-1)), right(s.outline(1)), flow(s) {}
+    ShapeParts(const FeatherShape& a, const FeatherShape& b, float w)
+        : shape(featherShapeBlend(a, b, w)), left(shape.outline(-1)), right(shape.outline(1)), flow(a, b, w) {}
+};
 
 // Whether a shape grows down: its down zone ends past where a vane's barbs begin.
 bool shapeHasDown(const FeatherShape& shape) {
@@ -328,6 +342,12 @@ public:
                       "length, lengthProfile, asymmetry and down are its own (empty: the params shape the feather)"}
                 .in("Shape")
                 .adv(),
+            notAnimatable({"morphShapes", std::string(""),
+                           "The other designs' drawn shapes, by design ID (JSON: {\"2\": shape}; Feather Designs "
+                           "writes it): a shaft on a transition between designs (its featherMorphTo and featherMorph, "
+                           "PickDesign's) grows this shape morphed that far toward the other design's"})
+                .in("Shape")
+                .adv(),
             ParamSpec{"splits", 0.0, "Groups per vane: neighbouring barbs gather into about this many groups, as in a "
                                      "ruffled feather (0 or 1: none); written to clumpId (mappable, per shaft)"}
                 .atLeast(0)
@@ -443,8 +463,36 @@ public:
         // A drawn shape: each vane's outline (around: the right's), and the flow lines' angles.
         const FeatherShape shape = shapeOf(params());
         const bool shaped = !shape.empty();
-        const FeatherOutline leftOutline(shape.outline(-1)), rightOutline(shape.outline(1));
-        const FeatherFlowField flow(shape);
+        // Each shaft's: the shape, or on a transition between designs morphed toward the other's
+        // (in 32 steps, each made once).
+        const ShapeParts own(shape);
+        std::vector<const ShapeParts*> partsOf(in->strandCount(), &own);
+        std::map<std::int64_t, std::unique_ptr<const ShapeParts>> morphs;
+        const std::string morphText = params().getString("morphShapes");
+        const std::vector<float>* morphTo = in->strandChannel(kFeatherMorphToChannel);
+        const std::vector<float>* morphBy = in->strandChannel(kFeatherMorphChannel);
+        if (shaped && !morphText.empty() && morphTo && morphBy) {
+            std::map<int, FeatherShape> others;
+            try {
+                const nlohmann::json j = nlohmann::json::parse(morphText);
+                for (auto it = j.begin(); it != j.end(); ++it) {
+                    if (it.value().is_string()) others[std::stoi(it.key())] = featherShapeFromJson(it.value().get<std::string>());
+                }
+            } catch (const std::exception& e) {
+                throw GraphError(std::string("Propagate: morphShapes: ") + e.what());
+            }
+            constexpr int kSteps = 32;
+            for (std::size_t s = 0; s < partsOf.size(); ++s) {
+                const int to = static_cast<int>(std::lround((*morphTo)[s]));
+                const auto other = others.find(to);
+                const float by = std::isfinite((*morphBy)[s]) ? std::clamp((*morphBy)[s], 0.0f, 1.0f) : 0.0f;
+                const int step = static_cast<int>(std::lround(by * kSteps));
+                if (to <= 0 || other == others.end() || other->second.empty() || step <= 0) continue;
+                std::unique_ptr<const ShapeParts>& made = morphs[static_cast<std::int64_t>(to) * (kSteps + 1) + step];
+                if (!made) made = std::make_unique<const ShapeParts>(shape, other->second, static_cast<float>(step) / kSteps);
+                partsOf[s] = made.get();
+            }
+        }
 
         // Each shaft's numbers, read at it (mappable, per shaft; a number: the same for every shaft).
         const char* const perShaft[] = {"start", "end", "asymmetry", "curl", "lift", "droop", "splits", "splitAmount",
@@ -500,12 +548,13 @@ public:
         parallelFor(0, shaftCount, [&](std::size_t s) {
             const std::size_t n = in->strandPointCount(s);
             const ShaftNumbers& numbersHere = numbers[s];
+            const ShapeParts& parts = *partsOf[s];  // (its shape: morphed on a transition)
             const float start = numbersHere.start, end = numbersHere.end, asymmetry = numbersHere.asymmetry;
             const float curl = numbersHere.curl, lift = numbersHere.lift, droop = numbersHere.droop;
             const float splits = numbersHere.splits, lengthRandom = numbersHere.lengthRandom;
             const float angleRandom = numbersHere.angleRandom, downTo = numbersHere.downTo, downLength = numbersHere.downLength;
             const float downCurl = numbersHere.downCurl, downFrizz = numbersHere.downFrizz;
-            const bool shaftDown = shaped ? shapeHasDown(shape) : numbersHere.hasDown();
+            const bool shaftDown = shaped ? shapeHasDown(parts.shape) : numbersHere.hasDown();
             const int perDown = shaftDown ? (around ? 2 * downCount : downCount) : 0;
             if (n < 2 || perVane + perDown == 0) return;
             const float shaftLength = arcLength(in->strandPoints(s), n);
@@ -521,14 +570,14 @@ public:
                 const float sideScale = side < 0 ? 1.0f - asymmetry : side > 0 ? 1.0f + asymmetry : 1.0f;
                 // Where the vane's barbs grow along the shaft: from `from` (the down zone's to
                 // `downTo`, then the vane's) to `to`. A shape's vane runs where its outline does.
-                const FeatherOutline& outline = side < 0 ? leftOutline : rightOutline;
+                const FeatherOutline& outline = side < 0 ? parts.left : parts.right;
                 float from = start, to = end, vaneDownTo = downTo;
                 bool vaneDown = shaftDown;
                 if (shaped) {
                     from = std::clamp(outline.from(), 0.0f, 1.0f);
                     to = std::clamp(outline.to(), 0.0f, 1.0f);
-                    vaneDown = outline.valid() && shape.down > from;
-                    vaneDownTo = vaneDown ? std::min(shape.down, to) : from;
+                    vaneDown = outline.valid() && parts.shape.down > from;
+                    vaneDownTo = vaneDown ? std::min(parts.shape.down, to) : from;
                     if (!outline.valid()) to = from;  // (no vane: no barbs)
                 }
                 const float vaneFrom = vaneDown ? vaneDownTo : from;
@@ -541,7 +590,7 @@ public:
                 };
                 // (A barb the flow lines turn: `turn` set, `turned` true.)
                 auto flowAt = [&](float u, float* angle, float* bend, FeatherFlowField::Turn* turn, bool* turned) {
-                    *turned = shaped && flow.at(side, u, paramsAt, angle, turn);
+                    *turned = shaped && parts.flow.at(side, u, paramsAt, angle, turn);
                     if (!*turned) paramsAt(u, angle, bend);
                 };
                 // A shape's barb as long as puts its tip, curled as designed, on the outline (its
@@ -559,7 +608,7 @@ public:
                 // width at it, closing over three widths either side) and its length found again.
                 auto partAtNotches = [&](Barb& b) {
                     float at = b.outlineAt;
-                    for (const FeatherNotch& notch : shape.notches) {
+                    for (const FeatherNotch& notch : parts.shape.notches) {
                         if ((side != 0 && notch.side != side) || !(notch.width > 0.0f)) continue;
                         const float reach = 3.0f * notch.width, d = b.outlineAt - notch.at;
                         if (std::abs(d) >= reach) continue;
@@ -654,7 +703,7 @@ public:
                 auto notchBefore = [&](std::size_t k) {
                     const float a = plan.barbs[k - 1].outlineAt, c = plan.barbs[k].outlineAt;
                     if (!shaped || a < 0.0f || c < 0.0f) return false;
-                    for (const FeatherNotch& notch : shape.notches) {
+                    for (const FeatherNotch& notch : parts.shape.notches) {
                         if (side != 0 && notch.side != side) continue;
                         if (std::min(a, c) < notch.at && notch.at <= std::max(a, c)) return true;
                     }

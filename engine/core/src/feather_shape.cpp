@@ -194,6 +194,50 @@ FeatherPoint FeatherOutline::pointAt(float share) const {
 
 constexpr float kHalfTurn = 3.14159265f;
 
+namespace {
+
+// `count` points evenly along a vane's outline curve (by arc length), its first and last kept.
+std::vector<FeatherPoint> resampled(const std::vector<FeatherPoint>& points, std::size_t count) {
+    const FeatherOutline outline(points);
+    if (!outline.valid()) return {};
+    std::vector<FeatherPoint> out;
+    for (std::size_t i = 0; i < count; ++i) out.push_back(outline.pointAt(static_cast<float>(i) / static_cast<float>(count - 1)));
+    out.front()[1] = 0.0f;  // (on the shaft at both ends, as drawn)
+    out.back()[1] = 0.0f;
+    return out;
+}
+
+}  // namespace
+
+FeatherShape featherShapeBlend(const FeatherShape& a, const FeatherShape& b, float w) {
+    const float t = std::clamp(w, 0.0f, 1.0f);
+    if (b.empty() || t <= 0.0f) return a;
+    if (a.empty() || t >= 1.0f) return b;
+    constexpr std::size_t kPoints = 17;
+    FeatherShape out;
+    out.flow = a.flow;
+    for (const int side : {-1, 1}) {
+        const std::vector<FeatherPoint> pa = resampled(a.outline(side), kPoints), pb = resampled(b.outline(side), kPoints);
+        std::vector<FeatherPoint>& to = side < 0 ? out.left : out.right;
+        if (pa.empty() || pb.empty()) {
+            to = pa.empty() ? pb : pa;
+            continue;
+        }
+        for (std::size_t i = 0; i < kPoints; ++i) to.push_back({pa[i][0] + (pb[i][0] - pa[i][0]) * t, pa[i][1] + (pb[i][1] - pa[i][1]) * t});
+    }
+    if (a.left.size() < 2 && b.left.size() < 2) out.left.clear();  // both mirrored: so is the blend
+    for (FeatherNotch n : a.notches) {
+        n.width *= 1.0f - t;
+        if (n.width > 1e-4f) out.notches.push_back(n);
+    }
+    for (FeatherNotch n : b.notches) {
+        n.width *= t;
+        if (n.width > 1e-4f) out.notches.push_back(n);
+    }
+    out.down = a.down + (b.down - a.down) * t;
+    return out;
+}
+
 std::vector<FeatherPoint> featherFlowCurve(const FeatherFlow& line) {
     if (line.points.size() < 2) return {};
     std::vector<FeatherPoint> drawn = line.points;
@@ -242,9 +286,33 @@ FeatherFlowField::FeatherFlowField(const FeatherShape& shape) {
     }
 }
 
+FeatherFlowField::FeatherFlowField(const FeatherShape& a, const FeatherShape& b, float w) : FeatherFlowField(a) {
+    w_ = std::clamp(w, 0.0f, 1.0f);
+    if (w_ > 0.0f) toward_ = std::make_shared<const FeatherFlowField>(b);
+}
+
 bool FeatherFlowField::at(int side, float along, const Base& base, float* angle, Turn* turn) const {
-    const std::vector<Line>& own = side < 0 ? left_ : right_;
-    const std::vector<Line>& lines = !own.empty() ? own : (side < 0 ? right_ : left_);
+    const bool mine = own(side, along, base, angle, turn);
+    if (!toward_) return mine;
+    float other = 0.0f;
+    Turn otherTurn{};
+    const bool theirs = toward_->own(side, along, base, &other, &otherTurn);
+    if (!mine && !theirs) return false;
+    auto params = [&](float* a, Turn* t) {  // a shape with no lines: the params'
+        float curl = 0.0f;
+        base(along, a, &curl);
+        for (int k = 0; k < kTurns; ++k) (*t)[static_cast<std::size_t>(k)] = curl * static_cast<float>(k) / static_cast<float>(kTurns - 1);
+    };
+    if (!mine) params(angle, turn);
+    if (!theirs) params(&other, &otherTurn);
+    *angle += (other - *angle) * w_;
+    for (std::size_t k = 0; k < turn->size(); ++k) (*turn)[k] += (otherTurn[k] - (*turn)[k]) * w_;
+    return true;
+}
+
+bool FeatherFlowField::own(int side, float along, const Base& base, float* angle, Turn* turn) const {
+    const std::vector<Line>& drawn = side < 0 ? left_ : right_;
+    const std::vector<Line>& lines = !drawn.empty() ? drawn : (side < 0 ? right_ : left_);
     if (lines.empty()) return false;
     auto t = [](int k) { return static_cast<float>(k) / static_cast<float>(kTurns - 1); };
     // How far a line moves the params' angle and turn where it leaves the shaft, blended by f.

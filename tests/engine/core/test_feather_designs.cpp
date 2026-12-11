@@ -165,6 +165,55 @@ TEST(PickDesign, SharesByIdMapOrChannel) {
     for (std::size_t s = 0; s < tract.size(); ++s) EXPECT_EQ((*byChannel->strandChannel(kFeatherDesignChannel))[s], s % 2 ? 3.0f : 4.0f);
 }
 
+TEST(PickDesign, BlendMixesAndMorphsAcrossABorder) {
+    // Two designs, half each: a border at 0.5 of select; blend 0.4 makes it a transition from 0.3
+    // to 0.7. Within it the shafts mix the two (design 2 the more, the farther across) and each
+    // morphs toward the other as far as it is across.
+    Shafts f(40);
+    auto op = OperatorRegistry::instance().create(op::kPickDesign);
+    op->params().set("designs", std::string("1:1 2:1"));
+    op->params().set("pickBy", std::string("map"));
+    op->params().set("select", 0.2);
+    // (No blend: no transitions, nor their channels.)
+    EXPECT_EQ(f.run(*op)->strandChannel(kFeatherMorphChannel), nullptr);
+    op->params().set("blend", 0.4);
+    auto picks = [&](double select) {
+        op->params().set("select", select);
+        return f.run(*op);
+    };
+    StrandsPtr out = picks(0.2);
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        EXPECT_EQ((*out->strandChannel(kFeatherDesignChannel))[s], 1.0f);
+        EXPECT_EQ((*out->strandChannel(kFeatherMorphToChannel))[s], 0.0f);
+        EXPECT_EQ((*out->strandChannel(kFeatherMorphChannel))[s], 0.0f);
+    }
+    for (const double select : {0.5, 0.6}) {
+        out = picks(select);
+        const double across = (select - 0.3) / 0.4;
+        int second = 0;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            const float d = (*out->strandChannel(kFeatherDesignChannel))[s];
+            second += d == 2.0f ? 1 : 0;
+            EXPECT_EQ((*out->strandChannel(kFeatherMorphToChannel))[s], d == 1.0f ? 2.0f : 1.0f);
+            EXPECT_NEAR((*out->strandChannel(kFeatherMorphChannel))[s], d == 1.0f ? across : 1.0 - across, 1e-5);
+        }
+        EXPECT_NEAR(second / 1600.0, across, 0.04) << "at " << select;
+    }
+    // A painted ID between two: 1.5 halfway across (blend 1: the whole way from 1 to 2).
+    auto tagged = std::make_shared<StrandSet>(*f.shafts);
+    tagged->addStrandChannel("tract", 1.5f);
+    op->params().set("pickBy", std::string("channel"));
+    op->params().set("channel", std::string("tract"));
+    op->params().set("blend", 1.0);
+    out = f.run(*op, StrandsPtr(tagged));
+    int second = 0;
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        second += (*out->strandChannel(kFeatherDesignChannel))[s] == 2.0f ? 1 : 0;
+        EXPECT_NEAR((*out->strandChannel(kFeatherMorphChannel))[s], 0.5f, 1e-5);
+    }
+    EXPECT_NEAR(second / 1600.0, 0.5, 0.04);
+}
+
 TEST(KeepDesign, KeepsOneDesignsShafts) {
     Shafts f(10);
     auto pick = OperatorRegistry::instance().create(op::kPickDesign);

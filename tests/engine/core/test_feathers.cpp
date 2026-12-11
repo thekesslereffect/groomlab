@@ -9,6 +9,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <set>
 
 #if GROOMLAB_HAS_TBB
@@ -17,6 +18,7 @@
 
 #include "groomlab/cards.h"
 #include "groomlab/curve.h"
+#include "groomlab/feather_designs.h"
 #include "groomlab/feather_shape.h"
 #include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
@@ -868,6 +870,49 @@ TEST(Propagate, ShapeBarbsRunAlongAFlowLine) {
     }
     const Vec3f& tip = pts[out->strandPointCount(near) - 1];
     EXPECT_GT(tip.z - pts[0].z, 0.3f) << "on past the line's end, to the outline";
+}
+
+TEST(Propagate, ShapeMorphsTowardAnotherDesign) {
+    // A shaft on a transition (featherMorphTo 2, featherMorph 0.5) grows its shape halfway to
+    // design 2's (morphShapes): the vane's width between the two.
+    FeatherShape wide;
+    wide.right = {{0.1f, 0.0f}, {0.4f, 0.4f}, {0.8f, 0.3f}, {1.0f, 0.0f}};
+    FeatherShape slim;
+    slim.right = {{0.1f, 0.0f}, {0.5f, 0.1f}, {1.0f, 0.0f}};
+    slim.notches = {{1, 0.5f, 0.1f}};
+    slim.down = 0.3f;
+    const FeatherShape half = featherShapeBlend(wide, slim, 0.5f);
+    EXPECT_EQ(featherShapeBlend(wide, slim, 0.0f), wide);
+    EXPECT_EQ(featherShapeBlend(wide, slim, 1.0f), slim);
+    EXPECT_TRUE(half.left.empty()) << "both mirrored: so is the blend";
+    ASSERT_EQ(half.notches.size(), 1u);
+    EXPECT_NEAR(half.notches[0].width, 0.05f, 1e-6f);
+    EXPECT_NEAR(half.down, 0.15f, 1e-6f);
+    auto widest = [](const StrandSet& out) {
+        float most = 0.0f;
+        for (std::size_t s = 0; s < out.strandCount(); ++s) {
+            const Vec3f* pts = out.strandPoints(s);
+            for (std::size_t i = 0; i < out.strandPointCount(s); ++i) most = std::max(most, std::abs(pts[i].z - pts[0].z));
+        }
+        return most;
+    };
+    OneShaft f;
+    auto op = f.propagate();
+    op->params().set("count", std::int64_t{30});
+    op->params().set("shape", featherShapeToJson(wide));
+    op->params().set("morphShapes", nlohmann::json{{"2", featherShapeToJson(slim)}}.dump());
+    const float wideWidth = widest(*f.run(*op));
+    auto morphed = [&](float by) {
+        auto shaft = std::make_shared<StrandSet>(*f.shaft);
+        shaft->addStrandChannel(kFeatherMorphToChannel, 2.0f);
+        shaft->addStrandChannel(kFeatherMorphChannel, by);
+        return widest(*f.run(*op, StrandsPtr(shaft)));
+    };
+    EXPECT_NEAR(morphed(0.0f), wideWidth, 1e-6f);
+    const float halfWidth = morphed(0.5f), slimWidth = morphed(1.0f);
+    EXPECT_LT(slimWidth, 0.6f * wideWidth);
+    EXPECT_GT(halfWidth, slimWidth + 0.2f * (wideWidth - slimWidth));
+    EXPECT_LT(halfWidth, wideWidth - 0.2f * (wideWidth - slimWidth));
 }
 
 TEST(Propagate, ShapeNotchesPartTheVane) {

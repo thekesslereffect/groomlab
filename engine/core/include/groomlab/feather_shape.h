@@ -17,6 +17,7 @@
 #include <array>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -73,6 +74,12 @@ std::string featherShapeToJson(const FeatherShape& shape);
 // that are not finite are dropped.
 FeatherShape featherShapeFromJson(const std::string& text);
 
+// A shape `w` of the way (0..1) from `a` to `b`, for a feather between two designs: each vane's
+// outline point by point (both resampled evenly along their curves), the notches of each faded
+// (a's width times 1 - w, b's times w), the down line between theirs; mirrored when both are.
+// The flow lines are a's: FeatherFlowField(a, b, w) blends the two shapes' lines.
+FeatherShape featherShapeBlend(const FeatherShape& a, const FeatherShape& b, float w);
+
 // A flow line as the smooth curve through its points, from the shaft out (drawn tip first: turned
 // round), what the barbs near it run along.
 std::vector<FeatherPoint> featherFlowCurve(const FeatherFlow& line);
@@ -123,6 +130,9 @@ public:
     // lines bend.
     using Base = std::function<void(float along, float* angle, float* curl)>;
     explicit FeatherFlowField(const FeatherShape& shape);
+    // Shape a's lines `w` of the way to shape b's (featherShapeBlend): the angle and turn each
+    // gives (the params' where one has no lines), blended.
+    FeatherFlowField(const FeatherShape& a, const FeatherShape& b, float w);
     // On `side` (-1, +1; 0: the right's) at `along`: false when no flow line was drawn (on
     // either side: a side without lines takes the other's).
     bool at(int side, float along, const Base& base, float* angle, Turn* turn) const;
@@ -135,6 +145,9 @@ private:
         Turn turn;
     };
     std::vector<Line> left_, right_;  // sorted by along
+    std::shared_ptr<const FeatherFlowField> toward_;  // a blend's other shape's lines (w_ of the way)
+    float w_ = 0.0f;
+    bool own(int side, float along, const Base& base, float* angle, Turn* turn) const;
 };
 
 }  // namespace groomlab
