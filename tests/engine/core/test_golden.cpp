@@ -652,6 +652,14 @@ std::vector<Case> cases() {
          R"({"name": "pick", "type": "PickDesign", "params": {"designs": "1:2 3:1", "seed": 1}},
             {"name": "op", "type": "KeepDesign", "params": {"id": 3}})",
          link("interp", "pick", "strands") + "," + link("pick", "op", "strands")},
+        // A shading transition: strands half way from design 1 to 2, those morphing toward 2 mixed
+        // with their red shading.
+        {"BlendShading", "op",
+         R"({"name": "pick", "type": "PickDesign", "params": {"designs": "1:1 2:1", "pickBy": "map", "select": 0.5, "blend": 1.0, "seed": 1}},
+            {"name": "red", "type": "HairColor", "params": {"mode": "color", "color": [1.0, 0.0, 0.0], "melaninRandom": 0.0}},
+            {"name": "op", "type": "BlendShading", "params": {"id": 2}})",
+         link("interp", "pick", "strands") + "," + link("pick", "red", "strands") + "," + link("pick", "op", "strands") + "," +
+             link("red", "op", "shading")},
         // Subdivide (Resample's subdivide mode): a render's one level (each segment halved along the
         // smooth curve).
         {"Subdivide", "op", R"({"name": "op", "type": "Resample", "params": {"mode": "subdivide", "levels": 1}})",

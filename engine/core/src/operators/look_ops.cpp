@@ -4242,6 +4242,9 @@ private:
 
 }  // namespace
 
+// (internal.h.)
+void fillMissingLook(const StrandSet& a, const StrandSet& b, StrandSet& out) { fillMissingColor(a, b, out); }
+
 // Numbers b's groups (clumpId, braidId, featherId) after a's highest; -1 stays -1 (internal.h).
 void offsetGroupIds(const StrandSet& a, StrandSet& b) {
     const PreviewCore core(a);  // the highest of a's core strands: the same at every preview density

@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <map>
 #include <nlohmann/json.hpp>
@@ -37,6 +38,18 @@ std::string designParams(int count) {
 }
 
 // `rows` x `rows` short shafts on a 2 x 2 plane scalp (normal +Y), along +X.
+// A design that also colors its barbs `rgb` (HairColor): its own shading.
+std::string coloredDesignParams(int count, const std::array<double, 3>& rgb) {
+    json params = json::parse(designParams(count));
+    json& graph = params["definition"]["graph"];
+    graph["nodes"].push_back({{"name", "color"},
+                              {"type", "HairColor"},
+                              {"params", {{"mode", "color"}, {"color", {rgb[0], rgb[1], rgb[2]}}, {"melaninRandom", 0.0}}}});
+    graph["connections"].push_back({{"from", "propagate"}, {"to", "color"}, {"input", "strands"}});
+    graph["output"] = "color";
+    return params.dump();
+}
+
 struct Shafts {
     MeshPtr scalp;
     StrandsPtr shafts;
@@ -175,7 +188,7 @@ TEST(PickDesign, BlendMixesAndMorphsAcrossABorder) {
     op->params().set("pickBy", std::string("map"));
     op->params().set("select", 0.2);
     // (No blend: no transitions, nor their channels.)
-    EXPECT_EQ(f.run(*op)->strandChannel(kFeatherMorphChannel), nullptr);
+    EXPECT_EQ(f.run(*op)->strandChannel(kFeatherMorphShapeChannel), nullptr);
     op->params().set("blend", 0.4);
     auto picks = [&](double select) {
         op->params().set("select", select);
@@ -185,7 +198,7 @@ TEST(PickDesign, BlendMixesAndMorphsAcrossABorder) {
     for (std::size_t s = 0; s < out->strandCount(); ++s) {
         EXPECT_EQ((*out->strandChannel(kFeatherDesignChannel))[s], 1.0f);
         EXPECT_EQ((*out->strandChannel(kFeatherMorphToChannel))[s], 0.0f);
-        EXPECT_EQ((*out->strandChannel(kFeatherMorphChannel))[s], 0.0f);
+        EXPECT_EQ((*out->strandChannel(kFeatherMorphShapeChannel))[s], 0.0f);
     }
     for (const double select : {0.5, 0.6}) {
         out = picks(select);
@@ -195,7 +208,7 @@ TEST(PickDesign, BlendMixesAndMorphsAcrossABorder) {
             const float d = (*out->strandChannel(kFeatherDesignChannel))[s];
             second += d == 2.0f ? 1 : 0;
             EXPECT_EQ((*out->strandChannel(kFeatherMorphToChannel))[s], d == 1.0f ? 2.0f : 1.0f);
-            EXPECT_NEAR((*out->strandChannel(kFeatherMorphChannel))[s], d == 1.0f ? across : 1.0 - across, 1e-5);
+            EXPECT_NEAR((*out->strandChannel(kFeatherMorphShapeChannel))[s], d == 1.0f ? across : 1.0 - across, 1e-5);
         }
         EXPECT_NEAR(second / 1600.0, across, 0.04) << "at " << select;
     }
@@ -209,9 +222,29 @@ TEST(PickDesign, BlendMixesAndMorphsAcrossABorder) {
     int second = 0;
     for (std::size_t s = 0; s < out->strandCount(); ++s) {
         second += (*out->strandChannel(kFeatherDesignChannel))[s] == 2.0f ? 1 : 0;
-        EXPECT_NEAR((*out->strandChannel(kFeatherMorphChannel))[s], 0.5f, 1e-5);
+        EXPECT_NEAR((*out->strandChannel(kFeatherMorphShapeChannel))[s], 0.5f, 1e-5);
     }
     EXPECT_NEAR(second / 1600.0, 0.5, 0.04);
+}
+
+TEST(PickDesign, EachPartMorphsByItsOwnAmount) {
+    // A transition's shape, plumage and shading morph each by its own amount (0: that part not).
+    Shafts f(10);
+    auto op = OperatorRegistry::instance().create(op::kPickDesign);
+    op->params().set("designs", std::string("1:1 2:1"));
+    op->params().set("pickBy", std::string("map"));
+    op->params().set("select", 0.5);
+    op->params().set("blend", 1.0);
+    op->params().set("shapeBlend", 0.5);
+    op->params().set("plumageBlend", 0.0);
+    const StrandsPtr out = f.run(*op);
+    EXPECT_EQ(out->strandChannel(kFeatherMorphPlumageChannel), nullptr);
+    ASSERT_NE(out->strandChannel(kFeatherMorphShadingChannel), nullptr);
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        const float shading = (*out->strandChannel(kFeatherMorphShadingChannel))[s];
+        EXPECT_NEAR(shading, 0.5f, 1e-5f);
+        EXPECT_NEAR((*out->strandChannel(kFeatherMorphShapeChannel))[s], 0.5f * shading, 1e-6f);
+    }
 }
 
 TEST(PickDesign, MapsPickWhereEachDesignsMapIs) {
@@ -242,7 +275,7 @@ TEST(PickDesign, MapsPickWhereEachDesignsMapIs) {
     op->params().set("map3", map("right"));
 
     StrandsPtr out = f.run(*op, shafts);
-    EXPECT_EQ(out->strandChannel(kFeatherMorphChannel), nullptr) << "no blend: no transitions";
+    EXPECT_EQ(out->strandChannel(kFeatherMorphShapeChannel), nullptr) << "no blend: no transitions";
     for (std::size_t s = 0; s < out->strandCount(); ++s) {
         EXPECT_EQ((*out->strandChannel(kFeatherDesignChannel))[s], across(s) < 0.5 ? 1.0f : 3.0f) << s;
     }
@@ -254,7 +287,7 @@ TEST(PickDesign, MapsPickWhereEachDesignsMapIs) {
     for (std::size_t s = 0; s < out->strandCount(); ++s) {
         const float d = (*out->strandChannel(kFeatherDesignChannel))[s];
         const float to = (*out->strandChannel(kFeatherMorphToChannel))[s];
-        const float by = (*out->strandChannel(kFeatherMorphChannel))[s];
+        const float by = (*out->strandChannel(kFeatherMorphShapeChannel))[s];
         ASSERT_TRUE(d == 1.0f || d == 3.0f);
         const double x = across(s), toward = std::min(x, 1.0 - x) / 1.0;  // how far across from the stronger
         if (toward > 0.0) EXPECT_EQ(to, d == 1.0f ? 3.0f : 1.0f);
@@ -297,6 +330,55 @@ TEST(FeatherDesigns, EachDesignsMapOnTheNode) {
     const std::vector<FeatherDesignSlot> back = featherDesignsOf(params);
     EXPECT_EQ(back[0].map, "");
     EXPECT_EQ(json::parse(back[1].map).value("attribute", std::string()), "wings");
+}
+
+TEST(FeatherDesigns, ShadingBlendsOnATransition) {
+    // A red design and one with no color nodes (the default look), painted 1 to 2 across: on the
+    // transition the plain design's feathers redden the farther across toward red they morph;
+    // shadingBlend 0 leaves them plain.
+    Shafts f(40);
+    std::vector<FeatherDesignSlot> designs(2);
+    designs[0] = {"red", 1, 1.0, coloredDesignParams(4, {1.0, 0.0, 0.0})};
+    designs[1] = {"plain", 2, 1.0, designParams(4)};
+    FeatherDesignsSettings settings;
+    settings.pickBy = "channel";
+    settings.channel = "tract";
+    settings.blend = 1.0;
+    const std::string params = featherDesignsParams(designs, settings);
+    EXPECT_EQ(featherDesignsOf(params).size(), 2u) << "the shading's nodes are no designs";
+    auto tagged = std::make_shared<StrandSet>(*f.shafts);
+    std::vector<float>& tract = tagged->addStrandChannel("tract", 1.0f);
+    for (std::size_t s = 0; s < tract.size(); ++s) tract[s] = 1.0f + static_cast<float>(s / 40) / 39.0f;
+    auto redness = [&](const StrandSet& out, double* morphing, double* plain) {
+        double sums[2] = {0, 0};
+        int counts[2] = {0, 0};
+        for (std::size_t s = 0; s < out.strandCount(); ++s) {
+            if ((*out.strandChannel(kFeatherDesignChannel))[s] != 2.0f) continue;
+            const float by = (*out.strandChannel(kFeatherMorphShadingChannel))[s];
+            const int k = by > 0.4f ? 0 : by == 0.0f ? 1 : -1;
+            if (k < 0) continue;
+            sums[k] += (*out.strandChannel("colorR"))[s] - (*out.strandChannel("colorG"))[s];
+            ++counts[k];
+        }
+        ASSERT_GT(counts[0], 20);
+        ASSERT_GT(counts[1], 20);
+        *morphing = sums[0] / counts[0];
+        *plain = sums[1] / counts[1];
+    };
+    {
+        const std::unique_ptr<Operator> node = operatorFromJson(op::kCompound, params);
+        const StrandsPtr out = f.run(*node, StrandsPtr(tagged));
+        double morphing = 0.0, plain = 0.0;
+        redness(*out, &morphing, &plain);
+        EXPECT_GT(morphing, plain + 0.15) << "the plain feathers near red redden";
+    }
+    {
+        json off = json::parse(params);
+        off["shadingBlend"] = 0.0;
+        const std::unique_ptr<Operator> node = operatorFromJson(op::kCompound, off.dump());
+        const StrandsPtr out = f.run(*node, StrandsPtr(tagged));
+        EXPECT_EQ(out->strandChannel(kFeatherMorphShadingChannel), nullptr);
+    }
 }
 
 TEST(KeepDesign, KeepsOneDesignsShafts) {

@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <sstream>
+#include <unordered_map>
 
 #include "groomlab/feather_designs.h"
 #include "groomlab/field.h"
@@ -89,7 +91,11 @@ public:
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Strands}; }
     std::vector<ChannelWrite> channelWrites() const override {
-        return {{kFeatherDesignChannel, ""}, {kFeatherMorphToChannel, ""}, {kFeatherMorphChannel, ""}};
+        return {{kFeatherDesignChannel, ""},
+                {kFeatherMorphToChannel, ""},
+                {kFeatherMorphShapeChannel, ""},
+                {kFeatherMorphPlumageChannel, ""},
+                {kFeatherMorphShadingChannel, ""}};
     }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
@@ -117,6 +123,21 @@ public:
                            "designs' maps overlap, 1 the whole overlap; channel: of the way from one ID to the next, "
                            "a painted 1.5 halfway). Within it the shafts mix the two and their drawn shapes morph "
                            "from one to the other (0: a sharp border)"})
+                .range(0, 1)
+                .when("pickBy", {"map", "maps", "channel"}),
+            notAnimatable({"shapeBlend", 1.0,
+                           "How far a transition morphs the feathers' drawn shapes toward the other design's (0: "
+                           "each keeps its own)"})
+                .range(0, 1)
+                .when("pickBy", {"map", "maps", "channel"}),
+            notAnimatable({"plumageBlend", 1.0,
+                           "How far a transition morphs the feathers' plumage toward the other design's: its vane's "
+                           "barbs (how many, how long, their angle and curl, the down) (0: each keeps its own)"})
+                .range(0, 1)
+                .when("pickBy", {"map", "maps", "channel"}),
+            notAnimatable({"shadingBlend", 1.0,
+                           "How far a transition mixes the feathers' shading with the other design's: the channels "
+                           "its color nodes write (color, melanin, roughness...) (0: each keeps its own)"})
                 .range(0, 1)
                 .when("pickBy", {"map", "maps", "channel"}),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv(),
@@ -232,14 +253,22 @@ public:
         };
         std::vector<float>& designs = *channel(kFeatherDesignChannel);
         for (std::size_t s = 0; s < n; ++s) designs[s] = static_cast<float>(std::max(picks[s].id, 0));
-        // The transitions (with a blend, or to clear an earlier pick's).
-        if (blend > 0.0 || in->strandChannel(kFeatherMorphToChannel) || in->strandChannel(kFeatherMorphChannel)) {
+        // The transitions: the other design, and how far each part morphs toward it (with a blend
+        // and the part's amount; or to clear an earlier pick's).
+        const std::pair<const char*, const char*> parts[] = {{kFeatherMorphShapeChannel, "shapeBlend"},
+                                                             {kFeatherMorphPlumageChannel, "plumageBlend"},
+                                                             {kFeatherMorphShadingChannel, "shadingBlend"}};
+        bool any = in->strandChannel(kFeatherMorphToChannel) != nullptr;
+        for (const auto& [name, amountParam] : parts) {
+            const double amount = blend > 0.0 ? std::clamp(params().getDouble(amountParam), 0.0, 1.0) : 0.0;
+            if (!(amount > 0.0) && !in->strandChannel(name)) continue;
+            any = true;
+            std::vector<float>& morph = *channel(name);
+            for (std::size_t s = 0; s < n; ++s) morph[s] = picks[s].toward > 0 ? static_cast<float>(amount) * picks[s].morph : 0.0f;
+        }
+        if (any) {
             std::vector<float>& toward = *channel(kFeatherMorphToChannel);
-            std::vector<float>& morph = *channel(kFeatherMorphChannel);
-            for (std::size_t s = 0; s < n; ++s) {
-                toward[s] = static_cast<float>(std::max(picks[s].toward, 0));
-                morph[s] = picks[s].toward > 0 ? picks[s].morph : 0.0f;
-            }
+            for (std::size_t s = 0; s < n; ++s) toward[s] = static_cast<float>(std::max(picks[s].toward, 0));
         }
         return StrandsPtr(out);
     }
@@ -254,12 +283,39 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {notAnimatable({"id", std::int64_t{1}, "The design whose shafts it keeps: their featherDesign (PickDesign's)"})
                     .range(1, 1 << 20)
-                    .soft(1, 16)};
+                    .soft(1, 16),
+                notAnimatable({"keep", std::string("design"),
+                               "design: the shafts (and anything grown off them) of design id; shading: the "
+                               "strands whose shading morphs toward design id on a transition "
+                               "(featherMorphTo, featherMorphShading), for its shading to be mixed in",
+                               "",
+                               {"design", "shading"}})
+                    .adv(),
+                notAnimatable({"strip", std::string(""),
+                               "keep shading: the channels taken off the strands kept (their own shading's), "
+                               "space-separated"})
+                    .adv()
+                    .when("keep", {"shading"})};
     }
 
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         const StrandsPtr in = curvesOf(inputs, op::kKeepDesign);
         const auto id = static_cast<float>(params().getInt("id"));
+        if (params().getString("keep") == "shading") {
+            const std::vector<float>* to = in->strandChannel(kFeatherMorphToChannel);
+            const std::vector<float>* by = in->strandChannel(kFeatherMorphShadingChannel);
+            std::vector<std::size_t> kept;
+            for (std::size_t s = 0; to && by && s < in->strandCount(); ++s) {
+                if (std::round((*to)[s]) == id && (*by)[s] > 0.0f) kept.push_back(s);
+            }
+            auto out = std::make_shared<StrandSet>(in->subset(kept));
+            std::istringstream names(params().getString("strip"));
+            for (std::string name; names >> name;) {
+                out->removeStrandChannel(name);
+                out->removePointChannel(name);
+            }
+            return StrandsPtr(out);
+        }
         const std::vector<float>* designs = in->strandChannel(kFeatherDesignChannel);
         if (!designs) {
             if (in->strandCount() > 0) ctx.note("No featherDesign channel (a PickDesign before it gives one): nothing kept");
@@ -274,7 +330,69 @@ public:
     }
 };
 
+// The feathers on a transition given the other design's shading: each strand whose shading morphs
+// toward design id (featherMorphTo, featherMorphShading) mixed that far toward its own strand (by
+// ID) in `shading` (the same strands through that design's color nodes, KeepDesign keep shading).
+// A look one side lacks is the default look (as a Merge gives it).
+class BlendShadingOp : public Operator {
+public:
+    std::string typeName() const override { return op::kBlendShading; }
+    std::string category() const override { return "feathers"; }
+    std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}, {"shading", PortType::Strands}}; }
+    PortSpec output() const override { return {"out", PortType::Strands}; }
+    bool carriesChannels(std::size_t) const override { return true; }
+    std::vector<ParamSpec> paramSpecs() const override {
+        return {notAnimatable({"id", std::int64_t{1}, "The design whose shading `shading` carries"}).range(1, 1 << 20).soft(1, 16)};
+    }
+
+    Value evaluate(const EvalContext&, const std::vector<Value>& inputs) const override {
+        const StrandsPtr in = curvesOf(inputs, op::kBlendShading);
+        const StrandsPtr shading = inputs.size() > 1 ? valueAs<StrandsPtr>(inputs[1]) : nullptr;
+        const std::vector<float>* to = in->strandChannel(kFeatherMorphToChannel);
+        const std::vector<float>* by = in->strandChannel(kFeatherMorphShadingChannel);
+        const auto id = static_cast<float>(params().getInt("id"));
+        if (!shading || shading->strandCount() == 0 || !to || !by) return in;
+        // Both sides' looks whole (a side's missing one its default), the shading's after the strands'.
+        StrandSet merged(*in);
+        merged.append(*shading);
+        fillMissingLook(*in, *shading, merged);
+        const std::size_t n = in->strandCount();
+        std::unordered_map<StrandId, std::size_t> look;
+        for (std::size_t j = 0; j < shading->strandCount(); ++j) look.emplace(shading->ids()[j], n + j);
+        const std::vector<std::string> strandNames = merged.strandChannelNames(), pointNames = merged.pointChannelNames();
+        for (std::size_t s = 0; s < n; ++s) {
+            const float w = std::clamp((*by)[s], 0.0f, 1.0f);
+            if (std::round((*to)[s]) != id || !(w > 0.0f)) continue;
+            const auto other = look.find(in->ids()[s]);
+            if (other == look.end()) continue;
+            const std::size_t j = other->second;
+            for (const std::string& name : strandNames) {
+                if (name == kFeatherMorphToChannel || name == kFeatherMorphShadingChannel) continue;
+                std::vector<float>& v = *merged.mutableStrandChannel(name);
+                v[s] += w * (v[j] - v[s]);
+            }
+            const std::size_t count = merged.strandPointCount(s);
+            if (merged.strandPointCount(j) != count) continue;
+            const std::size_t a = merged.strandBegin(s), b = merged.strandBegin(j);
+            for (const std::string& name : pointNames) {
+                std::vector<float>& v = *merged.mutablePointChannel(name);
+                for (std::size_t i = 0; i < count; ++i) v[a + i] += w * (v[b + i] - v[a + i]);
+            }
+        }
+        std::vector<std::size_t> own(n);
+        for (std::size_t s = 0; s < n; ++s) own[s] = s;
+        return StrandsPtr(std::make_shared<StrandSet>(merged.subset(own)));
+    }
+};
+
 }  // namespace
+
+void registerBlendShadingOperator(OperatorRegistry& registry) {
+    registry.registerType(op::kBlendShading,
+                          {"feathers", "Mixes another feather design's shading into the feathers on a transition toward it.",
+                           "feather design shading blend transition"},
+                          [] { return std::make_unique<BlendShadingOp>(); });
+}
 
 void registerPickDesignOperator(OperatorRegistry& registry) {
     registry.registerType(op::kPickDesign,

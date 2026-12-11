@@ -66,7 +66,10 @@ nodes after it: Noise, Curl, Width, HairColor, FeatherColor, Clump and Cards all
 - **Transitions between designs:** with maps or a value picking the designs, the Feather Designs
   node's **Blend** widens each border into a transition: across it the feathers mix the two
   designs, and drawn feathers change shape gradually from one design's outline to the next (a
-  painted 1.5 is halfway from design 1 to design 2). Each feather keeps its own design's colors.
+  painted 1.5 is halfway from design 1 to design 2). Three amounts set what changes, each on its
+  own: **Shape Blend** (the drawn outline), **Plumage Blend** (how many barbs, how long, their
+  angle and curl, the down) and **Shading Blend** (the colors and shading the design's color
+  nodes give it). Set one to 0 to keep that part each feather's own.
 
 **Drawing a feather: the Feather Designer.** In the standalone app, Maya and Blender, **GroomLab >
 Utilities > Feather Designer...** (or the Feather Designs node's **Designer** button) opens a window where

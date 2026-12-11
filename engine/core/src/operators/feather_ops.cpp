@@ -26,6 +26,7 @@
 #include "groomlab/color_patterns.h"
 #include "groomlab/curve.h"
 #include "groomlab/feather_designs.h"
+#include "groomlab/graph_io.h"
 #include "groomlab/feather_shape.h"
 #include "groomlab/feathers.h"
 #include "groomlab/field.h"
@@ -103,6 +104,15 @@ struct ShaftNumbers {
     float downTo = 0.0f, downLength = 1.0f, downCurl = 0.0f, downFrizz = 0.0f, shaftWidth = 0.0f;
     bool hasDown() const { return downTo > start; }
     bool rachis() const { return shaftWidth > 0.0f && std::isfinite(shaftWidth); }
+    // `w` of the way to `o`'s (a plumage morph).
+    void mix(const ShaftNumbers& o, float w) {
+        float* const mine[] = {&start, &end, &asymmetry, &curl, &lift, &droop, &splits, &splitAmount, &lengthRandom,
+                               &angleRandom, &downTo, &downLength, &downCurl, &downFrizz, &shaftWidth};
+        const float* const theirs[] = {&o.start, &o.end, &o.asymmetry, &o.curl, &o.lift, &o.droop, &o.splits,
+                                       &o.splitAmount, &o.lengthRandom, &o.angleRandom, &o.downTo, &o.downLength,
+                                       &o.downCurl, &o.downFrizz, &o.shaftWidth};
+        for (std::size_t k = 0; k < std::size(mine); ++k) *mine[k] += w * (*theirs[k] - *mine[k]);
+    }
 };
 
 // A shaft's barbs, in output order: vane by vane (each the down zone's barbs, then the vane's),
@@ -342,10 +352,12 @@ public:
                       "length, lengthProfile, asymmetry and down are its own (empty: the params shape the feather)"}
                 .in("Shape")
                 .adv(),
-            notAnimatable({"morphShapes", std::string(""),
-                           "The other designs' drawn shapes, by design ID (JSON: {\"2\": shape}; Feather Designs "
-                           "writes it): a shaft on a transition between designs (its featherMorphTo and featherMorph, "
-                           "PickDesign's) grows this shape morphed that far toward the other design's"})
+            notAnimatable({"morphDesigns", std::string(""),
+                           "The other feather designs' vanes, by design ID (JSON: {\"2\": that vane's Propagate "
+                           "params}; Feather Designs writes it): a shaft on a transition toward one (its "
+                           "featherMorphTo, PickDesign's) grows its drawn shape featherMorphShape of the way to "
+                           "that design's, and its plumage (barb count, length, angle, curl, their profiles, the "
+                           "down) featherMorphPlumage of the way"})
                 .in("Shape")
                 .adv(),
             ParamSpec{"splits", 0.0, "Groups per vane: neighbouring barbs gather into about this many groups, as in a "
@@ -432,10 +444,6 @@ public:
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
         const StrandsPtr in = shaftsOf(inputs, op::kPropagate);
         const ScalpMesh* scalp = scalpOf(ctx);
-        const ScalarField lengthField(params(), "length", scalp);
-        lengthField.validate(*in);
-        const ScalarField angleField(params(), "angle", scalp);
-        angleField.validate(*in);
 
         const std::string sides = params().getString("sides");
         std::vector<int> vanes;  // the side of each vane
@@ -444,11 +452,7 @@ public:
         else if (sides == "right") vanes = {1};
         else if (sides == "around") vanes = {0};
         else throw GraphError("Propagate: sides must be both, left, right or around");
-        const auto count = static_cast<int>(params().getInt("count"));
         const auto segments = static_cast<std::size_t>(params().getInt("segments"));
-        const Ramp lengthProfile = params().getRamp("lengthProfile");
-        const Ramp angleProfile = params().getRamp("angleProfile");
-        const Ramp curlProfile = params().getRamp("curlProfile");
         const bool keepShaft = params().getBool("keepShaft");
         const Ramp shaftWidthProfile = params().getRamp("shaftWidthProfile");
         const int shaftSides = static_cast<int>(params().getInt("shaftSides"));
@@ -456,61 +460,104 @@ public:
         const auto groupId = static_cast<int>(params().getInt("groupId"));
         const auto seed = static_cast<std::uint64_t>(params().getInt("seed"));
         const bool around = vanes.size() == 1 && vanes[0] == 0;
-        const int perVane = around ? 2 * count : count;
         const std::size_t barbPoints = segments + 1;
-        const auto downCount = static_cast<int>(params().getInt("downCount"));
         const auto downSegments = static_cast<std::size_t>(params().getInt("downSegments"));
         // A drawn shape: each vane's outline (around: the right's), and the flow lines' angles.
         const FeatherShape shape = shapeOf(params());
         const bool shaped = !shape.empty();
-        // Each shaft's: the shape, or on a transition between designs morphed toward the other's
-        // (in 32 steps, each made once).
-        const ShapeParts own(shape);
-        std::vector<const ShapeParts*> partsOf(in->strandCount(), &own);
-        std::map<std::int64_t, std::unique_ptr<const ShapeParts>> morphs;
-        const std::string morphText = params().getString("morphShapes");
+        // On a transition between designs (PickDesign's), the other designs' vanes (morphDesigns)
+        // each shaft morphs toward: their params as this node's.
         const std::vector<float>* morphTo = in->strandChannel(kFeatherMorphToChannel);
-        const std::vector<float>* morphBy = in->strandChannel(kFeatherMorphChannel);
-        if (shaped && !morphText.empty() && morphTo && morphBy) {
-            std::map<int, FeatherShape> others;
+        const std::vector<float>* morphShape = in->strandChannel(kFeatherMorphShapeChannel);
+        const std::vector<float>* morphPlumage = in->strandChannel(kFeatherMorphPlumageChannel);
+        std::map<int, std::unique_ptr<Operator>> others;
+        const std::string morphText = params().getString("morphDesigns");
+        if (!morphText.empty() && morphTo && (morphShape || morphPlumage)) {
             try {
                 const nlohmann::json j = nlohmann::json::parse(morphText);
                 for (auto it = j.begin(); it != j.end(); ++it) {
-                    if (it.value().is_string()) others[std::stoi(it.key())] = featherShapeFromJson(it.value().get<std::string>());
+                    if (it.value().is_object()) others[std::stoi(it.key())] = operatorFromJson(op::kPropagate, it.value().dump());
                 }
             } catch (const std::exception& e) {
-                throw GraphError(std::string("Propagate: morphShapes: ") + e.what());
+                throw GraphError(std::string("Propagate: morphDesigns: ") + e.what());
             }
+        }
+        // How far shaft s morphs toward its other design (a morph channel), and that design's vane.
+        auto morphOf = [&](const std::vector<float>* by, std::size_t s, const Operator** other) {
+            *other = nullptr;
+            if (!by || !morphTo || others.empty()) return 0.0f;
+            const auto it = others.find(static_cast<int>(std::lround((*morphTo)[s])));
+            const float w = std::isfinite((*by)[s]) ? std::clamp((*by)[s], 0.0f, 1.0f) : 0.0f;
+            if (it == others.end() || !(w > 0.0f)) return 0.0f;
+            *other = it->second.get();
+            return w;
+        };
+        // Each shaft's: the shape, or on a transition between drawn designs morphed toward the
+        // other's (in 32 steps, each made once).
+        const ShapeParts own(shape);
+        std::vector<const ShapeParts*> partsOf(in->strandCount(), &own);
+        std::map<std::int64_t, std::unique_ptr<const ShapeParts>> morphs;
+        if (shaped && morphShape && !others.empty()) {
+            std::map<int, FeatherShape> shapes;
+            for (const auto& [id, other] : others) shapes[id] = shapeOf(other->params());
             constexpr int kSteps = 32;
             for (std::size_t s = 0; s < partsOf.size(); ++s) {
+                const Operator* other = nullptr;
+                const float by = morphOf(morphShape, s, &other);
                 const int to = static_cast<int>(std::lround((*morphTo)[s]));
-                const auto other = others.find(to);
-                const float by = std::isfinite((*morphBy)[s]) ? std::clamp((*morphBy)[s], 0.0f, 1.0f) : 0.0f;
                 const int step = static_cast<int>(std::lround(by * kSteps));
-                if (to <= 0 || other == others.end() || other->second.empty() || step <= 0) continue;
+                if (!other || shapes[to].empty() || step <= 0) continue;
                 std::unique_ptr<const ShapeParts>& made = morphs[static_cast<std::int64_t>(to) * (kSteps + 1) + step];
-                if (!made) made = std::make_unique<const ShapeParts>(shape, other->second, static_cast<float>(step) / kSteps);
+                if (!made) made = std::make_unique<const ShapeParts>(shape, shapes[to], static_cast<float>(step) / kSteps);
                 partsOf[s] = made.get();
             }
         }
 
-        // Each shaft's numbers, read at it (mappable, per shaft; a number: the same for every shaft).
-        const char* const perShaft[] = {"start", "end", "asymmetry", "curl", "lift", "droop", "splits", "splitAmount",
-                                        "lengthRandom", "angleRandom", "down", "downLength", "downCurl", "downFrizz",
-                                        "shaftWidth"};
-        std::vector<std::unique_ptr<ScalarField>> shaftFields;
-        for (const char* name : perShaft) {
-            shaftFields.push_back(std::make_unique<ScalarField>(params(), name, scalp));
-            shaftFields.back()->validate(*in);
+        // How a vane grows (this node's params, or a design's it morphs toward): each shaft's
+        // numbers, read at it (mappable, per shaft; a number: the same for every shaft), its barbs'
+        // length and angle, their profiles along the shaft, and how many.
+        struct Grow {
+            std::vector<std::unique_ptr<ScalarField>> fields;
+            std::unique_ptr<ScalarField> length, angle;
+            Ramp lengthProfile, angleProfile, curlProfile;
+            int count = 0, downCount = 0;
+            Grow(const ParamSet& p, const ScalpMesh* scalp, const StrandSet& in) {
+                for (const char* name : {"start", "end", "asymmetry", "curl", "lift", "droop", "splits", "splitAmount",
+                                         "lengthRandom", "angleRandom", "down", "downLength", "downCurl", "downFrizz",
+                                         "shaftWidth"}) {
+                    fields.push_back(std::make_unique<ScalarField>(p, name, scalp));
+                    fields.back()->validate(in);
+                }
+                length = std::make_unique<ScalarField>(p, "length", scalp);
+                length->validate(in);
+                angle = std::make_unique<ScalarField>(p, "angle", scalp);
+                angle->validate(in);
+                lengthProfile = p.getRamp("lengthProfile");
+                angleProfile = p.getRamp("angleProfile");
+                curlProfile = p.getRamp("curlProfile");
+                count = static_cast<int>(p.getInt("count"));
+                downCount = static_cast<int>(p.getInt("downCount"));
+            }
+        };
+        const Grow grow(params(), scalp, *in);
+        // The plumage each shaft morphs toward (its other design's, featherMorphPlumage of the way).
+        std::map<int, std::unique_ptr<const Grow>> otherGrows;
+        for (const auto& [id, other] : others) {
+            if (morphPlumage) otherGrows[id] = std::make_unique<const Grow>(other->params(), scalp, *in);
         }
         const std::size_t shaftCount = in->strandCount();
-        std::vector<ShaftNumbers> numbers(shaftCount);
-        parallelFor(0, shaftCount, [&](std::size_t s) {
+        std::vector<std::pair<const Grow*, float>> plumageOf(shaftCount, {nullptr, 0.0f});
+        for (std::size_t s = 0; s < shaftCount && !otherGrows.empty(); ++s) {
+            const Operator* other = nullptr;
+            const float w = morphOf(morphPlumage, s, &other);
+            if (other) plumageOf[s] = {otherGrows[static_cast<int>(std::lround((*morphTo)[s]))].get(), w};
+        }
+        auto numbersAt = [&](const Grow& g, std::size_t s) {
             auto at = [&](std::size_t k) {
-                const float v = shaftFields[k]->at(*in, s);
+                const float v = g.fields[k]->at(*in, s);
                 return std::isfinite(v) ? v : 0.0f;
             };
-            ShaftNumbers& p = numbers[s];
+            ShaftNumbers p;
             p.start = std::clamp(at(0), 0.0f, 1.0f);
             p.end = std::max(p.start, std::clamp(at(1), 0.0f, 1.0f));  // not before start
             p.asymmetry = std::clamp(at(2), -1.0f, 1.0f);
@@ -527,6 +574,12 @@ public:
             p.downCurl = at(12) * kDegrees;
             p.downFrizz = std::max(at(13), 0.0f) * kDegrees;
             p.shaftWidth = std::max(at(14), 0.0f);
+            return p;
+        };
+        std::vector<ShaftNumbers> numbers(shaftCount);
+        parallelFor(0, shaftCount, [&](std::size_t s) {
+            numbers[s] = numbersAt(grow, s);
+            if (plumageOf[s].first) numbers[s].mix(numbersAt(*plumageOf[s].first, s), plumageOf[s].second);
         }, 64);
         // What any shaft has: a down zone (its channel), a rachis (its channel and the layer).
         // (The params' numbers' own, as with none mapped, then any shaft's.)
@@ -555,13 +608,23 @@ public:
             const float angleRandom = numbersHere.angleRandom, downTo = numbersHere.downTo, downLength = numbersHere.downLength;
             const float downCurl = numbersHere.downCurl, downFrizz = numbersHere.downFrizz;
             const bool shaftDown = shaped ? shapeHasDown(parts.shape) : numbersHere.hasDown();
+            // Its plumage: this node's, or on a transition part way to the other design's.
+            const auto [toward, w] = plumageOf[s];
+            auto mixed = [&](float mine, float theirs) { return toward ? mine + w * (theirs - mine) : mine; };
+            auto mixedCount = [&](int mine, int theirs) { return static_cast<int>(std::lround(mixed(static_cast<float>(mine), static_cast<float>(theirs)))); };
+            const int count = mixedCount(grow.count, toward ? toward->count : 0);
+            const int downCount = mixedCount(grow.downCount, toward ? toward->downCount : 0);
+            const int perVane = around ? 2 * count : count;
             const int perDown = shaftDown ? (around ? 2 * downCount : downCount) : 0;
             if (n < 2 || perVane + perDown == 0) return;
+            auto lengthProfile = [&](float u) { return mixed(grow.lengthProfile(u), toward ? toward->lengthProfile(u) : 0.0f); };
+            auto angleProfile = [&](float u) { return mixed(grow.angleProfile(u), toward ? toward->angleProfile(u) : 0.0f); };
+            auto curlProfile = [&](float u) { return mixed(grow.curlProfile(u), toward ? toward->curlProfile(u) : 0.0f); };
             const float shaftLength = arcLength(in->strandPoints(s), n);
             if (!(shaftLength > 0.0f) || !std::isfinite(shaftLength)) return;
             const StrandId shaftId = in->ids()[s];
-            const float baseLength = std::max(0.0f, lengthField.at(*in, s));
-            const float baseAngle = angleField.at(*in, s) * kDegrees;
+            const float baseLength = std::max(0.0f, mixed(grow.length->at(*in, s), toward ? toward->length->at(*in, s) : 0.0f));
+            const float baseAngle = mixed(grow.angle->at(*in, s), toward ? toward->angle->at(*in, s) : 0.0f) * kDegrees;
             const float phase = around ? 6.2831853f * unitFloat(hashCombine(shaftId, seed ^ 0xA70D)) : 0.0f;
             ShaftPlan& plan = plans[s];
             plan.groups.assign(vanes.size(), 0);

@@ -503,7 +503,7 @@ Curl, Width, HairColor, Clump, Cards...) shape and color them like hair.
 
 | Operator | What it does | Main parameters |
 | --- | --- | --- |
-| `Propagate` | Grows barbs off every strand or guide it is fed (the shafts): feathers, ferns, plumes. Outputs strands: the shafts (`keepShaft`) and their barbs, with vane space; a down zone at the base | `sides`, `count`, `start`, `end` (both mappable, per shaft), `segments`, `length` (mappable, per shaft), `lengthProfile` (ramp), `asymmetry`, `angle` (both mappable, per shaft), `angleProfile`, `curl` (mappable, per shaft), `curlProfile`, `lift`, `droop`, `shape` (a drawn feather: outlines, flow lines, notches, down), `morphShapes` (other designs' shapes it morphs toward, by `featherMorphTo`/`featherMorph`), `splits`, `splitAmount`, `lengthRandom`, `angleRandom`, `down` (all mappable, per shaft), `downCount`, `downLength`, `downCurl`, `downFrizz` (all mappable, per shaft), `downSegments`, `width` (mappable, per shaft), `keepShaft`, `shaftWidth` (mappable, per shaft), `shaftWidthProfile` (ramp), `shaftSides`, `shaftSegments`, `rootOnShaft`, `groupId`, `groupName`, `seed` |
+| `Propagate` | Grows barbs off every strand or guide it is fed (the shafts): feathers, ferns, plumes. Outputs strands: the shafts (`keepShaft`) and their barbs, with vane space; a down zone at the base | `sides`, `count`, `start`, `end` (both mappable, per shaft), `segments`, `length` (mappable, per shaft), `lengthProfile` (ramp), `asymmetry`, `angle` (both mappable, per shaft), `angleProfile`, `curl` (mappable, per shaft), `curlProfile`, `lift`, `droop`, `shape` (a drawn feather: outlines, flow lines, notches, down), `morphDesigns` (other designs' vanes it morphs toward on a transition: shape and plumage), `splits`, `splitAmount`, `lengthRandom`, `angleRandom`, `down` (all mappable, per shaft), `downCount`, `downLength`, `downCurl`, `downFrizz` (all mappable, per shaft), `downSegments`, `width` (mappable, per shaft), `keepShaft`, `shaftWidth` (mappable, per shaft), `shaftWidthProfile` (ramp), `shaftSides`, `shaftSegments`, `rootOnShaft`, `groupId`, `groupName`, `seed` |
 | `Plume` | Lays feathers (Propagate's output, by `featherId`) over one another and off the body (Yeti's Plume): ranks them (`rankBy` `rootDistance` along `direction`, or with none each neighbouring pair against its own mean direction, `length`, `channel` or `random`; `invert`) and turns each up about its root, lowest first, until it lies `offset` above every lower feather under it (each a height map of its vane) and `bodyOffset` above the scalp and the `collider` input. `stiffness` 1 rigid, lower bends; roots stay on the skin; deterministic on any thread count; full evaluation | `offset` (mappable, per feather: the gap kept over it), `bodyOffset` (mappable, per feather), `rankBy`, `direction`, `rankChannel`, `invert`, `iterations`, `stiffness`, `maxAngle`, `depth` (all mappable, per feather: its shaft's), `strength` (mappable, per feather), `seed` |
 | `Split` | Routes each strand (or guide: guides in, guides out) to one of four outputs `a`, `b`, `c`, `d`, by their weights' shares: in `random` mode by strand ID (stable: a thinner preview keeps each strand's output), in `map` mode by `select`, a 0-1 value per strand (a painted map, a channel) that picks the share it falls in (weights 1 1 0 0: under 0.5 to a, the rest to b). Every strand goes to exactly one output. Several feather designs on one set of shafts, or any look split by a map | `mode`, `weightA`-`weightD` (mappable: each strand's shares where it is), `select` (mappable), `seed` |
 
@@ -521,7 +521,8 @@ design's own Compound: Propagate with its shape, the nodes shaping its barbs) ->
   `designs` shares, `id:share` each: `1:3 2:1`), `map` (`select`, a 0-1 value per shaft, falls
   among the shares), `maps` (one map a design, `map<id>`: each shaft grows the design whose map,
   times its share, is the strongest there; no map anywhere, no feather) or `channel` (the ID a channel of the shafts holds, rounded: a guide
-  attribute, a painted value). The node exposes `pickBy`, `select`, `channel`, `blend`, `seed` and each design's
+  attribute, a painted value). The node exposes `pickBy`, `select`, `channel`, `blend`, `shapeBlend`, `plumageBlend`,
+  `shadingBlend`, `seed` and each design's
   map as `<design>Map` (`contourMap`; it goes with the design when renamed). An exposed param's
   showWhen holds on the compound too when the param it reads is exposed (any compound).
 - **Transitions** (`blend`, 0-1, in `map`, `maps` and `channel` modes). In `maps` mode, where
@@ -531,13 +532,29 @@ design's own Compound: Propagate with its shape, the nodes shaping its barbs) ->
   two designs is sharp. With more, the border widens into a zone `blend` of `select` wide (at most
   half of each design's share on either side; in `channel` mode around each half-way value, so a
   painted 1.5 is halfway from design 1 to 2): across it the shafts mix the two designs (the farther
-  across, the more of them the next one's, by shaft ID) and each shaft's drawn shape morphs toward
-  the other design's as far as it is across. PickDesign writes the other design (`featherMorphTo`)
-  and how far (`featherMorph`, 0-1) on each shaft, only with a blend; each design's vane holds the
-  other designs' shapes (`morphShapes` on its Propagate, `{id: shape}`, written by the core) and
-  grows `featherShapeBlend(own, other, featherMorph)`: outlines resampled and mixed, notches
-  fading in and out, down mixed, the own flow lines bent part way toward the other's. Only a drawn
-  shape morphs; each feather keeps its own design's other params (color, curl, down).
+  across, the more of them the next one's, by shaft ID) and each feather morphs toward the other
+  design as far as it is across, three parts each by its own amount (0-1, 0 off): `shapeBlend`
+  (its drawn shape), `plumageBlend` (its vane's grow params) and `shadingBlend` (its color nodes'
+  channels). PickDesign writes the other design (`featherMorphTo`) and each part's amount
+  (`featherMorphShape`, `featherMorphPlumage`, `featherMorphShading`, 0-1) on each shaft, only with
+  a blend and that part's amount above 0. Each design's vane holds the other designs' vanes as they
+  grow them (`morphDesigns` on its Propagate, `{id: Propagate params}`, exposed values put in;
+  written by the core, never read back as the design's own):
+  - **Shape** (two drawn designs): `featherShapeBlend(own, other, featherMorphShape)`: outlines
+    resampled and mixed, notches fading in and out, down mixed, the own flow lines bent part way
+    toward the other's.
+  - **Plumage**: the per-shaft numbers (start, end, asymmetry, curl, lift, droop, splits, the
+    randoms, the down's), barb length and angle, their profiles along the shaft, and the barb and
+    down counts (rounded) mixed `featherMorphPlumage` of the way. Nodes after the vane in the
+    design (a ruffle's Noise, Curl, Width) stay the design's own.
+  - **Shading**: after the designs' Merges, for each design with color nodes (category color:
+    HairColor, Bands, FeatherColor, RenderData) three nodes: `toward_<design>` (KeepDesign `keep`
+    shading: the strands whose shading morphs toward it, the channels any design's color nodes
+    write taken off), `look_<design>` (the design's Compound with every node that grows or shapes
+    strands spliced out, its color nodes left) and `shade_<design>` (**BlendShading**: each of
+    those strands mixed `featherMorphShading` of the way toward its own, by ID, in the look; a
+    side without a look gets the default one, as a Merge gives it). A design without color nodes
+    has no look of its own: the feathers morphing toward it keep theirs.
 - **KeepDesign** passes on the shafts of design `id` alone.
 - A design's ID stays when others are added or taken away (`nextFeatherDesignId`: one above the
   highest). Its barbs carry it (Propagate copies the shaft's channels), so nodes after can tell the
@@ -545,8 +562,9 @@ design's own Compound: Propagate with its shape, the nodes shaping its barbs) ->
 
 | Operator | What it does | Main parameters |
 | --- | --- | --- |
-| `PickDesign` | Gives every shaft the design it grows (`featherDesign`), and with a `blend` the design it morphs toward (`featherMorphTo`, `featherMorph`) | `pickBy`, `designs`, `select` (mappable), `map<id>` (mappable, one a design), `channel`, `blend`, `seed` |
-| `KeepDesign` | Keeps the shafts of one design, for its chain | `id` |
+| `PickDesign` | Gives every shaft the design it grows (`featherDesign`), and with a `blend` the design it morphs toward and how far (`featherMorphTo`, `featherMorphShape`, `featherMorphPlumage`, `featherMorphShading`) | `pickBy`, `designs`, `select` (mappable), `map<id>` (mappable, one a design), `channel`, `blend`, `shapeBlend`, `plumageBlend`, `shadingBlend`, `seed` |
+| `KeepDesign` | Keeps the shafts of one design, for its chain; or (`keep` shading) the strands whose shading morphs toward it, their own shading's channels (`strip`) taken off | `id`, `keep`, `strip` |
+| `BlendShading` | Mixes another design's shading (its `shading` input: the same strands through that design's color nodes) into the feathers on a transition toward it | `id` |
 
 **The Feather Designer (GroomLab > Utilities > Feather Designer..., in the app, Maya and Blender; or
 the Designer button on a Feather Designs node's settings in the app, Feather Designer... among its

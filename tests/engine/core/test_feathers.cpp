@@ -873,8 +873,8 @@ TEST(Propagate, ShapeBarbsRunAlongAFlowLine) {
 }
 
 TEST(Propagate, ShapeMorphsTowardAnotherDesign) {
-    // A shaft on a transition (featherMorphTo 2, featherMorph 0.5) grows its shape halfway to
-    // design 2's (morphShapes): the vane's width between the two.
+    // A shaft on a transition (featherMorphTo 2, featherMorphShape 0.5) grows its shape halfway to
+    // design 2's (morphDesigns): the vane's width between the two.
     FeatherShape wide;
     wide.right = {{0.1f, 0.0f}, {0.4f, 0.4f}, {0.8f, 0.3f}, {1.0f, 0.0f}};
     FeatherShape slim;
@@ -900,12 +900,12 @@ TEST(Propagate, ShapeMorphsTowardAnotherDesign) {
     auto op = f.propagate();
     op->params().set("count", std::int64_t{30});
     op->params().set("shape", featherShapeToJson(wide));
-    op->params().set("morphShapes", nlohmann::json{{"2", featherShapeToJson(slim)}}.dump());
+    op->params().set("morphDesigns", nlohmann::json{{"2", {{"shape", featherShapeToJson(slim)}}}}.dump());
     const float wideWidth = widest(*f.run(*op));
     auto morphed = [&](float by) {
         auto shaft = std::make_shared<StrandSet>(*f.shaft);
         shaft->addStrandChannel(kFeatherMorphToChannel, 2.0f);
-        shaft->addStrandChannel(kFeatherMorphChannel, by);
+        shaft->addStrandChannel(kFeatherMorphShapeChannel, by);
         return widest(*f.run(*op, StrandsPtr(shaft)));
     };
     EXPECT_NEAR(morphed(0.0f), wideWidth, 1e-6f);
@@ -913,6 +913,83 @@ TEST(Propagate, ShapeMorphsTowardAnotherDesign) {
     EXPECT_LT(slimWidth, 0.6f * wideWidth);
     EXPECT_GT(halfWidth, slimWidth + 0.2f * (wideWidth - slimWidth));
     EXPECT_LT(halfWidth, wideWidth - 0.2f * (wideWidth - slimWidth));
+}
+
+TEST(Propagate, PlumageMorphsTowardAnotherDesign) {
+    // A shaft on a transition (featherMorphTo 2, featherMorphPlumage) grows barbs part way to
+    // design 2's: as many as between the two counts, as long as between the two lengths.
+    OneShaft f;
+    auto op = f.propagate();
+    op->params().set("count", std::int64_t{10});
+    op->params().set("length", 0.2);
+    op->params().set("morphDesigns", nlohmann::json{{"2", {{"count", 30}, {"length", 0.6}}}}.dump());
+    auto grown = [&](float by, int* barbs, float* longest) {
+        auto shaft = std::make_shared<StrandSet>(*f.shaft);
+        shaft->addStrandChannel(kFeatherMorphToChannel, 2.0f);
+        shaft->addStrandChannel(kFeatherMorphPlumageChannel, by);
+        const StrandsPtr out = f.run(*op, StrandsPtr(shaft));
+        *barbs = 0;
+        *longest = 0.0f;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            if (channel(*out, "isShaft", s) > 0.5f) continue;
+            ++*barbs;
+            *longest = std::max(*longest, arcLength(out->strandPoints(s), out->strandPointCount(s)));
+        }
+    };
+    int none = 0, half = 0, all = 0;
+    float shortest = 0.0f, middle = 0.0f, longest = 0.0f;
+    grown(0.0f, &none, &shortest);
+    grown(0.5f, &half, &middle);
+    grown(1.0f, &all, &longest);
+    EXPECT_EQ(none, 2 * 10);
+    EXPECT_EQ(half, 2 * 20);
+    EXPECT_EQ(all, 2 * 30);
+    EXPECT_NEAR(middle / shortest, 2.0f, 0.15f);
+    EXPECT_NEAR(longest / shortest, 3.0f, 0.4f);  // (more barbs: one nearer the profile's peak)
+    // The shape channel alone leaves the plumage be.
+    auto shaft = std::make_shared<StrandSet>(*f.shaft);
+    shaft->addStrandChannel(kFeatherMorphToChannel, 2.0f);
+    shaft->addStrandChannel(kFeatherMorphShapeChannel, 1.0f);
+    EXPECT_EQ(f.run(*op, StrandsPtr(shaft))->strandCount(), f.run(*op)->strandCount());
+}
+
+TEST(BlendShading, MixesAnotherDesignsShadingIn) {
+    // Three strands on a transition toward design 2 (none, half, all the way), blue; their
+    // shading as design 2 gives it, red: mixed that far. Design 2's side without a look (no color
+    // channels): the default look's.
+    auto strands = std::make_shared<StrandSet>();
+    for (StrandId id = 1; id <= 3; ++id) {
+        const Vec3f root{static_cast<float>(id), 0.0f, 0.0f};
+        strands->addStrand(id, {root, root + Vec3f{0, 1, 0}}, {0.01f, 0.01f}, StrandRoot{});
+    }
+    strands->addStrandChannel(kFeatherMorphToChannel, 2.0f);
+    strands->addStrandChannel(kFeatherMorphShadingChannel, 0.0f) = {0.0f, 0.5f, 1.0f};
+    for (const char* c : {"colorR", "colorG"}) strands->addStrandChannel(c, 0.0f);
+    strands->addStrandChannel("colorB", 1.0f);
+    auto red = std::make_shared<StrandSet>(*strands);
+    *red->mutableStrandChannel("colorR") = {1.0f, 1.0f, 1.0f};
+    *red->mutableStrandChannel("colorB") = {0.0f, 0.0f, 0.0f};
+    auto op = OperatorRegistry::instance().create(op::kBlendShading);
+    op->params().set("id", std::int64_t{2});
+    EvalContext ctx;
+    StrandsPtr out = valueAs<StrandsPtr>(op->evaluate(ctx, {Value(StrandsPtr(strands)), Value(StrandsPtr(red))}));
+    ASSERT_EQ(out->strandCount(), 3u);
+    for (std::size_t s = 0; s < 3; ++s) {
+        const float w = static_cast<float>(s) * 0.5f;
+        EXPECT_NEAR(channel(*out, "colorR", s), w, 1e-6f);
+        EXPECT_NEAR(channel(*out, "colorB", s), 1.0f - w, 1e-6f);
+    }
+    // Toward another design: as it was.
+    op->params().set("id", std::int64_t{3});
+    out = valueAs<StrandsPtr>(op->evaluate(ctx, {Value(StrandsPtr(strands)), Value(StrandsPtr(red))}));
+    EXPECT_EQ(channel(*out, "colorR", 2), 0.0f);
+    // Design 2 without a look: toward the default one (not black).
+    op->params().set("id", std::int64_t{2});
+    auto plain = std::make_shared<StrandSet>(*strands);
+    for (const char* c : {"colorR", "colorG", "colorB"}) plain->removeStrandChannel(c);
+    out = valueAs<StrandsPtr>(op->evaluate(ctx, {Value(StrandsPtr(strands)), Value(StrandsPtr(plain))}));
+    EXPECT_GT(channel(*out, "colorR", 2) + channel(*out, "colorG", 2), 0.05f);
+    EXPECT_LT(channel(*out, "colorB", 2), 0.9f);
 }
 
 TEST(Propagate, ShapeNotchesPartTheVane) {

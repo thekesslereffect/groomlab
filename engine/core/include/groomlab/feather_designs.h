@@ -27,10 +27,13 @@ namespace groomlab {
 // The strand channel holding the design a shaft grows (PickDesign writes it; 0: none).
 constexpr const char* kFeatherDesignChannel = "featherDesign";
 // A shaft on a transition between two designs (PickDesign's blend): the other design's ID (0:
-// none), and how far (0-1) its feather's drawn shape morphs toward that design's (Propagate's
-// morphShapes).
+// none), and how far (0-1) its feather morphs toward that design's: its drawn shape, its plumage
+// (its vane's grow params: Propagate's morphDesigns) and its shading (the other design's color
+// nodes' channels, mixed in: BlendLook). Each written with a blend and its own amount above 0.
 constexpr const char* kFeatherMorphToChannel = "featherMorphTo";
-constexpr const char* kFeatherMorphChannel = "featherMorph";
+constexpr const char* kFeatherMorphShapeChannel = "featherMorphShape";
+constexpr const char* kFeatherMorphPlumageChannel = "featherMorphPlumage";
+constexpr const char* kFeatherMorphShadingChannel = "featherMorphShading";
 
 // One design of a Feather Designs compound.
 struct FeatherDesignSlot {
@@ -52,6 +55,8 @@ struct FeatherDesignsSettings {
     std::string channel = kFeatherDesignChannel;
     std::int64_t seed = 0;
     double blend = 0.0;
+    // How much of the way across a transition each part morphs (0: not at all).
+    double shapeBlend = 1.0, plumageBlend = 1.0, shadingBlend = 1.0;
 };
 
 // PickDesign's `designs` text: "id:weight" a design, in order ("1:3 2:1"); and back (an id alone
