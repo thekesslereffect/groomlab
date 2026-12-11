@@ -6,7 +6,10 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <sstream>
+
+#include <nlohmann/json.hpp>
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -31,6 +34,7 @@
 #include "groomlab/color.h"
 #include "groomlab/presets.h"
 #include "main_window.h"
+#include "param_editors.h"
 #include "theme.h"
 
 namespace groomlab::app {
@@ -54,7 +58,8 @@ QString toolHint(FeatherCanvas::Tool tool) {
         case FeatherCanvas::Tool::flow:
             return QObject::tr("Draw a stroke out from the shaft: the barbs near it bend along it. Right-click a flow line to remove it.");
         case FeatherCanvas::Tool::notch:
-            return QObject::tr("Click the outline for a notch, a V gap between the barbs; drag it along, the wheel over it widens it, "
+            return QObject::tr("Click the outline for a notch, a V gap between the barbs; drag it along, Notch width (or the wheel over it) "
+                               "widens it, 0 closes it; "
                                "right-click removes it.");
         case FeatherCanvas::Tool::down:
             return QObject::tr("Click or drag where the down ends: the soft fluff from the root up to the line. Right-click it for none.");
@@ -126,6 +131,7 @@ void FeatherCanvas::keyPressEvent(QKeyEvent* event) {
 void FeatherCanvas::setShape(const FeatherShape& shape) {
     if (busy()) return;
     shape_ = shape;
+    if (pickedNotch_ >= static_cast<int>(shape_.notches.size())) setPickedNotch(-1);
     frame();
     update();
 }
@@ -139,6 +145,23 @@ void FeatherCanvas::setPreview(FeatherPreview preview) {
 void FeatherCanvas::setEditable(bool editable) {
     editable_ = editable;
     update();
+}
+
+void FeatherCanvas::setPickedNotch(int notch) {
+    if (notch < -1 || notch >= static_cast<int>(shape_.notches.size())) notch = -1;
+    if (notch == pickedNotch_) return;
+    pickedNotch_ = notch;
+    update();
+    emit notchPicked(notch);
+}
+
+bool FeatherCanvas::setNotchWidth(float width, bool done) {
+    if (!editable_ || pickedNotch_ < 0 || pickedNotch_ >= static_cast<int>(shape_.notches.size())) return false;
+    setFeatherNotchWidth(shape_, pickedNotch_, width);
+    update();
+    if (done) emit committed(shape_);
+    else emit edited(shape_);
+    return true;
 }
 
 void FeatherCanvas::setTool(Tool tool) {
@@ -248,7 +271,8 @@ void FeatherCanvas::paintEvent(QPaintEvent*) {
         }
         for (std::size_t ni = 0; ni < shape_.notches.size(); ++ni) {
             const FeatherNotch& n = shape_.notches[ni];
-            const bool on = lit.part == FeatherPart::notch && lit.index == static_cast<int>(ni);
+            const bool on = (lit.part == FeatherPart::notch && lit.index == static_cast<int>(ni)) ||
+                            (tool_ == Tool::notch && pickedNotch_ == static_cast<int>(ni));
             const int s = n.side < 0 ? -1 : 1;
             const FeatherPoint at = FeatherOutline(shape_.outline(s)).pointAt(n.at);
             const QPointF c = toScreen({at[0], at[1] * static_cast<float>(s)});
@@ -308,6 +332,7 @@ void FeatherCanvas::mousePressEvent(QMouseEvent* event) {
         case FeatherPart::notch:
         case FeatherPart::down:
             drag_ = hit;
+            if (hit.part == FeatherPart::notch) setPickedNotch(hit.index);
             return;
         case FeatherPart::outlineSpan:
             if (tool_ == Tool::outline) {
@@ -319,6 +344,7 @@ void FeatherCanvas::mousePressEvent(QMouseEvent* event) {
             } else if (tool_ == Tool::notch) {
                 const int index = addFeatherNotch(shape_, hit.side, hit.share);
                 drag_ = {FeatherPart::notch, hit.side < 0 ? -1 : 1, index, -1, hit.share};
+                setPickedNotch(index);
                 moved_ = true;
                 emit edited(shape_);
             }
@@ -388,6 +414,7 @@ void FeatherCanvas::wheelEvent(QWheelEvent* event) {
         return;
     }
     const float width = shape_.notches[static_cast<std::size_t>(hit.index)].width;
+    setPickedNotch(hit.index);
     setFeatherNotchWidth(shape_, hit.index, width + (event->angleDelta().y() > 0 ? 0.01f : -0.01f));
     update();
     emit committed(shape_);
@@ -432,6 +459,7 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
         connect(b, &QToolButton::clicked, this, [this, t] {
             canvas_->setTool(t);
             hint_->setText(toolHint(t));
+            fillNotchWidth();
         });
         bar->addWidget(b);
         tools_.push_back(b);
@@ -455,6 +483,27 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
     if (main_->undo_) addAction(main_->undo_);
     if (main_->redo_) addAction(main_->redo_);
     left->addWidget(canvas_, 1);
+    // The picked notch's width (the Notch tool): drag to widen it, 0 closes it.
+    notchWidth_ = new ValueSlider(this);
+    notchWidth_->setObjectName(QStringLiteral("featherNotchWidth"));
+    notchWidth_->setCaption(tr("Notch width"));
+    notchWidth_->setRange(0.0, 0.2);
+    notchWidth_->setLimits(0.0, 0.5);
+    notchWidth_->setDecimals(3);
+    notchWidth_->setToolTip(tr("The picked notch's gap, a share of the outline's length: 0 closes it (click a notch to pick it)"));
+    {
+        auto dragging = std::make_shared<bool>(false);
+        connect(notchWidth_, &ValueSlider::pressed, this, [dragging] { *dragging = true; });
+        connect(notchWidth_, &ValueSlider::released, this, [this, dragging] {
+            *dragging = false;
+            if (!filling_) canvas_->setNotchWidth(static_cast<float>(notchWidth_->value()), true);
+        });
+        connect(notchWidth_, &ValueSlider::valueChanged, this, [this, dragging](double v) {
+            if (!filling_) canvas_->setNotchWidth(static_cast<float>(v), !*dragging);
+        });
+    }
+    connect(canvas_, &FeatherCanvas::notchPicked, this, [this] { fillNotchWidth(); });
+    left->addWidget(notchWidth_);
     hint_ = new QLabel(toolHint(FeatherCanvas::Tool::outline));
     hint_->setObjectName(QStringLiteral("featherHint"));
     hint_->setProperty("role", "hint");
@@ -464,6 +513,9 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
 
     // ---- The side column (right): the node, its designs, the picked design.
     auto* inner = new QWidget();
+    // (Never squeezed under its natural height, which would shrink the part headers: the column
+    // scrolls instead.)
+    inner->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
     auto* scroll = new FitScrollArea(inner, this);
     scroll->setObjectName(QStringLiteral("featherDesignerSide"));
     scroll->setMinimumWidth(280);
@@ -493,8 +545,8 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
         connect(b, &QToolButton::clicked, this, [run = std::move(run)] { run(); });
         designsBlock->addAction(b);
     };
-    glyph("plus", "featherDesignAdd", tr("Add a design from the feather preset picked under the list: the next ID"),
-          [this] { addDesign(presets_->currentText()); });
+    glyph("plus", "featherDesignAdd", tr("Add a plain feather, the next ID: make it your own with its parts below"),
+          [this] { addDesign(); });
     glyph("glyph_delete", "featherDesignRemove", tr("Remove this design (its shafts grow none)"), [this] { removeDesign(); });
     list_ = new QListWidget();
     list_->setObjectName(QStringLiteral("featherDesigns"));
@@ -521,11 +573,6 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
         empty_ = empty;
         designsBlock->rows()->addWidget(empty_);
     }
-    presets_ = new QComboBox();
-    presets_->setObjectName(QStringLiteral("featherDesignPreset"));
-    presets_->addItems(MainWindow::featherDesigns());
-    presets_->setToolTip(tr("The feather preset a design added starts from"));
-    designsBlock->rows()->addWidget(row(tr("Add from"), presets_));
     QVBoxLayout* itemRows = nullptr;
     auto* box = itemBox(designsBlock, &itemRows);
     box->setObjectName(QStringLiteral("featherDesignBox"));
@@ -572,8 +619,35 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
         connect(paint, &QToolButton::clicked, this, [this] { paintDesign(); });
         itemRows->addWidget(paint);
     }
+    startFrom_ = new QComboBox();
+    startFrom_->setObjectName(QStringLiteral("featherDesignStartFrom"));
+    startFrom_->setToolTip(tr("Set every part of this design from a feather preset (its drawing stays): a start to make it your own"));
+    startFrom_->addItem(tr("Pick a feather..."));
+    startFrom_->addItems(MainWindow::featherDesigns());
+    connect(startFrom_, &QComboBox::activated, this, [this](int index) {
+        if (filling_ || index <= 0) return;
+        const QString preset = startFrom_->itemText(index);
+        startFrom_->setCurrentIndex(0);
+        startFrom(preset);
+    });
+    itemRows->addWidget(row(tr("Start from"), startFrom_));
     designsBlock->rows()->addWidget(item_);
     side->addWidget(designsBlock);
+
+    // The picked design's parts, a block each (fillParts builds them).
+    parts_ = new QWidget(inner);
+    parts_->setObjectName(QStringLiteral("featherDesignParts"));
+    partColumn_ = new QVBoxLayout(parts_);
+    partColumn_->setContentsMargins(0, 0, 0, 0);
+    partColumn_->setSpacing(10);
+    side->addWidget(parts_);
+    partsHint_ = new QLabel(tr("This design is a graph of its own: edit it in the Graph Editor (Start from makes it a feather "
+                               "with parts)"),
+                            inner);
+    partsHint_->setObjectName(QStringLiteral("featherDesignPartsHint"));
+    partsHint_->setProperty("role", "hint");
+    partsHint_->setWordWrap(true);
+    side->addWidget(partsHint_);
 
     status_ = new QLabel();
     status_->setObjectName(QStringLiteral("featherDesignerStatus"));
@@ -651,6 +725,8 @@ void FeatherDesignerWindow::fillDesign() {
     mirror_->setEnabled(any && !shape.empty());
     canvas_->setShape(shape);
     filling_ = false;
+    fillNotchWidth();
+    fillParts();
     if (any) showPreview(shape);
     else canvas_->setPreview({});
 }
@@ -680,6 +756,7 @@ bool FeatherDesignerWindow::pickNode(const QString& node) {
 
 bool FeatherDesignerWindow::pickDesign(int index) {
     if (index < 0 || index >= static_cast<int>(designs_.size())) return false;
+    if (index != selected_) canvas_->setPickedNotch(-1);  // (another design's notches)
     selected_ = index;
     if (list_->currentRow() != index) {
         filling_ = true;
@@ -736,16 +813,19 @@ bool FeatherDesignerWindow::addDesign(const QString& preset) {
         say(tr("No Feather Designs node to add to (Add > Feathers makes one)"));
         return false;
     }
-    const std::string path = presetPath("feathers_" + preset.toStdString(), presetDirectories());
+    // (A plain one: the plain feather preset, fitted to the scalp, named "feather".)
+    const std::string from = preset.isEmpty() ? std::string("plain") : preset.toStdString();
+    const std::string path = presetPath("feathers_" + from, presetDirectories());
     std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
     if (path.empty() || !in) {
-        say(tr("No feather preset '%1'").arg(preset));
+        say(tr("No feather preset '%1'").arg(QString::fromStdString(from)));
         return false;
     }
     std::stringstream text;
     text << in.rdbuf();
     std::string made;
-    const std::string error = doc->addFeatherDesign(node_.toStdString(), preset.toStdString(), text.str(), 1.0, &made);
+    const std::string error =
+        doc->addFeatherDesign(node_.toStdString(), preset.isEmpty() ? std::string("feather") : from, text.str(), 1.0, &made);
     if (!error.empty()) {
         say(tr("Cannot add the design: %1").arg(QString::fromStdString(error)));
         return false;
@@ -817,6 +897,229 @@ bool FeatherDesignerWindow::setShare(double share) {
     main_->graphEdited();
     if (!isVisible()) refresh();
     return true;
+}
+
+void FeatherDesignerWindow::fillNotchWidth() {
+    const int notch = canvas_->pickedNotch();
+    const FeatherShape& shape = canvas_->shape();
+    const bool shown = canvas_->tool() == FeatherCanvas::Tool::notch && notch >= 0 && notch < static_cast<int>(shape.notches.size());
+    notchWidth_->setVisible(shown);
+    if (!shown) return;
+    const bool was = filling_;
+    filling_ = true;
+    notchWidth_->setValue(shape.notches[static_cast<std::size_t>(notch)].width);
+    filling_ = was;
+}
+
+// ---- The parts.
+
+namespace {
+
+// A slider's decimals by its control's unit.
+int decimalsFor(const FeatherDesignControl& c) {
+    if (c.kind == "int") return 0;
+    if (c.unit == "length") return 4;
+    if (c.unit == "degrees" || c.unit == "angle") return 1;
+    return 2;
+}
+
+}  // namespace
+
+void FeatherDesignerWindow::buildParts(const std::vector<FeatherDesignControl>& controls) {
+    std::map<QString, bool> folded;  // (kept across a rebuild)
+    for (CardBlock* b : partBlocks_) {
+        folded[b->title()] = b->folded();
+        b->hide();
+        b->deleteLater();  // (not now: a control's own signal may be running)
+    }
+    partBlocks_.clear();
+    fields_.clear();
+    CardBlock* block = nullptr;
+    for (const FeatherDesignControl& c : controls) {
+        const QString group = QString::fromStdString(c.group);
+        if (!block || block->title() != group) {
+            block = new CardBlock(group, parts_);
+            block->setObjectName(QStringLiteral("featherPart") + group);
+            const auto was = folded.find(group);
+            // (Open at first: the shaft, the vane and its color; the others a click away.)
+            partColumn_->addWidget(block);
+            block->setFoldable(was != folded.end() ? was->second : !(group == "Shaft" || group == "Vane" || group == "Color"));
+            partBlocks_.push_back(block);
+        }
+        PartField field{c.name, c.kind, c.choices};
+        const QString name = QString::fromStdString(c.name);
+        const QString tip = QString::fromStdString(c.description);
+        const QString label = QString::fromStdString(c.label);
+        auto commit = [this, name](const QString& value) {
+            if (!filling_) setPart(name, value);
+        };
+        if (c.kind == "float" || c.kind == "int") {
+            auto* slider = new ValueSlider(block);
+            slider->setCaption(label);
+            const double lo = c.softMin ? *c.softMin : c.min ? *c.min : 0.0;
+            double hi = c.softMax ? *c.softMax : c.max ? *c.max : 1.0;
+            if (hi <= lo) hi = lo + 1.0;
+            slider->setRange(lo, hi);
+            slider->setLimits(c.min ? *c.min : -std::numeric_limits<double>::max(), c.max ? *c.max : std::numeric_limits<double>::max());
+            slider->setDecimals(decimalsFor(c));
+            slider->setInteger(c.kind == "int");
+            slider->setToolTip(tip);
+            const std::string control = c.name;
+            const bool integer = c.kind == "int";
+            auto text = [integer](double v) {
+                return integer ? QString::number(std::llround(v)) : QString::number(v, 'g', 17);
+            };
+            auto dragging = std::make_shared<bool>(false);
+            connect(slider, &ValueSlider::pressed, this, [dragging] { *dragging = true; });
+            connect(slider, &ValueSlider::released, this, [slider, dragging, commit, text] {
+                *dragging = false;
+                commit(text(slider->value()));
+            });
+            connect(slider, &ValueSlider::valueChanged, this, [this, dragging, commit, text, control](double v) {
+                if (filling_) return;
+                if (*dragging) previewPart(control, text(v).toStdString());
+                else commit(text(v));
+            });
+            field.slider = slider;
+            block->rows()->addWidget(slider);
+        } else if (c.kind == "bool") {
+            auto* check = new QCheckBox(label, block);
+            check->setToolTip(tip);
+            connect(check, &QCheckBox::toggled, this, [commit](bool on) { commit(on ? QStringLiteral("true") : QStringLiteral("false")); });
+            field.check = check;
+            block->rows()->addWidget(check);
+        } else if (c.kind == "choice") {
+            auto* combo = new QComboBox(block);
+            for (const std::string& choice : c.choices) combo->addItem(QString::fromStdString(choice));
+            combo->setToolTip(tip);
+            connect(combo, &QComboBox::activated, this, [commit, combo] {
+                commit(QString::fromStdString(nlohmann::json(combo->currentText().toStdString()).dump()));
+            });
+            field.combo = combo;
+            block->rows()->addWidget(fieldRow(block, new QLabel(label), combo));
+        } else if (c.kind == "color") {
+            auto* color = new ColorEditor(block);
+            color->setToolTip(tip);
+            const std::string control = c.name;
+            connect(color, &ColorEditor::edited, this, [this, color, commit, control](bool live) {
+                const std::array<float, 3> rgb = color->linear();
+                const std::string value = nlohmann::json::array({rgb[0], rgb[1], rgb[2]}).dump();
+                if (live) previewPart(control, value);
+                else commit(QString::fromStdString(value));
+            });
+            field.color = color;
+            block->rows()->addWidget(fieldRow(block, new QLabel(label), color));
+        } else {
+            continue;
+        }
+        partWidget(field)->setObjectName(QStringLiteral("featherPart_") + name);
+        fields_.push_back(std::move(field));
+    }
+}
+
+QWidget* FeatherDesignerWindow::partWidget(const PartField& field) {
+    if (field.slider) return field.slider;
+    if (field.check) return field.check;
+    if (field.combo) return field.combo;
+    return field.color;
+}
+
+void FeatherDesignerWindow::fillParts() {
+    const bool any = selected_ >= 0 && selected_ < static_cast<int>(designs_.size());
+    std::vector<FeatherDesignControl> controls;
+    bool standard = false;
+    if (any) {
+        const std::string& params = designs_[static_cast<std::size_t>(selected_)].params;
+        standard = isStandardFeatherDesign(params);
+        if (standard) controls = featherDesignControls(params, shaftLength_);
+    }
+    parts_->setVisible(standard);
+    partsHint_->setVisible(any && !standard);
+    if (!standard) return;
+    // Built again only when the controls are others (every standard design has the same).
+    bool same = controls.size() == fields_.size();
+    for (std::size_t i = 0; same && i < controls.size(); ++i) same = controls[i].name == fields_[i].name;
+    if (!same) buildParts(controls);
+    filling_ = true;
+    for (const FeatherDesignControl& c : controls) {
+        const auto it = std::find_if(fields_.begin(), fields_.end(), [&](const PartField& f) { return f.name == c.name; });
+        if (it == fields_.end()) continue;
+        const nlohmann::json v = nlohmann::json::parse(c.value, nullptr, false);
+        if (it->slider && c.softMin && c.softMax && *c.softMax > *c.softMin) it->slider->setRange(*c.softMin, *c.softMax);
+        if (it->slider && v.is_number()) it->slider->setValue(v.get<double>());
+        else if (it->check && v.is_boolean()) it->check->setChecked(v.get<bool>());
+        else if (it->combo && v.is_string()) it->combo->setCurrentText(QString::fromStdString(v.get<std::string>()));
+        else if (it->color && v.is_array() && v.size() == 3) it->color->setLinear({v[0].get<float>(), v[1].get<float>(), v[2].get<float>()});
+    }
+    filling_ = false;
+}
+
+void FeatherDesignerWindow::previewPart(const std::string& control, const std::string& valueJson) {
+    if (selected_ < 0 || selected_ >= static_cast<int>(designs_.size())) return;
+    try {
+        const std::string params = withFeatherDesignValue(designs_[static_cast<std::size_t>(selected_)].params, control, valueJson);
+        const FeatherShape& shape = canvas_->shape();
+        canvas_->setPreview(featherDesignPreview(params, shape.empty() ? std::nullopt : std::optional<std::string>(featherShapeToJson(shape)),
+                                                 shaftLength_));
+    } catch (const std::exception&) {
+        // (a value it refuses: the release says why)
+    }
+}
+
+bool FeatherDesignerWindow::setPart(const QString& control, const QString& valueJson) {
+    GroomDocument* doc = main_->document();
+    if (!doc || selected_ < 0 || selected_ >= static_cast<int>(designs_.size())) return false;
+    const std::string error = doc->setFeatherDesignValue(node_.toStdString(), designs_[static_cast<std::size_t>(selected_)].name,
+                                                         control.toStdString(), valueJson.toStdString());
+    if (!error.empty()) {
+        say(tr("Cannot set %1: %2").arg(control, QString::fromStdString(error)));
+        fillDesign();  // back to what it is
+        return false;
+    }
+    say({});
+    main_->graphEdited();
+    if (!isVisible()) refresh();
+    return true;
+}
+
+bool FeatherDesignerWindow::startFrom(const QString& preset) {
+    GroomDocument* doc = main_->document();
+    if (!doc || selected_ < 0 || selected_ >= static_cast<int>(designs_.size())) {
+        say(tr("Pick a design to start"));
+        return false;
+    }
+    const std::string path = presetPath("feathers_" + preset.toStdString(), presetDirectories());
+    std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
+    if (path.empty() || !in) {
+        say(tr("No feather preset '%1'").arg(preset));
+        return false;
+    }
+    std::stringstream text;
+    text << in.rdbuf();
+    const std::string error =
+        doc->startFeatherDesignFrom(node_.toStdString(), designs_[static_cast<std::size_t>(selected_)].name, preset.toStdString(), text.str());
+    if (!error.empty()) {
+        say(tr("Cannot start from %1: %2").arg(preset, QString::fromStdString(error)));
+        return false;
+    }
+    say(tr("Started %1 from %2: its parts are yours to change").arg(QString::fromStdString(designs_[static_cast<std::size_t>(selected_)].name), preset));
+    main_->graphEdited();
+    if (!isVisible()) refresh();
+    return true;
+}
+
+QWidget* FeatherDesignerWindow::partControl(const QString& control) const {
+    for (const PartField& f : fields_) {
+        if (f.name == control.toStdString()) return partWidget(f);
+    }
+    return nullptr;
+}
+
+CardBlock* FeatherDesignerWindow::partBlock(const QString& group) const {
+    for (CardBlock* b : partBlocks_) {
+        if (b->title() == group) return b;
+    }
+    return nullptr;
 }
 
 }  // namespace groomlab::app

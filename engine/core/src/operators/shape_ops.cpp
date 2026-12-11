@@ -241,15 +241,6 @@ private:
              StrandChanges* changed) const {
         const StrandsPtr in = requireStrands(inputs, op::kLength);
         const ScalarField lengthField(params(), "keep", scalpOf(ctx));
-        // Keeping all of every strand (keep 1, no random trim, no new growth): the strands go on as
-        // they came (a feather design's shaft length, left as drawn).
-        auto plainly = [&](const ScalarField& f, float value) { return !f.plugged() && f.isConstant() && f.maximum() == value; };
-        if (params().getString("mode") == "keep" && plainly(lengthField, 1.0f) &&
-            plainly(ScalarField(params(), "randomness", scalpOf(ctx)), 0.0f) && params().getDouble("newGrowth") == 0.0) {
-            if (incremental) return false;  // (in full: as cheap)
-            *result = Value(in);
-            return true;
-        }
         lengthField.validate(*in);
         const ScalarField fractionField(params(), "fraction", scalpOf(ctx));
         fractionField.validate(*in);

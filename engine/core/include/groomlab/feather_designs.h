@@ -135,8 +135,10 @@ std::string standardFeatherDesignParams();
 // Whether a design's params are the standard Compound's (its nodes and exposed params).
 bool isStandardFeatherDesign(const std::string& designParams);
 // The design's controls, part by part in the designer's order. GraphError for a design that is not
-// standard (its own graph: its params only through its node).
-std::vector<FeatherDesignControl> featherDesignControls(const std::string& designParams);
+// standard (its own graph: its params only through its node). With `shaftLength` (the shafts' the
+// designer previews on: featherShaftLength), the fine lengths' sliders (ruffle, frizz, widths...)
+// reach a share of it rather than their params' head-sized ranges.
+std::vector<FeatherDesignControl> featherDesignControls(const std::string& designParams, double shaftLength = 0.0);
 // The design's params with control `name` set to `valueJson` (a number for a float or int, rounded
 // for an int; true/false; one of a choice's; [r, g, b] 0-1; within its min and max). GraphError for
 // a design that is not standard, no such control or a value it cannot take.

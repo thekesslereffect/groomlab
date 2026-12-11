@@ -598,15 +598,28 @@ does. Ctrl+Z and Ctrl+Shift+Z in the window are the host's Undo and Redo.
 - **Flow:** draw a stroke out from the shaft: the barbs near it bend along it (blue; its first
   point stays on the shaft). Right-click it to remove it.
 - **Notch:** click the outline for a V gap between the barbs (orange); drag it along the outline,
-  the wheel over it widens it, right-click removes it.
+  right-click removes it. The notch pressed or added is picked (drawn bold): **Notch width** under
+  the canvas widens it (or the wheel over it), 0 closes it (the vane whole there again: no gap, no
+  split).
 - **Down:** click or drag where the down zone ends (the dashed line); right-click it for none.
 - **Mirror** draws one vane for both (off: the left drawn on its own, from a copy). **Trace** draws
   the shape from the barbs the design's params grow (`traceFeatherShape`: the outline through
   their tips from where the down zone starts, three flow lines along barbs over each vane to bend
   from there, the down line); **Clear** goes back to those params.
-- The side column picks the node and the design; **+** adds a design from a feather preset (the
-  next ID, fitted to the scalp), the bin removes the picked one (the last stays); the picked
-  design's **Name** and **Share** (its weight in PickDesign's `designs`) are edited under the list.
+- The side column picks the node and the design; **+** adds a plain feather (the next ID, the
+  `feathers_plain` preset fitted to the scalp), the bin removes the picked one (the last stays);
+  the picked design's **Name** and **Share** (its weight in PickDesign's `designs`) are edited
+  under the list. **Start from** sets every part of the picked design from a feather preset
+  (`startFeatherDesignFrom`: the preset's values, the design's drawing and groom groups kept).
+- **The parts.** Under the design, its parts, a folding block each: **Shaft** (length, width, where
+  the barbs start and end), **Vane** (sides, barbs, length, asymmetry, angle, curl, lift, droop,
+  splits, ruffle, frizz, barb width), **Down** (how far up, its barbs, length, curl, frizz, color),
+  **Afterfeather** (the fluff at the base: barbs, length, reach, curl, frizz, barbules, the vane's
+  base unzipping, its color), **Color** (melanin, redness, dye, tip color, shine), **Pattern**
+  (none, bars, chevrons, spots, a fringe, an eye: its color, count, width, angle) and
+  **Iridescence**. A slider's drag shows its barbs as it goes and is one undo step when released.
+  Every design is the same feather, its parts set by these controls, not a type picked once: a
+  part turned off (count 0, radius or amplitude 0) costs nothing.
 
 Everything the canvas does is core (`engine/core/include/groomlab/feather_designer.h`: what a
 press hits, `featherShapeHit`; every edit, `moveFeatherOutlinePoint`, `addFeatherFlowLine`,
@@ -618,10 +631,26 @@ press hits, `featherShapeHit`; every edit, `moveFeatherOutlinePoint`, `addFeathe
 edits through the Feather Designs edits below. Maya scripts edit the designs with
 `groomlab.feather_designs_nodes`, `feather_designs_in`, `set_feather_design_shape`,
 `add_feather_design`, `rename_feather_design`, `set_feather_design_weight`,
+`set_feather_design_value`, `start_feather_design_from`, `feather_design_controls`,
 `remove_feather_design` and `feather_shaft_length`, each edit one undo step; Blender's add-on has
 the same names in `pipeline.py` (the helper's `feather_designs` command and its `edit_graph` ops
 `add_feather_design`, `remove_feather_design`, `rename_feather_design`,
-`set_feather_design_weight`, `set_feather_design_shape`).
+`set_feather_design_weight`, `set_feather_design_shape`, `set_feather_design_value`,
+`start_feather_design_from`).
+
+**The standard design.** Every design the Feather Designer makes is one Compound
+(`feather_designs.h` `standardFeatherDesignParams`), the same nodes for every feather, only their
+values differ: the shafts' **Length** (`shaftLength`), the vane's **Propagate** (`vane`), a
+**Noise** (`ruffle`), a **Curl** (`frizz`), a **Curl** whose radius an Expression scales to the
+feather's base (`unzip`), **HairColor** (`color`), **FeatherColor** (`pattern`) and **Width**;
+beside them the afterfeather's Propagate (`afterfeather`, count 0: none), Curl, Noise, its barbules'
+Propagate, HairColor and Width; a Merge joins the two. Its exposed params are the controls
+(`featherDesignControls`: each one's part, label, kind, range and value), set through
+`setFeatherDesignValue` (checked against its kind: an int rounded, a color held to 0-1, a choice
+one of its own). The feather presets are starting values for it, the same Compound with their own
+values. A design of a graph of its own (edited by hand in the Graph Editor) still grows, its drawn
+shape still shapes it, but it has no parts in the designer until Start from makes it the standard
+one.
 
 **Designs and presets.** The presets `feathers_contour` (a rounded vane lying on the body, a few
 splits), `feathers_down` (short shafts, fluffy curly barbs all around), `feathers_flight` (a

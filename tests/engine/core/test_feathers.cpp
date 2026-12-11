@@ -19,6 +19,7 @@
 #include "groomlab/cards.h"
 #include "groomlab/curve.h"
 #include "groomlab/feather_designs.h"
+#include "groomlab/feather_designer.h"
 #include "groomlab/feather_shape.h"
 #include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
@@ -1061,6 +1062,16 @@ TEST(Propagate, ShapeNotchesPartTheVane) {
     std::set<float> plainLeft, plainRight;
     EXPECT_LT(nearest(*f.run(*op), &plainRight, &plainLeft), 0.5f * 0.5f * 0.1f * outlineLength);
     EXPECT_EQ(plainRight.size(), 1u);
+    // Closed (width 0, as the designer's slider or wheel steps down to it): no gap, no split, the
+    // vane as without it.
+    FeatherShape closed = twoVanes();
+    closed.notches.push_back({1, 0.5f, 0.1f});
+    setFeatherNotchWidth(closed, 0, 0.0004f);
+    EXPECT_EQ(closed.notches[0].width, 0.0f) << "a hair's width snaps closed";
+    op->params().set("shape", featherShapeToJson(closed));
+    std::set<float> closedLeft, closedRight;
+    EXPECT_LT(nearest(*f.run(*op), &closedRight, &closedLeft), 0.5f * 0.5f * 0.1f * outlineLength);
+    EXPECT_EQ(closedRight.size(), 1u);
 }
 
 TEST(Propagate, ShapeDownZone) {

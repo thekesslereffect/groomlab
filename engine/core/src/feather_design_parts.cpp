@@ -285,7 +285,24 @@ bool isStandardFeatherDesign(const std::string& designParams) {
     }
 }
 
-std::vector<FeatherDesignControl> featherDesignControls(const std::string& designParams) {
+namespace {
+
+// The length controls a feather's details are fine against (their params' own ranges are a
+// head's): the share of the shaft their slider reaches (FeatherDesignControl::softMax).
+double reachOf(const std::string& name) {
+    static const std::pair<const char*, double> kReach[] = {
+        {"shaftWidth", 0.06}, {"ruffle", 0.05},     {"frizz", 0.05},       {"barbWidth", 0.025}, {"fluffCurl", 0.05},
+        {"fluffFrizz", 0.06}, {"unzip", 0.05},      {"barbuleLength", 0.12}, {"barbLength", 0.6}, {"fluffLength", 0.6},
+    };
+    for (const auto& [n, reach] : kReach) {
+        if (name == n) return reach;
+    }
+    return 0.0;
+}
+
+}  // namespace
+
+std::vector<FeatherDesignControl> featherDesignControls(const std::string& designParams, double shaftLength) {
     const json params = standardOrThrow(designParams);
     std::vector<FeatherDesignControl> out;
     for (const DesignControl& p : kParts) {
@@ -306,6 +323,10 @@ std::vector<FeatherDesignControl> featherDesignControls(const std::string& desig
         c.max = spec->max;
         c.softMin = spec->softMin ? spec->softMin : spec->min;
         c.softMax = spec->softMax ? spec->softMax : spec->max;
+        if (const double reach = reachOf(p.name); reach > 0.0 && shaftLength > 0.0) {
+            c.softMin = 0.0;
+            c.softMax = reach * shaftLength;
+        }
         const json inner = n->value("params", json::object());
         json value = params.contains(p.name) ? params[p.name] : inner.contains(param) ? inner[param] : defaultJson(*spec);
         c.value = value.dump();

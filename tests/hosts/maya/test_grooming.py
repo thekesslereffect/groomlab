@@ -2856,7 +2856,7 @@ class GroomingTest(unittest.TestCase):
         self.assertIn("feathers", nodes["guides"]["params"]["exclude"])  # not hair guides
         self.assertEqual(cmds.getAttr(self.groom + ".outStrandCount"), feathered + 2 * (1 + 140))
         self.assertEqual(groomlab.feather_designs(),
-                         ["afterfeather", "barred", "contour", "down", "eye_spot", "flight", "iridescent", "spotted"])
+                         ["afterfeather", "barred", "contour", "down", "eye_spot", "flight", "iridescent", "plain", "spotted"])
         with self.assertRaises(ValueError):
             groomlab.add_feathers(self.groom, "contour", source="nothing")
 

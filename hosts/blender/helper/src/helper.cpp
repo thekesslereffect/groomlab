@@ -2145,8 +2145,25 @@ json Helper::run(const std::string& cmd, const json& args) {
         if (op == "outline_share") return {{"share", featherOutlineShare(shape, whole("side"), place("at"))}};
         if (op == "mirrored") return {{"mirrored", featherShapeMirrored(shape)}};
         if (op == "starter") return {{"shape", textOf(starterFeatherShape())}};
-        if (op == "preview") {
+        if (op == "controls") {  // a standard design's controls, part by part ([] a graph of its own)
             const std::string params = needString(args, "params");
+            json out = json::array();
+            if (isStandardFeatherDesign(params)) {
+                auto orNull = [](const std::optional<double>& v) { return v ? json(*v) : json(); };
+                for (const FeatherDesignControl& c : featherDesignControls(params, optNumber(args, "length", 0.0))) {
+                    out.push_back({{"group", c.group}, {"name", c.name}, {"label", c.label}, {"description", c.description},
+                                   {"kind", c.kind}, {"unit", c.unit}, {"value", json::parse(c.value)}, {"choices", c.choices},
+                                   {"min", orNull(c.min)}, {"max", orNull(c.max)}, {"soft_min", orNull(c.softMin)},
+                                   {"soft_max", orNull(c.softMax)}});
+                }
+            }
+            return {{"controls", out}};
+        }
+        if (op == "preview") {
+            // (With control and value: as the design would grow with that control at that value, a
+            // drag's barbs.)
+            std::string params = needString(args, "params");
+            if (args.contains("control")) params = withFeatherDesignValue(params, needString(args, "control"), need(args, "value").dump());
             const FeatherPreview preview =
                 featherDesignPreview(params, text.empty() ? std::nullopt : std::optional<std::string>(text), num("length") > 0.0f ? num("length") : 1.0f);
             static const char* kKinds[] = {"barb", "down", "shaft"};
@@ -2393,6 +2410,7 @@ json Helper::run(const std::string& cmd, const json& args) {
             "insert_cards",  "insert_motion",   "insert_drive_guides", "insert_guide_cache",   "insert_collider",
             "insert_braid",  "insert_bun",      "insert_braid_sculpt", "insert_tube_braid", "insert_feathers",      "update_library_node",
             "add_feather_design", "remove_feather_design", "rename_feather_design", "set_feather_design_weight", "set_feather_design_shape",
+            "set_feather_design_value", "start_feather_design_from",
             "add_control",   "link_control",    "unlink_control"};
         if (kWhole.count(op)) s.scope.clear();
         json r;
@@ -2557,6 +2575,13 @@ json Helper::run(const std::string& cmd, const json& args) {
             setFeatherDesignWeight(edit, needString(args, "node"), needString(args, "design"), optNumber(args, "weight", 1.0));
         } else if (op == "set_feather_design_shape") {
             setFeatherDesignShape(edit, needString(args, "node"), needString(args, "design"), optString(args, "shape", ""));
+        } else if (op == "set_feather_design_value") {  // a part's control: its value any JSON (a number, a name, [r, g, b])
+            setFeatherDesignValue(edit, needString(args, "node"), needString(args, "design"), needString(args, "control"),
+                                  need(args, "value").dump());
+        } else if (op == "start_feather_design_from") {
+            const std::string preset = needString(args, "preset");
+            const std::string text = readText(presetFile(json{{"name", "feathers_" + preset}}, nullptr));
+            startFeatherDesignFrom(edit, needString(args, "node"), needString(args, "design"), {preset, presetGraphJson(text, scalpSize(s))});
         } else if (op == "set_positions" || op == "set_bypass" || op == "set_evaluation") {
             // The editors' fields of a node (graph_io.h): its "ui" position, as Maya's Graph Editor and
             // the app keep it, "bypass" (Disable) and "evaluation" (when it runs). Set here rather

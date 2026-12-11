@@ -865,6 +865,12 @@ public:
     std::string renameFeatherDesign(const std::string& node, const std::string& design, const std::string& newName,
                                     std::string* given = nullptr);
     std::string setFeatherDesignWeight(const std::string& node, const std::string& design, double weight);
+    // A part's control of a design (feather_designs.h featherDesignControls) set to `valueJson`;
+    // the design started from preset `preset` (its JSON), its drawing and groups kept.
+    std::string setFeatherDesignValue(const std::string& node, const std::string& design, const std::string& control,
+                                      const std::string& valueJson);
+    std::string startFeatherDesignFrom(const std::string& node, const std::string& design, const std::string& preset,
+                                       const std::string& presetJson);
     // A Braid node after the Interpolate, its paths guide group `group` (made when missing; draw the
     // paths in it with the Draw tool): every host's (graph_inserts.h insertBraid). `style` one of
     // braidStyles().

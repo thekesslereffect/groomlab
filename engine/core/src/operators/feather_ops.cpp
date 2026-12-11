@@ -758,7 +758,8 @@ public:
                     plan.barbs.push_back(b);
                 }
                 // Splits: a cut before a barb with the chance that makes `splits` groups on the vane,
-                // and before the first barb past a shape's notch on this vane's outline.
+                // and before the first barb past a shape's open notch on this vane's outline (one of
+                // width 0 is closed: the vane goes on whole there).
                 const std::size_t inVane = plan.barbs.size() - first;
                 const float cut = splits > 1.0f && inVane > 1
                                       ? std::min(1.0f, (splits - 1.0f) / static_cast<float>(inVane - 1))
@@ -767,7 +768,7 @@ public:
                     const float a = plan.barbs[k - 1].outlineAt, c = plan.barbs[k].outlineAt;
                     if (!shaped || a < 0.0f || c < 0.0f) return false;
                     for (const FeatherNotch& notch : parts.shape.notches) {
-                        if (side != 0 && notch.side != side) continue;
+                        if ((side != 0 && notch.side != side) || !(notch.width > 0.0f)) continue;
                         if (std::min(a, c) < notch.at && notch.at <= std::max(a, c)) return true;
                     }
                     return false;

@@ -14,8 +14,11 @@ along, the wheel over it widens it), Down (click or drag the line). A right-clic
 it, removes what is under the pointer; Esc puts a drag back. Mirror, Trace, Clear. A drag shows its
 barbs as it goes and is one undo step when released.
 
-Right: the Feather Designs node, its designs (+ from a feather preset, Remove), the picked
-design's name and share.
+Right: the Feather Designs node, its designs (+ adds a plain feather, Remove), the picked
+design's name and share, and its parts: every design is the same feather (the core's
+featherDesignControls), its shaft, vane, down, afterfeather, color, pattern and iridescence each a
+folding section of controls, one open at a time. Start from sets them all from a feather preset, the
+drawing kept. A slider's scrub shows its barbs as it goes and is one undo step when released.
 
 Input as the GroomLab window's: a gizmo over the window (hover, the press), operators that run only
 for a press, its drag or typing, and the wheel."""
@@ -45,7 +48,8 @@ TOOLS = (("Outline", "Drag a handle to shape the vane; click the outline to add 
                      "it. On an empty canvas, a click starts a feather to shape."),
          ("Flow", "Draw a stroke out from the shaft: the barbs near it bend along it. Right-click a flow line to "
                   "remove it."),
-         ("Notch", "Click the outline for a notch, a V gap between the barbs; drag it along, the wheel over it widens "
+         ("Notch", "Click the outline for a notch, a V gap between the barbs; drag it along, Notch width (or the wheel "
+                   "over it) widens it, 0 closes it; "
                    "it, right-click removes it."),
          ("Down", "Click or drag where the down ends: the soft fluff from the root up to the line. Right-click it for "
                   "none."))
@@ -82,7 +86,11 @@ class Model(object):
         self.designs, self.selected = [], -1
         self.shaft_length = 1.0  # the node's shafts' (the preview grows on one this long)
         self.tool = "Outline"
-        self.preset = "contour"
+        self.controls = []       # the picked design's parts' controls ([] a graph of its own)
+        self.open_part = "Vane"  # the part whose controls show (None: all folded)
+        self.part = None         # (control, value) being scrubbed or picked (set when it settles)
+        self.picked_notch = -1   # the notch last pressed or added: the one Notch width sets
+        self.notch_scrub = None  # a Notch width being scrubbed (the shape shown; set when it settles)
         self.status = ""
         self.shape = ""
         self.curves = {}         # side -> the outline's curve [(along, out)]
@@ -100,7 +108,8 @@ class Model(object):
         self.by_maps = False     # the node picks by the designs' maps: no Share
 
     def busy(self):
-        return self.drag is not None or self.stroke is not None or self.share is not None
+        return self.drag is not None or self.stroke is not None or self.share is not None or self.part is not None \
+            or self.notch_scrub is not None
 
     def design(self):
         return self.designs[self.selected] if 0 <= self.selected < len(self.designs) else None
@@ -139,7 +148,19 @@ def refresh(context=None, force=False):
     model.selected = names.index(picked) if picked in names else (0 if names else -1)
     d = model.design()
     set_shape_shown(d["shape"] if d else "")
+    read_controls()
     grow()
+
+
+def read_controls():
+    """The picked design's parts' controls (the helper's feather_canvas controls)."""
+    d = model.design()
+    model.controls = []
+    if d is not None:
+        try:
+            model.controls = _canvas("controls", params=d["params"], length=model.shaft_length)["controls"]
+        except HelperError as e:
+            model.status = str(e)
 
 
 def set_shape_shown(text):
@@ -148,11 +169,15 @@ def set_shape_shown(text):
     model.curves, model.notch_points, model.flow_curves = {}, [], []
     model.hover = None  # (found again as the pointer moves: its part may be gone)
     if not model.shape:
+        model.picked_notch = -1
         return
     for side in (-1, 1):
         model.curves[side] = [tuple(p) for p in _canvas("outline", shape=model.shape, side=side)["points"]]
     model.flow_curves = [[tuple(p) for p in c] for c in _canvas("flow_curves", shape=model.shape)["curves"]]
-    for n in json.loads(model.shape).get("notches", []):
+    notches = json.loads(model.shape).get("notches", [])
+    if model.picked_notch >= len(notches):
+        model.picked_notch = -1
+    for n in notches:
         side = -1 if n.get("side", 1) < 0 else 1
         at = _canvas("outline_point", shape=model.shape, side=side, share=n.get("at", 0.5))["point"]
         model.notch_points.append((at[0], at[1] * side, side, n.get("width", 0.04)))
@@ -167,7 +192,8 @@ def grow():
         _frame()
         return
     try:
-        model.preview = _canvas("preview", params=d["params"], shape=model.shape, length=model.shaft_length)
+        extra = {"control": model.part[0], "value": model.part[1]} if model.part else {}
+        model.preview = _canvas("preview", params=d["params"], shape=model.shape, length=model.shaft_length, **extra)
     except HelperError as e:
         model.preview = dict(EMPTY_PREVIEW, error=str(e))
     if model.preview.get("error"):
@@ -226,9 +252,12 @@ def pick_node(node):
 def pick_design(index):
     if not 0 <= index < len(model.designs):
         return False
+    if index != model.selected:
+        model.picked_notch = -1  # (another design's notches)
     model.selected = index
     model.status = ""
     set_shape_shown(model.designs[index]["shape"])
+    read_controls()
     grow()
     return True
 
@@ -274,8 +303,8 @@ def set_mirror(on):
 
 
 def add_design(preset=None):
+    """A design from feather preset `preset` (None: a plain feather), the next ID."""
     from . import pipeline
-    preset = preset or model.preset
     made, ok = _edit("Add Design", "add the design", lambda s: pipeline.add_feather_design(s, model.node, preset))
     if ok:
         names = [d["name"] for d in model.designs]
@@ -339,8 +368,70 @@ def paint_design():
     return ok
 
 
+def picked_notch_width():
+    """The picked notch's width (None: none picked)."""
+    notches = json.loads(model.shape).get("notches", []) if model.shape else []
+    return notches[model.picked_notch].get("width", 0.04) if 0 <= model.picked_notch < len(notches) else None
+
+
+def set_notch_width(width, done=True):
+    """The picked notch's width (0 closes it): shown while a slider scrubs (`done` False), one undo
+    step when it settles. False: no notch picked."""
+    if model.design() is None or picked_notch_width() is None:
+        return False
+    shape = _canvas("set_notch_width", shape=model.shape, notch=model.picked_notch, width=float(width))["shape"]
+    if not done:
+        model.notch_scrub = float(width)
+        set_shape_shown(shape)
+        if time.time() - model.previewed > PREVIEW_EVERY:
+            grow()
+        return True
+    model.notch_scrub = None
+    return set_shape(shape)
+
+
+def set_part(control, value):
+    """The picked design's control `control` (the core's featherDesignControls name) set to `value`."""
+    d = model.design()
+    if d is None:
+        return False
+    from . import pipeline
+    return _edit("Part", "set " + control,
+                 lambda s: pipeline.set_feather_design_value(s, model.node, d["name"], control, value))[1]
+
+
+def start_from(preset):
+    """Every part of the picked design set from feather preset `preset`, its drawing kept."""
+    d = model.design()
+    if d is None:
+        model.status = "Pick a design to start"
+        return False
+    from . import pipeline
+    _, ok = _edit("Start From", "start from " + preset,
+                  lambda s: pipeline.start_feather_design_from(s, model.node, d["name"], preset))
+    if ok:
+        model.status = "Started %s from %s: its parts are yours to change" % (d["name"], preset)
+    return ok
+
+
+def part_value(control):
+    """A control's value as shown (a scrub's, else the design's)."""
+    if model.part and model.part[0] == control:
+        return model.part[1]
+    return next((c["value"] for c in model.controls if c["name"] == control), None)
+
+
 def settle():
-    """What a press in the side column left to set when it ended (a share scrubbed)."""
+    """What a press in the side column left to set when it ended (a share or a part scrubbed)."""
+    if model.notch_scrub is not None:
+        width, model.notch_scrub = model.notch_scrub, None
+        set_notch_width(width)
+    if model.part is not None:
+        (control, value), model.part = model.part, None
+        if value != next((c["value"] for c in model.controls if c["name"] == control), None):
+            set_part(control, value)
+        else:
+            grow()
     if model.share is not None:
         share, model.share = model.share, None
         d = model.design()
@@ -389,6 +480,77 @@ def _share_value():
         model.share = max(0.0, float(v))
     return _Value("Share", "FLOAT", get, set_, "How many of the shafts the node picks for this design grow it, against "
                   "the others' shares", (0.0, 5.0))
+
+
+def _part_value(c):
+    """A number control as the side column's slider scrubs it: each move grows the barbs (the
+    canvas's preview), the release sets it (settle)."""
+    integer = c["kind"] == "int"
+
+    def set_(v):
+        v = float(v)
+        if c["min"] is not None:
+            v = max(v, c["min"])
+        if c["max"] is not None:
+            v = min(v, c["max"])
+        model.part = (c["name"], int(round(v)) if integer else v)
+        if time.time() - model.previewed > PREVIEW_EVERY:
+            grow()
+    lo = c["soft_min"] if c["soft_min"] is not None else (c["min"] if c["min"] is not None else 0.0)
+    hi = c["soft_max"] if c["soft_max"] is not None else (c["max"] if c["max"] is not None else 1.0)
+    value = _Value(c["label"], "INT" if integer else "FLOAT", lambda: float(part_value(c["name"])), set_,
+                   c["description"], (lo, hi if hi > lo else lo + 1.0))
+    decimals = 0 if integer else 4 if c["unit"] == "length" else 1 if c["unit"] in ("degrees", "angle") else 2
+    value.text = lambda v=None, d=decimals: "%.*f" % (d, value.get() if v is None else v)
+    return value
+
+
+class _PartColor(object):
+    """A color control as a swatch: Blender's picker edits the window manager's
+    groomlab_feather_color, each change shown at once and set when the picking rests (_color_rests)."""
+
+    def __init__(self, c):
+        self.c, self.tooltip, self.label = c, c["description"], c["label"]
+
+    def get(self):
+        return list(part_value(self.c["name"])) + [1.0]
+
+
+_color_control = [None]
+
+
+def _open_part_color(context, swatch_prop):
+    from . import window
+    wm = context.window_manager
+    _color_control[0] = swatch_prop.c["name"]
+    _color_control.append("filling")
+    try:
+        wm.groomlab_feather_color = part_value(swatch_prop.c["name"])[:3]
+    finally:
+        _color_control.pop()
+
+    class _Target(object):
+        owner, name = wm, "groomlab_feather_color"
+    window._open_color_picker(context, _Target())
+
+
+def _color_changed(wm, _context):
+    if len(_color_control) > 1 or _color_control[0] is None:
+        return  # (filled for the picker, not picked)
+    model.part = (_color_control[0], [float(c) for c in wm.groomlab_feather_color])
+    grow()
+    _redraw()
+    if not bpy.app.timers.is_registered(_color_rests):
+        bpy.app.timers.register(_color_rests, first_interval=0.4)
+
+
+def _color_rests():
+    """The picked color set once the picker rests (one undo step, not one a move)."""
+    if model.part is None or model.part[0] != _color_control[0]:
+        return None
+    settle()
+    _redraw()
+    return None
 
 
 def _name_value():
@@ -516,7 +678,7 @@ class FeatherCanvas(uikit.Widget):
                 cx, cy = self.to_screen((along, xx))
                 half = max(5.0 * s, width * k * 0.5)
                 p.lines([(cx + side * 7 * s, cy + half), (cx - side * 3 * s, cy), (cx + side * 7 * s, cy - half)], yellow,
-                        3.4 if self.lit("notch", ni) else 2.2)
+                        3.4 if self.lit("notch", ni) or (model.tool == "Notch" and ni == model.picked_notch) else 2.2)
             if shape.get("down", 0.0) > 0.0:
                 a = shape["down"]
                 on = self.lit("down", -1) or self.lit("down", 0)
@@ -571,6 +733,8 @@ class FeatherCanvas(uikit.Widget):
         part = hit["part"]
         if part in ("outline_point", "flow_point", "notch", "down"):
             model.drag = dict(hit, moved=False)
+            if part == "notch":
+                model.picked_notch = hit["index"]
         elif part == "outline_span" and model.tool == "Outline":
             left = len(json.loads(model.shape).get("left", []))
             index, _ = self._apply("add_outline_point", side=hit["side"], at=at)
@@ -579,6 +743,7 @@ class FeatherCanvas(uikit.Widget):
         elif part == "outline_span" and model.tool == "Notch":
             index, _ = self._apply("add_notch", side=hit["side"], share=hit["share"])
             model.drag = {"part": "notch", "side": -1 if hit["side"] < 0 else 1, "index": index, "point": -1, "moved": True}
+            model.picked_notch = index
         elif part == "none" and model.tool == "Flow":
             model.stroke = [at]
         elif part == "none" and model.tool == "Down":
@@ -622,6 +787,7 @@ class FeatherCanvas(uikit.Widget):
         if hit["part"] != "notch":
             return False
         width = json.loads(model.shape)["notches"][hit["index"]].get("width", 0.04)
+        model.picked_notch = hit["index"]
         r = _canvas("set_notch_width", shape=model.shape, notch=hit["index"], width=width + (0.01 if delta < 0 else -0.01))
         return set_shape(r["shape"])
 
@@ -757,6 +923,16 @@ def content(layout, context):
     ch = CANVAS_H * s
     layout.add(FeatherCanvas("featherCanvas", (x0, canvas_top - ch, cw, ch)))
     hint_y = canvas_top - ch - gap
+    if model.tool == "Notch" and picked_notch_width() is not None:
+        # The picked notch's width: drag to widen it, 0 closes it.
+        width = _Value("Notch width", "FLOAT",
+                       lambda: model.notch_scrub if model.notch_scrub is not None else picked_notch_width(),
+                       lambda v: set_notch_width(min(max(float(v), 0.0), 0.5), done=False),
+                       "The picked notch's gap, a share of the outline's length: 0 closes it (click a notch to pick it)",
+                       (0.0, 0.2))
+        width.text = lambda v=None: "%.3f" % (width.get() if v is None else v)
+        layout.add(uikit.Slider("featherNotchWidth", (x0, hint_y - row, min(cw, 260 * s), row), width))
+        hint_y -= row + gap
     import textwrap
     lines = textwrap.wrap(HINTS[model.tool], max(20, int(cw / (6.0 * s))))
     for i, line in enumerate(lines):
@@ -790,17 +966,9 @@ def content(layout, context):
         layout.add(uikit.ListRow("design:%d" % i, r, i == model.selected, lambda ctx, i=i: pick_design(i)))
         layout.add(uikit.Label("designName:%d" % i, (r[0] + 8 * s, r[1], r[2] - 16 * s, r[3]),
                                "%d  %s" % (d["id"], d["name"]), bright=True))
-    presets = _presets()
-    if model.preset not in presets and presets:
-        model.preset = presets[0]
-    pick = uikit.Choice("Add from", [(p, p, "") for p in presets], lambda: model.preset,
-                        lambda v: setattr(model, "preset", v), tooltip="The feather preset a design added starts from")
     r = take(row)
-    pd = uikit.Dropdown("featherDesignPreset", (r[0], r[1], r[2] - 2 * (row + gap), r[3]), pick)
-    pd.disabled = not model.nodes
-    layout.add(pd)
     add = uikit.Button("featherDesignAdd", (r[0] + r[2] - 2 * row - gap, r[1], row, row), "", lambda ctx: add_design(),
-                       icon="ui_plus", tooltip="Add a design from the feather preset picked: the next ID")
+                       icon="ui_plus", tooltip="Add a plain feather, the next ID: make it your own with its parts below")
     add.disabled = not model.nodes
     layout.add(add)
     rm = uikit.Button("featherDesignRemove", (r[0] + r[2] - row, r[1], row, row), "", lambda ctx: remove_design(),
@@ -821,6 +989,44 @@ def content(layout, context):
                                         "maps). The designs are layers in the list's order: the first is the base, "
                                         "everywhere until painted over; painting a design shows it over the ones before "
                                         "it and lowers the ones after. Ctrl paints it away."))
+        presets = _presets()
+        start = uikit.Choice("Start from", [(p, p, "") for p in presets], lambda: "", start_from,
+                             tooltip="Set every part of this design from a feather preset (its drawing stays): a start "
+                                     "to make it your own", placeholder="Pick a feather...")
+        layout.add(uikit.Dropdown("featherDesignStartFrom", take(row), start))
+        # Its parts, one open at a time.
+        if not model.controls:
+            for i, line in enumerate(textwrap.wrap("This design is a graph of its own: edit it in the Graph Editor "
+                                                   "(Start from makes it a feather with parts)", max(20, int(sw / (6.0 * s))))):
+                layout.add(uikit.Label("partsHint:%d" % i, take(14 * s), line, style="hint"))
+        groups = []
+        for c in model.controls:
+            if c["group"] not in groups:
+                groups.append(c["group"])
+        for group in groups:
+            open_ = model.open_part == group
+            layout.add(uikit.PanelHeader("featherPart" + group, take(row * 0.9), group, open_,
+                                         lambda g=group, o=open_: setattr(model, "open_part", None if o else g)))
+            if not open_:
+                continue
+            for c in model.controls:
+                if c["group"] != group:
+                    continue
+                wid = "featherPart_" + c["name"]
+                if c["kind"] in ("float", "int"):
+                    layout.add(uikit.Slider(wid, take(row), _part_value(c)))
+                elif c["kind"] == "bool":
+                    layout.add(uikit.Check(wid, take(row), _Value(c["label"], "BOOLEAN", lambda n=c["name"]: bool(part_value(n)),
+                                                                   lambda v, n=c["name"]: set_part(n, bool(v)), c["description"])))
+                elif c["kind"] == "choice":
+                    layout.add(uikit.Dropdown(wid, take(row), uikit.Choice(
+                        c["label"], [(k, k, "") for k in c["choices"]], lambda n=c["name"]: part_value(n),
+                        lambda v, n=c["name"]: set_part(n, v), tooltip=c["description"])))
+                elif c["kind"] == "color":
+                    r = take(row)
+                    layout.add(uikit.Label(wid + ":label", (r[0] + 9 * s, r[1], r[2] * 0.5, r[3]), c["label"]))
+                    layout.add(uikit.ColorSwatch(wid, (r[0] + r[2] - 56 * s, r[1] + 3 * s, 56 * s, r[3] - 6 * s),
+                                                 _PartColor(c), _open_part_color))
     if model.status:
         for i, line in enumerate(textwrap.wrap(model.status, max(20, int(sw / (6.0 * s))))[:4]):
             lab = uikit.Label("status:%d" % i, take(14 * s), line)
@@ -1109,6 +1315,8 @@ def _on_load_post(*args):
 
 
 def register():
+    bpy.types.WindowManager.groomlab_feather_color = bpy.props.FloatVectorProperty(
+        name="Feather Color", subtype="COLOR", size=3, min=0.0, max=1.0, default=(1.0, 1.0, 1.0), update=_color_changed)
     bpy.app.handlers.load_post.append(_on_load_post)
     for c in CLASSES:
         bpy.utils.register_class(c)
@@ -1123,6 +1331,8 @@ def unregister():
         _draw_handle[0] = None
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)
+    if hasattr(bpy.types.WindowManager, "groomlab_feather_color"):
+        del bpy.types.WindowManager.groomlab_feather_color
     state.shown = False
     _cache.clear()
     model.__init__()

@@ -180,11 +180,40 @@ def feather_design_shape(groom, node, design):
 
 
 @undoable("add feather design")
-def add_feather_design(groom, node, preset="contour", weight=1.0, name=None):
-    """A design from the preset feathers_<preset> (fitted to the scalp) added to Feather Designs node
-    `node` with the next ID and share `weight`; returns its name in the node."""
+def add_feather_design(groom, node, preset=None, weight=1.0, name=None):
+    """A design from the preset feathers_<preset> (fitted to the scalp; None: a plain feather, named
+    "feather") added to Feather Designs node `node` with the next ID and share `weight`; returns its
+    name in the node."""
+    _, text = _feather_design(groom, preset or "plain")
+    return _edit_designs(groom, lambda e: e.add_feather_design(node, name or preset or "feather", text, float(weight)))
+
+
+@undoable("feather design part")
+def set_feather_design_value(groom, node, design, control, value):
+    """A part's control of a design (feather_design_controls' name: "count", "pattern", "dye"...) set
+    to `value` (a number, True/False, a choice's name, [r, g, b] 0-1)."""
+    _edit_designs(groom, lambda e: e.set_feather_design_value(node, design, control, value))
+
+
+@undoable("start feather design")
+def start_feather_design_from(groom, node, design, preset):
+    """Every part of design `design` set from the preset feathers_<preset> (fitted to the scalp): its
+    drawing and groom groups kept."""
     _, text = _feather_design(groom, preset)
-    return _edit_designs(groom, lambda e: e.add_feather_design(node, name or preset, text, float(weight)))
+    _edit_designs(groom, lambda e: e.start_feather_design_from(node, design, preset, text))
+
+
+def feather_design_controls(groom, node, design):
+    """The design's controls, part by part (Shaft, Vane, Down, Afterfeather, Color, Pattern,
+    Iridescence): dicts of group, name, label, description, kind, unit, value, choices, min, max,
+    soft_min, soft_max. [] for a design that is a graph of its own."""
+    import groomlab_core
+    for d in feather_designs_in(groom, node):
+        if d["name"] == design:
+            if not groomlab_core.is_standard_feather_design(d["params"]):
+                return []
+            return groomlab_core.feather_design_controls(d["params"], feather_shaft_length(groom, node))
+    raise ValueError("no feather design %s in %s" % (design, node))
 
 
 @undoable("remove feather design")

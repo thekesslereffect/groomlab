@@ -18,9 +18,13 @@
 // what is under the pointer, as a right-click does; the part under it is lit. Ctrl+Z and
 // Ctrl+Shift+Z in the window are the main window's Undo and Redo.
 //
-// Right: the Feather Designs node, its designs (Add one from a feather preset, Remove), and the
-// picked design's name and share of the shafts.
+// Right: the Feather Designs node, its designs (+ adds a plain feather, Remove), the picked
+// design's name and share of the shafts, and its parts: every design is the same feather
+// (feather_designs.h featherDesignControls), its shaft, vane, down, afterfeather, color, pattern
+// and iridescence each a block of controls. Start from sets them all from a feather preset, the
+// drawing kept. A slider's drag shows its barbs as it goes and is one undo step when released.
 
+#include <string>
 #include <vector>
 
 #include <QPointF>
@@ -36,9 +40,12 @@ class QLineEdit;
 class QListWidget;
 class QToolButton;
 class QCheckBox;
+class QVBoxLayout;
 
 namespace groomlab::app {
 
+class CardBlock;
+class ColorEditor;
 class MainWindow;
 class ValueSlider;
 
@@ -64,6 +71,12 @@ public:
     bool removeAt(const CanvasPoint& at);
     // A drag going on put back as it was before the press (Esc). False: none going on.
     bool cancelDrag();
+    // The notch last pressed or added (-1 none): the one the Notch width slider sets. Its width
+    // set while a slider drags (`done` false: shown, the barbs following) and when it lets go (one
+    // undo step).
+    int pickedNotch() const { return pickedNotch_; }
+    void setPickedNotch(int notch);
+    bool setNotchWidth(float width, bool done);
 
     // Canvas space (feather_designer.h) to widget pixels and back; pixels a canvas unit.
     QPointF toScreen(const CanvasPoint& p) const;
@@ -75,6 +88,7 @@ public:
 signals:
     void edited(const groomlab::FeatherShape& shape);     // while a drag runs (the barbs follow)
     void committed(const groomlab::FeatherShape& shape);  // an edit settled: one undo step
+    void notchPicked(int notch);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -101,6 +115,7 @@ private:
     bool stroking_ = false;
     std::vector<CanvasPoint> stroke_;
     float halfWidth_ = 0.5f;  // the canvas' x reaches -halfWidth_..halfWidth_
+    int pickedNotch_ = -1;
 };
 
 class FeatherDesignerWindow : public QWidget {
@@ -120,13 +135,21 @@ public:
     bool trace();                              // the shape drawn from the barbs its params grow
     bool clearShape();
     bool setMirror(bool mirrored);
-    bool addDesign(const QString& preset);     // a feathers_<preset> design, the next ID
+    bool addDesign(const QString& preset = {});  // a feathers_<preset> design ("": a plain one), the next ID
     bool removeDesign();
     bool renameDesign(const QString& name);
     bool setShare(double share);
     // The Paint brush on the picked design's map (the node picking by maps): where it grows, over
     // the designs before it in the list, under the ones after; Ctrl paints it away.
     bool paintDesign();
+    // The picked design's control `control` (featherDesignControls' name) set to `valueJson`; its
+    // values all from feather preset `preset`, its drawing kept.
+    bool setPart(const QString& control, const QString& valueJson);
+    bool startFrom(const QString& preset);
+    // The control's widget in the parts (a ValueSlider, QCheckBox, QComboBox or ColorEditor; null:
+    // none); the parts' block of `group`.
+    QWidget* partControl(const QString& control) const;
+    CardBlock* partBlock(const QString& group) const;
 
     QString node() const { return node_; }
     int selectedDesign() const { return selected_; }
@@ -137,6 +160,9 @@ public:
 private:
     void fillDesign();      // the picked design's box and the canvas
     void showPreview(const FeatherShape& shape);
+    void fillParts();  // the parts' controls from the picked design (built when the controls change)
+    void buildParts(const std::vector<FeatherDesignControl>& controls);
+    void previewPart(const std::string& control, const std::string& valueJson);  // a drag's barbs
     void say(const QString& text);
 
     MainWindow* main_;
@@ -149,8 +175,24 @@ private:
     ValueSlider* share_ = nullptr;
     QLabel* id_ = nullptr;
     QCheckBox* mirror_ = nullptr;
-    QComboBox* presets_ = nullptr;
+    QComboBox* startFrom_ = nullptr;
+    QWidget* parts_ = nullptr;   // the part blocks
+    QVBoxLayout* partColumn_ = nullptr;
+    QLabel* partsHint_ = nullptr;  // a design of its own graph: no parts
+    struct PartField {
+        std::string name, kind;
+        std::vector<std::string> choices;
+        ValueSlider* slider = nullptr;
+        QCheckBox* check = nullptr;
+        QComboBox* combo = nullptr;
+        ColorEditor* color = nullptr;
+    };
+    std::vector<PartField> fields_;
+    static QWidget* partWidget(const PartField& field);
+    std::vector<CardBlock*> partBlocks_;
     QLabel* hint_ = nullptr;
+    ValueSlider* notchWidth_ = nullptr;  // the picked notch's width (the Notch tool)
+    void fillNotchWidth();
     QLabel* status_ = nullptr;
     std::vector<QToolButton*> tools_;
     QString node_;

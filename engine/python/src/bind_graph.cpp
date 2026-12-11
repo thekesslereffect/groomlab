@@ -301,9 +301,9 @@ void bindGraph(py::module_& m) {
               py::arg("params"), "Whether a design's params are the standard Compound's (the designer's controls).");
         m.def(
             "feather_design_controls",
-            [](const std::string& params) {
+            [](const std::string& params, double shaftLength) {
                 py::list out;
-                for (const FeatherDesignControl& c : featherDesignControls(params)) {
+                for (const FeatherDesignControl& c : featherDesignControls(params, shaftLength)) {
                     py::dict d;
                     d["group"] = c.group;
                     d["name"] = c.name;
@@ -321,9 +321,18 @@ void bindGraph(py::module_& m) {
                 }
                 return out;
             },
-            py::arg("params"),
+            py::arg("params"), py::arg("shaft_length") = 0.0,
             "A standard design's controls, part by part: [{group, name, label, description, kind (float, int, bool, "
-            "choice, color), unit, value, choices, min, max, soft_min, soft_max}] (feather_designs.h).");
+            "choice, color), unit, value, choices, min, max, soft_min, soft_max}] (feather_designs.h); with shaft_length "
+            "the fine lengths' slider ranges a share of it.");
+        m.def(
+            "with_feather_design_value",
+            [](const std::string& params, const std::string& control, const py::object& value) {
+                return withFeatherDesignValue(params, control, py::str(py::module_::import("json").attr("dumps")(value)));
+            },
+            py::arg("params"), py::arg("control"), py::arg("value"),
+            "A standard design's params with control `control` set to `value` (a number, True/False, a choice's name, "
+            "[r, g, b]): what a drag shows before it is set.");
         m.def("starter_feather_shape", [textOf] { return textOf(starterFeatherShape()); },
               "A feather to start drawing from: a rounded right vane, the left mirroring it.");
         m.def(

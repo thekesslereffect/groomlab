@@ -9,13 +9,17 @@ grows them on one shaft, and its drawn shape over them. The core says what a pre
 every edit (feather_designer.h, through groomlab_core's feather_shape_hit / feather_shape_edit), so
 the canvas edits as the app's does: Outline (drag a handle; click the outline to add one,
 right-click a handle to remove it; on a design with no drawn shape a click starts one), Flow (draw
-a stroke out from the shaft), Notch (click the outline; drag it along, the wheel widens it), Down
+a stroke out from the shaft), Notch (click the outline; drag it along; Notch width under the canvas,
+or the wheel, widens the picked one, 0 closes it), Down
 (click or drag the line). Right-click, or Delete over it, removes what is under the pointer (lit).
 Mirror, Trace, Clear. Every drag shows its barbs as it goes and is one undo step when released; Esc
 puts a drag back. Ctrl+Z and Ctrl+Shift+Z in the window are Maya's Undo and Redo.
 
-Right: the Feather Designs node, its designs (+ from a feather preset, the bin removes one), the
-picked design's name and share.
+Right: the Feather Designs node, its designs (+ adds a plain feather, the bin removes one), the
+picked design's name and share, and its parts: every design is the same feather (the core's
+feather_design_controls), its shaft, vane, down, afterfeather, color, pattern and iridescence each a
+block of controls. Start from sets them all from a feather preset, the drawing kept. A slider's drag
+shows its barbs as it goes and is one undo step when released.
 
     from groomlab.ui import feather_designer_window
     feather_designer_window.show()
@@ -36,7 +40,8 @@ HINTS = {
     "Outline": "Drag a handle to shape the vane; click the outline to add a handle, right-click one to remove it. On an "
                "empty canvas, a click starts a feather to shape.",
     "Flow": "Draw a stroke out from the shaft: the barbs near it bend along it. Right-click a flow line to remove it.",
-    "Notch": "Click the outline for a notch, a V gap between the barbs; drag it along, the wheel over it widens it, "
+    "Notch": "Click the outline for a notch, a V gap between the barbs; drag it along, Notch width (or the wheel over it) "
+             "widens it, 0 closes it; "
              "right-click removes it.",
     "Down": "Click or drag where the down ends: the soft fluff from the root up to the line. Right-click it for none.",
 }
@@ -72,6 +77,7 @@ class FeatherCanvas(QtWidgets.QWidget):
 
     edited = QtCore.Signal(str)
     committed = QtCore.Signal(str)
+    notch_picked = QtCore.Signal(int)
 
     def __init__(self, parent=None):
         super(FeatherCanvas, self).__init__(parent)
@@ -81,6 +87,7 @@ class FeatherCanvas(QtWidgets.QWidget):
         self.shape = ""
         self.preview = {"lines": [], "kinds": [], "colors": [], "error": ""}
         self.tool = "Outline"
+        self.picked_notch = -1  # the notch last pressed or added: the one Notch width sets
         self.editable = False
         self.drag = None  # the hit a drag moves
         self.moved = False
@@ -100,8 +107,29 @@ class FeatherCanvas(QtWidgets.QWidget):
         if self.busy():
             return
         self.shape = text or ""
+        if self.picked_notch >= len(_shape_dict(self.shape).get("notches", [])):
+            self.pick_notch(-1)
         self._frame()
         self.update()
+
+    def pick_notch(self, notch):
+        """The notch Notch width sets (-1 none)."""
+        if not -1 <= notch < len(_shape_dict(self.shape).get("notches", [])):
+            notch = -1
+        if notch != self.picked_notch:
+            self.picked_notch = notch
+            self.update()
+            self.notch_picked.emit(notch)
+
+    def set_notch_width(self, width, done=True):
+        """The picked notch's width: shown while a slider drags (`done` False), one undo step when
+        it lets go. False: no notch picked."""
+        if not self.editable or not 0 <= self.picked_notch < len(_shape_dict(self.shape).get("notches", [])):
+            return False
+        self._edit("set_notch_width", notch=self.picked_notch, width=float(width))
+        self.update()
+        (self.committed if done else self.edited).emit(self.shape)
+        return True
 
     def set_preview(self, preview):
         self.preview = preview
@@ -214,7 +242,7 @@ class FeatherCanvas(QtWidgets.QWidget):
                 for q in pts:
                     p.drawEllipse(q, 5.0 if on else 3.5, 5.0 if on else 3.5)
             for ni, n in enumerate(shape.get("notches", [])):
-                on = self._lit("notch", ni)
+                on = self._lit("notch", ni) or (self.tool == "Notch" and ni == self.picked_notch)
                 side = -1 if n.get("side", 1) < 0 else 1
                 at = core.feather_outline_point(self.shape, side, n.get("at", 0.5))
                 c = self.to_screen((at[0], at[1] * side))
@@ -328,6 +356,8 @@ class FeatherCanvas(QtWidgets.QWidget):
             return
         if part in ("outline_point", "flow_point", "notch", "down"):
             self.drag = hit
+            if part == "notch":
+                self.pick_notch(hit["index"])
             return
         if part == "outline_span" and self.tool == "Outline":
             left = len(_shape_dict(self.shape).get("left", []))
@@ -339,6 +369,7 @@ class FeatherCanvas(QtWidgets.QWidget):
         elif part == "outline_span" and self.tool == "Notch":
             index, _ = self._edit("add_notch", side=hit["side"], share=hit["share"])
             self.drag = {"part": "notch", "side": -1 if hit["side"] < 0 else 1, "index": index, "point": -1, "share": hit["share"]}
+            self.pick_notch(index)
             self.moved = True
             self.edited.emit(self.shape)
         elif part == "none" and self.tool == "Flow":
@@ -401,6 +432,7 @@ class FeatherCanvas(QtWidgets.QWidget):
             event.ignore()
             return
         width = _shape_dict(self.shape)["notches"][hit["index"]].get("width", 0.04)
+        self.pick_notch(hit["index"])
         self._edit("set_notch_width", notch=hit["index"], width=width + (0.01 if event.angleDelta().y() > 0 else -0.01))
         self.update()
         self.committed.emit(self.shape)
@@ -457,6 +489,15 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         self.canvas.edited.connect(self.show_preview)
         self.canvas.committed.connect(self.set_shape)
         left.addWidget(self.canvas, 1)
+        # The picked notch's width (the Notch tool): drag to widen it, 0 closes it.
+        self.notch_width = widgets.SoftSlider(0.04, 0.0, 0.2, minimum=0.0, maximum=0.5, decimals=3, key=None,
+                                              label="Notch width")
+        self.notch_width.setObjectName("featherNotchWidth")
+        self.notch_width.setToolTip("The picked notch's gap, a share of the outline's length: 0 closes it (click a notch to pick it)")
+        self.notch_width.dragged.connect(lambda v: None if self._filling else self.canvas.set_notch_width(v, done=False))
+        self.notch_width.committed.connect(lambda v: None if self._filling else self.canvas.set_notch_width(v))
+        self.canvas.notch_picked.connect(lambda *_: self._fill_notch_width())
+        left.addWidget(self.notch_width)
         self.hint = widgets.small_label(HINTS["Outline"], role="hint", wrap=True)
         self.hint.setObjectName("featherHint")
         left.addWidget(self.hint)
@@ -489,8 +530,8 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         side.addWidget(node_block)
 
         designs_block = widgets.Block("Designs", actions=(
-            widgets.glyph_button("plus", "Add a design from the feather preset picked under the list: the next ID",
-                                 lambda *_: self.add_design(self.presets.currentText())),
+            widgets.glyph_button("plus", "Add a plain feather, the next ID: make it your own with its parts below",
+                                 lambda *_: self.add_design()),
             widgets.glyph_button("delete", "Remove this design (its shafts grow none)", lambda *_: self.remove_design())))
         for b, name in zip((designs_block.head.itemAt(i).widget() for i in range(1, 3)),
                            ("featherDesignAdd", "featherDesignRemove")):
@@ -503,11 +544,6 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         self.empty = widgets.EmptyState("layers", "No Feather Designs node",
                                         "Add > Feathers grows feathers from a Feather Designs node: its designs are drawn here.")
         designs_block.add(self.empty)
-        self.presets = QtWidgets.QComboBox()
-        self.presets.setObjectName("featherDesignPreset")
-        self.presets.addItems(_api().feather_designs())
-        self.presets.setToolTip("The feather preset a design added starts from")
-        designs_block.labeled("Add from", self.presets)
         self.item = widgets.ItemBox()
         self.item.setObjectName("featherDesignBox")
         self.name = QtWidgets.QLineEdit()
@@ -530,8 +566,31 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
                              name="featherDesignPaint")
         paint.clicked.connect(lambda *_: self.paint_design())
         self.item.add(paint)
+        self.start = QtWidgets.QComboBox()
+        self.start.setObjectName("featherDesignStartFrom")
+        self.start.setToolTip("Set every part of this design from a feather preset (its drawing stays): a start to make it your own")
+        self.start.addItem("Pick a feather...")
+        self.start.addItems(_api().feather_designs())
+        self.start.activated.connect(self._start_picked)
+        start_row, _ = widgets.field_row("Start from", self.start)
+        self.item.add(start_row)
         designs_block.add(self.item)
         side.addWidget(designs_block)
+
+        # The picked design's parts, a block each (_fill_parts builds them).
+        self.parts = QtWidgets.QWidget()
+        self.parts.setObjectName("featherDesignParts")
+        self.part_column = QtWidgets.QVBoxLayout(self.parts)
+        self.part_column.setContentsMargins(0, 0, 0, 0)
+        self.part_column.setSpacing(theme.px(10))
+        self.part_blocks = {}  # group -> its Block
+        self.fields = []  # (control, its widget), in order
+        side.addWidget(self.parts)
+        self.parts_hint = widgets.small_label(
+            "This design is a graph of its own: edit it in the Graph Editor (Start from makes it a feather with parts)",
+            role="hint", wrap=True)
+        self.parts_hint.setObjectName("featherDesignPartsHint")
+        side.addWidget(self.parts_hint)
         self.status = widgets.StatusLabel()
         self.status.setObjectName("featherDesignerStatus")
         side.addWidget(self.status)
@@ -639,10 +698,102 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         finally:
             self._filling = False
         self.canvas.set_shape(shape)
+        self._fill_notch_width()
         if any_design:
             self.show_preview(shape)
         else:
             self.canvas.set_preview({"lines": [], "kinds": [], "colors": [], "error": ""})
+        self._fill_parts()
+
+    # ---- The parts
+
+    def _fill_parts(self):
+        """The parts' controls from the picked design (built again only when its controls are others:
+        every standard design has the same)."""
+        params = self.designs[self.selected]["params"] if 0 <= self.selected < len(self.designs) else None
+        core = _core()
+        standard = bool(params) and core.is_standard_feather_design(params)
+        controls = core.feather_design_controls(params, self.shaft_length) if standard else []
+        self.parts.setVisible(standard)
+        self.parts_hint.setVisible(bool(params) and not standard)
+        if not standard:
+            return
+        if [c["name"] for c in controls] != [c["name"] for c, _ in self.fields]:
+            self._build_parts(controls)
+        self._filling = True
+        try:
+            for c, (_, w) in zip(controls, self.fields):
+                v = c["value"]
+                if isinstance(w, widgets.SoftSlider):
+                    if c["soft_min"] is not None and c["soft_max"] is not None and c["soft_max"] > c["soft_min"]:
+                        w.setRange(c["soft_min"], c["soft_max"])
+                    w.setValue(float(v))
+                elif isinstance(w, QtWidgets.QCheckBox):
+                    w.setChecked(bool(v))
+                elif isinstance(w, QtWidgets.QComboBox):
+                    w.setCurrentIndex(max(0, w.findText(v)))
+                elif isinstance(w, widgets.ColorSwatch):
+                    w.set_color(v)
+        finally:
+            self._filling = False
+
+    def _build_parts(self, controls):
+        for block in self.part_blocks.values():
+            block.hide()
+            block.deleteLater()  # (not now: a control's own signal may be running)
+        self.part_blocks, self.fields = {}, []
+        for c in controls:
+            block = self.part_blocks.get(c["group"])
+            if block is None:
+                block = widgets.Block(c["group"], name="featherPart" + c["group"])
+                block.set_foldable("featherDesigner/" + c["group"])
+                self.part_column.addWidget(block)
+                self.part_blocks[c["group"]] = block
+            name, kind, tip = c["name"], c["kind"], c["description"]
+            if kind in ("float", "int"):
+                lo = c["soft_min"] if c["soft_min"] is not None else (c["min"] if c["min"] is not None else 0.0)
+                hi = c["soft_max"] if c["soft_max"] is not None else (c["max"] if c["max"] is not None else 1.0)
+                if hi <= lo:
+                    hi = lo + 1.0
+                decimals = 0 if kind == "int" else 4 if c["unit"] == "length" else 1 if c["unit"] in ("degrees", "angle") else 2
+                w = widgets.SoftSlider(float(c["value"]), lo, hi, integer=kind == "int", minimum=c["min"], maximum=c["max"],
+                                       decimals=decimals, key=None, label=c["label"])
+                w.dragged.connect(lambda v, n=name, i=kind == "int": None if self._filling else self._preview_part(n, int(round(v)) if i else v))
+                w.committed.connect(lambda v, n=name, i=kind == "int": None if self._filling else self.set_part(n, int(round(v)) if i else v))
+                block.add(w)
+            elif kind == "bool":
+                w = QtWidgets.QCheckBox(c["label"])
+                w.toggled.connect(lambda on, n=name: None if self._filling else self.set_part(n, bool(on)))
+                block.add(w)
+            elif kind == "choice":
+                w = QtWidgets.QComboBox()
+                w.addItems(c["choices"])
+                w.activated.connect(lambda _i, n=name, cb=w: None if self._filling else self.set_part(n, cb.currentText()))
+                block.labeled(c["label"], w)
+            elif kind == "color":
+                w = widgets.ColorSwatch(c["value"])
+                w.picked.connect(lambda rgb, n=name: None if self._filling else self.set_part(n, list(rgb)))
+                block.labeled(c["label"], w)
+            else:
+                continue
+            w.setObjectName("featherPart_" + name)
+            w.setToolTip(tip)
+            self.fields.append((c, w))
+        widgets.guard_wheel(self.parts)
+
+    def part_control(self, control):
+        """The control's widget in the parts (None: none)."""
+        return next((w for c, w in self.fields if c["name"] == control), None)
+
+    def _preview_part(self, control, value):
+        """A drag's barbs: the design as it would be with `control` at `value`."""
+        if not 0 <= self.selected < len(self.designs):
+            return
+        try:
+            params = _core().with_feather_design_value(self.designs[self.selected]["params"], control, value)
+        except (RuntimeError, ValueError):
+            return  # (a value it refuses: the release says why)
+        self.canvas.set_preview(_core().feather_design_preview(params, self.canvas.shape or "", self.shaft_length))
 
     def show_preview(self, shape):
         if not 0 <= self.selected < len(self.designs):
@@ -656,6 +807,18 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         self.tools[tool].setChecked(True)
         self.canvas.set_tool(tool)
         self.hint.setText(HINTS[tool])
+        self._fill_notch_width()
+
+    def _fill_notch_width(self):
+        notches = _shape_dict(self.canvas.shape).get("notches", [])
+        shown = self.canvas.tool == "Notch" and 0 <= self.canvas.picked_notch < len(notches)
+        self.notch_width.setVisible(shown)
+        if shown:
+            was, self._filling = self._filling, True
+            try:
+                self.notch_width.setValue(notches[self.canvas.picked_notch].get("width", 0.04))
+            finally:
+                self._filling = was
 
     # ---- What the controls do (scripts and tests call them too); False when they cannot
 
@@ -682,6 +845,8 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
     def pick_design(self, index):
         if not 0 <= index < len(self.designs):
             return False
+        if index != self.selected:
+            self.canvas.pick_notch(-1)  # (another design's notches)
         self.selected = index
         if self.list.currentRow() != index:
             self._filling = True
@@ -719,7 +884,8 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         text, _, _ = _core().feather_shape_edit(self.canvas.shape, "set_mirrored", mirrored=bool(mirrored))
         return self.set_shape(text)
 
-    def add_design(self, preset):
+    def add_design(self, preset=None):
+        """A design from feather preset `preset` (None: a plain feather), the next ID."""
         if not self.groom or not self.node:
             self.status.setText("No Feather Designs node to add to (Add > Feathers makes one)")
             return False
@@ -770,6 +936,34 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
             self.status.setText("Painting where %s grows: Ctrl paints it away" % design)
         self.refresh()
         return ok
+
+    def set_part(self, control, value):
+        """The picked design's control `control` (feather_design_controls' name) set to `value`."""
+        design = self._design()
+        if not design:
+            return False
+        _, ok = self._run("set " + control, lambda: _api().set_feather_design_value(self.groom, self.node, design, control, value))
+        self.refresh()
+        return ok
+
+    def start_from(self, preset):
+        """Every part of the picked design set from feather preset `preset`, its drawing kept."""
+        design = self._design()
+        if not design:
+            self.status.setText("Pick a design to start")
+            return False
+        _, ok = self._run("start from " + preset, lambda: _api().start_feather_design_from(self.groom, self.node, design, preset))
+        self.refresh()
+        if ok:
+            self.status.setText("Started %s from %s: its parts are yours to change" % (design, preset))
+        return ok
+
+    def _start_picked(self, index):
+        if self._filling or index <= 0:
+            return
+        preset = self.start.itemText(index)
+        self.start.setCurrentIndex(0)
+        self.start_from(preset)
 
     def set_share(self, share):
         design = self._design()

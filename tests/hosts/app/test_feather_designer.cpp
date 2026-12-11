@@ -13,12 +13,16 @@
 #include <QKeyEvent>
 #include <QListWidget>
 #include <QMouseEvent>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QToolButton>
 
 #include <gtest/gtest.h>
 
 #include "app_actions.h"
+#include "card_parts.h"
 #include "feather_designer_window.h"
+#include "glass.h"
 #include "groom_document.h"
 #include "groomlab/feather_designs.h"
 #include "main_window.h"
@@ -131,6 +135,32 @@ TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
     AppActions::bindings(window).at("edit.undo").trigger(nullptr, false);
     EXPECT_EQ(canvas->shape().right.size(), kept.right.size());
 
+    // A notch added with the Notch tool is picked: the Notch width slider widens it, 0 closes it
+    // (one undo step on release).
+    {
+        designer->findChild<QToolButton*>(QStringLiteral("featherToolNotch"))->click();
+        auto* width = designer->findChild<ValueSlider*>(QStringLiteral("featherNotchWidth"));
+        ASSERT_NE(width, nullptr);
+        EXPECT_TRUE(width->isHidden()) << "no notch picked";
+        const FeatherPoint on = FeatherOutline(canvas->shape().right).pointAt(0.55f);
+        const QPointF at = canvas->toScreen({on[0], on[1]});
+        mouse(canvas, QEvent::MouseButtonPress, at);
+        mouse(canvas, QEvent::MouseButtonRelease, at);
+        ASSERT_EQ(canvas->shape().notches.size(), 1u);
+        EXPECT_EQ(canvas->pickedNotch(), 0);
+        EXPECT_FALSE(width->isHidden());
+        const std::size_t before = doc->undoIndex();
+        ASSERT_TRUE(canvas->setNotchWidth(0.12f, false));  // (a drag: shown, not set)
+        EXPECT_EQ(doc->undoIndex(), before);
+        ASSERT_TRUE(canvas->setNotchWidth(0.0f, true));
+        EXPECT_EQ(doc->undoIndex(), before + 1);
+        EXPECT_EQ(featherShapeFromJson(featherShapeOf(doc->featherDesignsIn(nodes[0])[0].params)).notches[0].width, 0.0f);
+        EXPECT_EQ(width->value(), 0.0);
+        ASSERT_TRUE(canvas->removeAt({on[0], on[1]}));
+        EXPECT_EQ(canvas->pickedNotch(), -1);
+        designer->findChild<QToolButton*>(QStringLiteral("featherToolOutline"))->click();
+    }
+
     // A flow line drawn out from the shaft; Mirror off draws the left on its own.
     designer->findChild<QToolButton*>(QStringLiteral("featherToolFlow"))->click();
     const QPointF from = canvas->toScreen({0.5f, 0.0f}), to = canvas->toScreen({0.75f, 0.2f});
@@ -173,6 +203,45 @@ TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
     ASSERT_TRUE(designer->pickDesign(1));
     EXPECT_EQ(designer->designs()[1].name, "down");
 
+    // A plain feather made one's own part by part: + adds it, each control one undo step, Start
+    // from sets them all from a preset (the drawing kept).
+    ASSERT_TRUE(designer->addDesign()) << designer->status().toStdString();
+    ASSERT_EQ(designer->designs().size(), 3u);
+    const std::size_t plain = static_cast<std::size_t>(designer->selectedDesign());
+    EXPECT_EQ(designer->designs()[plain].name, "feather");
+    auto controlValue = [&](const std::string& control) {
+        for (const FeatherDesignControl& c : featherDesignControls(doc->featherDesignsIn(nodes[0])[plain].params)) {
+            if (c.name == control) return nlohmann::json::parse(c.value);
+        }
+        return nlohmann::json();
+    };
+    for (const char* group : {"Shaft", "Vane", "Down", "Afterfeather", "Color", "Pattern", "Iridescence"}) {
+        EXPECT_NE(designer->partBlock(QString::fromLatin1(group)), nullptr) << group;
+    }
+    auto* barbs = qobject_cast<ValueSlider*>(designer->partControl(QStringLiteral("count")));
+    ASSERT_NE(barbs, nullptr);
+    EXPECT_EQ(barbs->value(), controlValue("count").get<double>());
+    ASSERT_TRUE(designer->setPart(QStringLiteral("count"), QStringLiteral("24"))) << designer->status().toStdString();
+    EXPECT_EQ(controlValue("count"), nlohmann::json(24));
+    EXPECT_EQ(qobject_cast<ValueSlider*>(designer->partControl(QStringLiteral("count")))->value(), 24.0);
+    ASSERT_TRUE(designer->setPart(QStringLiteral("fluffCount"), QStringLiteral("10")));
+    ASSERT_TRUE(designer->setPart(QStringLiteral("pattern"), QStringLiteral("\"bars\"")));
+    EXPECT_EQ(qobject_cast<QComboBox*>(designer->partControl(QStringLiteral("pattern")))->currentText(), QStringLiteral("bars"));
+    EXPECT_FALSE(designer->setPart(QStringLiteral("pattern"), QStringLiteral("\"stripes\""))) << "not one of its choices";
+    AppActions::bindings(window).at("edit.undo").trigger(nullptr, false);
+    EXPECT_EQ(controlValue("pattern"), nlohmann::json("none"));
+    EXPECT_EQ(controlValue("fluffCount"), nlohmann::json(10));
+    // Started from the flight feather: its values, the drawing it had.
+    ASSERT_TRUE(designer->trace());
+    const std::string drawn = featherShapeOf(doc->featherDesignsIn(nodes[0])[plain].params);
+    ASSERT_FALSE(drawn.empty());
+    ASSERT_TRUE(designer->startFrom(QStringLiteral("flight"))) << designer->status().toStdString();
+    EXPECT_EQ(featherShapeOf(doc->featherDesignsIn(nodes[0])[plain].params), drawn);
+    EXPECT_EQ(controlValue("fluffCount"), nlohmann::json(0));
+    EXPECT_GT(controlValue("asymmetry").get<double>(), 0.0);
+    EXPECT_EQ(designer->designs()[plain].name, "feather");
+    EXPECT_FALSE(designer->startFrom(QStringLiteral("nothing")));
+
     if (const char* grab = std::getenv("GROOMLAB_APP_GRAB")) {  // a picture of the window to look at
         ASSERT_TRUE(designer->pickDesign(0));
         FeatherShape shape = canvas->shape();
@@ -182,11 +251,25 @@ TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
         ASSERT_TRUE(designer->setShape(shape));
         QCoreApplication::processEvents();
         designer->grab().save(QString::fromUtf8(grab) + QStringLiteral("/feather_designer_app.png"));
-        // A colored design, its shape traced from its barbs.
-        ASSERT_TRUE(designer->addDesign(QStringLiteral("barred")));
+        // The Notch tool, the notch picked: its width under the canvas.
+        designer->findChild<QToolButton*>(QStringLiteral("featherToolNotch"))->click();
+        canvas->setPickedNotch(0);
+        for (int k = 0; k < 3; ++k) QCoreApplication::processEvents();
+        designer->grab().save(QString::fromUtf8(grab) + QStringLiteral("/feather_designer_notch.png"));
+        designer->findChild<QToolButton*>(QStringLiteral("featherToolOutline"))->click();
+        // A colored design, its shape traced from its barbs, its parts open.
+        ASSERT_TRUE(designer->addDesign());
+        ASSERT_TRUE(designer->startFrom(QStringLiteral("barred")));
         ASSERT_TRUE(designer->trace());
-        QCoreApplication::processEvents();
+        designer->partBlock(QStringLiteral("Pattern"))->setFolded(false);
+        for (int k = 0; k < 6; ++k) QCoreApplication::processEvents();  // (each layout level posts the next)
         designer->grab().save(QString::fromUtf8(grab) + QStringLiteral("/feather_designer_barred.png"));
+        // Its parts: the column scrolled down to them.
+        auto* side = designer->findChild<QScrollArea*>(QStringLiteral("featherDesignerSide"));
+        ASSERT_NE(side, nullptr);
+        side->verticalScrollBar()->setValue(designer->partBlock(QStringLiteral("Vane"))->mapTo(side->widget(), QPoint(0, 0)).y() - 8);
+        for (int k = 0; k < 3; ++k) QCoreApplication::processEvents();
+        designer->grab().save(QString::fromUtf8(grab) + QStringLiteral("/feather_designer_parts.png"));
     }
 }
 

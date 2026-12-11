@@ -531,8 +531,18 @@ class PipelineOpsTest(unittest.TestCase):
         empty = canvas.to_screen((0.05, 0.45))
         self.assertTrue(canvas.hovered(win, empty[0], empty[1]))
         self.assertIsNone(fw.model.hover)
+        # The notch pressed is picked: Notch width scrubs it (shown), settles as one edit, 0 closes it.
+        self.assertEqual(fw.model.picked_notch, 0)
+        self.assertTrue(fw.set_notch_width(0.15, done=False))
+        self.assertEqual(fw.model.notch_scrub, 0.15)
+        fw.settle()
+        self.assertIsNone(fw.model.notch_scrub)
+        self.assertAlmostEqual(json.loads(pipeline.feather_designs_in(head, node)[0]["shape"])["notches"][0]["width"], 0.15, places=5)
+        self.assertTrue(fw.set_notch_width(0.0))
+        self.assertEqual(fw.picked_notch_width(), 0.0)
         self.assertTrue(canvas.remove_at(win, far[0], far[1]))
         self.assertEqual(json.loads(fw.model.shape).get("notches", []), [])
+        self.assertEqual(fw.model.picked_notch, -1)
         self.assertTrue(fw.mirrored())
         self.assertTrue(fw.set_mirror(False))
         self.assertFalse(fw.mirrored())
@@ -552,6 +562,29 @@ class PipelineOpsTest(unittest.TestCase):
         self.assertTrue(fw.model.by_maps)  # picking by maps: no Share slider
         self.assertTrue(fw.remove_design())
         self.assertEqual([d["name"] for d in fw.model.designs], ["contour", "down"])
+        # A plain feather made one's own part by part (+ adds it); a scrub shows its barbs and sets
+        # the value when it settles; Start from sets every part from a preset, the drawing kept.
+        self.assertTrue(fw.add_design(), fw.model.status)
+        self.assertEqual(fw.model.design()["name"], "feather")
+        self.assertEqual(sorted({c["group"] for c in fw.model.controls}),
+                         sorted(["Shaft", "Vane", "Down", "Afterfeather", "Color", "Pattern", "Iridescence"]))
+        self.assertTrue(fw.set_part("count", 24), fw.model.status)
+        self.assertEqual(fw.part_value("count"), 24)
+        fw.model.part = ("fluffCount", 10)  # (as a slider scrubbing it leaves it)
+        fw.grow()
+        fw.settle()
+        self.assertIsNone(fw.model.part)
+        self.assertEqual(fw.part_value("fluffCount"), 10)
+        self.assertTrue(fw.set_part("pattern", "bars"))
+        self.assertFalse(fw.set_part("pattern", "stripes"))  # not one of its choices
+        self.assertEqual(fw.part_value("pattern"), "bars")
+        self.assertTrue(fw.trace())
+        drawn = fw.model.shape
+        self.assertTrue(fw.start_from("flight"), fw.model.status)
+        self.assertEqual(fw.model.shape, drawn)
+        self.assertEqual(fw.part_value("pattern"), "none")
+        self.assertEqual(fw.part_value("fluffCount"), 0)
+        self.assertTrue(fw.remove_design())
         self.assertTrue(fw.clear_shape())
         self.assertEqual(fw.model.status, "")
         self.assertEqual(process.call("node_status", session=rt.session).get("graphError", ""), "")

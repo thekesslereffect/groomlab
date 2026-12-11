@@ -1396,11 +1396,31 @@ def set_feather_design_shape(scalp, node, design, shape):
     _edit_designs(scalp, op="set_feather_design_shape", node=node, design=design, shape=shape or "")
 
 
-def add_feather_design(scalp, node, preset="contour", weight=1.0, name=""):
-    """A design from preset feathers_<preset> (fitted to the scalp) joins node `node`, with the next
-    ID and share `weight`. Returns its name (unique in the node)."""
-    return _edit_designs(scalp, op="add_feather_design", node=node, design=preset, weight=float(weight),
-                         name=name or preset).get("name")
+def add_feather_design(scalp, node, preset=None, weight=1.0, name=""):
+    """A design from preset feathers_<preset> (fitted to the scalp; None: a plain feather, named
+    "feather") joins node `node`, with the next ID and share `weight`. Returns its name (unique in
+    the node)."""
+    return _edit_designs(scalp, op="add_feather_design", node=node, design=preset or "plain", weight=float(weight),
+                         name=name or preset or "feather").get("name")
+
+
+def set_feather_design_value(scalp, node, design, control, value):
+    """A part's control of design `design` (feather_design_controls' name: "count", "pattern",
+    "dye"...) set to `value` (a number, True/False, a choice's name, [r, g, b] 0-1). One undo step."""
+    _edit_designs(scalp, op="set_feather_design_value", node=node, design=design, control=control, value=value)
+
+
+def start_feather_design_from(scalp, node, design, preset):
+    """Every part of design `design` set from preset feathers_<preset> (fitted to the scalp): its
+    drawing and groom groups kept. One undo step."""
+    _edit_designs(scalp, op="start_feather_design_from", node=node, design=design, preset=preset)
+
+
+def feather_design_controls(params, length=0.0):
+    """A design's controls part by part (its params as feather_designs_in gives them; [] for a design
+    that is a graph of its own): dicts of group, name, label, description, kind, unit, value, choices,
+    min, max, soft_min, soft_max; with `length` (the shafts') the fine lengths' ranges a share of it."""
+    return feather_canvas("controls", params=params, length=float(length))["controls"]
 
 
 def remove_feather_design(scalp, node, design):

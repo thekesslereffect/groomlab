@@ -1240,6 +1240,21 @@ class GraphEditorTest(unittest.TestCase):
             self.assertTrue(panel.set_mirror(False))
             self.assertIn("left", json.loads(canvas.shape))
             self.assertFalse(panel.mirror.isChecked())
+            # A notch picked (the Notch tool): Notch width widens it, 0 closes it.
+            import groomlab_core
+            panel.set_tool("Notch")
+            self.assertTrue(panel.notch_width.isHidden())  # none picked
+            with_notch = groomlab_core.feather_shape_edit(canvas.shape, "add_notch", side=1, share=0.55)[0]
+            self.assertTrue(panel.set_shape(with_notch))
+            canvas.pick_notch(0)
+            self.assertFalse(panel.notch_width.isHidden())
+            self.assertTrue(canvas.set_notch_width(0.15, done=False))  # (a drag: shown, not set)
+            self.assertTrue(canvas.set_notch_width(0.0))
+            panel.refresh()
+            self.assertEqual(json.loads(groomlab.feather_design_shape(self.groom, node, panel._design()))["notches"][0]["width"], 0.0)
+            self.assertEqual(panel.notch_width.value(), 0.0)
+            panel.set_tool("Outline")
+            self.assertTrue(panel.notch_width.isHidden())
             # The designs.
             self.assertTrue(panel.add_design("flight"), panel.status.text())
             self.assertEqual(panel.designs[panel.selected]["name"], "flight")
@@ -1255,6 +1270,30 @@ class GraphEditorTest(unittest.TestCase):
             self.assertTrue(panel.share.isHidden())  # picking by maps reads no shares
             self.assertTrue(panel.remove_design())
             self.assertEqual(len(panel.designs), 2)
+            # A plain feather made one's own part by part (+ adds it); Start from sets every part
+            # from a preset, the drawing kept.
+            self.assertTrue(panel.add_design(), panel.status.text())
+            plain = panel.selected
+            self.assertEqual(panel.designs[plain]["name"], "feather")
+
+            def value(control):
+                return next(c["value"] for c in groomlab.feather_design_controls(self.groom, node, "feather") if c["name"] == control)
+            self.assertEqual(sorted(panel.part_blocks),
+                             sorted(["Shaft", "Vane", "Down", "Afterfeather", "Color", "Pattern", "Iridescence"]))
+            self.assertTrue(panel.set_part("count", 24), panel.status.text())
+            self.assertEqual(value("count"), 24)
+            self.assertEqual(panel.part_control("count").value(), 24)
+            self.assertTrue(panel.set_part("pattern", "bars"))
+            self.assertEqual(panel.part_control("pattern").currentText(), "bars")
+            self.assertFalse(panel.set_part("pattern", "stripes"))  # not one of its choices
+            self.assertTrue(panel.set_part("dye", [0.8, 0.2, 0.1]))
+            self.assertAlmostEqual(value("dye")[0], 0.8, places=5)
+            self.assertTrue(panel.trace())
+            drawn = groomlab.feather_design_shape(self.groom, node, "feather")
+            self.assertTrue(panel.start_from("flight"), panel.status.text())
+            self.assertEqual(groomlab.feather_design_shape(self.groom, node, "feather"), drawn)
+            self.assertEqual(value("pattern"), "none")
+            self.assertGreater(value("asymmetry"), 0.0)
             self.assertEqual(groomlab.errors(self.groom), [])
             if os.environ.get("GROOMLAB_GUI_GRAB"):  # a picture of the window to look at
                 panel.pick_design(0)
@@ -1265,7 +1304,8 @@ class GraphEditorTest(unittest.TestCase):
                 panel.set_shape(shape)
                 wait(100)
                 panel.grab().save(os.path.join(os.environ["GROOMLAB_GUI_GRAB"], "feather_designer_maya.png"))
-                panel.add_design("barred")
+                panel.add_design()
+                panel.start_from("barred")
                 panel.trace()
                 wait(100)
                 panel.grab().save(os.path.join(os.environ["GROOMLAB_GUI_GRAB"], "feather_designer_maya_barred.png"))

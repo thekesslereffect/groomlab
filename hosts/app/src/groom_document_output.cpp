@@ -231,6 +231,24 @@ std::string GroomDocument::setFeatherDesignWeight(const std::string& node, const
                               [&](GraphEdit& e) { groomlab::setFeatherDesignWeight(e, node, design, weight); });
 }
 
+std::string GroomDocument::setFeatherDesignValue(const std::string& node, const std::string& design, const std::string& control,
+                                                 const std::string& valueJson) {
+    return editFeatherDesigns(*this, scope_, "feather design " + control,
+                              [&](GraphEdit& e) { groomlab::setFeatherDesignValue(e, node, design, control, valueJson); });
+}
+
+std::string GroomDocument::startFeatherDesignFrom(const std::string& node, const std::string& design, const std::string& preset,
+                                                  const std::string& presetJson) {
+    std::string fitted;
+    try {
+        fitted = presetGraphJson(presetJson, paramScalpSize(file().data.scalp.get(), session().groomScale()));
+    } catch (const std::exception& e) {
+        return "cannot read the feather design " + preset + ": " + e.what();
+    }
+    return editFeatherDesigns(*this, scope_, "start feather design from " + preset,
+                              [&](GraphEdit& e) { groomlab::startFeatherDesignFrom(e, node, design, {preset, fitted}); });
+}
+
 std::string GroomDocument::addFeathers(const std::vector<std::pair<std::string, std::string>>& designs, const std::vector<double>& weights,
                                        const std::string& source, const std::string& group, std::string* made) {
     const MeshPtr& scalp = file().data.scalp;
