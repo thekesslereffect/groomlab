@@ -400,6 +400,62 @@ bool isFeatherDesigns(const std::string& compoundParams) {
     return definition.is_object() && definition.contains(kMark);
 }
 
+namespace {
+
+// The vertex map a Feather Designs node's param reads: {"colorSet": name} in the param, or a Map
+// node's map wired into it ("" none).
+std::string designMapRead(const json& graph, const std::string& node, const json& params, const std::string& param) {
+    if (params.is_object() && params.contains(param) && params[param].is_object()) {
+        return params[param].value("colorSet", std::string());
+    }
+    for (const json& c : graph.value("connections", json::array())) {
+        if (!c.is_object() || c.value("to", std::string()) != node || c.value("input", std::string()) != param) continue;
+        const std::string from = c.value("from", std::string());
+        for (const json& n : graph.value("nodes", json::array())) {
+            if (n.is_object() && n.value("name", std::string()) == from && n.value("type", std::string()) == "Map") {
+                return n.value("params", json::object()).value("name", std::string("mask"));
+            }
+        }
+    }
+    return {};
+}
+
+void coversIn(const json& graph, const std::string& map, std::vector<std::string>& out) {
+    for (const json& n : graph.value("nodes", json::array())) {
+        if (!out.empty()) return;
+        if (!n.is_object() || n.value("type", std::string()) != "Compound") continue;
+        const json params = n.value("params", json::object());
+        const std::string text = params.dump();
+        if (!isFeatherDesigns(text)) {
+            const json definition = definitionOf(params);
+            if (definition.is_object()) coversIn(definition.value("graph", json::object()), map, out);
+            continue;
+        }
+        const std::string name = n.value("name", std::string());
+        bool above = false;
+        for (const FeatherDesignSlot& d : featherDesignsOf(text)) {
+            const std::string read = designMapRead(graph, name, params, designMapExposed(d.name));
+            if (above && !read.empty() && read != map) out.push_back(read);
+            if (read == map) above = true;
+        }
+    }
+}
+
+}  // namespace
+
+std::vector<std::string> featherDesignCovers(const std::string& graphJson, const std::string& map) {
+    std::vector<std::string> out;
+    if (map.empty()) return out;
+    const json graph = json::parse(graphJson.empty() ? std::string("{}") : graphJson, nullptr, false);
+    if (!graph.is_object()) return out;
+    try {
+        coversIn(graph, map, out);
+    } catch (const std::exception&) {
+        out.clear();  // a node it cannot read: the map paints alone
+    }
+    return out;
+}
+
 std::vector<FeatherDesignSlot> featherDesignsOf(const std::string& compoundParams, FeatherDesignsSettings* settings) {
     const json params = parsed(compoundParams, "the node's params");
     const json definition = definitionOf(params);

@@ -519,16 +519,26 @@ design's own Compound: Propagate with its shape, the nodes shaping its barbs) ->
 
 - **PickDesign** writes `featherDesign` on every shaft: `pickBy` `random` (by shaft ID, by the
   `designs` shares, `id:share` each: `1:3 2:1`), `map` (`select`, a 0-1 value per shaft, falls
-  among the shares), `maps` (one map a design, `map<id>`: each shaft grows the design whose map,
-  times its share, is the strongest there; no map anywhere, no feather) or `channel` (the ID a channel of the shafts holds, rounded: a guide
+  among the shares), `maps` (one map a design, `map<id>`, the designs layers in their order, the last on top:
+  each covers the ones under it as far as its map is white, the first, the base, 1 everywhere
+  and the others 0 until painted; each shaft grows the design that covers the most there, none
+  where no layer covers it; the shares not read) or `channel` (the ID a channel of the shafts holds, rounded: a guide
   attribute, a painted value). The node exposes `pickBy`, `select`, `channel`, `blend`, `shapeBlend`, `plumageBlend`,
   `shadingBlend`, `seed` and each design's
-  map as `<design>Map` (`contourMap`; it goes with the design when renamed). An exposed param's
+  map as `<design>Map` (`contourMap`; it goes with the design when renamed).
+  **Painting a design** (the Feather Designer's **Paint where it grows**, a `<design>Map`'s Paint
+  button: every host's Paint on a setting, the editor's `paintParam`): its map made as the design
+  shows now (white for the base, black for the others: a param at 0 starts black,
+  `paramNumberOf`) and the node set to `pickBy` `maps`. A stroke on a design's gray vertex map
+  lowers the maps of the designs after it by each dab's own weight (`featherDesignCovers`;
+  BrushTool's covers, previewed live through `StrokeHost::previewCoverMaps`), so the design shows
+  through them; Ctrl (painting it away) and smoothing leave them be. An exposed param's
   showWhen holds on the compound too when the param it reads is exposed (any compound).
 - **Transitions** (`blend`, 0-1, in `map`, `maps` and `channel` modes). In `maps` mode, where
-  two designs' maps overlap (any two: 1 and 3 with 2 painted nowhere), `blend` 1 makes the whole
-  overlap a transition (as far across as the other's share of the two maps) and less narrows it
-  to around where both are as strong; where three overlap, the two strongest blend. With `blend` 0 each border between
+  two designs meet (any two: 1 and 3 with 2 painted nowhere), `blend` 1 makes the whole
+  overlap a transition (as far across as the other covers of the two) and less narrows it
+  to around where both cover as much; where three meet, the two that cover the most blend; where
+  a layer fades over nothing, its feathers thin out. With `blend` 0 each border between
   two designs is sharp. With more, the border widens into a zone `blend` of `select` wide (at most
   half of each design's share on either side; in `channel` mode around each half-way value, so a
   painted 1.5 is halfway from design 1 to 2): across it the shafts mix the two designs (the farther

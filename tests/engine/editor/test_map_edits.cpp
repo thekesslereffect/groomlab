@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "groomlab/editor/map_edits.h"
+#include "groomlab/feather_designs.h"
 #include "groomlab/graph_edit.h"
 #include "groomlab/graph_io.h"
 #include "groomlab/stroke.h"
@@ -431,6 +432,40 @@ TEST(MapEdits, ImportAndRelinkReadAnImageInPlaceOrAsACopy) {
     EXPECT_EQ(reloadMapFiles(in.maps, &h, "", files), (std::vector<std::string>{tinted}));
     EXPECT_THROW(reloadMapFiles(in.maps, &h, "lay", files), std::invalid_argument);
     EXPECT_THROW(reloadMapFiles(in.maps, &h, "nope", files), std::invalid_argument);
+}
+
+TEST(MapEdits, PaintOnAFeatherDesignStartsWhereItShowsAndPicksByMaps) {
+    // A Feather Designs node's design map: made as the design shows now (the base white, the others
+    // black: painted from nothing) and the node set to pick by the designs' maps.
+    const fs::path dir = freshFolder("designs");
+    const std::shared_ptr<const ScalpMesh> scalp = test::makePlane(4);
+    GuideHierarchy none;
+    auto design = [](const std::string& name, int id) {
+        const nlohmann::json definition = {
+            {"graph",
+             {{"nodes", nlohmann::json::array({{{"name", "shafts"}, {"type", "Input"}, {"params", {{"name", "shafts"}, {"type", "Curves"}}}},
+                                               {{"name", "propagate"}, {"type", "Propagate"}}})},
+              {"connections", nlohmann::json::array({{{"from", "shafts"}, {"to", "propagate"}, {"input", "shafts"}}})},
+              {"output", "propagate"}}},
+            {"inputs", nlohmann::json::array({{{"name", "shafts"}, {"type", "Curves"}}})}};
+        return FeatherDesignSlot{name, id, 1.0, nlohmann::json{{"definition", definition}}.dump()};
+    };
+    const nlohmann::json node = {{"name", "plumage"},
+                                 {"type", "Compound"},
+                                 {"params", nlohmann::json::parse(featherDesignsParams({design("base", 1), design("top", 2)}))}};
+    const std::string graph = nlohmann::json{{"nodes", nlohmann::json::array({node})}, {"connections", nlohmann::json::array()}}.dump();
+    MapFiles files;
+    files.mapsFolder = (dir / "masks").generic_u8string();
+    const ParamPaint top = paintParam(graph, ScalpMaps{}, &none, scalp.get(), "plumage", "topMap", ParamPaintRequest{}, files);
+    ASSERT_TRUE(top.made);
+    for (const float v : top.created.maps.maps.at(top.map).values) EXPECT_EQ(v, 0.0f);
+    const nlohmann::json after = nlohmann::json::parse(top.graph);
+    EXPECT_EQ(after["nodes"][0]["params"].value("pickBy", std::string()), "maps");
+    EXPECT_EQ(after["nodes"][0]["params"]["topMap"].value("max", 0.0), 1.0) << "white: the design all the way";
+    const ParamPaint base = paintParam(top.graph, top.created.maps, &none, scalp.get(), "plumage", "baseMap", ParamPaintRequest{}, files);
+    for (const float v : base.created.maps.maps.at(base.map).values) EXPECT_EQ(v, 1.0f);
+    // Asked again, picking by maps already: nothing to change.
+    EXPECT_EQ(paintParam(base.graph, base.created.maps, &none, scalp.get(), "plumage", "baseMap", ParamPaintRequest{}, files).graph, "");
 }
 
 TEST(MapEdits, PaintOnASettingMakesItsMapOnceAndPacksChannelsThroughOneMapNode) {

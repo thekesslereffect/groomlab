@@ -524,6 +524,11 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         self.share.setToolTip("How many of the shafts the node picks for this design grow it, against the others' shares")
         self.share.committed.connect(lambda v: None if self._filling else self.set_share(v))
         self.item.add(self.share)
+        paint = widgets.chip("Paint where it grows",
+                             "Paint where this design grows on the groom (the node then picks by the designs' maps). The designs are layers in the list's order: the first is the base, everywhere until painted over; painting a design shows it over the ones before it and lowers the ones after. Ctrl paints it away.",
+                             name="featherDesignPaint")
+        paint.clicked.connect(lambda *_: self.paint_design())
+        self.item.add(paint)
         designs_block.add(self.item)
         side.addWidget(designs_block)
         self.status = widgets.StatusLabel()
@@ -750,6 +755,18 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         name = self.name.text().strip()
         if not self._filling and self._design() and name and name != self._design():
             self.rename_design(name)
+
+    def paint_design(self):
+        """The Paint brush on the picked design's map (every host's Paint on a setting: the node
+        picking by maps), where it grows over the designs before it; Ctrl paints it away."""
+        design = self._design()
+        if not design or not self.groom:
+            return False
+        _, ok = self._run("paint the design", lambda: _api().paint_param(self.groom, self.node, design + "Map", kind="vertices"))
+        if ok:
+            self.status.setText("Painting where %s grows: Ctrl paints it away" % design)
+        self.refresh()
+        return ok
 
     def set_share(self, share):
         design = self._design()

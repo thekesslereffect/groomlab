@@ -546,6 +546,9 @@ class PipelineOpsTest(unittest.TestCase):
         self.assertEqual(fw.model.design()["name"], "wing")
         self.assertTrue(fw.set_share(2.5))
         self.assertEqual(fw.model.design()["weight"], 2.5)
+        # Painted where it grows: its map made, the Paint tool on it.
+        self.assertTrue(fw.paint_design(), fw.model.status)
+        self.assertEqual(bpy.context.scene.groomlab_tools.paint_map, node + "_wingMap")
         self.assertTrue(fw.remove_design())
         self.assertEqual([d["name"] for d in fw.model.designs], ["contour", "down"])
         self.assertTrue(fw.clear_shape())

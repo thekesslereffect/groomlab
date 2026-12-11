@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "groomlab/feather_designs.h"
 #include "groomlab/graph.h"
 #include "groomlab/graph_controls.h"
 #include "groomlab/graph_edit.h"
@@ -613,8 +614,45 @@ std::string typedParamMapName(const std::string& node, const std::string& param,
     return name;
 }
 
+namespace {
+
+// A feather design's map painted (a Feather Designs node's <name>Map): the node picking by the
+// designs' maps (pickBy maps), so the painting shows. `graph` with it set; "" when it was.
+std::string pickingByMaps(const std::string& graph, const std::string& node, const std::string& param) {
+    nlohmann::json g = nlohmann::json::parse(graph, nullptr, false);
+    if (!g.is_object() || !g.contains("nodes") || !g["nodes"].is_array()) return {};
+    for (nlohmann::json& n : g["nodes"]) {
+        if (!n.is_object() || n.value("name", std::string()) != node || n.value("type", std::string()) != "Compound") continue;
+        if (!n.contains("params") || !n["params"].is_object()) return {};
+        nlohmann::json& params = n["params"];
+        const std::string text = params.dump();
+        if (!isFeatherDesigns(text)) return {};
+        bool design = false;
+        for (const FeatherDesignSlot& d : featherDesignsOf(text)) design = design || designMapExposed(d.name) == param;
+        if (!design || params.value("pickBy", std::string()) == "maps") return {};
+        params["pickBy"] = "maps";
+        return g.dump();
+    }
+    return {};
+}
+
+ParamPaint paintParamAsIs(const std::string& graph, const ScalpMaps& maps, const GuideHierarchy* guides, const ScalpMesh* cage,
+                          const std::string& node, const std::string& param, const ParamPaintRequest& asked, const MapFiles& files);
+
+}  // namespace
+
 ParamPaint paintParam(const std::string& graph, const ScalpMaps& maps, const GuideHierarchy* guides, const ScalpMesh* cage,
                       const std::string& node, const std::string& param, const ParamPaintRequest& asked, const MapFiles& files) {
+    ParamPaint out = paintParamAsIs(graph, maps, guides, cage, node, param, asked, files);
+    const std::string picking = pickingByMaps(out.graph.empty() ? graphOrDefault(graph) : out.graph, node, param);
+    if (!picking.empty()) out.graph = picking;
+    return out;
+}
+
+namespace {
+
+ParamPaint paintParamAsIs(const std::string& graph, const ScalpMaps& maps, const GuideHierarchy* guides, const ScalpMesh* cage,
+                          const std::string& node, const std::string& param, const ParamPaintRequest& asked, const MapFiles& files) {
     ParamPaintRequest paint = asked;
     const std::string full = graphOrDefault(graph);
     if (!GraphEdit(full).hasNode(node)) throw std::invalid_argument("no node '" + node + "'");
@@ -662,11 +700,13 @@ ParamPaint paintParam(const std::string& graph, const ScalpMaps& maps, const Gui
         if (!channel.empty() && paint.kind == "guides") {
             throw std::invalid_argument("a guide layer is gray: paint a channel of a map on the scalp's vertices or a texture");
         }
-        MapCreateRequest create;  // white: the param as it was, black 0
+        MapCreateRequest create;  // white: the param as it was, black 0 (a param at 0: black, painted from nothing)
         create.kind = paint.kind;
         create.color = color || !channel.empty();
-        create.value = 1.0f;
-        create.fill = PaintColor{1.0f, 1.0f, 1.0f, 1.0f};
+        const std::optional<double> number = color ? std::nullopt : paramNumberOf(full, node, param);
+        const float start = number && *number == 0.0 && channel.empty() ? 0.0f : 1.0f;
+        create.value = start;
+        create.fill = PaintColor{start, start, start, 1.0f};
         create.resolution = paint.resolution;
         create.faces = paint.faces;
         out.created = createMap(maps, guides, cage, out.map, create, files);
@@ -683,5 +723,7 @@ ParamPaint paintParam(const std::string& graph, const ScalpMaps& maps, const Gui
     }
     return out;
 }
+
+}  // namespace
 
 }  // namespace groomlab

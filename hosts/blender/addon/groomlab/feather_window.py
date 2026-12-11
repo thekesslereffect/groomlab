@@ -319,6 +319,24 @@ def set_share(share):
                  lambda s: pipeline.set_feather_design_weight(s, model.node, d["name"], max(0.0, float(share))))[1]
 
 
+def paint_design():
+    """The Paint tool on the picked design's map (every host's Paint on a setting: the node picking
+    by maps), where it grows over the designs before it; Ctrl paints it away."""
+    d = model.design()
+    scalp = _scalp()
+    if d is None or scalp is None or not model.node:
+        return False
+    import bpy
+    from . import tools
+    _, ok = _run("paint the design", lambda: tools.map_for_param(scalp, model.node, d["name"] + "Map", kind="vertices"))
+    if ok:
+        _push_undo("Paint Design")
+        tools.pick(bpy.context, "paint")
+        model.status = "Painting where %s grows: Ctrl paints it away" % d["name"]
+    refresh(force=True)
+    return ok
+
+
 def settle():
     """What a press in the side column left to set when it ended (a share scrubbed)."""
     if model.share is not None:
@@ -795,6 +813,11 @@ def content(layout, context):
                                                max(20, int(sw / (6.0 * s))))):
             layout.add(uikit.Label("featherDesignId:%d" % i, take(14 * s), line, style="hint"))
         layout.add(uikit.Slider("featherDesignShare", take(row), _share_value()))
+        layout.add(uikit.Button("featherDesignPaint", take(row), "Paint where it grows", lambda ctx: paint_design(),
+                                tooltip="Paint where this design grows on the groom (the node then picks by the designs' "
+                                        "maps). The designs are layers in the list's order: the first is the base, "
+                                        "everywhere until painted over; painting a design shows it over the ones before "
+                                        "it and lowers the ones after. Ctrl paints it away."))
     if model.status:
         for i, line in enumerate(textwrap.wrap(model.status, max(20, int(sw / (6.0 * s))))[:4]):
             lab = uikit.Label("status:%d" % i, take(14 * s), line)

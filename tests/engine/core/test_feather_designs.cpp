@@ -12,7 +12,10 @@
 
 #include "groomlab/feather_designs.h"
 #include "groomlab/graph_io.h"
+#include "groomlab/groom_session.h"
 #include "groomlab/operators.h"
+#include "groomlab/scalp_maps.h"
+#include "groomlab/stroke.h"
 #include "test_helpers.h"
 
 namespace groomlab {
@@ -248,9 +251,10 @@ TEST(PickDesign, EachPartMorphsByItsOwnAmount) {
 }
 
 TEST(PickDesign, MapsPickWhereEachDesignsMapIs) {
-    // Three designs, each with its own map: design 1 painted on the left, design 3 on the right,
-    // design 2 nowhere. Each shaft grows the design whose map is strongest; with a blend, where
-    // the two overlap the shafts mix them and morph toward each other (1 to 3: no 2 between).
+    // Three designs, layers in their order: design 1 the base (unpainted: everywhere), design 2
+    // painted nowhere, design 3 on top, painted toward the right. Each shaft grows the design that
+    // covers the most there; with a blend, where design 3 thins out over the base the shafts mix
+    // the two and morph toward each other (1 to 3: no 2 between).
     Shafts f(40);  // shaft s at x = (s / 40) / 39 across
     auto tagged = std::make_shared<StrandSet>(*f.shafts);
     std::vector<float>& left = tagged->addStrandChannel("left", 0.0f);
@@ -269,9 +273,9 @@ TEST(PickDesign, MapsPickWhereEachDesignsMapIs) {
     for (const ParamSpec& spec : op->extraParamSpecs()) extra.push_back(spec.name);
     EXPECT_EQ(extra, (std::vector<std::string>{"map1", "map2", "map3"}));
     EXPECT_TRUE(paramMappable(op->extraParamSpecs()[0]));
+    EXPECT_EQ(std::get<double>(op->extraParamSpecs()[0].defaultValue), 1.0) << "the base everywhere";
+    EXPECT_EQ(std::get<double>(op->extraParamSpecs()[2].defaultValue), 0.0) << "the others nowhere";
     auto map = [](const char* channel) { return MapRef{MapRef::Source::Attribute, channel}; };
-    op->params().set("map1", map("left"));
-    op->params().set("map2", map("none"));
     op->params().set("map3", map("right"));
 
     StrandsPtr out = f.run(*op, shafts);
@@ -303,8 +307,34 @@ TEST(PickDesign, MapsPickWhereEachDesignsMapIs) {
         quarters += threes[column].second;
     }
     EXPECT_NEAR(static_cast<double>(quarter) / quarters, (8.0 + 11.0) / 2.0 / 39.0, 0.08);
-    // No map anywhere: no design.
+    // Design 2 painted everywhere: it covers the base, design 3 still on top of it.
+    op->params().set("blend", 0.0);
+    op->params().set("map2", 1.0);
+    out = f.run(*op, shafts);
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        EXPECT_EQ((*out->strandChannel(kFeatherDesignChannel))[s], across(s) < 0.5 ? 2.0f : 3.0f) << s;
+    }
+    // Only design 3, fading out to the left (the base and design 2 painted black): with a blend
+    // its feathers thin out where it fades, as many as it covers, none morphing.
+    op->params().set("map1", 0.0);
+    op->params().set("map2", 0.0);
+    op->params().set("blend", 1.0);
+    out = f.run(*op, shafts);
+    std::map<int, std::pair<int, int>> grown;  // column -> (design 3s, shafts)
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        const float d = (*out->strandChannel(kFeatherDesignChannel))[s];
+        ASSERT_TRUE(d == 0.0f || d == 3.0f);
+        if (d == 3.0f) EXPECT_EQ((*out->strandChannel(kFeatherMorphShapeChannel))[s], 0.0f);
+        auto& [n3, n] = grown[static_cast<int>(s / 40)];
+        n3 += d == 3.0f ? 1 : 0;
+        ++n;
+    }
+    for (const int column : {10, 20, 30}) {
+        EXPECT_NEAR(static_cast<double>(grown[column].first) / grown[column].second, column / 39.0, 0.2) << column;
+    }
+    // No layer anywhere (the base painted black): no design.
     op->params().set("map1", map("none"));
+    op->params().set("map2", map("none"));
     op->params().set("map3", map("none"));
     for (const float d : *f.run(*op, shafts)->strandChannel(kFeatherDesignChannel)) EXPECT_EQ(d, 0.0f);
 }
@@ -447,6 +477,72 @@ TEST(FeatherDesigns, EachShaftGrowsItsDesign) {
     // One design alone: no Merge, every shaft.
     const std::unique_ptr<Operator> one = operatorFromJson(op::kCompound, featherDesignsParams({designs[1]}));
     EXPECT_EQ(f.run(*one)->strandCount(), 64u * 14u);
+}
+
+TEST(FeatherDesigns, PaintingADesignShowsItThroughTheOnesOver) {
+    // Three designs, layers in their order (base, mid, top). A design's map starts as it shows
+    // (the base white, the others black); a stroke on a design's map lowers the maps of the designs
+    // over it as it raises its own, so it shows through them; Ctrl lowers its own alone.
+    std::vector<FeatherDesignSlot> designs(3);
+    designs[0] = {"base", 1, 1.0, designParams(4)};
+    designs[1] = {"mid", 2, 1.0, designParams(5)};
+    designs[2] = {"top", 3, 1.0, designParams(6)};
+    const json node = {{"name", "plumage"}, {"type", "Compound"}, {"params", json::parse(featherDesignsParams(designs))}};
+    GroomData data;
+    data.scalp = test::makeSphere(24, 48);
+    data.graphJson = json{{"nodes", json::array({node})}, {"connections", json::array()}, {"output", "plumage"}}.dump();
+    GroomSession session(data);
+    SessionStrokeHost host(session);
+    EXPECT_EQ(paramNumberOf(data.graphJson, "plumage", "baseMap"), 1.0) << "the base everywhere";
+    EXPECT_EQ(paramNumberOf(data.graphJson, "plumage", "topMap"), 0.0) << "the others nowhere";
+
+    auto values = [&](const std::string& map) { return session.scalpMaps().maps.at(map).values; };
+    auto peak = [](const std::vector<float>& v) { return *std::max_element(v.begin(), v.end()); };
+    const ToolView view = ToolView::fromMatrix(test::lookAtProjection({0, 1.2f, 4}, {0, 0.6f, 0}, 40.0, 1.0), 800, 800);
+    std::vector<std::array<float, 2>> across;
+    for (int k = 0; k < 12; ++k) across.push_back({300.0f + 20.0f * k, 430.0f});
+    BrushTool tool;
+    tool.settings.screenRadius = 80.0f;
+    tool.settings.brush.strength = 1.0f;
+
+    // The top painted across the front: from black.
+    const ParamMapBinding top = paintParamMap(host, tool.settings, "plumage", "topMap");
+    EXPECT_EQ(peak(values(top.map)), 0.0f) << "starts black: nowhere yet";
+    EXPECT_EQ(featherDesignCovers(session.data().graphJson, top.map), std::vector<std::string>{}) << "nothing over the top";
+    ASSERT_TRUE(tool.stroke(host, view, across, 1.0f, 0));
+    const std::vector<float> topPainted = values(top.map);
+    EXPECT_GT(peak(topPainted), 0.9f);
+
+    // The mid painted over the same spot: it rises, the top over it falls there.
+    const ParamMapBinding mid = paintParamMap(host, tool.settings, "plumage", "midMap");
+    EXPECT_EQ(peak(values(mid.map)), 0.0f);
+    EXPECT_EQ(featherDesignCovers(session.data().graphJson, mid.map), std::vector<std::string>{top.map});
+    ASSERT_TRUE(tool.stroke(host, view, across, 1.0f, 0));
+    EXPECT_GT(peak(values(mid.map)), 0.9f);
+    {
+        // Each dab moves both by its weight: the top keeps what the mid left uncovered.
+        const std::vector<float> nowTop = values(top.map), nowMid = values(mid.map);
+        for (std::size_t v = 0; v < nowTop.size(); ++v) EXPECT_NEAR(nowTop[v], topPainted[v] * (1.0f - nowMid[v]), 2e-3f) << v;
+    }
+    // One undo step: both maps back.
+    ASSERT_TRUE(host.undo());
+    EXPECT_EQ(values(top.map), topPainted);
+    EXPECT_EQ(peak(values(mid.map)), 0.0f);
+    ASSERT_TRUE(host.redo());
+
+    // Ctrl lowers the mid alone: the top stays as it is.
+    const std::vector<float> topBefore = values(top.map);
+    const float midBefore = peak(values(mid.map));
+    ASSERT_TRUE(tool.stroke(host, view, across, 1.0f, kStrokeCtrl));
+    EXPECT_LT(peak(values(mid.map)), 0.5f * midBefore);
+    EXPECT_EQ(values(top.map), topBefore);
+
+    // The base: white to start, the two over it covered.
+    const ParamMapBinding base = paintParamMap(host, tool.settings, "plumage", "baseMap");
+    const std::vector<float> white = values(base.map);
+    EXPECT_EQ(*std::min_element(white.begin(), white.end()), 1.0f);
+    EXPECT_EQ(featherDesignCovers(session.data().graphJson, base.map), (std::vector<std::string>{mid.map, top.map}));
+    EXPECT_EQ(featherDesignCovers(session.data().graphJson, "elsewhere"), std::vector<std::string>{});
 }
 
 }  // namespace

@@ -151,6 +151,19 @@ TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
     EXPECT_EQ(designer->designs()[2].name, "primary");
     ASSERT_TRUE(designer->setShare(2.5));
     EXPECT_DOUBLE_EQ(doc->featherDesignsIn(nodes[0])[2].weight, 2.5);
+    // Painted where it grows: its map made black (a design over the base: nowhere yet), the node
+    // picking by the designs' maps.
+    ASSERT_TRUE(designer->paintDesign()) << designer->status().toStdString();
+    {
+        const PaintedMap* map = doc->map(nodes[0] + "_primaryMap");
+        ASSERT_NE(map, nullptr);
+        EXPECT_EQ(map->kind, "vertices");
+        std::string pickBy;
+        for (const auto& n : doc->graph().value("nodes", nlohmann::json::array())) {
+            if (n.value("name", std::string()) == nodes[0]) pickBy = n.value("params", nlohmann::json::object()).value("pickBy", std::string());
+        }
+        EXPECT_EQ(pickBy, "maps");
+    }
     ASSERT_TRUE(designer->removeDesign());
     EXPECT_EQ(designer->designs().size(), 2u);
     ASSERT_TRUE(designer->pickDesign(1));

@@ -124,6 +124,9 @@ public:
     bool removeDesign();
     bool renameDesign(const QString& name);
     bool setShare(double share);
+    // The Paint brush on the picked design's map (the node picking by maps): where it grows, over
+    // the designs before it in the list, under the ones after; Ctrl paints it away.
+    bool paintDesign();
 
     QString node() const { return node_; }
     int selectedDesign() const { return selected_; }

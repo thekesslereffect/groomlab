@@ -29,7 +29,7 @@ constexpr const char* kFeatherDesignChannel = "featherDesign";
 // A shaft on a transition between two designs (PickDesign's blend): the other design's ID (0:
 // none), and how far (0-1) its feather morphs toward that design's: its drawn shape, its plumage
 // (its vane's grow params: Propagate's morphDesigns) and its shading (the other design's color
-// nodes' channels, mixed in: BlendLook). Each written with a blend and its own amount above 0.
+// nodes' channels, mixed in: BlendShading). Each written with a blend and its own amount above 0.
 constexpr const char* kFeatherMorphToChannel = "featherMorphTo";
 constexpr const char* kFeatherMorphShapeChannel = "featherMorphShape";
 constexpr const char* kFeatherMorphPlumageChannel = "featherMorphPlumage";
@@ -42,7 +42,8 @@ struct FeatherDesignSlot {
     double weight = 1.0;  // its share of the shafts (PickDesign's random and map picks; maps: its map's weight)
     std::string params;   // its Compound's params, JSON text: {"definition": {...}, exposed values...}
     // Where it grows (pickBy maps): its map param's value as JSON text, a number or a map
-    // ({"texture": ...}, {"guide": ...}); empty: 1 everywhere. The node shows it as <name>Map.
+    // ({"texture": ...}, {"guide": ...}); empty: its default (the first design 1 everywhere, the
+    // others 0: the designs are layers, the first the base). The node shows it as <name>Map.
     std::string map;
 };
 
@@ -75,6 +76,13 @@ std::string featherDesignsParams(const std::vector<FeatherDesignSlot>& designs, 
 
 // Whether a Compound's params (JSON text) are a Feather Designs compound's.
 bool isFeatherDesigns(const std::string& compoundParams);
+
+// Painting a design (pickBy maps): the scalp maps a stroke on vertex map `map` lowers as it raises
+// it (BrushTool's covers), so the design shows through the ones layered above it. When a Feather
+// Designs node of `graphJson` (inside compounds too) reads `map` as a design's map (in the param:
+// {"colorSet": map}, or a Map node of it wired into the param), the vertex maps the designs after
+// it read the same way, in order; else none.
+std::vector<std::string> featherDesignCovers(const std::string& graphJson, const std::string& map);
 
 // The designs a Feather Designs compound's params hold, in order, and its settings. GraphError for
 // params that are not one.

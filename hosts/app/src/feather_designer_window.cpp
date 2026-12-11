@@ -561,6 +561,17 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
         if (!*dragging && !filling_) setShare(share_->value());
     });
     itemRows->addWidget(share_);
+    {
+        QToolButton* paint = makeChip(tr("Paint where it grows"),
+                                      tr("Paint where this design grows on the groom (the node then picks by the designs' maps). "
+                                         "The designs are layers in the list's order: the first is the base, everywhere until "
+                                         "painted over; painting a design shows it over the ones before it and lowers the ones "
+                                         "after. Ctrl paints it away."),
+                                      this);
+        paint->setObjectName(QStringLiteral("featherDesignPaint"));
+        connect(paint, &QToolButton::clicked, this, [this] { paintDesign(); });
+        itemRows->addWidget(paint);
+    }
     designsBlock->rows()->addWidget(item_);
     side->addWidget(designsBlock);
 
@@ -777,6 +788,17 @@ bool FeatherDesignerWindow::renameDesign(const QString& name) {
     say({});
     main_->graphEdited();
     if (!isVisible()) refresh();
+    return true;
+}
+
+bool FeatherDesignerWindow::paintDesign() {
+    if (!main_->document() || selected_ < 0 || selected_ >= static_cast<int>(designs_.size())) return false;
+    const std::string name = designs_[static_cast<std::size_t>(selected_)].name;  // (a copy: painting refreshes the list)
+    if (!main_->paintParam(node_, QString::fromStdString(designMapExposed(name)), QStringLiteral("vertices"))) {
+        say(tr("Cannot paint the design %1").arg(QString::fromStdString(name)));
+        return false;
+    }
+    say(tr("Painting where %1 grows: Ctrl paints it away").arg(QString::fromStdString(name)));
     return true;
 }
 

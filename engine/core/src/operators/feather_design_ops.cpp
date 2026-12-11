@@ -153,12 +153,14 @@ public:
         } catch (const GraphError&) {
             return out;
         }
-        for (const auto& [id, weight] : shares) {
-            out.push_back(notAnimatable({designMapParam(id), 1.0,
+        for (std::size_t k = 0; k < shares.size(); ++k) {
+            const int id = shares[k].first;
+            out.push_back(notAnimatable({designMapParam(id), k == 0 ? 1.0 : 0.0,
                                          "pickBy maps: where design " + std::to_string(id) +
                                              " grows, 0-1 per shaft (mappable: a painted map, white where it grows). "
-                                             "Each shaft grows the design whose map is the strongest there (times its "
-                                             "share); where two overlap, blend mixes and morphs them"})
+                                             "The designs are layers in their order, the last on top: each covers the "
+                                             "ones under it where its map is white (the first, the base, everywhere "
+                                             "unless painted); where two meet, blend mixes and morphs them"})
                               .range(0, 1)
                               .when("pickBy", {"maps"}));
         }
@@ -204,14 +206,16 @@ public:
             if (pickBy == "random") {
                 parallelFor(0, n, [&](std::size_t s) { picks[s].id = pickShare(shares, total, random(s, 0xDE5161ull)); }, 4096);
             } else if (pickBy == "maps") {
-                // Each design's map (unset: 1 everywhere) times its share; the two strongest at a
-                // shaft share it out: the strongest alone, or with a blend a transition where the
-                // other comes close (halfway across where both are as strong).
+                // Each design's map a layer, in the designs' order, the last on top: a design covers
+                // the ones under it as far as its map is white there (unset: the first, the base,
+                // everywhere, the others nowhere; the shares not read). The two that cover the most
+                // at a shaft share it out: the stronger alone, or with a blend a transition where the
+                // other comes close (halfway across where both cover as much).
                 std::vector<std::unique_ptr<ScalarField>> maps;
                 for (const auto& [id, weight] : shares) {
                     const std::string name = designMapParam(id);
                     if (!params().has(name) && !params().field(name)) {
-                        maps.push_back(nullptr);
+                        maps.push_back(nullptr);  // (its default: designMapDefault)
                         continue;
                     }
                     maps.push_back(std::make_unique<ScalarField>(params(), name, scalpOf(ctx)));
@@ -219,23 +223,30 @@ public:
                 }
                 parallelFor(0, n, [&](std::size_t s) {
                     int first = 0, second = 0;
-                    double a = 0.0, b = 0.0;
-                    for (std::size_t d = 0; d < shares.size(); ++d) {
-                        const float m = maps[d] ? maps[d]->at(*in, s) : 1.0f;
-                        const double w = (std::isfinite(m) ? std::clamp(static_cast<double>(m), 0.0, 1.0) : 0.0) * shares[d].second;
+                    double a = 0.0, b = 0.0, uncovered = 1.0;
+                    auto candidate = [&](int id, double w) {
                         if (w > a) {
                             second = first;
                             b = a;
-                            first = shares[d].first;
+                            first = id;
                             a = w;
                         } else if (w > b) {
-                            second = shares[d].first;
+                            second = id;
                             b = w;
                         }
+                    };
+                    for (std::size_t k = shares.size(); k-- > 0;) {  // the top layer first
+                        const float m = maps[k] ? maps[k]->at(*in, s) : (k == 0 ? 1.0f : 0.0f);
+                        const double w = (std::isfinite(m) ? std::clamp(static_cast<double>(m), 0.0, 1.0) : 0.0) * uncovered;
+                        uncovered -= w;
+                        candidate(shares[k].first, w);
                     }
-                    if (!(a > 0.0)) return;  // no map here: no design
+                    // What no layer covers grows none (design 0): a soft edge thins the feathers out.
+                    candidate(0, std::max(uncovered, 0.0));
+                    if (!(a > 0.0) || (first == 0 && !(blend > 0.0))) return;  // no layer here: no design
                     const double f = b / (a + b);  // 0 (the first alone) to 0.5 (as strong)
-                    const double t = blend > 0.0 && second != 0 ? std::clamp((f - (0.5 - 0.5 * blend)) / blend, 0.0, 1.0) : 0.0;
+                    // (Toward no design, 0: a soft edge thins the feathers out, none morphing.)
+                    const double t = blend > 0.0 && b > 0.0 ? std::clamp((f - (0.5 - 0.5 * blend)) / blend, 0.0, 1.0) : 0.0;
                     picks[s] = across(first, second, t, random(s, 0xB1E9Dull));
                 }, 4096);
             } else {
