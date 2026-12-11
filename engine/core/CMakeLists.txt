@@ -50,6 +50,7 @@ add_library(groomlab_core_objects OBJECT
     src/expression.cpp
     src/export_view.cpp
     src/feathers.cpp
+    src/feather_shape.cpp
     src/gltf_writer.cpp
     src/field.cpp
     src/frame_time.cpp

@@ -23,6 +23,7 @@
 
 #include "groomlab/color_patterns.h"
 #include "groomlab/curve.h"
+#include "groomlab/feather_shape.h"
 #include "groomlab/feathers.h"
 #include "groomlab/field.h"
 #include "groomlab/frames.h"
@@ -86,6 +87,7 @@ struct Barb {
     float bend = 0.0f;    // radians it curls within the vane over its length
     std::size_t points = 0;
     float tipAlong = 0.0f, tipAcross = 0.0f;  // its tip in the feather laid flat, from its root (scene units)
+    float outlineAt = -1.0f;  // with a shape: where its tip reaches its vane's outline (0 start .. 1 end)
 };
 
 // A shaft's own numbers: Propagate's params read at the shaft (mappable, per shaft), angles in
@@ -114,6 +116,42 @@ struct ShaftPlan {
 void barbTurn(const Barb& b, float t, float lift, float droop, float kinkIn, float kinkOut, float* theta, float* rise) {
     *theta = b.angle - b.bend * t + (b.side == 0 ? droop * t : 0.0f) + kinkIn;
     *rise = (b.side == 0 ? 0.0f : lift - droop * t) + kinkOut;
+}
+
+// Barb b's tip laid flat (along the shaft, out from it toward its side), were the barb one unit
+// long: its curl and droop spread over its own length, so its shape is the same at any length and
+// its tip is its length times this (a down barb's frizz left out).
+std::array<float, 2> unitTip(const Barb& b, float lift, float droop) {
+    const float step = 1.0f / static_cast<float>(b.points - 1);
+    float along = 0.0f, out = 0.0f;
+    for (std::size_t j = 1; j < b.points; ++j) {
+        float theta = 0.0f, rise = 0.0f;
+        barbTurn(b, (static_cast<float>(j) - 0.5f) * step, lift, droop, 0.0f, 0.0f, &theta, &rise);
+        const float flat = pm::cos(rise) * step;
+        along += pm::cos(theta) * flat;
+        out += pm::sin(theta) * flat;
+    }
+    return {along, out};
+}
+
+// Propagate's shape (feather_shape.h): the empty shape when none is drawn. Text that is not a
+// shape is the node's error.
+FeatherShape shapeOf(const ParamSet& params) {
+    try {
+        return featherShapeFromJson(params.getString("shape"));
+    } catch (const std::runtime_error& e) {
+        throw GraphError(std::string("Propagate: shape: ") + e.what());
+    }
+}
+
+// Whether a shape grows down: its down zone ends past where a vane's barbs begin.
+bool shapeHasDown(const FeatherShape& shape) {
+    if (shape.empty() || !(shape.down > 0.0f)) return false;
+    for (const int side : {-1, 1}) {
+        const FeatherOutline outline(shape.outline(side));
+        if (outline.valid() && shape.down > std::clamp(outline.from(), 0.0f, 1.0f)) return true;
+    }
+    return false;
 }
 
 // A down barb's frizz: adds segment j's kink in and out of the vane to the sums from its root (the
@@ -217,8 +255,17 @@ public:
                                  kClumpChannel, kVaneUChannel, kVaneTipUChannel, kVaneTipVChannel}) {
             out.push_back({name, ""});
         }
-        const bool downMapped = paramMapped(params(), "down") || paramMapped(params(), "start");
-        if (downMapped || params().getDouble("down") > params().getDouble("start")) out.push_back({kIsDownChannel, ""});
+        FeatherShape shape;
+        try {
+            shape = shapeOf(params());
+        } catch (const GraphError&) {  // (evaluating says what is wrong with it)
+        }
+        if (!shape.empty()) {
+            if (shapeHasDown(shape)) out.push_back({kIsDownChannel, ""});
+        } else {
+            const bool downMapped = paramMapped(params(), "down") || paramMapped(params(), "start");
+            if (downMapped || params().getDouble("down") > params().getDouble("start")) out.push_back({kIsDownChannel, ""});
+        }
         if ((paramMapped(params(), "shaftWidth") || params().getDouble("shaftWidth") > 0.0) && params().getBool("keepShaft")) {
             out.push_back({kRachisChannel, ""});
         }
@@ -272,6 +319,13 @@ public:
                                      "around: back toward the root; mappable, per shaft)", "angle"}
                 .soft(-90, 90)
                 .in("Shape"),
+            ParamSpec{"shape", std::string(""),
+                      "The feather drawn flat, as text (the Feather Creator's): its vanes' outlines, flow lines, notches "
+                      "and down zone, in shaft lengths. Each barb is as long as puts its tip on its vane's outline; "
+                      "flow lines set the barbs' angle and curl (none: angle and curl do). With a shape, start, end, "
+                      "length, lengthProfile, asymmetry and down are its own (empty: the params shape the feather)"}
+                .in("Shape")
+                .adv(),
             ParamSpec{"splits", 0.0, "Groups per vane: neighbouring barbs gather into about this many groups, as in a "
                                      "ruffled feather (0 or 1: none); written to clumpId (mappable, per shaft)"}
                 .atLeast(0)
@@ -384,6 +438,11 @@ public:
         const std::size_t barbPoints = segments + 1;
         const auto downCount = static_cast<int>(params().getInt("downCount"));
         const auto downSegments = static_cast<std::size_t>(params().getInt("downSegments"));
+        // A drawn shape: each vane's outline (around: the right's), and the flow lines' angles.
+        const FeatherShape shape = shapeOf(params());
+        const bool shaped = !shape.empty();
+        const FeatherOutline leftOutline(shape.outline(-1)), rightOutline(shape.outline(1));
+        const FeatherFlowField flow(shape);
 
         // Each shaft's numbers, read at it (mappable, per shaft; a number: the same for every shaft).
         const char* const perShaft[] = {"start", "end", "asymmetry", "curl", "lift", "droop", "splits", "splitAmount",
@@ -423,11 +482,12 @@ public:
         // (The params' numbers' own, as with none mapped, then any shaft's.)
         const auto startNumber = static_cast<float>(params().getDouble("start"));
         const float endNumber = std::max(startNumber, static_cast<float>(params().getDouble("end")));
-        bool hasDown = std::min(static_cast<float>(params().getDouble("down")), endNumber) > startNumber;
+        bool hasDown = shaped ? shapeHasDown(shape)
+                              : std::min(static_cast<float>(params().getDouble("down")), endNumber) > startNumber;
         const auto shaftWidthNumber = static_cast<float>(params().getDouble("shaftWidth"));
         bool rachis = shaftWidthNumber > 0.0f && std::isfinite(shaftWidthNumber);
         for (const ShaftNumbers& p : numbers) {
-            hasDown = hasDown || p.hasDown();
+            hasDown = hasDown || (!shaped && p.hasDown());
             rachis = rachis || p.rachis();
         }
         const bool rootOnShaftSet = params().getBool("rootOnShaft");
@@ -443,8 +503,7 @@ public:
             const float splits = numbersHere.splits, lengthRandom = numbersHere.lengthRandom;
             const float angleRandom = numbersHere.angleRandom, downTo = numbersHere.downTo, downLength = numbersHere.downLength;
             const float downCurl = numbersHere.downCurl, downFrizz = numbersHere.downFrizz;
-            const bool shaftDown = numbersHere.hasDown();
-            const float vaneFrom = shaftDown ? downTo : start;
+            const bool shaftDown = shaped ? shapeHasDown(shape) : numbersHere.hasDown();
             const int perDown = shaftDown ? (around ? 2 * downCount : downCount) : 0;
             if (n < 2 || perVane + perDown == 0) return;
             const float shaftLength = arcLength(in->strandPoints(s), n);
@@ -458,9 +517,40 @@ public:
             for (std::size_t v = 0; v < vanes.size(); ++v) {
                 const int side = vanes[v];
                 const float sideScale = side < 0 ? 1.0f - asymmetry : side > 0 ? 1.0f + asymmetry : 1.0f;
+                // Where the vane's barbs grow along the shaft: from `from` (the down zone's to
+                // `downTo`, then the vane's) to `to`. A shape's vane runs where its outline does.
+                const FeatherOutline& outline = side < 0 ? leftOutline : rightOutline;
+                float from = start, to = end, vaneDownTo = downTo;
+                bool vaneDown = shaftDown;
+                if (shaped) {
+                    from = std::clamp(outline.from(), 0.0f, 1.0f);
+                    to = std::clamp(outline.to(), 0.0f, 1.0f);
+                    vaneDown = outline.valid() && shape.down > from;
+                    vaneDownTo = vaneDown ? std::min(shape.down, to) : from;
+                    if (!outline.valid()) to = from;  // (no vane: no barbs)
+                }
+                const float vaneFrom = vaneDown ? vaneDownTo : from;
+                const int downHere = vaneDown ? perDown : 0;
+                // The barbs' angle and curl where they leave the shaft (radians): a shape's flow
+                // lines, else the params'.
+                auto flowAt = [&](float u, float* angle, float* bend) {
+                    if (shaped && flow.at(side, u, angle, bend)) return;
+                    *angle = baseAngle * angleProfile(u);
+                    *bend = curl * curlProfile(u);
+                };
+                // A shape's barb as long as puts its tip, curled as designed, on the outline (its
+                // place there in outlineAt): false when it misses it.
+                auto reachOutline = [&](Barb& b) {
+                    const std::array<float, 2> tip = unitTip(b, lift, droop);
+                    float distance = 0.0f, at = 0.0f;
+                    if (!outline.hit(b.u, tip[0], tip[1], &distance, &at)) return false;
+                    b.length = distance * shaftLength;
+                    b.outlineAt = at;
+                    return true;
+                };
                 // The down zone's barbs first (root-most), then the vane's.
                 const std::size_t firstDown = plan.barbs.size();
-                for (int i = 0; i < perDown; ++i) {
+                for (int i = 0; i < downHere; ++i) {
                     Barb b;
                     b.side = side;
                     b.index = i;
@@ -468,47 +558,80 @@ public:
                     b.down = true;
                     b.id = hashCombine(hashCombine(hashCombine(shaftId, 0xD0E7E5ull), static_cast<std::uint64_t>(side + 2)),
                                        static_cast<std::uint64_t>(i));
-                    b.u = start + (downTo - start) * (static_cast<float>(i) + 0.5f) / static_cast<float>(perDown);
+                    b.u = from + (vaneDownTo - from) * (static_cast<float>(i) + 0.5f) / static_cast<float>(downHere);
                     Rng rng(hashCombine(b.id, seed));
                     // Down is unruly: more varied than the vane, whatever the vane's jitter.
                     const float lengthVary = 1.0f + std::max(lengthRandom, 0.25f) * rng.uniform(-1.0f, 1.0f);
                     const float angleVary = std::max(angleRandom, 15.0f * kDegrees) * rng.uniform(-1.0f, 1.0f);
-                    b.length = baseLength * lengthProfile(b.u) * sideScale * downLength * lengthVary;
+                    float angle = 0.0f, bend = 0.0f;
+                    flowAt(b.u, &angle, &bend);
+                    if (shaped) {
+                        // As long as the vane's barb there would be (to the outline), times downLength.
+                        Barb vaneBarb = b;
+                        vaneBarb.down = false;
+                        vaneBarb.angle = angle;
+                        vaneBarb.bend = bend;
+                        vaneBarb.points = barbPoints;
+                        if (!reachOutline(vaneBarb)) continue;
+                        b.length = vaneBarb.length * downLength * lengthVary;
+                    } else {
+                        b.length = baseLength * lengthProfile(b.u) * sideScale * downLength * lengthVary;
+                    }
                     if (!(b.length > 1e-6f * shaftLength) || !std::isfinite(b.length)) continue;
-                    b.angle = baseAngle * angleProfile(b.u) + angleVary;
+                    b.angle = angle + angleVary;
                     b.spin = around ? phase + kGoldenAngle * static_cast<float>(i) : 0.0f;
                     b.bend = downCurl * (0.6f + 0.8f * rng.nextFloat());
                     b.points = downSegments + 1;
                     plan.barbs.push_back(b);
                 }
                 const std::size_t first = plan.barbs.size();
-                for (int i = 0; i < perVane; ++i) {
+                for (int i = 0; i < perVane && (!shaped || to > vaneFrom); ++i) {
                     Barb b;
                     b.side = side;
-                    b.index = perDown + i;
+                    b.index = downHere + i;
                     b.vane = static_cast<int>(v);
                     b.id = hashCombine(hashCombine(hashCombine(shaftId, 0xFEA7E5ull), static_cast<std::uint64_t>(side + 2)),
                                        static_cast<std::uint64_t>(i));
-                    b.u = vaneFrom + (end - vaneFrom) * (static_cast<float>(i) + 0.5f) / static_cast<float>(perVane);
+                    b.u = vaneFrom + (to - vaneFrom) * (static_cast<float>(i) + 0.5f) / static_cast<float>(perVane);
                     Rng rng(hashCombine(b.id, seed));
                     const float lengthVary = 1.0f + lengthRandom * rng.uniform(-1.0f, 1.0f);
                     const float angleVary = angleRandom * rng.uniform(-1.0f, 1.0f);
-                    b.length = baseLength * lengthProfile(b.u) * sideScale * lengthVary;
-                    if (!(b.length > 1e-6f * shaftLength) || !std::isfinite(b.length)) continue;  // no vane here
-                    b.angle = baseAngle * angleProfile(b.u) + angleVary;
+                    float angle = 0.0f, bend = 0.0f;
+                    flowAt(b.u, &angle, &bend);
+                    b.angle = angle + angleVary;
                     b.spin = around ? phase + kGoldenAngle * static_cast<float>(i) : 0.0f;
-                    b.bend = curl * curlProfile(b.u);
+                    b.bend = bend;
                     b.points = barbPoints;
+                    if (shaped) {
+                        if (!reachOutline(b)) continue;  // its way out misses the outline
+                        b.length *= lengthVary;
+                    } else {
+                        b.length = baseLength * lengthProfile(b.u) * sideScale * lengthVary;
+                    }
+                    if (!(b.length > 1e-6f * shaftLength) || !std::isfinite(b.length)) continue;  // no vane here
                     plan.barbs.push_back(b);
                 }
-                // Splits: a cut before a barb with the chance that makes `splits` groups on the vane.
+                // Splits: a cut before a barb with the chance that makes `splits` groups on the vane,
+                // and before the first barb past a shape's notch on this vane's outline.
                 const std::size_t inVane = plan.barbs.size() - first;
                 const float cut = splits > 1.0f && inVane > 1
                                       ? std::min(1.0f, (splits - 1.0f) / static_cast<float>(inVane - 1))
                                       : 0.0f;
+                auto notchBefore = [&](std::size_t k) {
+                    const float a = plan.barbs[k - 1].outlineAt, c = plan.barbs[k].outlineAt;
+                    if (!shaped || a < 0.0f || c < 0.0f) return false;
+                    for (const FeatherNotch& notch : shape.notches) {
+                        if (side != 0 && notch.side != side) continue;
+                        if (std::min(a, c) < notch.at && notch.at <= std::max(a, c)) return true;
+                    }
+                    return false;
+                };
                 int group = 0;
                 for (std::size_t k = first; k < plan.barbs.size(); ++k) {
-                    if (k > first && cut > 0.0f && unitFloat(hashCombine(plan.barbs[k].id, seed ^ 0x5B17)) < cut) ++group;
+                    if (k > first && ((cut > 0.0f && unitFloat(hashCombine(plan.barbs[k].id, seed ^ 0x5B17)) < cut) ||
+                                      notchBefore(k))) {
+                        ++group;
+                    }
                     plan.barbs[k].group = group;
                 }
                 plan.groups[v] = inVane > 0 ? group + 1 : 0;
