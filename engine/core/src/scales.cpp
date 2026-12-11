@@ -388,6 +388,11 @@ namespace {
 // What the bend needs of a prototype, worked out once per build.
 struct Proto {
     const InstancePrototype* mesh = nullptr;
+    // Its base: the lowest +Y (its root) and the lowest +Z (its underside), the point on the skin
+    // at a scale's root. A scene's mesh modelled about the origin (half of it behind its root,
+    // half under the skin) lies as one modelled from it: tipped up by lift, its back half no
+    // longer turned into the skin and crushed flat onto it.
+    Vec3f base;
     float minY = 0.0f, length = 1.0f, height = 0.1f;
     std::uint64_t signature = 0;
 };
@@ -410,15 +415,17 @@ Proto protoOf(const InstancePrototype* mesh) {
         p.mesh = nullptr;
         return p;
     }
-    float lo = mesh->points[0].y, hi = lo, top = 0.0f;
+    float lo = mesh->points[0].y, hi = lo, bottom = mesh->points[0].z, top = bottom;
     for (const Vec3f& q : mesh->points) {
         lo = std::min(lo, q.y);
         hi = std::max(hi, q.y);
+        bottom = std::min(bottom, q.z);
         top = std::max(top, q.z);
     }
+    p.base = {0.0f, lo, bottom};
     p.minY = lo;
     p.length = hi > lo ? hi - lo : 1.0f;
-    p.height = top > 0.0f ? top : 0.1f * p.length;  // a flat prototype tiles as a thin plate would
+    p.height = top > bottom ? top - bottom : 0.1f * p.length;  // a flat prototype tiles as a thin plate would
     // The host's fingerprint (its points, or points and triangles) and the normals the bend turns.
     std::uint64_t signature = hash64(mesh->signature);
     for (const Vec3f& n : mesh->normals) signature = hashFloat(hashFloat(hashFloat(signature, n.x), n.y), n.z);
@@ -1338,7 +1345,7 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
             return;
         }
         for (std::size_t v = 0; v < sc.vertexCount; ++v) {
-            const Vec3f& q = proto.mesh->points[v];
+            const Vec3f q = proto.mesh->points[v] - proto.base;  // from its base
             const Vec3f& m = proto.mesh->normals[v];
             Vec3f w = sc.origin + sc.x * q.x + sc.y * q.y + sc.z * q.z;
             Vec3f n = nx * m.x + ny * m.y + nz * m.z;
@@ -1394,7 +1401,7 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
                 const Vec3f onStrand = c + bx * (q.x * xLength) + up * (q.z * zLength + raise);
                 Vec3f strandNormal = bx * (m.x / xLength) + t * (m.y / yScale) + up * (m.z / zScale);
                 strandNormal = strandNormal.length() > 1e-12f ? strandNormal.normalized() : up;
-                const float f = std::clamp((q.y - proto.minY) / (proto.length * kStrandBase), 0.0f, 1.0f);
+                const float f = std::clamp(q.y / (proto.length * kStrandBase), 0.0f, 1.0f);
                 const float b = f * f * (3.0f - 2.0f * f);
                 w = w * (1.0f - b) + onStrand * b;
                 const Vec3f nb = n * (1.0f - b) + strandNormal * b, tb = tangent * (1.0f - b) + t * b;

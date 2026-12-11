@@ -349,7 +349,9 @@ random size, spin, roll, stack or color, no offset), for you to add.
   rim's middle, a crease loop at each edge and a support loop holding it) and a 4 x 4 grid filling
   the middle. Or a mesh of your own (Prototype from
   Selection): model it 1 unit long up **+Y** from its base at the origin, 1 unit wide along X,
-  lying on the XY plane with its top up **+Z**. Several names are variants (above): the preset
+  lying on the XY plane with its top up **+Z**. Its base is its lowest +Y and its underside its
+  lowest +Z, wherever the origin is: a mesh modelled about the origin lies as one modelled from
+  it. Several names are variants (above): the preset
   takes the keeled plate on the back and the shield on the belly by a map of the normal.
 - **Overlap like roof tiles:** density and the strands' length make the overlap; `tile` (1 by
   default) tilts each scale about its base so its tip rises by its own plate height, over the

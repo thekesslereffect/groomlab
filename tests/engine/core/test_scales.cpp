@@ -660,6 +660,30 @@ TEST(Scales, KeptPerScaleAndQuadsForThePreview) {
     EXPECT_EQ(hosted->vertexCount(), 3 * first->scales.size());
 }
 
+// A scene's prototype modelled about the origin (centred along +Y, half its thickness under it)
+// lies as the same mesh modelled from its base: tipped up 40 degrees, none of it turned into the
+// skin and crushed flat (the back half of each scale, crushed, lay flat under its front).
+TEST(Scales, AMeshModelledAboutTheOriginLiesFromItsBase) {
+    ScaleGraph sg(uvSphere(5.0f), 1.0);
+    sg.params().set("prototype", std::string("fromBase"));
+    sg.params().set("lift", 40.0);
+    const StrandsPtr fromBase = sg.eval();
+    sg.params().set("prototype", std::string("centred"));
+    const StrandsPtr centred = sg.eval();
+    InstancePrototype base = *builtinPrototype("groomlab:scale"), about = base;
+    for (Vec3f& q : about.points) q = q - Vec3f{0.0f, 0.5f, 0.07f};
+    auto lookup = [&](const std::string& name) -> const InstancePrototype* {
+        return name == "fromBase" ? &base : name == "centred" ? &about : nullptr;
+    };
+    const auto a = buildScaleMesh(*fromBase, sg.skin, lookup), b = buildScaleMesh(*centred, sg.skin, lookup);
+    ASSERT_TRUE(a && b);
+    ASSERT_GT(a->scales.size(), 10u);
+    ASSERT_EQ(a->points.size(), b->points.size());
+    float apart = 0.0f;
+    for (std::size_t v = 0; v < a->points.size(); ++v) apart = std::max(apart, (a->points[v] - b->points[v]).length());
+    EXPECT_LT(apart, 1e-4f);
+}
+
 TEST(Scales, BuiltinPlates) {
     for (const std::string& name : builtinPrototypeNames()) {
         const InstancePrototype* plate = builtinPrototype(name);
