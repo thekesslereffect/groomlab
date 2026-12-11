@@ -1266,6 +1266,11 @@ class GraphEditorTest(unittest.TestCase):
             # Painted where it grows: its map made, the node picking by the designs' maps.
             self.assertTrue(panel.paint_design(), panel.status.text())
             self.assertIn(node + "_primaryMap", groomlab.list_maps(self.groom))
+            from groomlab.ui import palette
+            # The Groom Tools' Paint tab shows the design's map picked (the brush paints it).
+            self.assertEqual(palette._window.paint_tab.current(), node + "_primaryMap")
+            self.assertEqual(palette._window.tabs.currentIndex(), palette.TABS.index("paint"))
+            palette._window.close()
             self.assertTrue(panel.by_maps)
             self.assertTrue(panel.share.isHidden())  # picking by maps reads no shares
             self.assertTrue(panel.remove_design())

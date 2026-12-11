@@ -931,8 +931,13 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         design = self._design()
         if not design or not self.groom:
             return False
-        _, ok = self._run("paint the design", lambda: _api().paint_param(self.groom, self.node, design + "Map", kind="vertices"))
+        name, ok = self._run("paint the design", lambda: _api().paint_param(self.groom, self.node, design + "Map", kind="vertices"))
         if ok:
+            # The Groom Tools' Paint tab on the design's map, as the Graph Editor's Paint does: the
+            # brush and the list show the map being painted, not the one picked before.
+            from groomlab.ui import palette
+            palette.show(tab="paint")
+            palette.select_map(name)
             self.status.setText("Painting where %s grows: Ctrl paints it away" % design)
         self.refresh()
         return ok
