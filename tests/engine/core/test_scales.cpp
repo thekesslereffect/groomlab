@@ -510,6 +510,46 @@ TEST(Scales, LiftTurnsEveryScaleByTheSameAngle) {
     }
 }
 
+// Tile turns every scale by one angle, whatever its breadth (a scale's height follows its breadth:
+// tile counted in each one's own height tipped a narrow one up a few degrees, a broad one twenty).
+TEST(Scales, TileTurnsNarrowAndBroadScalesAlike) {
+    const MeshPtr plane = test::makePlane(8, 6.0f);
+    std::vector<Vec3f> roots;
+    for (int k = 0; k < 6; ++k) roots.push_back({1.0f, 0.0f, 0.5f + 0.9f * static_cast<float>(k)});  // apart: nothing stacks
+    auto op = OperatorRegistry::instance().create(op::kScales);
+    op->params().set("sizeBy", std::string("node"));
+    op->params().set("plateLength", 1.0);
+    MapRef breadth;
+    breadth.source = MapRef::Source::Expression;
+    breadth.name = "index % 2 == 0 ? 0.15 : 0.6";
+    op->params().set("breadth", breadth);
+    op->params().set("prototype", std::string("groomlab:scale"));
+    op->params().set("scaleRandom", 0.0);
+    op->params().set("spinRandom", 0.0);
+    op->params().set("stack", 0.0);
+    op->params().set("tile", 3.0);
+    op->params().set("lift", 0.0);
+    ExternalInputs ext;
+    ext.set("scalp", plane, plane->surfaceHash());
+    EvalContext ctx;
+    ctx.externals = &ext;
+    const StrandsPtr out = valueAs<StrandsPtr>(op->evaluate(ctx, {Value(strandsOnPlane(*plane, roots, {1, 0, 0}, 1.0f, 0.3f))}));
+    const auto mesh = buildScaleMesh(*out, plane);
+    ASSERT_TRUE(mesh);
+    ASSERT_EQ(mesh->scales.size(), roots.size());
+    float low = 90.0f, high = 0.0f, narrowest = 1e9f, broadest = 0.0f;
+    for (const ScaleMesh::Scale& sc : mesh->scales) {
+        const float pitch = std::asin(std::clamp(sc.y.normalized().y, -1.0f, 1.0f)) * 57.29578f;
+        low = std::min(low, pitch);
+        high = std::max(high, pitch);
+        narrowest = std::min(narrowest, sc.x.length());
+        broadest = std::max(broadest, sc.x.length());
+    }
+    EXPECT_GT(broadest, 3.0f * narrowest);  // (the breadths came through)
+    EXPECT_GT(low, 1.0f);                   // tipped up
+    EXPECT_NEAR(low, high, 0.1f);
+}
+
 TEST(Scales, OverlappingScalesTipUpFromTheirRoots) {
     const MeshPtr plane = test::makePlane(8, 4.0f);
     std::vector<std::pair<Vec3f, Vec3f>> rays;  // straight down through the plane's middle

@@ -1249,6 +1249,27 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
     // For the stacking: each vertex's height above the skin, and each scale lying on the skin.
     std::vector<float> lift(vertices, 0.0f);
     std::vector<StackScale> stackScales(count);
+    // What `tile` counts in: the typical plate's height over its length (the median of the scales
+    // on the skin), the same for every scale, so tile turns them all by one angle. Each by its own,
+    // a narrow scale (its height follows its breadth) rose a few degrees where a broad one rose
+    // twenty. In steps of 1% (a dab that moves the median a little turns none of them).
+    float tileRatio = -1.0f;
+    {
+        std::vector<float> ratios;
+        ratios.reserve(count);
+        for (std::size_t k = 0; k < count; ++k) {
+            const InstanceSet::Instance& inst = set->instances[placed[k].index];
+            if (!inst.onSkin) continue;
+            const Proto& proto = protoFor(placed[k]);
+            const float length = proto.length * placed[k].y.length(), height = proto.height * placed[k].z.length();
+            if (length > 0.0f && height > 0.0f && std::isfinite(height / length)) ratios.push_back(height / length);
+        }
+        if (!ratios.empty()) {
+            auto middle = ratios.begin() + static_cast<std::ptrdiff_t>(ratios.size() / 2);
+            std::nth_element(ratios.begin(), middle, ratios.end());
+            tileRatio = pm::exp(std::round(pm::log(*middle) * 100.0f) / 100.0f);
+        }
+    }
     const bool keptBent = last && bent_.size() == last->points.size() && lift_.size() == last->points.size() &&
                           bentNormals_.size() == last->points.size() && bentTangents_.size() == last->points.size();
 
@@ -1282,7 +1303,9 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
         const Vec3f normal = zLength > 0.0f ? p.z / zLength : Vec3f{0, 0, 1};
         const Vec3f along = yLength > 0.0f ? p.y / yLength : Vec3f{0, 1, 0};
         const float plateLength = proto.length * yLength, plateHeight = proto.height * zLength;
-        const float tileAngle = plateLength > 0.0f ? pm::atan2(std::max(inst.tile, 0.0f) * plateHeight, plateLength) : 0.0f;
+        const float tileAngle = tileRatio > 0.0f     ? pm::atan(std::max(inst.tile, 0.0f) * tileRatio)
+                                : plateLength > 0.0f ? pm::atan2(std::max(inst.tile, 0.0f) * plateHeight, plateLength)
+                                                     : 0.0f;
         // (A scale that stacks takes its lift after it settles over those under it: stackOverlapping.)
         const bool stacks = !sc.quad && inst.onSkin && !deformed && proto.mesh;
         const float angle = deformed ? 0.0f : (stacks ? 0.0f : inst.lift) + tileAngle;

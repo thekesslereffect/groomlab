@@ -362,7 +362,9 @@ random size, spin, roll, stack or color, no offset), for you to add.
   its share).
 - **Overlap like roof tiles:** density and the strands' length make the overlap; `lift` tilts
   each scale up about its base by that many degrees; `tile` (1 by default, 0 in the presets)
-  tilts it further, so its tip rises by its own plate height over the next scale's base. `stack` raises each by a random fraction of its plate's
+  tilts it further, so its tip rises by its own plate height over the next scale's base: the
+  typical plate's height (the median of the groom's), so every scale turns by the same angle,
+  narrow or broad (a scale's height follows its breadth). `stack` raises each by a random fraction of its plate's
   height, so overlapping scales never share a depth (no z-fighting). Overlapping scales on the
   skin stack as shingles: the one upstream along the flow lies on top and turns about the line
   across its root, its tip up over those under it (at most about 35 degrees; never rolled to a

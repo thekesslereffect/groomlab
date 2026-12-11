@@ -355,8 +355,8 @@ public:
                     .when("shape", {"plates"}),
                 ParamSpec{"tile", 1.0,
                           "How far each tip rises over the next scale's base, in plate heights (1: by its own height, as "
-                          "roof tiles; 0: flat; lift turns it further). Overlap comes from the density and the strands' "
-                          "length (mappable)"}
+                          "roof tiles; 0: flat; lift turns it further), the typical plate's: every scale turns by the "
+                          "same angle, narrow or broad. Overlap comes from the density and the strands' length (mappable)"}
                     .atLeast(0)
                     .soft(0, 2)
                     .when("shape", {"plates"}),
