@@ -60,7 +60,10 @@ nodes after it: Noise, Curl, Width, HairColor, FeatherColor, Clump and Cards all
   (`groomlab.add_feathers(groom, ["contour", "down"], weights=[3, 1])`): one **Feather Designs**
   node holds them all, as many as you like, each numbered, and gives each its share of the
   feathers (at random by feather, by a painted map, or by a value the guides carry).
-- **Transitions between designs:** with a map or a value picking the designs, the Feather Designs
+- **A map for each design:** set **Pick By** to **maps** and paint each design's map on the
+  Feather Designs node (**Contour Map**, **Flight Map**...): white where that design grows, black
+  where it doesn't. Where two maps overlap, any two designs, **Blend** sets how they meet.
+- **Transitions between designs:** with maps or a value picking the designs, the Feather Designs
   node's **Blend** widens each border into a transition: across it the feathers mix the two
   designs, and drawn feathers change shape gradually from one design's outline to the next (a
   painted 1.5 is halfway from design 1 to design 2). Each feather keeps its own design's colors.

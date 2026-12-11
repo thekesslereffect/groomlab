@@ -94,14 +94,14 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             notAnimatable({"pickBy", std::string("random"),
-                           "random: each shaft's design picked by its ID, by the shares; map: by select; channel: the "
-                           "design ID a channel of the shafts holds",
+                           "random: each shaft's design picked by its ID, by the shares; map: by select; maps: by each "
+                           "design's own map (where it grows); channel: the design ID a channel of the shafts holds",
                            "",
-                           {"random", "map", "channel"}}),
+                           {"random", "map", "maps", "channel"}}),
             notAnimatable({"designs", std::string("1:1"),
                            "The designs to pick from and their shares, id:share each (1:3 2:1: design 1 on three "
                            "shafts of four)"})
-                .when("pickBy", {"random", "map"}),
+                .when("pickBy", {"random", "map", "maps"}),
             notAnimatable({"select", 0.0,
                            "pickBy map: a 0-1 value per shaft, where it falls among the shares picks its design "
                            "(mappable: a painted map)"})
@@ -113,13 +113,35 @@ public:
                 .readsChannel()
                 .when("pickBy", {"channel"}),
             notAnimatable({"blend", 0.0,
-                           "How wide the change from one design to the next (map: of select's 0-1; channel: of the "
-                           "way from one ID to the next, a painted 1.5 halfway). Within it the shafts mix the two "
-                           "and their drawn shapes morph from one to the other (0: a sharp border)"})
+                           "How wide the change from one design to the next (map: of select's 0-1; maps: where two "
+                           "designs' maps overlap, 1 the whole overlap; channel: of the way from one ID to the next, "
+                           "a painted 1.5 halfway). Within it the shafts mix the two and their drawn shapes morph "
+                           "from one to the other (0: a sharp border)"})
                 .range(0, 1)
-                .when("pickBy", {"map", "channel"}),
+                .when("pickBy", {"map", "maps", "channel"}),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv(),
         };
+    }
+
+    // pickBy maps: one map a design, map<id> (where design id grows), as many as `designs` has.
+    std::vector<ParamSpec> extraParamSpecs() const override {
+        std::vector<ParamSpec> out;
+        std::vector<std::pair<int, double>> shares;
+        try {
+            shares = parseDesignWeights(params().getString("designs"));
+        } catch (const GraphError&) {
+            return out;
+        }
+        for (const auto& [id, weight] : shares) {
+            out.push_back(notAnimatable({designMapParam(id), 1.0,
+                                         "pickBy maps: where design " + std::to_string(id) +
+                                             " grows, 0-1 per shaft (mappable: a painted map, white where it grows). "
+                                             "Each shaft grows the design whose map is the strongest there (times its "
+                                             "share); where two overlap, blend mixes and morphs them"})
+                              .range(0, 1)
+                              .when("pickBy", {"maps"}));
+        }
+        return out;
     }
 
     Value evaluate(const EvalContext& ctx, const std::vector<Value>& inputs) const override {
@@ -146,7 +168,9 @@ public:
                 picks[s] = across(static_cast<int>(below), static_cast<int>(below) + 1, t, random(s, 0xB1E9Dull));
             }
         } else {
-            if (pickBy != "random" && pickBy != "map") throw GraphError("PickDesign: pickBy must be random, map or channel");
+            if (pickBy != "random" && pickBy != "map" && pickBy != "maps") {
+                throw GraphError("PickDesign: pickBy must be random, map, maps or channel");
+            }
             std::vector<std::pair<int, double>> shares;
             try {
                 shares = parseDesignWeights(params().getString("designs"));
@@ -158,6 +182,41 @@ public:
             if (!(total > 0.0)) ctx.note("No design has a share: none grows");
             if (pickBy == "random") {
                 parallelFor(0, n, [&](std::size_t s) { picks[s].id = pickShare(shares, total, random(s, 0xDE5161ull)); }, 4096);
+            } else if (pickBy == "maps") {
+                // Each design's map (unset: 1 everywhere) times its share; the two strongest at a
+                // shaft share it out: the strongest alone, or with a blend a transition where the
+                // other comes close (halfway across where both are as strong).
+                std::vector<std::unique_ptr<ScalarField>> maps;
+                for (const auto& [id, weight] : shares) {
+                    const std::string name = designMapParam(id);
+                    if (!params().has(name) && !params().field(name)) {
+                        maps.push_back(nullptr);
+                        continue;
+                    }
+                    maps.push_back(std::make_unique<ScalarField>(params(), name, scalpOf(ctx)));
+                    maps.back()->validate(*in);
+                }
+                parallelFor(0, n, [&](std::size_t s) {
+                    int first = 0, second = 0;
+                    double a = 0.0, b = 0.0;
+                    for (std::size_t d = 0; d < shares.size(); ++d) {
+                        const float m = maps[d] ? maps[d]->at(*in, s) : 1.0f;
+                        const double w = (std::isfinite(m) ? std::clamp(static_cast<double>(m), 0.0, 1.0) : 0.0) * shares[d].second;
+                        if (w > a) {
+                            second = first;
+                            b = a;
+                            first = shares[d].first;
+                            a = w;
+                        } else if (w > b) {
+                            second = shares[d].first;
+                            b = w;
+                        }
+                    }
+                    if (!(a > 0.0)) return;  // no map here: no design
+                    const double f = b / (a + b);  // 0 (the first alone) to 0.5 (as strong)
+                    const double t = blend > 0.0 && second != 0 ? std::clamp((f - (0.5 - 0.5 * blend)) / blend, 0.0, 1.0) : 0.0;
+                    picks[s] = across(first, second, t, random(s, 0xB1E9Dull));
+                }, 4096);
             } else {
                 const ScalarField select(params(), "select", scalpOf(ctx));
                 select.validate(*in);

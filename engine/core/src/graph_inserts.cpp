@@ -640,6 +640,17 @@ void writeFeatherDesigns(GraphEdit& edit, const std::string& node, const std::ve
     for (json& n : g["nodes"]) {
         if (!n.is_object() || n.value("name", std::string()) != node) continue;
         if (!n.contains("params") || !n["params"].is_object()) n["params"] = json::object();
+        // The designs' maps go with their names: the old ones' values dropped, the slots' set.
+        const json old = n["params"].contains("definition") ? n["params"]["definition"] : json::object();
+        if (old.is_object() && old.contains("expose") && old["expose"].is_object()) {
+            for (const auto& [exposed, target] : old["expose"].items()) {
+                if (target.is_string() && target.get<std::string>().rfind("pick.map", 0) == 0) n["params"].erase(exposed);
+            }
+        }
+        for (const auto& [key, value] : made.items()) {
+            if (key == "definition" || made["definition"]["expose"].value(key, std::string()).rfind("pick.map", 0) != 0) continue;
+            n["params"][key] = value;
+        }
         n["params"]["definition"] = made["definition"];
     }
     edit = GraphEdit(g.dump());

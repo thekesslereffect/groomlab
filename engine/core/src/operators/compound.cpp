@@ -108,7 +108,16 @@ public:
                 if (s.name != target.second) continue;
                 ParamSpec spec = s;
                 spec.name = exposed;
-                spec.showWhen = {};
+                // Shown when its inner param's condition holds, if the param it reads is exposed
+                // too (by its exposed name); else always.
+                if (!spec.showWhen.empty()) {
+                    std::string by;
+                    for (const auto& [other, at] : d->expose) {
+                        if (at.first == target.first && at.second == spec.showWhen.param) by = other;
+                    }
+                    if (by.empty()) spec.showWhen = {};
+                    else spec.showWhen.param = by;
+                }
                 // The value it has where the compound sets none: the inner node's.
                 if (inner.params().has(s.name)) spec.defaultValue = inner.params().get(s.name);
                 if (spec.port != ParamSpec::Port::None) spec.port = ParamSpec::Port::Value;

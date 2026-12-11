@@ -214,6 +214,91 @@ TEST(PickDesign, BlendMixesAndMorphsAcrossABorder) {
     EXPECT_NEAR(second / 1600.0, 0.5, 0.04);
 }
 
+TEST(PickDesign, MapsPickWhereEachDesignsMapIs) {
+    // Three designs, each with its own map: design 1 painted on the left, design 3 on the right,
+    // design 2 nowhere. Each shaft grows the design whose map is strongest; with a blend, where
+    // the two overlap the shafts mix them and morph toward each other (1 to 3: no 2 between).
+    Shafts f(40);  // shaft s at x = (s / 40) / 39 across
+    auto tagged = std::make_shared<StrandSet>(*f.shafts);
+    std::vector<float>& left = tagged->addStrandChannel("left", 0.0f);
+    std::vector<float>& right = tagged->addStrandChannel("right", 0.0f);
+    tagged->addStrandChannel("none", 0.0f);
+    auto across = [](std::size_t s) { return static_cast<double>(s / 40) / 39.0; };
+    for (std::size_t s = 0; s < left.size(); ++s) {
+        left[s] = static_cast<float>(1.0 - across(s));
+        right[s] = static_cast<float>(across(s));
+    }
+    const StrandsPtr shafts(tagged);
+    auto op = OperatorRegistry::instance().create(op::kPickDesign);
+    op->params().set("designs", std::string("1:1 2:1 3:1"));
+    op->params().set("pickBy", std::string("maps"));
+    std::vector<std::string> extra;
+    for (const ParamSpec& spec : op->extraParamSpecs()) extra.push_back(spec.name);
+    EXPECT_EQ(extra, (std::vector<std::string>{"map1", "map2", "map3"}));
+    EXPECT_TRUE(paramMappable(op->extraParamSpecs()[0]));
+    auto map = [](const char* channel) { return MapRef{MapRef::Source::Attribute, channel}; };
+    op->params().set("map1", map("left"));
+    op->params().set("map2", map("none"));
+    op->params().set("map3", map("right"));
+
+    StrandsPtr out = f.run(*op, shafts);
+    EXPECT_EQ(out->strandChannel(kFeatherMorphChannel), nullptr) << "no blend: no transitions";
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        EXPECT_EQ((*out->strandChannel(kFeatherDesignChannel))[s], across(s) < 0.5 ? 1.0f : 3.0f) << s;
+    }
+    // Blend 1: the whole overlap a transition. A shaft a quarter across: left 0.75, right 0.25,
+    // a quarter of the way from 1 to 3; halfway, half and half.
+    op->params().set("blend", 1.0);
+    out = f.run(*op, shafts);
+    std::map<int, std::pair<int, int>> threes;  // column -> (design 3s, shafts)
+    for (std::size_t s = 0; s < out->strandCount(); ++s) {
+        const float d = (*out->strandChannel(kFeatherDesignChannel))[s];
+        const float to = (*out->strandChannel(kFeatherMorphToChannel))[s];
+        const float by = (*out->strandChannel(kFeatherMorphChannel))[s];
+        ASSERT_TRUE(d == 1.0f || d == 3.0f);
+        const double x = across(s), toward = std::min(x, 1.0 - x) / 1.0;  // how far across from the stronger
+        if (toward > 0.0) EXPECT_EQ(to, d == 1.0f ? 3.0f : 1.0f);
+        // The design grown and how far it morphs: together where the shaft is (x of the way from 1 to 3).
+        EXPECT_NEAR(d == 1.0f ? by : 1.0f - by, x, 1e-5) << s;
+        auto& [n3, n] = threes[static_cast<int>(s / 40)];
+        n3 += d == 3.0f ? 1 : 0;
+        ++n;
+    }
+    int quarter = 0, quarters = 0;
+    for (int column = 8; column <= 11; ++column) {  // about a quarter across
+        quarter += threes[column].first;
+        quarters += threes[column].second;
+    }
+    EXPECT_NEAR(static_cast<double>(quarter) / quarters, (8.0 + 11.0) / 2.0 / 39.0, 0.08);
+    // No map anywhere: no design.
+    op->params().set("map1", map("none"));
+    op->params().set("map3", map("none"));
+    for (const float d : *f.run(*op, shafts)->strandChannel(kFeatherDesignChannel)) EXPECT_EQ(d, 0.0f);
+}
+
+TEST(FeatherDesigns, EachDesignsMapOnTheNode) {
+    // The node shows each design's map under its name (contourMap), only with pickBy maps, and
+    // reads it back.
+    std::vector<FeatherDesignSlot> designs(2);
+    designs[0] = {"contour", 1, 1.0, designParams(4)};
+    designs[1] = {"flight", 3, 1.0, designParams(7), R"({"attribute": "wings"})"};
+    FeatherDesignsSettings settings;
+    settings.pickBy = "maps";
+    const std::string params = featherDesignsParams(designs, settings);
+    const std::unique_ptr<Operator> node = operatorFromJson(op::kCompound, params);
+    std::map<std::string, ParamSpec> specs;
+    for (const ParamSpec& spec : nodeParamSpecs(*node)) specs.emplace(spec.name, spec);
+    ASSERT_EQ(specs.count("contourMap"), 1u);
+    ASSERT_EQ(specs.count("flightMap"), 1u);
+    EXPECT_TRUE(paramMappable(specs.at("flightMap")));
+    EXPECT_EQ(specs.at("flightMap").showWhen.param, "pickBy") << "only with pickBy maps";
+    EXPECT_EQ(specs.at("flightMap").showWhen.in, std::vector<std::string>{"maps"});
+    EXPECT_EQ(specs.at("select").showWhen.in, std::vector<std::string>{"map"});
+    const std::vector<FeatherDesignSlot> back = featherDesignsOf(params);
+    EXPECT_EQ(back[0].map, "");
+    EXPECT_EQ(json::parse(back[1].map).value("attribute", std::string()), "wings");
+}
+
 TEST(KeepDesign, KeepsOneDesignsShafts) {
     Shafts f(10);
     auto pick = OperatorRegistry::instance().create(op::kPickDesign);

@@ -155,14 +155,26 @@ std::string featherDesignsParams(const std::vector<FeatherDesignSlot>& designs, 
     nodes.push_back({{"name", kShafts}, {"type", "Input"}, {"params", {{"name", kShafts}, {"type", "Curves"}}}});
     std::vector<std::pair<int, double>> weights;
     for (const FeatherDesignSlot& d : designs) weights.emplace_back(d.id, std::max(d.weight, 0.0));
-    nodes.push_back({{"name", kPick},
-                     {"type", "PickDesign"},
-                     {"params",
-                      {{"designs", designWeightsText(weights)},
+    json pickParams = {{"designs", designWeightsText(weights)},
                        {"pickBy", settings.pickBy},
                        {"channel", settings.channel},
                        {"seed", settings.seed},
-                       {"blend", settings.blend}}}});
+                       {"blend", settings.blend}};
+    // Each design's map (pickBy maps), exposed under its name.
+    json expose = {{"pickBy", kPick + ".pickBy"},
+                   {"select", kPick + ".select"},
+                   {"channel", kPick + ".channel"},
+                   {"blend", kPick + ".blend"},
+                   {"seed", kPick + ".seed"}};
+    json maps = json::object();
+    for (const FeatherDesignSlot& d : designs) {
+        expose[designMapExposed(d.name)] = kPick + "." + designMapParam(d.id);
+        if (d.map.empty()) continue;
+        const json map = parsed(d.map, "a design's map");
+        pickParams[designMapParam(d.id)] = map;
+        maps[designMapExposed(d.name)] = map;
+    }
+    nodes.push_back({{"name", kPick}, {"type", "PickDesign"}, {"params", pickParams}});
     links.push_back({{"from", kShafts}, {"to", kPick}, {"input", "strands"}});
     for (const FeatherDesignSlot& d : designs) {
         json params = parsed(d.params.empty() ? std::string("{}") : d.params, "a design's params");
@@ -210,18 +222,14 @@ std::string featherDesignsParams(const std::vector<FeatherDesignSlot>& designs, 
 
     json definition = {{"graph", {{"version", 1}, {"nodes", nodes}, {"connections", links}, {"output", output}}},
                        {"inputs", json::array({{{"name", kShafts}, {"type", "Curves"}}})},
-                       {"expose",
-                        {{"pickBy", kPick + ".pickBy"},
-                         {"select", kPick + ".select"},
-                         {"channel", kPick + ".channel"},
-                         {"blend", kPick + ".blend"},
-                         {"seed", kPick + ".seed"}}},
+                       {"expose", expose},
                        {kMark, 1}};
-    const json params = {{"definition", definition},
-                         {"pickBy", settings.pickBy},
-                         {"channel", settings.channel},
-                         {"seed", settings.seed},
-                         {"blend", settings.blend}};
+    json params = {{"definition", definition},
+                   {"pickBy", settings.pickBy},
+                   {"channel", settings.channel},
+                   {"seed", settings.seed},
+                   {"blend", settings.blend}};
+    params.update(maps);
     return params.dump();
 }
 
@@ -276,6 +284,10 @@ std::vector<FeatherDesignSlot> featherDesignsOf(const std::string& compoundParam
         slot.id = keepParams.contains("id") && keepParams["id"].is_number() ? keepParams["id"].get<int>() : 1;
         slot.weight = weights.count(slot.id) ? weights[slot.id] : 0.0;
         slot.params = it->second->value("params", json::object()).dump();
+        // Its map: the node's own value, else the pick's.
+        const std::string exposed = designMapExposed(design), own = designMapParam(slot.id);
+        if (params.contains(exposed)) slot.map = params[exposed].dump();
+        else if (pickParams.contains(own)) slot.map = pickParams[own].dump();
         out.push_back(std::move(slot));
     }
     return out;

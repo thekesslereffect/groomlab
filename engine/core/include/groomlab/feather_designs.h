@@ -36,13 +36,17 @@ constexpr const char* kFeatherMorphChannel = "featherMorph";
 struct FeatherDesignSlot {
     std::string name;     // its Compound's name in the inner graph (letters, digits, _; not a letter first: _ added)
     int id = 1;           // the featherDesign of the shafts it grows: 1 and up, one a design
-    double weight = 1.0;  // its share of the shafts (PickDesign's random and map picks)
+    double weight = 1.0;  // its share of the shafts (PickDesign's random and map picks; maps: its map's weight)
     std::string params;   // its Compound's params, JSON text: {"definition": {...}, exposed values...}
+    // Where it grows (pickBy maps): its map param's value as JSON text, a number or a map
+    // ({"texture": ...}, {"guide": ...}); empty: 1 everywhere. The node shows it as <name>Map.
+    std::string map;
 };
 
 // How the shafts are shared out: PickDesign's pickBy ("random": by shaft ID, "map": by its
-// select param, "channel": the ID a channel of the shafts holds), the channel for "channel", the
-// seed for "random" (and a transition's mix), the transitions' width for "map" and "channel".
+// select param, "maps": by each design's own map, "channel": the ID a channel of the shafts
+// holds), the channel for "channel", the seed for "random" (and a transition's mix), the
+// transitions' width for "map", "maps" and "channel".
 struct FeatherDesignsSettings {
     std::string pickBy = "random";
     std::string channel = kFeatherDesignChannel;
@@ -54,9 +58,13 @@ struct FeatherDesignsSettings {
 // has weight 1; ids below 1 and weights below 0 are GraphErrors).
 std::string designWeightsText(const std::vector<std::pair<int, double>>& weights);
 std::vector<std::pair<int, double>> parseDesignWeights(const std::string& text);
+// PickDesign's param for design `id`'s map (pickBy maps): "map<id>"; and the Feather Designs
+// node's for the design named `name`: "<name>Map".
+inline std::string designMapParam(int id) { return "map" + std::to_string(id); }
+inline std::string designMapExposed(const std::string& name) { return name + "Map"; }
 
 // The Feather Designs compound's params as JSON text (its definition, and its exposed pickBy,
-// channel and seed set). GraphError for no design, a name or ID used twice, a name the inner graph
+// channel, seed, blend and each design's map set). GraphError for no design, a name or ID used twice, a name the inner graph
 // takes (shafts, pick, keep_..., merge...), an ID below 1, or a design's params with no definition.
 std::string featherDesignsParams(const std::vector<FeatherDesignSlot>& designs, const FeatherDesignsSettings& settings = {});
 

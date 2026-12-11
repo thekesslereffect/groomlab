@@ -1265,8 +1265,20 @@ TEST(GraphInserts, BraidsAndFeathersLandAlikeInEveryHost) {
     EXPECT_EQ(source(edit, made.merge, "b"), designs);
     EXPECT_EQ(nodePosition(edit, designs), std::make_pair(1000.0 - kInsertColumn - kInsertColumn, 2.0 * kInsertRow));
     EXPECT_EQ(renameFeatherDesign(edit, designs, "down", "fluff"), "fluff");
+    {
+        // A design's map (pickBy maps), set on the node under its name: it goes with the design.
+        json g = json::parse(edit.toJson());
+        for (json& n : g["nodes"]) {
+            if (n["name"] == designs) n["params"]["fluffMap"] = {{"attribute", "where"}, {"min", 0.0}, {"max", 1.0}};
+        }
+        edit = GraphEdit(g.dump());
+    }
+    EXPECT_EQ(featherDesignsIn(edit, designs)[1].map, R"({"attribute":"where","max":1.0,"min":0.0})");
     EXPECT_EQ(renameFeatherDesign(edit, designs, "fluff", "contour"), "contour3") << "a name another design has";
     EXPECT_EQ(featherGroups(edit).count("contour3"), 1u);
+    EXPECT_EQ(param(edit, designs, "fluffMap"), json()) << "the old name's map gone";
+    EXPECT_EQ(param(edit, designs, "contour3Map").value("attribute", std::string()), "where");
+    EXPECT_EQ(featherDesignsIn(edit, designs)[1].map, R"({"attribute":"where","max":1.0,"min":0.0})");
     setFeatherDesignWeight(edit, designs, "contour3", 2.0);
     EXPECT_EQ(featherDesignsIn(edit, designs)[1].weight, 2.0);
     EXPECT_EQ(featherDesignsIn(edit, designs)[1].id, 2) << "a design keeps its ID";
