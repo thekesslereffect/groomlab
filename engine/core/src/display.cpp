@@ -113,7 +113,7 @@ std::uint64_t DisplayGeometry::digest() const {
     add(bitangents);
     add(uvs);
     return hashCombine(h, (triangles ? 1u : 0u) + (surface ? 2u : 0u) + (cardTextures ? 4u : 0u) + (overlay ? 8u : 0u) +
-                              (mapTexture ? 16u : 0u) + (scaleSurface ? 32u : 0u) + (points ? 64u : 0u));
+                              (mapTexture ? 16u : 0u) + (scaleSurface ? 32u : 0u) + (points ? 64u : 0u) + (mapShaded ? 128u : 0u));
 }
 
 namespace {
@@ -2951,7 +2951,7 @@ void DisplayBuilder::buildScalpMap(const DisplayInputs& in, const DisplaySetting
                                hashCombine(static_cast<std::uint64_t>(view.preview->tileWidth()), static_cast<std::uint64_t>(view.preview->tileHeight())));
     }
     const std::uint64_t key =
-        hashCombine(hashCombine(hash64(0x5CA1D), shownKey), hashCombine(scalp ? scalp->contentHash() : 0, texture ? 1u : 0u));
+        hashCombine(hashCombine(hash64(0x5CA1D), shownKey), hashCombine(scalp ? scalp->contentHash() : 0, (texture ? 1u : 0u) + (view.shaded ? 2u : 0u)));
     if (!rebuild(DisplayPart::ScalpMap, key)) return;
     put(DisplayItemId::ScalpMap, scalpMapGeometry(scalp.get(), view, texture && scalp->hasUVs()));
 }

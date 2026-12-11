@@ -215,6 +215,11 @@ The scalp shows a color map in color; **Show on Scalp**'s channel list (`scalpMa
 files from before keep working as they are: a map without `"channels"` in `scalpMaps` is gray,
 and a color PNG read as a gray map is its luminance.
 
+**Shaded** (Groom Tools > Paint, beside Whole faces; the groom's `scalpMapShaded`) lights the map
+on the scalp: the paint shows as a color on the shaded model, lit from the camera as Maya's
+default lighting is, so the skin's sculpted detail shows through it. Off, the map draws in its
+flat colors, unlit. The groom keeps the setting, in and out of painting and with the scene.
+
 The graph reads a map through a **Map** node (Graph Editor > Add Node > Fields & Curves, or
 right-click a mappable param > **Paint** > On Guides / On Scalp Vertices / As Texture): `name`
 names the map and nothing else is set on the node: the groom tells the graph where each map lives

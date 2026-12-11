@@ -250,6 +250,9 @@ struct ScalpMapView {
     std::string texture;                               // texture: the file, resolved
     std::shared_ptr<const TexturePreview> preview;     // texture: the brush's image while painting
     std::uint64_t version = 0;                         // changes when any of the above does
+    // Lit by the viewport's lights (the host's display setting, issue #179): the paint a color on
+    // the shaded skin, its sculpted detail seen through it; off, the map's own colors, unlit.
+    bool shaded = false;
     // The color shown for a map's color (`c`, r g b a; a gray map's r = g = b): its r g b, or
     // with one channel picked on a color map that channel as gray.
     std::array<float, 3> shown(const std::array<float, 4>& c) const {

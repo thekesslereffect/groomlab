@@ -1660,6 +1660,33 @@ TEST(DisplayScalpMap, BentQuadsAreCoveredAcrossBothDiagonals) {
     EXPECT_EQ(scalpMapGeometry(plain.get(), view, false).indices.size(), 6u);
 }
 
+// Shaded (issue #179): the same map, lit: a normal at each vertex (the mesh's, unit length), the
+// colors and uvs as unlit; unlit, no normals (the hosts draw it flat).
+TEST(Display, AScalpMapShadedCarriesItsNormals) {
+    const std::vector<Vec3f> points = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
+    const std::vector<ScalpMesh::Triangle> triangles = {{0, 1, 2}, {0, 2, 3}};
+    auto mesh = std::make_shared<ScalpMesh>(points, triangles);
+    mesh->setCornerUVs({{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}});
+    ScalpMapView view;
+    view.kind = "vertices";
+    view.values = std::make_shared<const std::vector<float>>(std::vector<float>{0.0f, 0.25f, 0.5f, 1.0f});
+    const DisplayGeometry flat = scalpMapGeometry(mesh.get(), view, false);
+    EXPECT_FALSE(flat.mapShaded);
+    EXPECT_TRUE(flat.normals.empty());
+    view.shaded = true;
+    for (const bool textured : {false, true}) {
+        const DisplayGeometry lit = scalpMapGeometry(mesh.get(), view, textured);
+        EXPECT_TRUE(lit.mapShaded) << textured;
+        EXPECT_EQ(lit.mapTexture, textured);
+        ASSERT_EQ(lit.normals.size(), lit.positions.size()) << textured;
+        for (std::size_t v = 0; v < lit.normals.size() / 3; ++v) {
+            EXPECT_NEAR(lit.normals[3 * v + 2], 1.0f, 1e-5f) << textured << " " << v;  // the plane's +Z
+        }
+        EXPECT_EQ(lit.colors.size(), textured ? 0u : flat.colors.size());
+    }
+    EXPECT_NE(scalpMapGeometry(mesh.get(), view, false).digest(), flat.digest());
+}
+
 // Guides hidden one by one (kHiddenLayer) are not drawn: no tube wire for the Tube brush.
 TEST(Display, HiddenGuidesHaveNoTubeWire) {
     GuideHierarchy h;

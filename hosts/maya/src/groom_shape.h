@@ -274,6 +274,7 @@ public:
     static MObject aCardMaps;      // the last bake's maps ("<map>=<path>;..."): the cards view shows them
     static MObject aScalpMaps;     // maps painted on the scalp (scalp_maps.h): vertex maps and texture maps (stored JSON)
     static MObject aScalpMapDisplay;  // the map the viewport shows on the scalp ("": none)
+    static MObject aScalpMapShaded;   // that map lit by the viewport's lights (issue #179), not flat
     static MObject aScalpMapChannel;  // what of a color map it shows: "rgb" (its color), or one channel "r" "g" "b" "a" (gray)
     // Cards view: the cards with their baked maps (cut out by the coverage); off, flat in
     // the theme's card color, to look at the geometry.

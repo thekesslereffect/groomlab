@@ -79,6 +79,9 @@ struct DisplayGeometry {
     // host's (Maya draws the guide dots, a Scatter's roots and a Clump's centers so, on the GPU).
     bool points = false;
     bool mapTexture = false;  // drawn unlit with the scalp map's image at its uvs
+    // A map on the scalp lit (ScalpMapView::shaded): its colors (or image, mapTexture) times the
+    // lights from its normals, diffuse only, as a matte surface painted that color.
+    bool mapShaded = false;
     // Ribbons carried as `lines` (triangles): two vertices a point (vertexCount), two triangles a
     // segment, as wide as each point's width times `ribbonWidthScale` (strandRibbons); lit, in the
     // lines' colors (the strands' own) when they carry any; unlit, in their colors one a strand

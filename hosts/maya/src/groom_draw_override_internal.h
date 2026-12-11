@@ -74,6 +74,11 @@ bool scaleShaderRegistered();
 // The overlay effect (guides, parts, flow over the hair); null when it does not compile (said once).
 MHWRender::MShaderInstance* acquireOverlayShader(const MHWRender::MShaderManager& shaders);
 bool overlayShaderAvailable(const MHWRender::MShaderManager& shaders);
+// A map on the scalp lit (DisplayGeometry::mapShaded, issue #179): its per-vertex colors, or its
+// image at the uvs (`textured`: parameters map and textureSampler), times a light from the camera.
+// Null where it does not compile (legacy OpenGL): the map then draws unlit, as before.
+MHWRender::MShaderInstance* acquireMapShadedShader(const MHWRender::MShaderManager& shaders, bool textured);
+bool mapShadedShaderAvailable(const MHWRender::MShaderManager& shaders, bool textured);
 // The dots effect (DisplayGeometry::points: round dots a size in pixels across, on the GPU); null,
 // and not available, on legacy OpenGL (the CPU draws the dots there: addDots).
 MHWRender::MShaderInstance* acquireDotsShader(const MHWRender::MShaderManager& shaders);

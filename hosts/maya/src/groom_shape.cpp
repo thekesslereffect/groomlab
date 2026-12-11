@@ -211,6 +211,7 @@ MObject GroomShape::aSculptNode;
 MObject GroomShape::aFlowData;
 MObject GroomShape::aScalpMaps;
 MObject GroomShape::aScalpMapDisplay;
+MObject GroomShape::aScalpMapShaded;
 MObject GroomShape::aScalpMapChannel;
 MObject GroomShape::aDisplayFlow;
 MObject GroomShape::aDisplayParts;
@@ -1156,6 +1157,9 @@ MStatus GroomShape::initialize() {
     aScalpMapChannel = tAttr.create("scalpMapChannel", "glsmch", MFnData::kString, stringData.create("rgb"), &status);
     CHECK_MSTATUS_AND_RETURN_IT(status);
     tAttr.setStorable(true);
+    aScalpMapShaded = nAttr.create("scalpMapShaded", "glsmsh", MFnNumericData::kBoolean, false, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    nAttr.setStorable(true);
     aDisplayCards = nAttr.create("displayCards", "gldcd", MFnNumericData::kBoolean, false, &status);
     CHECK_MSTATUS_AND_RETURN_IT(status);
     nAttr.setStorable(true);
@@ -1209,7 +1213,7 @@ MStatus GroomShape::initialize() {
 
     for (MObject* attr : {&aInMesh, &aRestMesh, &aFollowScalp, &aScalpTopology, &aScalpSplit, &aScaleSource, &aScaleReference, &aScaleTransformReference, &aGroomScale, &aScaleArea, &aScaleTransform, &aColliderMeshes, &aExtraScalps, &aRenderDensity, &aRenderWidthScale, &aRenderLengthScale, &aRenderView, &aSimGuides, &aGuideCache, &aGuideCacheObject, &aSimCaches, &aTransferMarkers, &aGuideCurves, &aDriverCurves, &aDriverTwist, &aDriverBind, &aTime, &aGraph, &aGuideData, &aPartData, &aGraphUi, &aViewNode, &aLocked, &aDisplayInstances, &aGuideSelection, &aSoftSelectRadius, &aStrandColorMode, &aStrandColorSource, &aStrandColorMin, &aStrandColorMax, &aDisplayRibbons, &aRibbonWidthScale, &aDisplayWidthCoverage, &aDisplayCoverageDensity, &aDisplayClumpLod, &aClumpLodError, &aDisplayLighting, &aDisplayShadows, &aDisplayHairShading, &aDisplaySelfShadowing, &aDisplayStrandVariation, &aGuideWidth, &aCorrectiveData, &aCorrectiveWeight, &aSculptData, &aSculptNode, &aFlowData, &aDisplayFlow, &aDisplayParts, &aGuideHighlight, &aShotSculpt, &aShotLayer, &aLodDistance, &aLodNear, &aLodFar, &aLodMinDensity,
                           &aLodWidthCompensation, &aCameraCull, &aCullMargin, &aBackfaceCull, &aBackfaceAngle, &aDisplayColor, &aUseMaterialColor, &aSculptDisplay, &aSculptDensity, &aSculptSegments, &aIsolateGroup, &aGuideColorMode, &aGuideColorLayer, &aGuidePoints, &aGuideSmoothing, &aHiddenGuideGroups, &aTubeViewGroup, &aMixedView, &aGuideGroupColors, &aBraidTubes, &aCardBlock, &aRenderMode, &aGroomFile, &aPreviewDensity, &aPreviewPointBudget, &aDisplayGuides, &aDisplayHair,
-                          &aDisplayTubes, &aBrushTick, &aCardDensity, &aOutCards, &aOutRachis, &aOutMesh, &aDisplayCards, &aDisplayMesh, &aDisplayCardTextures, &aDisplayOverlaysOnTop, &aCardMaps, &aScalpMaps, &aScalpMapDisplay, &aScalpMapChannel, &aOutStrandCount, &aLastError, &aOutVrayPluginData, &aOutFrame}) {
+                          &aDisplayTubes, &aBrushTick, &aCardDensity, &aOutCards, &aOutRachis, &aOutMesh, &aDisplayCards, &aDisplayMesh, &aDisplayCardTextures, &aDisplayOverlaysOnTop, &aCardMaps, &aScalpMaps, &aScalpMapDisplay, &aScalpMapChannel, &aScalpMapShaded, &aOutStrandCount, &aLastError, &aOutVrayPluginData, &aOutFrame}) {
         CHECK_MSTATUS_AND_RETURN_IT(addAttribute(*attr));
     }
     // What renders the groom differently (the render's inputs and settings; not the viewport's
@@ -2228,7 +2232,7 @@ MStatus GroomShape::setDependentsDirty(const MPlug& plug, MPlugArray& affected) 
         plug == aGuideWidth || plug == aGuidePoints || plug == aGuideSmoothing || plug == aHiddenGuideGroups || plug == aTubeViewGroup || plug == aMixedView || plug == aGuideGroupColors || plug == aBraidTubes ||
         plug == aDisplayFlow || plug == aDisplayParts || plug == aDisplayColor ||
         plug == aUseMaterialColor || plug == aDisplayGuides || plug == aDisplayHair || plug == aDisplayTubes || plug == aDisplayCards || plug == aDisplayMesh ||
-        plug == aDisplayCardTextures || plug == aDisplayOverlaysOnTop || plug == aCardMaps || plug == aScalpMapDisplay || plug == aScalpMapChannel;
+        plug == aDisplayCardTextures || plug == aDisplayOverlaysOnTop || plug == aCardMaps || plug == aScalpMapDisplay || plug == aScalpMapChannel || plug == aScalpMapShaded;
     // Inputs: the groom re-evaluates, then redraws.
     const bool input =
         plug == aInMesh || plug == aRestMesh || plug == aFollowScalp || plug == aScalpTopology || plug == aScaleSource || plug == aScaleReference || plug == aScaleTransformReference || plug == aColliderMeshes ||
@@ -2946,7 +2950,7 @@ GroomShape::ScalpMapView GroomShape::scalpMapView() {
     std::uint64_t key = hashCombine(hash64(0x3A9F1E), f ? f->version : 0);
     key = hashCombine(key, f ? f->hierarchyVersion : 0);
     key = hashCombine(key, scalp ? scalp->contentHash() : 0);
-    key = hashCombine(key, displayVersion_);  // scalpMapDisplay, scalpMapChannel (and the brush's image)
+    key = hashCombine(key, displayVersion_);  // scalpMapDisplay, scalpMapChannel, scalpMapShaded (and the brush's image)
     key = hashCombine(key, session_.previewMapVersion());
     key = hashCombine(key, mapInputsVersion_);  // scalpMaps, brushTick
     key = hashCombine(key, fileWrites());
@@ -2966,8 +2970,11 @@ GroomShape::ScalpMapView GroomShape::scalpMapView() {
 GroomShape::ScalpMapView GroomShape::makeScalpMapView() {
     scalpMaps();  // the maps as stored now
     session_.setPathResolver(nodePathResolver(thisMObject()));  // a texture map's file, as the node resolves it
-    return session_.scalpMapView(MPlug(thisMObject(), aScalpMapDisplay).asString().asChar(),
-                                 MPlug(thisMObject(), aScalpMapChannel).asString().asChar());
+    ScalpMapView view = session_.scalpMapView(MPlug(thisMObject(), aScalpMapDisplay).asString().asChar(),
+                                              MPlug(thisMObject(), aScalpMapChannel).asString().asChar());
+    view.shaded = MPlug(thisMObject(), aScalpMapShaded).asBool();
+    if (view.shaded) view.version = hashCombine(view.version, hash64(0x5AADEDull));  // (the viewport rebuilds on it)
+    return view;
 }
 
 void GroomShape::setPreviewHierarchy(std::shared_ptr<GuideHierarchy> preview, bool final) {

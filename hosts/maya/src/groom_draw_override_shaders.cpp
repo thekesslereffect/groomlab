@@ -288,6 +288,218 @@ bool overlayShaderAvailable(const MHWRender::MShaderManager& shaders) {
 
 namespace {
 
+// The map lit: Lambert from a light at the camera (Maya's default lighting) with a little
+// ambient, both sides alike, in the map's colors (technique Colors: the colors stream) or its
+// image (technique Textured: the uvs). Matte, so the paint reads as the color it is and the skin's
+// sculpted detail shows through its shading.
+const char* kMapShadedEffectHlsl = R"x(// GroomLab map on the scalp, lit (DirectX 11)
+float4x4 gWXf : World;
+float4x4 gVPXf : ViewProjection;
+float4x4 gVIXf : ViewInverse;
+Texture2D map;
+SamplerState textureSampler {
+    Filter = MIN_MAG_MIP_LINEAR;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
+
+struct colorsIn {
+    float3 Position : POSITION;
+    float3 Normal : NORMAL;
+    float4 Color : COLOR0;
+};
+
+struct texturedIn {
+    float3 Position : POSITION;
+    float3 Normal : NORMAL;
+    float2 Uv : TEXCOORD0;
+};
+
+struct vertexOutput {
+    float4 HPosition : SV_Position;
+    float3 Pw : TEXCOORD1;
+    float3 Nw : TEXCOORD2;
+    float4 Color : COLOR0;
+    float2 Uv : TEXCOORD0;
+};
+
+vertexOutput mapLit(float3 position, float3 normal) {
+    vertexOutput OUT = (vertexOutput)0;
+    OUT.Pw = mul(float4(position, 1.0), gWXf).xyz;
+    OUT.Nw = mul(float4(normal, 0.0), gWXf).xyz;
+    OUT.HPosition = mul(float4(OUT.Pw, 1.0), gVPXf);
+    return OUT;
+}
+
+vertexOutput colorsVS(colorsIn IN) {
+    vertexOutput OUT = mapLit(IN.Position, IN.Normal);
+    OUT.Color = IN.Color;
+    return OUT;
+}
+
+vertexOutput texturedVS(texturedIn IN) {
+    vertexOutput OUT = mapLit(IN.Position, IN.Normal);
+    OUT.Color = float4(1.0, 1.0, 1.0, 1.0);
+    OUT.Uv = IN.Uv;
+    return OUT;
+}
+
+float mapLight(vertexOutput IN) {
+    float3 N = normalize(IN.Nw);
+    float3 L = normalize(gVIXf[3].xyz - IN.Pw);
+    return 0.15 + 0.85 * abs(dot(N, L));
+}
+
+float4 colorsPS(vertexOutput IN) : SV_Target {
+    return float4(IN.Color.rgb * mapLight(IN), 1.0);
+}
+
+float4 texturedPS(vertexOutput IN) : SV_Target {
+    return float4(map.Sample(textureSampler, IN.Uv).rgb * mapLight(IN), 1.0);
+}
+
+technique10 Colors {
+    pass p0 {
+        SetVertexShader(CompileShader(vs_4_0, colorsVS()));
+        SetGeometryShader(NULL);
+        SetPixelShader(CompileShader(ps_4_0, colorsPS()));
+    }
+}
+
+technique10 Textured {
+    pass p0 {
+        SetVertexShader(CompileShader(vs_4_0, texturedVS()));
+        SetGeometryShader(NULL);
+        SetPixelShader(CompileShader(ps_4_0, texturedPS()));
+    }
+}
+)x";
+
+const char* kMapShadedEffectGlsl = R"x(// GroomLab map on the scalp, lit (OpenGL Core Profile: OGSFX)
+uniform mat4 gWXf : World;
+uniform mat4 gVPXf : ViewProjection;
+uniform mat4 gVIXf : ViewInverse;
+uniform texture2D map;
+uniform sampler2D textureSampler = sampler_state {
+    Texture = <map>;
+};
+
+attribute colorsIn {
+    vec3 inPosition : POSITION;
+    vec3 inNormal : NORMAL;
+    vec4 inColor : COLOR0;
+};
+
+attribute texturedIn {
+    vec3 inPosition : POSITION;
+    vec3 inNormal : NORMAL;
+    vec2 inUv : TEXCOORD0;
+};
+
+attribute vertexOutput {
+    vec3 Pw;
+    vec3 Nw;
+    vec4 Color;
+    vec2 Uv;
+};
+
+attribute pixelInput {
+    vec3 Pw;
+    vec3 Nw;
+    vec4 Color;
+    vec2 Uv;
+};
+
+attribute pixelOutput {
+    vec4 outColor : COLOR0;
+};
+
+GLSLShader colorsVS {
+    void main() {
+        Pw = (gWXf * vec4(inPosition, 1.0)).xyz;
+        Nw = (gWXf * vec4(inNormal, 0.0)).xyz;
+        Color = inColor;
+        Uv = vec2(0.0, 0.0);
+        gl_Position = gVPXf * vec4(Pw, 1.0);
+    }
+}
+
+GLSLShader texturedVS {
+    void main() {
+        Pw = (gWXf * vec4(inPosition, 1.0)).xyz;
+        Nw = (gWXf * vec4(inNormal, 0.0)).xyz;
+        Color = vec4(1.0, 1.0, 1.0, 1.0);
+        Uv = inUv;
+        gl_Position = gVPXf * vec4(Pw, 1.0);
+    }
+}
+
+GLSLShader colorsPS {
+    void main() {
+        vec3 L = normalize(gVIXf[3].xyz - psIn.Pw);
+        float light = 0.15 + 0.85 * abs(dot(normalize(psIn.Nw), L));
+        outColor = vec4(psIn.Color.rgb * light, 1.0);
+    }
+}
+
+GLSLShader texturedPS {
+    void main() {
+        vec3 L = normalize(gVIXf[3].xyz - psIn.Pw);
+        float light = 0.15 + 0.85 * abs(dot(normalize(psIn.Nw), L));
+        outColor = vec4(texture(textureSampler, psIn.Uv).rgb * light, 1.0);
+    }
+}
+
+technique Colors {
+    pass p0 {
+        VertexShader (in colorsIn, out vertexOutput vsOut) = colorsVS;
+        PixelShader (in pixelInput psIn, out pixelOutput) = colorsPS;
+    }
+}
+
+technique Textured {
+    pass p0 {
+        VertexShader (in texturedIn, out vertexOutput vsOut) = texturedVS;
+        PixelShader (in pixelInput psIn, out pixelOutput) = texturedPS;
+    }
+}
+)x";
+
+}  // namespace
+
+MHWRender::MShaderInstance* acquireMapShadedShader(const MHWRender::MShaderManager& shaders, bool textured) {
+    static int state[2] = {0, 0};  // per technique: 0 not tried, 1 compiles, -1 failed
+    int& tried = state[textured ? 1 : 0];
+    if (tried < 0) return nullptr;
+    const MHWRender::MRenderer* renderer = MHWRender::MRenderer::theRenderer();
+    const MHWRender::DrawAPI api = renderer ? renderer->drawAPI() : MHWRender::kNone;
+    const char* text = api == MHWRender::kDirectX11 ? kMapShadedEffectHlsl : api == MHWRender::kOpenGLCoreProfile ? kMapShadedEffectGlsl : nullptr;
+    if (!text) return nullptr;  // legacy OpenGL (no effect here) or no device: unlit
+    MHWRender::MShaderInstance* shader = shaders.getEffectsBufferShader(text, static_cast<unsigned>(std::strlen(text)),
+                                                                        textured ? "Textured" : "Colors", nullptr, 0, true);
+    if (!shader) {
+        tried = -1;
+        MGlobal::displayWarning(MString("GroomLab: the shaded map shader did not compile, so the map on the scalp draws unlit: ") +
+                                MHWRender::MShaderManager::getLastError());
+        return nullptr;
+    }
+    tried = 1;
+    return shader;
+}
+
+bool mapShadedShaderAvailable(const MHWRender::MShaderManager& shaders, bool textured) {
+    static int state[2] = {0, 0};
+    int& known = state[textured ? 1 : 0];
+    if (known == 0) {
+        MHWRender::MShaderInstance* probe = acquireMapShadedShader(shaders, textured);
+        known = probe ? 1 : -1;
+        if (probe) shaders.releaseShader(probe);
+    }
+    return known > 0;
+}
+
+namespace {
+
 // The dots effect: the guide dots, a Scatter's roots and a Clump's centers (DisplayGeometry::points),
 // each point a round dot gPointSize pixels across facing the camera, made by a geometry shader
 // from the point alone, so the GPU draws any number of them and a camera move rebuilds nothing.

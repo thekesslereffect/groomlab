@@ -375,6 +375,7 @@ DisplayGeometry scalpMapGeometry(const ScalpMesh* scalp, const ScalpMapView& vie
     const bool perVertex = scalp && view.values && view.values->size() == scalp->pointCount() * per;
     if (!textured && !perVertex) return batch;
     batch.triangles = true;
+    batch.mapShaded = view.shaded;
     const std::vector<Vec3f>& points = scalp->points();
     // Area-weighted vertex normals, to lift the surface off the mesh (and light it).
     std::vector<Vec3f> normals(points.size());
@@ -425,6 +426,7 @@ DisplayGeometry scalpMapGeometry(const ScalpMesh* scalp, const ScalpMapView& vie
             for (std::size_t k = 0; k < 3; ++k) {
                 const auto v = static_cast<std::size_t>(scalp->triangles()[tri][k]);
                 put(batch.positions, points[v] + normals[v] * lift);
+                if (view.shaded) put(batch.normals, normals[v]);
                 putUv(tri * 3 + k);
                 batch.indices.push_back(next++);
             }
@@ -434,6 +436,7 @@ DisplayGeometry scalpMapGeometry(const ScalpMesh* scalp, const ScalpMapView& vie
             for (const std::size_t corner : corners) {
                 const auto v = static_cast<std::size_t>(scalp->triangles()[corner / 3][corner % 3]);
                 put(batch.positions, points[v] + normals[v] * lift);
+                if (view.shaded) put(batch.normals, normals[v]);
                 putUv(corner);
                 batch.indices.push_back(next++);
             }
@@ -442,6 +445,7 @@ DisplayGeometry scalpMapGeometry(const ScalpMesh* scalp, const ScalpMapView& vie
     }
     for (std::size_t v = 0; v < points.size(); ++v) {
         put(batch.positions, points[v] + normals[v] * lift);
+        if (view.shaded) put(batch.normals, normals[v]);
         // Gray per vertex, or a color map's color (or its picked channel as gray).
         const float* x = view.values->data() + v * per;
         const std::array<float, 3> c =

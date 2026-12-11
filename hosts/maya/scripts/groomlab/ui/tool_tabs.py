@@ -1291,6 +1291,11 @@ class PaintTab(_GroomTab):
         self.whole_faces = widgets.chip(WHOLE_FACES[0], WHOLE_FACES[1], False, "paintWholeFaces")
         self.whole_faces.row = self.whole_faces  # (a chip in the card's toggles row)
         self.whole_faces.toggled.connect(self.whole_faces_changed)
+        # The map on the scalp lit (issue #179): the groom's scalpMapShaded, kept in and out of painting.
+        shaded = definitions.action("map.shaded")
+        self.shaded = widgets.chip(shaded["label"], shaded["tip"], False, "paintShaded")
+        self.shaded.row = self.shaded  # (a chip in the card's toggles row)
+        self.shaded.toggled.connect(self.set_shaded)
         self.value = widgets.SoftSlider(1.0, 0.0, 1.0, minimum=0.0, maximum=1.0, key=None, label="Value")
         self.value.setToolTip("What the Paint brush paints toward, and what Fill sets")
         self.value.committed.connect(lambda v: self.owner.push(value=v))
@@ -1620,6 +1625,35 @@ class PaintTab(_GroomTab):
             self.refresh()
             self.select(name)
 
+    def set_shaded(self, on=None):
+        """Light the map on the scalp (on), or draw its flat colors; None flips it. The groom keeps it."""
+        if not self.groom:
+            return
+        from maya import cmds
+        try:
+            now = bool(cmds.getAttr(self.groom + ".scalpMapShaded"))
+        except (RuntimeError, ValueError):
+            return  # (a groom from before the setting: a plug-in reload brings it)
+        on = (not now) if on is None else bool(on)
+        if on != now:
+            from groomlab.base import no_undo
+            with no_undo():  # a display, not an edit
+                cmds.setAttr(self.groom + ".scalpMapShaded", on)
+        self.sync_shaded()
+
+    def sync_shaded(self):
+        """The Shaded chip as the groom has it."""
+        on = False
+        if self.groom:
+            from maya import cmds
+            try:
+                on = bool(cmds.getAttr(self.groom + ".scalpMapShaded"))
+            except (RuntimeError, ValueError):
+                on = False
+        self.shaded.blockSignals(True)
+        self.shaded.setChecked(on)
+        self.shaded.blockSignals(False)
+
     def view_channel_changed(self):
         if self.groom:
             from maya import cmds
@@ -1695,6 +1729,7 @@ class PaintTab(_GroomTab):
             return
         self._sync_color_controls()
         self._sync_whole_faces()
+        self.sync_shaded()
         self.owner.sync_alpha()  # a scalp map takes an alpha, a guide map not
         if push and name and self.owner.tool == "paint":
             self.owner.push(attribute=name, **self.context_flags())

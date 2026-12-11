@@ -1890,7 +1890,7 @@ class ToolPalette(QtWidgets.QWidget):
         # curves, the stamp, Spacing, Solo new.
         self.toggles = widgets.pill_row((self.symmetry, self.pressure, self.collide, self.stretch,
                                          self.stretch_points,
-                                         self.straighten, self.paint_tab.whole_faces))
+                                         self.straighten, self.paint_tab.whole_faces, self.paint_tab.shaded))
         self.toggles.setObjectName("brushToggles")
         card.addWidget(self.toggles)
         for widget in (self.falloff, self.smooth_strength, self.symmetry_row, self.targets_row, self.brush_chips,
@@ -1950,6 +1950,7 @@ class ToolPalette(QtWidgets.QWidget):
         "sample.wolf": lambda self: self.add_sample("wolf"),
         "sample.buddy": lambda self: self.add_sample("buddy"),
         "map.paint": "toggle_paint",
+        "map.shaded": lambda self, on=None: self.paint_tab.set_shaded(on),
         "parts.fromCurves": "parts_from_curves",
         "parts.remove": "remove_part",
         "parts.clear": "clear_parts",
@@ -3186,9 +3187,11 @@ class ToolPalette(QtWidgets.QWidget):
         self.symmetry_row.setVisible("symmetry" in uses)
         self.targets_row.setVisible("targets" in uses and not tube_card)
         self.paint_tab.whole_faces.setVisible(paints)
+        self.paint_tab.shaded.setVisible(paints)
+        self.paint_tab.sync_shaded()
         self.toggles.setVisible(any(b.isVisibleTo(self.toggles) for b in (
             self.symmetry, self.pressure, self.collide, self.stretch, self.stretch_points, self.straighten,
-            self.paint_tab.whole_faces)) and tool is not None)
+            self.paint_tab.whole_faces, self.paint_tab.shaded)) and tool is not None)
         self.more_section.setVisible(tool is not None and (brush or "symmetry" in uses or "targets" in uses
                                                            or "newGuides" in uses or "map" in uses))
         self.applies_block.setVisible(False)

@@ -123,9 +123,15 @@ void GroomSubSceneOverride::updateItem(MHWRender::MSubSceneContainer& container,
     if (!shaders) return;
     // Textured cards need the card effect; without it (it didn't compile) they draw as a plain surface.
     const bool overlay = batch.overlay && !batch.triangles && !batch.lit() && overlayShaderAvailable(*shaders);
+    // A map on the scalp lit (issue #179): its colors (12) or its image (13); unlit where the
+    // shaded effect does not compile.
+    const bool mapImage = batch.mapTexture && mapTexture && !batch.cardTextures;
+    const bool mapLit = batch.mapShaded && batch.normals.size() == batch.positions.size() &&
+                        (mapImage || (!batch.mapTexture && !batch.colors.empty())) && mapShadedShaderAvailable(*shaders, mapImage);
     const int kind = batch.points ? 11  // dots: updateDots asks only where the dots effect is
                    : overlay ? 7
-                   : batch.mapTexture && mapTexture && !batch.cardTextures ? 8
+                   : mapLit ? (mapImage ? 13 : 12)
+                   : mapImage ? 8
                    : batch.cardTextures ? (cardShaderRegistered() ? 6 : 5)
                    : batch.scaleSurface ? (scaleShaderRegistered() ? 10 : 5)
                    : batch.surface ? 5
@@ -150,6 +156,8 @@ void GroomSubSceneOverride::updateItem(MHWRender::MSubSceneContainer& container,
             shader = acquireDotsShader(*shaders);
         } else if (kind == 8) {  // a map shown on the scalp: its image, unlit
             shader = shaders->getStockShader(MHWRender::MShaderManager::k3dSolidTextureShader);
+        } else if (kind == 12 || kind == 13) {  // a map shown on the scalp, lit: its colors or its image
+            shader = acquireMapShadedShader(*shaders, kind == 13);
         } else if (kind == 6 && hair) {  // GroomLab's hair with the baked card maps (or solid)
             if (!hairState_) hairState_ = std::make_shared<HairGroomState>();
             shader = acquireHairShader(*shaders, false, false, hairState_, true);
@@ -211,7 +219,7 @@ void GroomSubSceneOverride::updateItem(MHWRender::MSubSceneContainer& container,
         container.add(item);
     }
     buffers.vertexColors = perVertex;
-    if (kind == 8) bindItemTexture(buffers, mapTexture);
+    if (kind == 8 || kind == 13) bindItemTexture(buffers, mapTexture);
     style(*item, buffers, color, lineWidth);
 
     DrawTimes::Item& timed = currentDraw().items[name.asChar()];
@@ -423,6 +431,16 @@ void GroomSubSceneOverride::updateItem(MHWRender::MSubSceneContainer& container,
         buffers.tangents.reset();
         buffers.bitangents.reset();
         uvs();
+    } else if (kind == 12 || kind == 13) {  // a map lit: normals, and the image's UVs (13) or the colors (12)
+        stream(buffers.normals, "normals", MHWRender::MGeometry::kNormal, 3, copyOf(batch.normals));
+        buffers.tangents.reset();
+        buffers.bitangents.reset();
+        if (kind == 13) {
+            uvs();
+        } else {
+            buffers.uvs.reset();
+            buffers.uvsKey = 0;
+        }
     } else if (kind == 5) {  // normals only
         stream(buffers.normals, "normals", MHWRender::MGeometry::kNormal, 3, copyOf(batch.normals));
         buffers.tangents.reset();

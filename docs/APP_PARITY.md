@@ -193,6 +193,7 @@ labels, search words and number decimals come from the core (`node_catalog.h`, t
 | Fill a map (value or color, selected guides only) | Fill | missing |
 | Paint a map (value, color, channels, Ctrl inverse, Shift smooth) | the Paint tile | present |
 | Show a map on guides / strands / scalp, the scalp channel | Show on | present: on the scalp, and as strand colors (color set mode); on the guides: partial |
+| The map on the scalp shaded (lit, issue #179) | Shaded | missing (Maya only so far) |
 | "Read by" (the params reading a map) | the line | missing |
 | Map view while painting, restored after | automatic | partial: the painted map stays shown on the scalp |
 
