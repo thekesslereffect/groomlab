@@ -360,17 +360,17 @@ float4 texturedPS(vertexOutput IN) : SV_Target {
 
 technique10 Colors {
     pass p0 {
-        SetVertexShader(CompileShader(vs_4_0, colorsVS()));
+        SetVertexShader(CompileShader(vs_5_0, colorsVS()));
         SetGeometryShader(NULL);
-        SetPixelShader(CompileShader(ps_4_0, colorsPS()));
+        SetPixelShader(CompileShader(ps_5_0, colorsPS()));
     }
 }
 
 technique10 Textured {
     pass p0 {
-        SetVertexShader(CompileShader(vs_4_0, texturedVS()));
+        SetVertexShader(CompileShader(vs_5_0, texturedVS()));
         SetGeometryShader(NULL);
-        SetPixelShader(CompileShader(ps_4_0, texturedPS()));
+        SetPixelShader(CompileShader(ps_5_0, texturedPS()));
     }
 }
 )x";
@@ -396,14 +396,9 @@ attribute texturedIn {
     vec2 inUv : TEXCOORD0;
 };
 
-attribute vertexOutput {
-    vec3 Pw;
-    vec3 Nw;
-    vec4 Color;
-    vec2 Uv;
-};
-
-attribute pixelInput {
+// One block from the vertex stage to the pixel stage (written vsOut.*, read psIn.*), as the hair
+// effect's: a stage writing its outputs bare compiled, then drew Maya's white.
+attribute mapVertexOutput {
     vec3 Pw;
     vec3 Nw;
     vec4 Color;
@@ -416,21 +411,21 @@ attribute pixelOutput {
 
 GLSLShader colorsVS {
     void main() {
-        Pw = (gWXf * vec4(inPosition, 1.0)).xyz;
-        Nw = (gWXf * vec4(inNormal, 0.0)).xyz;
-        Color = inColor;
-        Uv = vec2(0.0, 0.0);
-        gl_Position = gVPXf * vec4(Pw, 1.0);
+        vsOut.Pw = (gWXf * vec4(inPosition, 1.0)).xyz;
+        vsOut.Nw = (gWXf * vec4(inNormal, 0.0)).xyz;
+        vsOut.Color = inColor;
+        vsOut.Uv = vec2(0.0, 0.0);
+        gl_Position = gVPXf * vec4(vsOut.Pw, 1.0);
     }
 }
 
 GLSLShader texturedVS {
     void main() {
-        Pw = (gWXf * vec4(inPosition, 1.0)).xyz;
-        Nw = (gWXf * vec4(inNormal, 0.0)).xyz;
-        Color = vec4(1.0, 1.0, 1.0, 1.0);
-        Uv = inUv;
-        gl_Position = gVPXf * vec4(Pw, 1.0);
+        vsOut.Pw = (gWXf * vec4(inPosition, 1.0)).xyz;
+        vsOut.Nw = (gWXf * vec4(inNormal, 0.0)).xyz;
+        vsOut.Color = vec4(1.0, 1.0, 1.0, 1.0);
+        vsOut.Uv = inUv;
+        gl_Position = gVPXf * vec4(vsOut.Pw, 1.0);
     }
 }
 
@@ -452,15 +447,15 @@ GLSLShader texturedPS {
 
 technique Colors {
     pass p0 {
-        VertexShader (in colorsIn, out vertexOutput vsOut) = colorsVS;
-        PixelShader (in pixelInput psIn, out pixelOutput) = colorsPS;
+        VertexShader (in colorsIn, out mapVertexOutput vsOut) = colorsVS;
+        PixelShader (in mapVertexOutput psIn, out pixelOutput) = colorsPS;
     }
 }
 
 technique Textured {
     pass p0 {
-        VertexShader (in texturedIn, out vertexOutput vsOut) = texturedVS;
-        PixelShader (in pixelInput psIn, out pixelOutput) = texturedPS;
+        VertexShader (in texturedIn, out mapVertexOutput vsOut) = texturedVS;
+        PixelShader (in mapVertexOutput psIn, out pixelOutput) = texturedPS;
     }
 }
 )x";
