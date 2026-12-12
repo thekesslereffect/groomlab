@@ -438,9 +438,13 @@ Curl, Width, HairColor, Clump, Cards...) shape and color them like hair.
   - **Notches** (`notches`): places on a vane's outline (0 its start .. 1 its end, by arc
     length) where it parts as a V: the barbs whose tips reach the outline near one turn away
     from it about their roots, their tips staying on the outline, leaving a gap of `width` (a
-    share of the outline's length, 0.04 when left out; 0 a split alone) that closes over three
-    widths either side. The barbs on either side fall into different splits (`clumpId`);
-    `splitAmount` gathers splits only when random `splits` are asked for too.
+    share of the outline's length, 0.04 when left out; 0 closed) that closes over three
+    widths either side. The barbs near it also gather at their tips away from it, toward the
+    barb half a usual split in on their side (as a random split's cut does; a usual split of
+    `splits`, or of 4 without), by `splitAmount` times how open it is: in step with its width
+    up to 0.05, fully from there, so the V opens smoothly as the width grows. The barbs on
+    either side fall into different splits (`clumpId`); random `splits` gather by their own
+    cuts alone.
   - **Down** (`down`): the down zone runs from the vane's start up to there along the shaft; down
     barbs are `downLength` times the vane's barb there.
   With a shape, `start`, `end`, `length`, `lengthProfile`, `asymmetry` and `down` are its own and

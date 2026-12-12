@@ -56,6 +56,9 @@ constexpr const char* kBarbIndexChannel = "barbIndex";  // the barb's place alon
 constexpr const char* kIsShaftChannel = "isShaft";      // 1 for shafts kept in the output
 constexpr const char* kClumpChannel = "clumpId";        // the barb's vane, or its split of the vane (numbered from the shaft's ID)
 constexpr const char* kGroupChannel = "groupId";        // the groom group (with groupId set): engines' groups
+// A notch this wide (a share of its outline) or wider gathers its barbs fully (splitAmount); a
+// narrower one as far as its width is of this.
+constexpr float kNotchOpen = 0.05f;
 // Also vane space's (vaneU, vaneTipU, vaneTipV) and the down zone's isDown: color_patterns.h.
 
 bool writtenChannel(const std::string& name) {
@@ -86,6 +89,9 @@ struct Barb {
     int index = 0;        // along its side
     int vane = 0;         // which of the shaft's vanes (side slots) it is on
     int group = 0;        // its split within the vane (0-based; a down barb: the vane's last)
+    int gather = 0;       // its random split (what splitAmount gathers): group without the notches' cuts
+    std::size_t pullTo = 0;  // a barb near an open notch: the barb (plan index) its tip gathers toward,
+    float pull = 0.0f;       // how open the notch is for it (0-1, times splitAmount: 0 none)
     bool kept = true;     // false: thinned out of the preview (still shapes its split)
     bool down = false;    // a barb of the down zone: soft and curly, in no split
     float bend = 0.0f;    // radians it curls within the vane over its length (evenly)
@@ -759,7 +765,8 @@ public:
                 }
                 // Splits: a cut before a barb with the chance that makes `splits` groups on the vane,
                 // and before the first barb past a shape's open notch on this vane's outline (one of
-                // width 0 is closed: the vane goes on whole there).
+                // width 0 is closed: the vane goes on whole there). A notch's cut splits clumpId only:
+                // what splitAmount gathers are the random cuts (`gather`), a notch its own barbs.
                 const std::size_t inVane = plan.barbs.size() - first;
                 const float cut = splits > 1.0f && inVane > 1
                                       ? std::min(1.0f, (splits - 1.0f) / static_cast<float>(inVane - 1))
@@ -773,13 +780,40 @@ public:
                     }
                     return false;
                 };
-                int group = 0;
+                int group = 0, gather = 0;
                 for (std::size_t k = first; k < plan.barbs.size(); ++k) {
-                    if (k > first && ((cut > 0.0f && unitFloat(hashCombine(plan.barbs[k].id, seed ^ 0x5B17)) < cut) ||
-                                      notchBefore(k))) {
-                        ++group;
-                    }
+                    const bool random = k > first && cut > 0.0f && unitFloat(hashCombine(plan.barbs[k].id, seed ^ 0x5B17)) < cut;
+                    if (random || (k > first && notchBefore(k))) ++group;
+                    if (random) ++gather;
                     plan.barbs[k].group = group;
+                    plan.barbs[k].gather = gather;
+                }
+                // An open notch's V: the barbs within a usual split's half of it (as for `splits`
+                // splits, or 4 without) gather at their tips away from it, toward the barb that far
+                // in on their side, as a cut's do, but only as far as the notch is open: none at
+                // width 0, all of splitAmount from kNotchOpen on, so the V opens with the width.
+                if (shaped && inVane > 1) {
+                    const std::size_t reach = std::max<std::size_t>(
+                        1, static_cast<std::size_t>(std::lround(0.5f * static_cast<float>(inVane) / (splits > 1.0f ? splits : 4.0f))));
+                    const std::size_t last = plan.barbs.size() - 1;
+                    for (const FeatherNotch& notch : parts.shape.notches) {
+                        if ((side != 0 && notch.side != side) || !(notch.width > 0.0f)) continue;
+                        const float open = std::min(1.0f, notch.width / kNotchOpen);
+                        for (std::size_t c = first + 1; c <= last; ++c) {
+                            if (!notchBefore(c)) continue;
+                            // Before the notch: c - reach .. c - 1 toward c - 1 - reach; past it: c .. c + reach - 1 toward c + reach.
+                            const std::size_t lowTo = c - 1 >= first + reach ? c - 1 - reach : first;
+                            const std::size_t highTo = std::min(c + reach, last);
+                            for (std::size_t k = lowTo + 1; k < c; ++k) {
+                                plan.barbs[k].pullTo = lowTo;
+                                plan.barbs[k].pull = std::max(plan.barbs[k].pull, open);
+                            }
+                            for (std::size_t k = c; k < highTo; ++k) {
+                                plan.barbs[k].pullTo = highTo;
+                                plan.barbs[k].pull = std::max(plan.barbs[k].pull, open);
+                            }
+                        }
+                    }
                 }
                 plan.groups[v] = inVane > 0 ? group + 1 : 0;
                 if (first > firstDown) {  // the down barbs: a clump of their own after the vane's splits
@@ -1066,9 +1100,13 @@ public:
                 // usual split in from the cut (in a split no longer than usual, its middle barb), so
                 // the vane parts at each cut; a longer split's barbs between keep their way (the
                 // flow lines', the angle's), not turned toward a far middle.
-                // (Only with `splits` asked for: a notch's groups alone part at the notch, not gathered.)
-                const int splitGroups = plan.groups[v] - (b1 > b0 && plan.barbs[b0].down ? 1 : 0);
-                if (splitAmount > 0.0f && splitGroups > 1 && numbersHere.splits > 1.0f) {
+                // (Only with `splits` asked for, and by the random cuts alone: a notch gathers its own
+                // barbs below, as far as it is open.)
+                bool randomCuts = false;
+                for (std::size_t k = b0 + 1; k < b1 && !randomCuts; ++k) {
+                    randomCuts = !plan.barbs[k].down && !plan.barbs[k - 1].down && plan.barbs[k].gather != plan.barbs[k - 1].gather;
+                }
+                if (splitAmount > 0.0f && randomCuts && numbersHere.splits > 1.0f) {
                     std::size_t vaneBarbs = 0;
                     for (std::size_t k = b0; k < b1; ++k) vaneBarbs += plan.barbs[k].down ? 0 : 1;
                     const std::size_t reach = std::max<std::size_t>(
@@ -1076,7 +1114,7 @@ public:
                     std::size_t g0 = b0;
                     while (g0 < b1) {
                         std::size_t g1 = g0;
-                        while (g1 < b1 && plan.barbs[g1].group == plan.barbs[g0].group) ++g1;
+                        while (g1 < b1 && plan.barbs[g1].gather == plan.barbs[g0].gather && plan.barbs[g1].down == plan.barbs[g0].down) ++g1;
                         if (plan.barbs[g0].down) {  // down barbs gather into no split
                             g0 = g1;
                             continue;
@@ -1098,6 +1136,20 @@ public:
                             }
                         }
                         g0 = g1;
+                    }
+                }
+                // An open notch's barbs gather away from it (planned with the splits), toward
+                // where the barbs they gather to are now (copies, as the barbs move).
+                bool pulled = false;
+                for (std::size_t k = b0; k < b1 && !pulled; ++k) pulled = plan.barbs[k].pull > 0.0f;
+                if (pulled && splitAmount > 0.0f) {
+                    centers.assign(vanePoints.begin(), vanePoints.begin() + static_cast<std::ptrdiff_t>((b1 - b0) * stride));
+                    for (std::size_t k = b0; k < b1; ++k) {
+                        const Barb& b = plan.barbs[k];
+                        if (!(b.pull > 0.0f) || b.pullTo < b0 || b.pullTo >= b1) continue;
+                        const Vec3f* c = centers.data() + (b.pullTo - b0) * stride;
+                        Vec3f* q = vanePoints.data() + (k - b0) * stride;
+                        for (std::size_t j = 1; j < b.points; ++j) q[j] += (c[j] - q[j]) * (splitAmount * b.pull * static_cast<float>(j) * step);
                     }
                 }
                 for (std::size_t k = b0; k < b1; ++k) {

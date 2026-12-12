@@ -1026,8 +1026,9 @@ TEST(BlendShading, MixesAnotherDesignsShadingIn) {
 }
 
 TEST(Propagate, ShapeNotchesPartTheVane) {
-    // A notch halfway along the right outline: a gap of its width opens there, the tips still on
-    // the outline, and the vane is two splits; no splits asked for, so neither half gathers.
+    // A notch halfway along the right outline: a gap of its width opens there, the tips on the
+    // outline but for the notch's own gather (its barbs drawn a little in, away from it), and the
+    // vane is two splits (clumpId); no splits asked for, so nothing else gathers.
     OneShaft f;
     auto op = f.propagate();
     op->params().set("count", std::int64_t{40});
@@ -1040,20 +1041,20 @@ TEST(Propagate, ShapeNotchesPartTheVane) {
     for (std::size_t i = 1; i < right.curve().size(); ++i) {
         outlineLength += std::hypot(right.curve()[i][0] - right.curve()[i - 1][0], right.curve()[i][1] - right.curve()[i - 1][1]);
     }
-    auto nearest = [&](const StrandSet& out, std::set<float>* rightClumps, std::set<float>* leftClumps) {
+    auto nearest = [&](const StrandSet& out, std::set<float>* rightClumps, std::set<float>* leftClumps, float offOutline = 1e-4f) {
         float closest = std::numeric_limits<float>::infinity();
         for (std::size_t s = 1; s < out.strandCount(); ++s) {
             const bool onRight = channel(out, "side", s) > 0;
             (onRight ? rightClumps : leftClumps)->insert(channel(out, "clumpId", s));
             if (!onRight) continue;
             const Vec3f tip = out.strandPoints(s)[out.strandPointCount(s) - 1];
-            EXPECT_LT(distanceToCurve(right.curve(), tip.x - 0.5f, tip.z - 1.0f), 1e-4f) << "tips stay on the outline";
+            EXPECT_LT(distanceToCurve(right.curve(), tip.x - 0.5f, tip.z - 1.0f), offOutline) << "tips stay on the outline";
             closest = std::min(closest, std::hypot(tip.x - 0.5f - notch[0], tip.z - 1.0f - notch[1]));
         }
         return closest;
     };
     std::set<float> leftClumps, rightClumps;
-    const float gap = nearest(*f.run(*op), &rightClumps, &leftClumps);
+    const float gap = nearest(*f.run(*op), &rightClumps, &leftClumps, 0.01f);
     EXPECT_GT(gap, 0.9f * 0.5f * 0.1f * outlineLength);
     EXPECT_EQ(leftClumps.size(), 1u);
     EXPECT_EQ(rightClumps.size(), 2u);
@@ -1072,6 +1073,38 @@ TEST(Propagate, ShapeNotchesPartTheVane) {
     std::set<float> closedLeft, closedRight;
     EXPECT_LT(nearest(*f.run(*op), &closedRight, &closedLeft), 0.5f * 0.5f * 0.1f * outlineLength);
     EXPECT_EQ(closedRight.size(), 1u);
+}
+
+TEST(Propagate, ShapeNotchesOpenWithTheirWidth) {
+    // A notch's V opens as its width grows from 0, never all at once: with random splits too (whose
+    // gathering once jumped as the notch cut the vane) and without.
+    OneShaft f;
+    auto op = f.propagate();
+    op->params().set("count", std::int64_t{40});
+    for (const double splits : {0.0, 2.0}) {
+        op->params().set("splits", splits);
+        op->params().set("splitAmount", 0.5);
+        op->params().set("shape", featherShapeToJson(twoVanes()));
+        const StrandSet plain = *f.run(*op);
+        auto moved = [&](float width) {
+            FeatherShape shape = twoVanes();
+            shape.notches.push_back({1, 0.5f, width});
+            op->params().set("shape", featherShapeToJson(shape));
+            const StrandSet out = *f.run(*op);
+            EXPECT_EQ(out.strandCount(), plain.strandCount());
+            float most = 0.0f;
+            for (std::size_t s = 0; s < std::min(out.strandCount(), plain.strandCount()); ++s) {
+                const std::size_t n = out.strandPointCount(s);
+                most = std::max(most, (out.strandPoints(s)[n - 1] - plain.strandPoints(s)[n - 1]).length());
+            }
+            return most;
+        };
+        const float hair = moved(0.001f), some = moved(0.01f), open = moved(0.05f);
+        EXPECT_GT(open, 0.01f) << "splits " << splits << ": a V opens";
+        EXPECT_LT(hair, 0.06f * open) << "splits " << splits << ": a hair's width barely opens it";
+        EXPECT_GT(some, hair) << "splits " << splits;
+        EXPECT_LT(some, open) << "splits " << splits;
+    }
 }
 
 TEST(Propagate, ShapeDownZone) {
