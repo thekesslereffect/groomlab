@@ -24,6 +24,7 @@ Input as the GroomLab window's: a gizmo over the window (hover, the press), oper
 for a press, its drag or typing, and the wheel."""
 
 import json
+import math
 import time
 
 import bpy
@@ -179,8 +180,16 @@ def set_shape_shown(text):
         model.picked_notch = -1
     for n in notches:
         side = -1 if n.get("side", 1) < 0 else 1
-        at = _canvas("outline_point", shape=model.shape, side=side, share=n.get("at", 0.5))["point"]
-        model.notch_points.append((at[0], at[1] * side, side, n.get("width", 0.04)))
+        at, width = n.get("at", 0.5), n.get("width", 0.04)
+
+        def point(share, side=side):
+            q = _canvas("outline_point", shape=model.shape, side=side, share=min(max(share, 0.0), 1.0))["point"]
+            return (q[0], q[1] * side)
+
+        # Where it sits on the outline, and where its gap starts and ends (each with the outline's
+        # points just behind and ahead of it: the way a tick across the outline points).
+        edges = [(point(e - 0.01), point(e), point(e + 0.01)) for e in (at - 0.5 * width, at + 0.5 * width)]
+        model.notch_points.append((point(at), edges))
 
 
 def grow():
@@ -687,8 +696,8 @@ class FeatherCanvas(uikit.Widget):
                 for k, q in enumerate(own if drawn else shape.get("right" if side < 0 else "left", [])):
                     cx, cy = self.to_screen((q[0], q[1] * side))
                     # (the handle under the pointer, or dragged, a size up; a mirrored image's with its own)
-                    r = (6 if self.lit("outline_point", k, side if drawn else -side) else 4) * s
-                    p.rect((cx - r, cy - r, 2 * r, 2 * r), red if drawn else t.panel, 1 * s, red, 1.4 * s)
+                    r = (6 if self.lit("outline_point", k, side if drawn else -side) else 4.5) * s
+                    p.rect((cx - r, cy - r, 2 * r, 2 * r), red if drawn else t.panel, r, red, 1.4 * s)
             for li, line in enumerate(shape.get("flow", [])):
                 sign = -1.0 if line.get("side", 1) < 0 else 1.0
                 pts = [self.to_screen((q[0], q[1] * sign)) for q in line.get("points", [])]
@@ -700,12 +709,19 @@ class FeatherCanvas(uikit.Widget):
                 for cx, cy in pts:
                     r = (5.0 if on else 3.5) * s
                     p.rect((cx - r, cy - r, 2 * r, 2 * r), blue, r)
-            k = self.scale()
-            for ni, (along, xx, side, width) in enumerate(model.notch_points):
-                cx, cy = self.to_screen((along, xx))
-                half = max(5.0 * s, width * k * 0.5)
-                p.lines([(cx + side * 7 * s, cy + half), (cx - side * 3 * s, cy), (cx + side * 7 * s, cy - half)], yellow,
-                        3.4 if self.lit("notch", ni) or (model.tool == "Notch" and ni == model.picked_notch) else 2.2)
+            for ni, (at, edges) in enumerate(model.notch_points):
+                on = self.lit("notch", ni) or (model.tool == "Notch" and ni == model.picked_notch)
+                # A dot where it sits on the outline, a tick across the outline where its gap starts and ends.
+                for behind, edge, ahead in edges:
+                    (bx, by), (ex, ey), (ax, ay) = self.to_screen(behind), self.to_screen(edge), self.to_screen(ahead)
+                    nx, ny = by - ay, ax - bx
+                    length = math.hypot(nx, ny)
+                    if length > 1e-6:
+                        k = (8.0 if on else 6.0) * s / length
+                        p.lines([(ex - nx * k, ey - ny * k), (ex + nx * k, ey + ny * k)], yellow, 2.6 if on else 1.8)
+                cx, cy = self.to_screen(at)
+                r = (6.0 if on else 4.5) * s
+                p.rect((cx - r, cy - r, 2 * r, 2 * r), yellow, r, t.panel, 1.4 * s)
             if shape.get("down", 0.0) > 0.0:
                 a = shape["down"]
                 on = self.lit("down", -1) or self.lit("down", 0)

@@ -248,8 +248,8 @@ void FeatherCanvas::paintEvent(QPaintEvent*) {
                 const FeatherHit& lit = drag_.part != FeatherPart::none ? drag_ : hover_;
                 const bool on = lit.part == FeatherPart::outlinePoint && lit.index == static_cast<int>(k) &&
                                 (lit.side == s || (!drawn && lit.side == -s));
-                const double r = on ? 6.0 : 4.0;
-                p.drawRect(QRectF(toScreen({h[0], h[1] * static_cast<float>(s)}) - QPointF(r, r), QSizeF(2 * r, 2 * r)));
+                const double r = on ? 6.0 : 4.5;
+                p.drawEllipse(toScreen({h[0], h[1] * static_cast<float>(s)}), r, r);
             }
         }
         const FeatherHit& lit = drag_.part != FeatherPart::none ? drag_ : hover_;
@@ -274,16 +274,25 @@ void FeatherCanvas::paintEvent(QPaintEvent*) {
             const bool on = (lit.part == FeatherPart::notch && lit.index == static_cast<int>(ni)) ||
                             (tool_ == Tool::notch && pickedNotch_ == static_cast<int>(ni));
             const int s = n.side < 0 ? -1 : 1;
-            const FeatherPoint at = FeatherOutline(shape_.outline(s)).pointAt(n.at);
-            const QPointF c = toScreen({at[0], at[1] * static_cast<float>(s)});
-            const double w = std::max(5.0, n.width * scale() * 0.5);
-            QPainterPath v;
-            v.moveTo(c + QPointF(s * 7.0, -w));
-            v.lineTo(c - QPointF(s * 3.0, 0.0));
-            v.lineTo(c + QPointF(s * 7.0, w));
-            p.setPen(QPen(notch, on ? 3.4 : 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            p.setBrush(Qt::NoBrush);
-            p.drawPath(v);
+            // A dot where it sits on the outline, a tick across the outline where its gap starts and ends.
+            const FeatherOutline curve(shape_.outline(s));
+            auto onScreen = [&](float share) {
+                const FeatherPoint q = curve.pointAt(std::clamp(share, 0.0f, 1.0f));
+                return toScreen({q[0], q[1] * static_cast<float>(s)});
+            };
+            p.setPen(QPen(notch, on ? 2.6 : 1.8, Qt::SolidLine, Qt::RoundCap));
+            for (const float edge : {n.at - 0.5f * n.width, n.at + 0.5f * n.width}) {
+                const QPointF e = onScreen(edge), ahead = onScreen(edge + 0.01f), behind = onScreen(edge - 0.01f);
+                QPointF across(behind.y() - ahead.y(), ahead.x() - behind.x());
+                const double length = std::hypot(across.x(), across.y());
+                if (length < 1e-6) continue;
+                across *= (on ? 8.0 : 6.0) / length;
+                p.drawLine(e - across, e + across);
+            }
+            p.setPen(QPen(handleFill, 1.4));
+            p.setBrush(notch);
+            const double r = on ? 6.0 : 4.5;
+            p.drawEllipse(onScreen(n.at), r, r);
         }
         if (shape_.down > 0.0f) {
             p.setPen(QPen(lit.part == FeatherPart::down ? theme::text() : theme::textSoft(), lit.part == FeatherPart::down ? 2.2 : 1.4,

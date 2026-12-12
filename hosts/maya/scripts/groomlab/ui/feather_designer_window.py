@@ -26,6 +26,7 @@ shows its barbs as it goes and is one undo step when released.
 """
 
 import json
+import math
 
 from groomlab.ui.qt import QtCore, QtGui, QtWidgets
 
@@ -222,8 +223,8 @@ class FeatherCanvas(QtWidgets.QWidget):
                 for k, h in enumerate(points):
                     c = self.to_screen((h[0], h[1] * side))
                     on = self._lit("outline_point", k, side if drawn else -side)
-                    r = 6.0 if on else 4.0
-                    p.drawRect(QtCore.QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r))
+                    r = 6.0 if on else 4.5
+                    p.drawEllipse(c, r, r)
             flow_curves = core.feather_flow_curves(self.shape)  # the smooth curves the barbs run along
             for li, line in enumerate(shape.get("flow", [])):
                 on = self._lit("flow_point", li)
@@ -244,15 +245,23 @@ class FeatherCanvas(QtWidgets.QWidget):
             for ni, n in enumerate(shape.get("notches", [])):
                 on = self._lit("notch", ni) or (self.tool == "Notch" and ni == self.picked_notch)
                 side = -1 if n.get("side", 1) < 0 else 1
-                at = core.feather_outline_point(self.shape, side, n.get("at", 0.5))
-                c = self.to_screen((at[0], at[1] * side))
-                w = max(5.0, n.get("width", 0.04) * self.scale() * 0.5)
-                v = QtGui.QPainterPath(c + QtCore.QPointF(side * 7.0, -w))
-                v.lineTo(c - QtCore.QPointF(side * 3.0, 0.0))
-                v.lineTo(c + QtCore.QPointF(side * 7.0, w))
-                p.setPen(QtGui.QPen(notch, 3.4 if on else 2.2, QtCore.Qt.SolidLine, QtCore.Qt.RoundCap, QtCore.Qt.RoundJoin))
-                p.setBrush(QtCore.Qt.NoBrush)
-                p.drawPath(v)
+                # A dot where it sits on the outline, a tick across the outline where its gap starts and ends.
+                def on_screen(share, side=side):
+                    q = core.feather_outline_point(self.shape, side, min(max(share, 0.0), 1.0))
+                    return self.to_screen((q[0], q[1] * side))
+                at, width = n.get("at", 0.5), n.get("width", 0.04)
+                p.setPen(QtGui.QPen(notch, 2.6 if on else 1.8, QtCore.Qt.SolidLine, QtCore.Qt.RoundCap))
+                for edge in (at - 0.5 * width, at + 0.5 * width):
+                    e, ahead, behind = on_screen(edge), on_screen(edge + 0.01), on_screen(edge - 0.01)
+                    across = QtCore.QPointF(behind.y() - ahead.y(), ahead.x() - behind.x())
+                    length = math.hypot(across.x(), across.y())
+                    if length > 1e-6:
+                        across *= (8.0 if on else 6.0) / length
+                        p.drawLine(e - across, e + across)
+                p.setPen(QtGui.QPen(QtGui.QColor(t.token("panel")), 1.4))
+                p.setBrush(notch)
+                r = 6.0 if on else 4.5
+                p.drawEllipse(on_screen(at), r, r)
             if shape.get("down", 0.0) > 0.0:
                 on = self._lit("down")
                 p.setPen(QtGui.QPen(QtGui.QColor(t.token("text" if on else "textSoft")), 2.2 if on else 1.4, QtCore.Qt.DashDotLine))

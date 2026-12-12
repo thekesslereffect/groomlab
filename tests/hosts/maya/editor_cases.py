@@ -1182,7 +1182,7 @@ class GraphEditorTest(unittest.TestCase):
             self.assertEqual(panel.node, node)
             self.assertEqual([d["name"] for d in panel.designs], ["contour", "down"])
             canvas = panel.canvas
-            self.assertEqual(canvas.shape, "")
+            self.assertNotEqual(canvas.shape, "")  # (the preset opens drawn: its outline, flow lines)
             self.assertGreater(len(canvas.preview["lines"]), 10)
             panel.resize(940, 680)
             wait(100)
@@ -1925,13 +1925,13 @@ class GraphEditorTest(unittest.TestCase):
         self.editor.hide()
 
     def test_feather_nodes(self):
-        # Propagate, Plume, PickDesign and KeepDesign sit under Feathers in the Add Node menu (Split
-        # under Utility);
+        # GrowFeathers, Propagate, Plume, PickDesign, KeepDesign and BlendShading sit under Feathers
+        # in the Add Node menu (Split under Utility);
         # Propagate's profiles edit with the curve editor; Split shows its four outputs, one feeding
         # Propagate.
         from groomlab.ui import widgets
         categories = dict(self.ge.categories(self.editor.catalog))
-        self.assertEqual(categories["Feathers"], ["Propagate", "Plume", "PickDesign", "KeepDesign"])
+        self.assertEqual(categories["Feathers"], ["GrowFeathers", "Propagate", "Plume", "PickDesign", "KeepDesign", "BlendShading"])
         self.assertIn("Split", categories["Utility"])
         self.editor.scene.clearSelection()
         split = self.editor.add_node("Split")
