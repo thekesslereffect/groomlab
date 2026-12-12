@@ -57,8 +57,37 @@ nodes after it: Noise, Curl, Width, HairColor, FeatherColor, Clump and Cards all
   flight feathers and tails, where every feather is placed by hand. See
   [Hand-placed flight feathers](#hand-placed-flight-feathers).
 - **Assortments:** several designs separated by commas, with their shares
-  (`groomlab.add_feathers(groom, ["contour", "down"], weights=[3, 1])`): a **Split** node (outputs
-  `a` to `d`, by fraction or by a painted map) gives each design its share of the feathers.
+  (`groomlab.add_feathers(groom, ["contour", "down"], weights=[3, 1])`). In the Graph Editor each
+  design is a **Feather Design** node (the feather's parts and look), wired into one **Grow
+  Feathers** node's design inputs (**design1**, **design2**..., as many as you like, in the
+  designer's order). Grow Feathers grows them on the shafts and gives each its share of the
+  feathers (at random by feather, by a painted map per design, or by a value the guides carry).
+- **Painting the designs:** in the Feather Designer pick a design and click **Paint where it
+  grows**, then paint it on the groom (Ctrl paints it away). The designs are layers in the list's
+  order: the first is the base and grows everywhere until you paint another over it; painting a
+  design shows it over the ones before it and takes the ones after it away there. Any two designs
+  can meet, and **Blend** sets how. The map shows in the graph as a **Map** node (named after the
+  design: **contourMap**) wired into the Grow Feathers node's **Map 1**, **Map 2**... for that
+  design, and painting one sets **Pick By** to **maps**.
+- **Transitions between designs:** with maps or a value picking the designs, the Grow Feathers
+  node's **Blend** widens each border into a transition: across it the feathers mix the two
+  designs, and drawn feathers change shape gradually from one design's outline to the next (a
+  painted 1.5 is halfway from design 1 to design 2). Three amounts set what changes, each on its
+  own: **Shape Blend** (the drawn outline), **Plumage Blend** (how many barbs, how long, their
+  angle and curl, the down) and **Shading Blend** (the colors and shading the design's color
+  nodes give it). Set one to 0 to keep that part each feather's own.
+
+**Drawing a feather: the Feather Designer.** In the standalone app, Maya and Blender, **GroomLab >
+Utilities > Feather Designer...** (or the **Designer** button on a Grow Feathers or Feather Design node) opens a window where
+you draw each design's feather flat and watch its barbs grow inside the drawing as you go: drag the
+red outline's handles to shape each vane, draw blue **flow lines** out from the shaft (the barbs
+near one run along it; with a few lines from root to tip the barbs blend from one to the next), click the outline for **notches** (V gaps between the barbs), and set where the **down**
+ends. **Mirror** draws one vane for both; **Trace** starts the drawing from the barbs the design
+already grows, flow lines included; **Clear** goes back to them. Add, rename, share out and remove designs from the list
+beside it. Below the drawing, each part of the feather has its controls (Shaft, Vane, Down,
+Afterfeather, Color, Underside, Pattern, Iridescence); **Underside** sets the color the feather
+shows from below (pale flight feather undersides, a grey belly side) and how far it goes to it. Every edit is one undo step; Esc puts a drag back, and Delete removes the handle, flow
+line or notch under the pointer.
 
 ### Hand-placed flight feathers
 

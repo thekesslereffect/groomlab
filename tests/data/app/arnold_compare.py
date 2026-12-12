@@ -220,10 +220,9 @@ def main():
                        " color 5 1 RGB %s\n interpolation 5 1 INT 1 1 1 1 1\n}\n" %
                        (" ".join("%g" % k for k in keys), " ".join("%f %f %f" % c for c in colors)))
             ass.append("user_data_float { name ir_amount attribute \"iridescence\" default 0 }\n")
-            ass.append("mix_rgba { name ir_base input1 color_data input2 ir_ramp mix ir_amount }\n")
             ass.append("multiply { name ir_tinted input1 ir_ramp input2 %f %f %f }\n" % (tint, tint, tint))
             ass.append("mix_rgba { name ir_specular input1 %f %f %f 1 input2 ir_tinted mix ir_amount }\n" % (tint, tint, tint))
-            base, specular = "ir_base", "ir_specular"
+            specular = "ir_specular"  # (the highlight alone: the base color stays its own)
         ass.append("standard_hair {\n name hair_shader\n base_color %s\n melanin 0\n specular_tint %s\n"
                    " roughness %f\n ior 1.55\n shift 3\n}\n" % (base, specular, args.roughness))
     elif args.pigment == "groom":

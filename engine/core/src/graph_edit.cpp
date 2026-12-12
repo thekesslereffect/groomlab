@@ -11,6 +11,7 @@
 
 #include "groomlab/attributes.h"
 #include "groomlab/braid_tubes.h"
+#include "groomlab/feather_designs.h"
 #include "groomlab/graph_io.h"
 #include "groomlab/graph_pins.h"
 #include "groomlab/graph_portals.h"
@@ -70,6 +71,7 @@ std::string kindLabel(const std::string& type) {
     if (type == "Strands") return "strands";
     if (type == "Guides") return "guides";
     if (type == "Curves") return "strands or guides";
+    if (type == "FeatherDesign") return "a feather design";
     return type;
 }
 
@@ -142,6 +144,15 @@ void completeNode(json& node, int depth = 0) {
     if (type == "Script") {  // its header's params too (a definition that cannot be read: none)
         try {
             const std::unique_ptr<Operator> op = operatorFromJson(type, json{{"definition", definitionOf(node).dump()}}.dump());
+            for (const ParamSpec& p : op->extraParamSpecs()) {
+                if (!params.contains(p.name)) params[p.name] = json::parse(paramSpecJson(p))["default"];
+            }
+        } catch (const std::exception&) {
+        }
+    }
+    if (type == "GrowFeathers") {  // each design's share and map too, as many as its designs
+        try {
+            const std::unique_ptr<Operator> op = operatorFromJson(type, params.dump());
             for (const ParamSpec& p : op->extraParamSpecs()) {
                 if (!params.contains(p.name)) params[p.name] = json::parse(paramSpecJson(p))["default"];
             }
@@ -336,9 +347,11 @@ json specOfNode(const json& node) {
             inputs.push_back(in);
         }
         if (library && inputs.empty() && !definition.contains("graph")) inputs.push_back({{"name", "strands"}, {"type", "Strands"}, {"optional", false}});
-        spec["inputs"] = inputs;
+        const bool design = definition.contains(kFeatherDesignMark);  // a Feather Design node: no input, its design out
+        spec["inputs"] = design ? json::array() : inputs;
         try {
-            spec["output"]["type"] = definitionOutputType(definition);
+            spec["output"]["type"] = design ? std::string("FeatherDesign") : definitionOutputType(definition);
+            if (design) spec["output"]["name"] = "design";
             if (library && !definition.contains("graph")) throw GraphError("no copy");
         } catch (const GraphError&) {
             // A library node that cannot run hands its first input on (CompoundOp).
@@ -446,6 +459,17 @@ json specOfNode(const json& node) {
         }
         spec["scriptNode"] = true;
         if (definition.contains("glnode") && definition.value("id", json()).is_string()) addLibraryInfo(spec, definition);
+    }
+    if (type == "GrowFeathers") {
+        // A design input, a share and a map for each of its designs (GrowFeathersOp): the operator
+        // made as its params set it.
+        const std::unique_ptr<Operator> op = operatorFromJson(type, params.dump());
+        json inputs = json::array();
+        for (const PortSpec& p : op->inputs()) {
+            inputs.push_back({{"name", p.name}, {"type", portTypeName(p.type)}, {"optional", p.optional}});
+        }
+        spec["inputs"] = inputs;
+        for (const ParamSpec& p : op->extraParamSpecs()) spec["params"].push_back(json::parse(paramSpecJson(p)));
     }
     const json exposedInputs = node.value("paramInputs", json::array());
     if (exposedInputs.is_array() && !exposedInputs.empty()) {

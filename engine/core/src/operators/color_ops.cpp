@@ -808,7 +808,8 @@ private:
 // own flat space (vane space, color_patterns.h: a painted image of the feather, bars, chevrons,
 // spots, an edge fringe, eye spots), a color for the down zone's barbs, and iridescence, which is
 // not pigment: the per-point `iridescence` channel says how much structural color the hair
-// shading mixes in, the node's iridescenceColor and iridescenceShift what it is
+// shading mixes into the highlight (the fiber keeps its own color), the node's iridescenceColor
+// and iridescenceShift what it is
 // (GroomSession::hairLook hands them to every host). And an underside: the color the feathers'
 // barbs show seen from below (the per-point underColorR/G/B and underMix channels, export_view.h:
 // the hair shading picks by the side of the vane the view sees).
@@ -937,7 +938,8 @@ public:
             // Iridescence: structural color, angle-dependent, in the shading.
             ParamSpec{"iridescence", 0.0,
                       "Structural color, 0 none to 1 full (mappable, per point): an angle-dependent sheen the hair shading "
-                      "mixes in (the iridescence channel)",
+                      "gives the highlight alone, the body keeping its own color, so it reads best over a dark base "
+                      "(the iridescence channel)",
                       "fraction"}
                 .range(0, 1)
                 .in("Iridescence"),

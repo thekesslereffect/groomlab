@@ -113,6 +113,7 @@ class ValueSlider;
 class Viewport;
 class TransferWindow;
 class CardAtlasWindow;
+class FeatherDesignerWindow;
 class ReferenceWindow;
 class RenderJob;
 class RenderWindow;
@@ -125,6 +126,7 @@ class AppAgentLink;
 class MainWindow : public QMainWindow {
     Q_OBJECT
     friend struct AppActions;  // the shared UI definitions' bindings (app_actions.h) run the window's slots
+    friend class FeatherDesignerWindow;  // its design edits refresh the window as the graph view's do (graphEdited)
     friend class AppAgentLink;  // the agent link (agent_link.h): the open groom, refreshed after its edits
 public:
     MainWindow();
@@ -274,6 +276,10 @@ public:
     // of its own over the document whose grooms are the blocks.
     CardAtlasWindow* openCardAtlas();
     CardAtlasWindow* cardAtlasWindow() const { return cardAtlasWindow_; }
+    // GroomLab > Feather Designer...: the Grow Feathers nodes' designs drawn on a canvas
+    // (feather_designer_window.h), a window of its own; `node` picked when given.
+    FeatherDesignerWindow* openFeatherDesigner(const QString& node = {});
+    FeatherDesignerWindow* featherDesignerWindow() const { return featherDesignerWindow_; }
     // A new document of one Card Atlas block (card_blocks.h), and another block in the open one:
     // a groom on the block's root band (the card graph, or `graphJson`; new guides), named after
     // the block (free), made active.
@@ -913,6 +919,7 @@ private:
     CorrectivesPanel* correctives_ = nullptr;
     TransferWindow* transferWindow_ = nullptr;  // Tools > Transfer Groom to Mesh (a child window)
     CardAtlasWindow* cardAtlasWindow_ = nullptr;  // GroomLab > Card Atlas... (a child window)
+    FeatherDesignerWindow* featherDesignerWindow_ = nullptr;  // GroomLab > Feather Designer... (a child window)
     ReferenceWindow* referenceWindow_ = nullptr;  // Tools > Guides from Reference (a child window)
     // A render's shared steps (main_window_render.cpp): the checks and the viewport's stage; the
     // renderer started, its window shown (or waited for).

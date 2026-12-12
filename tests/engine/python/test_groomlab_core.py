@@ -1603,6 +1603,93 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
         self.assertIn(("interpolate_ear", "merge_ear", "b"), links())
         self.assertEqual(edit.insert_scalp("ear"), {"scalp": "scalp_ear", "scatter": None, "interpolate": None, "merge": None})
 
+    def test_feather_designs(self):
+        # Add > Feathers grows its designs, a Feather Design node each, in one Grow Feathers node
+        # (graph_inserts.h, issue 178);
+        # the Feather Designer edits its designs and their drawn shapes through these.
+        presets = os.path.join(os.path.dirname(__file__), "..", "..", "..", "engine", "assets", "presets")
+
+        def design(name):
+            with open(os.path.join(presets, "feathers_%s.json" % name)) as f:
+                return name, gl.preset_graph_json(f.read(), None)
+
+        edit = gl.GraphEdit(gl.default_graph_json())
+        made = edit.insert_feathers([design("contour"), design("down")], [3.0, 1.0])
+        self.assertIsNone(made["split"])
+        self.assertEqual(made["merges"], [])
+        node, = made["designs"]
+        self.assertEqual(edit.feather_designs_nodes(), [node])
+        info = edit.feather_designs(node)
+        self.assertEqual([(d["name"], d["id"], d["weight"]) for d in info["designs"]], [("contour", 1, 3.0), ("down", 2, 1.0)])
+        self.assertEqual((info["pick_by"], info["channel"]), ("random", gl.FEATHER_DESIGN_CHANNEL))
+        self.assertEqual(edit.add_feather_design(node, *design("flight"), weight=0.5), "flight")
+        self.assertEqual(edit.rename_feather_design(node, "flight", "primary"), "primary")
+        edit.set_feather_design_weight(node, "primary", 2.0)
+        self.assertEqual(edit.feather_designs(node)["designs"][2]["weight"], 2.0)
+        shape = gl.feather_shape_text('{"right": [[0.1, 0], [0.5, 0.3], [1, 0]]}')
+        self.assertEqual(json.loads(shape)["right"][1], [0.5, 0.3])
+        self.assertEqual(gl.feather_shape_text(""), "")
+        with self.assertRaises(ValueError):
+            gl.feather_shape_text('{"right": 3}')
+        outline = gl.feather_outline(shape, -1)  # the left vane not drawn: the right one's
+        self.assertGreater(len(outline), 3)
+        self.assertAlmostEqual(outline[0][0], 0.1, places=6)
+        self.assertEqual(outline[0][1], 0.0)
+        # A flow line drawn tip first: its smooth curve from the shaft out, through its points.
+        flowing = gl.feather_shape_text('{"right": [[0.1, 0], [0.5, 0.3], [1, 0]], '
+                                        '"flow": [{"side": 1, "points": [[0.6, 0.2], [0.45, 0.1], [0.4, 0]]}]}')
+        curves = gl.feather_flow_curves(flowing)
+        self.assertEqual(len(curves), 1)
+        self.assertGreater(len(curves[0]), 3)
+        self.assertAlmostEqual(curves[0][0][0], 0.4, places=6)
+        self.assertAlmostEqual(curves[0][-1][1], 0.2, places=6)
+        self.assertEqual(gl.feather_flow_curves(shape), [])
+        edit.set_feather_design_shape(node, "primary", shape)
+        self.assertEqual(edit.feather_design_shape(node, "primary"), shape)
+        edit.remove_feather_design(node, "down")
+        designs = edit.feather_designs(node)["designs"]
+        self.assertEqual([(d["name"], d["id"], d["map_param"]) for d in designs], [("contour", 1, "map1"), ("primary", 2, "map2")])
+        with self.assertRaises(gl.GraphError):
+            edit.feather_designs("output")
+
+    def test_feather_designer_canvas(self):
+        # The Feather Designer's canvas (feather_designer.h): what a press hits, each edit on the
+        # shape's text, a design's barbs grown flat, Trace. Maya's and Blender's canvases run on these.
+        presets = os.path.join(os.path.dirname(__file__), "..", "..", "..", "engine", "assets", "presets")
+        with open(os.path.join(presets, "feathers_contour.json")) as f:
+            graph = json.loads(gl.preset_graph_json(f.read(), None))
+        params = json.dumps(next(n["params"] for n in graph["nodes"] if n["type"] == "Compound"))
+        shape = gl.starter_feather_shape()
+        self.assertTrue(gl.feather_shape_mirrored(shape))
+        handle = json.loads(shape)["right"][1]
+        hit = gl.feather_shape_hit(shape, (handle[0], -handle[1]), 0.02)  # the mirrored image's handle
+        self.assertEqual((hit["part"], hit["side"], hit["index"]), ("outline_point", 1, 1))
+        shape, made, changed = gl.feather_shape_edit(shape, "move_outline_point", side=1, index=1, to=(0.4, -0.3))
+        self.assertEqual(json.loads(shape)["right"][1], [0.4, 0.3])
+        self.assertTrue(changed)
+        shape, made, changed = gl.feather_shape_edit(shape, "add_flow_line", stroke=[(0.5, 0.0), (0.6, 0.1), (0.7, 0.2)])
+        self.assertEqual((made, changed), (0, True))
+        shape, made, _ = gl.feather_shape_edit(shape, "add_notch", side=1, share=0.5)
+        place = gl.feather_outline_point(shape, 1, 0.5)
+        self.assertEqual(gl.feather_shape_hit(shape, place, 0.02)["part"], "notch")
+        self.assertAlmostEqual(gl.feather_outline_share(shape, 1, place), 0.5, places=2)
+        shape, _, _ = gl.feather_shape_edit(shape, "set_down", along=0.2)
+        self.assertEqual(json.loads(shape)["down"], 0.2)
+        _, _, changed = gl.feather_shape_edit(shape, "remove_outline_point", side=1, index=0)
+        self.assertTrue(changed)
+        with self.assertRaises(ValueError):
+            gl.feather_shape_edit(shape, "fold")
+        preview = gl.feather_design_preview(params)
+        self.assertEqual(preview["error"], "")
+        self.assertGreater(len(preview["lines"]), 10)
+        self.assertEqual(len(preview["kinds"]), len(preview["lines"]))
+        self.assertIn("barb", preview["kinds"])
+        drawn = gl.feather_design_preview(params, shape)
+        self.assertEqual(drawn["error"], "")
+        traced = gl.trace_feather_design(params)
+        self.assertEqual(len(json.loads(traced)["right"]), 6)
+        self.assertNotEqual(gl.feather_design_preview("{nope")["error"], "")
+
     def test_graph_problems(self):
         # What would stop the groom from evaluating (graph_edit.h GraphEdit::problems), as Maya's
         # GraphModel.validate and unused_problems say it: a node off to the side only warns.

@@ -129,7 +129,7 @@ cannot produce.
 
 | `pattern` | Result |
 | --- | --- |
-| `bars` | Bands across the vane: `count` per feather, `width`, `angle` (tilt), `sharpness` |
+| `bars` | Bands across the vane along the lines the feather grew along (chevrons following the barbs, as real barring is): `count` per feather, `width`, `angle` (more tilt, mirrored on the two vanes), `sharpness` |
 | `chevrons` | V-shaped bands mirrored across the shaft (`angle` sets the arms; try 30) |
 | `spots` | `count` rows of spots, `width` sets their size |
 | `fringe` | The vane's edge: the last `width` of every barb |
@@ -153,15 +153,19 @@ On Propagate, **`down`** (0.2-0.4) turns the barbs at the base of the shaft into
 
 ## Iridescence
 
-FeatherColor's **`iridescence`** (mappable, per point) adds view-dependent structural color: the
-strands shift toward **`iridescenceColor`** when facing the camera, and the hue rotates by
-**`iridescenceShift`** as they turn edge-on (on a feather, the angle between the vane and the view
-direction). **`iridescenceOn`** restricts it to one vane, or to inside or outside the feather
-pattern.
+FeatherColor's **`iridescence`** (mappable, per point) adds view-dependent structural color to the
+strands' highlight: the sheen takes **`iridescenceColor`** when facing the camera, and its hue
+rotates by **`iridescenceShift`** as they turn edge-on (on a feather, the angle between the vane and
+the view direction). **`iridescenceOn`** restricts it to one vane, or to inside or outside the
+feather pattern.
+
+It tints the highlight only; the body keeps its own color. Real iridescent feathers are dark
+melanin barbules with a thin-film sheen, the color gone off the highlight's angle, so put it over a
+dark (high-melanin) base: over a light color the sheen hardly shows.
 
 - **Arnold:** **Create Hair Shader** builds the effect as a ramp driven by the angle between the
-  camera and each strand's root normal (an approximation, within a few degrees of hue face-on and
-  edge-on). Arnold's hair shader renders the pattern colors lighter and softer than the viewport,
+  camera and each strand's root normal, into the specular tint (an approximation, within a few
+  degrees of hue face-on and edge-on). Arnold's hair shader renders the pattern colors lighter and softer than the viewport,
   because it includes multiple scattering between hairs; the patterns stay in the same places.
 - **Game cards** store the iridescence mask in the Color map's alpha; **Unreal strands** in
   `groom_iridescence` (and in `groom_ao` with **Iridescence as AO**, which Unreal's Hair Attributes

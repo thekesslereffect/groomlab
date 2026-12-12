@@ -9,7 +9,7 @@
     },
     "portColors": {
       "Strands": "#E8A85C", "Guides": "#5CC4E8", "Mesh": "#8CCE6E", "Field": "#D67AD6", "Curve": "#F5D75A",
-      "Curves": "#CED2DA", "Value": "#78D6BE"
+      "Curves": "#CED2DA", "Value": "#78D6BE", "FeatherDesign": "#E07A8F"
     },
     "keyStates": {
       "keyed": {"theme": "ui.keyed", "color": "#CD4C4C", "tip": "Keyed on this frame"},

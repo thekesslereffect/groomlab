@@ -262,11 +262,14 @@ struct ParamPaint {
 // Paint on a setting, every host's (+ New Map > for a setting, a param's Paint): the map node.param
 // reads already (paramMapOf; an expression, a channel or an image no map holds is refused), else the
 // map `name` (default its own, paramMapName: one there already, its link since gone, is read again,
-// its painting back), made white when missing (createMap: the look stays as it is) and read by the
+// its painting back), made white when missing (createMap: the look stays as it is; black for a
+// param at 0, a feather design's map painted from nothing: paramNumberOf) and read by the
 // param as every host links it (wireParamMap: the map's Map node wired into the param, its 0-1
 // multiplying the param's own value, so white is the param as it was; a param naming a map takes
 // the name), with a channel through that output of the Map node (masks packed in one color map,
-// made color).
+// made color). A Grow Feathers node's design map (map<id>) sets the node to pick by the designs'
+// maps (pickBy maps) in the same graph, the param at 1 when a Map node is wired into it; a stroke on it lowers the designs' over it
+// (featherDesignCovers).
 // Throws std::invalid_argument for no such node, a kind or channel it cannot be, no guides for a
 // guide layer, a gray guide layer for a channel, and what createMap refuses.
 ParamPaint paintParam(const std::string& graph, const ScalpMaps& maps, const GuideHierarchy* guides, const ScalpMesh* cage,

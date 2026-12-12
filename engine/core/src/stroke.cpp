@@ -3,6 +3,7 @@
 
 #include "groomlab/portable_math.h"
 #include "groomlab/stroke.h"
+#include "groomlab/feather_designs.h"
 
 #include <algorithm>
 #include <cmath>
@@ -208,6 +209,10 @@ void SessionStrokeHost::previewOverlays(std::shared_ptr<const PartSet> parts, st
 
 void SessionStrokeHost::previewVertexMap(const std::string& name, std::shared_ptr<const std::vector<float>> values, int channels) {
     session_.setPreviewVertexMap(name, std::move(values), channels);
+}
+
+void SessionStrokeHost::previewCoverMaps(std::map<std::string, std::shared_ptr<const std::vector<float>>> maps) {
+    session_.setPreviewCoverMaps(std::move(maps));
 }
 
 void SessionStrokeHost::previewTextureMap(const std::string& name, std::shared_ptr<const TexturePreview> image) {
@@ -827,6 +832,7 @@ bool BrushTool::beginMapStroke(StrokeHost& host) {
     workingVertexMap_.reset();
     startingVertexMap_.reset();
     paint_.reset();
+    covers_.clear();
     if (paintMapName_.empty()) {
         host.warn("GroomLab paint: pick a map to paint (Groom Tools > Paint)");
         return false;
@@ -844,6 +850,21 @@ bool BrushTool::beginMapStroke(StrokeHost& host) {
         }
         workingVertexMap_ = std::make_shared<std::vector<float>>(std::move(values));
         startingVertexMap_ = std::make_shared<const std::vector<float>>(*workingVertexMap_);
+        if (workingChannels_ == kGrayMap) {
+            for (const std::string& name : featherDesignCovers(host.storedText(StrokeField::Graph), paintMapName_)) {
+                const auto it = host.scalpMaps().maps.find(name);
+                if (name == paintMapName_ || it == host.scalpMaps().maps.end() || it->second.kind != "vertices" ||
+                    it->second.channels != kGrayMap) {
+                    continue;
+                }
+                bool again = false;
+                CoverMap cover{name, std::make_shared<std::vector<float>>(
+                                         vertexMapToPaint(host.scalpMaps(), name, kGrayMap, paintScalp_->pointCount(), &again)),
+                               nullptr};
+                cover.start = std::make_shared<const std::vector<float>>(*cover.working);
+                covers_.push_back(std::move(cover));
+            }
+        }
         host.dropTexturePaint();  // a texture map is opened again from its file next time
         if (settings.brush.mode == BrushMode::Smooth && neighborsScalp_ != paintScalp_->contentHash()) {
             neighbors_ = VertexNeighbors::of(*paintScalp_);
@@ -936,10 +957,30 @@ void BrushTool::stampMap(StrokeHost& host, const ToolView& view, const Vec3f& ce
     }
     // The screen weight reading the view's matrix may weigh texels in parallel.
     const ScalpMesh& surface = workingVertexMap_ && paintScalp_ ? *paintScalp_ : *scalp_;
-    if (paintMapDab(canvas, surface, dab, center, radius, weight, view.parallelWeights()) == 0) return;
+    std::size_t changed = paintMapDab(canvas, surface, dab, center, radius, weight, view.parallelWeights());
+    // The maps over it lowered as it rises (paintCovers): the same dab toward 0.
+    const bool covering = workingVertexMap_ && !covers_.empty() && !dab.smoothing && !inverted_;
+    if (covering) {
+        MapDab lower = dab;
+        lower.target = PaintColor{0.0f, 0.0f, 0.0f, 0.0f};
+        lower.mask = kAllChannels;
+        for (CoverMap& cover : covers_) {
+            MapCanvas c;
+            c.channels = kGrayMap;
+            c.vertices = cover.working.get();
+            c.strokeStartVertices = cover.start.get();
+            changed += paintMapDab(c, surface, lower, center, radius, weight, view.parallelWeights());
+        }
+    }
+    if (changed == 0) return;
     mapChanged_ = true;
     if (workingVertexMap_) {
         // Through evaluation: every param the map feeds follows the brush.
+        if (covering) {
+            std::map<std::string, std::shared_ptr<const std::vector<float>>> shown;
+            for (const CoverMap& cover : covers_) shown[cover.name] = std::make_shared<const std::vector<float>>(*cover.working);
+            host.previewCoverMaps(std::move(shown));
+        }
         host.previewVertexMap(paintMapName_, std::make_shared<const std::vector<float>>(*workingVertexMap_), workingChannels_);
     } else if (paint_) {
         // The image in the viewport, a few times a second (the texels the dabs changed since); the
@@ -975,8 +1016,11 @@ void BrushTool::commitMap(StrokeHost& host) {
         StrokeEdit edit;
         edit.mode = settings.modeName();
         if (workingVertexMap_) {
-            edit.set(StrokeField::ScalpMaps, withVertexMap(host.scalpMaps(), paintMapName_, *workingVertexMap_, workingChannels_).toJson());
+            ScalpMaps maps = withVertexMap(host.scalpMaps(), paintMapName_, *workingVertexMap_, workingChannels_);
+            for (const CoverMap& cover : covers_) maps = withVertexMap(maps, cover.name, *cover.working, kGrayMap);
+            edit.set(StrokeField::ScalpMaps, maps.toJson());
             host.commit(std::move(edit));  // the stored map is the painted one before the preview clears
+            if (!covers_.empty()) host.previewCoverMaps({});
             host.previewVertexMap("", nullptr, kGrayMap);
         } else if (paint_) {
             edit.textureMap = paintMapName_;
@@ -990,16 +1034,19 @@ void BrushTool::commitMap(StrokeHost& host) {
         return;
     }
     workingVertexMap_.reset();
+    covers_.clear();
     paint_.reset();
     mapChanged_ = false;
 }
 
 void BrushTool::dropMapStroke(StrokeHost* host) {
     if (host) {
+        if (!covers_.empty()) host->previewCoverMaps({});
         if (workingVertexMap_) host->previewVertexMap("", nullptr, kGrayMap);
         if (paint_) host->previewTextureMap("", nullptr);
     }
     workingVertexMap_.reset();
+    covers_.clear();
     if (paint_ && paint_->editing()) {
         // The stroke's changes go (the paint is as its last stroke left it, for their undo); the
         // file is opened again next time.

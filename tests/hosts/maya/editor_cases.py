@@ -1159,6 +1159,184 @@ class GraphEditorTest(unittest.TestCase):
         finally:
             os.environ.pop("GROOMLAB_USER_CARD_PRESETS", None)
 
+    def test_feather_designer_window(self):
+        # GroomLab > Utilities > Feather Designer... (issue 178): the current groom's Grow Feathers
+        # node, its designs (a Feather Design node each) drawn on the canvas (a drag previews and lands as one undo step),
+        # traced, cleared, mirrored; designs added, renamed, shared out, removed.
+        from groomlab.ui import menu
+        from groomlab.ui.qt import QtCore, QtGui, QtWidgets
+        cmds.select(self.groom)
+        panel = menu.open_feather_designer()
+        try:
+            # + with no feathers yet grows them (add_feathers with that design), one undo step.
+            self.assertEqual(panel.node, None)
+            self.assertTrue(panel.add_design(), panel.status.text())
+            grown, = groomlab.feather_designs_nodes(self.groom)
+            self.assertEqual(panel.node, grown)
+            self.assertEqual([d["name"] for d in panel.designs], ["plain"])
+            cmds.undo()
+            self.assertEqual(groomlab.feather_designs_nodes(self.groom), [])
+            groomlab.add_feathers(self.groom, ["contour", "down"])
+            panel.refresh()
+            node, = groomlab.feather_designs_nodes(self.groom)
+            self.assertEqual(panel.node, node)
+            self.assertEqual([d["name"] for d in panel.designs], ["contour", "down"])
+            canvas = panel.canvas
+            self.assertNotEqual(canvas.shape, "")  # (the preset opens drawn: its outline, flow lines)
+            self.assertGreater(len(canvas.preview["lines"]), 10)
+            panel.resize(940, 680)
+            wait(100)
+            # Trace, then Clear; an undo brings the traced shape back (the window follows).
+            self.assertTrue(panel.trace(), panel.status.text())
+            self.assertNotEqual(groomlab.feather_design_shape(self.groom, node, "contour"), "")
+            self.assertTrue(panel.clear_shape())
+            self.assertEqual(canvas.shape, "")
+            cmds.undo()
+            panel._poll()
+            self.assertNotEqual(canvas.shape, "")
+
+            def mouse(kind, at, button=QtCore.Qt.LeftButton):
+                held = QtCore.Qt.NoButton if kind == QtCore.QEvent.MouseButtonRelease else button
+                event = QtGui.QMouseEvent(kind, at, canvas.mapToGlobal(at.toPoint()), button, held, QtCore.Qt.NoModifier)
+                QtWidgets.QApplication.sendEvent(canvas, event)
+
+            # A handle dragged wider: the barbs follow while it drags; one undo step on release.
+            self.assertTrue(panel.clear_shape())
+            middle = QtCore.QPointF(canvas.width() / 2.0, canvas.height() / 2.0)
+            mouse(QtCore.QEvent.MouseButtonPress, middle)
+            mouse(QtCore.QEvent.MouseButtonRelease, middle)
+            started = json.loads(canvas.shape)
+            handle = canvas.to_screen((started["right"][1][0], started["right"][1][1]))
+            wider = handle + QtCore.QPointF(40.0, 0.0)
+            mouse(QtCore.QEvent.MouseButtonPress, handle)
+            mouse(QtCore.QEvent.MouseMove, (handle + wider) / 2.0)
+            mouse(QtCore.QEvent.MouseMove, wider)
+            self.assertGreater(json.loads(canvas.shape)["right"][1][1], started["right"][1][1])
+            self.assertEqual(json.loads(groomlab.feather_design_shape(self.groom, node, "contour"))["right"][1],
+                             started["right"][1], "not saved while it drags")
+            mouse(QtCore.QEvent.MouseButtonRelease, wider)
+            saved = json.loads(groomlab.feather_design_shape(self.groom, node, "contour"))
+            self.assertAlmostEqual(saved["right"][1][1], json.loads(canvas.shape)["right"][1][1], places=4)
+            # The handle under the pointer is lit; Esc puts a drag back (nothing saved); Delete
+            # removes what is under the pointer; Ctrl+Z in the window is Maya's undo.
+            kept = canvas.shape
+            moved = canvas.to_screen((saved["right"][1][0], saved["right"][1][1]))
+            mouse(QtCore.QEvent.MouseMove, moved)
+            self.assertEqual((canvas.hover or {}).get("part"), "outline_point")
+            mouse(QtCore.QEvent.MouseButtonPress, moved)
+            mouse(QtCore.QEvent.MouseMove, moved + QtCore.QPointF(30.0, 30.0))
+            self.assertTrue(canvas.busy())
+            QtWidgets.QApplication.sendEvent(canvas, QtGui.QKeyEvent(QtCore.QEvent.KeyPress, QtCore.Qt.Key_Escape,
+                                                                     QtCore.Qt.NoModifier))
+            self.assertFalse(canvas.busy())
+            self.assertEqual(canvas.shape, kept)
+            mouse(QtCore.QEvent.MouseButtonRelease, moved + QtCore.QPointF(30.0, 30.0))
+            self.assertEqual(groomlab.feather_design_shape(self.groom, node, "contour"), kept)
+            self.assertTrue(canvas.remove_at((saved["right"][1][0], saved["right"][1][1])))
+            self.assertEqual(len(json.loads(groomlab.feather_design_shape(self.groom, node, "contour"))["right"]),
+                             len(saved["right"]) - 1)
+            self.assertFalse(canvas.remove_at((0.5, 0.9)))
+            self.assertTrue(panel.step_history(redo=False))
+            self.assertEqual(canvas.shape, kept)
+            # A flow line drawn out from the shaft; Mirror off draws the left on its own.
+            panel.set_tool("Flow")
+            start, end = canvas.to_screen((0.5, 0.0)), canvas.to_screen((0.75, 0.2))
+            mouse(QtCore.QEvent.MouseButtonPress, start)
+            for k in range(1, 9):
+                mouse(QtCore.QEvent.MouseMove, start + (end - start) * (k / 8.0))
+            mouse(QtCore.QEvent.MouseButtonRelease, end)
+            self.assertEqual(len(json.loads(canvas.shape)["flow"]), 1)
+            self.assertTrue(panel.set_mirror(False))
+            self.assertIn("left", json.loads(canvas.shape))
+            self.assertFalse(panel.mirror.isChecked())
+            # A notch picked (the Notch tool): Notch width widens it, 0 closes it.
+            import groomlab_core
+            panel.set_tool("Notch")
+            self.assertTrue(panel.notch_width.isHidden())  # none picked
+            with_notch = groomlab_core.feather_shape_edit(canvas.shape, "add_notch", side=1, share=0.55)[0]
+            self.assertTrue(panel.set_shape(with_notch))
+            canvas.pick_notch(0)
+            self.assertFalse(panel.notch_width.isHidden())
+            self.assertTrue(canvas.set_notch_width(0.15, done=False))  # (a drag: shown, not set)
+            self.assertTrue(canvas.set_notch_width(0.0))
+            panel.refresh()
+            self.assertEqual(json.loads(groomlab.feather_design_shape(self.groom, node, panel._design()))["notches"][0]["width"], 0.0)
+            self.assertEqual(panel.notch_width.value(), 0.0)
+            panel.set_tool("Outline")
+            self.assertTrue(panel.notch_width.isHidden())
+            # The designs.
+            self.assertTrue(panel.add_design("flight"), panel.status.text())
+            self.assertEqual(panel.designs[panel.selected]["name"], "flight")
+            self.assertEqual(panel.designs[2]["id"], 3)
+            self.assertTrue(panel.rename_design("primary"))
+            self.assertEqual(panel.designs[2]["name"], "primary")
+            self.assertTrue(panel.set_share(2.5))
+            self.assertEqual(groomlab.feather_designs_in(self.groom, node)[2]["weight"], 2.5)
+            # Painted where it grows: its map made, a Map node of it wired into the node's map3, the
+            # node picking by the designs' maps.
+            self.assertTrue(panel.paint_design(), panel.status.text())
+            self.assertIn("primaryMap", groomlab.list_maps(self.groom))
+            graph = groomlab.get_graph(self.groom)
+            mapped = [c for c in graph["connections"] if c["to"] == node and c["input"] == "map3"]
+            self.assertEqual(len(mapped), 1)
+            self.assertEqual([n["type"] for n in graph["nodes"] if n["name"] == mapped[0]["from"]], ["Map"])
+            from groomlab.ui import palette
+            # The Groom Tools' Paint tab shows the design's map picked (the brush paints it).
+            self.assertEqual(palette._window.paint_tab.current(), "primaryMap")
+            self.assertEqual(palette._window.tabs.currentIndex(), palette.TABS.index("paint"))
+            palette._window.close()
+            self.assertTrue(panel.by_maps)
+            self.assertTrue(panel.share.isHidden())  # picking by maps reads no shares
+            self.assertTrue(panel.remove_design())
+            self.assertEqual(len(panel.designs), 2)
+            # A plain feather made one's own part by part (+ adds it); Start from sets every part
+            # from a preset, the drawing kept.
+            self.assertTrue(panel.add_design(), panel.status.text())
+            plain = panel.selected
+            self.assertEqual(panel.designs[plain]["name"], "feather")
+
+            def value(control):
+                return next(c["value"] for c in groomlab.feather_design_controls(self.groom, node, "feather") if c["name"] == control)
+            self.assertEqual(sorted(panel.part_blocks),
+                             sorted(["Shaft", "Vane", "Down", "Afterfeather", "Color", "Underside", "Pattern", "Iridescence"]))
+            self.assertTrue(panel.set_part("count", 24), panel.status.text())
+            self.assertEqual(value("count"), 24)
+            self.assertEqual(panel.part_control("count").value(), 24)
+            self.assertTrue(panel.set_part("pattern", "bars"))
+            self.assertEqual(panel.part_control("pattern").currentText(), "bars")
+            self.assertFalse(panel.set_part("pattern", "stripes"))  # not one of its choices
+            self.assertTrue(panel.set_part("dye", [0.8, 0.2, 0.1]))
+            self.assertAlmostEqual(value("dye")[0], 0.8, places=5)
+            # The curves along the shaft: a ramp editor each, set as keys.
+            from groomlab.ui import widgets
+            for curve in ("angleProfile", "curlProfile", "lengthProfile", "shaftWidthProfile"):
+                self.assertIsInstance(panel.part_control(curve), widgets.RampEditor, curve)
+            self.assertTrue(panel.set_part("angleProfile", [[0, 0.5], [1, 0.5]]), panel.status.text())
+            self.assertEqual([list(k)[:2] for k in panel.part_control("angleProfile").keys], [[0, 0.5], [1, 0.5]])
+            self.assertTrue(panel.trace())
+            drawn = groomlab.feather_design_shape(self.groom, node, "feather")
+            self.assertTrue(panel.start_from("flight"), panel.status.text())
+            self.assertEqual(groomlab.feather_design_shape(self.groom, node, "feather"), drawn)
+            self.assertEqual(value("pattern"), "none")
+            self.assertGreater(value("asymmetry"), 0.0)
+            self.assertEqual(groomlab.errors(self.groom), [])
+            if os.environ.get("GROOMLAB_GUI_GRAB"):  # a picture of the window to look at
+                panel.pick_design(0)
+                shape = canvas.shape
+                import groomlab_core
+                shape = groomlab_core.feather_shape_edit(shape, "add_notch", side=1, share=0.62)[0]
+                shape = groomlab_core.feather_shape_edit(shape, "set_down", along=0.22)[0]
+                panel.set_shape(shape)
+                wait(100)
+                panel.grab().save(os.path.join(os.environ["GROOMLAB_GUI_GRAB"], "feather_designer_maya.png"))
+                panel.add_design()
+                panel.start_from("barred")
+                panel.trace()
+                wait(100)
+                panel.grab().save(os.path.join(os.environ["GROOMLAB_GUI_GRAB"], "feather_designer_maya_barred.png"))
+        finally:
+            panel.close()
+
     def test_card_atlas_window(self):
         # GroomLab > Card Atlas... opens the window (never modal): New Atlas, Add makes blocks laid out
         # on the atlas, a block's fields edit its card and root band, a rectangle dragged on the
@@ -1753,12 +1931,13 @@ class GraphEditorTest(unittest.TestCase):
         self.editor.hide()
 
     def test_feather_nodes(self):
-        # Propagate and Plume sit under Feathers in the Add Node menu (Split under Utility);
+        # GrowFeathers, Propagate, Plume, PickDesign, KeepDesign and BlendShading sit under Feathers
+        # in the Add Node menu (Split under Utility);
         # Propagate's profiles edit with the curve editor; Split shows its four outputs, one feeding
         # Propagate.
         from groomlab.ui import widgets
         categories = dict(self.ge.categories(self.editor.catalog))
-        self.assertEqual(categories["Feathers"], ["Propagate", "Plume"])
+        self.assertEqual(categories["Feathers"], ["GrowFeathers", "Propagate", "Plume", "PickDesign", "KeepDesign", "BlendShading"])
         self.assertIn("Split", categories["Utility"])
         self.editor.scene.clearSelection()
         split = self.editor.add_node("Split")
@@ -4555,7 +4734,7 @@ class DockableWindowsTest(unittest.TestCase):
             entries = [utilities + "|" + i for i in cmds.menu(utilities, query=True, itemArray=True)
                        if not cmds.menuItem(i, query=True, divider=True)]
             self.assertEqual([cmds.menuItem(i, query=True, label=True) for i in entries],
-                             ["Card Atlas...", "Guides to Curves", "Curves to Guides...", "Tubes to Curves...",
+                             ["Card Atlas...", "Feather Designer...", "Guides to Curves", "Curves to Guides...", "Tubes to Curves...",
                               "Convert Tubes to GroomLab Tubes", "Strands to Curves...", "To Mesh...",
                               "Bake Node to Guides...", "Bake Scale Maps", "Bake Follicle Map", "Delete All Flow Arrows",
                               "Transfer Groom to Scalp...",

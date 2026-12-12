@@ -38,6 +38,8 @@
 #include "groomlab/follow_scalp.h"
 #include "groomlab/frame_time.h"
 #include "groomlab/graph.h"
+#include "groomlab/feather_designer.h"
+#include "groomlab/feather_designs.h"
 #include "groomlab/graph_inserts.h"
 #include "groomlab/graph_edit.h"
 #include "groomlab/graph_io.h"
@@ -2075,6 +2077,155 @@ json Helper::run(const std::string& cmd, const json& args) {
         const GraphEdit edit(graphText(*s.groom));
         return {{"groups", featherGroups(edit)}, {"guideGroups", featherGuideGroups(edit)}};
     }
+    if (cmd == "feather_designs") {
+        // The Feather Designer (issue 178): the graph's Grow Feathers nodes and node `node`'s
+        // designs (the first node's without one) with their drawn shapes (graph_inserts.h).
+        Session& s = session(args);
+        const GraphEdit edit(graphText(*s.groom));
+        const std::vector<std::string> nodes = featherDesignsNodes(edit);
+        std::string node = optString(args, "node", "");
+        if (std::find(nodes.begin(), nodes.end(), node) == nodes.end()) node = nodes.empty() ? std::string() : nodes.front();
+        json designs = json::array();
+        FeatherDesignsSettings settings;
+        if (!node.empty()) {
+            for (const FeatherDesignSlot& d : featherDesignsIn(edit, node, &settings)) {
+                designs.push_back({{"name", d.name}, {"id", d.id}, {"weight", d.weight}, {"params", d.params},
+                                   {"mapParam", designMapParam(d.id)}, {"shape", featherShapeOf(d.params)}});
+            }
+        }
+        json growers = json::object();  // {Feather Design node: the Grow Feathers node it is wired into}
+        for (const std::string& grow : nodes) {
+            for (const FeatherDesignSlot& d : featherDesignsIn(edit, grow)) growers[d.name] = grow;
+        }
+        return {{"nodes", nodes}, {"node", node.empty() ? json() : json(node)}, {"designs", designs}, {"growers", growers},
+                {"pickBy", node.empty() ? std::string() : settings.pickBy},
+                {"shaftLength", node.empty() ? 1.0 : featherShaftLength(edit, node, scalpSize(s).value_or(0.0))}};
+    }
+    if (cmd == "feather_canvas") {
+        // The Feather Designer's canvas (feather_designer.h), every host's: what a press hits, one
+        // edit of a drawn shape (its text, "" none), a design grown flat, a shape traced. Places are
+        // [along, x], x signed (+ the right vane).
+        const std::string op = needString(args, "op");
+        const std::string text = optString(args, "shape", "");
+        FeatherShape shape;
+        try {
+            shape = featherShapeFromJson(text);
+        } catch (const std::runtime_error& e) {
+            fail("bad_request", std::string("not a feather shape: ") + e.what());
+        }
+        auto place = [&](const char* key) {
+            const json& v = need(args, key);
+            if (!v.is_array() || v.size() < 2 || !v[0].is_number() || !v[1].is_number()) fail("bad_request", std::string(key) + " is [along, x]");
+            return CanvasPoint{v[0].get<float>(), v[1].get<float>()};
+        };
+        auto num = [&](const char* key) { return static_cast<float>(optNumber(args, key, 0.0)); };
+        auto whole = [&](const char* key) { return static_cast<int>(std::lround(optNumber(args, key, 0.0))); };
+        auto textOf = [](const FeatherShape& sh) { return sh.empty() ? std::string() : featherShapeToJson(sh); };
+        if (op == "hit") {
+            static const char* kParts[] = {"none", "outline_point", "outline_span", "flow_point", "notch", "down"};
+            const FeatherHit hit = featherShapeHit(shape, place("at"), num("reach"));
+            return {{"part", kParts[static_cast<int>(hit.part)]}, {"side", hit.side}, {"index", hit.index}, {"point", hit.point},
+                    {"share", hit.share}};
+        }
+        if (op == "outline") {
+            json out = json::array();
+            const FeatherOutline outline(shape.outline(whole("side") < 0 ? -1 : 1));
+            for (const FeatherPoint& p : outline.curve()) out.push_back({p[0], p[1]});
+            return {{"points", out}};
+        }
+        if (op == "flow_curves") {  // each flow line's smooth curve, (along, out) from the shaft
+            json out = json::array();
+            for (const FeatherFlow& line : shape.flow) {
+                json curve = json::array();
+                for (const FeatherPoint& p : featherFlowCurve(line)) curve.push_back({p[0], p[1]});
+                out.push_back(std::move(curve));
+            }
+            return {{"curves", out}};
+        }
+        if (op == "outline_point") {
+            const FeatherPoint p = FeatherOutline(shape.outline(whole("side") < 0 ? -1 : 1)).pointAt(num("share"));
+            return {{"point", {p[0], p[1]}}};
+        }
+        if (op == "outline_share") return {{"share", featherOutlineShare(shape, whole("side"), place("at"))}};
+        if (op == "mirrored") return {{"mirrored", featherShapeMirrored(shape)}};
+        if (op == "starter") return {{"shape", textOf(starterFeatherShape())}};
+        if (op == "controls") {  // a standard design's controls, part by part ([] a graph of its own)
+            const std::string params = needString(args, "params");
+            json out = json::array();
+            if (isStandardFeatherDesign(params)) {
+                auto orNull = [](const std::optional<double>& v) { return v ? json(*v) : json(); };
+                for (const FeatherDesignControl& c : featherDesignControls(params, optNumber(args, "length", 0.0))) {
+                    out.push_back({{"group", c.group}, {"name", c.name}, {"label", c.label}, {"description", c.description},
+                                   {"kind", c.kind}, {"unit", c.unit}, {"value", json::parse(c.value)}, {"choices", c.choices},
+                                   {"min", orNull(c.min)}, {"max", orNull(c.max)}, {"soft_min", orNull(c.softMin)},
+                                   {"soft_max", orNull(c.softMax)}});
+                }
+            }
+            return {{"controls", out}};
+        }
+        if (op == "preview") {
+            // (With control and value: as the design would grow with that control at that value, a
+            // drag's barbs.)
+            std::string params = needString(args, "params");
+            if (args.contains("control")) params = withFeatherDesignValue(params, needString(args, "control"), need(args, "value").dump());
+            const FeatherPreview preview =
+                featherDesignPreview(params, text.empty() ? std::nullopt : std::optional<std::string>(text), num("length") > 0.0f ? num("length") : 1.0f);
+            static const char* kKinds[] = {"barb", "down", "shaft"};
+            json lines = json::array(), kinds = json::array(), colors = json::array();
+            for (std::size_t i = 0; i < preview.lines.size(); ++i) {
+                json line = json::array();
+                for (const CanvasPoint& q : preview.lines[i]) line.push_back({q[0], q[1]});
+                lines.push_back(std::move(line));
+                kinds.push_back(kKinds[static_cast<int>(preview.kinds[i])]);
+            }
+            for (const auto& c : preview.colors) {
+                json strand = json::array();
+                for (const auto& rgb : c) strand.push_back({rgb[0], rgb[1], rgb[2]});
+                colors.push_back(std::move(strand));
+            }
+            return {{"lines", lines}, {"kinds", kinds}, {"colors", colors}, {"error", preview.error}};
+        }
+        if (op == "trace") {
+            const FeatherPreview preview = featherDesignPreview(needString(args, "params"), std::nullopt, num("length") > 0.0f ? num("length") : 1.0f);
+            return {{"shape", textOf(traceFeatherShape(preview, args.contains("handles") ? whole("handles") : 4))}};
+        }
+        // The edits: the shape's new text, the index made (-1 none), whether it changed.
+        int made = -1;
+        bool changed = true;
+        if (op == "move_outline_point") {
+            moveFeatherOutlinePoint(shape, whole("side"), whole("index"), place("to"));
+        } else if (op == "add_outline_point") {
+            made = addFeatherOutlinePoint(shape, whole("side"), place("at"));
+        } else if (op == "remove_outline_point") {
+            changed = removeFeatherOutlinePoint(shape, whole("side"), whole("index"));
+        } else if (op == "add_flow_line") {
+            std::vector<CanvasPoint> stroke;
+            for (const json& q : need(args, "stroke")) {
+                if (q.is_array() && q.size() >= 2) stroke.push_back({q[0].get<float>(), q[1].get<float>()});
+            }
+            made = addFeatherFlowLine(shape, stroke);
+            changed = made >= 0;
+        } else if (op == "move_flow_point") {
+            moveFeatherFlowPoint(shape, whole("line"), whole("point"), place("to"));
+        } else if (op == "remove_flow_line") {
+            removeFeatherFlowLine(shape, whole("line"));
+        } else if (op == "add_notch") {
+            made = addFeatherNotch(shape, whole("side"), num("share"));
+        } else if (op == "move_notch") {
+            moveFeatherNotch(shape, whole("notch"), num("share"));
+        } else if (op == "set_notch_width") {
+            setFeatherNotchWidth(shape, whole("notch"), num("width"));
+        } else if (op == "remove_notch") {
+            removeFeatherNotch(shape, whole("notch"));
+        } else if (op == "set_down") {
+            setFeatherDown(shape, num("along"));
+        } else if (op == "set_mirrored") {
+            setFeatherShapeMirrored(shape, optBool(args, "mirrored", true));
+        } else {
+            fail("bad_request", "no feather canvas op '" + op + "'");
+        }
+        return {{"shape", textOf(shape)}, {"made", made}, {"changed", changed}};
+    }
     if (cmd == "graph_channels") {
         // The attributes per node as the graph is set (attributes.h), the guide layers as the
         // guides' painted maps.
@@ -2169,7 +2320,7 @@ json Helper::run(const std::string& cmd, const json& args) {
     if (cmd == "port_types") {
         // Which port types a link joins (the core's portTypesMatch, output type first): {out: [ins]}.
         static const PortType kTypes[] = {PortType::Strands, PortType::Guides, PortType::Mesh, PortType::Field,
-                                          PortType::Curve,   PortType::Curves, PortType::Value};
+                                          PortType::Curve,   PortType::Curves, PortType::Value, PortType::FeatherDesign};
         json table = json::object();
         for (PortType out : kTypes) {
             json ins = json::array();
@@ -2262,6 +2413,8 @@ json Helper::run(const std::string& cmd, const json& args) {
             "insert_scalp",  "insert_simulate", "remove_scalp_nodes", "remove_collider_nodes", "insert_part",
             "insert_cards",  "insert_motion",   "insert_drive_guides", "insert_guide_cache",   "insert_collider",
             "insert_braid",  "insert_bun",      "insert_braid_sculpt", "insert_tube_braid", "insert_feathers",      "update_library_node",
+            "add_feather_design", "remove_feather_design", "rename_feather_design", "set_feather_design_weight", "set_feather_design_shape",
+            "set_feather_design_value", "start_feather_design_from",
             "add_control",   "link_control",    "unlink_control"};
         if (kWhole.count(op)) s.scope.clear();
         json r;
@@ -2413,6 +2566,26 @@ json Helper::run(const std::string& cmd, const json& args) {
             r["designs"] = made.designs;
             r["merges"] = made.merges;
             r["merge"] = orNull(made.merge);
+        } else if (op == "add_feather_design") {  // the Feather Designer's edits, every host's (graph_inserts.h)
+            const std::string preset = needString(args, "design");
+            const std::string text = readText(presetFile(json{{"name", "feathers_" + preset}}, nullptr));
+            r["name"] = addFeatherDesign(edit, needString(args, "node"), {optString(args, "name", preset), presetGraphJson(text, scalpSize(s))},
+                                         optNumber(args, "weight", 1.0));
+        } else if (op == "remove_feather_design") {
+            removeFeatherDesign(edit, needString(args, "node"), needString(args, "design"));
+        } else if (op == "rename_feather_design") {
+            r["name"] = renameFeatherDesign(edit, needString(args, "node"), needString(args, "design"), needString(args, "newName"));
+        } else if (op == "set_feather_design_weight") {
+            setFeatherDesignWeight(edit, needString(args, "node"), needString(args, "design"), optNumber(args, "weight", 1.0));
+        } else if (op == "set_feather_design_shape") {
+            setFeatherDesignShape(edit, needString(args, "node"), needString(args, "design"), optString(args, "shape", ""));
+        } else if (op == "set_feather_design_value") {  // a part's control: its value any JSON (a number, a name, [r, g, b])
+            setFeatherDesignValue(edit, needString(args, "node"), needString(args, "design"), needString(args, "control"),
+                                  need(args, "value").dump());
+        } else if (op == "start_feather_design_from") {
+            const std::string preset = needString(args, "preset");
+            const std::string text = readText(presetFile(json{{"name", "feathers_" + preset}}, nullptr));
+            startFeatherDesignFrom(edit, needString(args, "node"), needString(args, "design"), {preset, presetGraphJson(text, scalpSize(s))});
         } else if (op == "set_positions" || op == "set_bypass" || op == "set_evaluation") {
             // The editors' fields of a node (graph_io.h): its "ui" position, as Maya's Graph Editor and
             // the app keep it, "bypass" (Disable) and "evaluation" (when it runs). Set here rather
@@ -2560,7 +2733,7 @@ json Helper::run(const std::string& cmd, const json& args) {
         } else {
             fail("bad_request",
                  "op is add_node, remove_node, rename_node, connect, disconnect, set_output, upgrade_node, upgrade_nodes, add_layer, "
-                 "remove_layer, move_layer, set_positions, set_bypass or set_evaluation");
+                 "remove_layer, move_layer, set_positions, set_bypass, set_evaluation or a feather design edit");
         }
         // A graph that does not load yet (an input left open) is kept: the session says why. The pins
         // of links gone, or fed from elsewhere now, go with them (graph_pins.h, as in Maya and the app).

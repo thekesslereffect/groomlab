@@ -38,9 +38,10 @@ def create_hair_shader(groom, name="groomHair", melanin=0.35, redness=0.2, from_
     Arnold: the angle between the camera ray and each strand's root normal
     (root_normal user data: a feather's vane) picks a color off a ramp of five
     keys of the iridescent color's hue turning, which the iridescence user data
-    (per point) mixes into the base color and the specular tint, as the viewport
-    and the app shade it (color_patterns.h's iridescentTint). An approximation: a
-    ramp of five keys, the normal not leaned along the strand.
+    (per point) mixes into the specular tint, as the viewport and the app shade it
+    (color_patterns.h's iridescentTint): the highlight only, the base color its own
+    (put it over a dark, high-melanin color, as real iridescent feathers are). An
+    approximation: a ramp of five keys, the normal not leaned along the strand.
 
     A FeatherColor with an underside adds the underside network: where the camera ray
     meets a vane from below (the ray along each strand's root normal, which faces away
@@ -218,9 +219,9 @@ def _build_hair_shader(groom, name, melanin, redness, from_groom):
     if rgb and look.get("underside"):
         _underside_network(hair, look)  # FeatherColor's underside: the vane seen from below
     if iridescent is not None:
-        _iridescence_network(hair, iridescent, tint)  # structural color: the RGB's look
+        _iridescence_network(hair, iridescent, tint)  # structural color: the highlight's tint
     if rgb:
-        _arnold_base_color(hair)  # the RGB as Arnold should absorb it (after the iridescence's mix)
+        _arnold_base_color(hair)  # the RGB as Arnold should absorb it
     if from_groom:
         for shader in shaders:
             _highlight_network(shader, look)
@@ -483,10 +484,11 @@ def _underside_network(hair, look):
 
 
 def _iridescence_network(hair, params, specular_tint):
-    """An aiStandardHair's base color and specular tint mixed toward the structural color by
-    the strands' iridescence (user data, per point), the color off a ramp by the angle between
-    the camera ray and the strand's root normal (user data root_normal: GroomLab writes both
-    with a FeatherColor's iridescence)."""
+    """An aiStandardHair's specular tint mixed toward the structural color by the strands'
+    iridescence (user data, per point), the color off a ramp by the angle between the camera
+    ray and the strand's root normal (user data root_normal: GroomLab writes both with a
+    FeatherColor's iridescence). The base color stays its own: a real iridescent feather's
+    color lives in its sheen, over dark barbules."""
     color = [_single(c) for c in params.get("iridescenceColor") or [0.05, 0.55, 0.2]]
     shift = _single(params.get("iridescenceShift", 0.3))
     ray = cmds.shadingNode("aiStateVector", asUtility=True, name=hair + "_iridescence_ray")
@@ -512,16 +514,7 @@ def _iridescence_network(hair, params, specular_tint):
     amount = cmds.shadingNode("aiUserDataFloat", asUtility=True, name=hair + "_iridescence")
     cmds.setAttr(amount + ".attribute", "iridescence", type="string")
     cmds.setAttr(amount + ".default", 0.0)
-    base = cmds.listConnections(hair + ".baseColor", source=True, destination=False, plugs=True)
-    mix = cmds.shadingNode("blendColors", asUtility=True, name=hair + "_iridescence_base")
-    cmds.connectAttr(ramp + ".outColor", mix + ".color1")
-    if base:
-        cmds.connectAttr(base[0], mix + ".color2")
-    else:
-        cmds.setAttr(mix + ".color2", *cmds.getAttr(hair + ".baseColor")[0], type="double3")
-    cmds.connectAttr(amount + ".outValue", mix + ".blender")
-    cmds.connectAttr(mix + ".output", hair + ".baseColor", force=True)
-    # The highlight: its tint times the structural color, by the same share.
+    # The highlight: its tint times the structural color, by the share.
     tinted = cmds.shadingNode("multiplyDivide", asUtility=True, name=hair + "_iridescence_tinted")
     cmds.connectAttr(ramp + ".outColor", tinted + ".input1")
     cmds.setAttr(tinted + ".input2", specular_tint, specular_tint, specular_tint, type="double3")

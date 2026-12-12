@@ -107,16 +107,17 @@ const char* portTypeName(PortType type) {
         case PortType::Curve: return "Curve";
         case PortType::Curves: return "Curves";
         case PortType::Value: return "Value";
+        case PortType::FeatherDesign: return "FeatherDesign";
     }
     return "Unknown";
 }
 
 PortType portTypeFromName(const std::string& name) {
     for (const PortType type : {PortType::Strands, PortType::Guides, PortType::Mesh, PortType::Field, PortType::Curve,
-                                PortType::Curves, PortType::Value}) {
+                                PortType::Curves, PortType::Value, PortType::FeatherDesign}) {
         if (name == portTypeName(type)) return type;
     }
-    throw GraphError("unknown port type '" + name + "' (Strands, Guides, Mesh, Field, Curve, Curves or Value)");
+    throw GraphError("unknown port type '" + name + "' (Strands, Guides, Mesh, Field, Curve, Curves, Value or FeatherDesign)");
 }
 
 std::uint64_t mapParamsKey(const ParamSet& params, const EvalContext& ctx) {
@@ -428,7 +429,10 @@ bool Graph::forEachActiveUpstream(NodeId id, const ActiveNodeVisitor& visit, con
         if (!visit(path, *node.op)) return false;
         if (!node.op->forEachActiveInner(path.empty() ? prefix : path + "/", visit)) return false;
         for (std::size_t i = 0; i < specs.size() && i < node.inputs.size(); ++i) {
-            if (specs[i].type != PortType::Strands && specs[i].type != PortType::Curves) continue;
+            // (A Feather Design's nodes run in the Grow Feathers node it is wired into: theirs too.)
+            if (specs[i].type != PortType::Strands && specs[i].type != PortType::Curves &&
+                specs[i].type != PortType::FeatherDesign)
+                continue;
             if (!node.op->inputActive(i)) continue;
             if (!walk(node.inputs[i])) return false;
         }

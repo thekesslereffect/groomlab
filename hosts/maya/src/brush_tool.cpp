@@ -940,6 +940,9 @@ public:
     void previewVertexMap(const std::string& name, std::shared_ptr<const std::vector<float>> values, int channels) override {
         c_.shape_->setPreviewVertexMap(name, std::move(values), channels);
     }
+    void previewCoverMaps(std::map<std::string, std::shared_ptr<const std::vector<float>>> maps) override {
+        c_.shape_->setPreviewCoverMaps(std::move(maps));
+    }
     void previewTextureMap(const std::string& name, std::shared_ptr<const TexturePreview> image) override {
         c_.shape_->setPreviewTextureMap(name, std::move(image));
     }

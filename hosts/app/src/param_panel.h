@@ -167,6 +167,8 @@ signals:
     // The row's Paint action on a mappable param: the host makes a vertex map named after the
     // node and param, wires it here and picks the Paint brush on it (GroomDocument::paintParam).
     void paintParamRequested(const std::string& node, const std::string& name);
+    // A Grow Feathers or Feather Design node's Designer button: the host opens the Feather Designer on it.
+    void featherDesignerRequested(const std::string& node);
     // A slider's drag started or ended (the viewport draws its frames reduced meanwhile).
     void dragging(bool on);
     void message(const QString& text);
@@ -217,6 +219,7 @@ private:
     QLabel* title_ = nullptr;
     RoundButton* upgrade_ = nullptr;  // beside the title for an outdated node
     RoundButton* presets_ = nullptr;  // beside the title for a Simulate node (simulatePresets)
+    RoundButton* designer_ = nullptr;  // beside the title for a Grow Feathers or Feather Design node (the Feather Designer)
     QLabel* description_ = nullptr;
     QLabel* note_ = nullptr;  // the node's note (refreshNote)
     QLabel* error_ = nullptr;  // the node's error (refreshNote)

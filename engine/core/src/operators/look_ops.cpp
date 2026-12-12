@@ -3222,6 +3222,16 @@ private:
     bool run(const EvalContext& ctx, const std::vector<Value>& inputs, const IncrementalInputs* incremental, Value* result,
              StrandChanges* changed) const {
         const StrandsPtr in = requireStrands(inputs, 0, op::kNoise);
+        // An amplitude of 0 (a number: a field plugged in multiplies it) moves nothing: the strands go
+        // on as they came (a feather design's ruffle, off).
+        if (params().has("amplitude")) {
+            const ParamValue amplitude = params().get("amplitude");
+            if (std::holds_alternative<double>(amplitude) && std::get<double>(amplitude) == 0.0) {
+                if (incremental) return false;  // (in full: as cheap)
+                *result = Value(in);
+                return true;
+            }
+        }
         const ScalarField amplitudeField(params(), "amplitude", scalpOf(ctx));
         amplitudeField.validate(*in);
         const ScalarField fractionField(params(), "fraction", scalpOf(ctx));
@@ -4241,6 +4251,9 @@ private:
 };
 
 }  // namespace
+
+// (internal.h.)
+void fillMissingLook(const StrandSet& a, const StrandSet& b, StrandSet& out) { fillMissingColor(a, b, out); }
 
 // Numbers b's groups (clumpId, braidId, featherId) after a's highest; -1 stays -1 (internal.h).
 void offsetGroupIds(const StrandSet& a, StrandSet& b) {

@@ -442,14 +442,156 @@ class PipelineOpsTest(unittest.TestCase):
         bpy.context.view_layer.update()
         groom.sync(head, evaluate_now=False)
         self.assertNotEqual(rt.keys.get("colliders"), key)
-        # Feathers: two designs sharing scattered shafts, merged with the hair.
+        # Feathers: two Feather Design nodes sharing scattered shafts in one Grow Feathers node, merged
+        # with the hair.
         select_only(head)
+        compounds = types_of(head).count("Compound")
         self.assertEqual(bpy.ops.groomlab.add_feathers(design="contour, down", weights="3 1", source="scatter"),
                          {"FINISHED"})
         t = types_of(head)
-        self.assertEqual(t.count("Split"), 1)
-        self.assertGreaterEqual(t.count("Compound"), 2)
-        self.assertGreaterEqual(t.count("Merge"), 2)
+        self.assertEqual(t.count("Split"), 0)
+        self.assertEqual(t.count("Compound"), compounds + 2)
+        self.assertEqual(t.count("GrowFeathers"), 1)
+        self.assertGreaterEqual(t.count("Merge"), 1)
+        self.assertEqual(process.call("node_status", session=rt.session).get("graphError", ""), "")
+        # The Feather Designer's edits (every host's, graph_inserts.h): the node's designs with their IDs,
+        # a shape drawn on one, a design added, renamed, reweighted and removed.
+        node = pipeline.feather_designs_nodes(head)[0]
+        designs = pipeline.feather_designs_in(head, node)
+        self.assertEqual([(d["name"], d["id"], d["weight"]) for d in designs], [("contour", 1, 3.0), ("down", 2, 1.0)])
+        self.assertEqual([d["mapParam"] for d in designs], ["map1", "map2"])
+        self.assertEqual(pipeline.feather_design_grower(head, "down"), node)
+        self.assertNotEqual(designs[0]["shape"], "")  # (the preset opens drawn)
+        starter = pipeline.feather_canvas("starter")["shape"]
+        pipeline.set_feather_design_shape(head, node, "contour", starter)
+        self.assertEqual(pipeline.feather_designs_in(head, node)[0]["shape"], starter)
+        made = pipeline.add_feather_design(head, node, "flight", weight=2.0)
+        self.assertEqual(made, "flight")
+        self.assertEqual(pipeline.rename_feather_design(head, node, made, "wing"), "wing")
+        pipeline.set_feather_design_weight(head, node, "wing", 0.5)
+        self.assertEqual({d["name"]: (d["id"], d["weight"]) for d in pipeline.feather_designs_in(head, node)}["wing"], (3, 0.5))
+        pipeline.remove_feather_design(head, node, "wing")
+        self.assertEqual([d["name"] for d in pipeline.feather_designs_in(head, node)], ["contour", "down"])
+        self.assertEqual(process.call("node_status", session=rt.session).get("graphError", ""), "")
+        # The canvas's core work: a press on the starter's handle, a notch added on its outline, the
+        # design grown flat.
+        hit = pipeline.feather_canvas("hit", shape=starter, at=[0.35, 0.27], reach=0.03)
+        self.assertEqual((hit["part"], hit["side"], hit["index"]), ("outline_point", 1, 1))
+        notched = pipeline.feather_canvas("add_notch", shape=starter, side=1, share=0.5)
+        self.assertEqual((notched["made"], notched["changed"]), (0, True))
+        preview = pipeline.feather_canvas("preview", params=designs[0]["params"], shape=notched["shape"])
+        self.assertEqual(preview["error"], "")
+        self.assertGreater(preview["kinds"].count("barb"), 20)
+        flowing = pipeline.feather_canvas("add_flow_line", shape=starter, stroke=[[0.4, 0.0], [0.45, 0.1], [0.6, 0.2]])
+        curves = pipeline.feather_canvas("flow_curves", shape=flowing["shape"])["curves"]
+        self.assertEqual(len(curves), 1)
+        self.assertGreater(len(curves[0]), 3)  # the smooth curve the barbs run along, from the shaft
+        self.assertAlmostEqual(curves[0][0][1], 0.0, places=6)
+        # The Feather Designer window (feather_window.py): the node's designs, a handle dragged on the
+        # canvas (one edit when released), Esc putting a drag back, a right-click removing a notch,
+        # Mirror off and Clear; Add, Rename, Share and Remove from its side column.
+        from types import SimpleNamespace as NS
+        fw = importlib.import_module(bu.MODULE + ".feather_window")
+        select_only(head)
+        fw.refresh(bpy.context, force=True)
+        self.assertEqual((fw.model.node, [d["name"] for d in fw.model.designs], fw.model.selected), (node, ["contour", "down"], 0))
+        self.assertEqual(fw.model.shape, starter)
+        # (its preview grows on the shafts' own length: the Scatter's, fitted to the scalp)
+        shafts = next(n for n in graph_of(head)["nodes"] if n["type"] == "Scatter" and n["name"].startswith("featherShafts"))
+        self.assertAlmostEqual(fw.model.shaft_length, shafts["params"]["length"], places=6)
+        self.assertGreater(len(fw.model.preview["lines"]), 20)
+        self.assertEqual(set(fw.model.curves), {-1, 1})
+        canvas = fw.FeatherCanvas("c", (0.0, 0.0, 400.0, 520.0))
+        win = NS(scale=1.0, hover=None)
+
+        def event(kind, value, at):
+            x, y = canvas.to_screen(at)
+            return NS(type=kind, value=value, mouse_region_x=x, mouse_region_y=y)
+        drag = canvas.press(win, bpy.context, event("LEFTMOUSE", "PRESS", (0.35, 0.27)))
+        self.assertIsInstance(drag, fw._CanvasDrag)
+        self.assertEqual(drag.event(win, bpy.context, event("MOUSEMOVE", "NOTHING", (0.4, 0.33))), "RUNNING")
+        self.assertEqual(pipeline.feather_designs_in(head, node)[0]["shape"], starter)  # (nothing set while it drags)
+        self.assertEqual(drag.event(win, bpy.context, event("LEFTMOUSE", "RELEASE", (0.4, 0.33))), "FINISHED")
+        moved = json.loads(pipeline.feather_designs_in(head, node)[0]["shape"])
+        self.assertAlmostEqual(moved["right"][1][0], 0.4, places=3)
+        self.assertAlmostEqual(moved["right"][1][1], 0.33, places=3)
+        shaped = fw.model.shape
+        drag = canvas.press(win, bpy.context, event("LEFTMOUSE", "PRESS", (0.4, 0.33)))
+        drag.event(win, bpy.context, event("MOUSEMOVE", "NOTHING", (0.6, 0.1)))
+        self.assertEqual(drag.event(win, bpy.context, event("ESC", "PRESS", (0.6, 0.1))), "CANCELLED")
+        self.assertEqual(fw.model.shape, shaped)
+        fw.set_tool("Notch")
+        far = canvas.to_screen(fw.model.curves[1][len(fw.model.curves[1]) // 2])
+        canvas.press(win, bpy.context, NS(type="LEFTMOUSE", value="PRESS", mouse_region_x=far[0], mouse_region_y=far[1])) \
+            .event(win, bpy.context, NS(type="LEFTMOUSE", value="RELEASE", mouse_region_x=far[0], mouse_region_y=far[1]))
+        self.assertEqual(len(json.loads(fw.model.shape)["notches"]), 1)
+        self.assertTrue(canvas.wheel(win, far[0], far[1], -1))  # (the wheel up widens it)
+        self.assertGreater(json.loads(fw.model.shape)["notches"][0]["width"], 0.04)
+        # The part under the pointer is lit (the hover found as it moves; nothing on an empty spot).
+        self.assertTrue(canvas.hovered(win, far[0], far[1]))
+        self.assertEqual(fw.model.hover["part"], "notch")
+        self.assertTrue(canvas.lit("notch", 0))
+        self.assertFalse(canvas.hovered(win, far[0], far[1]))  # (the same part: no redraw)
+        empty = canvas.to_screen((0.05, 0.45))
+        self.assertTrue(canvas.hovered(win, empty[0], empty[1]))
+        self.assertIsNone(fw.model.hover)
+        # The notch pressed is picked: Notch width scrubs it (shown), settles as one edit, 0 closes it.
+        self.assertEqual(fw.model.picked_notch, 0)
+        self.assertTrue(fw.set_notch_width(0.15, done=False))
+        self.assertEqual(fw.model.notch_scrub, 0.15)
+        fw.settle()
+        self.assertIsNone(fw.model.notch_scrub)
+        self.assertAlmostEqual(json.loads(pipeline.feather_designs_in(head, node)[0]["shape"])["notches"][0]["width"], 0.15, places=5)
+        self.assertTrue(fw.set_notch_width(0.0))
+        self.assertEqual(fw.picked_notch_width(), 0.0)
+        self.assertTrue(canvas.remove_at(win, far[0], far[1]))
+        self.assertEqual(json.loads(fw.model.shape).get("notches", []), [])
+        self.assertEqual(fw.model.picked_notch, -1)
+        self.assertTrue(fw.mirrored())
+        self.assertTrue(fw.set_mirror(False))
+        self.assertFalse(fw.mirrored())
+        self.assertTrue(fw.clear_shape())
+        self.assertEqual((fw.model.shape, pipeline.feather_designs_in(head, node)[0]["shape"]), ("", ""))
+        self.assertTrue(fw.trace())
+        self.assertTrue(fw.model.shape)
+        self.assertTrue(fw.add_design("flight"))
+        self.assertEqual(fw.model.design()["name"], "flight")
+        self.assertTrue(fw.rename_design("wing"))
+        self.assertEqual(fw.model.design()["name"], "wing")
+        self.assertTrue(fw.set_share(2.5))
+        self.assertEqual(fw.model.design()["weight"], 2.5)
+        # Painted where it grows: its map made (a Map node of it wired into the node's map3), the
+        # Paint tool on it.
+        self.assertTrue(fw.paint_design(), fw.model.status)
+        self.assertEqual(bpy.context.scene.groomlab_tools.paint_map, "wingMap")
+        self.assertTrue(fw.model.by_maps)  # picking by maps: no Share slider
+        self.assertTrue(fw.remove_design())
+        self.assertEqual([d["name"] for d in fw.model.designs], ["contour", "down"])
+        # A plain feather made one's own part by part (+ adds it); a scrub shows its barbs and sets
+        # the value when it settles; Start from sets every part from a preset, the drawing kept.
+        self.assertTrue(fw.add_design(), fw.model.status)
+        self.assertEqual(fw.model.design()["name"], "feather")
+        self.assertEqual(sorted({c["group"] for c in fw.model.controls}),
+                         sorted(["Shaft", "Vane", "Down", "Afterfeather", "Color", "Underside", "Pattern", "Iridescence"]))
+        self.assertTrue(fw.set_part("count", 24), fw.model.status)
+        self.assertEqual(fw.part_value("count"), 24)
+        fw.model.part = ("fluffCount", 10)  # (as a slider scrubbing it leaves it)
+        fw.grow()
+        fw.settle()
+        self.assertIsNone(fw.model.part)
+        self.assertEqual(fw.part_value("fluffCount"), 10)
+        self.assertTrue(fw.set_part("pattern", "bars"))
+        self.assertFalse(fw.set_part("pattern", "stripes"))  # not one of its choices
+        self.assertEqual(fw.part_value("pattern"), "bars")
+        self.assertTrue(fw.trace())
+        drawn = fw.model.shape
+        self.assertTrue(fw.start_from("flight"), fw.model.status)
+        self.assertEqual(fw.model.shape, drawn)
+        self.assertEqual(fw.part_value("pattern"), "none")
+        self.assertEqual(fw.part_value("fluffCount"), 0)
+        self.assertTrue(fw.remove_design())
+        self.assertTrue(fw.clear_shape())
+        self.assertEqual(fw.model.status, "")
         self.assertEqual(process.call("node_status", session=rt.session).get("graphError", ""), "")
         # Braid on a curve object drawn from the scalp: the braids group, its Guides node, the Braid node.
         pts = bu.th.to_blender(bu.th.HEAD[0])

@@ -116,8 +116,11 @@ from groomlab.exports import (  # noqa: F401
 from groomlab.braids import (  # noqa: F401
     add_braid, add_bun, add_instances, instance_object_names, set_instance_prototype)
 from groomlab.feathers import (  # noqa: F401
-    add_feathers, create_feather_cards, create_rachis_mesh, export_rachis, feather_designs, feather_groups,
-    feather_guide_groups, rachis_mesh, rachis_width, set_rachis_width)
+    add_feather_design, add_feathers, create_feather_cards, create_rachis_mesh, export_rachis, feather_design_controls,
+    feather_design_grower, feather_design_shape, feather_designs, feather_designs_in, feather_designs_nodes, feather_designs_pick_by,
+    feather_groups, feather_guide_groups, feather_shaft_length, rachis_mesh, rachis_width, remove_feather_design,
+    rename_feather_design, set_feather_design_shape, set_feather_design_value, set_feather_design_weight,
+    set_rachis_width, start_feather_design_from)
 from groomlab.game import (  # noqa: F401
     UNITY_CARD_MAPS, UNITY_HAIR_PACKAGES, UNITY_MAX_STRANDS, UNITY_STRAND_POINTS, UNREAL_LODS, export_cards_gltf,
     export_cards_unity, export_cards_unreal, export_unity_feathers, export_unity_strands, export_unreal_groom)

@@ -479,6 +479,21 @@ std::size_t CurlOp::pointsFor(const PointsPlan& plan, const StrandSet& in, std::
 bool CurlOp::run(const EvalContext& ctx, const std::vector<Value>& inputs, const IncrementalInputs* incremental, Value* result,
                  StrandChanges* changed) const {
     const StrandsPtr in = requireStrands(inputs, 0, op::kCurl);
+    // A radius of 0 (a number: a field plugged in multiplies it) curls nothing: the strands go on as
+    // they came (a feather design's frizz and unzip, off). A coil's size is its coilWidths; a
+    // weight still pulls.
+    auto zeroNumber = [&](const char* name) {
+        if (!params().has(name)) return false;
+        const ParamValue v = params().get(name);
+        return std::holds_alternative<double>(v) && std::get<double>(v) == 0.0;
+    };
+    if (zeroNumber("radius") && params().getString("shape") != "coil" && (!params().has("weight") || zeroNumber("weight"))) {
+        if (incremental) return false;  // (in full: as cheap)
+        *result = Value(in);
+        unitWidths_.store(false, std::memory_order_relaxed);
+        added_.store(0, std::memory_order_relaxed);
+        return true;
+    }
     const std::size_t strands = in->strandCount();
     auto withStrands = [&](StrandsPtr given) {
         std::vector<Value> again = inputs;
