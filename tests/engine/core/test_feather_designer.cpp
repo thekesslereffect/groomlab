@@ -198,7 +198,7 @@ TEST(FeatherDesigner, TraceTheBarbsIntoAShape) {
     // Into a design's params and back.
     const std::string shaped = withFeatherShape(contour, featherShapeToJson(traced));
     EXPECT_EQ(featherShapeOf(shaped), featherShapeToJson(traced));
-    EXPECT_EQ(featherShapeOf(contour), "");
+    EXPECT_NE(featherShapeOf(contour), "") << "the preset opens drawn (its traced shape)";
 }
 
 TEST(FeatherDesigner, OnlyTheVaneIsDrawn) {

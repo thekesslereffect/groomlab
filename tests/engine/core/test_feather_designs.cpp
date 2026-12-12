@@ -701,7 +701,17 @@ TEST(FeatherParts, EveryFeatherPresetIsADesignsStartingValues) {
         EXPECT_NO_THROW(featherDesignControls(design)) << name;
         EXPECT_GT(featherDesignPreview(design, std::nullopt, 1.0f).lines.size(), 0u) << name;
     }
-    EXPECT_EQ(json::parse(presetDesign("plain")), json::parse(standardFeatherDesignParams()));
+    // (Drawn: the shape Trace makes of its barbs, so the designer opens on its outline, flow lines
+    // and down line; the down feather, barbs all round its shaft, has none.)
+    json plain = json::parse(presetDesign("plain"));
+    for (json& n : plain["definition"]["graph"]["nodes"]) {
+        if (n["name"] == "vane") n["params"].erase("shape");
+    }
+    EXPECT_EQ(plain, json::parse(standardFeatherDesignParams()));
+    for (const char* name : {"plain", "contour", "barred", "flight", "afterfeather", "iridescent", "spotted", "eye_spot"}) {
+        EXPECT_FALSE(featherShapeFromJson(featherShapeOf(presetDesign(name))).empty()) << name << " opens drawn";
+    }
+    EXPECT_EQ(featherShapeOf(presetDesign("down")), "");
     // The parts the presets turn on.
     json v;
     ASSERT_TRUE(controlNamed(featherDesignControls(presetDesign("afterfeather")), "fluffCount", &v));

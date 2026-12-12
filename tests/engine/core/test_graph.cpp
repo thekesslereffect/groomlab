@@ -1286,7 +1286,8 @@ TEST(GraphInserts, BraidsAndFeathersLandAlikeInEveryHost) {
     setFeatherDesignWeight(edit, designs, "contour6", 2.0);
     EXPECT_EQ(featherDesignsIn(edit, designs)[1].weight, 2.0);
     EXPECT_EQ(featherDesignsIn(edit, designs)[1].id, 2);
-    EXPECT_EQ(featherDesignShape(edit, designs, "contour"), "");
+    const std::string traced = featherDesignShape(edit, designs, "contour");
+    EXPECT_NE(traced, "") << "the preset opens drawn";
     setFeatherDesignShape(edit, designs, "contour", R"({"right": [[0.1, 0], [0.5, 0.3], [1, 0]]})");
     EXPECT_NE(featherDesignShape(edit, designs, "contour").find("right"), std::string::npos);
     EXPECT_THROW(setFeatherDesignShape(edit, designs, "contour", "{\"right\": 3}"), GraphError);

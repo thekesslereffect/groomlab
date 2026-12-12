@@ -461,7 +461,7 @@ class PipelineOpsTest(unittest.TestCase):
         self.assertEqual([(d["name"], d["id"], d["weight"]) for d in designs], [("contour", 1, 3.0), ("down", 2, 1.0)])
         self.assertEqual([d["mapParam"] for d in designs], ["map1", "map2"])
         self.assertEqual(pipeline.feather_design_grower(head, "down"), node)
-        self.assertEqual(designs[0]["shape"], "")
+        self.assertNotEqual(designs[0]["shape"], "")  # (the preset opens drawn)
         starter = pipeline.feather_canvas("starter")["shape"]
         pipeline.set_feather_design_shape(head, node, "contour", starter)
         self.assertEqual(pipeline.feather_designs_in(head, node)[0]["shape"], starter)

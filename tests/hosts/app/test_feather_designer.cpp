@@ -75,7 +75,7 @@ TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
     EXPECT_EQ(designer->designs()[0].name, "contour");
     EXPECT_EQ(designer->selectedDesign(), 0);
     FeatherCanvas* canvas = designer->canvas();
-    EXPECT_TRUE(canvas->shape().empty()) << "grown from its params";
+    EXPECT_FALSE(canvas->shape().empty()) << "the preset opens drawn (its outline, flow lines)";
     EXPECT_GT(canvas->preview().lines.size(), 10u);
     designer->resize(940, 680);
     designer->show();
