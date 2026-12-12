@@ -700,12 +700,16 @@ class ArnoldTest(unittest.TestCase):
         self.assertEqual(count, node["points"])
         self.assertTrue(all(abs(v - 0.75) < 1e-5 for v in values))
         self.assertEqual(array_values(body, "root_normal", 3)[0], node["curves"])
-        # The network: the base color and the specular tint mixed by the iridescence.
-        base = base_color_sources(hair)
-        self.assertEqual(cmds.nodeType(base[0]), "blendColors")
-        blender = cmds.listConnections(base[0] + ".blender", source=True, destination=False)
+        # The network: the specular tint (the highlight) mixed toward the structural color by the
+        # iridescence; the base color stays its own (the color lives in the sheen).
+        for source in base_color_sources(hair):
+            self.assertNotIn("iridescence", source)
+        highlight = cmds.listConnections(hair + ".specularTint", source=True, destination=False)[0]
+        self.assertEqual(cmds.nodeType(highlight), "blendColors")
+        blender = cmds.listConnections(highlight + ".blender", source=True, destination=False)
         self.assertEqual(cmds.getAttr(blender[0] + ".attribute"), "iridescence")
-        ramp = cmds.listConnections(base[0] + ".color1", source=True, destination=False)[0]
+        tinted = cmds.listConnections(highlight + ".color1", source=True, destination=False)[0]
+        ramp = cmds.listConnections(tinted + ".input1", source=True, destination=False)[0]
         self.assertEqual(cmds.getAttr(ramp + ".ramp", size=True), 5)
         facing = cmds.getAttr(ramp + ".ramp[4].ramp_Color")[0]  # facing the camera: the color itself
         for got, want in zip(facing, (0.1, 0.2, 0.9)):
@@ -713,7 +717,6 @@ class ArnoldTest(unittest.TestCase):
         edge = cmds.getAttr(ramp + ".ramp[0].ramp_Color")[0]  # edge-on: its hue a quarter turn on
         for got, want in zip(edge, groomlab.iridescent_tint((0.1, 0.2, 0.9), 0.25, 1.0)):
             self.assertAlmostEqual(got, want, places=4)
-        self.assertTrue(cmds.listConnections(hair + ".specularTint", source=True, destination=False))
         # Rendered: the shading network evaluates (no Arnold errors, the hair shows).
         text = open(ASS_PATH).read()
         for shader in ("ramp_rgb", "state_vector", "user_data_float", "dot", "abs"):
@@ -722,7 +725,7 @@ class ArnoldTest(unittest.TestCase):
     def test_a_feather_underside_builds_its_network(self):
         # FeatherColor's underside: create_hair_shader mixes the base color toward the under_color
         # user data by under_mix times an aiRange (smoothstep, -band..band) of the camera ray
-        # against the root normal, under the iridescence's mix. (Plain hair, no feathers here: the
+        # against the root normal (the iridescence tints the highlight alone). (Plain hair, no feathers here: the
         # strands carry no underside, so the curves declare none and the network mixes nothing.)
         graph = with_hair_color(self.use_density(150), "color", {"melanin": 0.3})
         graph = with_hair_color(graph, "under", {"pattern": "none", "underStrength": 0.8, "iridescence": 0.5},
@@ -734,9 +737,7 @@ class ArnoldTest(unittest.TestCase):
         self.assertTrue(look["underside"])
         self.assertAlmostEqual(look["undersideBand"], groomlab_core.UNDERSIDE_BAND, places=6)
         hair = groomlab.create_hair_shader(self.groom, name="undersideHair")
-        iridescence = base_color_sources(hair)[0]
-        self.assertEqual(cmds.nodeType(iridescence), "blendColors")  # the iridescence's mix, last
-        under = cmds.listConnections(iridescence + ".color2", source=True, destination=False)[0]
+        under = base_color_sources(hair)[0]  # the underside's mix, last
         self.assertEqual(under, hair + "_underside_base")
         color = cmds.listConnections(under + ".color1", source=True, destination=False)[0]
         self.assertEqual(cmds.getAttr(color + ".attribute"), "under_color")

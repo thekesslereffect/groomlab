@@ -419,7 +419,7 @@ Curl, Width, HairColor, Clump, Cards...) shape and color them like hair.
   lands elsewhere. A shape is the feather drawn flat instead, in shaft lengths (`along` the shaft
   from its root, `out` from it), so it scales with every shaft it grows on
   (`engine/core/include/groomlab/feather_shape.h`, as text:
-  `{"left": [[along, out], ...], "right": [...], "flow": [{"side": 1, "points": [...]}], "notches": [{"side": -1, "at": 0.4, "width": 0.04}], "down": 0.2}`):
+  `{"left": [[along, out], ...], "right": [...], "flow": [{"side": 1, "points": [...]}], "notches": [{"side": -1, "at": 0.4, "width": 0.04, "depth": 0.4}], "down": 0.2}`):
   - **Outlines** (`left`, `right`): each vane's edge, a smooth curve through its points, from
     where it leaves the shaft (where the vane's barbs begin) to where it ends (past the shaft's tip
     or back on it). Each barb is exactly as long as puts its tip, curled and drooped as designed,
@@ -436,11 +436,11 @@ Curl, Width, HairColor, Clump, Cards...) shape and color them like hair.
     changing root to tip as the params have them. A vane without lines takes the other's. No
     lines: `angle` and `curl` as ever.
   - **Notches** (`notches`): places on a vane's outline (0 its start .. 1 its end, by arc
-    length) where it parts as a V: the barbs whose tips reach the outline near one turn away
-    from it about their roots, their tips staying on the outline, leaving a gap of `width` (a
-    share of the outline's length, 0.04 when left out; 0 a split alone) that closes over three
-    widths either side. The barbs on either side fall into different splits (`clumpId`);
-    `splitAmount` gathers splits only when random `splits` are asked for too.
+    length) where the vane steps narrower and stays so out to the tip, as the notched and
+    emarginated outer primaries of a soaring bird's wingtip do: past the step its barbs are
+    `depth` shorter (a share of their length, 0.4 when left out; 0 none). The step runs `width`
+    along the outline, centered on `at` (a share of the outline's length, 0.04 when left out; 0
+    a sharp step).
   - **Down** (`down`): the down zone runs from the vane's start up to there along the shaft; down
     barbs are `downLength` times the vane's barb there.
   With a shape, `start`, `end`, `length`, `lengthProfile`, `asymmetry` and `down` are its own and
@@ -604,10 +604,11 @@ does. Ctrl+Z and Ctrl+Shift+Z in the window are the host's Undo and Redo.
   one to remove it (three stay). On a design with no drawn shape, a click starts one.
 - **Flow:** draw a stroke out from the shaft: the barbs near it bend along it (blue; its first
   point stays on the shaft). Right-click it to remove it.
-- **Notch:** click the outline for a V gap between the barbs (orange); drag it along the outline,
-  right-click removes it. The notch pressed or added is picked (drawn bold): **Notch width** under
-  the canvas widens it (or the wheel over it), 0 closes it (the vane whole there again: no gap, no
-  split).
+- **Notch:** click the outline where the vane should step narrower out to the tip (a dot on the
+  outline, a tick at each end of the step); drag it along the outline, right-click removes it. The
+  notch pressed or added is picked (drawn bold): **Notch width** under the canvas sets how long
+  the step runs (or the wheel over it; 0 a sharp step), **Notch depth** how much narrower the vane
+  is past it (0 none).
 - **Down:** click or drag where the down zone ends (the dashed line); right-click it for none.
 - **Mirror** draws one vane for both (off: the left drawn on its own, from a copy). **Trace** draws
   the shape from the barbs the design's params grow (`traceFeatherShape`: the outline through
@@ -626,7 +627,9 @@ does. Ctrl+Z and Ctrl+Shift+Z in the window are the host's Undo and Redo.
   seen from below, the vane's side toward the skin, and how far it goes to it: pale flight
   feather undersides, a grey belly side; every host's shading shows it), **Pattern**
   (none, bars, chevrons, spots, a fringe, an eye: its color, count, width, angle) and
-  **Iridescence**. A slider's drag shows its barbs as it goes and is one undo step when released.
+  **Iridescence** (structural color in the highlight alone, the body keeping its own color: it
+  reads over a dark, high-melanin feather, as real iridescent feathers are). A slider's drag
+  shows its barbs as it goes and is one undo step when released.
   Every design is the same feather, its parts set by these controls, not a type picked once: a
   part turned off (count 0, radius or amplitude 0) costs nothing.
 

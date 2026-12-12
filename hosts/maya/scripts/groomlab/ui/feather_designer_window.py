@@ -9,8 +9,9 @@ grows them on one shaft, and its drawn shape over them. The core says what a pre
 every edit (feather_designer.h, through groomlab_core's feather_shape_hit / feather_shape_edit), so
 the canvas edits as the app's does: Outline (drag a handle; click the outline to add one,
 right-click a handle to remove it; on a design with no drawn shape a click starts one), Flow (draw
-a stroke out from the shaft), Notch (click the outline; drag it along; Notch width under the canvas,
-or the wheel, widens the picked one, 0 closes it), Down
+a stroke out from the shaft), Notch (click the outline where the vane steps narrower out to the tip;
+drag it along; Notch width under the canvas, or the wheel, sets how long the picked one's step runs,
+Notch depth how much narrower), Down
 (click or drag the line). Right-click, or Delete over it, removes what is under the pointer (lit).
 Mirror, Trace, Clear. Every drag shows its barbs as it goes and is one undo step when released; Esc
 puts a drag back. Ctrl+Z and Ctrl+Shift+Z in the window are Maya's Undo and Redo.
@@ -41,8 +42,8 @@ HINTS = {
     "Outline": "Drag a handle to shape the vane; click the outline to add a handle, right-click one to remove it. On an "
                "empty canvas, a click starts a feather to shape.",
     "Flow": "Draw a stroke out from the shaft: the barbs near it bend along it. Right-click a flow line to remove it.",
-    "Notch": "Click the outline for a notch, a V gap between the barbs; drag it along, Notch width (or the wheel over it) "
-             "widens it, 0 closes it; "
+    "Notch": "Click the outline where the vane steps narrower out to the tip (a wingtip feather's notch); drag it along, "
+             "Notch width (or the wheel over it) sets how long the step runs, Notch depth how much narrower; "
              "right-click removes it.",
     "Down": "Click or drag where the down ends: the soft fluff from the root up to the line. Right-click it for none.",
 }
@@ -128,6 +129,16 @@ class FeatherCanvas(QtWidgets.QWidget):
         if not self.editable or not 0 <= self.picked_notch < len(_shape_dict(self.shape).get("notches", [])):
             return False
         self._edit("set_notch_width", notch=self.picked_notch, width=float(width))
+        self.update()
+        (self.committed if done else self.edited).emit(self.shape)
+        return True
+
+    def set_notch_depth(self, depth, done=True):
+        """The picked notch's depth (how much narrower the vane is past it; 0 none), as
+        set_notch_width."""
+        if not self.editable or not 0 <= self.picked_notch < len(_shape_dict(self.shape).get("notches", [])):
+            return False
+        self._edit("set_notch_depth", notch=self.picked_notch, depth=float(depth))
         self.update()
         (self.committed if done else self.edited).emit(self.shape)
         return True
@@ -498,15 +509,24 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         self.canvas.edited.connect(self.show_preview)
         self.canvas.committed.connect(self.set_shape)
         left.addWidget(self.canvas, 1)
-        # The picked notch's width (the Notch tool): drag to widen it, 0 closes it.
+        # The picked notch's step (the Notch tool): how long it runs along the outline, and how much
+        # narrower the vane is past it.
         self.notch_width = widgets.SoftSlider(0.04, 0.0, 0.2, minimum=0.0, maximum=0.5, decimals=3, key=None,
                                               label="Notch width")
         self.notch_width.setObjectName("featherNotchWidth")
-        self.notch_width.setToolTip("The picked notch's gap, a share of the outline's length: 0 closes it (click a notch to pick it)")
+        self.notch_width.setToolTip("How long the picked notch's step runs along the outline, a share of its length: 0 a sharp "
+                                    "step (click a notch to pick it)")
         self.notch_width.dragged.connect(lambda v: None if self._filling else self.canvas.set_notch_width(v, done=False))
         self.notch_width.committed.connect(lambda v: None if self._filling else self.canvas.set_notch_width(v))
-        self.canvas.notch_picked.connect(lambda *_: self._fill_notch_width())
         left.addWidget(self.notch_width)
+        self.notch_depth = widgets.SoftSlider(0.4, 0.0, 1.0, minimum=0.0, maximum=1.0, decimals=3, key=None,
+                                              label="Notch depth")
+        self.notch_depth.setObjectName("featherNotchDepth")
+        self.notch_depth.setToolTip("How much narrower the vane is past the picked notch, a share of its barbs' length: 0 none")
+        self.notch_depth.dragged.connect(lambda v: None if self._filling else self.canvas.set_notch_depth(v, done=False))
+        self.notch_depth.committed.connect(lambda v: None if self._filling else self.canvas.set_notch_depth(v))
+        left.addWidget(self.notch_depth)
+        self.canvas.notch_picked.connect(lambda *_: self._fill_notch_width())
         self.hint = widgets.small_label(HINTS["Outline"], role="hint", wrap=True)
         self.hint.setObjectName("featherHint")
         left.addWidget(self.hint)
@@ -744,6 +764,8 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
                     w.setCurrentIndex(max(0, w.findText(v)))
                 elif isinstance(w, widgets.ColorSwatch):
                     w.set_color(v)
+                elif isinstance(w, widgets.RampEditor):
+                    w.setValue(v)
         finally:
             self._filling = False
 
@@ -784,6 +806,13 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
                 w = widgets.ColorSwatch(c["value"])
                 w.picked.connect(lambda rgb, n=name: None if self._filling else self.set_part(n, list(rgb)))
                 block.labeled(c["label"], w)
+            elif kind == "ramp":
+                # A curve root to tip (Angle along, Curl along...): a drag shows its barbs as it goes.
+                block.add(widgets.small_label(c["label"]))
+                w = widgets.RampEditor(c["value"])
+                w.dragged.connect(lambda v, n=name: None if self._filling else self._preview_part(n, v))
+                w.committed.connect(lambda v, n=name: None if self._filling else self.set_part(n, v))
+                block.add(w)
             else:
                 continue
             w.setObjectName("featherPart_" + name)
@@ -823,10 +852,12 @@ class FeatherDesignerPanel(QtWidgets.QWidget):
         notches = _shape_dict(self.canvas.shape).get("notches", [])
         shown = self.canvas.tool == "Notch" and 0 <= self.canvas.picked_notch < len(notches)
         self.notch_width.setVisible(shown)
+        self.notch_depth.setVisible(shown)
         if shown:
             was, self._filling = self._filling, True
             try:
                 self.notch_width.setValue(notches[self.canvas.picked_notch].get("width", 0.04))
+                self.notch_depth.setValue(notches[self.canvas.picked_notch].get("depth", 0.4))
             finally:
                 self._filling = was
 

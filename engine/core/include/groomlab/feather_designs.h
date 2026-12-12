@@ -119,8 +119,9 @@ std::string withFeatherVaneGroup(const std::string& designParams, int groupId);
 //   zone, the shaft) -> ruffle (Noise) -> frizz (Curl) -> unzip (Curl, at the base: unzipMask) ->
 //   color (HairColor) -> pattern (FeatherColor: the pattern, the down's color, iridescence) ->
 //   width (Width) -> merge
-//   shaftLength -> afterfeather (Propagate: the fluff at the base, none at count 0) -> fluff (Curl)
-//   -> fluffFrizz (Noise) -> barbules (Propagate, none at count 0) -> fluffColor (HairColor) ->
+//   shaftLength -> afterShaft (Propagate: the afterfeather's own shaft, one from a point under the
+//   vane's base) -> afterfeather (Propagate: its downy barbs, none at count 0) -> fluff (Curl) ->
+//   fluffFrizz (Noise) -> barbules (Propagate, none at count 0) -> fluffColor (HairColor) ->
 //   fluffWidth (Width) -> merge
 //
 // Each part's controls are exposed params of the Compound (its own values, else its inner node's).
@@ -131,9 +132,9 @@ struct FeatherDesignControl {
     std::string name;         // the exposed param ("count")
     std::string label;        // what the designer shows ("Barbs")
     std::string description;  // its tip
-    std::string kind;         // "float", "int", "bool", "choice" or "color"
+    std::string kind;         // "float", "int", "bool", "choice", "color" or "ramp" (a curve root to tip)
     std::string unit;         // the inner param's unit ("degrees", "fraction", "length"...; "" none)
-    std::string value;        // JSON text: a number, true/false, a choice's name, [r, g, b]
+    std::string value;        // JSON text: a number, true/false, a choice's name, [r, g, b], a ramp's keys
     std::vector<std::string> choices;              // a choice's
     std::optional<double> min, max;                // the most it takes
     std::optional<double> softMin, softMax;        // where a slider runs

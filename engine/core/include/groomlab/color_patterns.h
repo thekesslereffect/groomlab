@@ -5,11 +5,13 @@
 // bands along a strand (agouti, ticked, tipped and shaded fur), the feather laid flat (vane
 // space: where every barb point sits in its feather's own 2D space, from the channels Propagate
 // writes) with the patterns drawn there (bars, chevrons, spots, an edge fringe, eye spots), and
-// the iridescent tint every host's hair shading applies from the view's angle to the fiber.
+// the iridescent tint every host's hair shading gives the highlight from the view's angle to the
+// fiber.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -69,11 +71,17 @@ Vec3f iridescenceRootNormal(const StrandSet& strands, std::size_t i, const Scalp
 // One point in vane space: `side` -1 the left vane, +1 the right one (seen from the vane's top,
 // the tip up), 0 around the shaft (plumes, down) or the shaft itself; `along` its place along its
 // barb (0 at the shaft .. 1 at the barb's tip, the vane's edge); `barb` false for a shaft.
+// `growth` is when the point grew, in feather lengths: a feather grows tip first, each barb from
+// its tip in to the shaft, so a point grew later the nearer the root its barb meets the shaft and
+// the nearer the shaft it sits (its barb's root's u plus its way out along the barb, laid flat).
+// Lines of one growth are where a real feather's bars lie: chevrons along the barbs, their point
+// to the tip. NaN when not known: u then (straight across).
 struct VanePoint {
     float u = 0.0f, v = 0.0f;
     int side = 0;
     float along = 0.0f;
     bool barb = false;
+    float growth = std::numeric_limits<float>::quiet_NaN();
 };
 
 // Reads vane space off a strand set (the channels bound once; the set must outlive it).
@@ -127,7 +135,8 @@ struct VanePatternParams {
     float width = 0.4f;       // bars, chevrons, spots: the share of each period the shape takes;
                               // eye: its diameter as a share of the feather's length; fringe: the
                               // share of each barb (from its tip)
-    float angle = 0.0f;       // radians: bars' tilt from straight across; chevrons' arms
+    float angle = 0.0f;       // radians: bars' tilt (mirrored on the two vanes) from the lines they
+                              // grew along; chevrons' arms
     float sharpness = 0.7f;   // 0 soft edges .. 1 hard ones
     float offset = 0.7f;      // along the feather (0 root .. 1 tip): shifts bars and spots; the eye's center
     Ramp profile = Ramp::constant(1.0f);  // across a shape, its center (0) to its edge (1)
@@ -162,8 +171,10 @@ std::array<float, 2> vaneTextureCoordinates(const VanePoint& point, bool perSide
 // the vane's): `color`'s hue turned by `shift` turns times that, its saturation and value kept.
 // Every host's hair shading computes the same (the app's hair_lookdev.frag, the viewport's
 // groomLabHairColor and card fragments, the Arnold network create_hair_shader builds as a ramp
-// of five keys of it), mixed into the fiber's color and its highlight's tint by the strands'
-// iridescence channel.
+// of five keys of it), mixed into the highlight's tint by the strands' iridescence channel: the
+// highlight only, the fiber keeping its own color, as a real iridescent feather's dark barbules
+// do (the color lives in the sheen, gone off the highlight's angle). So it reads best over a
+// dark, high-melanin color.
 std::array<float, 3> iridescentTint(const std::array<float, 3>& color, float shift, float grazing);
 
 }  // namespace groomlab

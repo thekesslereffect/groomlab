@@ -639,7 +639,7 @@ GroomLab menu's Export, Simulate, Add, Review and Utilities items, bound in `act
 | `card_view` | `cap` (false), `coverage` (false), `measure` (true), `space` | the cards view (Maya's compare_cards, card_display): the cards as a mesh (atlas UVs, the strands' normals, the aoWorld set, the groomLabTint colors), with `cap` the hair cap (the scalp lifted by scalpCapLift), and the bake to texture them with: `{"meshes": {"cards", "scalpCap"?}, "bake": {"prefix", "preview"} or null (its preview made from the maps for another host's bake), "stale", "cards", "triangles", "coverage"}`; with `coverage` (Coverage error, card_coverage.h) the cards measured unless the last measure is theirs (`measure` false: a live stroke's, never), the cards mesh's `coverageError` colors (each card its error's color) and `"coverage"`: the measure's JSON with its `"text"` (null without); no Cards node making cards: `state` |
 | `preset_graph` | `name` or `path` | a preset's graph fitted to the session's scalp (presetGraphJson), nothing changed: `{"preset", "graph"}` |
 | `feather_designs` | `node` ("" the first) | the Feather Designer's: the graph's Grow Feathers nodes, node `node`'s designs, the Grow Feathers node each Feather Design node is wired into and how long its shafts are (graph_inserts.h featherDesignsNodes, featherDesignsIn, featherShaftLength): `{"nodes", "node", "designs": [{"name", "id", "weight", "params", "mapParam", "shape"}], "growers": {design: node}, "pickBy", "shaftLength"}` |
-| `feather_canvas` | `op`, `shape` (feather_shape.h text, "" none), the op's own | no session: the Feather Designer canvas's core work (feather_designer.h): hit (`at` [along, x], `reach`: `{"part", "side", "index", "point", "share"}`), outline (`side`: `{"points"}`), outline_point (`side`, `share`: `{"point"}`), outline_share (`side`, `at`: `{"share"}`), flow_curves (`{"curves"}`: each flow line's smooth curve, from the shaft), mirrored, starter, controls (`params`, `length`: `{"controls"}`, a standard design's part by part, [] another's), preview (`params`, `length`, `control` and `value` as a scrub shows it: `{"lines", "kinds", "colors", "error"}`), trace (`params`, `length`, `handles`: `{"shape"}`), and the edits move_outline_point, add_outline_point, remove_outline_point, add_flow_line (`stroke`), move_flow_point, remove_flow_line, add_notch, move_notch, set_notch_width, remove_notch, set_down, set_mirrored: `{"shape", "made", "changed"}` |
+| `feather_canvas` | `op`, `shape` (feather_shape.h text, "" none), the op's own | no session: the Feather Designer canvas's core work (feather_designer.h): hit (`at` [along, x], `reach`: `{"part", "side", "index", "point", "share"}`), outline (`side`: `{"points"}`), outline_point (`side`, `share`: `{"point"}`), outline_share (`side`, `at`: `{"share"}`), flow_curves (`{"curves"}`: each flow line's smooth curve, from the shaft), mirrored, starter, controls (`params`, `length`: `{"controls"}`, a standard design's part by part, [] another's), preview (`params`, `length`, `control` and `value` as a scrub shows it: `{"lines", "kinds", "colors", "error"}`), trace (`params`, `length`, `handles`: `{"shape"}`), and the edits move_outline_point, add_outline_point, remove_outline_point, add_flow_line (`stroke`), move_flow_point, remove_flow_line, add_notch, move_notch, set_notch_width, set_notch_depth, remove_notch, set_down, set_mirrored: `{"shape", "made", "changed"}` |
 | `feather_groups` | | the feather designs' groom groups and the guide groups growing a feather per guide (graph_inserts.h featherGroups, featherGuideGroups): `{"groups" {name: id}, "guideGroups"}` |
 | `set_guides` `group` | `target` "hierarchy" | new guides (ids 0) join this guide group, a root group made when missing (Maya's guides_from_curves group=); with `keepMissing` the others stay |
 | `bake_to_guides` | `node` ("" the output), `group` ("baked"), `density` (1) | Bake Node to Guides (Maya's groomLabGuides -fromNode): the node evaluated with the inputs as they are now, each of its strands (or guides) a primary guide of root group `group` (made when new, added to otherwise; a child group is refused), one undo step: `{"node", "group", "guides", "ids", "undo"}` |
@@ -999,8 +999,9 @@ else `groomlab_color`, over no melanin) when `colorsByRgb` or `colorBlends` (any
 else the pigment's (the strands' melanin and melaninRedness, the dye; 0.35 and 0.2 without the
 channels); iridescence as
 create_hair_shader's network (a five-key ramp of the structural color by |cos| of the angle
-between the view and the root normal, over the RGB by the `iridescence` attribute). Two Material
-Outputs: Cycles' and EEVEE's.
+between the view and the root normal) in the highlight alone: a reflection-only Hair BSDF in the
+ramp's color, by the `iridescence` attribute times the specular tint, added over Cycles' Principled
+Hair (the RGB stays its own). Two Material Outputs: Cycles' and EEVEE's.
 
 Results (average hair color, Cycles / Arnold, 400 px, watermark masked; tipped_fur and wool were
 presets then): hair_basics 0.99-1.01,
@@ -1017,8 +1018,11 @@ What is approximated:
   tipped_fur 1.24-1.27, wool 1.20-1.22 of Arnold's average; no highlight.
 - **A specular below 0.2** (Arnold tint under 2/3): Principled Hair's own highlight cannot be
   dimmed, so the hair is a little shinier than Arnold's (wool, specular 0.1: 8% brighter).
-- **Iridescence** tints Arnold's highlight with the structural color too; Principled Hair's
-  highlight stays white (feathers_iridescent: red 25% brighter).
+- **Iridescence** tints Arnold's one highlight with the structural color; Principled Hair's own
+  highlight cannot be tinted, so Cycles adds a colored one over its white one (a Hair BSDF's
+  reflection, not fitted to Arnold's: the sheen a little brighter). The feathers_iridescent ratio
+  above was measured when both tinted the base color too. EEVEE shows no highlight, so no
+  iridescence.
 - The fit is Arnold 7.0's standard_hair (Maya 2022's MtoA) at roughness 0.15-0.45 (HairColor
   roughness 0.1-0.9); outside that the formulas extrapolate.
 - Blender's default view transform (AgX) is not the PNG kick writes: compare with Standard (or the

@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -648,6 +649,7 @@ TEST(FeatherParts, EveryDesignHasTheSameControlsPartByPart) {
         if (c.kind == "float" || c.kind == "int") EXPECT_TRUE(v.is_number()) << c.name;
         else if (c.kind == "bool") EXPECT_TRUE(v.is_boolean()) << c.name;
         else if (c.kind == "color") EXPECT_TRUE(v.is_array() && v.size() == 3) << c.name;
+        else if (c.kind == "ramp") EXPECT_NO_THROW(rampFromJson(c.value)) << c.name;
         else if (c.kind == "choice") EXPECT_NE(std::find(c.choices.begin(), c.choices.end(), v.get<std::string>()), c.choices.end()) << c.name;
         else ADD_FAILURE() << c.name << " is a " << c.kind;
     }
@@ -682,6 +684,20 @@ TEST(FeatherParts, EveryDesignHasTheSameControlsPartByPart) {
     EXPECT_THROW(withFeatherDesignValue(plain, "nope", "1"), GraphError);
     EXPECT_TRUE(isStandardFeatherDesign(made));
 
+    // The curves along the shaft are controls too: the vane's own, set as a ramp's keys.
+    for (const char* curve : {"angleProfile", "curlProfile", "lengthProfile", "shaftWidthProfile"}) {
+        const auto it = std::find_if(controls.begin(), controls.end(), [&](const FeatherDesignControl& c) { return c.name == curve; });
+        ASSERT_NE(it, controls.end()) << curve;
+        EXPECT_EQ(it->kind, "ramp") << curve;
+    }
+    ASSERT_TRUE(controlNamed(controls, "angleProfile", &v));
+    EXPECT_NEAR(rampFromJson(v.dump())(0.0f), 1.2f, 1e-5f);  // (the vane's: barbs stand out at the base)
+    made = withFeatherDesignValue(made, "angleProfile", "[[0, 0.5], [1, 0.5]]");
+    ASSERT_TRUE(controlNamed(featherDesignControls(made), "angleProfile", &v));
+    EXPECT_NEAR(rampFromJson(v.dump())(0.3f), 0.5f, 1e-5f);
+    EXPECT_TRUE(isStandardFeatherDesign(made));
+    EXPECT_THROW(withFeatherDesignValue(plain, "angleProfile", "3"), GraphError);
+
     // A part turned on grows: the afterfeather adds fluff, down adds down barbs; off parts leave the
     // feather as it was.
     auto lines = [](const std::string& params) { return featherDesignPreview(params, std::nullopt, 1.0f).lines.size(); };
@@ -689,6 +705,30 @@ TEST(FeatherParts, EveryDesignHasTheSameControlsPartByPart) {
     ASSERT_GT(base, 0u);
     EXPECT_GT(lines(withFeatherDesignValue(plain, "fluffCount", "12")), base);
     EXPECT_GT(lines(withFeatherDesignValue(plain, "down", "0.3")), base);
+}
+
+TEST(FeatherParts, TheAfterfeatherIsASecondFeatherFromOnePoint) {
+    // The afterfeather grows as a real one does: a small second feather from one point under the
+    // vane's base, its downy barbs along its own short shaft (the hyporachis), Reach that shaft's
+    // length; not fluff all along the feather's own shaft.
+    const std::string plain = standardFeatherDesignParams();
+    auto rootsAlong = [](const std::string& params) {
+        const FeatherPreview p = featherDesignPreview(params, std::nullopt, 1.0f);
+        std::vector<float> out;
+        for (std::size_t i = 0; i < p.lines.size(); ++i) {
+            if (!p.vane[i] && !p.lines[i].empty()) out.push_back(p.lines[i].front()[0]);  // (barbules none: its barbs kept as shafts)
+        }
+        return out;
+    };
+    const std::string fluffy = withFeatherDesignValue(plain, "fluffCount", "12");
+    for (const float reach : {0.3f, 0.15f}) {
+        const std::vector<float> roots = rootsAlong(withFeatherDesignValue(fluffy, "fluffReach", std::to_string(reach)));
+        ASSERT_GT(roots.size(), 20u) << reach;
+        const auto [low, high] = std::minmax_element(roots.begin(), roots.end());
+        EXPECT_GT(*low, 0.08f) << "from its point at the vane's base, not the root";
+        EXPECT_LT(*high, 0.1f + 1.15f * reach) << "no further up than its own shaft reaches";
+        EXPECT_GT(*high, 0.1f + 0.6f * reach) << "along its own shaft";
+    }
 }
 
 TEST(FeatherParts, EveryFeatherPresetIsADesignsStartingValues) {

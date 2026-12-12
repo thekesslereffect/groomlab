@@ -10,7 +10,7 @@ grows them on one shaft, and its drawn shape over them. The core says what a pre
 every edit (feather_designer.h, through the helper's feather_canvas), so the canvas edits as every
 host's: Outline (drag a handle; click the outline to add one; on a design with no drawn shape a
 click starts one), Flow (draw a stroke out from the shaft), Notch (click the outline; drag it
-along, the wheel over it widens it), Down (click or drag the line). A right-click, or Delete over
+along, the wheel over it lengthens its step), Down (click or drag the line). A right-click, or Delete over
 it, removes what is under the pointer; Esc puts a drag back. Mirror, Trace, Clear. A drag shows its
 barbs as it goes and is one undo step when released.
 
@@ -49,9 +49,9 @@ TOOLS = (("Outline", "Drag a handle to shape the vane; click the outline to add 
                      "it. On an empty canvas, a click starts a feather to shape."),
          ("Flow", "Draw a stroke out from the shaft: the barbs near it bend along it. Right-click a flow line to "
                   "remove it."),
-         ("Notch", "Click the outline for a notch, a V gap between the barbs; drag it along, Notch width (or the wheel "
-                   "over it) widens it, 0 closes it; "
-                   "it, right-click removes it."),
+         ("Notch", "Click the outline where the vane steps narrower out to the tip (a wingtip feather's notch); drag "
+                   "it along, Notch width (or the wheel over it) sets how long the step runs, Notch depth how much "
+                   "narrower; right-click removes it."),
          ("Down", "Click or drag where the down ends: the soft fluff from the root up to the line. Right-click it for "
                   "none."))
 HINTS = dict(TOOLS)
@@ -92,6 +92,7 @@ class Model(object):
         self.part = None         # (control, value) being scrubbed or picked (set when it settles)
         self.picked_notch = -1   # the notch last pressed or added: the one Notch width sets
         self.notch_scrub = None  # a Notch width being scrubbed (the shape shown; set when it settles)
+        self.depth_scrub = None  # a Notch depth being scrubbed (likewise)
         self.status = ""
         self.shape = ""
         self.curves = {}         # side -> the outline's curve [(along, out)]
@@ -110,7 +111,7 @@ class Model(object):
 
     def busy(self):
         return self.drag is not None or self.stroke is not None or self.share is not None or self.part is not None \
-            or self.notch_scrub is not None
+            or self.notch_scrub is not None or self.depth_scrub is not None
 
     def design(self):
         return self.designs[self.selected] if 0 <= self.selected < len(self.designs) else None
@@ -426,6 +427,27 @@ def set_notch_width(width, done=True):
     return set_shape(shape)
 
 
+def picked_notch_depth():
+    """The picked notch's depth (None: none picked)."""
+    notches = json.loads(model.shape).get("notches", []) if model.shape else []
+    return notches[model.picked_notch].get("depth", 0.4) if 0 <= model.picked_notch < len(notches) else None
+
+
+def set_notch_depth(depth, done=True):
+    """The picked notch's depth (how much narrower the vane is past it; 0 none), as set_notch_width."""
+    if model.design() is None or picked_notch_depth() is None:
+        return False
+    shape = _canvas("set_notch_depth", shape=model.shape, notch=model.picked_notch, depth=float(depth))["shape"]
+    if not done:
+        model.depth_scrub = float(depth)
+        set_shape_shown(shape)
+        if time.time() - model.previewed > PREVIEW_EVERY:
+            grow()
+        return True
+    model.depth_scrub = None
+    return set_shape(shape)
+
+
 def set_part(control, value):
     """The picked design's control `control` (the core's featherDesignControls name) set to `value`."""
     d = model.design()
@@ -462,6 +484,9 @@ def settle():
     if model.notch_scrub is not None:
         width, model.notch_scrub = model.notch_scrub, None
         set_notch_width(width)
+    if model.depth_scrub is not None:
+        depth, model.depth_scrub = model.depth_scrub, None
+        set_notch_depth(depth)
     if model.part is not None:
         (control, value), model.part = model.part, None
         if value != next((c["value"] for c in model.controls if c["name"] == control), None):
@@ -587,6 +612,57 @@ def _color_rests():
     settle()
     _redraw()
     return None
+
+
+# A curve control (Angle along, Curl along...): its curve kept in a Float Curve node (graph_tree's
+# ramps) that the curve preview opens in Blender's curve editor; each change shown at once, set
+# when the editing rests (_curve_rests).
+_curve_seen = {}  # control -> its curve's points as last looked at
+
+
+def _part_curve(c):
+    """The Float Curve node holding curve control `c`, its value written while not edited here."""
+    from . import graph_tree
+    curve = graph_tree.ramp_curve("featherDesigner|" + c["name"], create=True)
+    if not graph_tree.ramp_changed(curve) and curve.get("gl_value") != json.dumps(c["value"]):
+        graph_tree.write_ramp_curve(curve, c["value"])
+        _curve_seen.pop(c["name"], None)
+    return curve
+
+
+def _curve_rests():
+    """Curves edited in Blender's curve editor: a change grows the barbs, a curve left alone a
+    moment sets its control (one undo step per edit, not one per move)."""
+    from . import graph_tree
+    busy = False
+    for c in model.controls:
+        if c["kind"] != "ramp":
+            continue
+        curve = graph_tree.ramp_curve("featherDesigner|" + c["name"])
+        if curve is None or not graph_tree.ramp_changed(curve):
+            continue
+        busy = True
+        points = json.dumps(graph_tree._curve_points(curve))
+        if _curve_seen.get(c["name"]) != points:  # still moving: shown, not set
+            _curve_seen[c["name"]] = points
+            model.part = (c["name"], graph_tree.ramp_value(curve))
+            grow()
+        else:  # at rest: set
+            value = graph_tree.ramp_value(curve)
+            curve["gl_written"] = points
+            curve["gl_value"] = json.dumps(value)
+            model.part = None
+            set_part(c["name"], value)
+        _redraw()
+    _curve_rests.idle = 0 if busy else getattr(_curve_rests, "idle", 0) + 1
+    return 0.3 if _curve_rests.idle < 200 else None  # (stops a minute after the last edit)
+
+
+def _watch_curves():
+    """A curve preview pressed: its edits watched (_curve_rests)."""
+    _curve_rests.idle = 0
+    if not bpy.app.timers.is_registered(_curve_rests):
+        bpy.app.timers.register(_curve_rests, first_interval=0.3)
 
 
 def _name_value():
@@ -967,14 +1043,23 @@ def content(layout, context):
     layout.add(FeatherCanvas("featherCanvas", (x0, canvas_top - ch, cw, ch)))
     hint_y = canvas_top - ch - gap
     if model.tool == "Notch" and picked_notch_width() is not None:
-        # The picked notch's width: drag to widen it, 0 closes it.
+        # The picked notch's step: how long it runs along the outline, how much narrower the vane is past it.
         width = _Value("Notch width", "FLOAT",
                        lambda: model.notch_scrub if model.notch_scrub is not None else picked_notch_width(),
                        lambda v: set_notch_width(min(max(float(v), 0.0), 0.5), done=False),
-                       "The picked notch's gap, a share of the outline's length: 0 closes it (click a notch to pick it)",
+                       "How long the picked notch's step runs along the outline, a share of its length: 0 a sharp step "
+                       "(click a notch to pick it)",
                        (0.0, 0.2))
         width.text = lambda v=None: "%.3f" % (width.get() if v is None else v)
-        layout.add(uikit.Slider("featherNotchWidth", (x0, hint_y - row, min(cw, 260 * s), row), width))
+        depth = _Value("Notch depth", "FLOAT",
+                       lambda: model.depth_scrub if model.depth_scrub is not None else picked_notch_depth(),
+                       lambda v: set_notch_depth(min(max(float(v), 0.0), 1.0), done=False),
+                       "How much narrower the vane is past the picked notch, a share of its barbs' length: 0 none",
+                       (0.0, 1.0))
+        depth.text = lambda v=None: "%.3f" % (depth.get() if v is None else v)
+        half = min(cw, 520 * s) / 2 - gap / 2
+        layout.add(uikit.Slider("featherNotchWidth", (x0, hint_y - row, half, row), width))
+        layout.add(uikit.Slider("featherNotchDepth", (x0 + half + gap, hint_y - row, half, row), depth))
         hint_y -= row + gap
     import textwrap
     lines = textwrap.wrap(HINTS[model.tool], max(20, int(cw / (6.0 * s))))
@@ -1071,6 +1156,13 @@ def content(layout, context):
                     layout.add(uikit.Label(wid + ":label", (r[0] + 9 * s, r[1], r[2] * 0.5, r[3]), c["label"]))
                     layout.add(uikit.ColorSwatch(wid, (r[0] + r[2] - 56 * s, r[1] + 3 * s, 56 * s, r[3] - 6 * s),
                                                  _PartColor(c), _open_part_color))
+                elif c["kind"] == "ramp":
+                    from . import drawn
+                    layout.add(uikit.Label(wid + ":label", take(row * 0.8), c["label"]))
+                    curve = drawn.CurvePreview(wid, take(row * 2.4), _part_curve(c), "mapping")
+                    curve.tooltip = c["description"] + " (click to edit the curve)"
+                    curve.press = lambda win, context, event, w=curve: (_watch_curves(), drawn.CurvePreview.press(w, win, context, event))[1]
+                    layout.add(curve)
     if model.status:
         for i, line in enumerate(textwrap.wrap(model.status, max(20, int(sw / (6.0 * s))))[:4]):
             lab = uikit.Label("status:%d" % i, take(14 * s), line)

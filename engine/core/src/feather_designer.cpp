@@ -232,8 +232,14 @@ float featherOutlineShare(const FeatherShape& shape, int side, const CanvasPoint
 
 void setFeatherNotchWidth(FeatherShape& shape, int notch, float width) {
     if (notch >= 0 && notch < static_cast<int>(shape.notches.size())) {
-        // (A hair's width from 0 is 0: a notch closed, as a slider or the wheel steps down to it.)
+        // (A hair's width from 0 is 0: a step at once, as a slider or the wheel steps down to it.)
         shape.notches[static_cast<std::size_t>(notch)].width = std::isfinite(width) && width >= 0.001f ? std::min(width, 0.5f) : 0.0f;
+    }
+}
+
+void setFeatherNotchDepth(FeatherShape& shape, int notch, float depth) {
+    if (notch >= 0 && notch < static_cast<int>(shape.notches.size())) {
+        shape.notches[static_cast<std::size_t>(notch)].depth = std::isfinite(depth) && depth >= 0.001f ? std::min(depth, 1.0f) : 0.0f;
     }
 }
 

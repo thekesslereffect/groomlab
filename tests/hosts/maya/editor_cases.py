@@ -1249,7 +1249,7 @@ class GraphEditorTest(unittest.TestCase):
             self.assertTrue(panel.set_mirror(False))
             self.assertIn("left", json.loads(canvas.shape))
             self.assertFalse(panel.mirror.isChecked())
-            # A notch picked (the Notch tool): Notch width widens it, 0 closes it.
+            # A notch picked (the Notch tool): Notch width sets how long its step runs, Notch depth how deep.
             import groomlab_core
             panel.set_tool("Notch")
             self.assertTrue(panel.notch_width.isHidden())  # none picked
@@ -1262,8 +1262,14 @@ class GraphEditorTest(unittest.TestCase):
             panel.refresh()
             self.assertEqual(json.loads(groomlab.feather_design_shape(self.groom, node, panel._design()))["notches"][0]["width"], 0.0)
             self.assertEqual(panel.notch_width.value(), 0.0)
+            self.assertFalse(panel.notch_depth.isHidden())
+            self.assertTrue(canvas.set_notch_depth(0.7))
+            panel.refresh()
+            self.assertAlmostEqual(json.loads(groomlab.feather_design_shape(self.groom, node, panel._design()))["notches"][0]["depth"], 0.7, places=5)
+            self.assertAlmostEqual(panel.notch_depth.value(), 0.7, places=5)
             panel.set_tool("Outline")
             self.assertTrue(panel.notch_width.isHidden())
+            self.assertTrue(panel.notch_depth.isHidden())
             # The designs.
             self.assertTrue(panel.add_design("flight"), panel.status.text())
             self.assertEqual(panel.designs[panel.selected]["name"], "flight")
@@ -1307,6 +1313,12 @@ class GraphEditorTest(unittest.TestCase):
             self.assertFalse(panel.set_part("pattern", "stripes"))  # not one of its choices
             self.assertTrue(panel.set_part("dye", [0.8, 0.2, 0.1]))
             self.assertAlmostEqual(value("dye")[0], 0.8, places=5)
+            # The curves along the shaft: a ramp editor each, set as keys.
+            from groomlab.ui import widgets
+            for curve in ("angleProfile", "curlProfile", "lengthProfile", "shaftWidthProfile"):
+                self.assertIsInstance(panel.part_control(curve), widgets.RampEditor, curve)
+            self.assertTrue(panel.set_part("angleProfile", [[0, 0.5], [1, 0.5]]), panel.status.text())
+            self.assertEqual([list(k)[:2] for k in panel.part_control("angleProfile").keys], [[0, 0.5], [1, 0.5]])
             self.assertTrue(panel.trace())
             drawn = groomlab.feather_design_shape(self.groom, node, "feather")
             self.assertTrue(panel.start_from("flight"), panel.status.text())

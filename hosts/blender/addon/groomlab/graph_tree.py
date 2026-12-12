@@ -955,10 +955,15 @@ def _ramp_name(key):
 
 def ramp_node(node, param, create=False):
     """The Float Curve node whose curve is this ramp param (None: not made yet)."""
+    return ramp_curve(_ramp_key(node, param), create)
+
+
+def ramp_curve(key, create=False):
+    """The Float Curve node kept under `key` (a ramp param's, or another window's curve: the Feather
+    Designer's parts), None while not made."""
     t = _ramp_tree(create)
     if t is None:
         return None
-    key = _ramp_key(node, param)
     name = _ramp_name(key)
     c = t.nodes.get(name)
     if c is None and create:
@@ -1043,7 +1048,11 @@ def write_ramp(node, param, value):
     curve editor has no handles to drag, so a key the value makes a corner (a slope each side) is a
     Vector point there, any other key an automatic one (a key's own slope both sides shows as
     automatic; kept while the curve is not edited in Blender)."""
-    curve = ramp_node(node, param, create=True)
+    write_ramp_curve(ramp_node(node, param, create=True), value)
+
+
+def write_ramp_curve(curve, value):
+    """write_ramp's curve: `value` in the Float Curve node `curve`."""
     keys, linear = ramp_keys(value)
     if not keys:
         keys = [(0.0, 1.0)]

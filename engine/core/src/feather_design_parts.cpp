@@ -35,15 +35,23 @@ const DesignControl kParts[] = {
     {"Shaft", "shaftLengthRandom", "shaftLength.randomness", "Length random", "How much the shafts' lengths vary, 0-1"},
     {"Shaft", "shaftWidth", "vane.shaftWidth", "Width", "The shaft's (rachis') width at its root, scene units (0: none)"},
     {"Shaft", "keepShaft", "vane.keepShaft", "Show shaft", "The shaft grows with the barbs"},
+    {"Shaft", "shaftWidthProfile", "vane.shaftWidthProfile", "Width along",
+     "The shaft's width from root to tip (times Width): a real one tapers to the tip"},
     {"Shaft", "barbStart", "vane.start", "Barbs from", "Where along the shaft the barbs start, 0-1 (a drawn outline: where it starts)"},
     {"Shaft", "barbEnd", "vane.end", "Barbs to", "Where along the shaft the barbs end, 0-1 (a drawn outline: where it ends)"},
 
     {"Vane", "sides", "vane.sides", "Sides", "Which sides the barbs grow on: both (a vane), one, or around the shaft (a plume)"},
     {"Vane", "count", "vane.count", "Barbs", "Barbs on each side"},
     {"Vane", "barbLength", "vane.length", "Barb length", "How long the barbs are, a fraction of the shaft (a drawn outline sets it)"},
+    {"Vane", "lengthProfile", "vane.lengthProfile", "Length along",
+     "The barbs' length from root to tip (times Barb length): the vane's outline when none is drawn"},
     {"Vane", "asymmetry", "vane.asymmetry", "Asymmetry", "The left vane shorter than the right (a flight feather), 0-1"},
     {"Vane", "angle", "vane.angle", "Angle", "The barbs' angle from the shaft, degrees (flow lines bend it)"},
-    {"Vane", "curl", "vane.curl", "Curl", "How far the barbs curve toward the tip within the vane, degrees"},
+    {"Vane", "angleProfile", "vane.angleProfile", "Angle along",
+     "The barbs' angle from root to tip (times Angle): real barbs stand out more at the base"},
+    {"Vane", "curl", "vane.curl", "Curl",
+     "How far the barbs curve within the vane, degrees: toward the tip, or away from it below 0"},
+    {"Vane", "curlProfile", "vane.curlProfile", "Curl along", "The barbs' curl from root to tip (times Curl)"},
     {"Vane", "lift", "vane.lift", "Lift", "How far the barbs rise out of the vane at the shaft, degrees"},
     {"Vane", "droop", "vane.droop", "Droop", "How far the barbs bend down out of the vane over their length, degrees (a cupped vane)"},
     {"Vane", "splits", "vane.splits", "Splits", "About how many groups each vane parts into (0: none)"},
@@ -65,9 +73,11 @@ const DesignControl kParts[] = {
     {"Down", "downColor", "pattern.downColor", "Color", "The down's color"},
     {"Down", "downColorAmount", "pattern.downStrength", "Color amount", "How much of the down's color it takes, 0-1"},
 
-    {"Afterfeather", "fluffCount", "afterfeather.count", "Barbs", "Barbs of the fluff at the feather's base on each side (0: none)"},
-    {"Afterfeather", "fluffLength", "afterfeather.length", "Length", "How long the fluff's barbs are, a fraction of the shaft"},
-    {"Afterfeather", "fluffReach", "afterfeather.end", "Reach", "How far up the shaft the fluff grows, 0-1"},
+    {"Afterfeather", "fluffCount", "afterfeather.count", "Barbs",
+     "Barbs on each side of the afterfeather, the small downy second feather under the vane's base (0: none)"},
+    {"Afterfeather", "fluffLength", "afterfeather.length", "Length", "How long its barbs are, a fraction of its own shaft"},
+    {"Afterfeather", "fluffReach", "afterShaft.length", "Reach",
+     "How far up the feather it reaches: its own shaft's length, a fraction of the feather's"},
     {"Afterfeather", "fluffCurl", "fluff.radius", "Curl", "The fluff curled, scene units"},
     {"Afterfeather", "fluffFrizz", "fluffFrizz.amplitude", "Frizz", "Noise on the fluff, scene units"},
     {"Afterfeather", "barbules", "barbules.count", "Barbules", "Tiny barbs on each of the fluff's barbs (0: none)"},
@@ -150,29 +160,37 @@ json standardDefinition() {
               {"iridescenceColor", json::array({0.04, 0.45, 0.12})}, {"iridescenceShift", 0.22}, {"iridescenceOn", "all"}}, 7, 0),
         node("width", "Width", {{"width", 0.004}, {"profile", json::array({json::array({0, 1}), json::array({1, 0.3})})},
                                 {"randomness", 0.0}, {"tipTaper", 0.0}}, 8, 0),
+        // The afterfeather: a small second feather from one point under the vane's base (where the
+        // quill meets the vane), its own shaft (the hyporachis) running up under the vane, its
+        // downy barbs on both sides of that.
+        node("afterShaft", "Propagate",
+             {{"sides", "right"}, {"count", 1}, {"start", 0.1}, {"end", 0.1}, {"segments", 8}, {"length", 0.38},
+              {"lengthProfile", json::array({json::array({0, 1}), json::array({1, 1})})}, {"angle", 8.0}, {"curl", 0.0},
+              {"lift", -12.0}, {"droop", 0.0}, {"lengthRandom", 0.1}, {"angleRandom", 6.0}, {"keepShaft", false}}, 2, 1),
         node("afterfeather", "Propagate",
-             {{"shaftWidth", 0.0}, {"sides", "both"}, {"count", 0}, {"start", 0.0}, {"end", 0.48}, {"segments", 24}, {"length", 0.22},
+             {{"shaftWidth", 0.0}, {"sides", "both"}, {"count", 0}, {"start", 0.0}, {"end", 1.0}, {"segments", 24}, {"length", 0.6},
               {"lengthProfile", json::array({json::array({0, 0.7}), json::array({0.4, 1}), json::array({0.75, 0.6}), json::array({1, 0.1})})},
-              {"angle", 60.0}, {"curl", 25.0}, {"lift", 10.0}, {"droop", 15.0}, {"splits", 8.0}, {"splitAmount", 0.25},
-              {"lengthRandom", 0.35}, {"angleRandom", 25.0}, {"keepShaft", false}}, 2, 1),
-        node("fluff", "Curl", {{"radius", 0.004}, {"frequency", 5.93}, {"randomness", 0.8}}, 3, 1),
-        node("fluffFrizz", "Noise", {{"amplitude", 0.02}, {"frequency", 15.8}, {"profile", json::array({json::array({0, 0.1}), json::array({1, 1})})}}, 4, 1),
+              {"angle", 45.0}, {"curl", 25.0}, {"lift", 10.0}, {"droop", 15.0}, {"splits", 8.0}, {"splitAmount", 0.25},
+              {"lengthRandom", 0.35}, {"angleRandom", 25.0}, {"keepShaft", false}}, 3, 1),
+        node("fluff", "Curl", {{"radius", 0.004}, {"frequency", 5.93}, {"randomness", 0.8}}, 4, 1),
+        node("fluffFrizz", "Noise", {{"amplitude", 0.02}, {"frequency", 15.8}, {"profile", json::array({json::array({0, 0.1}), json::array({1, 1})})}}, 5, 1),
         node("barbules", "Propagate",
              {{"sides", "both"}, {"count", 0}, {"start", 0.1}, {"segments", 2}, {"length", 0.025},
               {"lengthProfile", json::array({json::array({0, 1}), json::array({1, 0.5})})}, {"angle", 30.0}, {"curl", 0.0},
-              {"droop", 0.0}, {"lengthRandom", 0.6}, {"angleRandom", 25.0}, {"keepShaft", true}}, 5, 1),
+              {"droop", 0.0}, {"lengthRandom", 0.6}, {"angleRandom", 25.0}, {"keepShaft", true}}, 6, 1),
         node("fluffColor", "HairColor",
              {{"melanin", 0.12}, {"redness", 0.15}, {"dye", json::array({0.9, 0.85, 0.6})}, {"melaninRandom", 0.08},
-              {"specular", 0.15}, {"roughness", 0.7}}, 6, 1),
+              {"specular", 0.15}, {"roughness", 0.7}}, 7, 1),
         node("fluffWidth", "Width", {{"width", 0.0012}, {"profile", json::array({json::array({0, 1}), json::array({1, 0.15})})},
-                                     {"randomness", 0.0}, {"tipTaper", 0.0}}, 7, 1),
+                                     {"randomness", 0.0}, {"tipTaper", 0.0}}, 8, 1),
         node("merge", "Merge", json::object(), 9, 0),
     });
     json links = json::array({
         link("shafts", "shaftLength", "strands"), link("shaftLength", "vane", "shafts"), link("vane", "ruffle", "strands"),
         link("ruffle", "frizz", "strands"), link("frizz", "unzip", "strands"), link("unzipMask", "unzip", "radius"),
         link("unzip", "color", "strands"), link("color", "pattern", "strands"), link("pattern", "width", "strands"),
-        link("shaftLength", "afterfeather", "shafts"), link("afterfeather", "fluff", "strands"), link("fluff", "fluffFrizz", "strands"),
+        link("shaftLength", "afterShaft", "shafts"), link("afterShaft", "afterfeather", "shafts"),
+        link("afterfeather", "fluff", "strands"), link("fluff", "fluffFrizz", "strands"),
         link("fluffFrizz", "barbules", "shafts"), link("barbules", "fluffColor", "strands"), link("fluffColor", "fluffWidth", "strands"),
         link("width", "merge", "a"), link("fluffWidth", "merge", "b"),
     });
@@ -275,6 +293,7 @@ std::string kindOf(const ParamSpec& s) {
     if (std::holds_alternative<std::int64_t>(s.defaultValue)) return "int";
     if (std::holds_alternative<double>(s.defaultValue)) return "float";
     if (std::holds_alternative<Vec3f>(s.defaultValue)) return "color";
+    if (std::holds_alternative<Ramp>(s.defaultValue)) return "ramp";
     return s.choices.empty() ? "text" : "choice";
 }
 
@@ -284,6 +303,7 @@ json defaultJson(const ParamSpec& s) {
     if (const auto* d = std::get_if<double>(&s.defaultValue)) return *d;
     if (const auto* v = std::get_if<Vec3f>(&s.defaultValue)) return json::array({v->x, v->y, v->z});
     if (const auto* t = std::get_if<std::string>(&s.defaultValue)) return *t;
+    if (const auto* r = std::get_if<Ramp>(&s.defaultValue)) return json::parse(rampToJson(*r));
     return json();
 }
 
@@ -378,6 +398,12 @@ std::string withFeatherDesignValue(const std::string& designParams, const std::s
         }
         set = json::array();
         for (const json& x : value) set.push_back(std::clamp(x.get<double>(), 0.0, 1.0));
+    } else if (kind == "ramp") {
+        try {
+            set = json::parse(rampToJson(rampFromJson(value.dump())));
+        } catch (const std::exception&) {
+            throw GraphError("'" + name + "' takes a curve, [[position, value], ...]");
+        }
     } else {
         if (!value.is_string()) throw GraphError("'" + name + "' takes a name");
         if (!spec->choices.empty() && std::find(spec->choices.begin(), spec->choices.end(), value.get<std::string>()) == spec->choices.end()) {

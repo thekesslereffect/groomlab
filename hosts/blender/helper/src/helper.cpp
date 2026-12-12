@@ -2215,6 +2215,8 @@ json Helper::run(const std::string& cmd, const json& args) {
             moveFeatherNotch(shape, whole("notch"), num("share"));
         } else if (op == "set_notch_width") {
             setFeatherNotchWidth(shape, whole("notch"), num("width"));
+        } else if (op == "set_notch_depth") {
+            setFeatherNotchDepth(shape, whole("notch"), num("depth"));
         } else if (op == "remove_notch") {
             removeFeatherNotch(shape, whole("notch"));
         } else if (op == "set_down") {

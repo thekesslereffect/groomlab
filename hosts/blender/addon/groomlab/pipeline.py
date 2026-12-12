@@ -1413,7 +1413,7 @@ def add_feather_design(scalp, node, preset=None, weight=1.0, name=""):
 
 def set_feather_design_value(scalp, node, design, control, value):
     """A part's control of design `design` (feather_design_controls' name: "count", "pattern",
-    "dye"...) set to `value` (a number, True/False, a choice's name, [r, g, b] 0-1). One undo step."""
+    "dye"...) set to `value` (a number, True/False, a choice's name, [r, g, b] 0-1, a curve's keys). One undo step."""
     _edit_designs(scalp, op="set_feather_design_value", node=node, design=design, control=control, value=value)
 
 
