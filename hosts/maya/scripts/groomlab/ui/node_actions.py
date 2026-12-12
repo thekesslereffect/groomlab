@@ -294,7 +294,7 @@ def node_actions(self, name):
     table = self.node_action_table(name)
     shared = [item for item in definitions.resolve(definitions.get("graph/nodeActions")["items"],
                                                    self.node_action_state(name))
-              if item["kind"] == "action"]
+              if item["kind"] == "action" and not (item.get("entry") or {}).get("section")]  # (a section's: in it)
     if shared:
         buttons.append(None)
     for item in shared:

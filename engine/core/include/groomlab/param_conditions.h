@@ -43,6 +43,11 @@ bool paramInVersion(const nlohmann::json& spec, int nodeVersion);
 // main params, no header). The panels show "", the groups in the spec's order, then Advanced.
 constexpr const char* kAdvancedSection = "Advanced";
 std::vector<std::string> paramSections(const nlohmann::json& params);
+// The sections of `params` in the order the panels show them: "" (when any param is in it), the
+// groups in the spec's order, Advanced, then the groups a param marks "groupLast" (the Scales
+// node's Manual Placement), each once and only those holding a param. A "stored" param (data a
+// tool keeps, never a row) holds none.
+std::vector<std::string> paramSectionOrder(const nlohmann::json& params);
 
 // Whether param `name` of `params` shows: its showWhen holds for the node's value of the param it
 // names (valueOf), and that param shows too, and so on up (Clump's count hides with clumpBy). No

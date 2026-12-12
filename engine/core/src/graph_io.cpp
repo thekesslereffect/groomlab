@@ -737,6 +737,8 @@ std::string paramSpecJson(const ParamSpec& p) {
         param["decimals"] = paramDecimals(p, kinds[p.defaultValue.index()]);
     }
     if (p.shownAsInput) param["shownAsInput"] = true;
+    if (p.groupLast) param["groupLast"] = true;
+    if (p.stored) param["stored"] = true;
     // Limits and slider ranges only where set; the slider's falls back to the limits.
     if (p.min) param["min"] = *p.min;
     if (p.max) param["max"] = *p.max;

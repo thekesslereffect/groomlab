@@ -378,7 +378,10 @@ def param_sections(specs):
     core's param_sections, every host's)."""
     import groomlab_core
     of = groomlab_core.param_sections(json.dumps(list(specs)))
-    order = [""] + [s for s in dict.fromkeys(of) if s not in ("", ADVANCED)] + [ADVANCED]
+    if hasattr(groomlab_core, "param_section_order"):  # (Advanced, then the groups marked groupLast)
+        order = list(groomlab_core.param_section_order(json.dumps(list(specs))))
+    else:
+        order = [""] + [s for s in dict.fromkeys(of) if s not in ("", ADVANCED)] + [ADVANCED]
     sections = [(key, [s for s, section in zip(specs, of) if section == key]) for key in order]
     return [(key, members) for key, members in sections if members]
 

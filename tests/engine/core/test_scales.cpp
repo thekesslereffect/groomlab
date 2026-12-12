@@ -23,6 +23,7 @@
 #include "groomlab/operators.h"
 #include "groomlab/param_conditions.h"
 #include "groomlab/random.h"
+#include "groomlab/scale_placement.h"
 #include "groomlab/scales.h"
 #include "test_helpers.h"
 
@@ -624,6 +625,148 @@ TEST(Scales, MaxTiltHoldsCrowdedScalesLevel) {
     EXPECT_GT(steepest(35.0), 20.0f);  // (they do climb)
     EXPECT_LT(steepest(5.0), 5.0f + 0.2f);
     EXPECT_LT(steepest(0.0), 0.2f);    // flat on the skin, cutting into one another
+}
+
+// Scales placed by hand (issue 181): each lies where it was drawn, as long as the drag, its
+// breadth in the node's proportions, pointing the way it was drawn; the strands' own beside them.
+TEST(Scales, PlacedByHandLieWhereTheyWereDrawn) {
+    const MeshPtr plane = test::makePlane(8, 4.0f);
+    const StrandRoot at = plane->closestPoint({2.0f, 0.0f, 2.0f}).root;
+    PlacedScale placed;
+    placed.root = at;
+    placed.angle = placedScaleAngle(*plane, at, {0, 0, 1});
+    placed.length = 1.5f;
+    placed.id = 7;
+    auto op = OperatorRegistry::instance().create(op::kScales);
+    op->params().set("prototype", std::string("groomlab:scale"));
+    op->params().set("plateLength", 1.0);
+    op->params().set("breadth", 0.6);
+    op->params().set("stack", 0.0);
+    op->params().set("tile", 0.0);
+    placed.position = {2.0f, 0.0f, 2.0f};
+    op->params().set("placed", placedScalesJson({placed}, plane->topologyHash()));
+    ExternalInputs ext;
+    ext.set("scalp", plane, plane->surfaceHash());
+    EvalContext ctx;
+    ctx.externals = &ext;
+    const StrandsPtr strands = strandsOnPlane(*plane, {{0.5f, 0, 0.5f}}, {1, 0, 0}, 1.0f, 0.5f);
+    const StrandsPtr out = valueAs<StrandsPtr>(op->evaluate(ctx, {Value(strands)}));
+    ASSERT_TRUE(out->instances());
+    EXPECT_EQ(out->instances()->size(), 2u);  // the strand's and the placed one
+    const auto mesh = buildScaleMesh(*out, plane);
+    ASSERT_TRUE(mesh);
+    ASSERT_EQ(mesh->scales.size(), 2u);
+    const ScaleMesh::Scale* drawn = nullptr;
+    for (const ScaleMesh::Scale& sc : mesh->scales) {
+        if ((sc.origin - Vec3f{2.0f, 0.0f, 2.0f}).length() < 1e-3f) drawn = &sc;
+    }
+    ASSERT_NE(drawn, nullptr);
+    EXPECT_NEAR(drawn->y.length(), 1.5f, 1e-3f);
+    EXPECT_NEAR(drawn->x.length(), 0.9f, 1e-3f);  // 0.6 of its length, as the node's breadth over length
+    EXPECT_GT(drawn->y.normalized().z, 0.999f);
+    // Saved and read back as the same scale.
+    const std::vector<PlacedScale> back = placedScalesFromJson(op->params().getString("placed"));
+    ASSERT_EQ(back.size(), 1u);
+    EXPECT_EQ(back[0].id, 7u);
+    EXPECT_EQ(back[0].root.face, at.face);
+    EXPECT_FLOAT_EQ(back[0].length, 1.5f);
+    EXPECT_TRUE(placedScalesFromJson("not json").empty());
+    // On another mesh (the plane subdivided another way): rooted where it was placed.
+    const MeshPtr finer = test::makePlane(16, 4.0f);
+    const std::vector<PlacedScale> moved = placedScalesOn(*finer, back, plane->topologyHash());
+    ASSERT_EQ(moved.size(), 1u);
+    EXPECT_LT((finer->position(moved[0].root) - Vec3f{2.0f, 0.0f, 2.0f}).length(), 1e-4f);
+    EXPECT_EQ(placedScalesOn(*plane, back, plane->topologyHash())[0].root.face, at.face);
+}
+
+// The placing tool on a plane seen from above (a pixel a hundredth of a unit, the screen's right +X,
+// its up -Z): a drag's run is the length and its way, its rise the turn; a click repeats the last
+// drag; Ctrl+click takes the nearest away.
+TEST(Scales, ThePlacingToolDrawsClicksAndRemoves) {
+    const MeshPtr plane = test::makePlane(8, 4.0f);
+    ToolView view;
+    view.hostRay = [](float x, float y, Vec3f& origin, Vec3f& direction) {
+        origin = {x / 100.0f, 10.0f, 4.0f - y / 100.0f};
+        direction = {0, -1, 0};
+        return true;
+    };
+    view.hostCamera = [](Vec3f& eye, Vec3f& look, bool& ortho) {
+        eye = {2, 10, 2};
+        look = {0, -1, 0};
+        ortho = true;
+        return true;
+    };
+    PlacingSettings settings;
+    settings.meshes = 2;
+    settings.random = true;
+    settings.shares = {0.0f, 1.0f};  // only the second
+    ScalePlacingTool tool;
+    std::string placed = "[]";
+    // A drag right: 1.5 long, pointing +X.
+    ASSERT_TRUE(tool.press(view, *plane, 200, 200, false));
+    tool.drag(view, *plane, 280, 200);
+    tool.drag(view, *plane, 350, 200);
+    EXPECT_EQ(tool.previewOutline(*plane, settings).size(), 4u);
+    placed = tool.release(*plane, placed, settings);
+    std::vector<PlacedScale> scales = placedScalesFromJson(placed);
+    ASSERT_EQ(scales.size(), 1u);
+    EXPECT_NEAR(scales[0].length, 1.5f, 1e-3f);
+    EXPECT_GT(placedScaleDirection(*plane, scales[0]).x, 0.999f);
+    EXPECT_EQ(scales[0].mesh, 1);
+    // A drag left and up 180 pixels: 1 long, from -X turned a quarter counter-clockwise on screen (to +Z).
+    ASSERT_TRUE(tool.press(view, *plane, 300, 100, false));
+    tool.drag(view, *plane, 200, 280);
+    placed = tool.release(*plane, placed, settings);
+    scales = placedScalesFromJson(placed);
+    ASSERT_EQ(scales.size(), 2u);
+    EXPECT_NEAR(scales[1].length, 1.0f, 1e-3f);
+    EXPECT_GT(placedScaleDirection(*plane, scales[1]).z, 0.999f);
+    EXPECT_NE(scales[1].id, scales[0].id);
+    // A click: the last drag's like.
+    ASSERT_TRUE(tool.press(view, *plane, 100, 300, false));
+    tool.drag(view, *plane, 101, 301);
+    placed = tool.release(*plane, placed, settings);
+    scales = placedScalesFromJson(placed);
+    ASSERT_EQ(scales.size(), 3u);
+    EXPECT_NEAR(scales[2].length, 1.0f, 1e-3f);
+    EXPECT_GT(placedScaleDirection(*plane, scales[2]).z, 0.999f);
+    // Ctrl+click by the first one's base: it goes; on nothing: no change.
+    ASSERT_TRUE(tool.press(view, *plane, 205, 198, true));
+    placed = tool.release(*plane, placed, settings);
+    scales = placedScalesFromJson(placed);
+    ASSERT_EQ(scales.size(), 2u);
+    EXPECT_NEAR(scales[0].length, 1.0f, 1e-3f);
+    ASSERT_TRUE(tool.press(view, *plane, 390, 390, true));
+    EXPECT_TRUE(tool.release(*plane, placed, settings).empty());
+    // Off the skin: nothing starts.
+    EXPECT_FALSE(tool.press(view, *plane, 900, 200, false));
+}
+
+TEST(Scales, PlacingMeshPickedByShares) {
+    EXPECT_EQ(pickPlacingMesh(3, false, {}, 0.9f, 2), 2);
+    EXPECT_EQ(pickPlacingMesh(3, false, {}, 0.9f, 7), 2);
+    std::array<int, 3> counts{};
+    for (int k = 0; k < 1000; ++k) ++counts[static_cast<std::size_t>(pickPlacingMesh(3, true, {1.0f, 3.0f, 0.0f}, unitFloat(hash64(static_cast<std::uint64_t>(k)))))];
+    EXPECT_EQ(counts[2], 0);
+    EXPECT_NEAR(counts[1] / 1000.0, 0.75, 0.05);
+    EXPECT_EQ(pickPlacingMesh(1, true, {0.0f}, 0.5f), 0);
+}
+
+// The Scales node's Manual Placement shows last, after Advanced, its placed scales no row.
+TEST(Scales, ManualPlacementIsTheLastSection) {
+    auto op = OperatorRegistry::instance().create(op::kScales);
+    nlohmann::json params = nlohmann::json::array();
+    for (const ParamSpec& spec : op->paramSpecs()) params.push_back(nlohmann::json::parse(paramSpecJson(spec)));
+    const std::vector<std::string> order = paramSectionOrder(params);
+    ASSERT_GE(order.size(), 2u);
+    EXPECT_EQ(order.back(), "Manual Placement");
+    EXPECT_EQ(order[order.size() - 2], kAdvancedSection);
+    for (const nlohmann::json& p : params) {
+        if (p["name"] == "placed") {
+            EXPECT_TRUE(p.value("stored", false));
+            EXPECT_FALSE(p.contains("port"));
+        }
+    }
 }
 
 // Omar_Test_014_scales (issue 161): a sheet 76 units square standing up (Y), bowed out along X

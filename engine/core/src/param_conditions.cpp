@@ -83,6 +83,36 @@ std::vector<std::string> paramSections(const nlohmann::json& params) {
     return out;
 }
 
+std::vector<std::string> paramSectionOrder(const nlohmann::json& params) {
+    const std::vector<std::string> of = paramSections(params);
+    std::vector<std::string> last;  // the groups shown after Advanced
+    std::vector<std::string> held;  // the sections holding a row
+    if (params.is_array()) {
+        for (std::size_t i = 0; i < params.size() && i < of.size(); ++i) {
+            const nlohmann::json& p = params[i];
+            if (!p.is_object()) continue;
+            if (p.value("groupLast", false) && !of[i].empty() && of[i] != kAdvancedSection &&
+                std::find(last.begin(), last.end(), of[i]) == last.end()) {
+                last.push_back(of[i]);
+            }
+            if (!p.value("stored", false) && std::find(held.begin(), held.end(), of[i]) == held.end()) held.push_back(of[i]);
+        }
+    }
+    auto isHeld = [&](const std::string& s) { return std::find(held.begin(), held.end(), s) != held.end(); };
+    auto isLast = [&](const std::string& s) { return std::find(last.begin(), last.end(), s) != last.end(); };
+    std::vector<std::string> out;
+    if (isHeld("")) out.emplace_back();
+    for (const std::string& s : of) {
+        if (s.empty() || s == kAdvancedSection || isLast(s) || !isHeld(s)) continue;
+        if (std::find(out.begin(), out.end(), s) == out.end()) out.push_back(s);
+    }
+    if (isHeld(kAdvancedSection)) out.emplace_back(kAdvancedSection);
+    for (const std::string& s : last) {
+        if (isHeld(s)) out.push_back(s);
+    }
+    return out;
+}
+
 bool paramShown(const nlohmann::json& params, const std::string& name, const std::function<nlohmann::json(const std::string&)>& valueOf) {
     auto specOf = [&](const std::string& n) -> const nlohmann::json* {
         if (!params.is_array()) return nullptr;

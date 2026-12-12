@@ -457,6 +457,29 @@ random size, spin, roll, stack or color, no offset), for you to add.
   - **Groom files** keep the Scales and Instance nodes' own meshes (`"prototypes"`), so the procedural and
     `groomlab-cli` build custom plates without the scene.
 
+### Placing scales by hand
+
+The Scales node's last section, **Manual Placement** (after Advanced, plates only), places scales
+one at a time beside the scattered ones (`engine/core/include/groomlab/scale_placement.h`):
+
+- **Meshes** (`placeMeshes`): the meshes the tool lays down (several separated by commas; **Selected**
+  fills it from the scene). Empty: the node's own prototype(s).
+- **Randomize** (`placeRandom`) with two meshes or more: each placed scale takes one at random,
+  weighed by its **Share** (`placeShare1`..`placeShare8`, not paintable); off: the first mesh.
+- **Place Scales** turns the tool on: a crosshair over the skin. Press and drag right or left to
+  draw a scale from where you pressed: the drag's run across the screen is its length and the way
+  it points; going up or down turns it about its base (half a degree a pixel, up counter-clockwise).
+  A click without a drag places another as the last drag made it. Ctrl+click removes the placed
+  scale nearest the click. Each is one undo step; Esc or another tool ends it.
+- **Clear Placed Scales** removes them all.
+
+Each placed scale keeps its root on the scalp, its turn, its length and its mesh in the node's
+`placed` param (a stored param: saved with the graph and the groom file, no row in the panel). It
+is as long as it was drawn (not times `size`), its breadth in the node's proportions (`breadth`
+over `plateLength`, or `aspect` with sizeBy strands), and it reads the node's lift, tile, stack,
+maxTilt and offset at its root; it stacks with the scattered scales. On a scalp of another
+topology (a render subdivided differently) each is rooted at the point nearest where it was placed.
+
 ## Feathers
 
 Feathers are grown, not modelled (as in Yeti): every strand fed to a **Propagate** node is a

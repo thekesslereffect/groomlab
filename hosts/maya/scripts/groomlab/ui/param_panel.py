@@ -141,6 +141,8 @@ class ParamPanel(QtWidgets.QScrollArea):
                     continue  # the count is the panel's list (+ and − change it); a layer past it isn't in the stack
                 if op_type in ("Compound", "Script") and spec["name"] == "definition":
                     continue  # edited by grouping and expose() (a script node: Edit Node...), not as text
+                if spec.get("stored"):
+                    continue  # data a tool keeps (Scales' placed scales), never a row
                 if op_type == "Expression" and spec["name"] in ("expression", "variables"):
                     continue  # in the expression panel above
                 if (op_type, spec["name"]) in PLUMBING and model.param(name, spec["name"]) == spec["default"]:
@@ -378,7 +380,61 @@ class ParamPanel(QtWidgets.QScrollArea):
                 lines[spec["name"]] = line
                 column.addWidget(row)
                 entries.append((spec, row))
+            # The node's actions for this section (graph_ui.json's nodeActions with "section": Scales'
+            # Place Scales), at its end, shown and hidden with it.
+            actions = self.section_actions(section)
+            if actions is not None:
+                column.addWidget(actions)
+                # (shown while the section's first param shows: Scales' with plates)
+                lead = {"name": "_actions_" + section}
+                if members and members[0].get("showWhen"):
+                    lead["showWhen"] = members[0]["showWhen"]
+                entries.append((lead, actions))
             self.sections.append((section, header, entries))
+
+    def section_actions(self, section):
+        """A row of the node's actions graph_ui.json puts in `section` (their "section"), or None. A
+        checkable one (Place Scales) is a toggle showing whether it is on."""
+        name = self.node
+        if not section or name is None or not self.editor.groom:
+            return None
+        table = self.node_action_table(name)
+        items = [item for item in definitions.resolve(definitions.get("graph/nodeActions")["items"],
+                                                      self.node_action_state(name))
+                 if item["kind"] == "action" and (item.get("entry") or {}).get("section") == section
+                 and item["id"] in table]
+        if not items:
+            return None
+        box = QtWidgets.QWidget()
+        box.setObjectName("sectionActions_" + section.replace(" ", ""))
+        row = QtWidgets.QHBoxLayout(box)
+        row.setContentsMargins(0, theme.px(2), 0, theme.px(2))
+        row.setSpacing(theme.px(6))
+        self.place_button = None
+        for item in items:
+            button = QtWidgets.QPushButton(item["label"])
+            button.setObjectName("nodeAction_" + item["label"].replace(" ", "").replace(".", ""))
+            button.setToolTip(item["tip"])
+            if item.get("checkable"):
+                button.setCheckable(True)
+                if item["id"] == "scales.place":
+                    from groomlab import scale_placing
+                    button.setChecked(scale_placing.placing(name))
+                    self.place_button = button
+            button.clicked.connect(lambda _=False, fn=table[item["id"]]: fn())
+            row.addWidget(button)
+        row.addStretch(1)
+        return box
+
+    def refresh_place_button(self):
+        """The Place Scales button shows whether the tool is on for this node."""
+        button = getattr(self, "place_button", None)
+        if button is None or not widgets.alive(button) or self.node is None:
+            return
+        from groomlab import scale_placing
+        button.blockSignals(True)
+        button.setChecked(scale_placing.placing(self.node))
+        button.blockSignals(False)
 
     @staticmethod
     def _title_section(header, section):
@@ -1191,7 +1247,28 @@ class ParamPanel(QtWidgets.QScrollArea):
             "compound.ungroup": lambda: later(lambda: editor.expand([name])),
             "compound.saveAsNode": lambda: later(lambda: editor.show_save_node(name)),
             "compound.saveToLibrary": lambda: later(lambda: editor.save_to_library(name)),
+            "scales.place": lambda: later(lambda: self.toggle_place_scales(name)),
+            "scales.clearPlaced": run(lambda: self.clear_placed_scales(name),
+                                      lambda n: "removed %d placed scale%s" % (n, "" if n == 1 else "s")),
         }
+
+    def toggle_place_scales(self, name):
+        """Scales' Place Scales: the tool on for node `name` (off when it is on)."""
+        from groomlab import scale_placing
+        editor = self.editor
+        if scale_placing.placing(name):
+            scale_placing.stop()
+            return
+        editor.model.save(editor.groom)  # (the tool reads the node's settings off the groom)
+        scale_placing.start(editor.groom, name)
+        editor.report("Place Scales: drag on the skin (right/left: length and way, up/down: turn); click: "
+                      "another like the last; Ctrl+click: remove one; Esc or another tool: done")
+
+    def clear_placed_scales(self, name):
+        from groomlab import scale_placing
+        editor = self.editor
+        editor.model.save(editor.groom)
+        return scale_placing.clear(editor.groom, name)
 
     def node_action_state(self, name):
         """The conditions graph_ui.json's nodeActions need for node `name`: "type.<its type>",
@@ -1205,6 +1282,10 @@ class ParamPanel(QtWidgets.QScrollArea):
             state.add("node.library")
         if node_type in ("SculptGuides", "SculptStrands") and self.editor.sculpt_target() == name:
             state.add("node.sculpting")
+        if node_type == "Scales":
+            placed = model.param(name, "placed") or ""
+            if placed not in ("", "[]") and '"scales":[]' not in placed.replace(" ", ""):
+                state.add("scales.placed")
         if node_type == "Braid":
             target = self.editor.sculpt_target()
             if target and model.braid_sculpt_node(name) == target:
@@ -1664,7 +1745,8 @@ class ParamPanel(QtWidgets.QScrollArea):
         elif self.suggestions(name, spec["name"]) is not None:  # free text, with what exists offered
             options, placeholder = self.suggestions(name, spec["name"])
             w = suggest_box(value, options, set_value, placeholder)
-            if spec["name"] == "prototype" and self.editor.model.node_type(name) in ("Instance", "Scales"):
+            if (spec["name"] == "prototype" and self.editor.model.node_type(name) in ("Instance", "Scales")) or \
+                    (spec["name"] == "placeMeshes" and self.editor.model.node_type(name) == "Scales"):
                 w = self.objects_field(w, set_value)
         elif file_filter(self.editor.model.node_type(name), spec["name"]) is not None:
             w = self.path_field(value, file_filter(self.editor.model.node_type(name), spec["name"]), set_value)
@@ -1832,7 +1914,7 @@ class ParamPanel(QtWidgets.QScrollArea):
             except RuntimeError:
                 names = []
             return names, "a map (Groom Tools > Paint > New...)"
-        if op_type in ("Instance", "Scales") and param == "prototype":
+        if (op_type in ("Instance", "Scales") and param == "prototype") or (op_type == "Scales" and param == "placeMeshes"):
             meshes = cmds.ls(type="mesh", noIntermediate=True, long=False) or []
             return sorted({(cmds.listRelatives(m, parent=True) or [m])[0] for m in meshes})[:200], "a mesh"
         if op_type == "Control" and param == "name":

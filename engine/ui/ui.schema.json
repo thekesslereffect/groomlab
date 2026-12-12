@@ -232,7 +232,8 @@
             "id": {"$ref": "#/$defs/id"}, "label": {"type": "string"}, "tip": {"type": "string"},
             "labels": {"$ref": "#/$defs/hostTexts"}, "tips": {"$ref": "#/$defs/hostTexts"},
             "tipDisabled": {"type": "string"}, "glyph": {"type": "string"}, "hosts": {"$ref": "#/$defs/hosts"},
-            "needs": {"$ref": "#/$defs/conditions"}, "enabled": {"$ref": "#/$defs/conditions"}
+            "needs": {"$ref": "#/$defs/conditions"}, "enabled": {"$ref": "#/$defs/conditions"},
+            "section": {"type": "string", "description": "nodeActions: shown at the end of this param section of the node's panel (its group's name), not pinned over the params"}
           }
         },
         {

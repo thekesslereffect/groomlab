@@ -120,6 +120,7 @@ add_library(groomlab_core_objects OBJECT
     src/udim.cpp
     src/follicle_map.cpp
     src/scale_maps.cpp
+    src/scale_placement.cpp
     src/scales.cpp
     src/voronoi_scales.cpp
     src/script.cpp

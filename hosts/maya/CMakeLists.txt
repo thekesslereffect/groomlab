@@ -99,6 +99,7 @@ maya_add_plugin(GroomLab
     src/scalp_maps_cmd.cpp
     src/transfer_cmd.cpp
     src/plugin.cpp
+    src/place_scales_tool.cpp
     src/reference_tool.cpp
     src/select_tool.cpp
     src/sim_cmd.cpp

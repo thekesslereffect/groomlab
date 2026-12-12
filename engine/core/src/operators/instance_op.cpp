@@ -35,6 +35,7 @@
 #include "groomlab/point_index.h"
 #include "groomlab/portable_math.h"
 #include "groomlab/random.h"
+#include "groomlab/scale_placement.h"
 #include "groomlab/scalp_mesh.h"
 #include "incremental.h"
 #include "internal.h"
@@ -516,6 +517,42 @@ public:
             }
             const auto variant = std::find_if(specs.begin(), specs.end(), [](const ParamSpec& p) { return p.name == "variant"; });
             specs.insert(variant == specs.end() ? specs.end() : variant + 1, shares.begin(), shares.end());
+            // Scales placed by hand (scale_placement.h), a section of their own after Advanced: the
+            // meshes the tool places, how it picks among them, and the scales it placed.
+            const std::string kPlacing = "Manual Placement";
+            specs.push_back(ParamSpec{"placeMeshes", std::string(),
+                                      "The meshes the placing tool lays down (a mesh's name in the scene; several "
+                                      "separated by commas). Empty: the node's own prototype(s)"}
+                                .named("Meshes")
+                                .in(kPlacing)
+                                .last()
+                                .when("shape", {"plates"}));
+            specs.push_back(ParamSpec{"placeRandom", false,
+                                      "Each scale the tool places takes one of the meshes at random, by their shares "
+                                      "(off: the first mesh)"}
+                                .named("Randomize")
+                                .in(kPlacing)
+                                .last()
+                                .whenNames("placeMeshes", 2));
+            for (int i = 0; i < kShares; ++i) {
+                specs.push_back(ParamSpec{"placeShare" + std::to_string(i + 1), 1.0,
+                                          "Randomize: how often the tool places this mesh (its place in the list), "
+                                          "against the others' (100% each: the same odds for all)",
+                                          "fraction"}
+                                    .atLeast(0)
+                                    .soft(0, 1)
+                                    .named("Share " + std::to_string(i + 1))
+                                    .labelledBy("placeMeshes", i)
+                                    .in(kPlacing)
+                                    .last()
+                                    .whenNames("placeMeshes", std::max(i + 1, 2)));
+            }
+            specs.push_back(ParamSpec{"placed", std::string("[]"),
+                                      "The scales placed by hand: [[face, u, v, angle, length, mesh, id], ...] on the "
+                                      "scalp's triangles (set by the placing tool)"}
+                                .data()
+                                .in(kPlacing)
+                                .last());
         } else {
             specs = {
                 ParamSpec{"prototype", std::string("instance"),
@@ -670,6 +707,75 @@ private:
         std::uint64_t kept = 0;  // which of the node's `count` tries are kept (bit k)
     };
 
+    // The scales placed by hand (`placed`) appended to `set`: each a plate of its own, on a strand of
+    // its own carried as an anchor (root to tip along its direction, its length long), its settings
+    // the node's read at its root (fields: [0] unused, aspect, offset, lift, tile, stack, maxTilt,
+    // plateLength, breadth: its breadth over its length the node's); as long as it was drawn, not
+    // sized or turned at random, its mesh the placing list's (empty: the node's prototypes).
+    void addPlaced(const std::vector<PlacedScale>& placed, const ScalpMesh& scalp, InstanceSet& set,
+                   const std::vector<std::string>& nodeNames, std::uint64_t seed, std::int32_t materialIndex,
+                   std::uint8_t previewCode, bool conform, bool aimRoot, bool sizeByNode,
+                   const std::array<const ScalarField*, 9>& fields) const {
+        std::vector<std::string> meshes = instancePrototypeNames(params().getString("placeMeshes"));
+        if (meshes.empty()) meshes = nodeNames;
+        if (meshes.empty()) meshes = {"groomlab:scale"};
+        std::vector<std::uint32_t> protos;
+        for (const std::string& name : meshes) protos.push_back(set.prototypeIndex(name));
+        // A field at a placed scale's root (a guide or attribute map with nothing to blend: its largest).
+        auto at = [](const ScalarField& f, const StrandRoot& root) {
+            try {
+                return f.atRoot(root);
+            } catch (const GraphError&) {
+                return f.maximum();
+            }
+        };
+        auto anchors = std::make_shared<StrandSet>();
+        const std::uint64_t salt = seed ^ 0x9A1ACED5CA1Eull;
+        for (const PlacedScale& p : placed) {
+            if (!scalp.contains(p.root) || !(p.length > 0.0f)) continue;
+            const Vec3f base = scalp.position(p.root);
+            const Vec3f dir = placedScaleDirection(scalp, p);
+            if (dir.length() < 0.5f) continue;
+            const std::uint64_t anchor = hashCombine(salt, p.id);
+            anchors->addStrand(anchor, {base, base + dir * p.length}, {}, p.root);
+            const float ratio = sizeByNode ? std::max(at(*fields[8], p.root), 0.0f) / std::max(at(*fields[7], p.root), 1e-6f)
+                                           : std::max(at(*fields[1], p.root), 0.0f);
+            const float tiltDegrees = std::clamp(at(*fields[6], p.root), 0.0f, 80.0f);
+            InstanceSet::Instance inst;
+            const std::size_t which = static_cast<std::size_t>(std::clamp(p.mesh, 0, static_cast<int>(protos.size()) - 1));
+            inst.prototype = protos[which];
+            inst.variant = static_cast<std::uint16_t>(which);
+            inst.strand = anchor;
+            inst.id = hashCombine(anchor, 0x91ACEDull);
+            inst.onSkin = true;
+            inst.t = 0.0f;
+            inst.spin = 0.0f;
+            inst.scale = 1.0f;
+            inst.fitStrand = false;
+            inst.aspect = ratio;
+            inst.offset = at(*fields[2], p.root);
+            inst.scaleByWidth = false;
+            inst.conform = conform;
+            inst.preview = previewCode;
+            inst.material = materialIndex;
+            inst.lift = at(*fields[3], p.root) * kDegrees;
+            inst.tile = std::max(at(*fields[4], p.root), 0.0f);
+            inst.stack = std::clamp(at(*fields[5], p.root), 0.0f, 1.0f);
+            inst.maxTilt = std::abs(tiltDegrees - 35.0f) < 1e-3f ? 0.7f : std::tan(tiltDegrees * kDegrees);
+            inst.followStrand = false;
+            inst.aimRoot = aimRoot;
+            // As long as it was drawn (not times the node's size), the breadth in the node's proportions.
+            inst.plateLength = p.length;
+            inst.breadth = p.length * ratio;
+            inst.direction = scalp.normal(p.root);
+            set.instances.push_back(inst);
+        }
+        if (anchors->empty()) return;
+        InstanceSet carriers;
+        carriers.anchors = anchors;
+        set.append(carriers);
+    }
+
     // `made`'s place taken by `next`, a result holding its very instances (the same strands: its
     // longest the same), as what the next run splices into.
     void carried(const StrandsPtr& made, const StrandsPtr& next) const {
@@ -733,6 +839,14 @@ private:
         const bool voronoi = scales && params().getString("shape") == "voronoi";
         if (scales && !voronoi && params().getString("shape") != "plates") throw GraphError("Scales: shape must be plates or voronoi");
         const bool symmetry = voronoi && params().getBool("symmetry");
+        // Plates placed by hand (scale_placement.h): appended after the strands' own, every run in
+        // full (a splice keeps the strands' instances only).
+        std::uint64_t placedTopology = 0;
+        std::vector<PlacedScale> placedScales =
+            scales && !voronoi ? placedScalesFromJson(params().getString("placed"), &placedTopology) : std::vector<PlacedScale>{};
+        // Rooted on this scalp (another subdivision of it: each at the point nearest where it was placed).
+        if (!placedScales.empty() && scalp) placedScales = placedScalesOn(*scalp, std::move(placedScales), placedTopology);
+        if (incremental && !placedScales.empty()) return false;
         const ScalarField gapField(params(), voronoi ? "gap" : "offset", scalp);
         const ScalarField thicknessField(params(), voronoi ? "thickness" : "offset", scalp);
         const ScalarField cornersField(params(), voronoi ? "smoothCorners" : "offset", scalp);
@@ -1200,6 +1314,11 @@ private:
                 if (draws[s].count) write(s, draws[s], instances->instances.data() + (*first)[s]);
             });
             firstMade = std::move(first);
+            if (!placedScales.empty() && scalp) {
+                addPlaced(placedScales, *scalp, *instances, names, seed, materialIndex, previewCode, conform, aimRoot,
+                          sizeByNode, {&scale, &aspect, &offsetField, &liftField, &tileField, &stackField, &maxTiltField,
+                                       &plateLengthField, &breadthField});
+            }
         }
         if (!made) {
             made = std::move(instances);

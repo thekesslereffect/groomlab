@@ -1232,6 +1232,11 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
     std::unordered_map<std::uint64_t, std::size_t> strandIndex;
     strandIndex.reserve(strands.strandCount());
     for (std::size_t s = 0; s < strands.strandCount(); ++s) strandIndex.emplace(strands.ids()[s], s);
+    // The anchors' roots (scales placed by hand sit on strands of their own: scale_placement.h).
+    std::unordered_map<std::uint64_t, StrandRoot> anchorRoots;
+    if (set->anchors) {
+        for (std::size_t s = 0; s < set->anchors->strandCount(); ++s) anchorRoots.emplace(set->anchors->ids()[s], set->anchors->roots()[s]);
+    }
     float reach = 0.0f, lowest = 0.0f;
     bool bends = false;
     for (std::size_t k = 0; k < count; ++k) {
@@ -1290,7 +1295,11 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
         sc.random = unitFloat(hash64(p.id ^ 0x5CA1E5EEDull));
         const auto found = strandIndex.find(inst.strand);
         const std::size_t s = found != strandIndex.end() ? found->second : 0;
-        const StrandRoot root = found != strandIndex.end() ? strands.roots()[s] : StrandRoot{};
+        StrandRoot root = found != strandIndex.end() ? strands.roots()[s] : StrandRoot{};
+        if (found == strandIndex.end()) {
+            const auto anchored = anchorRoots.find(inst.strand);
+            if (anchored != anchorRoots.end()) root = anchored->second;
+        }
         if (skin && skin->contains(root)) sc.rootUv = skin->uvAt(root);
         // Bent along its strand (not a scale): its frame where it sits, no tilt, raise or bend
         // onto the skin; its vertices laid along the strand below.

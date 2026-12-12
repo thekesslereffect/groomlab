@@ -677,6 +677,11 @@ void bindGraph(py::module_& m) {
         py::arg("params_json"),
         "The Node panel's section of each param of a spec's params (param_conditions.h, every host's): "
         "'Advanced', its group when there are two groups or more, else ''.");
+    m.def(
+        "param_section_order", [](const std::string& paramsJson) { return paramSectionOrder(nlohmann::json::parse(paramsJson)); },
+        py::arg("params_json"),
+        "The Node panel's sections in the order they show (param_conditions.h, every host's): '', the groups, "
+        "'Advanced', then the groups marked groupLast; only those holding a row (a stored param holds none).");
     m.def("param_label", &paramLabel, py::arg("name"),
           "A param's display label, every host's (node_catalog.h): \"guideRadius\" -> \"Guide radius\", \"rootUV\" -> \"Root UV\".");
     m.def(

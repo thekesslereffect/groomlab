@@ -373,6 +373,13 @@ struct ParamSpec {
     std::string group = {};
     // A tuning knob most grooms never touch (a seed, iterations, a channel's name): UIs may fold it away.
     bool advanced = false;
+    // Its group's section comes after Advanced, last in the panel (the Scales node's Manual
+    // Placement: a tool of its own, under the settings). JSON "groupLast"; one param of the group
+    // saying so moves the whole group.
+    bool groupLast = false;
+    // Data the node keeps, not a setting: saved with the node, set by a tool (the Scales node's
+    // placed scales), never a row in a panel nor an input port. JSON "stored".
+    bool stored = false;
     // What UIs call it, when not its name made readable (Instance's prototype: "Object(s)"). Empty:
     // the name's words.
     std::string label = {};
@@ -518,6 +525,18 @@ struct ParamSpec {
     ParamSpec adv() const {
         ParamSpec s = *this;
         s.advanced = true;
+        return s;
+    }
+    ParamSpec last() const {
+        ParamSpec s = *this;
+        s.groupLast = true;
+        return s;
+    }
+    ParamSpec data() const {
+        ParamSpec s = *this;
+        s.stored = true;
+        s.port = Port::None;
+        s.animatable = false;
         return s;
     }
     ParamSpec when(std::string param, std::vector<std::string> values) const {
