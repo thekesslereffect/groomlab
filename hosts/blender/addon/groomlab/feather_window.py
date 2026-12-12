@@ -10,7 +10,7 @@ grows them on one shaft, and its drawn shape over them. The core says what a pre
 every edit (feather_designer.h, through the helper's feather_canvas), so the canvas edits as every
 host's: Outline (drag a handle; click the outline to add one; on a design with no drawn shape a
 click starts one), Flow (draw a stroke out from the shaft), Notch (click the outline; drag it
-along, the wheel over it lengthens its step), Down (click or drag the line). A right-click, or Delete over
+along, the wheel over it widens it), Down (click or drag the line). A right-click, or Delete over
 it, removes what is under the pointer; Esc puts a drag back. Mirror, Trace, Clear. A drag shows its
 barbs as it goes and is one undo step when released.
 
@@ -49,9 +49,8 @@ TOOLS = (("Outline", "Drag a handle to shape the vane; click the outline to add 
                      "it. On an empty canvas, a click starts a feather to shape."),
          ("Flow", "Draw a stroke out from the shaft: the barbs near it bend along it. Right-click a flow line to "
                   "remove it."),
-         ("Notch", "Click the outline where the vane steps narrower out to the tip (a wingtip feather's notch); drag "
-                   "it along, Notch width (or the wheel over it) sets how long the step runs, Notch depth how much "
-                   "narrower; right-click removes it."),
+         ("Notch", "Click the outline for a notch, a V gap between the barbs; drag it along, Notch width (or the wheel "
+                   "over it) widens it, 0 closes it; right-click removes it."),
          ("Down", "Click or drag where the down ends: the soft fluff from the root up to the line. Right-click it for "
                   "none."))
 HINTS = dict(TOOLS)
@@ -92,7 +91,6 @@ class Model(object):
         self.part = None         # (control, value) being scrubbed or picked (set when it settles)
         self.picked_notch = -1   # the notch last pressed or added: the one Notch width sets
         self.notch_scrub = None  # a Notch width being scrubbed (the shape shown; set when it settles)
-        self.depth_scrub = None  # a Notch depth being scrubbed (likewise)
         self.status = ""
         self.shape = ""
         self.curves = {}         # side -> the outline's curve [(along, out)]
@@ -111,7 +109,7 @@ class Model(object):
 
     def busy(self):
         return self.drag is not None or self.stroke is not None or self.share is not None or self.part is not None \
-            or self.notch_scrub is not None or self.depth_scrub is not None
+            or self.notch_scrub is not None
 
     def design(self):
         return self.designs[self.selected] if 0 <= self.selected < len(self.designs) else None
@@ -427,27 +425,6 @@ def set_notch_width(width, done=True):
     return set_shape(shape)
 
 
-def picked_notch_depth():
-    """The picked notch's depth (None: none picked)."""
-    notches = json.loads(model.shape).get("notches", []) if model.shape else []
-    return notches[model.picked_notch].get("depth", 0.4) if 0 <= model.picked_notch < len(notches) else None
-
-
-def set_notch_depth(depth, done=True):
-    """The picked notch's depth (how much narrower the vane is past it; 0 none), as set_notch_width."""
-    if model.design() is None or picked_notch_depth() is None:
-        return False
-    shape = _canvas("set_notch_depth", shape=model.shape, notch=model.picked_notch, depth=float(depth))["shape"]
-    if not done:
-        model.depth_scrub = float(depth)
-        set_shape_shown(shape)
-        if time.time() - model.previewed > PREVIEW_EVERY:
-            grow()
-        return True
-    model.depth_scrub = None
-    return set_shape(shape)
-
-
 def set_part(control, value):
     """The picked design's control `control` (the core's featherDesignControls name) set to `value`."""
     d = model.design()
@@ -484,9 +461,6 @@ def settle():
     if model.notch_scrub is not None:
         width, model.notch_scrub = model.notch_scrub, None
         set_notch_width(width)
-    if model.depth_scrub is not None:
-        depth, model.depth_scrub = model.depth_scrub, None
-        set_notch_depth(depth)
     if model.part is not None:
         (control, value), model.part = model.part, None
         if value != next((c["value"] for c in model.controls if c["name"] == control), None):
@@ -1043,23 +1017,14 @@ def content(layout, context):
     layout.add(FeatherCanvas("featherCanvas", (x0, canvas_top - ch, cw, ch)))
     hint_y = canvas_top - ch - gap
     if model.tool == "Notch" and picked_notch_width() is not None:
-        # The picked notch's step: how long it runs along the outline, how much narrower the vane is past it.
+        # The picked notch's width: drag to widen it, 0 closes it.
         width = _Value("Notch width", "FLOAT",
                        lambda: model.notch_scrub if model.notch_scrub is not None else picked_notch_width(),
                        lambda v: set_notch_width(min(max(float(v), 0.0), 0.5), done=False),
-                       "How long the picked notch's step runs along the outline, a share of its length: 0 a sharp step "
-                       "(click a notch to pick it)",
+                       "The picked notch's gap, a share of the outline's length: 0 closes it (click a notch to pick it)",
                        (0.0, 0.2))
         width.text = lambda v=None: "%.3f" % (width.get() if v is None else v)
-        depth = _Value("Notch depth", "FLOAT",
-                       lambda: model.depth_scrub if model.depth_scrub is not None else picked_notch_depth(),
-                       lambda v: set_notch_depth(min(max(float(v), 0.0), 1.0), done=False),
-                       "How much narrower the vane is past the picked notch, a share of its barbs' length: 0 none",
-                       (0.0, 1.0))
-        depth.text = lambda v=None: "%.3f" % (depth.get() if v is None else v)
-        half = min(cw, 520 * s) / 2 - gap / 2
-        layout.add(uikit.Slider("featherNotchWidth", (x0, hint_y - row, half, row), width))
-        layout.add(uikit.Slider("featherNotchDepth", (x0 + half + gap, hint_y - row, half, row), depth))
+        layout.add(uikit.Slider("featherNotchWidth", (x0, hint_y - row, min(cw, 260 * s), row), width))
         hint_y -= row + gap
     import textwrap
     lines = textwrap.wrap(HINTS[model.tool], max(20, int(cw / (6.0 * s))))

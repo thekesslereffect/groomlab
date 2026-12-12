@@ -273,7 +273,6 @@ void bindGraph(py::module_& m) {
                 else if (op == "add_notch") made = addFeatherNotch(shape, i("side"), f("share"));
                 else if (op == "move_notch") moveFeatherNotch(shape, i("notch"), f("share"));
                 else if (op == "set_notch_width") setFeatherNotchWidth(shape, i("notch"), f("width"));
-                else if (op == "set_notch_depth") setFeatherNotchDepth(shape, i("notch"), f("depth"));
                 else if (op == "remove_notch") removeFeatherNotch(shape, i("notch"));
                 else if (op == "set_down") setFeatherDown(shape, f("along"));
                 else if (op == "set_mirrored") setFeatherShapeMirrored(shape, args["mirrored"].cast<bool>());
@@ -284,8 +283,7 @@ void bindGraph(py::module_& m) {
             "One edit of a drawn feather (feather_designer.h): op 'move_outline_point' (side, index, to), "
             "'add_outline_point' (side, at), 'remove_outline_point' (side, index), 'add_flow_line' (stroke), "
             "'move_flow_point' (line, point, to), 'remove_flow_line' (line), 'add_notch' (side, share), 'move_notch' "
-            "(notch, share), 'set_notch_width' (notch, width), 'set_notch_depth' (notch, depth), 'remove_notch' (notch), "
-            "'set_down' (along), "
+            "(notch, share), 'set_notch_width' (notch, width), 'remove_notch' (notch), 'set_down' (along), "
             "'set_mirrored' (mirrored); places (along, x). Returns (text, index made or -1, whether it changed).");
         m.def(
             "feather_outline_share",

@@ -535,7 +535,7 @@ class PipelineOpsTest(unittest.TestCase):
         empty = canvas.to_screen((0.05, 0.45))
         self.assertTrue(canvas.hovered(win, empty[0], empty[1]))
         self.assertIsNone(fw.model.hover)
-        # The notch pressed is picked: Notch width scrubs its step (shown), settles as one edit; Notch depth likewise.
+        # The notch pressed is picked: Notch width scrubs it (shown), settles as one edit, 0 closes it.
         self.assertEqual(fw.model.picked_notch, 0)
         self.assertTrue(fw.set_notch_width(0.15, done=False))
         self.assertEqual(fw.model.notch_scrub, 0.15)
@@ -544,11 +544,6 @@ class PipelineOpsTest(unittest.TestCase):
         self.assertAlmostEqual(json.loads(pipeline.feather_designs_in(head, node)[0]["shape"])["notches"][0]["width"], 0.15, places=5)
         self.assertTrue(fw.set_notch_width(0.0))
         self.assertEqual(fw.picked_notch_width(), 0.0)
-        self.assertTrue(fw.set_notch_depth(0.7, done=False))
-        self.assertEqual(fw.model.depth_scrub, 0.7)
-        fw.settle()
-        self.assertIsNone(fw.model.depth_scrub)
-        self.assertAlmostEqual(fw.picked_notch_depth(), 0.7, places=5)
         self.assertTrue(canvas.remove_at(win, far[0], far[1]))
         self.assertEqual(json.loads(fw.model.shape).get("notches", []), [])
         self.assertEqual(fw.model.picked_notch, -1)

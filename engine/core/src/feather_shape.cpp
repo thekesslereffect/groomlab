@@ -65,17 +65,6 @@ float cross(float ax, float ay, float bx, float by) { return ax * by - ay * bx; 
 
 }  // namespace
 
-float FeatherNotch::keep(float share) const {
-    const float from = at - 0.5f * width, to = at + 0.5f * width;
-    if (share <= from) return 1.0f;
-    float t = 1.0f;
-    if (share < to && to > from) {
-        t = (share - from) / (to - from);
-        t = t * t * (3.0f - 2.0f * t);
-    }
-    return 1.0f - std::clamp(depth, 0.0f, 1.0f) * t;
-}
-
 const std::vector<FeatherPoint>& FeatherShape::outline(int side) const {
     if (side < 0) return left.size() >= 2 ? left : right;
     return right.size() >= 2 ? right : left;
@@ -92,7 +81,7 @@ std::string featherShapeToJson(const FeatherShape& shape) {
     }
     if (!shape.notches.empty()) {
         json notches = json::array();
-        for (const FeatherNotch& n : shape.notches) notches.push_back({{"side", n.side}, {"at", written(n.at)}, {"width", written(n.width)}, {"depth", written(n.depth)}});
+        for (const FeatherNotch& n : shape.notches) notches.push_back({{"side", n.side}, {"at", written(n.at)}, {"width", written(n.width)}});
         j["notches"] = std::move(notches);
     }
     if (shape.down > 0.0f) j["down"] = written(shape.down);
@@ -134,11 +123,6 @@ FeatherShape featherShapeFromJson(const std::string& text) {
                 if (!n["width"].is_number()) throw std::runtime_error("a notch's width must be a number");
                 const auto width = static_cast<float>(n["width"].get<double>());
                 notch.width = std::isfinite(width) ? std::clamp(width, 0.0f, 0.5f) : notch.width;
-            }
-            if (n.contains("depth")) {
-                if (!n["depth"].is_number()) throw std::runtime_error("a notch's depth must be a number");
-                const auto depth = static_cast<float>(n["depth"].get<double>());
-                notch.depth = std::isfinite(depth) ? std::clamp(depth, 0.0f, 1.0f) : notch.depth;
             }
             shape.notches.push_back(notch);
         }
@@ -243,12 +227,12 @@ FeatherShape featherShapeBlend(const FeatherShape& a, const FeatherShape& b, flo
     }
     if (a.left.size() < 2 && b.left.size() < 2) out.left.clear();  // both mirrored: so is the blend
     for (FeatherNotch n : a.notches) {
-        n.depth *= 1.0f - t;
-        if (n.depth > 1e-4f) out.notches.push_back(n);
+        n.width *= 1.0f - t;
+        if (n.width > 1e-4f) out.notches.push_back(n);
     }
     for (FeatherNotch n : b.notches) {
-        n.depth *= t;
-        if (n.depth > 1e-4f) out.notches.push_back(n);
+        n.width *= t;
+        if (n.width > 1e-4f) out.notches.push_back(n);
     }
     out.down = a.down + (b.down - a.down) * t;
     return out;

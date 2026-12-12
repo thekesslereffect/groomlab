@@ -100,11 +100,6 @@ TEST(FeatherDesigner, MirrorFlowNotchesAndDown) {
     EXPECT_EQ(shape.notches[0].at, 1.0f);
     setFeatherNotchWidth(shape, 0, 0.1f);
     EXPECT_EQ(shape.notches[0].width, 0.1f);
-    setFeatherNotchDepth(shape, 0, 0.7f);
-    EXPECT_EQ(shape.notches[0].depth, 0.7f);
-    setFeatherNotchDepth(shape, 0, 3.0f);
-    EXPECT_EQ(shape.notches[0].depth, 1.0f) << "no deeper than the whole barb";
-    EXPECT_EQ(featherShapeFromJson(featherShapeToJson(shape)).notches[0], shape.notches[0]) << "its depth saved";
     removeFeatherNotch(shape, 0);
     EXPECT_TRUE(shape.notches.empty());
 

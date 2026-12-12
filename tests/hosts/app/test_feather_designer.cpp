@@ -143,7 +143,7 @@ TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
     AppActions::bindings(window).at("edit.undo").trigger(nullptr, false);
     EXPECT_EQ(canvas->shape().right.size(), kept.right.size());
 
-    // A notch added with the Notch tool is picked: the Notch width and depth sliders set its step
+    // A notch added with the Notch tool is picked: the Notch width slider widens it, 0 closes it
     // (one undo step on release).
     {
         designer->findChild<QToolButton*>(QStringLiteral("featherToolNotch"))->click();
@@ -164,12 +164,6 @@ TEST(AppFeatherDesigner, DrawTraceAndEditTheDesigns) {
         EXPECT_EQ(doc->undoIndex(), before + 1);
         EXPECT_EQ(featherShapeFromJson(featherShapeOf(doc->featherDesignsIn(nodes[0])[0].params)).notches[0].width, 0.0f);
         EXPECT_EQ(width->value(), 0.0);
-        auto* depth = designer->findChild<ValueSlider*>(QStringLiteral("featherNotchDepth"));
-        ASSERT_NE(depth, nullptr);
-        EXPECT_FALSE(depth->isHidden());
-        ASSERT_TRUE(canvas->setNotchDepth(0.6f, true));
-        EXPECT_EQ(featherShapeFromJson(featherShapeOf(doc->featherDesignsIn(nodes[0])[0].params)).notches[0].depth, 0.6f);
-        EXPECT_DOUBLE_EQ(depth->value(), static_cast<double>(0.6f));
         ASSERT_TRUE(canvas->removeAt({on[0], on[1]}));
         EXPECT_EQ(canvas->pickedNotch(), -1);
         // The curves along the shaft are parts too, each a ramp editor with the design's curve.

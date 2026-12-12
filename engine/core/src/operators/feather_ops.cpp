@@ -666,12 +666,28 @@ public:
                     b.outlineAt = at;
                     return true;
                 };
-                // A shape's notches on this vane: past each the vane steps narrower out to the tip
-                // (a notched or emarginated flight feather), its barbs shorter by the notch's depth.
-                auto narrowAtNotches = [&](Barb& b) {
+                // A shape's notches on this vane: a barb whose tip reaches the outline near one turns
+                // away from it about its root, its tip moved along the outline (a gap of the notch's
+                // width at it, closing over three widths either side) and its length found again.
+                auto partAtNotches = [&](Barb& b) {
+                    float at = b.outlineAt;
                     for (const FeatherNotch& notch : parts.shape.notches) {
-                        if (side == 0 || notch.side == side) b.length *= notch.keep(b.outlineAt);
+                        if ((side != 0 && notch.side != side) || !(notch.width > 0.0f)) continue;
+                        const float reach = 3.0f * notch.width, d = b.outlineAt - notch.at;
+                        if (std::abs(d) >= reach) continue;
+                        at += (d < 0.0f ? -0.5f : 0.5f) * notch.width * (1.0f - std::abs(d) / reach);
                     }
+                    if (at == b.outlineAt) return;
+                    at = std::clamp(at, 0.0f, 1.0f);
+                    const FeatherPoint target = outline.pointAt(at);
+                    const float toAlong = target[0] - b.u, toOut = target[1];
+                    const std::array<float, 2> tip = unitTip(b, lift, droop);
+                    b.angle += pm::atan2(toOut, toAlong) - pm::atan2(tip[1], tip[0]);
+                    const std::array<float, 2> turned = unitTip(b, lift, droop);
+                    const float unit = std::sqrt(turned[0] * turned[0] + turned[1] * turned[1]);
+                    if (!(unit > 0.0f)) return;
+                    b.length = std::sqrt(toAlong * toAlong + toOut * toOut) / unit * shaftLength;
+                    b.outlineAt = at;
                 };
                 // The down zone's barbs first (root-most), then the vane's.
                 const std::size_t firstDown = plan.barbs.size();
@@ -733,7 +749,7 @@ public:
                     b.points = barbPoints;
                     if (shaped) {
                         if (!reachOutline(b)) continue;  // its way out misses the outline
-                        narrowAtNotches(b);
+                        partAtNotches(b);
                         b.length *= lengthVary;
                     } else {
                         b.length = baseLength * lengthProfile(b.u) * sideScale * lengthVary;
@@ -741,14 +757,26 @@ public:
                     if (!(b.length > 1e-6f * shaftLength) || !std::isfinite(b.length)) continue;  // no vane here
                     plan.barbs.push_back(b);
                 }
-                // Splits: a cut before a barb with the chance that makes `splits` groups on the vane.
+                // Splits: a cut before a barb with the chance that makes `splits` groups on the vane,
+                // and before the first barb past a shape's open notch on this vane's outline (one of
+                // width 0 is closed: the vane goes on whole there).
                 const std::size_t inVane = plan.barbs.size() - first;
                 const float cut = splits > 1.0f && inVane > 1
                                       ? std::min(1.0f, (splits - 1.0f) / static_cast<float>(inVane - 1))
                                       : 0.0f;
+                auto notchBefore = [&](std::size_t k) {
+                    const float a = plan.barbs[k - 1].outlineAt, c = plan.barbs[k].outlineAt;
+                    if (!shaped || a < 0.0f || c < 0.0f) return false;
+                    for (const FeatherNotch& notch : parts.shape.notches) {
+                        if ((side != 0 && notch.side != side) || !(notch.width > 0.0f)) continue;
+                        if (std::min(a, c) < notch.at && notch.at <= std::max(a, c)) return true;
+                    }
+                    return false;
+                };
                 int group = 0;
                 for (std::size_t k = first; k < plan.barbs.size(); ++k) {
-                    if (k > first && cut > 0.0f && unitFloat(hashCombine(plan.barbs[k].id, seed ^ 0x5B17)) < cut) {
+                    if (k > first && ((cut > 0.0f && unitFloat(hashCombine(plan.barbs[k].id, seed ^ 0x5B17)) < cut) ||
+                                      notchBefore(k))) {
                         ++group;
                     }
                     plan.barbs[k].group = group;
@@ -1038,6 +1066,7 @@ public:
                 // usual split in from the cut (in a split no longer than usual, its middle barb), so
                 // the vane parts at each cut; a longer split's barbs between keep their way (the
                 // flow lines', the angle's), not turned toward a far middle.
+                // (Only with `splits` asked for: a notch's groups alone part at the notch, not gathered.)
                 const int splitGroups = plan.groups[v] - (b1 > b0 && plan.barbs[b0].down ? 1 : 0);
                 if (splitAmount > 0.0f && splitGroups > 1 && numbersHere.splits > 1.0f) {
                     std::size_t vaneBarbs = 0;

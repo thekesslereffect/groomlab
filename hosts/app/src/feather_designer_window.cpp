@@ -58,8 +58,8 @@ QString toolHint(FeatherCanvas::Tool tool) {
         case FeatherCanvas::Tool::flow:
             return QObject::tr("Draw a stroke out from the shaft: the barbs near it bend along it. Right-click a flow line to remove it.");
         case FeatherCanvas::Tool::notch:
-            return QObject::tr("Click the outline where the vane steps narrower out to the tip (a wingtip feather's notch); drag it along, "
-                               "Notch width (or the wheel over it) sets how long the step runs, Notch depth how much narrower; "
+            return QObject::tr("Click the outline for a notch, a V gap between the barbs; drag it along, Notch width (or the wheel over it) "
+                               "widens it, 0 closes it; "
                                "right-click removes it.");
         case FeatherCanvas::Tool::down:
             return QObject::tr("Click or drag where the down ends: the soft fluff from the root up to the line. Right-click it for none.");
@@ -158,15 +158,6 @@ void FeatherCanvas::setPickedNotch(int notch) {
 bool FeatherCanvas::setNotchWidth(float width, bool done) {
     if (!editable_ || pickedNotch_ < 0 || pickedNotch_ >= static_cast<int>(shape_.notches.size())) return false;
     setFeatherNotchWidth(shape_, pickedNotch_, width);
-    update();
-    if (done) emit committed(shape_);
-    else emit edited(shape_);
-    return true;
-}
-
-bool FeatherCanvas::setNotchDepth(float depth, bool done) {
-    if (!editable_ || pickedNotch_ < 0 || pickedNotch_ >= static_cast<int>(shape_.notches.size())) return false;
-    setFeatherNotchDepth(shape_, pickedNotch_, depth);
     update();
     if (done) emit committed(shape_);
     else emit edited(shape_);
@@ -501,37 +492,27 @@ FeatherDesignerWindow::FeatherDesignerWindow(MainWindow* main, QWidget* parent) 
     if (main_->undo_) addAction(main_->undo_);
     if (main_->redo_) addAction(main_->redo_);
     left->addWidget(canvas_, 1);
-    // The picked notch's step (the Notch tool): how long it runs along the outline, and how much
-    // narrower the vane is past it.
-    auto notchSlider = [&](const char* name, const QString& caption, double soft, double hard, const QString& tip,
-                           bool (FeatherCanvas::*set)(float, bool)) {
-        auto* slider = new ValueSlider(this);
-        slider->setObjectName(QString::fromLatin1(name));
-        slider->setCaption(caption);
-        slider->setRange(0.0, soft);
-        slider->setLimits(0.0, hard);
-        slider->setDecimals(3);
-        slider->setToolTip(tip);
+    // The picked notch's width (the Notch tool): drag to widen it, 0 closes it.
+    notchWidth_ = new ValueSlider(this);
+    notchWidth_->setObjectName(QStringLiteral("featherNotchWidth"));
+    notchWidth_->setCaption(tr("Notch width"));
+    notchWidth_->setRange(0.0, 0.2);
+    notchWidth_->setLimits(0.0, 0.5);
+    notchWidth_->setDecimals(3);
+    notchWidth_->setToolTip(tr("The picked notch's gap, a share of the outline's length: 0 closes it (click a notch to pick it)"));
+    {
         auto dragging = std::make_shared<bool>(false);
-        connect(slider, &ValueSlider::pressed, this, [dragging] { *dragging = true; });
-        connect(slider, &ValueSlider::released, this, [this, slider, set, dragging] {
+        connect(notchWidth_, &ValueSlider::pressed, this, [dragging] { *dragging = true; });
+        connect(notchWidth_, &ValueSlider::released, this, [this, dragging] {
             *dragging = false;
-            if (!filling_) (canvas_->*set)(static_cast<float>(slider->value()), true);
+            if (!filling_) canvas_->setNotchWidth(static_cast<float>(notchWidth_->value()), true);
         });
-        connect(slider, &ValueSlider::valueChanged, this, [this, set, dragging](double v) {
-            if (!filling_) (canvas_->*set)(static_cast<float>(v), !*dragging);
+        connect(notchWidth_, &ValueSlider::valueChanged, this, [this, dragging](double v) {
+            if (!filling_) canvas_->setNotchWidth(static_cast<float>(v), !*dragging);
         });
-        left->addWidget(slider);
-        return slider;
-    };
-    notchWidth_ = notchSlider("featherNotchWidth", tr("Notch width"), 0.2, 0.5,
-                              tr("How long the picked notch's step runs along the outline, a share of its length: 0 a sharp step (click a "
-                                 "notch to pick it)"),
-                              &FeatherCanvas::setNotchWidth);
-    notchDepth_ = notchSlider("featherNotchDepth", tr("Notch depth"), 1.0, 1.0,
-                              tr("How much narrower the vane is past the picked notch, a share of its barbs' length: 0 none"),
-                              &FeatherCanvas::setNotchDepth);
+    }
     connect(canvas_, &FeatherCanvas::notchPicked, this, [this] { fillNotchWidth(); });
+    left->addWidget(notchWidth_);
     hint_ = new QLabel(toolHint(FeatherCanvas::Tool::outline));
     hint_->setObjectName(QStringLiteral("featherHint"));
     hint_->setProperty("role", "hint");
@@ -956,12 +937,10 @@ void FeatherDesignerWindow::fillNotchWidth() {
     const FeatherShape& shape = canvas_->shape();
     const bool shown = canvas_->tool() == FeatherCanvas::Tool::notch && notch >= 0 && notch < static_cast<int>(shape.notches.size());
     notchWidth_->setVisible(shown);
-    notchDepth_->setVisible(shown);
     if (!shown) return;
     const bool was = filling_;
     filling_ = true;
     notchWidth_->setValue(shape.notches[static_cast<std::size_t>(notch)].width);
-    notchDepth_->setValue(shape.notches[static_cast<std::size_t>(notch)].depth);
     filling_ = was;
 }
 

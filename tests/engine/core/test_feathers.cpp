@@ -912,14 +912,14 @@ TEST(Propagate, ShapeMorphsTowardAnotherDesign) {
     wide.right = {{0.1f, 0.0f}, {0.4f, 0.4f}, {0.8f, 0.3f}, {1.0f, 0.0f}};
     FeatherShape slim;
     slim.right = {{0.1f, 0.0f}, {0.5f, 0.1f}, {1.0f, 0.0f}};
-    slim.notches = {{1, 0.5f, 0.1f, 0.4f}};
+    slim.notches = {{1, 0.5f, 0.1f}};
     slim.down = 0.3f;
     const FeatherShape half = featherShapeBlend(wide, slim, 0.5f);
     EXPECT_EQ(featherShapeBlend(wide, slim, 0.0f), wide);
     EXPECT_EQ(featherShapeBlend(wide, slim, 1.0f), slim);
     EXPECT_TRUE(half.left.empty()) << "both mirrored: so is the blend";
     ASSERT_EQ(half.notches.size(), 1u);
-    EXPECT_NEAR(half.notches[0].depth, 0.2f, 1e-6f) << "a notch fades in by its depth";
+    EXPECT_NEAR(half.notches[0].width, 0.05f, 1e-6f);
     EXPECT_NEAR(half.down, 0.15f, 1e-6f);
     auto widest = [](const StrandSet& out) {
         float most = 0.0f;
@@ -1025,55 +1025,53 @@ TEST(BlendShading, MixesAnotherDesignsShadingIn) {
     EXPECT_LT(channel(*out, "colorB", 2), 0.9f);
 }
 
-TEST(Propagate, ShapeNotchesStepTheVaneNarrower) {
-    // A notch on the right outline: past its step the vane is narrower out to the tip, its barbs
-    // `depth` shorter (a wingtip feather's notched edge); before it, and on the left, as without.
+TEST(Propagate, ShapeNotchesPartTheVane) {
+    // A notch halfway along the right outline: a gap of its width opens there, the tips still on
+    // the outline, and the vane is two splits; no splits asked for, so neither half gathers.
     OneShaft f;
     auto op = f.propagate();
     op->params().set("count", std::int64_t{40});
-    op->params().set("shape", featherShapeToJson(twoVanes()));
-    const StrandSet plain = *f.run(*op);
     FeatherShape shape = twoVanes();
-    shape.notches.push_back({1, 0.6f, 0.1f, 0.5f});
+    shape.notches.push_back({1, 0.5f, 0.1f});
     op->params().set("shape", featherShapeToJson(shape));
-    const StrandSet notched = *f.run(*op);
-    ASSERT_EQ(notched.strandCount(), plain.strandCount());
     const FeatherOutline right(shape.right);
-    const float stepFrom = right.pointAt(0.55f)[0], stepTo = right.pointAt(0.65f)[0];
-    auto length = [](const StrandSet& out, std::size_t s) {
-        float sum = 0.0f;
-        for (std::size_t i = 1; i < out.strandPointCount(s); ++i) sum += (out.strandPoints(s)[i] - out.strandPoints(s)[i - 1]).length();
-        return sum;
-    };
-    int before = 0, past = 0;
-    std::set<float> rightClumps;
-    for (std::size_t s = 1; s < plain.strandCount(); ++s) {
-        const float ratio = length(notched, s) / length(plain, s);
-        if (channel(plain, "side", s) < 0) {
-            EXPECT_NEAR(ratio, 1.0f, 1e-4f) << "the left vane as without";
-            continue;
-        }
-        rightClumps.insert(channel(notched, "clumpId", s));
-        const float tipAlong = plain.strandPoints(s)[plain.strandPointCount(s) - 1].x - 0.5f;
-        if (tipAlong < stepFrom - 0.02f) {
-            EXPECT_NEAR(ratio, 1.0f, 1e-4f) << "before the step";
-            ++before;
-        } else if (tipAlong > stepTo + 0.02f) {
-            EXPECT_NEAR(ratio, 0.5f, 1e-3f) << "past it: half as long";
-            ++past;
-        }
+    const FeatherPoint notch = right.pointAt(0.5f);
+    float outlineLength = 0.0f;
+    for (std::size_t i = 1; i < right.curve().size(); ++i) {
+        outlineLength += std::hypot(right.curve()[i][0] - right.curve()[i - 1][0], right.curve()[i][1] - right.curve()[i - 1][1]);
     }
-    EXPECT_GT(before, 2);
-    EXPECT_GT(past, 2);
-    EXPECT_EQ(rightClumps.size(), 1u) << "the vane stays whole: no split at a notch";
-    // No depth: the vane as without it.
-    FeatherShape none = twoVanes();
-    none.notches.push_back({1, 0.6f, 0.1f, 0.5f});
-    setFeatherNotchDepth(none, 0, 0.0004f);
-    EXPECT_EQ(none.notches[0].depth, 0.0f) << "a hair's depth snaps to none";
-    op->params().set("shape", featherShapeToJson(none));
-    const StrandSet flat = *f.run(*op);
-    for (std::size_t s = 1; s < plain.strandCount(); ++s) EXPECT_NEAR(length(flat, s), length(plain, s), 1e-5f);
+    auto nearest = [&](const StrandSet& out, std::set<float>* rightClumps, std::set<float>* leftClumps) {
+        float closest = std::numeric_limits<float>::infinity();
+        for (std::size_t s = 1; s < out.strandCount(); ++s) {
+            const bool onRight = channel(out, "side", s) > 0;
+            (onRight ? rightClumps : leftClumps)->insert(channel(out, "clumpId", s));
+            if (!onRight) continue;
+            const Vec3f tip = out.strandPoints(s)[out.strandPointCount(s) - 1];
+            EXPECT_LT(distanceToCurve(right.curve(), tip.x - 0.5f, tip.z - 1.0f), 1e-4f) << "tips stay on the outline";
+            closest = std::min(closest, std::hypot(tip.x - 0.5f - notch[0], tip.z - 1.0f - notch[1]));
+        }
+        return closest;
+    };
+    std::set<float> leftClumps, rightClumps;
+    const float gap = nearest(*f.run(*op), &rightClumps, &leftClumps);
+    EXPECT_GT(gap, 0.9f * 0.5f * 0.1f * outlineLength);
+    EXPECT_EQ(leftClumps.size(), 1u);
+    EXPECT_EQ(rightClumps.size(), 2u);
+    // Without the notch: a tip near where it was, one split a vane.
+    op->params().set("shape", featherShapeToJson(twoVanes()));
+    std::set<float> plainLeft, plainRight;
+    EXPECT_LT(nearest(*f.run(*op), &plainRight, &plainLeft), 0.5f * 0.5f * 0.1f * outlineLength);
+    EXPECT_EQ(plainRight.size(), 1u);
+    // Closed (width 0, as the designer's slider or wheel steps down to it): no gap, no split, the
+    // vane as without it.
+    FeatherShape closed = twoVanes();
+    closed.notches.push_back({1, 0.5f, 0.1f});
+    setFeatherNotchWidth(closed, 0, 0.0004f);
+    EXPECT_EQ(closed.notches[0].width, 0.0f) << "a hair's width snaps closed";
+    op->params().set("shape", featherShapeToJson(closed));
+    std::set<float> closedLeft, closedRight;
+    EXPECT_LT(nearest(*f.run(*op), &closedRight, &closedLeft), 0.5f * 0.5f * 0.1f * outlineLength);
+    EXPECT_EQ(closedRight.size(), 1u);
 }
 
 TEST(Propagate, ShapeDownZone) {

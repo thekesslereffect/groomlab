@@ -11,8 +11,7 @@
 // hits and every edit, so Maya's and Blender's canvases edit alike): the vanes' outlines (drag a
 // handle; Outline: click the outline to add one, right-click a handle to remove it), flow lines
 // (Flow: draw a stroke out from the shaft; right-click one to remove it), notches (Notch: click
-// the outline where the vane steps narrower out to the tip; the wheel over one lengthens its
-// step; right-click removes it) and the down zone's line
+// the outline; the wheel over one widens it; right-click removes it) and the down zone's line
 // (Down: click or drag it). Mirror draws one vane for both. Trace draws the shape from the barbs
 // the design's params grow; Clear goes back to those params. Every drag shows its barbs as it
 // goes and is one undo step when released; Esc puts a drag back. Delete (or Backspace) removes
@@ -73,13 +72,12 @@ public:
     bool removeAt(const CanvasPoint& at);
     // A drag going on put back as it was before the press (Esc). False: none going on.
     bool cancelDrag();
-    // The notch last pressed or added (-1 none): the one the Notch width and depth sliders set. Its width or depth
+    // The notch last pressed or added (-1 none): the one the Notch width slider sets. Its width
     // set while a slider drags (`done` false: shown, the barbs following) and when it lets go (one
     // undo step).
     int pickedNotch() const { return pickedNotch_; }
     void setPickedNotch(int notch);
     bool setNotchWidth(float width, bool done);
-    bool setNotchDepth(float depth, bool done);
 
     // Canvas space (feather_designer.h) to widget pixels and back; pixels a canvas unit.
     QPointF toScreen(const CanvasPoint& p) const;
@@ -195,8 +193,7 @@ private:
     static QWidget* partWidget(const PartField& field);
     std::vector<CardBlock*> partBlocks_;
     QLabel* hint_ = nullptr;
-    ValueSlider* notchWidth_ = nullptr;  // the picked notch's step length and depth (the Notch tool)
-    ValueSlider* notchDepth_ = nullptr;
+    ValueSlider* notchWidth_ = nullptr;  // the picked notch's width (the Notch tool)
     void fillNotchWidth();
     QLabel* status_ = nullptr;
     std::vector<QToolButton*> tools_;

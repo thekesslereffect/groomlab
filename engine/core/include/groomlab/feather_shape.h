@@ -38,18 +38,11 @@ struct FeatherFlow {
 // turn away from it about their roots (their tips staying on the outline), leaving a gap of
 // `width` there that closes over three widths either side, and the barbs on either side fall into
 // different splits (clumpId).
-// A notch: where a vane steps narrower and stays so out to the tip, as a flight feather's notched
-// or emarginated edge does (the wingtip's slotted primaries). Its step runs from at - width / 2
-// to at + width / 2 along the outline; past it the barbs are `depth` shorter.
 struct FeatherNotch {
     int side = 1;         // -1 the left vane, +1 the right one
-    float at = 0.5f;      // the step's middle on that vane's outline, 0 its start .. 1 its end, by arc length
-    float width = 0.04f;  // the step's length along the outline, a share of the outline's (0: at once)
-    float depth = 0.4f;   // how much shorter the barbs are past it, a share of their length (0: none)
-    bool operator==(const FeatherNotch& o) const { return side == o.side && at == o.at && width == o.width && depth == o.depth; }
-    // How long the vane's barbs are where they meet the outline at `share`: 1 before the step,
-    // 1 - depth past it, a smooth step between.
-    float keep(float share) const;
+    float at = 0.5f;      // the place on that vane's outline, 0 its start .. 1 its end, by arc length
+    float width = 0.04f;  // the gap at the edge, a share of the outline's length (0: a split alone)
+    bool operator==(const FeatherNotch& o) const { return side == o.side && at == o.at && width == o.width; }
 };
 
 struct FeatherShape {
@@ -73,17 +66,17 @@ struct FeatherShape {
 };
 
 // The shape as text: {"left": [[along, out], ...], "right": [...], "flow": [{"side": 1,
-// "points": [...]}], "notches": [{"side": -1, "at": 0.4, "width": 0.04, "depth": 0.4}], "down": 0.2}, the parts it has only;
+// "points": [...]}], "notches": [{"side": -1, "at": 0.4, "width": 0.04}], "down": 0.2}, the parts it has only;
 // an empty shape is "".
 std::string featherShapeToJson(const FeatherShape& shape);
 // Blank text: the empty shape. Throws std::runtime_error for text that is not a shape. Out of
-// range values are clamped (out and down at least 0, a notch's at 0-1, width 0-0.5 and depth 0-1, a side's sign); points
+// range values are clamped (out and down at least 0, a notch's at 0-1 and width 0-0.5, a side's sign); points
 // that are not finite are dropped.
 FeatherShape featherShapeFromJson(const std::string& text);
 
 // A shape `w` of the way (0..1) from `a` to `b`, for a feather between two designs: each vane's
 // outline point by point (both resampled evenly along their curves), the notches of each faded
-// (a's depth times 1 - w, b's times w), the down line between theirs; mirrored when both are.
+// (a's width times 1 - w, b's times w), the down line between theirs; mirrored when both are.
 // The flow lines are a's: FeatherFlowField(a, b, w) blends the two shapes' lines.
 FeatherShape featherShapeBlend(const FeatherShape& a, const FeatherShape& b, float w);
 
