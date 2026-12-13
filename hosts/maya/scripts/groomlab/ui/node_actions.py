@@ -258,10 +258,25 @@ def node_actions(self, name):
         show.toggled.connect(lambda on: groom and cmds.setAttr(groom + ".displayMesh", bool(on)))
         buttons.append(show)
 
+        def take_uvs():
+            # The UV settings as they are now become the mesh's (uvApplied): only these buttons
+            # lay the UVs out, never an edit of the settings.
+            import json
+            import groomlab_core
+            model = self.editor.model
+            applied = groomlab_core.mesh_uv_settings(json.dumps(model.to_dict()), name)
+            if applied and model.param(name, "uvApplied") != applied:
+                model.set_param(name, "uvApplied", applied)
+                if not self.editor.apply():
+                    raise RuntimeError("the UV settings could not be applied")
+            return json.loads(applied or "{}").get("mode", "keep")
+
         def mesh_in_scene():
+            mode = take_uvs()
             shape = groomlab.to_mesh_shape(groom)
             cmds.select(shape)
-            self.editor.report("%s: the ToMesh nodes' live mesh (export it with Alembic)" % shape.split("|")[-1])
+            self.editor.report("%s: the ToMesh nodes' live mesh (export it with Alembic)%s" % (
+                shape.split("|")[-1], "" if mode == "keep" else "; its UV layout is in the Script Editor"))
         buttons.append(("Mesh in Scene", "A Maya mesh on the groom's outMesh (selected if there is one): the ToMesh "
                         "nodes' meshes, following the animation, to sculpt, model or export (one undo step)",
                         lambda _=False: later(mesh_in_scene)))
@@ -272,8 +287,9 @@ def node_actions(self, name):
                                     dialogStyle=2, fileMode=0, caption="Export Mesh",
                                     startingDirectory=menu.default_file(groom, "exports", "_%s.obj" % name))
             if path:
-                written = groomlab.export_mesh(groom, path[0], node=name)
-                self.editor.report("%s: wrote %s" % (name, written))
+                take_uvs()
+                written, uvs = groomlab.export_mesh(groom, path[0], node=name, report=True)
+                self.editor.report("%s: wrote %s%s" % (name, written, "; UVs: " + uvs if uvs else ""))
         buttons.append(("Export Mesh...", "This node's mesh at the current frame as an OBJ, FBX or Alembic file "
                         "(for ZBrush, baking or printing)", lambda _=False: later(export_mesh)))
     elif node_type == "HairColor":

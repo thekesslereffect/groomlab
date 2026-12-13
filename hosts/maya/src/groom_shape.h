@@ -373,6 +373,8 @@ public:
     // An empty name evaluates the graph's output.
     // Throws GraphError (no such node, a failing node) or std::runtime_error (no graph).
     Value evaluateNode(const std::string& name, float density, bool buildCards = false);
+    // ToMesh node `name`'s UV layout as last applied, with `strands`' attribute values (GroomSession::meshUvLayout).
+    MeshUvLayout meshUvLayout(const std::string& name, const StrandSet& strands) const { return session_.meshUvLayout(name, strands); }
     // Simulate nodes (simulation.h, groomLabSimulate): Simulate Range to `frame` (the scalp at the
     // frames on the way read from inMesh at those times), the frames dropped, their status (a bake
     // writes session()'s frames: sim_cache.h).

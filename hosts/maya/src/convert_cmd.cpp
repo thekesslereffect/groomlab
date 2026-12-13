@@ -273,6 +273,8 @@ MStatus ConvertCmd::doIt(const MArgList& args) {
                     }
                     return it->second.found ? &it->second : nullptr;
                 };
+                // A ToMesh node's: its UVs laid out as its settings last applied say (GroomSession::meshUvLayout).
+                if (!node.empty()) o.uv = shape->meshUvLayout(node, thinned ? *thinned : *strands);
                 strandMesh_ = buildStrandMesh(thinned ? *thinned : *strands, scalp.get(), o, prototypes);
                 if (strandMesh_.mesh.faceCounts.empty()) return fail(kName, "nothing to make a mesh of (no faces)");
                 mesh_ = true;
@@ -418,6 +420,7 @@ MStatus ConvertCmd::redoIt() {
         result.append(path.fullPathName());
         result.append(MString() + static_cast<unsigned>(made_));
         result.append(MString() + static_cast<unsigned>(total_));
+        result.append(strandMesh_.uvReport.text.c_str());  // (a mesh's UV layout, when it made one)
         clearResult();
         setResult(result);
         return MS::kSuccess;

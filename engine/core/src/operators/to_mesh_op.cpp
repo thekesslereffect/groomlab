@@ -10,6 +10,7 @@
 // density; a frame where only the strands' points moved keeps a tube mesh's topology and UVs.
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "groomlab/graph.h"
@@ -25,8 +26,10 @@ public:
     std::string typeName() const override { return op::kToMesh; }
     std::string category() const override { return "convert"; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
+    static constexpr int kUdimAttributes = 8;  // the most attributes a UDIM layout is ordered by
+
     std::vector<ParamSpec> paramSpecs() const override {
-        return {
+        std::vector<ParamSpec> out = {
             notAnimatable({"make", std::string("auto"), "What the mesh is made of. auto: the scales when there are some, "
                                                         "else other instances, else cards (a Cards node before it), else "
                                                         "feathers (barbs and rachis), else the strands; strands: tubes or "
@@ -57,6 +60,54 @@ public:
                                                "grid, for baking per strand"})
                 .when("make", {"auto", "strands", "feathers"}),
         };
+        // The UVs' layout (mesh_uv_layout.cpp): set here, made when a host's Mesh in Scene or
+        // Export takes them (into uvApplied), so editing them builds nothing.
+        const std::vector<ParamSpec> uvs = {
+            notAnimatable({"uvMode", std::string("keep"),
+                           "How the mesh's UVs are laid out, when Mesh in Scene or Export Mesh takes these settings. "
+                           "keep: each piece's UVs as made (every scale's plate the whole tile); tile: every piece (a "
+                           "scale, a strand's tube, an instance) an island of its own, all filling the 0-1 tile at one "
+                           "texel density, never turned; udim: so across the UDIMs From to To, in the order of the "
+                           "attributes picked",
+                           "", {"keep", "tile", "udim"}})
+                .choicesNamed({"Keep", "Single Tile", "UDIMs"})
+                .named("UV Mode")
+                .in("UVs"),
+            notAnimatable({"udimFrom", std::int64_t{1001}, "The first UDIM the pieces fill"})
+                .range(1001, 1999)
+                .named("From")
+                .in("UVs")
+                .when("uvMode", {"udim"}),
+            notAnimatable({"udimTo", std::int64_t{1010}, "The last UDIM the pieces may fill (they fill as many as they "
+                                                         "need, as large as they fit)"})
+                .range(1001, 1999)
+                .named("To")
+                .in("UVs")
+                .when("uvMode", {"udim"}),
+            notAnimatable({"texelDensity", std::string("4k"),
+                           "The maps' size the layout is made for: the padding between islands (4 pixels) and the "
+                           "report of the texel density (pixels per scene unit) and scales per tile",
+                           "", {"2k", "4k"}})
+                .choicesNamed({"2K Maps", "4K Maps"})
+                .in("UVs")
+                .when("uvMode", {"tile", "udim"}),
+            ParamSpec{"udimAttributes", std::int64_t{2}, "How many attributes order the UDIMs (Add Attribute adds one)"}
+                .range(1, kUdimAttributes)
+                .data(),
+            ParamSpec{"uvApplied", std::string(), "The UV settings Mesh in Scene or Export Mesh last took (JSON)"}.data(),
+        };
+        out.insert(out.end(), uvs.begin(), uvs.end());
+        for (int i = 1; i <= kUdimAttributes; ++i) {
+            out.push_back(ParamSpec{"udimBy" + std::to_string(i), std::string(),
+                                    "An attribute of the nodes upstream the pieces are ordered by across the UDIMs: the "
+                                    "first picked decides, the next where it ties..."}
+                              .upstreamAttribute()
+                              .named("Attribute " + std::to_string(i))
+                              .in("UVs")
+                              .whenAbove("udimAttributes", i - 1)
+                              .alsoWhen("uvMode", {"udim"}));
+        }
+        return out;
     }
 
     // Its strands as they came: the mesh is the host's, made from them (GroomSession::evaluateStrandMeshes).

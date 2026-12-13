@@ -30,6 +30,7 @@
 #include "groomlab/presets.h"
 #include "groomlab/process_caches.h"
 #include "groomlab/shortcuts.h"
+#include "groomlab/strand_geometry.h"
 
 namespace groomlab::py_bind {
 
@@ -1374,6 +1375,13 @@ void bindGraph(py::module_& m) {
         .def("moved_nodes", &GraphEdit::movedNodes,
              "The node paths this edit's renames, groups and ungroups moved, in order: [(old, new)] ('sculpt1' -> "
              "'compound1/sculpt1' for Group). What is kept by node path outside the graph follows them.");
+    m.def("mesh_uv_attributes", [](const std::string& graph, const std::string& node) { return jsonLoads(meshUvAttributesJson(graph, node)); },
+          py::arg("graph_json"), py::arg("node"),
+          "The attributes a ToMesh node's UDIM layout can order its pieces by (its udimBy params): every mappable "
+          "number param of the nodes upstream of it, nearest first: [{'key': 'node.param', 'label': 'Node: Param'}].");
+    m.def("mesh_uv_settings", &meshUvSettingsJson, py::arg("graph_json"), py::arg("node"),
+          "What a ToMesh node's Mesh in Scene or Export Mesh stores in its uvApplied: its UV settings now, as JSON "
+          "text ('' for an unknown node).");
     m.def("graph_channels", [](const std::string& graph, const std::vector<std::string>& guideMaps) { return jsonLoads(graphChannelsJson(graph, guideMaps)); },
           py::arg("graph_json"), py::arg("guide_maps") = std::vector<std::string>(),
           "The strand channels (attributes) per node of a graph's JSON, without evaluating it: {node: {'incoming': "

@@ -384,6 +384,9 @@ struct ParamSpec {
     // Data the node keeps, not a setting: saved with the node, set by a tool (the Scales node's
     // placed scales), never a row in a panel nor an input port. JSON "stored".
     bool stored = false;
+    // A text param naming an attribute of the nodes upstream ("node.param": To Mesh's UDIM order):
+    // UIs offer meshUvAttributesJson's list, each shown as "Node: Param". JSON "meshAttribute".
+    bool meshAttribute = false;
     // What UIs call it, when not its name made readable (Instance's prototype: "Object(s)"). Empty:
     // the name's words.
     std::string label = {};
@@ -534,6 +537,13 @@ struct ParamSpec {
     ParamSpec last() const {
         ParamSpec s = *this;
         s.groupLast = true;
+        return s;
+    }
+    ParamSpec upstreamAttribute() const {
+        ParamSpec s = *this;
+        s.meshAttribute = true;
+        s.port = Port::None;
+        s.animatable = false;
         return s;
     }
     ParamSpec data() const {

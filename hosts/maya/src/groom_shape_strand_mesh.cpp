@@ -127,6 +127,15 @@ MStatus GroomShape::computeStrandMesh(MDataBlock& data, Lane& lane) {
                 if (lane.live) report(std::string("strand mesh: ") + e.what(), true);
                 continue;
             }
+            // A UV layout newly applied: what it made, once (not on every rebuild of the same one).
+            if (lane.live && !m.uvReport.text.empty()) {
+                static std::map<std::pair<const void*, std::string>, std::uint64_t> said;
+                std::uint64_t& last = said[{this, s.node}];
+                if (last != s.options.uv.hash()) {
+                    last = s.options.uv.hash();
+                    report(s.node + " UVs: " + m.uvReport.text, false);
+                }
+            }
             const int pointBase = static_cast<int>(joined.points.size()), uvBase = static_cast<int>(joined.u.size());
             joined.points.insert(joined.points.end(), m.mesh.points.begin(), m.mesh.points.end());
             joined.faceCounts.insert(joined.faceCounts.end(), m.mesh.faceCounts.begin(), m.mesh.faceCounts.end());

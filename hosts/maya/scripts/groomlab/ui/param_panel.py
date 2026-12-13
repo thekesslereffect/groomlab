@@ -1264,10 +1264,20 @@ class ParamPanel(QtWidgets.QScrollArea):
             "compound.ungroup": lambda: later(lambda: editor.expand([name])),
             "compound.saveAsNode": lambda: later(lambda: editor.show_save_node(name)),
             "compound.saveToLibrary": lambda: later(lambda: editor.save_to_library(name)),
+            "mesh.addUdimAttribute": run(lambda: self.add_udim_attribute(name), "another attribute to order the UDIMs by"),
             "scales.place": lambda: later(lambda: self.toggle_place_scales(name)),
             "scales.clearPlaced": run(lambda: self.clear_placed_scales(name),
                                       lambda n: "removed %d placed scale%s" % (n, "" if n == 1 else "s")),
         }
+
+    def add_udim_attribute(self, name):
+        """ToMesh's Add Attribute: one more udimBy row on node `name` (up to its last)."""
+        model = self.editor.model
+        shown = int(model.param(name, "udimAttributes") or 2)
+        most = _udim_rows(model, name)
+        if shown >= most:
+            raise ValueError("%s orders the UDIMs by %d attributes at most" % (name, most))
+        model.set_param(name, "udimAttributes", shown + 1)
 
     def toggle_place_scales(self, name):
         """Scales' Place Scales: the tool on for node `name` (off when it is on)."""
@@ -1312,6 +1322,10 @@ class ParamPanel(QtWidgets.QScrollArea):
             placed = model.param(name, "placed") or ""
             if placed not in ("", "[]") and '"scales":[]' not in placed.replace(" ", ""):
                 state.add("scales.placed")
+        if node_type == "ToMesh" and model.param(name, "uvMode") == "udim":
+            state.add("mesh.udim")
+            if int(model.param(name, "udimAttributes") or 2) >= _udim_rows(model, name):
+                state.add("mesh.udimFull")
         if node_type == "Braid":
             target = self.editor.sculpt_target()
             if target and model.braid_sculpt_node(name) == target:
@@ -1766,6 +1780,8 @@ class ParamPanel(QtWidgets.QScrollArea):
             w.activated.connect(lambda i, w=w: set_value(w.itemData(i)))
         elif spec.get("channel") in ("writes", "reads") and on_change is None:
             w = self.attribute_editor(name, spec, value, set_value)
+        elif spec.get("meshAttribute"):
+            w = self.mesh_attribute_editor(name, value, set_value)
         elif spec["name"] in ("group", "exclude") and self.editor.model.node_type(name) == "Guides":
             w = self.group_editor(spec["name"], value, set_value)
         elif self.suggestions(name, spec["name"]) is not None:  # free text, with what exists offered
@@ -1780,6 +1796,27 @@ class ParamPanel(QtWidgets.QScrollArea):
             w = QtWidgets.QLineEdit(str(value))
             w.editingFinished.connect(lambda w=w: set_value(w.text()))
         return w
+
+    def mesh_attribute_editor(self, node, value, set_value):
+        """A ToMesh's UDIM order attribute: the upstream nodes' mappable params to pick from, each
+        "Node: Param" (groomlab_core.mesh_uv_attributes), or none."""
+        import groomlab_core
+        try:
+            found = groomlab_core.mesh_uv_attributes(json.dumps(self.editor.model.to_dict()), node)
+        except Exception:  # noqa: BLE001 (a graph it cannot read: only none to pick)
+            found = []
+        box = QtWidgets.QComboBox()
+        box.setObjectName("meshAttribute")
+        box.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        box.setMinimumContentsLength(12)
+        box.addItem("None", "")
+        for entry in found:
+            box.addItem(entry["label"], entry["key"])
+        if value and box.findData(str(value)) < 0:
+            box.addItem("%s (not upstream)" % value, str(value))
+        box.setCurrentIndex(max(box.findData(str(value or "")), 0))
+        box.activated.connect(lambda i: box.itemData(i) != str(value or "") and set_value(box.itemData(i)))
+        return box
 
     def attribute_editor(self, node, spec, value, set_value):
         """A param naming an attribute (a strand channel). Writes: a plain field, and a warning when
@@ -2241,3 +2278,11 @@ class MappableEditor(QtWidgets.QWidget):
 
 # ---------------------------------------------------------------------------
 # Editor
+
+
+def _udim_rows(model, name):
+    """How many udimBy rows ToMesh node `name` has (udimBy1, udimBy2...)."""
+    count = 0
+    while model.param_spec(name, "udimBy%d" % (count + 1)) is not None:
+        count += 1
+    return count

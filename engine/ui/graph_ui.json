@@ -80,6 +80,7 @@
         {"id": "scales.place", "needs": ["type.Scales"], "section": "Manual Placement"},
         {"id": "scales.clearPlaced", "needs": ["type.Scales", "scales.placed"], "section": "Manual Placement"},
         {"id": "node.bake", "needs": ["type.ToGuides"]},
+        {"id": "mesh.addUdimAttribute", "needs": ["type.ToMesh", "mesh.udim", "!mesh.udimFull"], "section": "UVs"},
         {"id": "sculpt.brush", "needs": ["type.SculptGuides", "!node.sculpting"]},
         {"id": "sculpt.brush", "needs": ["type.SculptStrands", "!node.sculpting"]},
         {"id": "sculpt.done", "needs": ["type.SculptGuides", "node.sculpting"]},

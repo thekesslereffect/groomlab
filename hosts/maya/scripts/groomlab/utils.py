@@ -38,8 +38,13 @@ MESH_MAKES = ("auto", "strands", "scales", "feathers", "cards", "instances")  # 
 GUIDE_MODES = ("keep", "replace")
 
 
+_last_uv_report = [""]  # what the last mesh's UV layout made (groomLabConvert's 4th result)
+
+
 def _convert(groom, **flags):
-    root, made, total = cmds.groomLabConvert(groom, **flags)
+    result = cmds.groomLabConvert(groom, **flags)
+    root, made, total = result[:3]
+    _last_uv_report[0] = result[3] if len(result) > 3 else ""
     return root, int(made), int(total)
 
 
@@ -226,7 +231,8 @@ def to_mesh(groom, node=None, make="auto", style="tube", sides=4, width_scale=1.
         cmds.warning("GroomLab: the mesh holds %d of %d strands (max_strands %d; thinned by strand ID)"
                      % (made, total, int(max_strands)))
     return {"mesh": root, "strands": made, "total": total, "capped": capped,
-            "vertices": cmds.polyEvaluate(mesh, vertex=True), "faces": cmds.polyEvaluate(mesh, face=True)}
+            "vertices": cmds.polyEvaluate(mesh, vertex=True), "faces": cmds.polyEvaluate(mesh, face=True),
+            "uv_report": _last_uv_report[0]}
 
 
 def to_mesh_nodes(groom):

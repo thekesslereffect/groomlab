@@ -127,11 +127,13 @@ def export_scales(groom, path, unity=False):
 MESH_FORMATS = (".obj", ".fbx", ".abc")
 
 
-def export_mesh(groom, path, node=None):
+def export_mesh(groom, path, node=None, report=False):
     """A ToMesh node's mesh at the current frame to `path`: .obj, .fbx (Maya's FBX export) or .abc
     (this frame; export_alembic of a mesh on to_mesh_shape over a range is the animated one). The
     node's settings make it (make, style, sides, width, density, cap): `node`, else the first ToMesh
-    node making the output, else the output as to_mesh's defaults (auto) make it. Returns the path."""
+    node making the output, else the output as to_mesh's defaults (auto) make it; its UVs laid out as
+    its settings last applied (uvApplied: its Mesh in Scene and Export Mesh buttons take them).
+    Returns the path (with `report`: the path and what the UV layout made, "" for none)."""
     from groomlab import graph as gm, utils
     ext = os.path.splitext(path)[1].lower()
     if ext not in MESH_FORMATS:
@@ -155,13 +157,14 @@ def export_mesh(groom, path, node=None):
         os.makedirs(directory)
     path = path.replace("\\", "/")
     selection = cmds.ls(selection=True)
-    made = utils.to_mesh(groom, **kwargs)["mesh"]
+    result = utils.to_mesh(groom, **kwargs)
+    made = result["mesh"]
     try:
         _write_mesh(made, path)
     finally:
         cmds.delete(made)
         cmds.select(selection, replace=True) if selection else cmds.select(clear=True)
-    return path
+    return (path, result.get("uv_report", "")) if report else path
 
 
 def _write_mesh(mesh, path, unity=False):

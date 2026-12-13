@@ -7,8 +7,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "groomlab/feathers.h"
@@ -27,6 +29,39 @@ using StrandsPtr = std::shared_ptr<const StrandSet>;
 // strand when there are no more than maxCount.
 std::vector<std::size_t> thinStrandsById(const StrandSet& strands, std::size_t maxCount);
 
+// How a To Mesh lays out its mesh's UVs (its uvMode, as last applied: the node's uvApplied, set by
+// a host's Mesh in Scene and Export buttons, so editing the settings builds nothing). Keep: each
+// piece's UVs as it is made (a scale's plate, a strand's tube). Tile: every piece (a scale, a
+// strand's tube, an instance, a card) as an island filling the 0-1 tile; UDIM: across the UDIMs
+// `from` to `to`, the pieces in the order of their `keys` (the first attribute, then the next...).
+// Neither turns an island: each keeps its way up, sized by its surface's area (every piece the same
+// texel density) and packed in rows, as large as fits, `padding` pixels of a `resolution` map apart.
+struct MeshUvLayout {
+    enum class Mode { Keep, Tile, Udim };
+    Mode mode = Mode::Keep;
+    int from = 1001, to = 1001;  // the UDIMs (from 1001, ten to a row; Tile: 1001)
+    int resolution = 4096;       // the maps' size in pixels, for the padding and the report
+    int padding = 4;             // pixels between islands and round a tile
+    // The attributes' names, for the report ("Scales: Bulge"), and each strand's values of them
+    // (by its ID, in the same order); a piece of no strand, or of a strand left out, goes last.
+    std::vector<std::string> by;
+    std::shared_ptr<const std::unordered_map<std::uint64_t, std::vector<float>>> keys;
+    // What makes the layout: equal hashes, the same UVs of the same mesh.
+    std::uint64_t hash() const;
+};
+// What a layout made: its islands, the tiles they filled, the texel density (pixels per scene
+// unit at `resolution`) and the islands per tile; `text` says so for a host's report.
+struct MeshUvReport {
+    std::size_t islands = 0;
+    int tiles = 0;
+    float pixelsPerUnit = 0.0f;
+    float perTile = 0.0f;
+    std::string text;
+};
+// A To Mesh's uvApplied (JSON: {"mode", "from", "to", "resolution", "by": ["node.param"...]}) as a
+// layout without its keys (GroomSession::meshUvLayout reads those). Empty or "keep": Keep.
+MeshUvLayout meshUvLayoutFromJson(const std::string& applied);
+
 struct StrandMeshOptions {
     // What the mesh is made of (a ToMesh node's `make`): Auto picks by what the strands carry
     // (scales, else other instances, else cards, else feathers with a rachis, else the strands);
@@ -42,6 +77,7 @@ struct StrandMeshOptions {
     float widthScale = 1.0f;  // times each point's width (a diameter)
     float minWidth = 0.0f;    // no ring narrower than this (0: as the widths say)
     bool strandUVs = false;   // also lay every strand out in its own cell of a grid (uv2)
+    MeshUvLayout uv;          // the UVs' layout (Keep: as each piece is made)
 };
 
 // The strands as one mesh (RachisMesh's layout, buildRachisMesh's geometry): per strand a ring
@@ -61,7 +97,15 @@ struct StrandMesh {
     std::vector<float> u2, v2;
     std::string uv2Name;         // strandUVs for strands/feathers, aoWorld for cards
     std::vector<int> faceParts;  // per face: its MeshPart
+    // Per piece (a face's faceFeather): the ID of the strand it is of (a strand's tube, a scale's,
+    // an instance's), kNoStrand for one of none (a card, a rachis).
+    static constexpr std::uint64_t kNoStrand = ~std::uint64_t{0};
+    std::vector<std::uint64_t> pieceStrands;
+    MeshUvReport uvReport;  // what options.uv made (Keep: nothing)
 };
+// The mesh's UVs laid out by `layout` (MeshUvLayout): each piece's corners given UVs of their own,
+// moved and sized into its island. Keep: nothing. buildStrandMesh does it with options.uv.
+MeshUvReport layoutMeshUvs(StrandMesh& mesh, const MeshUvLayout& layout);
 // What `options.make` makes of these strands (Auto resolved; never Auto).
 StrandMeshOptions::Make resolveMeshMake(const StrandSet& strands, const StrandMeshOptions& options);
 
@@ -98,6 +142,15 @@ void strandMeshPoints(const StrandSet& strands, const ScalpMesh* scalp, const St
 // What makes the mesh's topology and UVs: the style and sides, strandUVs, each strand's ID and point
 // count. Equal keys: strandMeshPoints of the new strands fits the old mesh.
 std::uint64_t strandMeshTopologyKey(const StrandSet& strands, const StrandMeshOptions& options);
+
+// The attributes a To Mesh's UDIM layout can order its pieces by: every mappable number param of
+// the nodes upstream of node `toMesh` in graph JSON `graphJson` (its strands' way), nearest first,
+// as {"key": "node.param", "label": "Node: Param label"} (JSON array). Unknown node: [].
+std::string meshUvAttributesJson(const std::string& graphJson, const std::string& toMesh);
+// What a host's Mesh in Scene or Export Mesh stores in ToMesh node `toMesh`'s uvApplied: its UV
+// settings now (uvMode, udimFrom, udimTo, texelDensity, the udimBy shown), as
+// meshUvLayoutFromJson reads them. Unknown node: "".
+std::string meshUvSettingsJson(const std::string& graphJson, const std::string& toMesh);
 
 // A StrandMesh node's settings (its params, strand_mesh_op.cpp): the mesh options, the preview
 // density its strands are evaluated at (0..1) and at most how many of them make the mesh (0: all).

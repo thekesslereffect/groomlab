@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "groomlab/groom_session.h"
+#include "groomlab/field.h"
 #include "groomlab/preview_core.h"
 #include "groomlab/sculpt_strands.h"
 
@@ -2401,6 +2402,41 @@ StrandsPtr GroomSession::evaluateFullDensity(double seconds) {
 
 void GroomSession::releaseFullDensity() { fullDoc_.reset(); }
 
+MeshUvLayout GroomSession::meshUvLayout(const std::string& node, const StrandSet& strands) const {
+    if (!parsed_) return {};
+    const auto found = parsed_->nodesByName.find(node);
+    if (found == parsed_->nodesByName.end()) return {};
+    MeshUvLayout layout = meshUvLayoutFromJson(parsed_->graph.node(found->second).params().getString("uvApplied", ""));
+    if (layout.mode != MeshUvLayout::Mode::Udim || layout.by.empty()) return layout;
+    // Each attribute's field (the node's param as it reads it), the readable ones only.
+    std::vector<std::unique_ptr<ScalarField>> fields;
+    std::vector<std::string> names;
+    for (const std::string& key : layout.by) {
+        const std::size_t dot = key.rfind('.');
+        if (dot == std::string::npos) continue;
+        const auto source = parsed_->nodesByName.find(key.substr(0, dot));
+        if (source == parsed_->nodesByName.end()) continue;
+        try {
+            fields.push_back(std::make_unique<ScalarField>(parsed_->graph.node(source->second).params(), key.substr(dot + 1), scalp_.get()));
+            names.push_back(key);
+        } catch (const std::exception&) {
+            // (an attribute that cannot be read orders nothing)
+        }
+    }
+    layout.by = names;
+    auto keys = std::make_shared<std::unordered_map<std::uint64_t, std::vector<float>>>();
+    const std::vector<StrandId>& ids = strands.ids();
+    keys->reserve(strands.strandCount());
+    for (std::size_t s = 0; s < strands.strandCount() && s < ids.size(); ++s) {
+        std::vector<float> values;
+        values.reserve(fields.size());
+        for (const auto& f : fields) values.push_back(f->at(strands, s));
+        (*keys)[static_cast<std::uint64_t>(ids[s])] = std::move(values);
+    }
+    layout.keys = std::move(keys);
+    return layout;
+}
+
 std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(double seconds) {
     std::vector<StrandMeshSource> out;
     if (!doc_ || !parsed_) return out;
@@ -2466,7 +2502,9 @@ std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(d
             }
             memo.out = following_ && followRest_ && scalp_ ? carryStrands(kept, *followRest_, *scalp_) : kept;
         }
-        out.push_back({name, memo.out, settings.options});
+        StrandMeshOptions options = settings.options;
+        if (memo.out && options.uv.mode != MeshUvLayout::Mode::Keep) options.uv = meshUvLayout(name, *memo.out);
+        out.push_back({name, memo.out, options});
         memos[name] = std::move(memo);
     }
     meshDocs_ = std::move(docs);

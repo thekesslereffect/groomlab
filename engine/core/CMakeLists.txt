@@ -136,6 +136,7 @@ add_library(groomlab_core_objects OBJECT
     src/flow.cpp
     src/follow_scalp.cpp
     src/strand_geometry.cpp
+    src/mesh_uv_layout.cpp
     src/preview_core.cpp
     src/process_caches.cpp
     src/strand_set.cpp

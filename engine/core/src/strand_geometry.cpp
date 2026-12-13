@@ -149,6 +149,9 @@ StrandMesh strandTubes(const StrandSet& strands, const ScalpMesh* scalp, const S
         }
     }
     out.faceParts.assign(out.mesh.faceCounts.size(), static_cast<int>(MeshPart::Strands));
+    const std::vector<StrandId>& ids = strands.ids();
+    out.pieceStrands.resize(n, StrandMesh::kNoStrand);
+    for (std::size_t k = 0; k < n && k < ids.size(); ++k) out.pieceStrands[k] = static_cast<std::uint64_t>(ids[k]);
     return out;
 }
 
@@ -348,17 +351,25 @@ StrandMesh scalePlates(const StrandSet& strands, const ScalpMesh* scalp, const P
     weldPieces(m, rest, kWeldShare);
     m.featherCount = scales->scales.size();
     out.faceParts.assign(m.faceCounts.size(), static_cast<int>(MeshPart::Scales));
+    out.pieceStrands.reserve(scales->scales.size());
+    for (const ScaleMesh::Scale& scale : scales->scales) out.pieceStrands.push_back(scale.strand);
     return out;
 }
 
 // The instances placed by matrices (not the meshed ones: scalePlates makes those): each one's
 // prototype mesh (built in, else `prototypes`) moved to where it sits; one without a mesh is left out.
-RachisMesh placedInstances(const StrandSet& strands, const ScalpMesh* scalp, const PrototypeLookup& prototypes) {
+// `pieces`: each piece's strand (StrandMesh::pieceStrands), by its place among the placed ones.
+RachisMesh placedInstances(const StrandSet& strands, const ScalpMesh* scalp, const PrototypeLookup& prototypes,
+                           std::vector<std::uint64_t>* pieces) {
     RachisMesh m;
     std::vector<Vec3f> rest;  // each point where its prototype has it (weldPieces)
     if (!strands.instances()) return m;
     const InstanceSet& set = *strands.instances();
     const std::vector<InstanceSet::Placed> placed = set.resolve(strands, scalp);
+    pieces->assign(placed.size(), StrandMesh::kNoStrand);
+    for (std::size_t i = 0; i < placed.size(); ++i) {
+        if (placed[i].index < set.instances.size()) (*pieces)[i] = set.instances[placed[i].index].strand;
+    }
     for (std::size_t i = 0; i < placed.size(); ++i) {
         const InstanceSet::Placed& p = placed[i];
         if (p.meshed || p.prototype >= set.prototypes.size()) continue;
@@ -417,11 +428,18 @@ RachisMesh cardQuads(const StrandSet& strands, std::vector<float>& worldU, std::
     return m;
 }
 
-// `extra` after `into` in one mesh (its points, uvs and faces renumbered).
-void appendMesh(StrandMesh& into, const RachisMesh& extra, MeshPart part) {
+// `extra` after `into` in one mesh (its points, uvs and faces renumbered); `pieces` its pieces'
+// strands (none: of no strand).
+void appendMesh(StrandMesh& into, const RachisMesh& extra, MeshPart part, const std::vector<std::uint64_t>& pieces = {}) {
     RachisMesh& m = into.mesh;
     const int points = static_cast<int>(m.points.size()), uvs = static_cast<int>(m.u.size());
     const int feathers = static_cast<int>(m.featherCount);
+    int extraPieces = static_cast<int>(std::max(extra.featherCount, pieces.size()));
+    for (int f : extra.faceFeather) extraPieces = std::max(extraPieces, f + 1);
+    into.pieceStrands.resize(static_cast<std::size_t>(feathers), StrandMesh::kNoStrand);
+    for (int k = 0; k < extraPieces; ++k) {
+        into.pieceStrands.push_back(static_cast<std::size_t>(k) < pieces.size() ? pieces[static_cast<std::size_t>(k)] : StrandMesh::kNoStrand);
+    }
     m.points.insert(m.points.end(), extra.points.begin(), extra.points.end());
     m.u.insert(m.u.end(), extra.u.begin(), extra.u.end());
     m.v.insert(m.v.end(), extra.v.begin(), extra.v.end());
@@ -450,8 +468,10 @@ StrandMeshOptions::Make resolveMeshMake(const StrandSet& strands, const StrandMe
     return StrandMeshOptions::Make::Strands;
 }
 
-StrandMesh buildStrandMesh(const StrandSet& strands, const ScalpMesh* scalp, const StrandMeshOptions& options,
-                           const PrototypeLookup& prototypes) {
+namespace {
+
+StrandMesh buildStrandMeshAsMade(const StrandSet& strands, const ScalpMesh* scalp, const StrandMeshOptions& options,
+                                 const PrototypeLookup& prototypes) {
     switch (resolveMeshMake(strands, options)) {
         case StrandMeshOptions::Make::Scales: return scalePlates(strands, scalp, prototypes);
         case StrandMeshOptions::Make::Cards: {
@@ -464,7 +484,9 @@ StrandMesh buildStrandMesh(const StrandSet& strands, const ScalpMesh* scalp, con
         case StrandMeshOptions::Make::Instances: {
             // The meshed ones (scales, bent along their strands) as Scales makes them, then the rest.
             StrandMesh out = scalePlates(strands, scalp, prototypes);
-            appendMesh(out, placedInstances(strands, scalp, prototypes), MeshPart::Instances);
+            std::vector<std::uint64_t> pieces;
+            const RachisMesh placed = placedInstances(strands, scalp, prototypes, &pieces);
+            appendMesh(out, placed, MeshPart::Instances, pieces);
             return out;
         }
         case StrandMeshOptions::Make::Feathers: {
@@ -474,6 +496,15 @@ StrandMesh buildStrandMesh(const StrandSet& strands, const ScalpMesh* scalp, con
         }
         default: return strandTubes(strands, scalp, options);
     }
+}
+
+}  // namespace
+
+StrandMesh buildStrandMesh(const StrandSet& strands, const ScalpMesh* scalp, const StrandMeshOptions& options,
+                           const PrototypeLookup& prototypes) {
+    StrandMesh out = buildStrandMeshAsMade(strands, scalp, options, prototypes);
+    if (options.uv.mode != MeshUvLayout::Mode::Keep) out.uvReport = layoutMeshUvs(out, options.uv);
+    return out;
 }
 
 std::size_t strandMeshPointCount(const StrandSet& strands, const StrandMeshOptions& options,
@@ -543,6 +574,7 @@ std::uint64_t strandMeshTopologyKey(const StrandSet& strands, const StrandMeshOp
     }
     std::uint64_t key = hashCombine(hash64(0x57A4D5u), static_cast<std::uint64_t>(meshSides(options)));
     key = hashCombine(key, options.strandUVs ? 1u : 0u);
+    key = hashCombine(key, options.uv.hash());
     key = hashCombine(key, strands.strandCount());
     const std::vector<StrandId>& ids = strands.ids();
     for (std::size_t k = 0; k < strands.strandCount(); ++k) {
@@ -557,7 +589,7 @@ bool sameStrandMeshes(const std::vector<StrandMeshSource>& a, const std::vector<
     for (std::size_t i = 0; i < a.size(); ++i) {
         const StrandMeshOptions &x = a[i].options, &y = b[i].options;
         if (a[i].node != b[i].node || a[i].strands != b[i].strands || x.make != y.make || x.style != y.style || x.sides != y.sides ||
-            x.widthScale != y.widthScale || x.minWidth != y.minWidth || x.strandUVs != y.strandUVs) {
+            x.widthScale != y.widthScale || x.minWidth != y.minWidth || x.strandUVs != y.strandUVs || x.uv.hash() != y.uv.hash()) {
             return false;
         }
     }
@@ -609,6 +641,7 @@ StrandMeshSettings strandMeshSettings(const ParamSet& params) {
     s.options.sides = static_cast<int>(params.getInt("sides", 4));
     s.options.widthScale = static_cast<float>(params.getDouble("widthScale", 1.0));
     s.options.strandUVs = params.getBool("strandUVs", false);
+    s.options.uv = meshUvLayoutFromJson(params.getString("uvApplied", ""));
     s.density = std::clamp(static_cast<float>(params.getDouble("density", 1.0)), 0.0f, 1.0f);
     s.maxStrands = static_cast<std::size_t>(std::max<std::int64_t>(0, params.getInt("maxStrands", 0)));
     return s;

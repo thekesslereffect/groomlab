@@ -710,6 +710,11 @@ public:
     using StrandMeshSource = groomlab::StrandMeshSource;
     std::vector<StrandMeshSource> evaluateStrandMeshes(double seconds);
     void releaseStrandMeshes();
+    // ToMesh node `node`'s UV layout as last applied (its uvApplied, meshUvLayoutFromJson), with
+    // each of `strands`' values of the attributes it orders a UDIM layout by: the upstream nodes'
+    // params ("node.param") read per strand as the node reads them (a painted map, a field...). An
+    // attribute that cannot be read (a node gone, a map that fails) is left out. Keep: no values.
+    MeshUvLayout meshUvLayout(const std::string& node, const StrandSet& strands) const;
     // A brush stroke's first dab evaluates the stroke document (the graph at the request's density
     // times its sculptDensity, a cache of its own). Evaluated ahead, with the last evaluation's
     // inputs and no preview (a host's idle time while its brush tool is up), that dab makes again
