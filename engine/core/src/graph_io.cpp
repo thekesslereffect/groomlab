@@ -756,6 +756,7 @@ std::string paramSpecJson(const ParamSpec& p) {
     if (!p.labelFrom.empty()) param["labelFrom"] = json{{"param", p.labelFrom}, {"index", p.labelIndex}};
     if (!p.choiceLabels.empty()) param["choiceLabels"] = p.choiceLabels;
     if (!p.row.empty()) param["row"] = p.row;
+    if (p.numberField) param["field"] = true;
     if (!p.unitWhen.param.empty()) param["unitWhen"] = {{"param", p.unitWhen.param}, {"in", p.unitWhen.in}};
     if (p.unitWhenBefore > 0) {  // (ParamSpec::unitWhenBefore: fitting's, by a node's saved version)
         param["unitWhenBefore"] = {{"before", p.unitWhenBefore}, {"param", p.unitWhenOld.param}, {"in", p.unitWhenOld.in}};

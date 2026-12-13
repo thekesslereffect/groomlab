@@ -44,6 +44,9 @@ struct Island {
     float scale = 1.0f;   // scene units per UV unit across (u)
     float scaleV = 1.0f;  // and along (v)
     float w = 0.0f, h = 0.0f;  // its size in scene units
+    // Its kind among the strict attributes (MeshUvLayout::strict: which raise it; -1 none read):
+    // a kind its own tiles.
+    std::int64_t group = 0;
     // Where it went: its tile (from 0) and its corner in it.
     int tile = 0;
     float x = 0.0f, y = 0.0f;
@@ -54,9 +57,21 @@ struct Island {
 bool pack(std::vector<Island>& islands, float s, float pad, int tiles) {
     int tile = 0;
     float x = pad, y = pad, row = 0.0f;
+    bool any = false;  // anything in this tile yet
+    std::int64_t group = islands.empty() ? 0 : islands.front().group;
     for (Island& is : islands) {
         const float w = is.w * s, h = is.h * s;
         if (w + 2.0f * pad > 1.0f || h + 2.0f * pad > 1.0f) return false;
+        if (is.group != group) {  // another kind: a tile of its own
+            group = is.group;
+            if (any) {
+                if (++tile >= tiles) return false;
+                x = pad;
+                y = pad;
+                row = 0.0f;
+                any = false;
+            }
+        }
         if (x + w + pad > 1.0f) {  // the next row
             x = pad;
             y += row + pad;
@@ -71,6 +86,7 @@ bool pack(std::vector<Island>& islands, float s, float pad, int tiles) {
         is.tile = tile;
         is.x = x;
         is.y = y;
+        any = true;
         x += w + pad;
         row = std::max(row, h);
     }
@@ -95,7 +111,7 @@ std::uint64_t MeshUvLayout::hash() const {
     h = hashCombine(h, static_cast<std::uint64_t>(to));
     h = hashCombine(h, static_cast<std::uint64_t>(resolution));
     h = hashCombine(h, static_cast<std::uint64_t>(padding));
-    for (const std::string& b : by) h = hashCombine(h, hashText(b));
+    for (std::size_t i = 0; i < by.size(); ++i) h = hashCombine(hashCombine(h, hashText(by[i])), strictAt(i) ? 1u : 2u);
     // The values themselves: a map painted anew lays the pieces out anew.
     if (keys) {
         std::uint64_t values = 0;
@@ -135,6 +151,10 @@ MeshUvLayout meshUvLayoutFromJson(const std::string& applied) {
             for (const json& b : *by) {
                 if (b.is_string() && !b.get<std::string>().empty()) layout.by.push_back(b.get<std::string>());
             }
+        }
+        const auto strict = j.find("strict");
+        if (strict != j.end() && strict->is_array()) {
+            for (const json& b : *strict) layout.strict.push_back(b.is_boolean() ? (b.get<bool>() ? 1 : 0) : 1);
         }
     }
     return layout;
@@ -251,6 +271,8 @@ MeshUvReport layoutMeshUvs(StrandMesh& out, const MeshUvLayout& layout) {
 
     // Their order: UDIM by the attributes (each strand's values, the first deciding, then the
     // next; a piece of no values last), else tallest first (rows packed tighter). Ties by piece.
+    const int tiles = layout.mode == MeshUvLayout::Mode::Udim ? std::max(1, layout.to - layout.from + 1) : 1;
+    std::string strictNote;
     if (layout.mode == MeshUvLayout::Mode::Udim && layout.keys && !layout.by.empty()) {
         const auto& keys = *layout.keys;
         const auto valuesOf = [&](const Island& is) -> const std::vector<float>* {
@@ -258,7 +280,38 @@ MeshUvReport layoutMeshUvs(StrandMesh& out, const MeshUvLayout& layout) {
             const auto it = keys.find(out.pieceStrands[is.piece]);
             return it == keys.end() ? nullptr : &it->second;
         };
+        // Strict attributes: each piece's kind, which of them raise it above their lowest value
+        // (a hundredth of their range over it: what the map leaves unpainted).
+        const std::size_t count = layout.by.size();
+        std::vector<float> lowest(count, std::numeric_limits<float>::max()), highest(count, -std::numeric_limits<float>::max());
+        for (const Island& is : placed) {
+            if (const std::vector<float>* k = valuesOf(is)) {
+                for (std::size_t i = 0; i < count && i < k->size(); ++i) {
+                    lowest[i] = std::min(lowest[i], (*k)[i]);
+                    highest[i] = std::max(highest[i], (*k)[i]);
+                }
+            }
+        }
+        std::set<std::int64_t> groups;
+        for (Island& is : placed) {
+            const std::vector<float>* k = valuesOf(is);
+            is.group = k ? 0 : -1;
+            for (std::size_t i = 0; k && i < count && i < k->size() && i < 62; ++i) {
+                if (!layout.strictAt(i) || !(highest[i] > lowest[i])) continue;
+                if ((*k)[i] > lowest[i] + 0.01f * (highest[i] - lowest[i])) is.group |= std::int64_t{1} << i;
+            }
+            groups.insert(is.group);
+        }
+        if (static_cast<int>(groups.size()) > tiles) {  // more kinds than UDIMs: they share
+            for (Island& is : placed) is.group = 0;
+            char note[160];
+            std::snprintf(note, sizeof note, " (strict attributes ignored: %zu kinds of scale need as many UDIMs, %d given)",
+                          groups.size(), tiles);
+            strictNote = note;
+        }
         std::stable_sort(placed.begin(), placed.end(), [&](const Island& a, const Island& b) {
+            // The unraised first, then by the strict attributes that raise them (a kind's own tiles).
+            if (a.group != b.group) return a.group >= 0 && (b.group < 0 || a.group < b.group);
             const std::vector<float>*ka = valuesOf(a), *kb = valuesOf(b);
             if (!ka || !kb) return ka && !kb;
             for (std::size_t i = 0; i < ka->size() && i < kb->size(); ++i) {
@@ -273,7 +326,6 @@ MeshUvReport layoutMeshUvs(StrandMesh& out, const MeshUvLayout& layout) {
     }
 
     // As large as they all fit: the most UV units per scene unit (bisected), the padding in pixels.
-    const int tiles = layout.mode == MeshUvLayout::Mode::Udim ? std::max(1, layout.to - layout.from + 1) : 1;
     float pad = static_cast<float>(layout.padding) / static_cast<float>(std::max(layout.resolution, 1));
     float hi = std::min(1.0f / std::max(largest, 1e-12f), static_cast<float>(std::sqrt(static_cast<double>(tiles) / std::max(total, 1e-24))));
     float lo = 0.0f;
@@ -336,7 +388,7 @@ MeshUvReport layoutMeshUvs(StrandMesh& out, const MeshUvLayout& layout) {
                       report.islands, used, layout.from, layout.from + used - 1, static_cast<double>(report.perTile),
                       static_cast<double>(report.pixelsPerUnit), size.c_str());
     }
-    report.text = text;
+    report.text = std::string(text) + strictNote;
     return report;
 }
 
@@ -416,13 +468,17 @@ std::string meshUvSettingsJson(const std::string& graphJson, const std::string& 
             const int from = std::clamp(static_cast<int>(number("udimFrom", kFirstUdim)), kFirstUdim, kMostUdim);
             out["from"] = from;
             out["to"] = std::clamp(static_cast<int>(number("udimTo", 1010)), from, kMostUdim);
-            json by = json::array();
+            json by = json::array(), strict = json::array();
             const int shown = std::clamp(static_cast<int>(number("udimAttributes", 2)), 1, 8);
             for (int i = 1; i <= shown; ++i) {
                 const std::string key = text(("udimBy" + std::to_string(i)).c_str(), "");
-                if (!key.empty()) by.push_back(key);
+                if (key.empty()) continue;
+                by.push_back(key);
+                const auto it = params.find("udimStrict" + std::to_string(i));
+                strict.push_back(it == params.end() || !it->is_boolean() || it->get<bool>());
             }
             out["by"] = by;
+            out["strict"] = strict;
         }
         return out.dump();
     }

@@ -460,12 +460,18 @@ utils.copy_graph(groom, ["hair2", "hair3"], guides="keep", maps=False)
   thinned like the curves (`max_strands`); 20,000 strands make a 320,000-face mesh in under a
   second.
 - **To Mesh node UVs** (its UVs section): **UV Mode** Keep (each piece's UVs as made: every scale's
-  plate the whole tile), **Single Tile** or **UDIMs**. Single Tile and UDIMs make every piece (a
+  plate the whole tile, its top unfolded to its own lengths, its underside lying under the top's
+  UVs, the two overlapping; a bulge tall enough to stretch over its footprint (more than 1.35 times
+  its area) gets a seam from its rim to its peak on its down-flow side; a wall taller than 0.3 of
+  the plate's radius its own shell, strips below the top), **Single Tile** or **UDIMs**. Single Tile and UDIMs make every piece (a
   scale, a strand's tube, an instance) an island of its own, sized by its surface so all share one
   texel density, packed in rows and never turned: into the 0-1 tile, or across the UDIMs **From**
-  to **To** (they fill as many as they need, as large as they fit), in the order of the
-  **Attributes** picked (the upstream nodes' mappable params, "Scales: Bulge": the first decides,
-  the next where it ties; **Add Attribute** adds another, up to 8). **Padding**: the space between
+  to **To** (two number fields on one row; they fill as many as they need, as large as they fit),
+  in the order of the **Attributes** picked (the upstream nodes' mappable params, "Scales: Bulge":
+  the first decides, the next where it ties; **Add Attribute** adds another, up to 8). Each
+  attribute's **Strict** switch (on its row, on by default): the scales the attribute affects
+  (above its lowest value) never share a UDIM with the others; off, they may meet in one tile. With
+  more such groups than UDIMs the report says so and they mix. **Padding**: the space between
   islands and round each tile in pixels of a 4K map (16 by default); the report gives the pixels
   per scene unit at 4K and the scales per tile. The
   settings are taken only by **Mesh in Scene** and **Export Mesh...** (the node's `uvApplied`), so

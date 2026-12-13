@@ -46,6 +46,11 @@ struct MeshUvLayout {
     // (by its ID, in the same order); a piece of no strand, or of a strand left out, goes last.
     std::vector<std::string> by;
     std::shared_ptr<const std::unordered_map<std::uint64_t, std::vector<float>>> keys;
+    // Per attribute (as `by`), whether it is strict: the pieces it raises above its lowest value
+    // (painted, where the rest are not) never share a UDIM with the others (each kind its own
+    // tiles, a new one where the kind changes). Missing: strict.
+    std::vector<char> strict;
+    bool strictAt(std::size_t i) const { return i >= strict.size() || strict[i] != 0; }
     // What makes the layout: equal hashes, the same UVs of the same mesh.
     std::uint64_t hash() const;
 };
@@ -58,7 +63,8 @@ struct MeshUvReport {
     float perTile = 0.0f;
     std::string text;
 };
-// A To Mesh's uvApplied (JSON: {"mode", "from", "to", "resolution", "by": ["node.param"...]}) as a
+// A To Mesh's uvApplied (JSON: {"mode", "from", "to", "resolution", "by": ["node.param"...],
+// "strict": [true...]}) as a
 // layout without its keys (GroomSession::meshUvLayout reads those). Empty or "keep": Keep.
 MeshUvLayout meshUvLayoutFromJson(const std::string& applied);
 

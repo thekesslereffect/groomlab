@@ -6,9 +6,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <map>
+#include <tuple>
+
+#include <nlohmann/json.hpp>
 
 #include "groomlab/graph.h"
+#include "groomlab/groom.h"
+#include "groomlab/groom_session.h"
 #include "groomlab/map_ref.h"
 #include "groomlab/operators.h"
 #include "groomlab/parts.h"
@@ -315,6 +321,206 @@ TEST(VoronoiScales, PartsAreBordersTheCellsGrowAlong) {
     cg.params().set("respectParts", false);
     count(&crossing, &lining);
     EXPECT_GT(crossing, 5u);  // without: cells across it
+}
+
+TEST(VoronoiScales, CellsAtPartsThatEndBesideOthersStayApartAndOffThem) {
+    // A test scene's groom (issue 183, tests/data/scales/parts_ends_plane.json): Voronoi scales on a
+    // plane, large cells, parts closer together than a cell, some ending beside another, Uniform
+    // Gap. Two faults it had: cells either side of a part near its end each took the other for
+    // across it, so both spread past the end into each other (a wedge, a notch where it reached the
+    // next part); and each piece of a part moved off it by the gap on its own, the pieces
+    // overlapping at their joints in stairs that kinked a plate's edge over the part.
+    std::ifstream in(std::string(GROOMLAB_TEST_DATA) + "/scales/parts_ends_plane.json");
+    ASSERT_TRUE(in.good());
+    const nlohmann::json fx = nlohmann::json::parse(in);
+    std::vector<Vec3f> points;
+    for (const auto& q : fx["points"]) points.push_back({q[0].get<float>(), q[1].get<float>(), q[2].get<float>()});
+    std::vector<ScalpMesh::Triangle> triangles;
+    for (int r = 0; r < 10; ++r) {
+        for (int c = 0; c < 10; ++c) {
+            const int i = r * 11 + c;
+            triangles.push_back({i, i + 1, i + 11});
+            triangles.push_back({i + 11, i + 1, i + 12});
+        }
+    }
+    auto skin = std::make_shared<ScalpMesh>(points, triangles);
+    skin->setPolygons(std::vector<std::int32_t>(100, 2));
+    for (const auto& [name, perPoint] : fx["colorSets"].items()) {
+        std::vector<ScalpMesh::Color> corners;
+        for (const auto& t : triangles) {
+            for (const auto v : {t[0], t[1], t[2]}) {
+                const auto& c = perPoint[static_cast<std::size_t>(v)];
+                corners.push_back({c[0].get<float>(), c[1].get<float>(), c[2].get<float>(), c[3].get<float>()});
+            }
+        }
+        skin->setCornerColors(name, std::move(corners));
+    }
+    GroomData d;
+    d.graphJson = fx["graph"].dump();
+    d.partsJson = fx["parts"].dump();
+    d.flowJson = fx["flow"].dump();
+    d.scalp = skin;
+    GroomSession session(d);
+    session.setScalpMapsJson(fx["maps"].dump());
+    const ViewResult& view = session.evaluate(ViewRequest{});
+    ASSERT_TRUE(view.strands) << (view.errors.empty() ? "" : view.errors[0]);
+    const auto mesh = buildScaleMesh(*view.strands, skin);
+    ASSERT_TRUE(mesh);
+    ASSERT_GT(mesh->scales.size(), 100u);
+    const PartLines lines(PartSet::fromJson(d.partsJson), *skin);
+    // The plane lies across y and z (+x up): each cell's underside, sampled every 0.1 there.
+    constexpr float kStep = 0.1f, kY0 = 95.0f, kZ0 = -45.0f;
+    constexpr int kNy = 900, kNz = 900;
+    std::vector<int> owner(static_cast<std::size_t>(kNy) * kNz, -1);
+    std::size_t shared = 0;
+    std::vector<std::pair<float, float>> footprint;  // every cell's samples
+    for (std::size_t k = 0; k < mesh->scales.size(); ++k) {
+        const ScaleMesh::Scale& sc = mesh->scales[k];
+        const Vec3f up = sc.z.normalized();
+        std::vector<std::size_t> mine;
+        for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
+            const Vec3f& A = mesh->points[mesh->triangles[3 * t]];
+            const Vec3f& B = mesh->points[mesh->triangles[3 * t + 1]];
+            const Vec3f& C = mesh->points[mesh->triangles[3 * t + 2]];
+            const Vec3f n = (B - A).cross(C - A);
+            if (!(n.length() > 0.0f) || n.normalized().dot(up) > -0.7f) continue;  // (its underside only)
+            const float den = (B.z - C.z) * (A.y - C.y) + (C.y - B.y) * (A.z - C.z);
+            if (std::abs(den) < 1e-12f) continue;
+            const int y0 = std::max(0, static_cast<int>((std::min({A.y, B.y, C.y}) - kY0) / kStep));
+            const int y1 = std::min(kNy - 1, static_cast<int>((std::max({A.y, B.y, C.y}) - kY0) / kStep) + 1);
+            const int z0 = std::max(0, static_cast<int>((std::min({A.z, B.z, C.z}) - kZ0) / kStep));
+            const int z1 = std::min(kNz - 1, static_cast<int>((std::max({A.z, B.z, C.z}) - kZ0) / kStep) + 1);
+            for (int zi = z0; zi <= z1; ++zi) {
+                for (int yi = y0; yi <= y1; ++yi) {
+                    const float y = kY0 + (static_cast<float>(yi) + 0.5f) * kStep, z = kZ0 + (static_cast<float>(zi) + 0.5f) * kStep;
+                    const float w1 = ((B.z - C.z) * (y - C.y) + (C.y - B.y) * (z - C.z)) / den;
+                    const float w2 = ((C.z - A.z) * (y - C.y) + (A.y - C.y) * (z - C.z)) / den;
+                    if (w1 >= 0.0f && w2 >= 0.0f && w1 + w2 <= 1.0f) mine.push_back(static_cast<std::size_t>(zi) * kNy + yi);
+                }
+            }
+        }
+        std::sort(mine.begin(), mine.end());
+        mine.erase(std::unique(mine.begin(), mine.end()), mine.end());
+        for (const std::size_t q : mine) {
+            if (owner[q] >= 0) ++shared;
+            owner[q] = static_cast<int>(k);
+            footprint.push_back({kY0 + (static_cast<float>(q % kNy) + 0.5f) * kStep, kZ0 + (static_cast<float>(q / kNy) + 0.5f) * kStep});
+        }
+    }
+    EXPECT_LT(shared, 30u) << "cells overlap (a hundredth of a unit square each)";
+    // Off the parts: no cell's underside within a tenth of a part (the gap is about half a unit).
+    std::size_t onParts = 0;
+    for (const auto& line : lines.lines()) {
+        for (std::size_t k = 0; k + 1 < line.size(); ++k) {
+            const Vec3f a = line[k], b = line[k + 1];
+            for (const auto& [y, z] : footprint) {
+                const float ey = b.y - a.y, ez = b.z - a.z, l2 = ey * ey + ez * ez;
+                const float u = l2 > 0.0f ? std::clamp(((y - a.y) * ey + (z - a.z) * ez) / l2, 0.0f, 1.0f) : 0.0f;
+                onParts += std::hypot(y - a.y - ey * u, z - a.z - ez * u) < 0.1f;
+            }
+        }
+    }
+    EXPECT_LT(onParts, 5u) << "cells over a part";
+}
+
+// A plate's UVs as made (unfoldPlateUvs): how many of its points sit where another does with
+// another UV (a seam, or a wall's own strips); the spread of its top's edges' UV length over their
+// length (the 5th to the 95th percentile: 1 an even unfold); whether its underside's UVs lie in its
+// top's; all in 0-1.
+struct PlateUvs {
+    std::size_t seamPoints = 0;
+    float spread = 1.0f;
+    bool backUnderFront = true, inSquare = true;
+};
+PlateUvs plateUvs(const ScaleMesh& mesh, const ScaleMesh::Scale& sc, float wallTop) {
+    PlateUvs out;
+    const float above = wallTop * sc.x.length() + 1e-3f;  // (the top's surface: over the wall)
+    std::map<std::tuple<int, int, int>, std::vector<std::uint32_t>> at;
+    for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) {
+        const Vec3f& q = mesh.points[v];
+        at[{static_cast<int>(std::lround(q.x * 1e4f)), static_cast<int>(std::lround(q.y * 1e4f)), static_cast<int>(std::lround(q.z * 1e4f))}].push_back(v);
+        out.inSquare = out.inSquare && mesh.uvs[v][0] >= -1e-4f && mesh.uvs[v][0] <= 1.0001f && mesh.uvs[v][1] >= -1e-4f && mesh.uvs[v][1] <= 1.0001f;
+    }
+    for (const auto& [key, list] : at) {
+        for (std::size_t a = 0; a < list.size(); ++a) {
+            for (std::size_t b = a + 1; b < list.size(); ++b) {
+                const auto &ua = mesh.uvs[list[a]], &ub = mesh.uvs[list[b]];
+                if (std::hypot(ua[0] - ub[0], ua[1] - ub[1]) > 1e-3f) ++out.seamPoints;
+            }
+        }
+    }
+    std::vector<float> ratios;
+    float fu0 = 1e9f, fv0 = 1e9f, fu1 = -1e9f, fv1 = -1e9f, bu0 = 1e9f, bv0 = 1e9f, bu1 = -1e9f, bv1 = -1e9f;
+    for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
+        const std::uint32_t* v = &mesh.triangles[3 * t];
+        const Vec3f n = (mesh.points[v[1]] - mesh.points[v[0]]).cross(mesh.points[v[2]] - mesh.points[v[0]]);
+        if (!(n.length() > 0.0f)) continue;
+        const float up = n.normalized().y;
+        const bool under = up < -0.7f && mesh.points[v[0]].y < 1e-3f && mesh.points[v[1]].y < 1e-3f && mesh.points[v[2]].y < 1e-3f;
+        const bool top = !under;
+        for (int j = 0; j < 3; ++j) {
+            const auto& uv = mesh.uvs[v[j]];
+            if (under) {
+                bu0 = std::min(bu0, uv[0]); bv0 = std::min(bv0, uv[1]); bu1 = std::max(bu1, uv[0]); bv1 = std::max(bv1, uv[1]);
+            } else {
+                if (top) {
+                    fu0 = std::min(fu0, uv[0]); fv0 = std::min(fv0, uv[1]); fu1 = std::max(fu1, uv[0]); fv1 = std::max(fv1, uv[1]);
+                }
+                const std::uint32_t a = v[j], b = v[(j + 1) % 3];
+                if (mesh.points[a].y < above || mesh.points[b].y < above) continue;
+                const float l = (mesh.points[b] - mesh.points[a]).length();
+                const float lu = std::hypot(mesh.uvs[b][0] - mesh.uvs[a][0], mesh.uvs[b][1] - mesh.uvs[a][1]);
+                if (l > 1e-6f) ratios.push_back(lu / l);
+            }
+        }
+    }
+    if (ratios.size() > 10) {
+        std::sort(ratios.begin(), ratios.end());
+        out.spread = ratios[ratios.size() * 95 / 100] / std::max(ratios[ratios.size() * 5 / 100], 1e-12f);
+    }
+    const float tol = 0.02f;
+    out.backUnderFront = bu0 >= fu0 - tol && bv0 >= fv0 - tol && bu1 <= fu1 + tol && bv1 <= fv1 + tol;
+    return out;
+}
+
+TEST(VoronoiScales, PlatesUnfoldTheirTopsTheBackUnderTheFrontTallBulgesSeamedThickWallsOwnShells) {
+    struct Case {
+        double bulge, lean, thickness;
+        bool seam;  // seam points expected
+        float spread;
+    };
+    // A low dome: whole, no seam, all but evenly unfolded. A tall leaning one: cut down the flow,
+    // unfolded far more evenly than seen from above (its steep sides there squeezed to 2.8 times
+    // its peak's), its rings and lines up it their own lengths. A thick wall: its own strips
+    // (points shared with the top's rim, other UVs).
+    for (const Case& k : {Case{0.4, 0.0, 0.1, false, 1.6f}, Case{3.0, 0.4, 0.1, true, 1.8f}, Case{0.4, 0.0, 0.6, true, 1.6f}}) {
+        CellGraph cg(1.0, test::makePlane(8, 10.0f), Vec3f{0, 0, -1});
+        cg.params().set("bulge", k.bulge);
+        cg.params().set("bulgeLean", k.lean);
+        cg.params().set("thickness", k.thickness);
+        cg.params().set("bevel", 0.0);
+        const auto mesh = cg.mesh();
+        ASSERT_TRUE(mesh);
+        std::size_t seamed = 0, checked = 0;
+        std::vector<float> spreads;
+        for (const ScaleMesh::Scale& sc : mesh->scales) {
+            if (sc.origin.x < 2.0f || sc.origin.x > 8.0f || sc.origin.z < 2.0f || sc.origin.z > 8.0f) continue;  // (whole cells)
+            const PlateUvs p = plateUvs(*mesh, sc, static_cast<float>(k.thickness));
+            ++checked;
+            seamed += p.seamPoints > 0;
+            spreads.push_back(p.spread);
+            EXPECT_TRUE(p.inSquare) << "bulge " << k.bulge << " thickness " << k.thickness;
+            EXPECT_TRUE(p.backUnderFront) << "bulge " << k.bulge << " thickness " << k.thickness;
+        }
+        ASSERT_GT(checked, 3u);
+        if (k.seam) {
+            EXPECT_EQ(seamed, checked) << "bulge " << k.bulge << " thickness " << k.thickness;
+        } else {
+            EXPECT_EQ(seamed, 0u) << "bulge " << k.bulge;
+        }
+        std::sort(spreads.begin(), spreads.end());
+        EXPECT_LT(spreads[spreads.size() / 2], k.spread) << "bulge " << k.bulge << " thickness " << k.thickness;
+    }
 }
 
 TEST(VoronoiScales, TheDomeHasNoCreasesFromItsCorners) {

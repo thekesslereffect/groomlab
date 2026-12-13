@@ -400,6 +400,9 @@ struct ParamSpec {
     // The param whose row UIs show it on, after that one's field (a falloff beside its mode). Empty:
     // a row of its own.
     std::string row = {};
+    // A number UIs show as a plain number box, no slider (a UDIM: one picked, not dragged
+    // through). JSON "field".
+    bool numberField = false;
     // When UIs show it (a scales-only param of Instance: mode in [scales]; Clump's count: clumpBy
     // in [count], clumpBy itself only with centersFrom pick).
     ParamCondition showWhen = {};
@@ -527,6 +530,11 @@ struct ParamSpec {
     ParamSpec onRowOf(std::string param) const {
         ParamSpec s = *this;
         s.row = std::move(param);
+        return s;
+    }
+    ParamSpec asNumberField() const {
+        ParamSpec s = *this;
+        s.numberField = true;
         return s;
     }
     ParamSpec adv() const {

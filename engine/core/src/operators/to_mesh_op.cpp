@@ -75,13 +75,16 @@ public:
                 .in("UVs"),
             notAnimatable({"udimFrom", std::int64_t{1001}, "The first UDIM the pieces fill"})
                 .range(1001, 1999)
-                .named("From")
+                .asNumberField()
+                .named("UDIMs From")
                 .in("UVs")
                 .when("uvMode", {"udim"}),
             notAnimatable({"udimTo", std::int64_t{1010}, "The last UDIM the pieces may fill (they fill as many as they "
                                                          "need, as large as they fit)"})
                 .range(1001, 1999)
-                .named("To")
+                .asNumberField()
+                .named("to")
+                .onRowOf("udimFrom")
                 .in("UVs")
                 .when("uvMode", {"udim"}),
             notAnimatable({"padding", std::int64_t{16}, "The space between islands and round each tile, in pixels of a "
@@ -103,6 +106,14 @@ public:
                                     "first picked decides, the next where it ties..."}
                               .upstreamAttribute()
                               .named("Attribute " + std::to_string(i))
+                              .in("UVs")
+                              .whenAbove("udimAttributes", i - 1)
+                              .alsoWhen("uvMode", {"udim"}));
+            out.push_back(notAnimatable({"udimStrict" + std::to_string(i), true,
+                                         "Strict: the pieces this attribute raises above its lowest value (painted, where "
+                                         "the rest are not) never share a UDIM with the others; off: they mix"})
+                              .named("Strict")
+                              .onRowOf("udimBy" + std::to_string(i))
                               .in("UVs")
                               .whenAbove("udimAttributes", i - 1)
                               .alsoWhen("uvMode", {"udim"}));

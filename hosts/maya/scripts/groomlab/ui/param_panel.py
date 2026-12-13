@@ -1290,6 +1290,9 @@ class ParamPanel(QtWidgets.QScrollArea):
         # stored param as the groom holds it).
         _params.set_param(editor.groom, name, "udimAttributes", shown + 1)
         model.top().take_stored(editor.groom)
+        # (stored data: the panel is not rebuilt for it, so its rows' conditions are read again here)
+        self.update_visibility()
+        self.refresh_section_actions()
 
     def toggle_place_scales(self, name):
         """Scales' Place Scales: the tool on for node `name` (off when it is on)."""
@@ -1680,6 +1683,16 @@ class ParamPanel(QtWidgets.QScrollArea):
             w.toggled.connect(set_value)
             if name == self.node:
                 self.key_widgets[spec["name"]] = w
+        elif kind == "int" and spec.get("field"):
+            # A plain number box, no slider (ParamSpec numberField: a UDIM, typed, not dragged).
+            w = QtWidgets.QSpinBox()
+            w.setButtonSymbols(QtWidgets.QAbstractSpinBox.NoButtons)
+            w.setRange(int(spec["min"]) if spec.get("min") is not None else -(2 ** 31),
+                       int(spec["max"]) if spec.get("max") is not None else 2 ** 31 - 1)
+            w.setValue(int(value))
+            w.setKeyboardTracking(False)
+            w.setToolTip(spec.get("description") or "")
+            w.editingFinished.connect(lambda w=w: int(value) != w.value() and set_value(w.value()))
         elif kind in ("int", "float"):
             # One slider range per operator param (and display unit), shared by every node of that type.
             from groomlab import units

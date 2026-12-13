@@ -2411,7 +2411,9 @@ MeshUvLayout GroomSession::meshUvLayout(const std::string& node, const StrandSet
     // Each attribute's field (the node's param as it reads it), the readable ones only.
     std::vector<std::unique_ptr<ScalarField>> fields;
     std::vector<std::string> names;
-    for (const std::string& key : layout.by) {
+    std::vector<char> strict;
+    for (std::size_t b = 0; b < layout.by.size(); ++b) {
+        const std::string& key = layout.by[b];
         const std::size_t dot = key.rfind('.');
         if (dot == std::string::npos) continue;
         const auto source = parsed_->nodesByName.find(key.substr(0, dot));
@@ -2419,11 +2421,13 @@ MeshUvLayout GroomSession::meshUvLayout(const std::string& node, const StrandSet
         try {
             fields.push_back(std::make_unique<ScalarField>(parsed_->graph.node(source->second).params(), key.substr(dot + 1), scalp_.get()));
             names.push_back(key);
+            strict.push_back(layout.strictAt(b) ? 1 : 0);
         } catch (const std::exception&) {
             // (an attribute that cannot be read orders nothing)
         }
     }
     layout.by = names;
+    layout.strict = strict;
     auto keys = std::make_shared<std::unordered_map<std::uint64_t, std::vector<float>>>();
     const std::vector<StrandId>& ids = strands.ids();
     keys->reserve(strands.strandCount());

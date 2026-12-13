@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <memory>
 #include <unordered_map>
 #include <cmath>
@@ -257,6 +258,41 @@ TEST(MeshUvLayout, UdimsFollowTheAttributesOrderAcrossTheRange) {
         if (p > 0) EXPECT_LE(udim(p), udim(p - 1));
     }
     EXPECT_EQ(udim(boxes.size() - 1), 1011);
+}
+
+TEST(MeshUvLayout, AStrictAttributesScalesNeverShareAUdimWithOthers) {
+    // Every third strand a bulged one (value 1, the rest 0), across four UDIMs.
+    const StrandSet strands = mixedStrands(120);
+    auto keys = std::make_shared<std::unordered_map<std::uint64_t, std::vector<float>>>();
+    for (std::size_t k = 0; k < strands.strandCount(); ++k) (*keys)[strands.ids()[k]] = {k % 3 == 0 ? 1.0f : 0.0f};
+    auto udimsOf = [&](bool strict) {
+        StrandMeshOptions o = strandMeshOptionsFrom("strands");
+        o.uv = meshUvLayoutFromJson(strict ? R"({"mode": "udim", "from": 1001, "to": 1004, "by": ["scales.bulge"]})"
+                                           : R"({"mode": "udim", "from": 1001, "to": 1004, "by": ["scales.bulge"], "strict": [false]})");
+        EXPECT_EQ(o.uv.strictAt(0), strict);
+        o.uv.keys = keys;
+        const StrandMesh m = buildStrandMesh(strands, nullptr, o);
+        const auto boxes = pieceBoxes(m);
+        EXPECT_EQ(boxes.size(), strands.strandCount());
+        std::map<int, std::set<bool>> kinds;  // UDIM -> bulged or not, of its islands
+        for (std::size_t p = 0; p < boxes.size(); ++p) {
+            kinds[1001 + static_cast<int>(std::floor(boxes[p][0])) + 10 * static_cast<int>(std::floor(boxes[p][1]))].insert(p % 3 == 0);
+        }
+        return kinds;
+    };
+    const auto strict = udimsOf(true);
+    EXPECT_GE(strict.size(), 2u);
+    for (const auto& [udim, kinds] : strict) EXPECT_EQ(kinds.size(), 1u) << "UDIM " << udim << " mixes them";
+    // Not strict: packed by value alone, the tile where the two meet takes both.
+    std::size_t mixed = 0;
+    for (const auto& [udim, kinds] : udimsOf(false)) mixed += kinds.size() > 1;
+    EXPECT_GE(mixed, 1u);
+    // The switch as the node keeps it (on unless turned off).
+    const std::string graph = R"({"nodes": [{"name": "toMesh", "type": "ToMesh", "params": {"uvMode": "udim",
+        "udimAttributes": 2, "udimBy1": "scales.bulge", "udimBy2": "scales.size", "udimStrict2": false}}], "connections": []})";
+    const MeshUvLayout l = meshUvLayoutFromJson(meshUvSettingsJson(graph, "toMesh"));
+    EXPECT_TRUE(l.strictAt(0));
+    EXPECT_FALSE(l.strictAt(1));
 }
 
 TEST(MeshUvLayout, KeepLeavesTheUvsAndTheSettingsAreTakenAsApplied) {
