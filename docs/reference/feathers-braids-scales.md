@@ -472,8 +472,10 @@ one at a time beside the scattered ones (`engine/core/include/groomlab/scale_pla
   tips further up.
 
 A placed scale is planted among the scattered ones: those rooted within half its breadth of its base
-make room for it; the rest stay, and it stacks with them by the same rules (by the flow, as steep as
-Max Tilt allows, clearing the ones under it), so it lies at their angle and does not cut into them.
+make room for it (they are left out), and it lies where they were, at the angle the scattered scales
+around it take (plus Tilt). The scattered scales stack exactly as they do without it, so none of
+them moves for it: those up the flow still lie over its base, those down the flow under it.
+
 - **Place Scales** turns the tool on: a crosshair over the skin. Press where the scale's base goes:
   it points down the screen from there. Drag right or left: the run across the screen is its length;
   going up or down turns it about its base (half a degree a pixel, up counter-clockwise). A click

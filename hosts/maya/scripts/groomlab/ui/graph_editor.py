@@ -6094,6 +6094,7 @@ class GraphEditor(QtWidgets.QWidget):
         if self._preview_base is None:
             self._preview_base = cmds.getAttr(self.groom + ".graph") or ""
         with no_undo():
+            self.model.top().take_stored(self.groom)  # (a tool's data as the groom has it now)
             cmds.setAttr(self.groom + ".graph", self.model.top().to_json(), type="string")
         cmds.refresh(currentView=True, force=False)
 

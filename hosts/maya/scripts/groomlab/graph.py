@@ -478,6 +478,7 @@ class GraphModel(object):
             raise GraphError("; ".join(problems))
         from maya import cmds
         import groomlab
+        self.take_stored(groom)
         self.complete_params()
         text = self.to_json()  # with the layout: it travels with the groom (groom files, the app)
         with groomlab.undo_chunk("graph edit"):
@@ -485,6 +486,29 @@ class GraphModel(object):
             if cmds.getAttr(groom + ".graph") != text:  # unchanged graph: keep the evaluation cache
                 cmds.setAttr(groom + ".graph", text, type="string")
             self._follow(groom, text)
+
+    def take_stored(self, groom):
+        """Every stored param (data a tool keeps on its node: the Scales node's placed scales) as
+        the groom holds it now, into this graph: the tool writes the groom, and an edit saved from
+        a graph read before its last stroke put the older data back (a slider moved while placing
+        took the last scale away)."""
+        from maya import cmds
+        try:
+            data = json.loads(cmds.getAttr(groom + ".graph") or "{}")
+        except (RuntimeError, ValueError):
+            return
+        for node in data.get("nodes", []) if isinstance(data, dict) else []:
+            mine = self.nodes.get(node.get("name"))
+            if not mine or mine.get("type") != node.get("type"):
+                continue
+            try:
+                spec = self.catalog.spec(node["type"])
+            except GraphError:
+                continue
+            theirs = node.get("params") or {}
+            for p in spec.get("params", []):
+                if p.get("stored") and p["name"] in theirs:
+                    mine["params"][p["name"]] = copy.deepcopy(theirs[p["name"]])
 
     def complete_params(self):
         """Write every param each node leaves out (its spec default) and each node's version, as

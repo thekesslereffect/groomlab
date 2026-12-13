@@ -576,6 +576,10 @@ struct StackScale {
     float floor = 0.0f;  // the least it stands off the skin (its offset)
     float lift = 0.0f;   // radians its tip turns up over how it rests (the same for every scale, whatever its size)
     float maxTilt = 0.7f;  // the steepest rise per unit along its settling may take (InstanceSet::Instance::maxTilt)
+    // Placed by hand: lies at this angle (radians, its lift in it), not settled (NaN: settles).
+    float fixedTilt = std::numeric_limits<float>::quiet_NaN();
+    bool handPlaced = false;
+    float placedTilt = 0.0f;  // (InstanceSet::Instance::placedTilt)
 };
 
 // A scale's footprint over its frame on the skin: a grid over its extent, each cell's middle the
@@ -648,7 +652,9 @@ struct StackGrid {
     }
 };
 
-void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std::vector<float> lift) {
+// `angles` (when given) gets each stacking scale's tilt along it as it came to lie (radians).
+void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std::vector<float> lift, std::vector<float>* angles = nullptr) {
+    if (angles) angles->assign(mesh.scales.size(), 0.0f);
     const std::size_t count = mesh.scales.size();
     std::vector<std::uint32_t> stackers;
     for (std::size_t k = 0; k < count; ++k) {
@@ -891,7 +897,9 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
         // theirs). Lifted first, the settling tipped it back down onto the one under it, by as much
         // as that one is thick; settled over them lifted, it took their lift and its own again.
         // Turned down into the skin (a negative lift), it rests as it settled.
-        const float rest = restOn(anyLifted ? restGrids : grids);
+        const bool fixed = std::isfinite(st.fixedTilt);
+        // Placed by hand: at its angle; it rests (for the scales over it) as at that angle unlifted.
+        const float rest = fixed ? pm::tan(std::clamp(st.fixedTilt - st.lift, -1.45f, 1.45f)) : restOn(anyLifted ? restGrids : grids);
         float bestC = rest;
         const float bestB = 0.0f;
         if (anyLifted) {
@@ -903,6 +911,8 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             }
             bestC = std::max(lifted, below[k].empty() ? lifted : restOn(grids));
         }
+        if (fixed) bestC = pm::tan(std::clamp(st.fixedTilt, -1.45f, 1.45f));
+        if (angles) (*angles)[k] = pm::atan(bestC);
         // Its rest (as if nothing were lifted), for the scales over it.
         auto turnBy = [](float c) {
             // Turned so its normal is the plane's (z up to (0, -c, 1)) about its root.
@@ -1014,7 +1024,7 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             const StackScale& st = info[k];
             const ScaleMesh::Scale& sc = mesh.scales[k];
             const std::size_t first = sc.firstVertex, n = sc.vertexCount;
-            const bool settled = !below[k].empty() || st.lift != 0.0f;
+            const bool settled = !below[k].empty() || st.lift != 0.0f || std::isfinite(st.fixedTilt);
             if (settled) settle(k);
             // Its own footprint and heights (where it now lies), for the scales over it.
             std::vector<std::array<float, 2>> local(n);
@@ -1065,6 +1075,30 @@ void ScaleMeshBuilder::clear() {
 namespace {
 
 // `extra`'s scales after `mesh`'s (their vertices and triangles renumbered).
+// The mesh without the scales `drop` marks (their vertices and triangles left out).
+ScaleMesh withoutScales(const ScaleMesh& mesh, const std::vector<char>& drop) {
+    ScaleMesh out;
+    for (std::size_t k = 0; k < mesh.scales.size(); ++k) {
+        if (k < drop.size() && drop[k]) continue;
+        ScaleMesh::Scale sc = mesh.scales[k];
+        const auto v0 = static_cast<std::uint32_t>(out.points.size());
+        const auto t0 = static_cast<std::uint32_t>(out.triangles.size() / 3);
+        const auto from = static_cast<std::ptrdiff_t>(sc.firstVertex), to = from + static_cast<std::ptrdiff_t>(sc.vertexCount);
+        out.points.insert(out.points.end(), mesh.points.begin() + from, mesh.points.begin() + to);
+        if (mesh.normals.size() == mesh.points.size()) out.normals.insert(out.normals.end(), mesh.normals.begin() + from, mesh.normals.begin() + to);
+        if (mesh.tangents.size() == mesh.points.size()) out.tangents.insert(out.tangents.end(), mesh.tangents.begin() + from, mesh.tangents.begin() + to);
+        if (mesh.uvs.size() == mesh.points.size()) out.uvs.insert(out.uvs.end(), mesh.uvs.begin() + from, mesh.uvs.begin() + to);
+        if (mesh.colors.size() == mesh.points.size()) out.colors.insert(out.colors.end(), mesh.colors.begin() + from, mesh.colors.begin() + to);
+        for (std::size_t t = std::size_t{sc.firstTriangle} * 3; t < (std::size_t{sc.firstTriangle} + sc.triangleCount) * 3; ++t) {
+            out.triangles.push_back(mesh.triangles[t] - sc.firstVertex + v0);
+        }
+        sc.firstVertex = v0;
+        sc.firstTriangle = t0;
+        out.scales.push_back(sc);
+    }
+    return out;
+}
+
 void appendScales(ScaleMesh& mesh, const ScaleMesh& extra) {
     const auto v0 = static_cast<std::uint32_t>(mesh.points.size());
     const auto t0 = static_cast<std::uint32_t>(mesh.triangles.size() / 3);
@@ -1335,6 +1369,8 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
             st.stacks = stacks;
             st.lift = stacks ? inst.lift : 0.0f;
             st.maxTilt = inst.maxTilt;
+            st.handPlaced = inst.handPlaced;
+            st.placedTilt = inst.placedTilt;
             st.root = p.origin;
             st.normal = normal;
             const Vec3f across = p.x - normal * p.x.dot(normal);
@@ -1355,6 +1391,7 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
         for (const Vec3f& v : {sc.x, sc.y, sc.z, sc.origin, normal}) key = hashFloat(hashFloat(hashFloat(key, v.x), v.y), v.z);
         key = hashFloat(hashFloat(key, inst.offset), stacks ? inst.lift : 0.0f);
         if (stacks && inst.maxTilt != 0.7f) key = hashFloat(key, inst.maxTilt);
+        if (stacks && inst.handPlaced) key = hashFloat(hashCombine(key, 0x4A9Du), inst.placedTilt);
         if (alongStrand) key = hashFloat(key, p.distance);
         if (follow || alongStrand) {
             const Vec3f* pts = strands.strandPoints(s);
@@ -1618,7 +1655,37 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
             sc.origin = was.origin;
         }
     } else {
-        stackOverlapping(*mesh, stackScales, lift);
+        // Scales placed by hand: the scattered ones stacked as they lie without them (every one,
+        // those that make room for them too: none moves for them), then each placed one laid at
+        // the angle those around it took (within its length of its root), turned up by its own
+        // tilt, where those that make room for it were. Stacked among them (over and under them),
+        // a placed scale disturbed those over it, and they the ones over them, far up the flow.
+        std::vector<std::size_t> hand;
+        for (std::size_t k = 0; k < count; ++k) {
+            if (stackScales[k].stacks && stackScales[k].handPlaced) hand.push_back(k);
+        }
+        if (hand.empty()) {
+            stackOverlapping(*mesh, stackScales, lift);
+        } else {
+            std::vector<StackScale> scattered = stackScales, placedOnes = stackScales;
+            for (const std::size_t k : hand) scattered[k].stacks = false;
+            for (std::size_t k = 0; k < count; ++k) placedOnes[k].stacks = placedOnes[k].stacks && placedOnes[k].handPlaced;
+            std::vector<float> angles;
+            stackOverlapping(*mesh, scattered, lift, &angles);
+            for (const std::size_t k : hand) {
+                StackScale& st = placedOnes[k];
+                const float reach = std::max(st.plateLength, 1e-6f);
+                double sum = 0.0;
+                int around = 0;
+                for (std::size_t j = 0; j < count; ++j) {
+                    if (!scattered[j].stacks || (scattered[j].root - st.root).length() > reach) continue;
+                    sum += angles[j];
+                    ++around;
+                }
+                st.fixedTilt = around > 0 ? static_cast<float>(sum / around) + st.placedTilt : st.lift;
+            }
+            stackOverlapping(*mesh, placedOnes, lift);
+        }
     }
     bent_ = std::move(bent);
     bentNormals_ = std::move(bentNormals);
@@ -1638,14 +1705,27 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
     }
     stats_.scales = count;
     last_ = mesh;
+    // The scattered scales that made room for placed ones left out (last_ keeps them: what the
+    // next build keeps its scales from).
+    std::shared_ptr<ScaleMesh> shown = mesh;
+    {
+        std::vector<char> drop(count, 0);
+        bool any = false;
+        for (std::size_t k = 0; k < count; ++k) {
+            const std::size_t index = mesh->scales[k].index;
+            drop[k] = index < set->instances.size() && set->instances[index].makesRoom ? 1 : 0;
+            any = any || drop[k];
+        }
+        if (any) shown = std::make_shared<ScaleMesh>(withoutScales(*mesh, drop));
+    }
     if (cells && !cells->scales.empty()) {
         // (last_ holds the plates alone: what the next build keeps them from.)
-        auto both = std::make_shared<ScaleMesh>(*mesh);
+        auto both = shown == mesh ? std::make_shared<ScaleMesh>(*mesh) : shown;
         appendScales(*both, *cells);
         stats_.scales += cells->scales.size();
         return both;
     }
-    return mesh;
+    return shown;
 }
 
 std::shared_ptr<const ScaleMesh> buildScaleMesh(const StrandSet& strands, const std::shared_ptr<const ScalpMesh>& scalp,

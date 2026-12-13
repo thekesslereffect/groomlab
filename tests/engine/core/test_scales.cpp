@@ -1009,7 +1009,10 @@ TEST(Scales, PlacedScalesArePlantedAmongTheScattered) {
     for (std::size_t s = 0; s < before->strandCount(); ++s) planted += inPlot(sheet->position(before->roots()[s])) ? 1 : 0;
     const std::size_t scattered = before->instances()->instances.size();
     EXPECT_GT(planted, 0u);
-    EXPECT_EQ(after->instances()->instances.size(), scattered - planted + placed.size());
+    std::size_t makingRoom = 0;
+    for (const auto& i : after->instances()->instances) makingRoom += i.makesRoom ? 1 : 0;
+    EXPECT_EQ(makingRoom, planted);
+    EXPECT_EQ(after->instances()->instances.size(), scattered + placed.size());
     const auto mesh = buildScaleMesh(*after, sheet);
     const auto plain = buildScaleMesh(*before, sheet);
     ASSERT_TRUE(mesh && plain);
@@ -1047,6 +1050,118 @@ TEST(Scales, PlacedScalesArePlantedAmongTheScattered) {
     std::printf(" (scattered median %.1f, %zu); deepest %.3f (before %.3f)\n", median, theirs.size(), deepest, deepestBefore);
     for (const float t : ours) EXPECT_NEAR(t, median, 8.0f);
     EXPECT_LT(deepest, std::max(1.5f * deepestBefore, 0.1f));
+}
+
+TEST(Scales, PlacedScalesLeaveTheScatteredBehindThemAlone) {
+    const float xs[11] = {-2.737f, -1.55f, -0.49f, 0.34f, 0.85f, 1.041f, 0.85f, 0.34f, -0.49f, -1.55f, -2.737f};
+    std::vector<Vec3f> points;
+    std::vector<ScalpMesh::Triangle> tris;
+    for (int r = 0; r <= 10; ++r) {  // r across (z), c down (y)
+        for (int c = 0; c <= 10; ++c) points.push_back({xs[r], 171.496f - 7.6353f * static_cast<float>(c), 38.176f - 7.6353f * static_cast<float>(r)});
+    }
+    auto at = [](int r, int c) { return r * 11 + c; };
+    for (int r = 0; r < 10; ++r) {
+        for (int c = 0; c < 10; ++c) {
+            tris.push_back({at(r, c), at(r, c + 1), at(r + 1, c)});
+            tris.push_back({at(r + 1, c), at(r, c + 1), at(r + 1, c + 1)});
+        }
+    }
+    MeshPtr sheet = std::make_shared<const ScalpMesh>(std::move(points), std::move(tris));
+    if (sheet->normal(sheet->closestPoint({1.0f, 133.0f, 0.0f}).root).x < 0.0f) {  // facing out (+X)
+        std::vector<ScalpMesh::Triangle> flipped(sheet->triangles().begin(), sheet->triangles().end());
+        for (auto& t : flipped) std::swap(t[1], t[2]);
+        sheet = std::make_shared<const ScalpMesh>(std::vector<Vec3f>(sheet->points().begin(), sheet->points().end()), std::move(flipped));
+    }
+    Graph g;
+    ExternalInputs ext;
+    ext.set("scalp", sheet, sheet->surfaceHash());
+    const NodeId scalp = g.addNode(op::kScalp), scatter = g.addNode(op::kScatter), bend = g.addNode(op::kBend),
+                 flow = g.addNode(op::kFlow), scales = g.addNode(op::kScales);
+    g.node(scatter).params().set("density", 0.5);
+    g.node(scatter).params().set("length", 6.2);
+    g.node(bend).params().set("angle", 180.0);
+    g.node(bend).params().set("end", 0.0);
+    g.node(bend).params().set("along", std::string("direction"));
+    g.node(bend).params().set("direction", Vec3f{0, -1, 0});
+    g.node(flow).params().set("lift", 2.0);
+    g.node(flow).params().set("rollRandom", 0.0);
+    auto& p = g.node(scales).params();  // the scene's Scales node
+    p.set("prototype", std::string("groomlab:scaleRound"));
+    p.set("sizeBy", std::string("node"));
+    p.set("size", 2.5);
+    p.set("plateLength", 1.0);
+    p.set("breadth", 0.6);
+    p.set("lift", 11.0);
+    p.set("tile", 1.0);
+    p.set("stack", 0.0);
+    p.set("scaleRandom", 0.0);
+    p.set("spinRandom", 0.0);
+    g.connect(scalp, scatter, 0);
+    g.connect(scatter, bend, 0);
+    g.connect(bend, flow, 0);
+    g.connect(flow, scales, 0);
+    EvalContext ctx;
+    ctx.externals = &ext;
+    const StrandsPtr before = g.evaluateStrands(scales, ctx);
+    ASSERT_TRUE(before->instances());
+    // The scene's four, short (1.9 to 2.4), close together.
+    std::vector<PlacedScale> placed;
+    std::vector<Vec3f> bases;
+    const Vec3f where[4] = {{0.957f, 129.598f, 3.315f}, {1.006f, 127.998f, 1.372f}, {1.012f, 130.075f, -1.142f}, {1.014f, 129.169f, 1.048f}};
+    const float lengths[4] = {2.385f, 1.887f, 1.887f, 1.887f};
+    for (int k = 0; k < 4; ++k) {
+        PlacedScale ps;
+        const SurfacePoint sp = sheet->closestPoint(where[k]);
+        ps.root = sp.root;
+        ps.angle = placedScaleAngle(*sheet, sp.root, {0.0f, -1.0f, 0.0f});
+        ps.length = lengths[k];
+        ps.id = static_cast<std::uint64_t>(k + 1);
+        ps.position = sp.position;
+        placed.push_back(ps);
+        bases.push_back(sp.position);
+    }
+    p.set("placed", placedScalesJson(placed, sheet->topologyHash()));
+    const StrandsPtr after = g.evaluateStrands(scales, ctx);
+    ASSERT_TRUE(after->instances());
+    // Planted: the scattered ones rooted within half its breadth (1.55) of a base gone, no others.
+    auto inPlot = [&](const Vec3f& q) {
+        for (std::size_t k = 0; k < bases.size(); ++k) {
+            if ((q - bases[k]).length() < 0.5f * lengths[k] * 0.6f) return true;
+        }
+        return false;
+    };
+    std::size_t planted = 0;
+    for (std::size_t s = 0; s < before->strandCount(); ++s) planted += inPlot(sheet->position(before->roots()[s])) ? 1 : 0;
+    const std::size_t scattered = before->instances()->instances.size();
+    EXPECT_GT(planted, 0u);
+    std::size_t makingRoom = 0;
+    for (const auto& i : after->instances()->instances) makingRoom += i.makesRoom ? 1 : 0;
+    EXPECT_EQ(makingRoom, planted);
+    EXPECT_EQ(after->instances()->instances.size(), scattered + placed.size());
+    const auto mesh = buildScaleMesh(*after, sheet);
+    const auto plain = buildScaleMesh(*before, sheet);
+    ASSERT_TRUE(mesh && plain);
+    // Each scattered scale near them: its tilt before and after, by its root.
+    auto tiltOf = [&](const ScaleMesh::Scale& sc) {
+        const SurfacePoint sp = sheet->closestPoint(sc.origin);
+        return std::asin(std::clamp(sc.y.normalized().dot(sp.normal), -1.0f, 1.0f)) * 57.2957795f;
+    };
+    std::map<std::uint64_t, float> was;
+    for (const ScaleMesh::Scale& sc : plain->scales) was[sc.id] = tiltOf(sc);
+    float worst = 0.0f;
+    for (const ScaleMesh::Scale& sc : mesh->scales) {
+        const auto w = was.find(sc.id);
+        if (w == was.end()) {
+            std::printf("[ placed ] at y %.2f z %.2f tilt %.1f len %.2f\n", sc.origin.y, sc.origin.z, tiltOf(sc), sc.y.length());
+            continue;
+        }
+        const float d = tiltOf(sc) - w->second;
+        if (std::abs(d) > 0.01f) std::printf("[ moved ] at y %.2f z %.2f tilt %.1f -> %.1f\n", sc.origin.y, sc.origin.z, w->second, tiltOf(sc));
+        worst = std::max(worst, std::abs(d));
+    }
+    std::printf("[ near ] %zu planted; worst change %.3f\n", planted, worst);
+    EXPECT_LT(worst, 0.01f);  // the scattered ones lie as they did without them
+    EXPECT_EQ(mesh->scales.size(), plain->scales.size() - planted + placed.size());
 }
 
 TEST(Scales, PerScaleShaderData) {

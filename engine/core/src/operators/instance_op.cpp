@@ -552,8 +552,8 @@ public:
                                     .alsoWhen("placeOrder", {"random"}));
             }
             specs.push_back(ParamSpec{"placeTilt", 0.0,
-                                      "Degrees the placed scales' tips turn up over the angle they stack at among "
-                                      "the scattered ones (added to the node's Lift for them alone)",
+                                      "Degrees the placed scales' tips turn up over the angle the scattered scales "
+                                      "around them lie at",
                                       "angle"}
                                 .range(-30, 80)
                                 .soft(0, 45)
@@ -780,10 +780,11 @@ private:
             inst.conform = conform;
             inst.preview = previewCode;
             inst.material = materialIndex;
-            // Stacked as the scattered ones are (by the flow, as steep as Max Tilt lets them, clearing
-            // those under them): at their angle once its base has room; its own tilt over their lift.
+            // Stacked among the scattered ones at the angle they take around it (as they lie without
+            // it: scales.cpp), turned up by its own tilt.
             inst.lift = (at(*fields[3], p.root) + placeTilt) * kDegrees;
             inst.handPlaced = true;
+            inst.placedTilt = placeTilt * kDegrees;
             inst.tile = std::max(at(*fields[4], p.root), 0.0f);
             inst.stack = std::clamp(at(*fields[5], p.root), 0.0f, 1.0f);
             const float tiltDegrees = std::clamp(at(*fields[6], p.root), 0.0f, 80.0f);
@@ -1364,35 +1365,19 @@ private:
                               return static_cast<std::size_t>(pickPlacingMesh(static_cast<int>(variantCount), true, shares, pick));
                           });
                 // Planted: the scattered scales rooted within a placed one's base make room for it (all
-                // of a strand's); those under the rest of it stay, stacked under it as under any scale.
-                std::vector<char> gone(strands, 0);
-                bool any = false;
+                // of a strand's): stacked as they lie (those over them keep their angle), then not
+                // drawn (scales.cpp); those under the rest of it stay.
                 parallelFor(0, strands, [&](std::size_t s) {
                     const StrandRoot& root = in->roots()[s];
                     if ((*first)[s + 1] == (*first)[s] || !scalp->contains(root)) return;
                     const Vec3f at = scalp->position(root);
                     for (const auto& [base, reach] : plots) {
                         if ((at - base).length() < reach) {
-                            gone[s] = 1;
+                            for (std::size_t k = (*first)[s]; k < (*first)[s + 1]; ++k) instances->instances[k].makesRoom = true;
                             break;
                         }
                     }
                 }, 256);
-                for (const char g : gone) any = any || g;
-                if (any) {
-                    std::vector<InstanceSet::Instance>& list = instances->instances;
-                    std::vector<std::size_t>& from = *first;
-                    std::size_t to = from[0];
-                    for (std::size_t s = 0; s < strands; ++s) {
-                        const std::size_t lo = from[s], hi = from[s + 1];
-                        from[s] = to;
-                        if (gone[s]) continue;
-                        for (std::size_t k = lo; k < hi; ++k) list[to++] = list[k];
-                    }
-                    const std::size_t end = from[strands];
-                    from[strands] = to;
-                    list.erase(list.begin() + static_cast<std::ptrdiff_t>(to), list.begin() + static_cast<std::ptrdiff_t>(end));
-                }
             }
             firstMade = std::move(first);
         }
