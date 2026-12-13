@@ -269,8 +269,9 @@ MeshUvReport layoutMeshUvs(StrandMesh& out, const MeshUvLayout& layout) {
     }
     if (placed.empty()) return report;
 
-    // Their order: UDIM by the attributes (each strand's values, the first deciding, then the
-    // next; a piece of no values last), else tallest first (rows packed tighter). Ties by piece.
+    // Their order: UDIM by the attributes, the highest values first (what the first attribute
+    // raises, a bulge painted, in the first UDIMs; the next where it ties; a piece of no values
+    // last), else tallest first (rows packed tighter). Ties by piece.
     const int tiles = layout.mode == MeshUvLayout::Mode::Udim ? std::max(1, layout.to - layout.from + 1) : 1;
     std::string strictNote;
     if (layout.mode == MeshUvLayout::Mode::Udim && layout.keys && !layout.by.empty()) {
@@ -280,7 +281,7 @@ MeshUvReport layoutMeshUvs(StrandMesh& out, const MeshUvLayout& layout) {
             const auto it = keys.find(out.pieceStrands[is.piece]);
             return it == keys.end() ? nullptr : &it->second;
         };
-        // Strict attributes: each piece's kind, which of them raise it above their lowest value
+        // Grouped attributes (the Grouped switches; `strict` in the settings): each piece's kind, which of them raise it above their lowest value
         // (a hundredth of their range over it: what the map leaves unpainted).
         const std::size_t count = layout.by.size();
         std::vector<float> lowest(count, std::numeric_limits<float>::max()), highest(count, -std::numeric_limits<float>::max());
@@ -305,17 +306,23 @@ MeshUvReport layoutMeshUvs(StrandMesh& out, const MeshUvLayout& layout) {
         if (static_cast<int>(groups.size()) > tiles) {  // more kinds than UDIMs: they share
             for (Island& is : placed) is.group = 0;
             char note[160];
-            std::snprintf(note, sizeof note, " (strict attributes ignored: %zu kinds of scale need as many UDIMs, %d given)",
+            std::snprintf(note, sizeof note, " (grouped attributes ignored: %zu kinds of scale need as many UDIMs, %d given)",
                           groups.size(), tiles);
             strictNote = note;
         }
         std::stable_sort(placed.begin(), placed.end(), [&](const Island& a, const Island& b) {
-            // The unraised first, then by the strict attributes that raise them (a kind's own tiles).
-            if (a.group != b.group) return a.group >= 0 && (b.group < 0 || a.group < b.group);
+            // Kinds by the grouped attributes that raise them, the first attribute's first (raised
+            // by it before not; then by the next), the unraised after, none read last.
+            if (a.group != b.group) {
+                if (a.group < 0 || b.group < 0) return b.group < 0;
+                const std::int64_t differ = a.group ^ b.group;
+                const std::int64_t first = differ & -differ;  // the first attribute they differ by
+                return (a.group & first) != 0;
+            }
             const std::vector<float>*ka = valuesOf(a), *kb = valuesOf(b);
             if (!ka || !kb) return ka && !kb;
             for (std::size_t i = 0; i < ka->size() && i < kb->size(); ++i) {
-                if ((*ka)[i] != (*kb)[i]) return (*ka)[i] < (*kb)[i];
+                if ((*ka)[i] != (*kb)[i]) return (*ka)[i] > (*kb)[i];
             }
             return a.piece < b.piece;
         });

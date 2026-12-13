@@ -461,6 +461,13 @@ public:
                     .range(0, 1)
                     .in("Cells")
                     .when("shape", {"voronoi"}),
+                ParamSpec{"uvUp", Vec3f{0.0f, 1.0f, 0.0f},
+                          "The world direction each plate's UVs keep up (seen from outside its top): its shells "
+                          "upright as the scales stand, a tall dome's seam on its side facing the other way"}
+                    .world()
+                    .named("UV Up")
+                    .in("Cells")
+                    .when("shape", {"voronoi"}),
                 ParamSpec{"respectParts", true,
                           "Drawn parts are borders: no cell crosses one, and a row of cells grows along each side of it"}
                     .in("Cells")
@@ -1016,6 +1023,7 @@ private:
         std::int8_t symmetryAxis = -1;
         float relax = 0.0f, stretch = 1.0f, wobble = 0.0f, centerLine = 0.0f;
         bool partsGapEven = false;
+        Vec3f uvUp{0.0f, 1.0f, 0.0f};
         if (scales) {
             const std::string preview = params().getString("preview");
             if (preview != "auto" && preview != "meshes" && preview != "quads") {
@@ -1047,6 +1055,7 @@ private:
                     centerLine = static_cast<float>(params().getDouble("centerLine"));
                 }
                 partsGapEven = params().getBool("respectParts") && params().getBool("partsGapUniform");
+                uvUp = params().getVec3("uvUp");
             }
         } else {
             orient = orientFrom(params().getString("orient"));
@@ -1222,6 +1231,7 @@ private:
                         inst.affect = d.affect;
                         inst.partsGap = d.partsGap;
                         inst.partsGapEven = partsGapEven;
+                        inst.uvUp = uvUp;
                     }
                     // The normal the node sees, for a host placing it without the scalp.
                     inst.direction = scalp && scalp->contains(root) ? scalp->normal(root) : Vec3f{0, 1, 0};

@@ -245,8 +245,9 @@ TEST(MeshUvLayout, UdimsFollowTheAttributesOrderAcrossTheRange) {
     EXPECT_GE(m.uvReport.tiles, 2);
     EXPECT_LE(m.uvReport.tiles, 4);
     const auto boxes = pieceBoxes(m);
-    // Each island in one UDIM of 1011-1014 (u 0-4, v 1-2: the second row), and in the values' order:
-    // a later strand (a lower value) never in a later UDIM than an earlier one.
+    // Each island in one UDIM of 1011-1014 (u 0-4, v 1-2: the second row), the highest values first
+    // (what the attribute raises, a bulge painted: the first UDIMs): a later strand (a lower value)
+    // never in an earlier UDIM than an earlier one.
     auto udim = [&](std::size_t p) {
         const int col = static_cast<int>(std::floor(boxes[p][0])), row = static_cast<int>(std::floor(boxes[p][1]));
         EXPECT_EQ(col, static_cast<int>(std::floor(boxes[p][2] - 1e-6f)));
@@ -255,9 +256,42 @@ TEST(MeshUvLayout, UdimsFollowTheAttributesOrderAcrossTheRange) {
     for (std::size_t p = 0; p < boxes.size(); ++p) {
         EXPECT_GE(udim(p), 1011);
         EXPECT_LE(udim(p), 1014);
-        if (p > 0) EXPECT_LE(udim(p), udim(p - 1));
+        if (p > 0) EXPECT_GE(udim(p), udim(p - 1));
     }
-    EXPECT_EQ(udim(boxes.size() - 1), 1011);
+    EXPECT_EQ(udim(0), 1011);
+}
+
+TEST(MeshUvLayout, PaddingSpacesUdimsAsItDoesATile) {
+    // The space round each island, in UDIMs as in one tile: the padding's (in a 4K map's pixels).
+    const StrandSet strands = mixedStrands(120);
+    auto keys = std::make_shared<std::unordered_map<std::uint64_t, std::vector<float>>>();
+    // (Two grouped attributes, three kinds in three UDIMs: a few bulged, a few of another variant.)
+    for (std::size_t k = 0; k < strands.strandCount(); ++k) (*keys)[strands.ids()[k]] = {k % 9 == 0 ? 1.0f : 0.0f, k % 7 == 1 ? 1.0f : 0.0f};
+    auto nearest = [&](const char* mode, int padding) {
+        StrandMeshOptions o = strandMeshOptionsFrom("strands");
+        o.uv = meshUvLayoutFromJson(std::string(R"({"mode": ")") + mode +
+                                    R"(", "from": 1001, "to": 1003, "by": ["scales.bulge", "scales.variant"], "padding": )" + std::to_string(padding) +
+                                    "}");
+        o.uv.keys = keys;
+        const StrandMesh m = buildStrandMesh(strands, nullptr, o);
+        const auto boxes = pieceBoxes(m);
+        float gap = 1.0f;  // the least space beside an island: to a tile's edge or another island
+        for (std::size_t a = 0; a < boxes.size(); ++a) {
+            const float tu = std::floor(boxes[a][0]), tv = std::floor(boxes[a][1]);
+            gap = std::min({gap, boxes[a][0] - tu, boxes[a][1] - tv, tu + 1.0f - boxes[a][2], tv + 1.0f - boxes[a][3]});
+            for (std::size_t b = 0; b < boxes.size(); ++b) {
+                if (a == b) continue;
+                const float du = std::max(boxes[b][0] - boxes[a][2], boxes[a][0] - boxes[b][2]);
+                const float dv = std::max(boxes[b][1] - boxes[a][3], boxes[a][1] - boxes[b][3]);
+                gap = std::min(gap, std::max(du, dv));
+            }
+        }
+        return gap;
+    };
+    for (const char* mode : {"tile", "udim"}) {
+        EXPECT_LT(nearest(mode, 0), 0.5f * 64.0f / 4096.0f) << mode;
+        EXPECT_GT(nearest(mode, 64), 0.9f * 64.0f / 4096.0f) << mode;
+    }
 }
 
 TEST(MeshUvLayout, AStrictAttributesScalesNeverShareAUdimWithOthers) {

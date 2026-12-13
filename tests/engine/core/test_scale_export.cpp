@@ -410,5 +410,29 @@ TEST(ScaleExport, ToMeshMakesTheScalesPlates) {
     EXPECT_NE(tubes.mesh.points.size(), plates->points.size());
 }
 
+TEST(ScaleExport, VoronoiPlatesSeamedUvsStayQuads) {
+    // Voronoi plates whose UVs are cut (a tall dome's seam, a thick wall's strips, the underside its
+    // own shell): the seam's copies of a point split no quad into two triangles, nor does a tall
+    // leaning dome's folded tip.
+    for (const double bulge : {0.4, 3.0}) {
+        Scaled sc(uvSkin(5.0f), 0.6);
+        sc.params().set("shape", std::string("voronoi"));
+        sc.params().set("bulge", bulge);
+        sc.params().set("thickness", 0.6);
+        const StrandsPtr strands = sc.eval();
+        ASSERT_TRUE(strands);
+        StrandMeshOptions o;
+        o.make = StrandMeshOptions::Make::Scales;
+        for (const char* uv : {R"({"mode": "keep"})", R"({"mode": "tile"})"}) {
+            o.uv = meshUvLayoutFromJson(uv);
+            const StrandMesh mesh = buildStrandMesh(*strands, sc.skin.get(), o);
+            ASSERT_GT(mesh.mesh.faceCount(), 0u);
+            std::size_t notQuads = 0;
+            for (int n : mesh.mesh.faceCounts) notQuads += n != 4;
+            EXPECT_EQ(notQuads, 0u) << "bulge " << bulge << " " << uv;
+        }
+    }
+}
+
 }  // namespace
 }  // namespace groomlab

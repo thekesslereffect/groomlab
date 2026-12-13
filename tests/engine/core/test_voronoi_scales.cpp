@@ -8,6 +8,7 @@
 #include <cmath>
 #include <fstream>
 #include <map>
+#include <set>
 #include <tuple>
 
 #include <nlohmann/json.hpp>
@@ -373,7 +374,6 @@ TEST(VoronoiScales, CellsAtPartsThatEndBesideOthersStayApartAndOffThem) {
     constexpr int kNy = 900, kNz = 900;
     std::vector<int> owner(static_cast<std::size_t>(kNy) * kNz, -1);
     std::size_t shared = 0;
-    std::vector<std::pair<float, float>> footprint;  // every cell's samples
     for (std::size_t k = 0; k < mesh->scales.size(); ++k) {
         const ScaleMesh::Scale& sc = mesh->scales[k];
         const Vec3f up = sc.z.normalized();
@@ -404,19 +404,32 @@ TEST(VoronoiScales, CellsAtPartsThatEndBesideOthersStayApartAndOffThem) {
         for (const std::size_t q : mine) {
             if (owner[q] >= 0) ++shared;
             owner[q] = static_cast<int>(k);
-            footprint.push_back({kY0 + (static_cast<float>(q % kNy) + 0.5f) * kStep, kZ0 + (static_cast<float>(q / kNy) + 0.5f) * kStep});
         }
     }
     EXPECT_LT(shared, 30u) << "cells overlap (a hundredth of a unit square each)";
-    // Off the parts: no cell's underside within a tenth of a part (the gap is about half a unit).
+    // Never over a part: no cell on both sides of one, but for its tips (a cell past a line's end,
+    // seeing it end on, meets its neighbours there: the tip reaches into it, no hole round it).
     std::size_t onParts = 0;
+    auto ownerAt = [&](float y, float z) {
+        const int yi = static_cast<int>((y - kY0) / kStep), zi = static_cast<int>((z - kZ0) / kStep);
+        if (yi < 0 || zi < 0 || yi >= kNy || zi >= kNz) return -1;
+        return owner[static_cast<std::size_t>(zi) * kNy + static_cast<std::size_t>(yi)];
+    };
+    constexpr float kTip = 1.2f;
     for (const auto& line : lines.lines()) {
+        float total = 0.0f, along = 0.0f;
+        for (std::size_t k = 0; k + 1 < line.size(); ++k) total += std::hypot(line[k + 1].y - line[k].y, line[k + 1].z - line[k].z);
         for (std::size_t k = 0; k + 1 < line.size(); ++k) {
             const Vec3f a = line[k], b = line[k + 1];
-            for (const auto& [y, z] : footprint) {
-                const float ey = b.y - a.y, ez = b.z - a.z, l2 = ey * ey + ez * ez;
-                const float u = l2 > 0.0f ? std::clamp(((y - a.y) * ey + (z - a.z) * ez) / l2, 0.0f, 1.0f) : 0.0f;
-                onParts += std::hypot(y - a.y - ey * u, z - a.z - ez * u) < 0.1f;
+            const float ey = b.y - a.y, ez = b.z - a.z, l = std::hypot(ey, ez);
+            along += l;
+            if (!(l > 0.0f)) continue;
+            const float ny = -ez / l, nz = ey / l;
+            for (float u = 0.0f; u < l; u += 0.05f) {
+                if (along - l + u < kTip || total - (along - l + u) < kTip) continue;
+                const float y = a.y + ey * u / l, z = a.z + ez * u / l;
+                const int one = ownerAt(y + 0.2f * ny, z + 0.2f * nz), other = ownerAt(y - 0.2f * ny, z - 0.2f * nz);
+                onParts += one >= 0 && one == other;
             }
         }
     }
@@ -435,11 +448,21 @@ struct PlateUvs {
 PlateUvs plateUvs(const ScaleMesh& mesh, const ScaleMesh::Scale& sc, float wallTop) {
     PlateUvs out;
     const float above = wallTop * sc.x.length() + 1e-3f;  // (the top's surface: over the wall)
+    // (the underside its own shell: its points' copies no seam)
+    std::set<std::uint32_t> upper;
+    for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
+        const std::uint32_t* v = &mesh.triangles[3 * t];
+        const Vec3f n = (mesh.points[v[1]] - mesh.points[v[0]]).cross(mesh.points[v[2]] - mesh.points[v[0]]);
+        const bool under = n.length() > 0.0f && n.normalized().y < -0.7f && mesh.points[v[0]].y < 1e-3f && mesh.points[v[1]].y < 1e-3f &&
+                           mesh.points[v[2]].y < 1e-3f;
+        if (!under) upper.insert({v[0], v[1], v[2]});
+    }
     std::map<std::tuple<int, int, int>, std::vector<std::uint32_t>> at;
     for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) {
         const Vec3f& q = mesh.points[v];
-        at[{static_cast<int>(std::lround(q.x * 1e4f)), static_cast<int>(std::lround(q.y * 1e4f)), static_cast<int>(std::lround(q.z * 1e4f))}].push_back(v);
         out.inSquare = out.inSquare && mesh.uvs[v][0] >= -1e-4f && mesh.uvs[v][0] <= 1.0001f && mesh.uvs[v][1] >= -1e-4f && mesh.uvs[v][1] <= 1.0001f;
+        if (!upper.count(v)) continue;
+        at[{static_cast<int>(std::lround(q.x * 1e4f)), static_cast<int>(std::lround(q.y * 1e4f)), static_cast<int>(std::lround(q.z * 1e4f))}].push_back(v);
     }
     for (const auto& [key, list] : at) {
         for (std::size_t a = 0; a < list.size(); ++a) {

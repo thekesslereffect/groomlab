@@ -159,8 +159,8 @@ StrandMesh strandTubes(const StrandSet& strands, const ScalpMesh* scalp, const S
 // along a diagonal: they share an edge, wound opposite ways (a's x->y is b's y->x), and the
 // quad is convex (every corner turns the same way about the pair's normal). The built-in plates
 // (scalePlate) and a host's triangulated quads come as such pairs, one after the other. `built`:
-// the pair is a quad by construction (a Voronoi plate's bands and patch): any not folded over
-// (its halves facing one way) is one, convex or not.
+// the pair is a quad by construction (a Voronoi plate's bands and patch): always one, convex or
+// not, folded or flat (a tall leaning dome's tip: the mesh all quads, never a triangle in it).
 bool quadOf(const std::uint32_t* a, const std::uint32_t* b, const std::vector<Vec3f>& points, std::array<std::uint32_t, 4>& quad,
             bool built = false) {
     for (int i = 0; i < 3; ++i) {
@@ -170,16 +170,12 @@ bool quadOf(const std::uint32_t* a, const std::uint32_t* b, const std::vector<Ve
             const std::uint32_t other = b[(j + 2) % 3];
             if (other == x || other == y || other == a[(i + 2) % 3]) return false;
             quad = {x, other, y, a[(i + 2) % 3]};
+            if (built) return true;
             // (Corners relative to the first: a small scale far from the origin keeps its precision.)
             std::array<Vec3f, 4> q;
             for (int k = 0; k < 4; ++k) q[static_cast<std::size_t>(k)] = points[quad[static_cast<std::size_t>(k)]] - points[quad[0]];
             const Vec3f normal = (q[2] - q[0]).cross(q[3] - q[1]);  // the diagonals': the quad's normal
             if (normal.length() <= 0.0f) return false;
-            if (built) {
-                // Halves x-other-y and y-third-x (the quad's two triangles), facing one way.
-                const Vec3f first = (q[1] - q[0]).cross(q[2] - q[0]), second = (q[3] - q[2]).cross(q[0] - q[2]);
-                return first.length() > 0.0f && second.length() > 0.0f && first.dot(second) > 0.0f;
-            }
             for (std::size_t k = 0; k < 4; ++k) {
                 const Vec3f in = q[k] - q[(k + 3) % 4], out = q[(k + 1) % 4] - q[k];
                 if (in.cross(out).dot(normal) <= 0.0f) return false;

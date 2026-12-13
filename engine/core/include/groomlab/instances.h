@@ -160,6 +160,8 @@ public:
         // partsGap one width all along a part (Uniform Gap): a share of the cells' typical spacing,
         // not of the distance between the two cells across it (wider beside larger cells).
         bool partsGapEven = false;
+        // The world direction its plate's UVs keep up (the Scales node's uvUp: a world direction).
+        Vec3f uvUp{0.0f, 1.0f, 0.0f};
         // Placed as a mesh of its own (a scale, or bent along its strand), not by a matrix.
         bool meshed() const { return onSkin || deform; }
     };

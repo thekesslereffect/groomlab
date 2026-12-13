@@ -110,9 +110,9 @@ public:
                               .whenAbove("udimAttributes", i - 1)
                               .alsoWhen("uvMode", {"udim"}));
             out.push_back(notAnimatable({"udimStrict" + std::to_string(i), true,
-                                         "Strict: the pieces this attribute raises above its lowest value (painted, where "
+                                         "Grouped: the pieces this attribute raises above its lowest value (painted, where "
                                          "the rest are not) never share a UDIM with the others; off: they mix"})
-                              .named("Strict")
+                              .named("Grouped")
                               .onRowOf("udimBy" + std::to_string(i))
                               .in("UVs")
                               .whenAbove("udimAttributes", i - 1)

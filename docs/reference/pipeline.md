@@ -460,20 +460,26 @@ utils.copy_graph(groom, ["hair2", "hair3"], guides="keep", maps=False)
   thinned like the curves (`max_strands`); 20,000 strands make a 320,000-face mesh in under a
   second.
 - **To Mesh node UVs** (its UVs section): **UV Mode** Keep (each piece's UVs as made: every scale's
-  plate the whole tile, its top unfolded to its own lengths, its underside lying under the top's
-  UVs, the two overlapping; a bulge tall enough to stretch over its footprint (more than 1.35 times
-  its area) gets a seam from its rim to its peak on its down-flow side; a wall taller than 0.3 of
-  the plate's radius its own shell, strips below the top), **Single Tile** or **UDIMs**. Single Tile and UDIMs make every piece (a
+  plate the whole tile, upright as the Scales node's **UV Up** says (world up by default: up the
+  shell is up the world, seen from outside the plate's top), its top unfolded to its own lengths
+  (a thin wall unfolded out round it as a skirt, one shell); its underside a shell of its own,
+  uncut and reading the right way round from below, centred over the top's; a bulge tall enough
+  to stretch over its footprint (more than 1.35 times its area) opened by a seam from its rim to
+  its peak on its down side, unrolled peak up, the wall going with it; a flat plate's wall taller
+  than 0.3 of its radius its own shell, two strips cut on its down side and across from it, below
+  the top), **Single Tile** or **UDIMs**. Every face a quad (a seam never splits one). Single Tile and UDIMs make every piece (a
   scale, a strand's tube, an instance) an island of its own, sized by its surface so all share one
   texel density, packed in rows and never turned: into the 0-1 tile, or across the UDIMs **From**
   to **To** (two number fields on one row; they fill as many as they need, as large as they fit),
-  in the order of the **Attributes** picked (the upstream nodes' mappable params, "Scales: Bulge":
-  the first decides, the next where it ties; **Add Attribute** adds another, up to 8). Each
-  attribute's **Strict** switch (on its row, on by default): the scales the attribute affects
-  (above its lowest value) never share a UDIM with the others; off, they may meet in one tile. With
+  in the order of the **Attributes** picked (the upstream nodes' mappable params, "Scales: Bulge"):
+  the first decides, its highest values first (the scales it affects, a bulge painted, in the
+  first UDIMs), the next where it ties; **Add Attribute** adds another, up to 8. Each
+  attribute's **Grouped** switch (on its row, on by default): the scales the attribute affects
+  (above its lowest value) never share a UDIM with the others, the first attribute's group in the
+  first UDIMs, then the next's, the unaffected last; off, they may meet in one tile. With
   more such groups than UDIMs the report says so and they mix. **Padding**: the space between
-  islands and round each tile in pixels of a 4K map (16 by default); the report gives the pixels
-  per scene unit at 4K and the scales per tile. The
+  islands and round each tile in pixels of a 4K map (16 by default), in UDIMs as in one tile; the
+  report gives the pixels per scene unit at 4K and the scales per tile. The
   settings are taken only by **Mesh in Scene** and **Export Mesh...** (the node's `uvApplied`), so
   editing them rebuilds nothing; the report goes to the Script Editor (the live mesh) or the
   export's message.

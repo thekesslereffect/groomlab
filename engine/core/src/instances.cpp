@@ -173,6 +173,7 @@ std::uint64_t InstanceSet::hashInstance(std::uint64_t h, const Instance& i) {
                 h = hashFloat(h, v);
             }
             if (i.partsGapEven) h = hashCombine(h, 0x9A9Eu);
+            if (!(i.uvUp == Vec3f{0.0f, 1.0f, 0.0f})) h = hashFloat(hashFloat(hashFloat(hashCombine(h, 0x0BD9u), i.uvUp.x), i.uvUp.y), i.uvUp.z);
         }
     }
     return h;

@@ -406,7 +406,10 @@ random size, spin, roll, stack or color, no offset), for you to add.
   two rows' cells share their edges with the line, which stay along it as `relax` evens the rest).
   A cell is what its site sees past the parts, so it follows a curve on its outside as on its
   inside, and past a part's end the cells run round it, the two rows' last cells splitting what lies
-  past the end between them. A part drawn round to its start is a closed loop. Scraps a part or the skin's edge would cut
+  past the end between them; a cell past the end meets its neighbours there (no hole round the
+  end: the tip reaches into it), and two cells near each other across a part near its end, crowded
+  off its rows by another part, meet along the part carried on (neither spreads over the other).
+  A part drawn round to its start is a closed loop. Scraps a part or the skin's edge would cut
   a cell to get no plate.
   `partsGap` (mappable: paint it to open or close the gap along a part) is the gap at a part, a share of the distance between the cells across it as `gap` is
   between neighbours (0: the two rows meet on the part). With `partsGapUniform` (Uniform Gap, on
@@ -440,6 +443,9 @@ random size, spin, roll, stack or color, no offset), for you to add.
   meets or nearly meets across it); `symmetryAffect` (mappable, paintable) is where the symmetry
   holds (0: random cells there). The cells' mesh is made again only when a cell, the skin or the
   strands' colors change (about 0.1 s per 1,000 cells).
+  `uvUp` (UV Up, a world direction, +Y by default; Blender's +Z) is the way each plate's UVs keep
+  up (seen from outside its top): its shells upright as the scales stand, a tall dome's seam on
+  its side facing the other way (To Mesh's UVs, Keep and as laid out).
 - **Viewport:** the scales draw as lit meshes in their own colors (DirectX 11 and OpenGL).
   `preview` `auto` draws flat quads instead past the instances' two-million-triangle budget,
   `quads` always (fast while grooming); renders always take the meshes.

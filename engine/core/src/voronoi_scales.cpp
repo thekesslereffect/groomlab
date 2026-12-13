@@ -550,9 +550,23 @@ public:
             // neighbour past the part's end, which sees none of it (cut square to the end instead):
             // the two cells share the place past the end, so each clips the other there (else this
             // one would spread over the other's corner, the other clipping only itself).
+            // A cell near another across a line near its end (the way between them crossing it
+            // within kNearEnd of the end), not one of the line's rows (crowded out by another part:
+            // issue 183's test scene), would spread past the end over the other: it sees the line
+            // carried on past its end, as the line's rows do, and the two meet along that.
             bool across = false;
-            for (const Cut& cut : cuts) {
-                across = across || (cut.drawn && crosses({qx, qy}, cut.a, cut.b) && !pastEndOf(t, cut.line));
+            const bool near = qx * qx + qy * qy < kNearPair * kNearPair * s.spacing * s.spacing;
+            std::vector<std::size_t> carry;  // the crossed cuts to carry on
+            for (std::size_t ci = 0; ci < cuts.size(); ++ci) {
+                const Cut& cut = cuts[ci];
+                if (!cut.drawn || cut.bare || !crosses({qx, qy}, cut.a, cut.b) || pastEndOf(t, cut.line)) continue;
+                across = true;
+                const auto line = static_cast<std::int32_t>(cut.line);
+                if (near && s.line != line && nearEndOf(s, cut, {qx, qy}, stretch)) carry.push_back(ci);
+            }
+            for (const std::size_t ci : carry) {
+                const Cut crossed = cuts[ci];  // (a copy: carryOn adds to cuts)
+                carryOn(s, stretch, crossed, {qx, qy}, &cuts);
             }
             if (across) continue;
             const float l = std::sqrt(l2);
@@ -573,18 +587,18 @@ public:
             if (even < 0.0f) return 1.0f - partsGap;
             return l > 0.0f ? std::max(1.0f - even / l, 0.05f) : 1.0f;
         };
-        // Past a line's end: cut square to its end point (partsGap of the way to it off it), the
-        // line left behind that.
-        for (const P2& e : pastEnds) {
-            const float l = std::hypot(e[0], e[1]);
-            if (l > 1e-6f * s.spacing && !poly.empty()) clip(poly, e[0] / l, e[1] / l, keepAt(l) * l, scratch);
-        }
+        // Past a line's end: the line left behind, the cell met by its neighbours as anywhere (no
+        // cut square to the end: that left holes round every end, the line's rows stopping short
+        // of it).
+        (void)pastEnds;
         if (!cuts.empty() && !poly.empty()) {
             std::vector<std::array<P2, 2>> seen;
             seen.reserve(cuts.size());
             if (even < 0.0f) {
-                const float keep = keepAt(1.0f);
-                for (const Cut& cut : cuts) seen.push_back({P2{cut.a[0] * keep, cut.a[1] * keep}, P2{cut.b[0] * keep, cut.b[1] * keep}});
+                for (const Cut& cut : cuts) {
+                    const float keep = cut.bare ? 1.0f : keepAt(1.0f);
+                    seen.push_back({P2{cut.a[0] * keep, cut.a[1] * keep}, P2{cut.b[0] * keep, cut.b[1] * keep}});
+                }
             } else {
                 // Each piece moved square to itself toward the site by `even`. Two pieces of one line
                 // meeting (one's end the other's start) meet again where their moved lines cross (a
@@ -604,7 +618,7 @@ public:
                     if (l <= 1e-12f) continue;
                     const float tx = ex / l, ty = ey / l;
                     const float line = cut.a[0] * ty - cut.a[1] * tx;  // the site's side: the line's distance, signed
-                    const float h = std::min(even, 0.95f * std::abs(line));
+                    const float h = cut.bare ? 0.0f : std::min(even, 0.95f * std::abs(line));
                     const float nx = line > 0.0f ? -ty : ty, ny = line > 0.0f ? tx : -tx;  // toward the site
                     Moved& m = moved[k];
                     m.a = {cut.a[0] + nx * h, cut.a[1] + ny * h};
@@ -679,6 +693,8 @@ private:
     bool whole_ = false;  // centerLine 1: the line all cells sitting on it
     static constexpr float kRelaxSteps = 8.0f;
     static constexpr float kBound = 1.2f;
+    static constexpr float kNearEnd = 1.0f;  // (in spacings) two cells across a line this near its end see it carried on
+    static constexpr float kNearPair = 1.5f;  // ... and they are this near (in spacings)
     static constexpr int kBoundSides = 16;
 
     const std::vector<InstanceSet::Placed>& cells_;
@@ -799,8 +815,57 @@ private:
     struct Cut {
         P2 a, b;
         bool drawn = true;  // false: a row's line carried on past its end (no border between neighbours)
+        bool bare = false;  // seen as drawn, no gap off it (a line the site is past an end of)
         std::size_t line = 0;
     };
+    // Whether the way from site s to q (on its plane) crosses `cut` within kNearEnd of an end of
+    // its line.
+    bool nearEndOf(const Site& s, const Cut& cut, const P2& q, float stretch) const {
+        const float ex = cut.b[0] - cut.a[0], ey = cut.b[1] - cut.a[1];
+        const float den = q[0] * ey - q[1] * ex;
+        if (std::abs(den) < 1e-20f) return false;
+        const float u = (cut.a[0] * ey - cut.a[1] * ex) / den;  // along the way to q
+        const P2 at{q[0] * u, q[1] * u};
+        const Vec3f e1 = s.across(), e2 = s.along;
+        for (const End& e : ends_) {
+            if (e.line != cut.line) continue;
+            const P2 end{(e.at - s.p).dot(e1), (e.at - s.p).dot(e2) / stretch};
+            if (std::hypot(end[0] - at[0], end[1] - at[1]) < kNearEnd * s.spacing) return true;
+        }
+        return false;
+    }
+    // Line `cut.line` carried on straight past its end nearest where the way to q crosses it, on
+    // site s's plane (not drawn: no border between neighbours there), added to `cuts` once.
+    void carryOn(const Site& s, float stretch, const Cut& cut, const P2& q, std::vector<Cut>* cuts) const {
+        const float ex = cut.b[0] - cut.a[0], ey = cut.b[1] - cut.a[1];
+        const float den = q[0] * ey - q[1] * ex;
+        if (std::abs(den) < 1e-20f) return;
+        const float u = (cut.a[0] * ey - cut.a[1] * ex) / den;
+        const P2 at{q[0] * u, q[1] * u};
+        const Vec3f e1 = s.across(), e2 = s.along;
+        const End* nearest = nullptr;
+        float best = std::numeric_limits<float>::max();
+        for (const End& e : ends_) {
+            if (e.line != cut.line) continue;
+            const P2 end{(e.at - s.p).dot(e1), (e.at - s.p).dot(e2) / stretch};
+            const float d = std::hypot(end[0] - at[0], end[1] - at[1]);
+            if (d < best) {
+                best = d;
+                nearest = &e;
+            }
+        }
+        if (!nearest) return;
+        const Vec3f a = nearest->at, b = nearest->at + nearest->out * (3.0f * kBound * s.spacing);
+        Cut extra;
+        extra.a = {(a - s.p).dot(e1), (a - s.p).dot(e2) / stretch};
+        extra.b = {(b - s.p).dot(e1), (b - s.p).dot(e2) / stretch};
+        extra.drawn = false;
+        extra.line = cut.line;
+        for (const Cut& c : *cuts) {
+            if (!c.drawn && c.line == extra.line && c.a[0] == extra.a[0] && c.a[1] == extra.a[1]) return;
+        }
+        cuts->push_back(extra);
+    }
     // Whether site t is past an end of line `line` (it sees none of it, wallsNear's `pastEnds`).
     bool pastEndOf(const Site& t, std::size_t line) const {
         if (static_cast<std::int32_t>(line) == t.line) return false;
@@ -841,8 +906,8 @@ private:
 
     // The parts' segments near site s, on its plane (stretched as its cell is): what its cell sees
     // no further than. A row's own line carries on straight past its ends. A site past another
-    // line's end (`pastEnds`: those ends on its plane) sees none of that line: its cell is cut square
-    // to the end instead (so the line's end, drawn nearer by the parts' gap, cuts no notch in it).
+    // line's end (`pastEnds`: those ends on its plane) sees that line bare (Cut::bare: no gap off
+    // it, so the end, drawn nearer by the parts' gap, cuts no notch in it; never "across" it).
     void wallsNear(const Site& s, float stretch, std::vector<Cut>* out, std::vector<P2>* pastEnds) const {
         out->clear();
         pastEnds->clear();
@@ -857,7 +922,7 @@ private:
             behind.push_back(e.line);
             pastEnds->push_back({(e.at - s.p).dot(e1), (e.at - s.p).dot(e2) / stretch});
         }
-        auto add = [&](const Vec3f& a, const Vec3f& b, bool drawn, std::size_t line) {
+        auto add = [&](const Vec3f& a, const Vec3f& b, bool drawn, std::size_t line, bool bare = false) {
             const Vec3f ab = b - a;
             const float u = std::clamp((s.p - a).dot(ab) / ab.dot(ab), 0.0f, 1.0f);
             if ((a + ab * u - s.p).length() > reach) return;
@@ -865,6 +930,7 @@ private:
             cut.a = {(a - s.p).dot(e1), (a - s.p).dot(e2) / stretch};
             cut.b = {(b - s.p).dot(e1), (b - s.p).dot(e2) / stretch};
             cut.drawn = drawn;
+            cut.bare = bare;
             cut.line = line;
             out->push_back(cut);
         };
@@ -878,19 +944,11 @@ private:
             idx.resize(found);
             if (found < want || want == walls_.size() || d2[found - 1] > 4.0f * reach * reach) break;
         }
+        // A line the site is past an end of: seen with no gap off it, so the cell reaches its end
+        // (no notch, no hole beyond it) but never covers the line.
         for (const std::size_t k : idx) {
-            if (std::find(behind.begin(), behind.end(), walls_[k].line) == behind.end()) add(walls_[k].a, walls_[k].b, true, walls_[k].line);
-        }
-        // Every other line ending near it that it is not past: carried on straight past its end too
-        // (not drawn: no border between neighbours there), as the line's own rows see it. Else a
-        // cell either side of the line near its end, each counting the other as across the line,
-        // both spread past the end into each other (a wedge over the other, a notch in the cell
-        // beyond: where another part crowds the line's rows out, issue 183's test scene).
-        for (const End& e : ends_) {
-            if (static_cast<std::int32_t>(e.line) == s.line) continue;
-            if (std::find(behind.begin(), behind.end(), e.line) != behind.end()) continue;
-            if ((e.at - s.p).length() > reach) continue;
-            add(e.at, e.at + e.out * (2.0f * reach), false, e.line);
+            const bool past = std::find(behind.begin(), behind.end(), walls_[k].line) != behind.end();
+            add(walls_[k].a, walls_[k].b, true, walls_[k].line, past);
         }
         if (s.line < 0) return;
         for (const End& e : ends_) {
@@ -1229,30 +1287,53 @@ Poly evenOutline(const Poly& input, float rho, int* side) {
 
 // A plate vertex as the UV unfolding reads it: its part (0 the top, 1 the wall, 2 the underside),
 // its place on the cell's plane before any lean (`plane`), where it is on the plate (`at`, local
-// units, the lean in), and how high up the wall (`z`).
+// units, the lean in), how high up the wall (`z`), the ring it is on (-1 none: the peak's patch, a
+// placed point) and its place round the outline (`k`).
 struct UvVertex {
     int part = 0;
     P2 plane{};
     Vec3f at{};
     float z = 0.0f;
-    int ring = -1;  // the top's ring it is on (its outline's places round), -1 none (the peak's patch)
-    int k = -1;     // its place on the outline (a ring's)
+    int ring = -1;
+    int k = -1;
 };
 
-// Above this much surface over its footprint the top is cut from its rim to its peak down the
-// flow (+y), where its lean hides the seam, and opens like a cone; with less it unfolds whole.
+// Above this much surface over its footprint the top is cut from its rim to its peak on its side
+// facing down (away from UV Up) and opens like a cone; with less it unfolds whole.
 constexpr float kSeamAbove = 1.35f;
-// A wall taller than this share of the plate's radius is a shell of its own: strips round it.
+// A wall taller than this share of the plate's radius (on a top not cut) is a shell of its own: two
+// strips round it, cut where the top would be (down) and across from there.
 constexpr float kOwnWallAbove = 0.3f;
 
-// The plate's UVs, in its 0-1 square: the top (the front shell) unfolded to its surface's own
-// lengths, the underside (the back shell) lying under it (each point the top's UV at its place:
-// the two overlap); a thin wall where the top's rim is, a tall one strips of its own below the
-// top. The vertices along a seam are made twice (each side its own UV; To Mesh welds them back).
-void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho) {
+// The plate's UVs, in its 0-1 square, as a hand-made layout has them:
+//  - the front shell: the top (and a thin wall, unfolded round it as a skirt) at its own lengths,
+//    upright (`down`, a unit direction on the plane: the world's down there, its UVs' -v); a tall
+//    dome cut from its rim up to its peak on its down side and opened round its peak (peak up);
+//  - the back shell: the underside as it lies, seen from below (never mirrored) and never cut, at
+//    the same texel density, its middle on the front's (the two overlap);
+//  - a tall wall (on a top not cut): two strips, the wall's height up each, below the front.
+// The vertices along a seam are made twice (each side its own UV; To Mesh welds them back).
+void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho, P2 down, float wallTop) {
     std::vector<std::uint32_t>& tris = plate->triangles;
     if (info.size() != plate->points.size() || tris.empty() || !(rho > 0.0f)) return;
     const std::size_t triCount = tris.size() / 3;
+    // Turned so `down` is +y, about the middle (lengths kept).
+    {
+        const float dl = std::hypot(down[0], down[1]);
+        if (!(dl > 1e-6f)) down = {0.0f, 1.0f};
+        else down = {down[0] / dl, down[1] / dl};
+        auto turned = [&](float x, float y) {
+            x -= c[0];
+            y -= c[1];
+            return P2{x * down[1] - y * down[0], x * down[0] + y * down[1]};
+        };
+        for (UvVertex& u : info) {
+            u.plane = turned(u.plane[0], u.plane[1]);
+            const P2 q = turned(u.at.x, u.at.y);
+            u.at = {q[0], q[1], u.at.z};
+        }
+        c = {0.0f, 0.0f};
+    }
     // A copy of vertex v (a seam's other side): every per-vertex array, and its info.
     auto copyOf = [&](std::uint32_t v) {
         const auto n = static_cast<std::uint32_t>(plate->points.size());
@@ -1264,12 +1345,40 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho) {
         info.push_back(info[v]);
         return n;
     };
+    // The quads: two triangles in a row sharing an edge (wound opposite ways), as To Mesh pairs
+    // them. A quad is cut, split and given a part whole, so it stays one face.
+    std::vector<std::int64_t> mate(triCount, -1);
+    for (std::size_t t = 0; t + 1 < triCount;) {
+        const std::uint32_t* a = &tris[3 * t];
+        const std::uint32_t* b = &tris[3 * (t + 1)];
+        bool shares = false;
+        for (int i = 0; i < 3 && !shares; ++i) {
+            for (int j = 0; j < 3 && !shares; ++j) shares = b[j] == a[(i + 1) % 3] && b[(j + 1) % 3] == a[i];
+        }
+        if (shares) {
+            mate[t] = static_cast<std::int64_t>(t + 1);
+            mate[t + 1] = static_cast<std::int64_t>(t);
+            t += 2;
+        } else {
+            t += 1;
+        }
+    }
+    // The triangles of t's face (itself, and its quad's other half).
+    auto faceOf = [&](std::size_t t) {
+        std::vector<std::size_t> f{t};
+        if (mate[t] >= 0) f.push_back(static_cast<std::size_t>(mate[t]));
+        return f;
+    };
+    // A face's part: the underside's if any of its points is (it is all of them), else the wall's if
+    // any is, else the top's.
     auto partOf = [&](std::size_t t) {
         int part = 0;
-        for (int j = 0; j < 3; ++j) part = std::max(part, info[tris[3 * t + static_cast<std::size_t>(j)]].part == 2 ? 2 : info[tris[3 * t + static_cast<std::size_t>(j)]].part);
+        for (const std::size_t q : faceOf(t)) {
+            for (int j = 0; j < 3; ++j) part = std::max(part, info[tris[3 * q + static_cast<std::size_t>(j)]].part);
+        }
         return part;
     };
-    // The top's surface over its footprint.
+    // The top's surface over its footprint, and the wall's height.
     double surface = 0.0, footprint = 0.0;
     float wall = 0.0f;
     for (std::size_t t = 0; t < triCount; ++t) {
@@ -1283,35 +1392,44 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho) {
         footprint += 0.5 * std::abs(static_cast<double>((pb[0] - pa[0]) * (pd[1] - pa[1]) - (pb[1] - pa[1]) * (pd[0] - pa[0])));
     }
     if (!(footprint > 0.0)) return;
+    if (wall > 0.0f) wall = std::max(wall, wallTop);  // (its top: the rim's height)
     const float ratio = static_cast<float>(surface / footprint);
     const bool seam = ratio > kSeamAbove;
-    const bool ownWall = wall > kOwnWallAbove * rho;
+    const bool ownWall = !seam && wall > kOwnWallAbove * rho;
+    // A wall not a shell of its own is the front's (its skirt).
+    if (!ownWall) {
+        for (UvVertex& u : info) {
+            if (u.part == 1) u.part = 0;
+        }
+    }
 
-    // Each vertex's angle round the middle from +y (toward +x, 0 to 2 pi); the middle has none.
+    // Each vertex's angle round the middle from +y (down; toward +x, 0 to 2 pi); the middle has none.
     std::vector<float> angle(info.size(), -1.0f);
     for (std::size_t v = 0; v < info.size(); ++v) {
-        const float dx = info[v].plane[0] - c[0], dy = info[v].plane[1] - c[1];
+        const float dx = info[v].plane[0], dy = info[v].plane[1];
         if (std::hypot(dx, dy) < 1e-3f * rho) continue;
         float a = std::atan2(dx, dy);
         if (a < 0.0f) a += 2.0f * kPi;
         angle[v] = a;
     }
     // The cut down +y: a triangle across it (its angles more than half a turn apart) takes copies
-    // of its vertices just past it, a turn on (the top and underside where there is a seam, the
-    // wall where it is a shell of its own: its strips start there).
+    // of its vertices just past it, a turn on (the front where it is cut, a wall of its own where its
+    // first strip starts). Never the underside.
     std::vector<std::int64_t> wrapped(info.size(), -1);  // v -> its copy a turn on
     std::vector<char> isCopy(info.size(), 0);
     std::vector<std::uint32_t> originalOf(info.size());
     for (std::size_t v = 0; v < originalOf.size(); ++v) originalOf[v] = static_cast<std::uint32_t>(v);
     for (std::size_t t = 0; t < triCount; ++t) {
         const int part = partOf(t);
-        if (!(part == 1 ? (seam || ownWall) : seam)) continue;
+        if (!(part == 0 ? seam : part == 1)) continue;
         float lo = 1e9f, hi = -1e9f;
-        for (int j = 0; j < 3; ++j) {
-            const float a = angle[tris[3 * t + static_cast<std::size_t>(j)]];
-            if (a < 0.0f) continue;
-            lo = std::min(lo, a);
-            hi = std::max(hi, a);
+        for (const std::size_t q : faceOf(t)) {
+            for (int j = 0; j < 3; ++j) {
+                const float a = angle[originalOf[tris[3 * q + static_cast<std::size_t>(j)]]];
+                if (a < 0.0f) continue;
+                lo = std::min(lo, a);
+                hi = std::max(hi, a);
+            }
         }
         if (!(hi - lo > kPi)) continue;
         for (int j = 0; j < 3; ++j) {
@@ -1330,44 +1448,56 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho) {
         }
     }
 
-    // The top unfolded round its peak: each point as far from the peak's UV as it is from the peak
-    // over the surface, at its angle round it; where the top is cut, each ring's points spread
-    // over its own length (a share of the turn: its length over the circle's at that distance), so
-    // lengths up the slope and round it are kept and nothing folds. Uncut, a whole turn.
+    // The front: its points, their edges, and its peak (the point nearest the middle on the plane).
     std::vector<P2> uv(info.size(), P2{0.0f, 0.0f});
-    std::vector<char> onTop(info.size(), 0);
-    std::vector<std::vector<std::pair<std::uint32_t, float>>> next(info.size());
+    std::vector<char> onFront(info.size(), 0);
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> edges;
     for (std::size_t t = 0; t < triCount; ++t) {
         if (partOf(t) != 0) continue;
         for (int j = 0; j < 3; ++j) {
             const std::uint32_t a = tris[3 * t + static_cast<std::size_t>(j)], b = tris[3 * t + static_cast<std::size_t>((j + 1) % 3)];
-            onTop[a] = 1;
-            const float l = (info[b].at - info[a].at).length();
-            next[a].push_back({b, l});
-            next[b].push_back({a, l});
+            onFront[a] = 1;
+            edges.push_back({std::min(a, b), std::max(a, b)});
         }
     }
+    std::sort(edges.begin(), edges.end());
+    edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
     std::size_t peak = 0;
     float nearest = std::numeric_limits<float>::max();
     for (std::size_t v = 0; v < info.size(); ++v) {
-        if (!onTop[v]) continue;
-        const float d = std::hypot(info[v].plane[0] - c[0], info[v].plane[1] - c[1]);
+        if (!onFront[v] || isCopy[v]) continue;
+        const float d = std::hypot(info[v].plane[0], info[v].plane[1]) - 1e-3f * info[v].at.z;  // (the higher of equals)
         if (d < nearest) {
             nearest = d;
             peak = v;
         }
     }
-    const bool asItLies = !(ratio > 1.02f) && !seam;  // (all but flat: as it lies)
-    // Each edge pulled toward its length on the plate, from `uv`; kept unless it folds the top.
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> edges;
-    for (std::size_t v = 0; v < next.size(); ++v) {
-        for (const auto& [w, l] : next[v]) {
-            if (v < w) edges.push_back({static_cast<std::uint32_t>(v), w});
+    // The front's points at one place (the plate's own twins: a wall's ring met by the top's, a
+    // crease's two sides), one UV: the shell never torn where no seam is cut.
+    std::vector<std::vector<std::uint32_t>> twins;
+    {
+        std::map<std::tuple<long, long, long>, std::vector<std::uint32_t>> at;
+        const float q = 1e5f / std::max(rho, 1e-12f);
+        for (std::size_t v = 0; v < info.size(); ++v) {
+            if (!onFront[v] || isCopy[v]) continue;
+            const Vec3f& p = info[v].at;
+            at[{std::lround(p.x * q), std::lround(p.y * q), std::lround(p.z * q)}].push_back(static_cast<std::uint32_t>(v));
+        }
+        for (auto& [key, list] : at) {
+            if (list.size() > 1) twins.push_back(std::move(list));
         }
     }
-    std::sort(edges.begin(), edges.end());
-    edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
+    auto weld = [&] {
+        for (const auto& list : twins) {
+            P2 m{0.0f, 0.0f};
+            for (const std::uint32_t v : list) m = {m[0] + uv[v][0], m[1] + uv[v][1]};
+            const float n = static_cast<float>(list.size());
+            for (const std::uint32_t v : list) uv[v] = {m[0] / n, m[1] / n};
+        }
+    };
+    // Each edge pulled toward its length on the plate, from `uv`; kept unless it folds the front.
     auto relaxed = [&](int rounds) {
+        weld();
         const std::vector<P2> start = uv;
         for (int it = 0; it < rounds; ++it) {
             for (const auto& [a, b] : edges) {
@@ -1378,6 +1508,7 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho) {
                 uv[a] = {uv[a][0] + dx * k, uv[a][1] + dy * k};
                 uv[b] = {uv[b][0] - dx * k, uv[b][1] - dy * k};
             }
+            weld();
         }
         std::size_t folded = 0, counted = 0;
         for (std::size_t t = 0; t < triCount; ++t) {
@@ -1391,31 +1522,46 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho) {
         }
         if (folded * 100 > counted) uv = start;  // (folded: as it was)
     };
-    if (asItLies || !seam) {
-        // Whole (a low dome): from where it lies on the plane, its edges pulled to their lengths.
+    if (!seam) {
+        // Whole: from where it lies on the plane (a skirt's point out from the rim by its depth
+        // down the wall), its edges pulled to their lengths; upright (down to -v: turned half round).
         for (std::size_t v = 0; v < info.size(); ++v) {
-            if (onTop[v]) uv[v] = {info[v].plane[0] - c[0], info[v].plane[1] - c[1]};
+            if (!onFront[v]) continue;
+            P2 q = info[v].plane;
+            if (info[v].ring >= 0 && wall > 0.0f && info[v].z < wall) {
+                const float l = std::hypot(q[0], q[1]);
+                if (l > 0.0f) {
+                    const float out = (wall - info[v].z) / l;
+                    q = {q[0] * (1.0f + out), q[1] * (1.0f + out)};
+                }
+            }
+            uv[v] = {-q[0], -q[1]};
         }
-        if (!asItLies) relaxed(30);
+        if (ratio > 1.0005f || wall > 0.0f) relaxed(40);
     } else {
-        // Cut (a tall dome): opened round its peak. Each ring's points as far from the peak as up
-        // their own line of the dome (ring to ring at their place on the outline; the peak's patch
-        // straight to the peak), spread round by their length along the ring from the cut: a share
-        // of the turn, the ring's length over the circle's at that distance.
+        // Cut: opened round its peak (the peak up, the rim's side across from the cut down). Each
+        // ring's points as far from the peak as up their own line of the dome (ring to ring at their
+        // place on the outline; the peak's patch straight to the peak), spread round by their length
+        // along the ring from the cut: a share of the turn, the ring's length over the circle's at
+        // that distance. The wall's rings carry on below the top's.
         std::map<int, std::vector<std::uint32_t>> rings;  // ring -> its points (originals)
         for (std::size_t v = 0; v < info.size(); ++v) {
-            if (onTop[v] && !isCopy[v] && info[v].ring >= 0) rings[info[v].ring].push_back(static_cast<std::uint32_t>(v));
+            if (onFront[v] && !isCopy[v] && info[v].ring >= 0) rings[info[v].ring].push_back(static_cast<std::uint32_t>(v));
         }
         std::vector<float> far(info.size(), -1.0f);
         for (std::size_t v = 0; v < info.size(); ++v) {
-            if (onTop[v] && info[v].ring < 0) far[v] = (info[v].at - info[peak].at).length();
+            if (onFront[v] && info[v].ring < 0) far[v] = (info[v].at - info[peak].at).length();
         }
-        // The rings from the peak out (their scale: the key's), each place on from the one inside.
-        std::vector<int> order;
-        for (const auto& [id, list] : rings) order.push_back(id);
-        std::sort(order.begin(), order.end(), [](int a, int b) { return a / 64 < b / 64; });
+        // The rings from the peak out (by their mean straight distance from it).
+        std::vector<std::pair<float, int>> order;
+        for (const auto& [id, list] : rings) {
+            float mean = 0.0f;
+            for (const std::uint32_t v : list) mean += (info[v].at - info[peak].at).length();
+            order.push_back({mean / static_cast<float>(std::max<std::size_t>(list.size(), 1)), id});
+        }
+        std::sort(order.begin(), order.end());
         std::map<int, std::uint32_t> inner;  // outline place -> its point on the ring inside
-        for (const int id : order) {
+        for (const auto& [unused, id] : order) {
             std::map<int, std::uint32_t> here;
             for (const std::uint32_t v : rings[id]) {
                 const auto it = inner.find(info[v].k);
@@ -1424,7 +1570,6 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho) {
             }
             inner.swap(here);
         }
-        // Along each ring from the cut (by angle), and its share of the turn.
         std::vector<float> turn(info.size(), -1.0f);
         float innermost = 1.0f, innermostAt = std::numeric_limits<float>::max();  // the ring nearest the peak's share
         for (auto& [id, list] : rings) {
@@ -1459,7 +1604,7 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho) {
             }
         }
         for (std::size_t v = 0; v < info.size(); ++v) {
-            if (!onTop[v]) continue;
+            if (!onFront[v]) continue;
             const std::uint32_t o = originalOf[v];
             const float r = far[o] >= 0.0f ? far[o] : (info[v].at - info[peak].at).length();
             float a = turn[v];
@@ -1468,103 +1613,71 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho) {
         }
         relaxed(20);
     }
-
-    // The underside, and a thin wall: the top's UV at their place (the top's triangle over it on
-    // the plane, the side of the cut their own angle is on), so the back shell lies under the front.
-    std::vector<std::size_t> topTris;
-    std::vector<std::vector<std::size_t>> trisOf(info.size());  // each top point's top triangles
-    for (std::size_t t = 0; t < triCount; ++t) {
-        if (partOf(t) != 0) continue;
-        topTris.push_back(t);
-        for (int j = 0; j < 3; ++j) trisOf[tris[3 * t + static_cast<std::size_t>(j)]].push_back(t);
-    }
-    auto atPlace = [&](std::size_t v) {
-        const P2 p = info[v].plane;
-        const float own = angle[v];
-        // A top vertex as seen from v's side of the cut: itself or its copy, whichever's angle is nearer.
-        auto side = [&](std::uint32_t t) {
-            if (own < 0.0f || angle[t] < 0.0f) return t;
-            const std::uint32_t original = originalOf[t];
-            const std::int64_t other = wrapped[original];
-            if (other < 0) return t;
-            const auto copy = static_cast<std::uint32_t>(other);
-            return std::abs(angle[copy] - own) < std::abs(angle[original] - own) ? copy : original;
-        };
-        // The nearest top point: on it (a thin wall's, the underside's edge), its UV; else the
-        // triangle over the place among those round it (two steps out), else among all.
-        std::uint32_t closest = static_cast<std::uint32_t>(peak);
-        float closestD = std::numeric_limits<float>::max();
-        for (std::size_t q = 0; q < info.size(); ++q) {
-            if (!onTop[q]) continue;
-            const float dq = std::hypot(info[q].plane[0] - p[0], info[q].plane[1] - p[1]);
-            if (dq < closestD) {
-                closestD = dq;
-                closest = static_cast<std::uint32_t>(q);
-            }
-        }
-        if (closestD < 1e-6f * rho) return uv[side(closest)];
-        std::vector<std::size_t> near;
-        for (const std::size_t t : trisOf[closest]) near.push_back(t);
-        for (const auto& [w, l] : next[closest]) {
-            for (const std::size_t t : trisOf[w]) near.push_back(t);
-        }
-        auto inside = [&](std::size_t t, P2* out) {
-            const std::uint32_t a = tris[3 * t], b = tris[3 * t + 1], d = tris[3 * t + 2];
-            const P2 &pa = info[a].plane, &pb = info[b].plane, &pd = info[d].plane;
-            const float den = (pb[1] - pd[1]) * (pa[0] - pd[0]) + (pd[0] - pb[0]) * (pa[1] - pd[1]);
-            if (std::abs(den) < 1e-20f) return false;
-            const float w1 = ((pb[1] - pd[1]) * (p[0] - pd[0]) + (pd[0] - pb[0]) * (p[1] - pd[1])) / den;
-            const float w2 = ((pd[1] - pa[1]) * (p[0] - pd[0]) + (pa[0] - pd[0]) * (p[1] - pd[1])) / den;
-            const float w3 = 1.0f - w1 - w2;
-            constexpr float kSlack = -1e-4f;
-            if (w1 < kSlack || w2 < kSlack || w3 < kSlack) return false;
-            const P2 &ua = uv[side(a)], &ub = uv[side(b)], &ud = uv[side(d)];
-            *out = {w1 * ua[0] + w2 * ub[0] + w3 * ud[0], w1 * ua[1] + w2 * ub[1] + w3 * ud[1]};
-            return true;
-        };
-        P2 found;
-        for (const std::size_t t : near) {
-            if (inside(t, &found)) return found;
-        }
-        for (const std::size_t t : topTris) {
-            if (inside(t, &found)) return found;
-        }
-        return uv[side(closest)];
-    };
     float u0 = std::numeric_limits<float>::max(), v0 = u0, u1 = -u0, v1 = -u0;
     for (std::size_t v = 0; v < info.size(); ++v) {
-        if (!onTop[v]) continue;
+        if (!onFront[v]) continue;
         u0 = std::min(u0, uv[v][0]);
         v0 = std::min(v0, uv[v][1]);
         u1 = std::max(u1, uv[v][0]);
         v1 = std::max(v1, uv[v][1]);
     }
     if (!(u1 >= u0)) return;
-    std::vector<char> done(info.size(), 0);
-    for (std::size_t v = 0; v < info.size(); ++v) done[v] = onTop[v];
-    for (std::size_t t = 0; t < triCount; ++t) {
-        const int part = partOf(t);
-        if (part == 0 || (part == 1 && ownWall)) continue;
-        for (int j = 0; j < 3; ++j) {
-            const std::uint32_t v = tris[3 * t + static_cast<std::size_t>(j)];
-            if (done[v]) continue;
-            uv[v] = atPlace(v);
-            done[v] = 1;
+
+    // The back: the underside as it lies seen from below (the front's planar view, mirrored left to
+    // right), its middle on the front's. Its rim's points (shared with the wall's foot or the
+    // front's skirt) take copies of their own.
+    {
+        std::map<std::uint32_t, std::uint32_t> own;  // vertex -> the back's
+        std::vector<char> shared(info.size(), 0);    // on a front or wall triangle too
+        for (std::size_t q = 0; q < triCount; ++q) {
+            if (partOf(q) == 2) continue;
+            for (int j = 0; j < 3; ++j) shared[tris[3 * q + static_cast<std::size_t>(j)]] = 1;
         }
+        float b0 = std::numeric_limits<float>::max(), b1 = -b0, c0 = b0, c1 = -b0;
+        std::vector<std::uint32_t> backs;
+        for (std::size_t t = 0; t < triCount; ++t) {
+            if (partOf(t) != 2) continue;
+            for (int j = 0; j < 3; ++j) {
+                std::uint32_t& v = tris[3 * t + static_cast<std::size_t>(j)];
+                auto it = own.find(v);
+                if (it == own.end()) {
+                    std::uint32_t w = v;
+                    if (v < shared.size() && shared[v]) {
+                        w = copyOf(v);
+                        uv.push_back(uv[v]);
+                        angle.push_back(angle[v]);
+                        wrapped.push_back(-1);
+                        isCopy.push_back(1);
+                        originalOf.push_back(originalOf[v]);
+                        onFront.push_back(0);
+                    }
+                    uv[w] = {info[w].plane[0], -info[w].plane[1]};
+                    b0 = std::min(b0, uv[w][0]);
+                    b1 = std::max(b1, uv[w][0]);
+                    c0 = std::min(c0, uv[w][1]);
+                    c1 = std::max(c1, uv[w][1]);
+                    backs.push_back(w);
+                    it = own.emplace(v, w).first;
+                }
+                v = it->second;
+            }
+        }
+        const float du = 0.5f * (u0 + u1) - 0.5f * (b0 + b1), dv = 0.5f * (v0 + v1) - 0.5f * (c0 + c1);
+        for (const std::uint32_t w : backs) uv[w] = {uv[w][0] + du, uv[w][1] + dv};
     }
 
-    // A tall wall: its own shell, strips as wide as the top below it, from the cut round (its
-    // length round the outline from there, its height up the wall). A wall triangle on the top's
-    // rim (a bevel shares it) takes its own copies of those vertices; a strip's vertices on another
-    // strip's triangle, copies of their own there.
-    float bottom = v0;
+    // A tall wall: its own shell, two strips (from the cut down +y round to across from it, and on
+    // round back to the cut), each its length round the outline along u and the wall's height up v
+    // (the top's edge up), below the front. A wall triangle on the top's rim (a bevel shares it)
+    // takes its own copies of those vertices; the second strip's start, copies of its own.
     if (ownWall) {
-        // Each place round the outline (by angle): its length round from the cut.
-        std::vector<std::pair<float, P2>> round;
+        std::vector<std::pair<float, P2>> round;  // each place round the outline (by angle)
         for (std::size_t v = 0; v < info.size(); ++v) {
             if (info[v].part == 1 && !isCopy[v] && angle[v] >= 0.0f) round.push_back({angle[v], info[v].plane});
         }
         std::sort(round.begin(), round.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        round.erase(std::unique(round.begin(), round.end(), [](const auto& a, const auto& b) { return std::abs(a.first - b.first) < 1e-6f; }),
+                    round.end());
         std::vector<float> lengthAt(round.size(), 0.0f);
         for (std::size_t k = 1; k < round.size(); ++k) {
             lengthAt[k] = lengthAt[k - 1] + std::hypot(round[k].second[0] - round[k - 1].second[0], round[k].second[1] - round[k - 1].second[1]);
@@ -1572,34 +1685,46 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho) {
         const float total = round.empty() ? 0.0f
                                           : lengthAt.back() + std::hypot(round.front().second[0] - round.back().second[0],
                                                                          round.front().second[1] - round.back().second[1]);
-        auto lengthOf = [&](std::size_t v) {
-            float a = angle[v];
+        auto lengthOf = [&](float a) {
             if (a < 0.0f || round.empty()) return 0.0f;
-            const bool past = a >= 2.0f * kPi;
+            const bool past = a >= 2.0f * kPi - 1e-6f;
             if (past) a -= 2.0f * kPi;
-            const auto it = std::lower_bound(round.begin(), round.end(), a, [](const auto& e, float x) { return e.first < x; });
+            const auto it = std::lower_bound(round.begin(), round.end(), a - 1e-6f, [](const auto& e, float x) { return e.first < x; });
             const std::size_t k = std::min<std::size_t>(static_cast<std::size_t>(it - round.begin()), round.size() - 1);
             return lengthAt[k] + (past ? total : 0.0f);
         };
-        const float width = std::max(u1 - u0, 1e-6f * rho);
-        const int strips = std::max(1, static_cast<int>(std::ceil(total / width - 1e-3f)));
-        const float stripLength = total / static_cast<float>(strips);
-        const float gap = 0.04f * std::max(width, v1 - v0);
+        // The second strip starts at the outline's place nearest across from the cut.
+        float half = total * 0.5f;
+        for (std::size_t k = 0; k < round.size(); ++k) {
+            if (round[k].first >= kPi - 1e-6f) {
+                half = lengthAt[k];
+                break;
+            }
+        }
+        const float gap = 0.04f * std::max(u1 - u0, v1 - v0);
         std::map<std::pair<std::uint32_t, int>, std::uint32_t> inStrip;  // (vertex, strip) -> its vertex there
+        std::vector<std::uint32_t> inEach[2];
         for (std::size_t t = 0; t < triCount; ++t) {
             if (partOf(t) != 1) continue;
             float mean = 0.0f;
-            for (int j = 0; j < 3; ++j) mean += lengthOf(tris[3 * t + static_cast<std::size_t>(j)]);
-            mean /= 3.0f;
-            const int strip = std::clamp(static_cast<int>(mean / std::max(stripLength, 1e-12f)), 0, strips - 1);
+            int counted = 0;
+            for (const std::size_t q : faceOf(t)) {
+                for (int j = 0; j < 3; ++j) {
+                    const float a = angle[tris[3 * q + static_cast<std::size_t>(j)]];
+                    if (a < 0.0f) continue;
+                    mean += lengthOf(a);
+                    ++counted;
+                }
+            }
+            mean /= static_cast<float>(std::max(counted, 1));
+            const int strip = mean < half ? 0 : 1;
             for (int j = 0; j < 3; ++j) {
                 std::uint32_t& v = tris[3 * t + static_cast<std::size_t>(j)];
                 const auto key = std::make_pair(v, strip);
                 auto it = inStrip.find(key);
                 if (it == inStrip.end()) {
                     // The first strip a wall vertex is on keeps it (a top's rim vertex: a copy).
-                    bool claimed = info[v].part != 1;
-                    for (int q = 0; q < strips && !claimed; ++q) claimed = inStrip.count({v, q}) != 0;
+                    const bool claimed = info[v].part != 1 || inStrip.count({v, 1 - strip}) != 0;
                     const std::uint32_t w = claimed ? copyOf(v) : v;
                     if (w != v) {
                         uv.push_back(uv[v]);
@@ -1607,22 +1732,48 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho) {
                         wrapped.push_back(-1);
                         isCopy.push_back(1);
                         originalOf.push_back(originalOf[v]);
+                        onFront.push_back(0);
                     }
-                    const float along = lengthOf(v) - stripLength * static_cast<float>(strip);
+                    float along = lengthOf(angle[v]);
+                    if (strip == 1 && along < half - 1e-6f) along += total;  // (round past the cut)
+                    if (strip == 0 && along > half + 1e-6f) along -= total;
                     const float up = info[v].part == 1 ? info[v].z : wall;  // (a rim vertex: the wall's top)
-                    uv[w] = {u0 + along, v0 - gap - static_cast<float>(strip + 1) * (wall + gap) + up};
+                    uv[w] = {along - (strip == 1 ? half : 0.0f), up};
+                    inEach[strip].push_back(w);
                     it = inStrip.emplace(key, w).first;
                 }
                 v = it->second;
             }
         }
-        bottom = v0 - static_cast<float>(strips) * (wall + gap);
-        u1 = std::max(u1, u0 + stripLength);
+        // Each strip read from outside (u along the outline as seen from out there, its top up),
+        // under the front, one below the other.
+        float below = v0 - gap;
+        for (int strip = 0; strip < 2; ++strip) {
+            if (inEach[strip].empty()) continue;
+            std::vector<char> mine(info.size(), 0);
+            for (const std::uint32_t w : inEach[strip]) mine[w] = 1;
+            double signedArea = 0.0;
+            for (std::size_t t = 0; t < triCount; ++t) {
+                const std::uint32_t a = tris[3 * t], b = tris[3 * t + 1], d = tris[3 * t + 2];
+                if (!mine[a] || !mine[b] || !mine[d]) continue;
+                signedArea += static_cast<double>((uv[b][0] - uv[a][0]) * (uv[d][1] - uv[a][1]) - (uv[b][1] - uv[a][1]) * (uv[d][0] - uv[a][0]));
+            }
+            float lo = std::numeric_limits<float>::max(), hi = -lo;
+            for (const std::uint32_t w : inEach[strip]) {
+                lo = std::min(lo, uv[w][0]);
+                hi = std::max(hi, uv[w][0]);
+            }
+            const bool flip = signedArea < 0.0;
+            for (const std::uint32_t w : inEach[strip]) {
+                const float u = flip ? hi - uv[w][0] : uv[w][0] - lo;
+                uv[w] = {u0 + u, below - wall + uv[w][1]};
+            }
+            below -= wall + gap;
+        }
     }
 
     // Into the plate's 0-1 square, one scale for all its shells (one texel density): the box of
     // every UV a triangle uses.
-    (void)bottom;
     float lo0 = std::numeric_limits<float>::max(), lo1 = lo0, hi0 = -lo0, hi1 = -lo0;
     for (const std::uint32_t v : tris) {
         lo0 = std::min(lo0, uv[v][0]);
@@ -2249,6 +2400,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     {
         const float wallTop = flat ? 0.0f : thickness - bevel;
         std::vector<UvVertex> info(count);
+        std::map<std::tuple<long, long, int>, int> rings;
         for (std::size_t v = 0; v < count; ++v) {
             const Vertex& vx = verts[v];
             UvVertex& u = info[v];
@@ -2259,10 +2411,17 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
             u.plane = {at[v].x, at[v].y - vx.z * tiltSin};
             u.z = vx.z;
             // (a ring: its scale, height and part; the peak's patch none)
-            u.ring = vx.k >= 0 && !vx.placed && vx.f == 0.0f && u.part == 0 ? static_cast<int>(std::lround(vx.s * 1e5f)) * 64 + vx.group : -1;
+            if (vx.k >= 0 && !vx.placed && vx.f == 0.0f && u.part != 2) {
+                const auto key = std::make_tuple(std::lround(vx.s * 1e5f), std::lround(vx.z / rho * 1e5f), vx.group);
+                u.ring = rings.emplace(key, static_cast<int>(rings.size())).first->second;
+            }
             u.k = vx.k;
         }
-        unfoldPlateUvs(plate, std::move(info), c, rho);
+        // The world's down on the plane (UV Up's other way); none (a plate facing up): down the flow.
+        const Vec3f up = inst.uvUp;
+        P2 down{-up.dot(e1), -up.dot(e2)};
+        if (!(std::hypot(down[0], down[1]) > 0.25f * up.length())) down = {0.0f, 1.0f};
+        unfoldPlateUvs(plate, std::move(info), c, rho, down, wallTop);
     }
 
     ScaleMesh::Scale& sc = plate->scale;
