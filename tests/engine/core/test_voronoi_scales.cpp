@@ -25,7 +25,7 @@ struct CellGraph {
     Graph g;
     ExternalInputs ext;
     MeshPtr skin;
-    NodeId scatter = 0, scales = 0;
+    NodeId scatter = 0, scales = 0, bend = 0, color = 0;
 
     explicit CellGraph(double density = 3.0, MeshPtr mesh = test::makeSphere(64, 128, 5.0f), Vec3f comb = {0, -1, 0})
         : skin(std::move(mesh)) {
@@ -34,12 +34,12 @@ struct CellGraph {
         scatter = g.addNode(op::kScatter);
         g.node(scatter).params().set("density", density);
         g.node(scatter).params().set("length", 0.5);
-        const NodeId bend = g.addNode(op::kBend);
+        bend = g.addNode(op::kBend);
         g.node(bend).params().set("angle", 180.0);
         g.node(bend).params().set("end", 0.0);
         g.node(bend).params().set("along", std::string("direction"));
         g.node(bend).params().set("direction", comb);
-        const NodeId color = g.addNode(op::kHairColor);
+        color = g.addNode(op::kHairColor);
         scales = g.addNode(op::kScales);
         auto& p = params();
         p.set("shape", std::string("voronoi"));
@@ -623,6 +623,33 @@ TEST(VoronoiScales, LoopsSpreadEvenlyOverTheTopAndUpTheWall) {
     EXPECT_GT(thick, thin);
     p.set("bulge", 4.0);
     EXPECT_GT(vertices(), thick);
+}
+
+TEST(VoronoiScales, CellsRunAlongTheFlowAtTheirRootNotTheStrandsCurl) {
+    // Combed down (-y) at the root, the strands' outer half then curled hard sideways (+x), as a
+    // part or a Bend turns strands away: each cell still runs down the flow where it stands.
+    CellGraph cg;
+    const NodeId curl = cg.g.addNode(op::kBend);
+    auto& b = cg.g.node(curl).params();
+    b.set("angle", 90.0);
+    b.set("start", 0.4);
+    b.set("along", std::string("direction"));
+    b.set("direction", Vec3f{1, 0, 0});
+    cg.g.disconnect(cg.color, 0);
+    cg.g.connect(cg.bend, curl, 0);
+    cg.g.connect(curl, cg.color, 0);
+    const auto mesh = cg.mesh();
+    ASSERT_TRUE(mesh);
+    int counted = 0, along = 0;
+    for (const ScaleMesh::Scale& pl : mesh->scales) {
+        const Vec3f n = pl.origin.normalized();
+        Vec3f down = Vec3f{0, -1, 0} - n * (-n.y);
+        if (down.length() < 0.5f || std::abs(n.y) > 0.6f) continue;  // (the poles: the comb lies along the normal)
+        ++counted;
+        if (pl.y.normalized().dot(down.normalized()) > 0.9f) ++along;
+    }
+    ASSERT_GT(counted, 20);
+    EXPECT_GT(along, counted * 9 / 10);
 }
 
 }  // namespace

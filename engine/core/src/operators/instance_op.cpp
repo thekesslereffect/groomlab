@@ -1202,6 +1202,9 @@ private:
                     if (voronoi) {
                         inst.voronoi = true;
                         inst.followStrand = false;
+                        // A cell runs along the flow where it stands: its strand's direction at its
+                        // root, not root to tip (a strand a part or a Bend turns away curls off it).
+                        inst.aimRoot = true;
                         inst.lift = inst.tile = inst.stack = 0.0f;
                         inst.spin = 0.0f;
                         inst.cellType = cellType;

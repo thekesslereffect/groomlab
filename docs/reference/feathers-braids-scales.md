@@ -427,8 +427,9 @@ random size, spin, roll, stack or color, no offset), for you to add.
   `bevel` cut into the top's edge (0: a sharp edge, sharp normals; above 0 the edge's normals
   soften with it), a wall with loops round it evenly (at least one, more as `thickness` grows),
   and with a bulge the whole scale tilted down the flow about its foot by `bulgeLean` (0 upright, 1
-  80 degrees: nearly lying on the skin, still rooted where it stands; the strands' direction: flow
-  arrows, guides; a Bend after the Flow node combs it its own way), an underside with a loop inset just inside its edge (holding the edge where it
+  80 degrees: nearly lying on the skin, still rooted where it stands; the strands' direction at
+  their roots: flow arrows, guides, a Bend after the Flow node; a strand a part or a Bend curls
+  away further out does not turn its cell), an underside with a loop inset just inside its edge (holding the edge where it
   meets the skin), laid onto the skin vertex by vertex; colors run from the
   strand's root color in the middle to its tip color at the rim. `gap`, `thickness`,
   `smoothCorners`, `bulge`, `bulgeLean`, `bevel` and `size` are mappable. **Symmetry:** with `symmetry` on, the cells on the
