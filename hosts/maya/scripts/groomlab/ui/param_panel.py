@@ -381,14 +381,21 @@ class ParamPanel(QtWidgets.QScrollArea):
                 column.addWidget(row)
                 entries.append((spec, row))
             # The node's actions for this section (graph_ui.json's nodeActions with "section": Scales'
-            # Place Scales), at its end, shown and hidden with it.
-            actions = self.section_actions(section)
-            if actions is not None:
+            # Place Scales), at its end, shown and hidden with it. Without headers (a node of one
+            # group: To Mesh's UVs) each group's own, after its params.
+            groups = [section] if section else list(dict.fromkeys(s["group"] for s in members if s.get("group")))
+            for group in groups:
+                actions = self.section_actions(group)
+                if actions is None:
+                    continue
                 column.addWidget(actions)
-                # (shown while the section's first param shows: Scales' with plates)
-                lead = {"name": "_actions_" + section}
-                if members and members[0].get("showWhen"):
-                    lead["showWhen"] = members[0]["showWhen"]
+                # (shown while the section's first param shows: Scales' with plates; without headers,
+                # while the group's first conditional one does: To Mesh's with UDIMs)
+                lead = {"name": "_actions_" + group}
+                own = [m for m in members if m.get("group") == group] if not section else members[:1]
+                when = next((m["showWhen"] for m in own if m.get("showWhen")), None)
+                if when:
+                    lead["showWhen"] = when
                 entries.append((lead, actions))
             self.sections.append((section, header, entries))
 
@@ -1272,12 +1279,17 @@ class ParamPanel(QtWidgets.QScrollArea):
 
     def add_udim_attribute(self, name):
         """ToMesh's Add Attribute: one more udimBy row on node `name` (up to its last)."""
-        model = self.editor.model
+        from groomlab import params as _params
+        editor = self.editor
+        model = editor.model
         shown = int(model.param(name, "udimAttributes") or 2)
         most = _udim_rows(model, name)
         if shown >= most:
             raise ValueError("%s orders the UDIMs by %d attributes at most" % (name, most))
-        model.set_param(name, "udimAttributes", shown + 1)
+        # Data the node keeps (stored): onto the groom, then into the editor (its saves keep a
+        # stored param as the groom holds it).
+        _params.set_param(editor.groom, name, "udimAttributes", shown + 1)
+        model.top().take_stored(editor.groom)
 
     def toggle_place_scales(self, name):
         """Scales' Place Scales: the tool on for node `name` (off when it is on)."""

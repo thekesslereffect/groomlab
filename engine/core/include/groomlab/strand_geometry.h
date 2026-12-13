@@ -40,8 +40,8 @@ struct MeshUvLayout {
     enum class Mode { Keep, Tile, Udim };
     Mode mode = Mode::Keep;
     int from = 1001, to = 1001;  // the UDIMs (from 1001, ten to a row; Tile: 1001)
-    int resolution = 4096;       // the maps' size in pixels, for the padding and the report
-    int padding = 4;             // pixels between islands and round a tile
+    int resolution = 4096;       // the map's size the padding is in, and the report's
+    int padding = 16;            // pixels (of a `resolution` map) between islands and round a tile
     // The attributes' names, for the report ("Scales: Bulge"), and each strand's values of them
     // (by its ID, in the same order); a piece of no strand, or of a strand left out, goes last.
     std::vector<std::string> by;
@@ -148,7 +148,7 @@ std::uint64_t strandMeshTopologyKey(const StrandSet& strands, const StrandMeshOp
 // as {"key": "node.param", "label": "Node: Param label"} (JSON array). Unknown node: [].
 std::string meshUvAttributesJson(const std::string& graphJson, const std::string& toMesh);
 // What a host's Mesh in Scene or Export Mesh stores in ToMesh node `toMesh`'s uvApplied: its UV
-// settings now (uvMode, udimFrom, udimTo, texelDensity, the udimBy shown), as
+// settings now (uvMode, udimFrom, udimTo, padding, the udimBy shown), as
 // meshUvLayoutFromJson reads them. Unknown node: "".
 std::string meshUvSettingsJson(const std::string& graphJson, const std::string& toMesh);
 

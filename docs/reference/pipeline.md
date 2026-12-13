@@ -465,8 +465,9 @@ utils.copy_graph(groom, ["hair2", "hair3"], guides="keep", maps=False)
   texel density, packed in rows and never turned: into the 0-1 tile, or across the UDIMs **From**
   to **To** (they fill as many as they need, as large as they fit), in the order of the
   **Attributes** picked (the upstream nodes' mappable params, "Scales: Bulge": the first decides,
-  the next where it ties; **Add Attribute** adds another, up to 8). **Texel Density** (2K or 4K
-  maps) sets the 4-pixel padding and the report: pixels per scene unit and scales per tile. The
+  the next where it ties; **Add Attribute** adds another, up to 8). **Padding**: the space between
+  islands and round each tile in pixels of a 4K map (16 by default); the report gives the pixels
+  per scene unit at 4K and the scales per tile. The
   settings are taken only by **Mesh in Scene** and **Export Mesh...** (the node's `uvApplied`), so
   editing them rebuilds nothing; the report goes to the Script Editor (the live mesh) or the
   export's message.

@@ -261,14 +261,19 @@ def node_actions(self, name):
         def take_uvs():
             # The UV settings as they are now become the mesh's (uvApplied): only these buttons
             # lay the UVs out, never an edit of the settings.
+            # uvApplied is data the node keeps (stored): written onto the groom, then taken into the
+            # editor (its saves keep a stored param as the groom holds it).
             import json
             import groomlab_core
-            model = self.editor.model
+            from groomlab import params as _params
+            editor = self.editor
+            if not editor.apply():  # (the settings as shown, on the groom first)
+                raise RuntimeError("the UV settings could not be applied")
+            model = editor.model
             applied = groomlab_core.mesh_uv_settings(json.dumps(model.to_dict()), name)
             if applied and model.param(name, "uvApplied") != applied:
-                model.set_param(name, "uvApplied", applied)
-                if not self.editor.apply():
-                    raise RuntimeError("the UV settings could not be applied")
+                _params.set_param(groom, name, "uvApplied", applied)
+                model.top().take_stored(groom)
             return json.loads(applied or "{}").get("mode", "keep")
 
         def mesh_in_scene():

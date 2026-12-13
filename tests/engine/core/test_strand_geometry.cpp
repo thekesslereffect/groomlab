@@ -269,15 +269,23 @@ TEST(MeshUvLayout, KeepLeavesTheUvsAndTheSettingsAreTakenAsApplied) {
     // A node's settings as the buttons take them: the attributes shown, in order, the To past From
     // never before it.
     const std::string graph = R"({"nodes": [{"name": "toMesh", "type": "ToMesh", "params": {"uvMode": "udim",
-        "udimFrom": 1005, "udimTo": 1002, "texelDensity": "2k", "udimAttributes": 2, "udimBy1": "scales.bulge",
+        "udimFrom": 1005, "udimTo": 1002, "padding": 8, "udimAttributes": 2, "udimBy1": "scales.bulge",
         "udimBy2": "scales.size", "udimBy3": "scales.gap"}}], "connections": []})";
     const MeshUvLayout l = meshUvLayoutFromJson(meshUvSettingsJson(graph, "toMesh"));
     EXPECT_EQ(l.mode, MeshUvLayout::Mode::Udim);
     EXPECT_EQ(l.from, 1005);
     EXPECT_EQ(l.to, 1005);
-    EXPECT_EQ(l.resolution, 2048);
+    EXPECT_EQ(l.resolution, 4096);  // (the padding is in a 4K map's pixels)
+    EXPECT_EQ(l.padding, 8);
     EXPECT_EQ(l.by, (std::vector<std::string>{"scales.bulge", "scales.size"}));
     EXPECT_EQ(meshUvSettingsJson(graph, "gone"), "");
+    // Applying a layout makes the mesh anew (its UVs), for scales too: never only its points moved.
+    for (const char* make : {"strands", "scales"}) {
+        StrandMeshOptions o = strandMeshOptionsFrom(make);
+        const std::uint64_t before = strandMeshTopologyKey(strands, o);
+        o.uv = meshUvLayoutFromJson(R"({"mode": "tile"})");
+        EXPECT_NE(strandMeshTopologyKey(strands, o), before) << make;
+    }
 }
 
 TEST(MeshUvLayout, TheAttributesAreTheUpstreamNodesMappableParams) {

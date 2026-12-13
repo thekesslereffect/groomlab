@@ -84,11 +84,11 @@ public:
                 .named("To")
                 .in("UVs")
                 .when("uvMode", {"udim"}),
-            notAnimatable({"texelDensity", std::string("4k"),
-                           "The maps' size the layout is made for: the padding between islands (4 pixels) and the "
-                           "report of the texel density (pixels per scene unit) and scales per tile",
-                           "", {"2k", "4k"}})
-                .choicesNamed({"2K Maps", "4K Maps"})
+            notAnimatable({"padding", std::int64_t{16}, "The space between islands and round each tile, in pixels of a "
+                                                        "4K map (16: safe for a 4K map's mipmaps; a 2K map gets half as "
+                                                        "many)",
+                           "pixels"})
+                .atLeast(0)
                 .in("UVs")
                 .when("uvMode", {"tile", "udim"}),
             ParamSpec{"udimAttributes", std::int64_t{2}, "How many attributes order the UDIMs (Add Attribute adds one)"}

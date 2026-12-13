@@ -127,7 +127,7 @@ MeshUvLayout meshUvLayoutFromJson(const std::string& applied) {
     layout.from = std::clamp(number("from", kFirstUdim), kFirstUdim, kMostUdim);
     layout.to = std::clamp(number("to", layout.from), layout.from, kMostUdim);
     layout.resolution = std::clamp(number("resolution", 4096), 16, 65536);
-    layout.padding = std::clamp(number("padding", 4), 0, 256);
+    layout.padding = std::clamp(number("padding", 16), 0, 4096);
     if (layout.mode == MeshUvLayout::Mode::Tile) layout.from = layout.to = kFirstUdim;
     if (layout.mode == MeshUvLayout::Mode::Udim) {
         const auto by = j.find("by");
@@ -329,10 +329,10 @@ MeshUvReport layoutMeshUvs(StrandMesh& out, const MeshUvLayout& layout) {
     char text[256];
     const std::string size = layout.resolution % 1024 == 0 ? std::to_string(layout.resolution / 1024) + "k" : std::to_string(layout.resolution);
     if (layout.mode == MeshUvLayout::Mode::Tile) {
-        std::snprintf(text, sizeof text, "%zu islands in one tile: %.3g px per unit at %s", report.islands,
+        std::snprintf(text, sizeof text, "%zu islands in one tile: %.3g px per scene unit at %s", report.islands,
                       static_cast<double>(report.pixelsPerUnit), size.c_str());
     } else {
-        std::snprintf(text, sizeof text, "%zu islands in %d UDIMs (%d-%d): about %.0f per tile, %.3g px per unit at %s",
+        std::snprintf(text, sizeof text, "%zu islands in %d UDIMs (%d-%d): about %.0f per tile, %.3g px per scene unit at %s",
                       report.islands, used, layout.from, layout.from + used - 1, static_cast<double>(report.perTile),
                       static_cast<double>(report.pixelsPerUnit), size.c_str());
     }
@@ -410,7 +410,8 @@ std::string meshUvSettingsJson(const std::string& graphJson, const std::string& 
         const std::string mode = text("uvMode", "keep");
         json out = {{"mode", mode}};
         if (mode == "keep") return out.dump();
-        out["resolution"] = text("texelDensity", "4k") == "2k" ? 2048 : 4096;
+        out["resolution"] = 4096;  // (the padding is in a 4K map's pixels)
+        out["padding"] = std::max(0, static_cast<int>(number("padding", 16)));
         if (mode == "udim") {
             const int from = std::clamp(static_cast<int>(number("udimFrom", kFirstUdim)), kFirstUdim, kMostUdim);
             out["from"] = from;

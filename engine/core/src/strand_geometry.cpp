@@ -570,6 +570,7 @@ std::uint64_t strandMeshTopologyKey(const StrandSet& strands, const StrandMeshOp
         // Scales and feathers: their topology is these strands' own (a new strand set, a new mesh).
         std::uint64_t key = hashCombine(hash64(0x70E5u), static_cast<std::uint64_t>(make));
         key = hashCombine(key, static_cast<std::uint64_t>(meshSides(options)));
+        key = hashCombine(key, options.uv.hash());  // (UVs laid out anew: a new mesh, not its points moved)
         return hashCombine(key, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&strands)));
     }
     std::uint64_t key = hashCombine(hash64(0x57A4D5u), static_cast<std::uint64_t>(meshSides(options)));
