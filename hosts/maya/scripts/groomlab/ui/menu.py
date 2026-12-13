@@ -2464,6 +2464,11 @@ def install():
         mesh_maps.start()
     except Exception as e:
         cmds.warning("GroomLab: painted maps not kept on the scalp meshes: %s" % e)
+    try:  # a groom renamed takes its folders and files along (issue #184)
+        from groomlab import groom_rename
+        groom_rename.start()
+    except Exception as e:
+        cmds.warning("GroomLab: renamed grooms' folders not followed: %s" % e)
     try:  # Tubes to Curves' live links: the linked meshes watched, in this scene and the next ones
         from groomlab import tube_links
         tube_links.start()
@@ -2511,6 +2516,11 @@ def uninstall():
     try:
         from groomlab import mesh_maps
         mesh_maps.stop()
+    except Exception:
+        pass
+    try:
+        from groomlab import groom_rename
+        groom_rename.stop()
     except Exception:
         pass
     try:

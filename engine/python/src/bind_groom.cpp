@@ -678,6 +678,12 @@ void bindGroom(py::module_& m) {
     m.def("renamed_map_image", &renamedMapImage, py::arg("full"), py::arg("old"), py::arg("new"), py::arg("folder"),
           "Where a texture map's image goes on a rename (asset_files.h, every host's rule): named after the map, inside the "
           "groom's maps folder `folder`, to a free name; \"\" when it stays.");
+    m.def("groom_asset_kinds", &groomAssetKinds, "The kinds of folder a groom has one of its own in (masks, cards...).");
+    m.def("renamed_groom_file_name", &renamedGroomFileName, py::arg("name"), py::arg("old"), py::arg("new"),
+          "A file name made for a groom renamed `old` -> `new` (<old>_Color.tga -> <new>_Color.tga), else as it is.");
+    m.def("renamed_groom_path", &renamedGroomPath, py::arg("path"), py::arg("old"), py::arg("new"),
+          "A stored path into a groom's own folder (.../<kind>/<old>/...) with the groom renamed (folder and a file "
+          "named after it), the slashes as stored; \"\" when not one (asset_files.h).");
     m.def("renamed_map_texture", &renamedMapTexture, py::arg("stored"), py::arg("old"), py::arg("new"),
           "A texture map's file renamed with its map (\"\" when the file is not named after it).");
     // Ptex files (ptex.h): XGen's paint maps read into maps at a scalp's UVs or vertices.

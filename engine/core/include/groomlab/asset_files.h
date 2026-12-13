@@ -192,4 +192,18 @@ std::string freeFilePath(const std::string& path);
 std::string retargetFileReaders(const std::string& graphJson, const std::string& from, const std::string& to,
                                 const std::function<std::string(const std::string&)>& resolve, bool* changed = nullptr);
 
+
+// A groom renamed (Maya's outliner): its own folders follow, every host's rule. The kinds of folder
+// a groom has one of its own in (<root>/<kind>/<asset>/: masks, cards, caches; exports and renders
+// name files after it too).
+const std::vector<std::string>& groomAssetKinds();
+// A file name made for a groom renamed `oldAsset` -> `newAsset`: named after it (<old>_Color.tga,
+// <old>.abc, <old>_density.png) to the new name, else as it is.
+std::string renamedGroomFileName(const std::string& name, const std::string& oldAsset, const std::string& newAsset);
+// A stored path (relative or absolute, either slash) to a file in a groom's own folder,
+// .../<kind>/<oldAsset>/... (kind one of groomAssetKinds), with the groom renamed: its folder
+// <newAsset>, the file renamed when named after the groom (renamedGroomFileName), the slashes as
+// stored. "" when the path is not in such a folder.
+std::string renamedGroomPath(const std::string& path, const std::string& oldAsset, const std::string& newAsset);
+
 }  // namespace groomlab

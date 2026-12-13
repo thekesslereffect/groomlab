@@ -97,6 +97,15 @@ untitled there is no "beside the scene", so the folder is `<project>/groomlab/un
 Groom, a new texture map and Paint > As Texture ask you to save the scene first (Save Scene
 As..., or go on untitled for now), and a warning says where the files go until you do.
 
+**Renaming a groom** (the Outliner, or a parent renamed: anything that changes its file name, as
+`groomlab.asset_name` makes it) renames its own folders in the scene's groomlab folder
+(`masks/<groom>`, `cards/<groom>`, `caches/<groom>`, `exports/<groom>`, `renders/<groom>`) and the
+files there named after it (`cards/<groom>/<groom>_Color.tga`), and repoints everything kept for
+it: its texture maps, card bake, guide cache, Simulate bakes, the files its graph reads, and the
+scene's file and aiImage nodes reading them. A folder whose new name another groom's files already
+hold stays as it is (a warning says so). Undo the rename and they move back. Referenced grooms keep
+their own file's folders.
+
 ## Paths, referencing and moving projects
 
 Grooms keep no absolute paths, so they work in referenced and namespaced scenes and after a

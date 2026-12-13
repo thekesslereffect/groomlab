@@ -594,4 +594,49 @@ std::string retargetFileReaders(const std::string& graphJson, const std::string&
         changed);
 }
 
+const std::vector<std::string>& groomAssetKinds() {
+    static const std::vector<std::string> kinds = {"masks", "cards", "caches", "exports", "renders"};
+    return kinds;
+}
+
+std::string renamedGroomFileName(const std::string& name, const std::string& oldAsset, const std::string& newAsset) {
+    if (oldAsset.empty() || name.size() < oldAsset.size() || name.compare(0, oldAsset.size(), oldAsset) != 0) return name;
+    if (name.size() == oldAsset.size()) return newAsset;
+    const char next = name[oldAsset.size()];
+    return next == '_' || next == '.' ? newAsset + name.substr(oldAsset.size()) : name;
+}
+
+std::string renamedGroomPath(const std::string& path, const std::string& oldAsset, const std::string& newAsset) {
+    if (path.empty() || oldAsset.empty() || newAsset.empty() || oldAsset == newAsset) return {};
+    // Its parts and the slash after each (as stored).
+    std::vector<std::string> parts;
+    std::vector<char> slashes;
+    std::string part;
+    for (const char c : path) {
+        if (c == '/' || c == '\\') {
+            parts.push_back(part);
+            slashes.push_back(c);
+            part.clear();
+        } else {
+            part += c;
+        }
+    }
+    parts.push_back(part);
+    slashes.push_back('\0');
+    const auto& kinds = groomAssetKinds();
+    // The last <kind>/<oldAsset> folder in it (with something inside).
+    for (std::size_t i = parts.size(); i-- > 1;) {
+        if (i + 1 >= parts.size() || parts[i] != oldAsset || std::find(kinds.begin(), kinds.end(), parts[i - 1]) == kinds.end()) continue;
+        parts[i] = newAsset;
+        parts.back() = renamedGroomFileName(parts.back(), oldAsset, newAsset);
+        std::string out;
+        for (std::size_t k = 0; k < parts.size(); ++k) {
+            out += parts[k];
+            if (slashes[k]) out += slashes[k];
+        }
+        return out;
+    }
+    return {};
+}
+
 }  // namespace groomlab

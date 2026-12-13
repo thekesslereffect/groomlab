@@ -420,3 +420,21 @@ TEST(AssetFiles, FileCollectorGathersAScenesFiles) {
     EXPECT_EQ(c.copied()[1].first, "card bake");
     fs::remove_all(fs::u8path(root));
 }
+
+TEST(AssetFiles, ARenamedGroomsOwnFilesFollowItsName) {
+    using groomlab::renamedGroomPath;
+    // Its folder of each kind, and a file named after it.
+    EXPECT_EQ(renamedGroomPath("groomlab/shot/masks/groomLab1/scatter_density.png", "groomLab1", "hair"),
+              "groomlab/shot/masks/hair/scatter_density.png");
+    EXPECT_EQ(renamedGroomPath("groomlab/shot/cards/groomLab1/groomLab1_Color.tga", "groomLab1", "hair"),
+              "groomlab/shot/cards/hair/hair_Color.tga");
+    EXPECT_EQ(renamedGroomPath("E:\\proj\\groomlab\\shot\\caches\\groomLab1\\groomLab1.abc", "groomLab1", "hair"),
+              "E:\\proj\\groomlab\\shot\\caches\\hair\\hair.abc");
+    // A name only beginning with it is another's; a folder not of a kind, or the file itself, is not its.
+    EXPECT_EQ(renamedGroomPath("groomlab/shot/cards/groomLab1/groomLab12_Color.tga", "groomLab1", "hair"),
+              "groomlab/shot/cards/hair/groomLab12_Color.tga");
+    EXPECT_EQ(renamedGroomPath("groomlab/shot/masks/groomLab12/a.png", "groomLab1", "hair"), "");
+    EXPECT_EQ(renamedGroomPath("textures/groomLab1/a.png", "groomLab1", "hair"), "");
+    EXPECT_EQ(renamedGroomPath("groomlab/shot/masks/groomLab1", "groomLab1", "hair"), "");
+    EXPECT_EQ(renamedGroomPath("groomlab/shot/masks/groomLab1/a.png", "groomLab1", "groomLab1"), "");
+}
