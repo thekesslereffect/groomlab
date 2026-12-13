@@ -40,6 +40,7 @@
 #include "reference_tool.h"
 #include "select_tool.h"
 #include "transfer_cmd.h"
+#include "unfold_plates_cmd.h"
 #include "sim_cmd.h"
 #include "version_cmd.h"
 
@@ -245,6 +246,9 @@ PLUGIN_EXPORT MStatus initializePlugin(MObject obj) {
     status = plugin.registerCommand(groomlab::maya::BakeFollicleMapCmd::kName, groomlab::maya::BakeFollicleMapCmd::creator,
                                     groomlab::maya::BakeFollicleMapCmd::newSyntax);
     CHECK_MSTATUS_AND_RETURN_IT(status);
+    status = plugin.registerCommand(groomlab::maya::UnfoldPlatesCmd::kName, groomlab::maya::UnfoldPlatesCmd::creator,
+                                    groomlab::maya::UnfoldPlatesCmd::newSyntax);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
 
 #if GROOMLAB_HAS_ALEMBIC
     using groomlab::maya::ExportAlembicCmd;
@@ -399,6 +403,7 @@ PLUGIN_EXPORT MStatus uninitializePlugin(MObject obj) {
     CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterCommand(groomlab::maya::ExportAlembicCmd::kName));
 #endif
     CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterCommand(groomlab::maya::BakeFollicleMapCmd::kName));
+    CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterCommand(groomlab::maya::UnfoldPlatesCmd::kName));
     CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterCommand(groomlab::maya::BakeScaleMapsCmd::kName));
     CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterCommand(groomlab::maya::ScaleMeshCmd::kName));
     CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterCommand(groomlab::maya::ExportGltfCmd::kName));

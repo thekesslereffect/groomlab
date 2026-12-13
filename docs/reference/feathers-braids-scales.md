@@ -445,7 +445,20 @@ random size, spin, roll, stack or color, no offset), for you to add.
   strands' colors change (about 0.1 s per 1,000 cells).
   `uvUp` (UV Up, a world direction, +Y by default; Blender's +Z) is the way each plate's UVs keep
   up (seen from outside its top): its shells upright as the scales stand, a tall dome's seam on
-  its side facing the other way (To Mesh's UVs, Keep and as laid out).
+  its side facing the other way (To Mesh's UVs, Keep and as laid out). That seam is one straight
+  line from the rim up to the peak: the outline's sides are even, so a spoke runs straight through
+  the peak's patch, and the cut follows the spoke facing down most. The back shell (the underside)
+  always lies within the front's outline: its middle at the front's deepest place, shrunk where it
+  must be (never grown). **Maya's own unfold:** Mesh in Scene and Export Mesh first unfold each
+  plate's shells with Maya's Unfold3D (`groomLabUnfoldPlates`), each laid back onto the core's
+  layout (turned and moved onto it, one texel density, the back within the front) before the
+  plates are laid out in tiles; kept per plate while Maya runs (only new plates unfold again), so
+  the live mesh and the exports use them. The app keeps the core's unfold; Blender is to use its
+  own unwrap the same way (`plate_uvs.h`: `finishPlateUvs`, `storePlateUvs`).
+  **Part ends:** a cell past a part's end is cut square to it, the parts' gap off it, so no part
+  runs into a scale; the cells beside the part's end grow into the place no cell took (each as far
+  as it can reach, the nearest that can reach a place taking it), so the tiling stays whole, only
+  the gaps and the parts' gap between the cells.
 - **Viewport:** the scales draw as lit meshes in their own colors (DirectX 11 and OpenGL).
   `preview` `auto` draws flat quads instead past the instances' two-million-triangle budget,
   `quads` always (fast while grooming); renders always take the meshes.

@@ -13,6 +13,7 @@
 #include "groomlab/frames.h"
 #include "groomlab/noise.h"
 #include "groomlab/parallel.h"
+#include "groomlab/plate_uvs.h"
 #include "groomlab/point_index.h"
 #include "groomlab/random.h"
 #include "groomlab/scalp_mesh.h"
@@ -98,6 +99,25 @@ bool crosses(const P2& q, const P2& a, const P2& b) {
     auto orient = [](const P2& p, const P2& r, const P2& s) { return (r[0] - p[0]) * (s[1] - p[1]) - (r[1] - p[1]) * (s[0] - p[0]); };
     const P2 o{0.0f, 0.0f};
     return ((orient(a, b, o) > 0.0f) != (orient(a, b, q) > 0.0f)) && ((orient(o, q, a) > 0.0f) != (orient(o, q, b) > 0.0f));
+}
+
+// Whether segments p0-p1 and a-b cross (touching at an end: no).
+bool segmentsCross(const P2& p0, const P2& p1, const P2& a, const P2& b) {
+    auto orient = [](const P2& p, const P2& r, const P2& s) { return (r[0] - p[0]) * (s[1] - p[1]) - (r[1] - p[1]) * (s[0] - p[0]); };
+    const float d1 = orient(a, b, p0), d2 = orient(a, b, p1), d3 = orient(p0, p1, a), d4 = orient(p0, p1, b);
+    return d1 != 0.0f && d2 != 0.0f && d3 != 0.0f && d4 != 0.0f && ((d1 > 0.0f) != (d2 > 0.0f)) && ((d3 > 0.0f) != (d4 > 0.0f));
+}
+
+// Where the ray from the origin along u crosses segment a-b (its distance), if it does.
+bool rayHits(const P2& u, const P2& a, const P2& b, float* at) {
+    const float ex = b[0] - a[0], ey = b[1] - a[1];
+    const float den = u[0] * ey - u[1] * ex;
+    if (std::abs(den) < 1e-20f) return false;
+    const float r = (a[0] * ey - a[1] * ex) / den;
+    const float w = (a[0] * u[1] - a[1] * u[0]) / den;
+    if (!(r > 0.0f) || w < 0.0f || w > 1.0f) return false;
+    *at = r;
+    return true;
 }
 
 // What of convex polygon `poly` (holding the origin) the origin sees past the segments `walls`:
@@ -511,10 +531,20 @@ public:
         }
     }
 
-    void finish() { buildIndex(); }
+    // Every cell as first made (Site i's polygon, unstretched): where each cell may grow (grow).
+    void finish() {
+        buildIndex();
+        std::vector<Poly> first(sites_.size());
+        std::vector<std::vector<std::array<P2, 2>>> seen(sites_.size());
+        parallelFor(0, sites_.size(), [&](std::size_t i) {
+            if (!polygon(i, true, &first[i], &seen[i])) first[i].clear();
+        }, 16);
+        first_ = std::move(first);
+        seen_ = std::move(seen);
+    }
 
     // Site i's cell on its tangent plane (x across, y along), with the gaps (`gaps`) or without.
-    bool polygon(std::size_t i, bool gaps, Poly* out) const {
+    bool polygon(std::size_t i, bool gaps, Poly* out, std::vector<std::array<P2, 2>>* seenOut = nullptr) const {
         const Site& s = sites_[i];
         const InstanceSet::Instance& inst = instanceOf(s);
         const Vec3f e1 = s.across(), e2 = s.along;
@@ -537,6 +567,7 @@ public:
         std::vector<Cut> cuts;
         std::vector<P2> pastEnds;
         wallsNear(s, stretch, &cuts, &pastEnds);
+        std::vector<Bisector> bisectors;  // the neighbours it meets (not across a part)
         for (std::size_t k = 0; k < found && !poly.empty(); ++k) {
             const std::size_t j = idx[k];
             if (j == i) continue;
@@ -572,6 +603,7 @@ public:
             const float l = std::sqrt(l2);
             const float c = 0.5f * l - 0.5f * gap * l;
             clip(poly, qx / l, qy / l, c, scratch);
+            bisectors.push_back({P2{qx, qy}, c, j});
         }
         clipToBorder(s, stretch, gap, poly, scratch);
         // The parts: the cell is what its site sees past them (on either side of a curve; round a
@@ -591,8 +623,8 @@ public:
         // cut square to the end: that left holes round every end, the line's rows stopping short
         // of it).
         (void)pastEnds;
+        std::vector<std::array<P2, 2>> seen;
         if (!cuts.empty() && !poly.empty()) {
-            std::vector<std::array<P2, 2>> seen;
             seen.reserve(cuts.size());
             if (even < 0.0f) {
                 for (const Cut& cut : cuts) {
@@ -661,6 +693,9 @@ public:
                 }
             }
             seenFromOrigin(poly, seen, 1e-6f * s.spacing, scratch);
+            if (seenOut) *seenOut = seen;
+            // Where no cell took the place round it (a neighbour hidden from it by a part), it grows.
+            if (gaps && grow(i, stretch, gap, cuts, seen, bisectors, idx.data(), found, bound, poly)) clipToBorder(s, stretch, gap, poly, scratch);
         }
         if (poly.size() < 3) return false;
         for (P2& p : poly) p[1] *= stretch;
@@ -695,6 +730,7 @@ private:
     static constexpr float kBound = 1.2f;
     static constexpr float kNearEnd = 1.0f;  // (in spacings) two cells across a line this near its end see it carried on
     static constexpr float kNearPair = 1.5f;  // ... and they are this near (in spacings)
+    static constexpr float kCap = 0.15f;  // a cell past a line's end: cut square to it this far either side (in spacings)
     static constexpr int kBoundSides = 16;
 
     const std::vector<InstanceSet::Placed>& cells_;
@@ -705,6 +741,8 @@ private:
     PointIndex index_;
     float spacing_ = 1.0f;  // the sites' typical distance to their nearest neighbours
     float typicalSpacing_ = 1.0f;  // the cells' mean spacing (their sizes times spacing_)
+    std::vector<Poly> first_;      // every cell as first made (finish): where each may grow
+    std::vector<std::vector<std::array<P2, 2>>> seen_;  // ... and the parts each sees (its plane, unstretched y)
 
     static constexpr float kLeastSize = 0.2f;     // sizes are held between these
     static constexpr float kMostSize = 20.0f;
@@ -818,6 +856,221 @@ private:
         bool bare = false;  // seen as drawn, no gap off it (a line the site is past an end of)
         std::size_t line = 0;
     };
+    // A neighbour as a cell's outline meets it: where it is on the site's plane, and the bisector's
+    // distance (its gap's share taken off) along the way to it.
+    struct Bisector {
+        P2 q;
+        float c = 0.0f;
+        std::size_t j = 0;
+    };
+    // The cell grown into the place round it no cell took (first_: every cell as made without this),
+    // along each direction out of the site (sampled round it) while each step on is (a) seen by it
+    // (`seen`: the parts, their gaps off; across no part) and inside its bounding disc, (b) more than
+    // its gap from every other cell, and (c) not nearer (its gap taken off: past their bisector) a
+    // neighbour that sees it past the parts and reaches it straight through no other cell. So a place
+    // a part hides from the cell nearest it (by a part's end, where that cell would reach it only
+    // round another) goes to the next nearest that can reach it: no hole, no overlap. The outline as
+    // it was but where it grows (each run of grown directions spliced in where its two bounding
+    // directions leave the outline). True if it grew.
+    bool grow(std::size_t i, float stretch, float gap, const std::vector<Cut>& cuts, const std::vector<std::array<P2, 2>>& seen,
+              const std::vector<Bisector>& bisectors, const std::size_t* near, std::size_t nearCount, float bound, Poly& poly) const {
+        const Site& s = sites_[i];
+        if (first_.size() != sites_.size() || poly.size() < 3 || bisectors.empty()) return false;
+        const Vec3f e1 = s.across(), e2 = s.along;
+        auto world = [&](const P2& p) { return s.p + e1 * p[0] + e2 * (p[1] * stretch); };
+        // Whether w is in cell j as first made (its own plane, as its cell is) or within `within` of it.
+        auto byCell = [&](std::size_t j, const Vec3f& w, float within) {
+            const Poly& c = first_[j];
+            if (c.size() < 3) return false;
+            const Site& t = sites_[j];
+            const Vec3f d = w - t.p;
+            const float x = d.dot(t.across()), y = d.dot(t.along);
+            bool in = false;
+            float least = within * within;
+            for (std::size_t k = 0, q = c.size() - 1; k < c.size(); q = k++) {
+                if ((c[k][1] > y) != (c[q][1] > y) && x < (c[q][0] - c[k][0]) * (y - c[k][1]) / (c[q][1] - c[k][1]) + c[k][0]) in = !in;
+                if (within > 0.0f) {
+                    const float ex = c[k][0] - c[q][0], ey = c[k][1] - c[q][1], l2 = ex * ex + ey * ey;
+                    const float u = l2 > 0.0f ? std::clamp(((x - c[q][0]) * ex + (y - c[q][1]) * ey) / l2, 0.0f, 1.0f) : 0.0f;
+                    const float dx = x - c[q][0] - ex * u, dy = y - c[q][1] - ey * u;
+                    least = std::min(least, dx * dx + dy * dy);
+                }
+            }
+            return in || least < within * within;
+        };
+        auto taken = [&](const Vec3f& w, std::size_t except, float within) {
+            for (std::size_t n = 0; n < nearCount; ++n) {
+                if (near[n] != except && near[n] != i && byCell(near[n], w, within)) return true;
+            }
+            return false;
+        };
+        // Whether neighbour b could grow to p itself: p inside its bounding disc and not past the
+        // parts it sees (as its own cell grows: the same test both ways, so a place one leaves to
+        // the other the other takes).
+        auto sees = [&](std::size_t b, const P2& p) {
+            const std::size_t j = bisectors[b].j;
+            const Site& t = sites_[j];
+            const Vec3f d = world(p) - t.p;
+            const P2 q{d.dot(t.across()), d.dot(t.along) / stretch};
+            if (std::hypot(q[0], q[1]) > kBound * t.spacing * std::cos(kPi / static_cast<float>(kBoundSides))) return false;
+            for (const auto& w : seen_[j]) {
+                if (segmentsCross(P2{0.0f, 0.0f}, q, w[0], w[1])) return false;
+            }
+            return true;
+        };
+        // Whether neighbour b's own growth reaches p: its way there from where it leaves its cell
+        // more than its gap from every other cell (this one's too) all along, as it grows (byCell).
+        auto local = [&](std::size_t m, const Vec3f& w) {
+            const Site& t = sites_[m];
+            const Vec3f d = w - t.p;
+            return P2{d.dot(t.across()), d.dot(t.along)};
+        };
+        auto reaches = [&](std::size_t b, const P2& p) {
+            const std::size_t j = bisectors[b].j;
+            const Site& t = sites_[j];
+            const float within = std::max(gap * t.spacing, 0.02f * t.spacing);
+            const Vec3f end = world(p);
+            // Where the way leaves j's cell (its last crossing of the outline).
+            const P2 b1 = local(j, end);
+            float leave = 0.0f;
+            const Poly& own = first_[j];
+            for (std::size_t k = 0, q = own.size() - 1; k < own.size(); q = k++) {
+                const float ex = own[k][0] - own[q][0], ey = own[k][1] - own[q][1];
+                const float den = b1[0] * ey - b1[1] * ex;
+                if (std::abs(den) < 1e-12f) continue;
+                const float u = (own[q][0] * ey - own[q][1] * ex) / den;
+                const float v = (own[q][0] * b1[1] - own[q][1] * b1[0]) / den;
+                if (u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f) leave = std::max(leave, u);
+            }
+            const Vec3f start = t.p + (end - t.p) * std::min(leave + 1e-4f, 1.0f);
+            for (std::size_t n = 0; n < nearCount; ++n) {
+                const std::size_t m = near[n];
+                if (m == j || first_[m].size() < 3) continue;
+                const Poly& c = first_[m];
+                const P2 a0 = local(m, start), a1 = local(m, end);
+                if (byCell(m, start, within) || byCell(m, end, within)) return false;
+                auto pointSeg = [](const P2& pt, const P2& s0, const P2& s1) {
+                    const float ex = s1[0] - s0[0], ey = s1[1] - s0[1], l2 = ex * ex + ey * ey;
+                    const float u = l2 > 0.0f ? std::clamp(((pt[0] - s0[0]) * ex + (pt[1] - s0[1]) * ey) / l2, 0.0f, 1.0f) : 0.0f;
+                    return std::hypot(pt[0] - s0[0] - ex * u, pt[1] - s0[1] - ey * u);
+                };
+                for (std::size_t k = 0, q = c.size() - 1; k < c.size(); q = k++) {
+                    if (segmentsCross(a0, a1, c[q], c[k])) return false;
+                    if (pointSeg(c[k], a0, a1) < within) return false;
+                }
+            }
+            return true;
+        };
+        constexpr int kRays = 120;
+        const float turn = 2.0f * kPi / static_cast<float>(kRays);
+        const float disc = bound * std::cos(kPi / static_cast<float>(kBoundSides));
+        const float step = 0.02f * s.spacing, apart = std::max(gap * s.spacing, step);
+        // Counter-clockwise (directions in turn).
+        float twice = 0.0f;
+        for (std::size_t k = 0, q = poly.size() - 1; k < poly.size(); q = k++) twice += poly[q][0] * poly[k][1] - poly[k][0] * poly[q][1];
+        if (twice < 0.0f) std::reverse(poly.begin(), poly.end());
+        // Where direction u leaves the outline (its farthest crossing): the edge and the distance.
+        auto leaves = [&](const P2& u, std::size_t* edge, float* at) {
+            bool hit = false;
+            float t = 0.0f;
+            for (std::size_t e = 0; e < poly.size(); ++e) {
+                if (rayHits(u, poly[e], poly[(e + 1) % poly.size()], &t) && (!hit || t > *at)) {
+                    hit = true;
+                    *at = t;
+                    *edge = e;
+                }
+            }
+            return hit;
+        };
+        std::vector<float> grown(kRays, 0.0f);
+        std::vector<char> more(kRays, 0);
+        bool any = false, all = true;
+        for (int k = 0; k < kRays; ++k) {
+            const float a = turn * static_cast<float>(k);
+            const P2 u{std::cos(a), std::sin(a)};
+            std::size_t edge = 0;
+            float r0 = 0.0f, t = 0.0f;
+            if (!leaves(u, &edge, &r0)) return false;
+            float limit = disc;
+            for (const auto& w : seen) {
+                if (rayHits(u, w[0], w[1], &t)) limit = std::min(limit, t);
+            }
+            for (const Cut& cut : cuts) {
+                if (cut.drawn && rayHits(u, cut.a, cut.b, &t)) limit = std::min(limit, t);
+            }
+            auto free = [&](float x) {
+                const P2 p{u[0] * x, u[1] * x};
+                if (taken(world(p), i, apart)) return false;
+                for (std::size_t b = 0; b < bisectors.size(); ++b) {
+                    const P2& q = bisectors[b].q;
+                    if ((p[0] * q[0] + p[1] * q[1]) / std::hypot(q[0], q[1]) <= bisectors[b].c) continue;
+                    if (sees(b, p) && reaches(b, p)) return false;
+                }
+                return true;
+            };
+            float r = r0;
+            bool stopped = false;
+            for (float x = r0 + step; x <= limit; x += step) {
+                if (!free(x)) {
+                    stopped = true;
+                    break;
+                }
+                r = x;
+            }
+            // Where it stopped, exactly (a step's ends else: a saw along a neighbour's edge).
+            float out = stopped ? r + step : limit;
+            if (!stopped && free(limit)) out = r = limit;
+            for (int n = 0; n < 8 && out - r > 1e-5f * s.spacing; ++n) {
+                const float mid = 0.5f * (r + out);
+                (free(mid) ? r : out) = mid;
+            }
+            grown[static_cast<std::size_t>(k)] = r;
+            if (r > r0 + 0.01f * s.spacing) {
+                more[static_cast<std::size_t>(k)] = 1;
+                any = true;
+            } else {
+                all = false;
+            }
+        }
+        if (!any) return false;
+        auto at = [&](int k) {
+            const float a = turn * static_cast<float>(k);
+            return P2{std::cos(a) * grown[static_cast<std::size_t>(k)], std::sin(a) * grown[static_cast<std::size_t>(k)]};
+        };
+        if (all) {
+            poly.clear();
+            for (int k = 0; k < kRays; ++k) poly.push_back(at(k));
+            return true;
+        }
+        int start = 0;
+        while (more[static_cast<std::size_t>(start)]) ++start;
+        for (int n = 1; n <= kRays; ++n) {
+            const int k0 = (start + n) % kRays;
+            if (!more[static_cast<std::size_t>(k0)] || more[static_cast<std::size_t>((k0 + kRays - 1) % kRays)]) continue;
+            int k1 = k0;
+            while (more[static_cast<std::size_t>((k1 + 1) % kRays)]) k1 = (k1 + 1) % kRays;
+            const int ka = (k0 + kRays - 1) % kRays, kb = (k1 + 1) % kRays;
+            const float aa = turn * static_cast<float>(ka), ab = turn * static_cast<float>(kb);
+            const P2 ua{std::cos(aa), std::sin(aa)}, ub{std::cos(ab), std::sin(ab)};
+            std::size_t ea = 0, eb = 0;
+            float ta = 0.0f, tb = 0.0f;
+            if (!leaves(ua, &ea, &ta) || !leaves(ub, &eb, &tb)) continue;
+            Poly spliced;
+            spliced.push_back({ub[0] * tb, ub[1] * tb});
+            for (std::size_t v = (eb + 1) % poly.size();; v = (v + 1) % poly.size()) {
+                spliced.push_back(poly[v]);
+                if (v == ea) break;
+            }
+            spliced.push_back({ua[0] * ta, ua[1] * ta});
+            for (int k = k0;; k = (k + 1) % kRays) {
+                spliced.push_back(at(k));
+                if (k == k1) break;
+            }
+            poly = std::move(spliced);
+        }
+        return true;
+    }
+
     // Whether the way from site s to q (on its plane) crosses `cut` within kNearEnd of an end of
     // its line.
     bool nearEndOf(const Site& s, const Cut& cut, const P2& q, float stretch) const {
@@ -915,11 +1168,13 @@ private:
         const Vec3f e1 = s.across(), e2 = s.along;
         const float reach = 1.5f * kBound * s.spacing;
         std::vector<std::size_t> behind;  // the lines the site is past an end of
+        std::vector<const End*> square;   // ... and those ends
         for (const End& e : ends_) {
             if (static_cast<std::int32_t>(e.line) == s.line) continue;
             if ((e.at - s.p).length() > reach || (s.p - e.at).dot(e.out) <= 0.0f) continue;
             if (std::find(behind.begin(), behind.end(), e.line) != behind.end()) continue;
             behind.push_back(e.line);
+            square.push_back(&e);
             pastEnds->push_back({(e.at - s.p).dot(e1), (e.at - s.p).dot(e2) / stretch});
         }
         auto add = [&](const Vec3f& a, const Vec3f& b, bool drawn, std::size_t line, bool bare = false) {
@@ -949,6 +1204,13 @@ private:
         for (const std::size_t k : idx) {
             const bool past = std::find(behind.begin(), behind.end(), walls_[k].line) != behind.end();
             add(walls_[k].a, walls_[k].b, true, walls_[k].line, past);
+        }
+        // ... and cut square to that end (kCap of a spacing either side), its parts' gap off it (as a carried-on line: no border
+        // between neighbours): seeing the line end on, the cell would wrap round its tip, the line
+        // a slit into the scale. The cells beside the line take the place by its end instead (grow).
+        for (const End* e : square) {
+            const Vec3f across = s.n.cross(e->out).normalized() * (kCap * s.spacing);
+            add(e->at - across, e->at + across, false, e->line);
         }
         if (s.line < 0) return;
         for (const End& e : ends_) {
@@ -1240,6 +1502,7 @@ Poly evenOutline(const Poly& input, float rho, int* side) {
     }
     int n = std::clamp(static_cast<int>(std::lround(perimeter / (4.0f * 0.26f * rho))), 3, 10);
     while (static_cast<std::size_t>(4 * n) < corners.size()) ++n;
+    n += n % 2;  // (even: the patch's middle rows run straight from a side's middle to the peak, a seam's way)
     *side = n;
     const std::size_t total = static_cast<std::size_t>(4 * n);
     if (corners.empty()) corners.push_back(0);
@@ -1288,7 +1551,7 @@ Poly evenOutline(const Poly& input, float rho, int* side) {
 // A plate vertex as the UV unfolding reads it: its part (0 the top, 1 the wall, 2 the underside),
 // its place on the cell's plane before any lean (`plane`), where it is on the plate (`at`, local
 // units, the lean in), how high up the wall (`z`), the ring it is on (-1 none: the peak's patch, a
-// placed point) and its place round the outline (`k`).
+// placed point), its place round the outline (`k`) and whether it is on the seam's spoke.
 struct UvVertex {
     int part = 0;
     P2 plane{};
@@ -1296,6 +1559,7 @@ struct UvVertex {
     float z = 0.0f;
     int ring = -1;
     int k = -1;
+    bool onSeam = false;  // on the spoke the seam runs up (its angle round the middle 0)
 };
 
 // Above this much surface over its footprint the top is cut from its rim to its peak on its side
@@ -1313,7 +1577,7 @@ constexpr float kOwnWallAbove = 0.3f;
 //    the same texel density, its middle on the front's (the two overlap);
 //  - a tall wall (on a top not cut): two strips, the wall's height up each, below the front.
 // The vertices along a seam are made twice (each side its own UV; To Mesh welds them back).
-void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho, P2 down, float wallTop) {
+void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho, P2 down, P2 seamWay, float wallTop) {
     std::vector<std::uint32_t>& tris = plate->triangles;
     if (info.size() != plate->points.size() || tris.empty() || !(rho > 0.0f)) return;
     const std::size_t triCount = tris.size() / 3;
@@ -1332,6 +1596,7 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho, P
             const P2 q = turned(u.at.x, u.at.y);
             u.at = {q[0], q[1], u.at.z};
         }
+        seamWay = turned(seamWay[0] + c[0], seamWay[1] + c[1]);
         c = {0.0f, 0.0f};
     }
     // A copy of vertex v (a seam's other side): every per-vertex array, and its info.
@@ -1403,13 +1668,21 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho, P
         }
     }
 
-    // Each vertex's angle round the middle from +y (down; toward +x, 0 to 2 pi); the middle has none.
+    // Each vertex's angle round the middle from the seam's spoke (about down; toward +x, 0 to 2 pi),
+    // the spoke's own 0 (so the seam runs straight up it, from the rim to the peak, never zigzagging
+    // round it from face to face); the middle has none.
+    const float seamAt = std::hypot(seamWay[0], seamWay[1]) > 1e-12f ? std::atan2(seamWay[0], seamWay[1]) : 0.0f;
     std::vector<float> angle(info.size(), -1.0f);
     for (std::size_t v = 0; v < info.size(); ++v) {
         const float dx = info[v].plane[0], dy = info[v].plane[1];
         if (std::hypot(dx, dy) < 1e-3f * rho) continue;
-        float a = std::atan2(dx, dy);
-        if (a < 0.0f) a += 2.0f * kPi;
+        if (info[v].onSeam) {
+            angle[v] = 0.0f;
+            continue;
+        }
+        float a = std::atan2(dx, dy) - seamAt;
+        while (a < 0.0f) a += 2.0f * kPi;
+        while (a >= 2.0f * kPi) a -= 2.0f * kPi;
         angle[v] = a;
     }
     // The cut down +y: a triangle across it (its angles more than half a turn apart) takes copies
@@ -1664,6 +1937,30 @@ void unfoldPlateUvs(Plate* plate, std::vector<UvVertex> info, P2 c, float rho, P
         }
         const float du = 0.5f * (u0 + u1) - 0.5f * (b0 + b1), dv = 0.5f * (v0 + v1) - 0.5f * (c0 + c1);
         for (const std::uint32_t w : backs) uv[w] = {uv[w][0] + du, uv[w][1] + dv};
+        // Within the front's outline, always (shrunk if it must be, never grown): its middle at the
+        // front's deepest place.
+        std::vector<Uv> outer;
+        for (std::size_t t = 0; t < triCount; ++t) {
+            const std::uint32_t* q = &tris[3 * t];
+            if (!onFront[q[0]] || !onFront[q[1]] || !onFront[q[2]]) continue;
+            for (int j = 0; j < 3; ++j) outer.push_back(uv[q[j]]);
+        }
+        std::map<std::uint32_t, std::uint32_t> slot;
+        std::vector<Uv> shell;
+        for (const std::uint32_t w : backs) {
+            slot[w] = static_cast<std::uint32_t>(shell.size());
+            shell.push_back(uv[w]);
+        }
+        std::vector<std::array<std::uint32_t, 2>> backEdges;
+        for (std::size_t t = 0; t < triCount; ++t) {
+            if (partOf(t) != 2) continue;
+            for (int j = 0; j < 3; ++j) {
+                const auto a = slot.find(tris[3 * t + static_cast<std::size_t>(j)]), b = slot.find(tris[3 * t + static_cast<std::size_t>((j + 1) % 3)]);
+                if (a != slot.end() && b != slot.end()) backEdges.push_back({a->second, b->second});
+            }
+        }
+        fitShellInside(outer, shell, backEdges);
+        for (const std::uint32_t w : backs) uv[w] = shell[slot[w]];
     }
 
     // A tall wall: its own shell, two strips (from the cut down +y round to across from it, and on
@@ -1936,6 +2233,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     };
     std::vector<Vertex> verts;
     std::vector<std::uint32_t>& tris = plate->triangles;
+    std::size_t patchOffset = m;  // the peak's patch as laid: its corner's place on the ring (m: none)
     auto ring = [&](float s, float z, int group) {
         const auto first = static_cast<std::uint32_t>(verts.size());
         for (std::size_t k = 0; k < m; ++k) verts.push_back({s, static_cast<int>(k), z, group, 1.0f - s});
@@ -2026,6 +2324,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
         // points, and its quads where none folds (or `always`); how many fold.
         const std::size_t saved = verts.size();
         auto lay = [&](std::size_t offset, bool always) {
+            patchOffset = offset;  // (the last laid is kept)
             std::vector<std::uint32_t> id(static_cast<std::size_t>((n + 1) * (n + 1)));
             for (int j = 0; j <= n; ++j) {
                 for (int i = 0; i <= n; ++i) {
@@ -2421,7 +2720,30 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
         const Vec3f up = inst.uvUp;
         P2 down{-up.dot(e1), -up.dot(e2)};
         if (!(std::hypot(down[0], down[1]) > 0.25f * up.length())) down = {0.0f, 1.0f};
-        unfoldPlateUvs(plate, std::move(info), c, rho, down, wallTop);
+        // The seam's spoke: the place round the outline whose spoke runs straight from the rim to the
+        // peak (the rings' and, through the patch, a side's middle row: an even side), the one
+        // facing down most; none on the patch (a fan, a flat top): any.
+        std::vector<std::size_t> spokes;
+        if (patchOffset < m && side % 2 == 0) {
+            for (int q = 0; q < 4; ++q) spokes.push_back((patchOffset + static_cast<std::size_t>(side / 2 + q * side)) % m);
+        } else {
+            for (std::size_t k = 0; k < m; ++k) spokes.push_back(k);
+        }
+        std::size_t seamK = spokes.front();
+        float facing = -2.0f;
+        const float dl = std::max(std::hypot(down[0], down[1]), 1e-12f);
+        for (const std::size_t k : spokes) {
+            const float d = (toward[k][0] * down[0] + toward[k][1] * down[1]) / dl;
+            if (d > facing) {
+                facing = d;
+                seamK = k;
+            }
+        }
+        for (std::size_t v = 0; v < count; ++v) {
+            const Vertex& vx = verts[v];
+            info[v].onSeam = vx.k == static_cast<int>(seamK) && !vx.placed && vx.f == 0.0f && info[v].part != 2;
+        }
+        unfoldPlateUvs(plate, std::move(info), c, rho, down, toward[seamK], wallTop);
     }
 
     ScaleMesh::Scale& sc = plate->scale;
@@ -2440,6 +2762,12 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     sc.z = s.n * std::max(thickness, 1e-6f * std::max(rho, 1e-6f));
     sc.origin = middleAt + s.n * inst.offset;
     sc.quad = false;
+    // Its geometry and UVs as made: what a host's own unfold of it is kept by (plate_uvs.h).
+    std::uint64_t key = hashCombine(hash64(0x9A7Eu), plate->points.size());
+    for (const Vec3f& p : plate->points) key = hashFloat(hashFloat(hashFloat(key, p.x), p.y), p.z);
+    for (const std::uint32_t v : plate->triangles) key = hashCombine(key, v);
+    for (const auto& uv : plate->uvs) key = hashFloat(hashFloat(key, uv[0]), uv[1]);
+    sc.uvKey = key ? key : 1u;
     plate->made = true;
 }
 
@@ -2472,6 +2800,11 @@ ScaleMesh voronoiScaleMesh(const std::vector<InstanceSet::Placed>& cells, const 
         for (Plate& plate : plates) {
             if (!plate.made) continue;
             ScaleMesh::Scale sc = plate.scale;
+            // A host's own unfold of it (plate_uvs.h), where it made one.
+            std::vector<Uv> unfolded;
+            if (findPlateUvs(sc.uvKey, &unfolded) && unfolded.size() == plate.uvs.size()) {
+                for (std::size_t v = 0; v < unfolded.size(); ++v) plate.uvs[v] = {unfolded[v][0], unfolded[v][1]};
+            }
             sc.firstVertex = static_cast<std::uint32_t>(mesh.points.size());
             sc.vertexCount = static_cast<std::uint32_t>(plate.points.size());
             sc.firstTriangle = static_cast<std::uint32_t>(mesh.triangles.size() / 3);

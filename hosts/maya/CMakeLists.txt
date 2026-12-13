@@ -77,6 +77,7 @@ maya_add_plugin(GroomLab
     src/crash_log.cpp
     src/display_theme.cpp
     src/export_cmds.cpp
+    src/unfold_plates_cmd.cpp
     src/gpu_lines.cpp
     src/gpu_preview.cpp
     src/groom_draw_override.cpp

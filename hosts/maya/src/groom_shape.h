@@ -453,6 +453,9 @@ public:
     // The ToMesh nodes' strands the viewport shows (displayMesh; empty without), and
     // whether outMesh is connected (a Maya mesh shows them).
     std::vector<StrandMeshSource> evaluatedStrandMeshes();
+    // The ToMesh nodes' strands now, as outMesh makes its mesh of them (whatever is shown), and the
+    // scalp they are on: what groomLabUnfoldPlates unfolds the scales' plates of.
+    std::vector<StrandMeshSource> strandMeshSourcesNow(MeshPtr* scalp);
     std::uint64_t strandMeshVersion();
     bool strandMeshConnected() const;
 

@@ -18,6 +18,7 @@
 #include "groomlab/frames.h"
 #include "groomlab/hair_color.h"
 #include "groomlab/parallel.h"
+#include "groomlab/plate_uvs.h"
 #include "groomlab/random.h"
 #include "groomlab/scalp_mesh.h"
 #include "groomlab/strand_set.h"
@@ -1137,6 +1138,7 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::buildCells(const StrandSet& s
     // What the cells are made from: their instances, where they sit, the skin and the strands'
     // colors (the cells' colors are theirs).
     std::uint64_t key = hashCombine(hash64(cells.size()), flat ? 1u : 0u);
+    key = hashCombine(key, plateUvsGeneration());  // (a host's unfold of the plates since: plate_uvs.h)
     if (skin) key = hashCombine(key, skin->surfaceHash());
     for (const InstanceSet::Placed& p : cells) {
         key = InstanceSet::hashInstance(key, set.instances[p.index]);

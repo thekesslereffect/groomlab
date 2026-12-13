@@ -123,6 +123,7 @@ add_library(groomlab_core_objects OBJECT
     src/scale_placement.cpp
     src/scales.cpp
     src/voronoi_scales.cpp
+    src/plate_uvs.cpp
     src/script.cpp
     src/simulation.cpp
     src/skin_strain.cpp

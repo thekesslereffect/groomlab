@@ -103,6 +103,9 @@ struct ScaleMesh {
         // Its prototype is a host's mesh: its uvs are that mesh's own layout (for a render's
         // textures), so the viewport shades it by its frame (scaleGeometry), as a built-in plate's.
         bool hostMesh = false;
+        // A Voronoi plate's: its geometry and its UVs as the core made them, hashed (0: none). A host's
+        // own unfold of it is kept by this (plate_uvs.h).
+        std::uint64_t uvKey = 0;
         void matrix(float out[16]) const;
     };
     std::vector<Scale> scales;

@@ -2815,6 +2815,13 @@ std::vector<StrandMeshSource> GroomShape::evaluatedStrandMeshes() {
     return f ? f->view.strandMeshes : std::vector<StrandMeshSource>{};
 }
 
+std::vector<StrandMeshSource> GroomShape::strandMeshSourcesNow(MeshPtr* scalp) {
+    ensureEvaluated();
+    settleCommit("strandMeshSourcesNow");
+    if (scalp) *scalp = session_.scalp();
+    return session_.evaluateStrandMeshes(mayaSeconds(MPlug(thisMObject(), aTime).asMTime()));
+}
+
 std::uint64_t GroomShape::strandMeshVersion() {
     const FramePtr f = frame();
     return f ? f->strandMeshVersion : 0;

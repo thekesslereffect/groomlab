@@ -274,6 +274,12 @@ def node_actions(self, name):
             if applied and model.param(name, "uvApplied") != applied:
                 _params.set_param(groom, name, "uvApplied", applied)
                 model.top().take_stored(groom)
+            # The Voronoi scales' plates unfolded by Maya's own Unfold3D before they are laid out
+            # (kept by plate: only new ones each time).
+            try:
+                cmds.groomLabUnfoldPlates(groom)
+            except Exception as error:  # (the core's own unfold stays)
+                cmds.warning("GroomLab: the plates were not unfolded by Unfold3D: %s" % error)
             return json.loads(applied or "{}").get("mode", "keep")
 
         def mesh_in_scene():

@@ -19,6 +19,7 @@
 #include "groomlab/map_ref.h"
 #include "groomlab/operators.h"
 #include "groomlab/parts.h"
+#include "groomlab/plate_uvs.h"
 #include "groomlab/scales.h"
 #include "test_helpers.h"
 
@@ -503,6 +504,32 @@ PlateUvs plateUvs(const ScaleMesh& mesh, const ScaleMesh::Scale& sc, float wallT
     }
     const float tol = 0.02f;
     out.backUnderFront = bu0 >= fu0 - tol && bv0 >= fv0 - tol && bu1 <= fu1 + tol && bv1 <= fv1 + tol;
+    // ... and within the front's own outline, not only its box (issue 186): each of its points in
+    // one of the triangles above it.
+    auto isUnder = [&](std::uint32_t t) {
+        const std::uint32_t* v = &mesh.triangles[3 * t];
+        const Vec3f n = (mesh.points[v[1]] - mesh.points[v[0]]).cross(mesh.points[v[2]] - mesh.points[v[0]]);
+        return n.length() > 0.0f && n.normalized().y < -0.7f && mesh.points[v[0]].y < 1e-3f && mesh.points[v[1]].y < 1e-3f && mesh.points[v[2]].y < 1e-3f;
+    };
+    for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount && out.backUnderFront; ++t) {
+        const std::uint32_t* v = &mesh.triangles[3 * t];
+        if (!isUnder(t)) continue;
+        for (int j = 0; j < 3 && out.backUnderFront; ++j) {
+            const auto& p = mesh.uvs[v[j]];
+            bool in = false;
+            for (std::uint32_t q = sc.firstTriangle; q < sc.firstTriangle + sc.triangleCount && !in; ++q) {
+                const std::uint32_t* f = &mesh.triangles[3 * q];
+                if (isUnder(q)) continue;
+                const auto &a = mesh.uvs[f[0]], &b = mesh.uvs[f[1]], &c = mesh.uvs[f[2]];
+                const float den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+                if (std::abs(den) < 1e-14f) continue;
+                const float l1 = ((b[1] - c[1]) * (p[0] - c[0]) + (c[0] - b[0]) * (p[1] - c[1])) / den;
+                const float l2 = ((c[1] - a[1]) * (p[0] - c[0]) + (a[0] - c[0]) * (p[1] - c[1])) / den;
+                in = l1 >= -1e-3f && l2 >= -1e-3f && l1 + l2 <= 1.0f + 1e-3f;
+            }
+            out.backUnderFront = in;
+        }
+    }
     return out;
 }
 
@@ -879,6 +906,63 @@ TEST(VoronoiScales, CellsRunAlongTheFlowAtTheirRootNotTheStrandsCurl) {
     }
     ASSERT_GT(counted, 20);
     EXPECT_GT(along, counted * 9 / 10);
+}
+
+// A host's own unfold of a plate (issue 186: Maya's Unfold3D): its shells, each turned, scaled and
+// moved as an unfold leaves them, put back on the core's layout (the front where it was), the back
+// within the front; kept by plate and put in by every mesh made after.
+TEST(VoronoiScales, AHostsUnfoldOfAPlateIsLaidAsTheCoresAndKept) {
+    CellGraph cg(1.0, test::makePlane(8, 10.0f), Vec3f{0, 0, -1});
+    cg.params().set("bulge", 3.0);
+    cg.params().set("thickness", 0.1);
+    cg.params().set("bevel", 0.0);
+    const auto mesh = cg.mesh();
+    ASSERT_TRUE(mesh);
+    const ScaleMesh::Scale* chosen = nullptr;
+    for (const ScaleMesh::Scale& sc : mesh->scales) {
+        if (sc.origin.x > 3.0f && sc.origin.x < 7.0f && sc.origin.z > 3.0f && sc.origin.z < 7.0f) chosen = &sc;
+    }
+    ASSERT_TRUE(chosen);
+    const ScaleMesh::Scale& sc = *chosen;
+    EXPECT_NE(sc.uvKey, 0u);
+    std::vector<std::uint32_t> tris;
+    for (std::uint32_t t = sc.firstTriangle * 3; t < (sc.firstTriangle + sc.triangleCount) * 3; ++t) tris.push_back(mesh->triangles[t] - sc.firstVertex);
+    std::vector<Vec3f> points(mesh->points.begin() + sc.firstVertex, mesh->points.begin() + sc.firstVertex + sc.vertexCount);
+    std::vector<Uv> laid(mesh->uvs.begin() + sc.firstVertex, mesh->uvs.begin() + sc.firstVertex + sc.vertexCount);
+    // An unfold's: every point turned a third of a turn, three times the size, moved.
+    std::vector<Uv> unfolded(laid.size());
+    for (std::size_t v = 0; v < laid.size(); ++v) {
+        const float x = laid[v][0], y = laid[v][1];
+        unfolded[v] = {3.0f * (x * 0.5f - y * 0.866f) + 7.0f, 3.0f * (x * 0.866f + y * 0.5f) - 2.0f};
+    }
+    const std::vector<Uv> made = finishPlateUvs(tris, points, sc.z, laid, unfolded);
+    ASSERT_EQ(made.size(), laid.size());
+    // The top's points where the core laid them (the back moved within the front).
+    std::size_t same = 0, top = 0;
+    for (std::size_t v = 0; v < laid.size(); ++v) {
+        if ((points[v] - sc.origin).dot(sc.z.normalized()) < 0.05f) continue;  // (the underside's)
+        ++top;
+        same += std::hypot(made[v][0] - laid[v][0], made[v][1] - laid[v][1]) < 2e-3f;
+    }
+    ASSERT_GT(top, 10u);
+    EXPECT_EQ(same, top);
+    // Kept, and put in by a mesh made after.
+    std::vector<Uv> kept = made;
+    for (Uv& p : kept) p = {0.5f * p[0], 0.5f * p[1]};
+    storePlateUvs(sc.uvKey, kept);
+    cg.params().set("bevel", 0.0);  // (the same scales made again)
+    const auto again = buildScaleMesh(*cg.eval(), cg.skin);
+    ASSERT_TRUE(again);
+    bool found = false;
+    for (const ScaleMesh::Scale& other : again->scales) {
+        if (other.uvKey != sc.uvKey) continue;
+        found = true;
+        for (std::size_t v = 0; v < kept.size(); ++v) {
+            EXPECT_FLOAT_EQ(again->uvs[other.firstVertex + v][0], kept[v][0]);
+            EXPECT_FLOAT_EQ(again->uvs[other.firstVertex + v][1], kept[v][1]);
+        }
+    }
+    EXPECT_TRUE(found);
 }
 
 }  // namespace
