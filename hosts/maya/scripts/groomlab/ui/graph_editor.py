@@ -6076,6 +6076,11 @@ class GraphEditor(QtWidgets.QWidget):
                 pass
 
     def _write_preview(self):
+        if not getattr(self, "_preview_pending", False):
+            # end_preview (a commit, or a param switched to or from a map) came first: this write is
+            # superseded. Going on would take the groom's graph as a new drag's base and leave the
+            # editor previewing, ignoring the groom's changes and putting that old graph back later.
+            return
         self._preview_pending = False
         if self._key_preview is not None:
             if self._key_preview["values"] is not None and self.same_groom():

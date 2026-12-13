@@ -157,7 +157,7 @@ public:
         float relax = 0.0f, stretch = 1.0f, wobble = 0.0f, centerLine = 0.0f;
         float gap = 0.0f, thickness = 0.0f, corners = 0.0f, bulge = 0.0f, bulgeLean = 0.0f, bevel = 0.0f, affect = 1.0f;
         float partsGap = 0.0f;  // the gap at a drawn part (cellWalls), as `gap` is between neighbours
-        // partsGap one width all along a part (Respect Size): a share of the cells' typical spacing,
+        // partsGap one width all along a part (Uniform Gap): a share of the cells' typical spacing,
         // not of the distance between the two cells across it (wider beside larger cells).
         bool partsGapEven = false;
         // Placed as a mesh of its own (a scale, or bent along its strand), not by a matrix.

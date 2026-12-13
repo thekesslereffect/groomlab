@@ -2221,7 +2221,22 @@ class MappableEditor(QtWidgets.QWidget):
         self.commit()
 
     def commit(self):
-        self.panel.editor.set_param(self.node, self.spec["name"], self.value)
+        editor = self.panel.editor
+        editor.set_param(self.node, self.spec["name"], self.value)
+        try:
+            now = editor.model.param(self.node, self.spec["name"])
+        except gm.GraphError:
+            return
+        def source(v):
+            return (gm.map_source(v) or "value") if isinstance(v, dict) else "value"
+        if source(now) != source(self.value) and not editor.keyed(self.node, self.spec["name"]):
+            # The graph did not take the switch (something wrote it back on the way): set again, and say
+            # so in the Script Editor so the cause can be found.
+            from maya import cmds
+            cmds.warning("GroomLab: %s.%s did not take %r (it held %r): set again"
+                         % (self.node, self.spec["name"], self.value, now))
+            editor.model.set_param(self.node, self.spec["name"], self.value)
+            editor.changed()
 
 
 # ---------------------------------------------------------------------------

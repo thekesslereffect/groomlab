@@ -450,9 +450,8 @@ public:
                     .in("Cells")
                     .when("shape", {"voronoi"}),
                 ParamSpec{"bulgeLean", 0.5,
-                          "Where the bulge peaks: 0 in the cell's middle, toward 1 near its rim along the flow (the "
-                          "strands' direction: flow arrows, guides, Bend), its back a long slope and its front a short "
-                          "steep one, as if combed down the flow (mappable)",
+                          "Tilts the whole scale down the flow about its foot (the strands' direction: flow arrows, "
+                          "guides, Bend): 0 upright, 1 nearly lying on the skin, still rooted where it stands (mappable)",
                           "fraction"}
                     .range(0, 1)
                     .in("Cells")
@@ -474,11 +473,11 @@ public:
                     .named("Parts Gap")
                     .in("Cells")
                     .when("respectParts", {"true"}),
-                ParamSpec{"partsGapRespectSize", true,
+                ParamSpec{"partsGapUniform", true,
                           "Parts Gap looks the same width all along a part, whatever the sizes of the cells either "
                           "side (a share of the cells' typical spacing); off, it is a share of the distance between "
                           "the two cells across it, wider beside larger cells"}
-                    .named("Respect Size")
+                    .named("Uniform Gap")
                     .in("Cells")
                     .when("respectParts", {"true"}),
                 ParamSpec{"symmetry", false,
@@ -1047,7 +1046,7 @@ private:
                     symmetryAxis = static_cast<std::int8_t>(axisName[0] - 'x');
                     centerLine = static_cast<float>(params().getDouble("centerLine"));
                 }
-                partsGapEven = params().getBool("respectParts") && params().getBool("partsGapRespectSize");
+                partsGapEven = params().getBool("respectParts") && params().getBool("partsGapUniform");
             }
         } else {
             orient = orientFrom(params().getString("orient"));

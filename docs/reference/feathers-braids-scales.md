@@ -409,7 +409,7 @@ random size, spin, roll, stack or color, no offset), for you to add.
   past the end between them. A part drawn round to its start is a closed loop. Scraps a part or the skin's edge would cut
   a cell to get no plate.
   `partsGap` (mappable: paint it to open or close the gap along a part) is the gap at a part, a share of the distance between the cells across it as `gap` is
-  between neighbours (0: the two rows meet on the part). With `partsGapRespectSize` (Respect Size, on
+  between neighbours (0: the two rows meet on the part). With `partsGapUniform` (Uniform Gap, on
   by default) the gap is one width all along a part, whatever the cells' sizes there: a share of the
   cells' typical spacing, each side off the part by half of it; off, it is a share of the distance
   between the two cells across it, so wider where the cells are larger. `cellType` `classic` (straight edges),
@@ -420,14 +420,14 @@ random size, spin, roll, stack or color, no offset), for you to add.
   wall `thickness` high (over the cell's radius), a top domed by `bulge` (0 by default: flat; its
   outline evenly spaced, its rings rounding off toward a patch of quads at the peak, so no crease
   runs up from a corner; the patch's corners at the cell's own; the rings scaled about a middle that
-  sees the whole outline, so they never cross it or each other, even in a cell bent round a part)
-  leaning along the flow by `bulgeLean`, as if combed down it: each ring moved along it (the peak
-  most, the dome's edge not at all; never so far that the dome folds over) and the crest carried
-  toward the front edge (at 1, three quarters of the way), the dome's back a long slope and its
-  front a short steep one (the strands' direction: flow arrows, guides; a Bend after the Flow node
-  combs it its own way), then a
+  sees the whole outline, so they never cross it or each other, even in a cell bent round a part;
+  rings between the bevel and the patch on a flat top too, evenly up the dome's slope, more of them
+  the higher it bulges), then a
   `bevel` cut into the top's edge (0: a sharp edge, sharp normals; above 0 the edge's normals
-  soften with it), an underside with a loop inset just inside its edge (holding the edge where it
+  soften with it), a wall with loops round it evenly (at least one, more as `thickness` grows),
+  and with a bulge the whole scale tilted down the flow about its foot by `bulgeLean` (0 upright, 1
+  80 degrees: nearly lying on the skin, still rooted where it stands; the strands' direction: flow
+  arrows, guides; a Bend after the Flow node combs it its own way), an underside with a loop inset just inside its edge (holding the edge where it
   meets the skin), laid onto the skin vertex by vertex; colors run from the
   strand's root color in the middle to its tip color at the rim. `gap`, `thickness`,
   `smoothCorners`, `bulge`, `bulgeLean`, `bevel` and `size` are mappable. **Symmetry:** with `symmetry` on, the cells on the

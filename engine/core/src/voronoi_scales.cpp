@@ -2,6 +2,7 @@
 #include "groomlab/voronoi_scales.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -27,12 +28,8 @@ constexpr std::size_t kNeighbors = 24;
 constexpr float kFacing = 0.3f;
 // Corners: an edge shorter than this of the cell's radius (times the corners) is merged into a corner.
 constexpr float kShortEdge = 0.35f;
-// The bulge's lean at bulgeLean 1: its peak this many times the way from the middle to the rim
-// along the flow (at most: no ring may run past the one round it).
-constexpr float kMostLean = 1.0f;
-// The bulge's crest at bulgeLean 1: this share of the way from the middle to the dome's edge along
-// the flow, its back a long slope and its front a short steep one (combed down the flow).
-constexpr float kMostCrest = 0.75f;
+// bulgeLean 1 tilts a scale this far (radians) down the flow, about its foot: nearly lying on the skin.
+constexpr float kMostTilt = 80.0f * 3.14159265f / 180.0f;
 // The underside's inset loop: this share of the way in from its edge.
 constexpr float kUnderInset = 0.05f;
 
@@ -562,7 +559,7 @@ public:
         // it, so the two rows' last cells meet along that), partsGap of the way to them off them, as a neighbour's gap (a share of the
         // distance between the two cells across it: twice this one's to the part).
         const float partsGap = gaps ? std::clamp(inst.partsGap, 0.0f, 1.0f) : 0.0f;
-        // Respect Size: the gap one width all along the part, whatever the cells' sizes either side:
+        // Uniform Gap: the gap one width all along the part, whatever the cells' sizes either side:
         // each side off it by half of partsGap of the cells' typical spacing (most of the way to the
         // site at most), as a part between two cells of that spacing has it without.
         const float even = inst.partsGapEven ? 0.5f * partsGap * typicalSpacing_ : -1.0f;
@@ -1156,23 +1153,6 @@ Poly evenOutline(const Poly& input, float rho, int* side) {
     return out;
 }
 
-// How far from `c` the outline is in direction (dx, dy) (unit): where the ray leaves it.
-float reachAlong(const Poly& outline, const P2& c, float dx, float dy) {
-    float best = 0.0f;
-    const std::size_t n = outline.size();
-    for (std::size_t k = 0; k < n; ++k) {
-        const P2& a = outline[k];
-        const P2& b = outline[(k + 1) % n];
-        const float ex = b[0] - a[0], ey = b[1] - a[1];
-        const float den = dx * ey - dy * ex;
-        if (std::abs(den) < 1e-20f) continue;
-        const float ax = a[0] - c[0], ay = a[1] - c[1];
-        const float t = (ax * ey - ay * ex) / den, u = (ax * dy - ay * dx) / den;
-        if (t > 0.0f && u >= 0.0f && u <= 1.0f) best = std::max(best, t);
-    }
-    return best;
-}
-
 void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& placed, bool flat, const VoronoiScaleSources& sources,
                Plate* plate) {
     const Site& s = tiling.sites()[i];
@@ -1297,33 +1277,9 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     const float bulge = std::max(inst.bulge, 0.0f) * 0.5f * rho;
     const float inner = rho > 0.0f ? std::max(1.0f - bevel / rho, 0.05f) : 1.0f;  // the bevel's inner ring
     const float domeTop = !flat && bevel > 0.0f ? inner : 1.0f;                       // the dome's outer ring
-    // The bulge leaning along the flow (local +y): each ring of the dome moved along it, the peak
-    // `lean` (bulgeLean x kMostLean of the way to the rim), the dome's edge not at all, evenly
-    // between (leanAt). Never so far that a ring runs past the one round it (the tip folding
-    // over): where a ring's edge heads against the flow its rings close up as the lean grows,
-    // and that lean is kept to most of what would close them.
-    float lean = bulge > 0.0f ? std::clamp(inst.bulgeLean, 0.0f, 1.0f) * kMostLean * reachAlong(outline, c, 0.0f, 1.0f) : 0.0f;
-    if (lean > 0.0f) {
-        float most = lean / 0.8f;
-        for (const bool round : {false, true}) {
-            auto at = [&](std::size_t k) {
-                const float r = round ? oval[k] : radius[k];
-                return P2{toward[k][0] * r, toward[k][1] * r};
-            };
-            for (std::size_t k = 0; k < m; ++k) {
-                const P2 g = at(k), a = at((k + m - 1) % m), b = at((k + 1) % m);
-                const float dx = b[0] - a[0], dy = b[1] - a[1];
-                const float turn = g[0] * dy - g[1] * dx;  // > 0 going round the middle
-                if (dx < 0.0f && turn > 0.0f) most = std::min(most, domeTop * turn / -dx);
-            }
-        }
-        lean = std::min(lean, 0.8f * most);
-    }
-    auto leanAt = [&](float s) { return s < domeTop ? lean * (1.0f - s / domeTop) : 0.0f; };
     // The top's height at ring s (1 the rim, 0 the peak): the bulge's dome over the whole cell.
     auto domeAt = [&](float ringScale) { return thickness + bulge * (1.0f - ringScale * ringScale); };
-    // A ring's point: the outline scaled about the middle (rounder toward the peak); `local` moves
-    // it along the flow by the lean (leanAt).
+    // A ring's point: the outline scaled about the middle (rounder toward the peak).
     auto ringAt = [&](float s, std::size_t k) {
         float w = s < domeTop ? std::clamp(1.0f - s / domeTop, 0.0f, 1.0f) : 0.0f;
         w = w * w * (3.0f - 2.0f * w);
@@ -1471,9 +1427,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
                     pos[g] = {a[0] + (b[0] - a[0]) * v.f, a[1] + (b[1] - a[1]) * v.f};
                     sv[g] = v.s;
                 }
-                auto lifted = [&](std::size_t g) {  // as `local` has it, leaning with the dome
-                    return P2{pos[g][0], pos[g][1] + leanAt(sv[g])};
-                };
+                auto lifted = [&](std::size_t g) { return pos[g]; };
                 // A quad's split: 0 along p00-p11, 1 along p10-p01 (a corner where the ring turns back
                 // has only that one), whichever leaves both halves facing up; -1 neither (folded).
                 auto split = [&](std::size_t i, std::size_t j) {
@@ -1495,7 +1449,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
                     return false;
                 };
                 // How far a point is in: its share of the way out to the ring (at sEdge) along its
-                // direction from the middle, times sEdge (its dome's height and the lean by it).
+                // direction from the middle, times sEdge (its dome's height by it).
                 std::vector<P2> rim(static_cast<std::size_t>(4 * n));
                 for (std::size_t b = 0; b < rim.size(); ++b) rim[b] = ringAt(sEdge, (b + offset) % m);
                 auto depth = [&](const P2& p, float was) {
@@ -1657,13 +1611,28 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
         }
         const bool quads = side >= 3 && m == static_cast<std::size_t>(4 * side);
         if (quads) {
-            // The dome's rings to the peak's patch (half way in), as far apart as the patch's rows
-            // (a flat top: none between), then the patch.
+            // The dome's rings to the peak's patch (half way in), as far apart over the dome as the
+            // patch's rows are across it (a flat top too: no ring of long quads round the patch), so a
+            // dome bulging higher, longer from its edge to its peak, gets more of them. Evenly along
+            // its slope (its length from the edge in, the height it climbs counted), then the patch.
             const float sEdge = 0.5f * top;
-            const float row = 2.0f * sEdge / static_cast<float>(side);
-            const int between = bulge > 0.0f ? std::max(0, static_cast<int>(std::ceil((top - sEdge) / row - 1e-3f)) - 1) : 0;
+            const float row = 2.0f * sEdge * rho / static_cast<float>(side);
+            constexpr int kSteps = 64;
+            std::array<float, kSteps + 1> slope{};  // the length up the dome from its edge, at even s
+            for (int j = 1; j <= kSteps; ++j) {
+                const float s0 = top - (top - sEdge) * static_cast<float>(j - 1) / kSteps;
+                const float s1 = top - (top - sEdge) * static_cast<float>(j) / kSteps;
+                slope[static_cast<std::size_t>(j)] = slope[static_cast<std::size_t>(j - 1)] + std::hypot((s0 - s1) * rho, domeAt(s1) - domeAt(s0));
+            }
+            const float length = slope[kSteps];
+            const int between = std::max(0, static_cast<int>(std::ceil(length / row - 1e-3f)) - 1);
             for (int r = 1; r <= between; ++r) {
-                const float sr = top - (top - sEdge) * static_cast<float>(r) / static_cast<float>(between + 1);
+                const float want = length * static_cast<float>(r) / static_cast<float>(between + 1);
+                int j = 1;
+                while (j < kSteps && slope[static_cast<std::size_t>(j)] < want) ++j;
+                const float a = slope[static_cast<std::size_t>(j - 1)], b = slope[static_cast<std::size_t>(j)];
+                const float u = (static_cast<float>(j - 1) + (b > a ? (want - a) / (b - a) : 0.0f)) / kSteps;
+                const float sr = top - (top - sEdge) * u;
                 const std::uint32_t next = ring(sr, domeAt(sr), 0);
                 band(last, next);
                 last = next;
@@ -1675,14 +1644,23 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
             fan(last, middle(thickness + bulge, 0), false);
         }
         // The wall. Without a bevel its own vertices: a sharp edge round the top. With one it shares
-        // the rim's, so the edge's normals soften with the bevel.
+        // the rim's, so the edge's normals soften with the bevel. Loops round it evenly, about as far
+        // apart as the outline's points (at least one: a taller wall, more of them).
         if (rim > 1e-6f * rho) {
-            if (bevel > 0.0f) {
-                band(ring(1.0f, 0.0f, 0), rimRing);
-            } else {
-                const std::uint32_t foot = ring(1.0f, 0.0f, 1);
-                band(foot, ring(1.0f, rim, 1));
+            float perimeter = 0.0f;
+            for (std::size_t k = 0; k < m; ++k) {
+                perimeter += std::hypot(outline[(k + 1) % m][0] - outline[k][0], outline[(k + 1) % m][1] - outline[k][1]);
             }
+            const float spacing = std::max(perimeter / static_cast<float>(m), 1e-6f * rho);
+            const int pieces = std::clamp(static_cast<int>(std::lround(rim / spacing)), 2, 64);
+            const int group = bevel > 0.0f ? 0 : 1;
+            std::uint32_t below = ring(1.0f, 0.0f, group);
+            for (int j = 1; j < pieces; ++j) {
+                const std::uint32_t loop = ring(1.0f, rim * static_cast<float>(j) / static_cast<float>(pieces), group);
+                band(below, loop);
+                below = loop;
+            }
+            band(below, bevel > 0.0f ? rimRing : ring(1.0f, rim, 1));
         }
         // The underside: its edge, a loop inset a little inside it (holding the edge where the
         // scale meets the skin), then a fan to its middle.
@@ -1695,35 +1673,14 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
         fan(inset, middle(0.0f, 2), true);
     }
 
-    // The dome combed down the flow: its crest moved from the middle toward the dome's front edge
-    // (local +y), bulgeLean x kMostCrest of the way, its height along each way out from the crest
-    // falling as the dome's does from its middle (a long back, a short steep front), the dome's edge
-    // where it was. On the rings' disc (ring s, its place k: s times the way to that place on the
-    // outline; the dome's edge at s = domeTop).
-    const float crest = bulge > 0.0f ? std::clamp(inst.bulgeLean, 0.0f, 1.0f) * kMostCrest * domeTop : 0.0f;
-    auto heightOf = [&](const Vertex& v) {
-        if (crest <= 0.0f || v.group != 0 || v.s >= domeTop) return v.z;
-        P2 way{0.0f, 0.0f};
-        if (v.placed) {
-            way = {v.xy[0] - c[0], v.xy[1] - c[1]};
-        } else if (v.k >= 0) {
-            const auto k = static_cast<std::size_t>(v.k);
-            const P2& a = toward[k];
-            const P2& b = toward[(k + 1) % m];
-            way = {a[0] + (b[0] - a[0]) * v.f, a[1] + (b[1] - a[1]) * v.f};
-        }
-        const float l = std::hypot(way[0], way[1]);
-        const float qx = l > 0.0f ? v.s * way[0] / l : 0.0f, qy = l > 0.0f ? v.s * way[1] / l : 0.0f;
-        // From the crest (0, crest) out through q to the dome's edge (the circle of radius domeTop).
-        const float dx = qx, dy = qy - crest, d = std::hypot(dx, dy);
-        if (d <= 1e-12f) return domeAt(0.0f);
-        const float py = crest * dy / d;  // the crest . the way out
-        const float out = -py + std::sqrt(std::max(py * py - crest * crest + domeTop * domeTop, 0.0f));
-        return domeAt(out > 0.0f ? domeTop * std::min(d / out, 1.0f) : domeTop);
-    };
+    // bulgeLean: the whole scale tilted down the flow (local +y) about its foot, as a column leans:
+    // each point at height z moved along the flow by z sin(tilt), its height z cos(tilt) (a linear
+    // map, so nothing folds), the underside where it was. At 1 nearly lying on the skin, still
+    // rooted where it stands.
+    const float tilt = bulge > 0.0f ? std::clamp(inst.bulgeLean, 0.0f, 1.0f) * kMostTilt : 0.0f;
+    const float tiltSin = std::sin(tilt), tiltCos = std::cos(tilt);
     // Normals on the plane (area-weighted, per group: each vertex its own group's faces).
     auto local = [&](const Vertex& v) {
-        const float shift = v.group == 2 ? 0.0f : leanAt(v.s);  // (the underside: never)
         P2 base = c;
         if (v.placed) {
             base = v.xy;
@@ -1739,35 +1696,10 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
                 base = {base[0] + (on[0] - base[0]) * v.f, base[1] + (on[1] - base[1]) * v.f};
             }
         }
-        return Vec3f{base[0], base[1] + shift, heightOf(v)};
+        return Vec3f{base[0], base[1] + v.z * tiltSin, v.z * tiltCos};
     };
     const std::size_t count = verts.size();
     std::vector<Vec3f> at(count), flatNormals(count, Vec3f{0, 0, 0});
-    // The lean no more than most of what turns a face of the top over: a face's facing goes with
-    // the lean in a straight line (each corner moved along the flow by the lean times its share),
-    // so a face up without it stays up below where that line crosses zero.
-    if (lean > 0.0f) {
-        const float want = lean;
-        lean = 0.0f;
-        std::vector<P2> plane(count);
-        std::vector<float> share(count);
-        for (std::size_t v = 0; v < count; ++v) {
-            const Vec3f q = local(verts[v]);
-            plane[v] = {q.x, q.y};
-            share[v] = verts[v].group == 2 || verts[v].s >= domeTop ? 0.0f : 1.0f - verts[v].s / domeTop;
-        }
-        float most = want / 0.8f;
-        for (std::size_t f = 0; f + 2 < tris.size(); f += 3) {
-            const std::uint32_t a = tris[f], b = tris[f + 1], d = tris[f + 2];
-            if (verts[a].group != 0 || verts[b].group != 0 || verts[d].group != 0) continue;
-            const float ux = plane[b][0] - plane[a][0], uy = plane[b][1] - plane[a][1];
-            const float vx = plane[d][0] - plane[a][0], vy = plane[d][1] - plane[a][1];
-            const float facing = ux * vy - uy * vx;
-            const float slope = ux * (share[d] - share[a]) - vx * (share[b] - share[a]);
-            if (facing > 0.0f && slope < 0.0f) most = std::min(most, facing / -slope);
-        }
-        lean = std::min(want, 0.8f * most);
-    }
     for (std::size_t v = 0; v < count; ++v) at[v] = local(verts[v]);
     for (std::size_t f = 0; f + 2 < tris.size(); f += 3) {
         const Vec3f fn = (at[tris[f + 1]] - at[tris[f]]).cross(at[tris[f + 2]] - at[tris[f]]);
@@ -1777,7 +1709,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     // Laid onto the skin: each place on the plane once (the rings at the outline share theirs).
     const Vec3f e1 = s.across(), e2 = s.along;
     const float reach = 2.0f * rho + tiling.spacing() + std::abs(inst.offset);
-    std::map<std::tuple<float, int, float, bool>, std::pair<Vec3f, Vec3f>> laid;
+    std::map<std::tuple<float, int, float, bool, float>, std::pair<Vec3f, Vec3f>> laid;
     plate->points.resize(count);
     plate->normals.resize(count);
     plate->tangents.resize(count);
@@ -1791,7 +1723,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
         const Vec3f q = at[v];
         Vec3f surface, normal;
         if (inst.conform) {
-            const auto key = std::make_tuple(vx.s, vx.k, vx.f, vx.group == 2 && vx.s < 1.0f);
+            const auto key = std::make_tuple(vx.s, vx.k, vx.f, vx.group == 2 && vx.s < 1.0f, tilt > 0.0f ? vx.z : 0.0f);
             auto it = laid.find(key);
             if (it == laid.end()) {
                 Vec3f sp, sn;

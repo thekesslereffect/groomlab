@@ -224,27 +224,40 @@ TEST(VoronoiScales, SmoothCornersAtOneLeaveNoCornerSharp) {
     for (const float a : smooth) EXPECT_LT(a, 45.0f);  // every cell, short edges merged first
 }
 
-TEST(VoronoiScales, TheBulgePeaksAlongTheFlow) {
+TEST(VoronoiScales, BulgeLeanTiltsTheWholeScaleDownTheFlow) {
     CellGraph cg;
-    cg.params().set("bulge", 1.0);
+    cg.params().set("bulge", 2.0);
     cg.params().set("bevel", 0.0);
-    auto leanOf = [&](double lean) {
+    // Each cell's peak (its vertex farthest off the skin, a sphere of radius 5): how far along the
+    // flow from its middle and how high, in cell radii (means); and how far its foot moved.
+    auto leanOf = [&](double lean, double* height, double* foot) {
         cg.params().set("bulgeLean", lean);
         const auto mesh = cg.mesh();
-        double sum = 0.0;
+        double along = 0.0, high = 0.0, moved = 0.0;
         for (const ScaleMesh::Scale& sc : mesh->scales) {
-            // The peak: the vertex farthest off the skin.
             Vec3f peak = mesh->points[sc.firstVertex];
+            float back = 1e9f;  // the foot's farthest point against the flow (it stays put)
             for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) {
-                if (mesh->points[v].length() > peak.length()) peak = mesh->points[v];
+                const Vec3f& q = mesh->points[v];
+                if (q.length() > peak.length()) peak = q;
+                if (q.length() < 5.0f + 1e-3f) back = std::min(back, (q - sc.origin).dot(sc.y.normalized()));
             }
-            sum += (peak - sc.origin).dot(sc.y.normalized()) / sc.y.length();  // along the flow, in cell radii
+            along += (peak - sc.origin).dot(sc.y.normalized()) / sc.y.length();
+            high += (peak.length() - 5.0f) / sc.y.length();
+            moved += back / sc.y.length();
         }
-        return sum / static_cast<double>(mesh->scales.size());
+        const double n = static_cast<double>(mesh->scales.size());
+        *height = high / n;
+        *foot = moved / n;
+        return along / n;
     };
-    EXPECT_NEAR(leanOf(0.0), 0.0, 0.05);
-    // At 1 the crest well toward the front rim, as if combed down the flow.
-    EXPECT_GT(leanOf(1.0), 0.75);
+    double upright = 0.0, lying = 0.0, foot0 = 0.0, foot1 = 0.0;
+    EXPECT_NEAR(leanOf(0.0, &upright, &foot0), 0.0, 0.05);
+    // At 1 the whole scale tilted down the flow about its foot, nearly lying on the skin: its peak
+    // far along the flow and low, its foot where it was.
+    EXPECT_GT(leanOf(1.0, &lying, &foot1), 0.8);
+    EXPECT_LT(lying, 0.35 * upright);
+    EXPECT_NEAR(foot1, foot0, 0.05);
 }
 
 TEST(VoronoiScales, BevelSoftensTheTopEdgeNoBevelKeepsItSharp) {
@@ -463,7 +476,7 @@ TEST(VoronoiScales, NoLoopsCrossInCellsBentRoundAPart) {
             p.set("cellType", std::string(type));
             p.set("smoothCorners", corners);
             p.set("bulge", 2.0);
-            p.set("bulgeLean", 1.0);
+            p.set("bulgeLean", 0.0);  // (a lean tilts the whole scale: its front then rightly faces down)
             p.set("bevel", 0.6);
             p.set("thickness", 0.3);
             const auto mesh = cg.mesh();
@@ -502,7 +515,7 @@ TEST(VoronoiScales, CenterLineAtOneIsOneRowOfCellsAtAnySize) {
     }
 }
 
-TEST(VoronoiScales, RespectSizeKeepsThePartsGapOneWidth) {
+TEST(VoronoiScales, UniformGapKeepsThePartsGapOneWidth) {
     // A part along z at x = 5 across the sheet, through cells of size 1 (z below 5) and 2.5 (above).
     CellGraph cg(3.0, test::makePlane(8, 10.0f), Vec3f{0, 0, -1});
     std::vector<Vec3f> line;
@@ -544,9 +557,46 @@ TEST(VoronoiScales, RespectSizeKeepsThePartsGapOneWidth) {
     gaps(&small, &large);
     EXPECT_GT(small, 0.01f);
     EXPECT_NEAR(large / small, 1.0f, 0.25f) << small << " " << large;
-    p.set("partsGapRespectSize", false);  // a share of the distance across: wider by the larger cells
+    p.set("partsGapUniform", false);  // a share of the distance across: wider by the larger cells
     gaps(&small, &large);
     EXPECT_GT(large / small, 1.6f) << small << " " << large;
+}
+
+TEST(VoronoiScales, LoopsSpreadEvenlyOverTheTopAndUpTheWall) {
+    CellGraph cg;
+    auto& p = cg.params();
+    p.set("bevel", 0.0);
+    p.set("bulge", 0.0);
+    p.set("thickness", 0.3);
+    // A flat top: its edges about one length, no ring of long quads round the peak's patch.
+    {
+        const auto mesh = cg.mesh();
+        ASSERT_TRUE(mesh);
+        std::vector<float> edges;
+        for (const ScaleMesh::Scale& sc : mesh->scales) {
+            float top = 0.0f;
+            for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) top = std::max(top, mesh->points[v].length());
+            for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
+                const std::uint32_t* tri = &mesh->triangles[3 * t];
+                bool onTop = true;
+                for (int j = 0; j < 3; ++j) onTop = onTop && mesh->points[tri[j]].length() > top - 1e-3f * sc.x.length();
+                if (!onTop) continue;
+                for (int j = 0; j < 3; ++j) edges.push_back((mesh->points[tri[j]] - mesh->points[tri[(j + 1) % 3]]).length() / sc.x.length());
+            }
+        }
+        ASSERT_FALSE(edges.empty());
+        std::sort(edges.begin(), edges.end());
+        // (a quad's diagonal is up to about 1.5 of its sides)
+        EXPECT_LT(edges[edges.size() * 99 / 100] / edges[edges.size() / 2], 2.5f);
+    }
+    // A thicker wall, a higher dome: more loops.
+    auto vertices = [&] { return cg.mesh()->points.size(); };
+    const std::size_t thin = vertices();
+    p.set("thickness", 1.0);
+    const std::size_t thick = vertices();
+    EXPECT_GT(thick, thin);
+    p.set("bulge", 4.0);
+    EXPECT_GT(vertices(), thick);
 }
 
 }  // namespace
