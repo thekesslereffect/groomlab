@@ -41,7 +41,8 @@ std::uint64_t hashText(const std::string& text) {
 struct Island {
     std::size_t piece = 0;
     float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f;
-    float scale = 1.0f;  // scene units per UV unit
+    float scale = 1.0f;   // scene units per UV unit across (u)
+    float scaleV = 1.0f;  // and along (v)
     float w = 0.0f, h = 0.0f;  // its size in scene units
     // Where it went: its tile (from 0) and its corner in it.
     int tile = 0;
@@ -153,6 +154,9 @@ MeshUvReport layoutMeshUvs(StrandMesh& out, const MeshUvLayout& layout) {
     std::vector<int> faceUVs(m.faceUVs.size());
     std::map<std::pair<int, int>, int> made;  // (piece, old uv) -> new uv
     std::vector<double> uvArea(pieces, 0.0), area(pieces, 0.0);
+    // Per piece, the scene length its edges running along u (and along v) span per UV unit:
+    // sums of length * |du| and du^2 (least squares), so an island takes its surface's proportions.
+    std::vector<double> lu(pieces, 0.0), uu(pieces, 0.0), lv(pieces, 0.0), vv(pieces, 0.0);
     std::vector<char> has(pieces, 0);
     std::vector<Island> islands(pieces);
     for (std::size_t p = 0; p < pieces; ++p) {
@@ -188,6 +192,20 @@ MeshUvReport layoutMeshUvs(StrandMesh& out, const MeshUvLayout& layout) {
             is.v0 = std::min(is.v0, b);
             is.u1 = std::max(is.u1, a);
             is.v1 = std::max(is.v1, b);
+            {
+                const std::size_t next = corner + static_cast<std::size_t>((c + 1) % count);
+                const int nextUv = m.faceUVs[next];
+                const float du = std::abs(m.u[static_cast<std::size_t>(nextUv)] - a), dv = std::abs(m.v[static_cast<std::size_t>(nextUv)] - b);
+                const float len = (m.points[static_cast<std::size_t>(m.faceVertices[next])] - m.points[static_cast<std::size_t>(m.faceVertices[k])]).length();
+                const auto q = static_cast<std::size_t>(piece);
+                if (du > 3.0f * dv) {
+                    lu[q] += static_cast<double>(len) * du;
+                    uu[q] += static_cast<double>(du) * du;
+                } else if (dv > 3.0f * du) {
+                    lv[q] += static_cast<double>(len) * dv;
+                    vv[q] += static_cast<double>(dv) * dv;
+                }
+            }
             if (c >= 2) {
                 const Vec3f& p1 = m.points[static_cast<std::size_t>(m.faceVertices[k - 1])];
                 const Vec3f& p2 = m.points[static_cast<std::size_t>(m.faceVertices[k])];
@@ -209,10 +227,22 @@ MeshUvReport layoutMeshUvs(StrandMesh& out, const MeshUvLayout& layout) {
         Island is = islands[p];
         const float bw = std::max(is.u1 - is.u0, 1e-6f), bh = std::max(is.v1 - is.v0, 1e-6f);
         const double uvs = uvArea[p] > 1e-12 ? uvArea[p] : static_cast<double>(bw) * bh;
-        is.scale = area[p] > 0.0 ? static_cast<float>(std::sqrt(area[p] / uvs)) : 0.0f;
+        const double even = area[p] > 0.0 ? std::sqrt(area[p] / uvs) : 0.0;
+        double su = even, sv = even;
+        if (uu[p] > 1e-12 && vv[p] > 1e-12 && even > 0.0) {
+            // Its own proportions (a long strand's tube taller than a short one's), its area kept.
+            const double ratio = (lu[p] / uu[p]) / (lv[p] / vv[p]);
+            if (ratio > 0.0 && std::isfinite(ratio)) {
+                su = even * std::sqrt(ratio);
+                sv = even / std::sqrt(ratio);
+            }
+        }
+        is.scale = static_cast<float>(su);
+        is.scaleV = static_cast<float>(sv);
         if (!(is.scale > 0.0f) || !std::isfinite(is.scale)) is.scale = 1e-6f;
+        if (!(is.scaleV > 0.0f) || !std::isfinite(is.scaleV)) is.scaleV = is.scale;
         is.w = bw * is.scale;
-        is.h = bh * is.scale;
+        is.h = bh * is.scaleV;
         total += static_cast<double>(is.w) * is.h;
         largest = std::max({largest, is.w, is.h});
         placed.push_back(is);
@@ -273,9 +303,8 @@ MeshUvReport layoutMeshUvs(StrandMesh& out, const MeshUvLayout& layout) {
         if (!is) continue;
         const int udim = layout.from + is->tile - kFirstUdim;
         const float tu = static_cast<float>(udim % 10), tv = static_cast<float>(udim / 10);
-        const float k = is->scale * s;
-        nu[static_cast<std::size_t>(uv)] = tu + is->x + (u[static_cast<std::size_t>(uv)] - is->u0) * k;
-        nv[static_cast<std::size_t>(uv)] = tv + is->y + (v[static_cast<std::size_t>(uv)] - is->v0) * k;
+        nu[static_cast<std::size_t>(uv)] = tu + is->x + (u[static_cast<std::size_t>(uv)] - is->u0) * is->scale * s;
+        nv[static_cast<std::size_t>(uv)] = tv + is->y + (v[static_cast<std::size_t>(uv)] - is->v0) * is->scaleV * s;
     }
     m.u = std::move(nu);
     m.v = std::move(nv);

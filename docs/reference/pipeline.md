@@ -450,6 +450,17 @@ utils.copy_graph(groom, ["hair2", "hair3"], guides="keep", maps=False)
   strand UVs** adds a UV set `strandUVs` with every strand in its own cell of a grid. Capped and
   thinned like the curves (`max_strands`); 20,000 strands make a 320,000-face mesh in under a
   second.
+- **To Mesh node UVs** (its UVs section): **UV Mode** Keep (each piece's UVs as made: every scale's
+  plate the whole tile), **Single Tile** or **UDIMs**. Single Tile and UDIMs make every piece (a
+  scale, a strand's tube, an instance) an island of its own, sized by its surface so all share one
+  texel density, packed in rows and never turned: into the 0-1 tile, or across the UDIMs **From**
+  to **To** (they fill as many as they need, as large as they fit), in the order of the
+  **Attributes** picked (the upstream nodes' mappable params, "Scales: Bulge": the first decides,
+  the next where it ties; **Add Attribute** adds another, up to 8). **Texel Density** (2K or 4K
+  maps) sets the 4-pixel padding and the report: pixels per scene unit and scales per tile. The
+  settings are taken only by **Mesh in Scene** and **Export Mesh...** (the node's `uvApplied`), so
+  editing them rebuilds nothing; the report goes to the Script Editor (the live mesh) or the
+  export's message.
 - **Bake Node to Guides...:** a graph node's strands or guides (ToGuides, a Noise on guides, a Scatter...)
   become primary guides of a root group, to brush, mirror and give children (see [Procedural
   guides](nodes-and-fields.md#procedural-guides)). Also on a node's right-click menu in the Graph Editor: **Bake Node to Guides...**.

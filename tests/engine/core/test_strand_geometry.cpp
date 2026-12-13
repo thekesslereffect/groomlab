@@ -2,6 +2,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <memory>
+#include <unordered_map>
 #include <cmath>
 #include <set>
 
@@ -163,4 +166,132 @@ TEST(StrandGeometry, PointsAloneAreTheMeshesPointsAndTheKeyFollowsTheTopology) {
     o.sides = 4;
     EXPECT_NE(strandMeshTopologyKey(s.subset({0, 1, 2}), o), key);
     EXPECT_NE(strandMeshTopologyKey(flatStrands(150, 7), o), strandMeshTopologyKey(flatStrands(150, 6), o));
+}
+
+namespace {
+
+// Each piece's UV box (lowest u, v; highest u, v) of a mesh (by faceFeather).
+std::vector<std::array<float, 4>> pieceBoxes(const StrandMesh& m) {
+    std::vector<std::array<float, 4>> boxes;
+    std::size_t corner = 0;
+    for (std::size_t f = 0; f < m.mesh.faceCounts.size(); ++f) {
+        const auto p = static_cast<std::size_t>(m.mesh.faceFeather[f]);
+        if (boxes.size() <= p) boxes.resize(p + 1, {1e9f, 1e9f, -1e9f, -1e9f});
+        for (int c = 0; c < m.mesh.faceCounts[f]; ++c, ++corner) {
+            const auto uv = static_cast<std::size_t>(m.mesh.faceUVs[corner]);
+            auto& b = boxes[p];
+            b = {std::min(b[0], m.mesh.u[uv]), std::min(b[1], m.mesh.v[uv]), std::max(b[2], m.mesh.u[uv]), std::max(b[3], m.mesh.v[uv])};
+        }
+    }
+    return boxes;
+}
+
+// Strands of different lengths (strand k: 3 + k % 4 points), one piece each.
+StrandSet mixedStrands(std::size_t n) {
+    StrandSet s;
+    for (std::size_t k = 0; k < n; ++k) {
+        std::vector<Vec3f> p;
+        const std::size_t points = 3 + k % 4;
+        for (std::size_t i = 0; i < points; ++i) p.emplace_back(0.1f * i, 0.0f, 0.5f * k);
+        s.addStrand(500 + k, p, std::vector<float>(points, 0.05f), StrandRoot{});
+    }
+    return s;
+}
+
+}  // namespace
+
+TEST(MeshUvLayout, SingleTilePacksEveryPieceWithoutOverlapAtOneTexelDensity) {
+    StrandMeshOptions o = strandMeshOptionsFrom("strands");
+    o.uv = meshUvLayoutFromJson(R"({"mode": "tile", "resolution": 2048})");
+    ASSERT_EQ(o.uv.mode, MeshUvLayout::Mode::Tile);
+    const StrandMesh m = buildStrandMesh(mixedStrands(40), nullptr, o);
+    EXPECT_EQ(m.uvReport.islands, 40u);
+    EXPECT_EQ(m.uvReport.tiles, 1);
+    EXPECT_GT(m.uvReport.pixelsPerUnit, 0.0f);
+    const auto boxes = pieceBoxes(m);
+    ASSERT_EQ(boxes.size(), 40u);
+    for (std::size_t a = 0; a < boxes.size(); ++a) {
+        EXPECT_GE(boxes[a][0], 0.0f);
+        EXPECT_GE(boxes[a][1], 0.0f);
+        EXPECT_LE(boxes[a][2], 1.0f);
+        EXPECT_LE(boxes[a][3], 1.0f);
+        for (std::size_t b = a + 1; b < boxes.size(); ++b) {
+            const bool apart = boxes[a][2] <= boxes[b][0] || boxes[b][2] <= boxes[a][0] || boxes[a][3] <= boxes[b][1] ||
+                               boxes[b][3] <= boxes[a][1];
+            EXPECT_TRUE(apart) << a << " overlaps " << b;
+        }
+    }
+    // One texel density: a strand twice as long, its island twice as tall (v runs along it).
+    const float tall3 = boxes[0][3] - boxes[0][1], tall5 = boxes[2][3] - boxes[2][1];  // 3 and 5 points
+    EXPECT_NEAR(tall5 / tall3, 2.0f, 0.15f);  // (each tube's closed tip: a little more area)
+    // Filled: the islands take a good share of the tile.
+    double used = 0.0;
+    for (const auto& b : boxes) used += static_cast<double>(b[2] - b[0]) * (b[3] - b[1]);
+    EXPECT_GT(used, 0.3);
+}
+
+TEST(MeshUvLayout, UdimsFollowTheAttributesOrderAcrossTheRange) {
+    const StrandSet strands = mixedStrands(200);
+    StrandMeshOptions o = strandMeshOptionsFrom("strands");
+    o.uv = meshUvLayoutFromJson(R"({"mode": "udim", "from": 1011, "to": 1014, "by": ["scales.bulge"]})");
+    ASSERT_EQ(o.uv.mode, MeshUvLayout::Mode::Udim);
+    ASSERT_EQ(o.uv.by.size(), 1u);
+    // The values: the strands' order reversed (the last strand first).
+    auto keys = std::make_shared<std::unordered_map<std::uint64_t, std::vector<float>>>();
+    for (std::size_t k = 0; k < strands.strandCount(); ++k) (*keys)[strands.ids()[k]] = {-static_cast<float>(k)};
+    o.uv.keys = keys;
+    const StrandMesh m = buildStrandMesh(strands, nullptr, o);
+    EXPECT_GE(m.uvReport.tiles, 2);
+    EXPECT_LE(m.uvReport.tiles, 4);
+    const auto boxes = pieceBoxes(m);
+    // Each island in one UDIM of 1011-1014 (u 0-4, v 1-2: the second row), and in the values' order:
+    // a later strand (a lower value) never in a later UDIM than an earlier one.
+    auto udim = [&](std::size_t p) {
+        const int col = static_cast<int>(std::floor(boxes[p][0])), row = static_cast<int>(std::floor(boxes[p][1]));
+        EXPECT_EQ(col, static_cast<int>(std::floor(boxes[p][2] - 1e-6f)));
+        return 1001 + col + 10 * row;
+    };
+    for (std::size_t p = 0; p < boxes.size(); ++p) {
+        EXPECT_GE(udim(p), 1011);
+        EXPECT_LE(udim(p), 1014);
+        if (p > 0) EXPECT_LE(udim(p), udim(p - 1));
+    }
+    EXPECT_EQ(udim(boxes.size() - 1), 1011);
+}
+
+TEST(MeshUvLayout, KeepLeavesTheUvsAndTheSettingsAreTakenAsApplied) {
+    const StrandSet strands = mixedStrands(5);
+    const StrandMesh kept = buildStrandMesh(strands, nullptr, strandMeshOptionsFrom("strands"));
+    EXPECT_TRUE(kept.uvReport.text.empty());
+    EXPECT_EQ(meshUvLayoutFromJson("").mode, MeshUvLayout::Mode::Keep);
+    EXPECT_EQ(meshUvLayoutFromJson(R"({"mode": "keep"})").hash(), 0u);
+    EXPECT_NE(meshUvLayoutFromJson(R"({"mode": "tile"})").hash(), meshUvLayoutFromJson(R"({"mode": "udim"})").hash());
+    // A node's settings as the buttons take them: the attributes shown, in order, the To past From
+    // never before it.
+    const std::string graph = R"({"nodes": [{"name": "toMesh", "type": "ToMesh", "params": {"uvMode": "udim",
+        "udimFrom": 1005, "udimTo": 1002, "texelDensity": "2k", "udimAttributes": 2, "udimBy1": "scales.bulge",
+        "udimBy2": "scales.size", "udimBy3": "scales.gap"}}], "connections": []})";
+    const MeshUvLayout l = meshUvLayoutFromJson(meshUvSettingsJson(graph, "toMesh"));
+    EXPECT_EQ(l.mode, MeshUvLayout::Mode::Udim);
+    EXPECT_EQ(l.from, 1005);
+    EXPECT_EQ(l.to, 1005);
+    EXPECT_EQ(l.resolution, 2048);
+    EXPECT_EQ(l.by, (std::vector<std::string>{"scales.bulge", "scales.size"}));
+    EXPECT_EQ(meshUvSettingsJson(graph, "gone"), "");
+}
+
+TEST(MeshUvLayout, TheAttributesAreTheUpstreamNodesMappableParams) {
+    const std::string graph = R"({"nodes": [{"name": "scatter", "type": "Scatter", "params": {}},
+        {"name": "scales", "type": "Scales", "params": {}}, {"name": "toMesh", "type": "ToMesh", "params": {}},
+        {"name": "after", "type": "Width", "params": {}}],
+        "connections": [{"from": "scatter", "to": "scales", "input": "strands"},
+                        {"from": "scales", "to": "toMesh", "input": "strands"},
+                        {"from": "toMesh", "to": "after", "input": "strands"}]})";
+    const std::string text = meshUvAttributesJson(graph, "toMesh");
+    EXPECT_NE(text.find(R"("key":"scales.bulge")"), std::string::npos) << text;
+    EXPECT_NE(text.find(R"("label":"Scales: Bulge")"), std::string::npos) << text;
+    EXPECT_NE(text.find("scatter."), std::string::npos);
+    EXPECT_EQ(text.find("after."), std::string::npos);  // (downstream: not the mesh's)
+    EXPECT_LT(text.find("scales."), text.find("scatter."));  // nearest first
+    EXPECT_EQ(meshUvAttributesJson(graph, "nope"), "[]");
 }
