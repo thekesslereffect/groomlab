@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 
@@ -242,7 +243,8 @@ TEST(VoronoiScales, TheBulgePeaksAlongTheFlow) {
         return sum / static_cast<double>(mesh->scales.size());
     };
     EXPECT_NEAR(leanOf(0.0), 0.0, 0.05);
-    EXPECT_GT(leanOf(1.0), 0.4);
+    // At 1 the crest well toward the front rim, as if combed down the flow.
+    EXPECT_GT(leanOf(1.0), 0.75);
 }
 
 TEST(VoronoiScales, BevelSoftensTheTopEdgeNoBevelKeepsItSharp) {
@@ -418,6 +420,133 @@ TEST(Scales, SizedByTheNodeAlone) {
         EXPECT_NEAR(pl.y.length(), 1.2f, 1e-4f);   // size times the length, whatever the strand's
         EXPECT_NEAR(pl.x.length(), 0.45f, 1e-4f);  // and times the breadth, whatever its width
     }
+}
+
+// The top's triangles facing into the skin (all three corners above it: the walls' feet and the
+// underside left out): where loops of the top cross each other.
+std::size_t foldedTop(const ScaleMesh& mesh, const std::function<float(const Vec3f&)>& height,
+                      const std::function<Vec3f(const Vec3f&)>& up) {
+    std::size_t folded = 0;
+    for (std::size_t t = 0; t < mesh.triangles.size() / 3; ++t) {
+        const std::uint32_t* tri = &mesh.triangles[3 * t];
+        bool high = true;
+        for (int j = 0; j < 3; ++j) high = high && height(mesh.points[tri[j]]) > 1e-4f;
+        if (!high) continue;
+        const Vec3f a = mesh.points[tri[0]], b = mesh.points[tri[1]], c = mesh.points[tri[2]];
+        const Vec3f n = (b - a).cross(c - a);
+        if (n.length() > 1e-12f && n.normalized().dot(up((a + b + c) / 3.0f)) < -0.05f) ++folded;
+    }
+    return folded;
+}
+
+TEST(VoronoiScales, NoLoopsCrossInCellsBentRoundAPart) {
+    // A winding part and a short one ending in the sheet: cells bent round them, whose rounded
+    // corners once left no middle seeing the whole outline (the dome's rings crossing it).
+    for (const char* type : {"classic", "stretched"}) {
+        for (const double corners : {0.4, 1.0}) {
+            CellGraph cg(3.0, test::makePlane(8, 10.0f), Vec3f{0, 0, -1});
+            std::vector<Vec3f> winding, shortLine;
+            for (int k = 0; k <= 60; ++k) {
+                const float t = static_cast<float>(k) / 60.0f;
+                winding.push_back({5.0f + 2.5f * std::sin(6.0f * t), 0.0f, -0.5f + 11.0f * t});
+            }
+            for (int k = 0; k <= 30; ++k) {
+                const float t = static_cast<float>(k) / 30.0f;
+                shortLine.push_back({1.0f + 4.0f * t, 0.0f, 3.0f + t});
+            }
+            PartSet set;
+            set.parts.push_back(PartSet::fromPoints("winding", winding, *cg.skin));
+            set.parts.push_back(PartSet::fromPoints("short", shortLine, *cg.skin));
+            const auto lines = std::make_shared<const PartLines>(set, *cg.skin);
+            cg.ext.set("parts", PartsPtr(lines), lines->contentHash());
+            auto& p = cg.params();
+            p.set("cellType", std::string(type));
+            p.set("smoothCorners", corners);
+            p.set("bulge", 2.0);
+            p.set("bulgeLean", 1.0);
+            p.set("bevel", 0.6);
+            p.set("thickness", 0.3);
+            const auto mesh = cg.mesh();
+            ASSERT_TRUE(mesh);
+            EXPECT_GT(mesh->scales.size(), 100u);
+            EXPECT_EQ(foldedTop(*mesh, [](const Vec3f& q) { return q.y; }, planeUp), 0u) << type << " corners " << corners;
+        }
+    }
+}
+
+TEST(VoronoiScales, CenterLineAtOneIsOneRowOfCellsAtAnySize) {
+    for (const double size : {0.5, 1.0, 2.5}) {
+        CellGraph cg;
+        auto& p = cg.params();
+        p.set("symmetry", true);
+        p.set("symmetryAxis", std::string("x"));
+        p.set("centerLine", 1.0);
+        p.set("size", size);
+        p.set("gap", 0.0);
+        p.set("smoothCorners", 0.0);
+        const auto mesh = cg.mesh();
+        ASSERT_TRUE(mesh);
+        // Off the line, no cell reaches the plane: a mirrored pair meeting across it would.
+        std::size_t onLine = 0, reaching = 0;
+        for (const ScaleMesh::Scale& sc : mesh->scales) {
+            if (std::abs(sc.origin.x) < 0.02f * sc.x.length()) {
+                ++onLine;
+                continue;
+            }
+            float nearest = 1e9f;
+            for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) nearest = std::min(nearest, std::abs(mesh->points[v].x));
+            reaching += nearest < 0.05f * sc.x.length();
+        }
+        EXPECT_GT(onLine, 5u) << "size " << size;
+        EXPECT_EQ(reaching, 0u) << "size " << size;
+    }
+}
+
+TEST(VoronoiScales, RespectSizeKeepsThePartsGapOneWidth) {
+    // A part along z at x = 5 across the sheet, through cells of size 1 (z below 5) and 2.5 (above).
+    CellGraph cg(3.0, test::makePlane(8, 10.0f), Vec3f{0, 0, -1});
+    std::vector<Vec3f> line;
+    for (int k = 0; k <= 40; ++k) line.push_back({5.0f, 0.0f, -0.5f + 11.0f * static_cast<float>(k) / 40.0f});
+    PartSet set;
+    set.parts.push_back(PartSet::fromPoints("mid", line, *cg.skin));
+    const auto lines = std::make_shared<const PartLines>(set, *cg.skin);
+    cg.ext.set("parts", PartsPtr(lines), lines->contentHash());
+    auto& p = cg.params();
+    MapRef size;
+    size.source = MapRef::Source::Expression;
+    size.name = "$z > 5 ? 1 : 0";
+    size.min = 1.0f;
+    size.max = 2.5f;
+    p.set("size", size);
+    p.set("gap", 0.0);
+    p.set("partsGap", 0.3);
+    // The gap where the cells are small and where they are large: the median, over the cells lining
+    // the part there, of their nearest to it (each side's: half the gap).
+    auto gaps = [&](float* small, float* large) {
+        const auto mesh = cg.mesh();
+        ASSERT_TRUE(mesh);
+        std::vector<float> lo, hi;
+        for (const ScaleMesh::Scale& sc : mesh->scales) {
+            float nearest = 1e9f;
+            for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) nearest = std::min(nearest, std::abs(mesh->points[v].x - 5.0f));
+            if (nearest > 0.6f) continue;  // (not lining it)
+            if (sc.origin.z > 0.5f && sc.origin.z < 4.0f) lo.push_back(nearest);
+            if (sc.origin.z > 6.5f && sc.origin.z < 9.5f) hi.push_back(nearest);
+        }
+        ASSERT_GT(lo.size(), 3u);
+        ASSERT_GT(hi.size(), 1u);
+        std::sort(lo.begin(), lo.end());
+        std::sort(hi.begin(), hi.end());
+        *small = lo[lo.size() / 2];
+        *large = hi[hi.size() / 2];
+    };
+    float small = 0.0f, large = 0.0f;
+    gaps(&small, &large);
+    EXPECT_GT(small, 0.01f);
+    EXPECT_NEAR(large / small, 1.0f, 0.25f) << small << " " << large;
+    p.set("partsGapRespectSize", false);  // a share of the distance across: wider by the larger cells
+    gaps(&small, &large);
+    EXPECT_GT(large / small, 1.6f) << small << " " << large;
 }
 
 }  // namespace

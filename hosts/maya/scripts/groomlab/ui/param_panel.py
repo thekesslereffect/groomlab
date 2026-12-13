@@ -2074,7 +2074,16 @@ class MappableEditor(QtWidgets.QWidget):
         old = self.body
         self.body = QtWidgets.QWidget()
         self.layout().replaceWidget(old, self.body)
-        old.hide()  # gone once the event loop gets to it; until then it must not cover the row
+        # The old fields say nothing more: a value field still holding the keyboard focus would
+        # commit its number as it hides (editingFinished on losing focus), over the map just picked,
+        # and the row would fall back to a value until the node was picked again.
+        self._building = True
+        try:
+            for child in old.findChildren(QtCore.QObject):
+                child.blockSignals(True)
+            old.hide()  # gone once the event loop gets to it; until then it must not cover the row
+        finally:
+            self._building = False
         old.deleteLater()
         getattr(self.panel, "inside_fields", {}).pop(self.spec["name"], None)  # a value's field makes its own
         self._fill(source)
@@ -2194,14 +2203,20 @@ class MappableEditor(QtWidgets.QWidget):
             self.set_field("texture", path)
 
     def set_plain(self, v):
+        if getattr(self, "_building", False) or self.current != "value":
+            return  # (a value field going away as a map takes its place)
         self.value = v
         self.last_plain = v
         self.commit()
 
     def preview_plain(self, v):
+        if getattr(self, "_building", False) or self.current != "value":
+            return  # (a value field going away as a map takes its place)
         self.panel.editor.preview_param(self.node, self.spec["name"], v)
 
     def set_field(self, key, v):
+        if getattr(self, "_building", False) or not isinstance(self.value, dict):
+            return  # (a map's field going away as the row turns back to a value)
         self.value[key] = v
         self.commit()
 

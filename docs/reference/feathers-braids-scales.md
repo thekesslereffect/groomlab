@@ -409,25 +409,33 @@ random size, spin, roll, stack or color, no offset), for you to add.
   past the end between them. A part drawn round to its start is a closed loop. Scraps a part or the skin's edge would cut
   a cell to get no plate.
   `partsGap` (mappable: paint it to open or close the gap along a part) is the gap at a part, a share of the distance between the cells across it as `gap` is
-  between neighbours (0: the two rows meet on the part). `cellType` `classic` (straight edges),
+  between neighbours (0: the two rows meet on the part). With `partsGapRespectSize` (Respect Size, on
+  by default) the gap is one width all along a part, whatever the cells' sizes there: a share of the
+  cells' typical spacing, each side off the part by half of it; off, it is a share of the distance
+  between the two cells across it, so wider where the cells are larger. `cellType` `classic` (straight edges),
   `stretched` (`stretch` times as long along the flow as across) or `organic` (edges wavering by
   `wobble`, both sides of an edge alike, so the cells still fit); `relax` evens them out toward a
   honeycomb (up to 8 Lloyd steps). Each cell is a closed plate: its outline with `smoothCorners` rounded
   (0 sharp to 1 round all the way; edges much shorter than the cell merge into a corner first), a
   wall `thickness` high (over the cell's radius), a top domed by `bulge` (0 by default: flat; its
   outline evenly spaced, its rings rounding off toward a patch of quads at the peak, so no crease
-  runs up from a corner; the patch's corners at the cell's own) leaning along the
-  flow by `bulgeLean` (each ring moved along it, the peak most, the dome's edge not at all; the peak
-  up to the rim, but never so far that the dome folds over; the strands' direction: flow arrows, guides; a Bend after the Flow node combs
-  it its own way), then a
+  runs up from a corner; the patch's corners at the cell's own; the rings scaled about a middle that
+  sees the whole outline, so they never cross it or each other, even in a cell bent round a part)
+  leaning along the flow by `bulgeLean`, as if combed down it: each ring moved along it (the peak
+  most, the dome's edge not at all; never so far that the dome folds over) and the crest carried
+  toward the front edge (at 1, three quarters of the way), the dome's back a long slope and its
+  front a short steep one (the strands' direction: flow arrows, guides; a Bend after the Flow node
+  combs it its own way), then a
   `bevel` cut into the top's edge (0: a sharp edge, sharp normals; above 0 the edge's normals
   soften with it), an underside with a loop inset just inside its edge (holding the edge where it
   meets the skin), laid onto the skin vertex by vertex; colors run from the
   strand's root color in the middle to its tip color at the rim. `gap`, `thickness`,
   `smoothCorners`, `bulge`, `bulgeLean`, `bevel` and `size` are mappable. **Symmetry:** with `symmetry` on, the cells on the
   negative side of `symmetryAxis` mirror those on its positive side (about the plane through the
-  origin); along the plane `centerLine` of the cells sit on it (1: the line is all single cells
-  sitting on it, none pairing across it), the rest pair across it; `symmetryAffect` (mappable, paintable) is where the symmetry
+  origin); along the plane `centerLine` of the cells sit on it, the rest pair across it (1: the line
+  is one row of single cells sitting on it, at any size: every cell near enough to reach the plane
+  sits on it, any gap left in the row is filled, and pairs stay a spacing or more off it, so no pair
+  meets or nearly meets across it); `symmetryAffect` (mappable, paintable) is where the symmetry
   holds (0: random cells there). The cells' mesh is made again only when a cell, the skin or the
   strands' colors change (about 0.1 s per 1,000 cells).
 - **Viewport:** the scales draw as lit meshes in their own colors (DirectX 11 and OpenGL).

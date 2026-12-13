@@ -172,6 +172,7 @@ std::uint64_t InstanceSet::hashInstance(std::uint64_t h, const Instance& i) {
             for (const float v : {i.relax, i.stretch, i.wobble, i.centerLine, i.gap, i.thickness, i.corners, i.bulge, i.bulgeLean, i.bevel, i.affect, i.partsGap}) {
                 h = hashFloat(h, v);
             }
+            if (i.partsGapEven) h = hashCombine(h, 0x9A9Eu);
         }
     }
     return h;

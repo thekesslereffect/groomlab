@@ -450,8 +450,9 @@ public:
                     .in("Cells")
                     .when("shape", {"voronoi"}),
                 ParamSpec{"bulgeLean", 0.5,
-                          "Where the bulge peaks: 0 in the cell's middle, 1 near its rim along the flow (the strands' "
-                          "direction: flow arrows, guides, Bend) (mappable)",
+                          "Where the bulge peaks: 0 in the cell's middle, toward 1 near its rim along the flow (the "
+                          "strands' direction: flow arrows, guides, Bend), its back a long slope and its front a short "
+                          "steep one, as if combed down the flow (mappable)",
                           "fraction"}
                     .range(0, 1)
                     .in("Cells")
@@ -471,6 +472,13 @@ public:
                           "fraction"}
                     .range(0, 1)
                     .named("Parts Gap")
+                    .in("Cells")
+                    .when("respectParts", {"true"}),
+                ParamSpec{"partsGapRespectSize", true,
+                          "Parts Gap looks the same width all along a part, whatever the sizes of the cells either "
+                          "side (a share of the cells' typical spacing); off, it is a share of the distance between "
+                          "the two cells across it, wider beside larger cells"}
+                    .named("Respect Size")
                     .in("Cells")
                     .when("respectParts", {"true"}),
                 ParamSpec{"symmetry", false,
@@ -1008,6 +1016,7 @@ private:
         std::uint8_t cellType = 0;
         std::int8_t symmetryAxis = -1;
         float relax = 0.0f, stretch = 1.0f, wobble = 0.0f, centerLine = 0.0f;
+        bool partsGapEven = false;
         if (scales) {
             const std::string preview = params().getString("preview");
             if (preview != "auto" && preview != "meshes" && preview != "quads") {
@@ -1038,6 +1047,7 @@ private:
                     symmetryAxis = static_cast<std::int8_t>(axisName[0] - 'x');
                     centerLine = static_cast<float>(params().getDouble("centerLine"));
                 }
+                partsGapEven = params().getBool("respectParts") && params().getBool("partsGapRespectSize");
             }
         } else {
             orient = orientFrom(params().getString("orient"));
@@ -1209,6 +1219,7 @@ private:
                         inst.bevel = d.bevel;
                         inst.affect = d.affect;
                         inst.partsGap = d.partsGap;
+                        inst.partsGapEven = partsGapEven;
                     }
                     // The normal the node sees, for a host placing it without the scalp.
                     inst.direction = scalp && scalp->contains(root) ? scalp->normal(root) : Vec3f{0, 1, 0};

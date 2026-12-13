@@ -30,6 +30,9 @@ constexpr float kShortEdge = 0.35f;
 // The bulge's lean at bulgeLean 1: its peak this many times the way from the middle to the rim
 // along the flow (at most: no ring may run past the one round it).
 constexpr float kMostLean = 1.0f;
+// The bulge's crest at bulgeLean 1: this share of the way from the middle to the dome's edge along
+// the flow, its back a long slope and its front a short steep one (combed down the flow).
+constexpr float kMostCrest = 0.75f;
 // The underside's inset loop: this share of the way in from its edge.
 constexpr float kUnderInset = 0.05f;
 
@@ -338,6 +341,9 @@ public:
         }
         // Back in a fixed order (the strands', then the candidates'): the same tiling every time.
         std::sort(sites_.begin(), sites_.end(), [](const Site& a, const Site& b) { return a.cell != b.cell ? a.cell < b.cell : a.id < b.id; });
+        double sum = 0.0;
+        for (const Site& c : sites_) sum += c.spacing;
+        typicalSpacing_ = sites_.empty() ? spacing_ : static_cast<float>(sum / static_cast<double>(sites_.size()));
     }
 
     void symmetrize() {
@@ -346,43 +352,133 @@ public:
         std::vector<Site> out;
         out.reserve(sites_.size() * 2);
         std::vector<Site> sitting;  // the cells sitting on the plane so far
+        auto symmetric = [&](const Site& s) {
+            return unitFloat(hash64(s.id ^ 0x5E3317ull)) < std::clamp(instanceOf(s).affect, 0.0f, 1.0f);
+        };
+        // Site s moved onto the plane, unless one sitting there is too near it (false).
+        auto sit = [&](Site& s) {
+            component(s.p, axis) = 0.0f;
+            snap(s);
+            component(s.p, axis) = 0.0f;
+            for (const Site& o : sitting) {
+                const float apart = kKeep * 0.5f * (s.spacing + o.spacing);
+                if ((o.p - s.p).dot(o.p - s.p) < apart * apart) return false;
+            }
+            s.centered = true;
+            sitting.push_back(s);
+            return true;
+        };
+        // centerLine 1: the line is cells sitting on it and nothing else, whatever their size. Every
+        // cell near enough to the plane that its cell would reach it (within kLineReach of its
+        // spacing) sits on it, nearest first, unless one sitting there already crowds it; then it
+        // goes (within one spacing: it would squeeze in against the line), else it pairs across, a
+        // spacing or more off the plane (a sitting cell between the two).
+        whole_ = settings_.centerLine >= 1.0f - 1e-4f;
+        std::vector<char> sits(sites_.size(), 0), drop(sites_.size(), 0);
+        std::vector<Site> fillers;  // cells made to fill gaps in the row
+        if (whole_) {
+            std::vector<std::size_t> near;
+            for (std::size_t i = 0; i < sites_.size(); ++i) {
+                const Site& s = sites_[i];
+                if (symmetric(s) && std::abs(component(s.p, axis)) < kLineReach * s.spacing) near.push_back(i);
+            }
+            std::sort(near.begin(), near.end(), [&](std::size_t a, std::size_t b) {
+                const float da = std::abs(component(sites_[a].p, axis)) / sites_[a].spacing;
+                const float db = std::abs(component(sites_[b].p, axis)) / sites_[b].spacing;
+                return da != db ? da < db : sites_[a].id < sites_[b].id;
+            });
+            for (const std::size_t i : near) {
+                Site moved = sites_[i];
+                if (sit(moved)) {
+                    sites_[i] = moved;
+                    sits[i] = 1;
+                } else if (std::abs(component(sites_[i].p, axis)) < kLinePairApart * sites_[i].spacing) {
+                    drop[i] = 1;
+                }
+            }
+            // Gaps left in the row (no cell happened near the plane there): a cell farther off whose
+            // place on the line is nearer it than any sitting cell (it and its mirror would meet
+            // there) sits on the line instead, nearest first.
+            std::vector<std::size_t> rest;
+            for (std::size_t i = 0; i < sites_.size(); ++i) {
+                const Site& s = sites_[i];
+                if (!sits[i] && !drop[i] && symmetric(s) && std::abs(component(s.p, axis)) < kLineFill * s.spacing) rest.push_back(i);
+            }
+            std::sort(rest.begin(), rest.end(), [&](std::size_t a, std::size_t b) {
+                const float da = std::abs(component(sites_[a].p, axis)) / sites_[a].spacing;
+                const float db = std::abs(component(sites_[b].p, axis)) / sites_[b].spacing;
+                return da != db ? da < db : sites_[a].id < sites_[b].id;
+            });
+            Vec3f axisDir{0.0f, 0.0f, 0.0f};
+            component(axisDir, axis) = 1.0f;
+            for (const std::size_t i : rest) {
+                const Site& s = sites_[i];
+                const float off = std::max(std::abs(component(s.p, axis)), kLinePairApart * s.spacing);
+                // The line about the place across from it (along the line on the skin), each point
+                // looked at a little off the plane (kLineMargin of its spacing, toward it): nearer it
+                // (as a pair would be, off the plane by `off`) than any sitting cell? Then the pair
+                // would meet across the line there, or nearly (the row pinched to a sliver between).
+                const float margin = std::min(kLineMargin * s.spacing, off);
+                Vec3f q = s.p;
+                component(q, axis) = 0.0f;
+                Vec3f along = axisDir.cross(s.n);
+                along = along.length() > 1e-6f ? along.normalized() : s.along;
+                // Where one is: the cell itself sits there if it can (across from it), else a new
+                // cell of its own fills that place.
+                std::uint64_t made = 0;
+                for (const float t : {0.0f, -0.5f, 0.5f, -1.0f, 1.0f}) {
+                    const Vec3f w = q + along * (t * off);
+                    const float mine = (w - q).dot(w - q) + (off - margin) * (off - margin);  // squared, from it
+                    bool nearest = true;
+                    for (const Site& o : sitting) nearest = nearest && (o.p - w).dot(o.p - w) + margin * margin > mine;
+                    if (!nearest) continue;
+                    if (!sits[i]) {
+                        Site moved = s;
+                        moved.p = w;
+                        if (sit(moved)) {
+                            sites_[i] = moved;
+                            sits[i] = 1;
+                            continue;
+                        }
+                    }
+                    Site filler = s;
+                    filler.p = w;
+                    filler.id = hashCombine(s.id, 0x7111ull + made++);
+                    if (sit(filler)) fillers.push_back(filler);
+                }
+            }
+        }
         // The band along the plane whose cells may sit on it, in the cells' own spacings: half of
-        // one up to a centerLine of 0.5, a whole one at 1 (the line all cells sitting on it, no pair
-        // left near enough to meet across it).
+        // one up to a centerLine of 0.5, a whole one at 1.
         const float bandShare = 0.5f + std::max(0.0f, std::min(settings_.centerLine, 1.0f) - 0.5f);
-        for (Site s : sites_) {
-            const InstanceSet::Instance& inst = instanceOf(s);
-            const bool symmetric = unitFloat(hash64(s.id ^ 0x5E3317ull)) < std::clamp(inst.affect, 0.0f, 1.0f);
-            if (!symmetric) {
+        const float pairApart = whole_ ? kLinePairApart : kPairApart;
+        for (std::size_t i = 0; i < sites_.size(); ++i) {
+            Site s = sites_[i];
+            if (!symmetric(s)) {
                 out.push_back(s);
                 continue;
             }
+            if (sits[i]) {
+                out.push_back(s);
+                continue;
+            }
+            if (drop[i]) continue;
             const float a = component(s.p, axis);
             // Along the plane, either side: on it (centerLine of them; one where two would crowd),
             // else a pair across it far enough apart to make two whole cells, never two slivers.
-            if (std::abs(a) < bandShare * s.spacing && unitFloat(hash64(s.id ^ 0xCE47E5ull)) < settings_.centerLine) {
-                component(s.p, axis) = 0.0f;
-                snap(s);
-                component(s.p, axis) = 0.0f;
-                bool crowded = false;
-                for (const Site& o : sitting) {
-                    const float apart = kKeep * 0.5f * (s.spacing + o.spacing);
-                    crowded = crowded || (o.p - s.p).dot(o.p - s.p) < apart * apart;
-                }
-                if (crowded) continue;
-                s.centered = true;
-                sitting.push_back(s);
-                out.push_back(s);
+            if (!whole_ && std::abs(a) < bandShare * s.spacing && unitFloat(hash64(s.id ^ 0xCE47E5ull)) < settings_.centerLine) {
+                if (sit(s)) out.push_back(s);
                 continue;
             }
             if (a < 0.0f) continue;  // its place taken by a mirror of the other side's
-            if (a < kPairApart * s.spacing) {
-                component(s.p, axis) = kPairApart * s.spacing;
+            if (a < pairApart * s.spacing) {
+                component(s.p, axis) = pairApart * s.spacing;
                 snap(s);
             }
             out.push_back(s);
             out.push_back(mirrorOf(s, static_cast<std::int64_t>(out.size() - 1)));
         }
+        out.insert(out.end(), fillers.begin(), fillers.end());
         sites_ = std::move(out);
     }
 
@@ -407,7 +503,7 @@ public:
                 if (s.partner >= 0) continue;
                 s.p = moved[i];
                 if (axis >= 0 && s.centered) component(s.p, axis) = 0.0f;
-                if (axis >= 0 && hasMirror(i)) component(s.p, axis) = std::max(component(s.p, axis), kPairApart * s.spacing);
+                if (axis >= 0 && hasMirror(i)) component(s.p, axis) = std::max(component(s.p, axis), (whole_ ? kLinePairApart : kPairApart) * s.spacing);
                 snap(s);
                 if (axis >= 0 && s.centered) component(s.p, axis) = 0.0f;
             }
@@ -465,17 +561,42 @@ public:
         // line's end, but for the line's own rows, which see its line carried on straight past
         // it, so the two rows' last cells meet along that), partsGap of the way to them off them, as a neighbour's gap (a share of the
         // distance between the two cells across it: twice this one's to the part).
-        const float keep = 1.0f - (gaps ? std::clamp(inst.partsGap, 0.0f, 1.0f) : 0.0f);
+        const float partsGap = gaps ? std::clamp(inst.partsGap, 0.0f, 1.0f) : 0.0f;
+        // Respect Size: the gap one width all along the part, whatever the cells' sizes either side:
+        // each side off it by half of partsGap of the cells' typical spacing (most of the way to the
+        // site at most), as a part between two cells of that spacing has it without.
+        const float even = inst.partsGapEven ? 0.5f * partsGap * typicalSpacing_ : -1.0f;
+        auto keepAt = [&](float l) {  // the share of distance l to a part the cell keeps
+            if (even < 0.0f) return 1.0f - partsGap;
+            return l > 0.0f ? std::max(1.0f - even / l, 0.05f) : 1.0f;
+        };
         // Past a line's end: cut square to its end point (partsGap of the way to it off it), the
         // line left behind that.
         for (const P2& e : pastEnds) {
             const float l = std::hypot(e[0], e[1]);
-            if (l > 1e-6f * s.spacing && !poly.empty()) clip(poly, e[0] / l, e[1] / l, keep * l, scratch);
+            if (l > 1e-6f * s.spacing && !poly.empty()) clip(poly, e[0] / l, e[1] / l, keepAt(l) * l, scratch);
         }
         if (!cuts.empty() && !poly.empty()) {
             std::vector<std::array<P2, 2>> seen;
             seen.reserve(cuts.size());
-            for (const Cut& cut : cuts) seen.push_back({P2{cut.a[0] * keep, cut.a[1] * keep}, P2{cut.b[0] * keep, cut.b[1] * keep}});
+            for (const Cut& cut : cuts) {
+                if (even < 0.0f) {
+                    const float keep = keepAt(1.0f);
+                    seen.push_back({P2{cut.a[0] * keep, cut.a[1] * keep}, P2{cut.b[0] * keep, cut.b[1] * keep}});
+                    continue;
+                }
+                // Moved square to itself toward the site by `even`, and carried on past both its ends
+                // as far (the pieces of a curve still meet where it turns).
+                const float ex = cut.b[0] - cut.a[0], ey = cut.b[1] - cut.a[1], l = std::hypot(ex, ey);
+                if (l <= 1e-12f) continue;
+                const float tx = ex / l, ty = ey / l;
+                const float line = cut.a[0] * ty - cut.a[1] * tx;  // the site's side: the line's distance, signed
+                const float distance = std::abs(line);
+                const float h = std::min(even, 0.95f * distance);
+                const float nx = line > 0.0f ? -ty : ty, ny = line > 0.0f ? tx : -tx;  // toward the site
+                seen.push_back({P2{cut.a[0] + nx * h - tx * h, cut.a[1] + ny * h - ty * h},
+                                P2{cut.b[0] + nx * h + tx * h, cut.b[1] + ny * h + ty * h}});
+            }
             seenFromOrigin(poly, seen, 1e-6f * s.spacing, scratch);
         }
         if (poly.size() < 3) return false;
@@ -502,6 +623,11 @@ public:
 
 private:
     static constexpr float kPairApart = 0.3f;  // a mirrored pair's least distance from the plane, in spacings
+    static constexpr float kLineReach = 1.5f;      // centerLine 1: cells this near the plane (in spacings) sit on it
+    static constexpr float kLinePairApart = 1.0f;  // centerLine 1: a pair's least distance from the plane
+    static constexpr float kLineFill = 3.0f;       // centerLine 1: cells this near may fill a gap in the row
+    static constexpr float kLineMargin = 0.25f;    // centerLine 1: how near the line (in spacings) a pair may come
+    bool whole_ = false;  // centerLine 1: the line all cells sitting on it
     static constexpr float kRelaxSteps = 8.0f;
     static constexpr float kBound = 1.2f;
     static constexpr int kBoundSides = 16;
@@ -513,6 +639,7 @@ private:
     std::vector<Site> sites_;
     PointIndex index_;
     float spacing_ = 1.0f;  // the sites' typical distance to their nearest neighbours
+    float typicalSpacing_ = 1.0f;  // the cells' mean spacing (their sizes times spacing_)
 
     static constexpr float kLeastSize = 0.2f;     // sizes are held between these
     static constexpr float kMostSize = 20.0f;
@@ -1053,45 +1180,84 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
     Poly cell;
     if (!tiling.polygon(i, true, &cell)) return;
     const int steps = inst.cellType == 2 ? 2 : 5;
-    Poly outline = rounded(cell, inst.corners, steps);
-    // A mesh's top: the outline even (4 x side points), for its rings and the peak's patch.
+    Poly outline;
     int side = 0;
-    if (!flat && outline.size() >= 3) {
-        const float area0 = areaOf(outline, nullptr);
-        if (area0 <= 0.0f) return;
-        outline = evenOutline(outline, std::sqrt(area0 / kPi), &side);
-    }
-    P2 c;
-    const float area = areaOf(outline, &c);
-    if (area <= 0.0f || outline.size() < 3) return;
-    // A scrap (a cell cut to a sliver at a part or the skin's edge): no plate.
-    if (area < 0.1f * kPi * 0.25f * s.spacing * s.spacing) return;
-    const std::size_t m = outline.size();
-    // A cell bent round a part (its outline turning back somewhere): its rings no rounder than it.
+    P2 c{0.0f, 0.0f};
+    float area = 0.0f;
+    std::size_t m = 0;
     bool bent = false;
-    for (std::size_t k = 0; k < m && !bent; ++k) {
-        const P2& a = outline[k];
-        const P2& b = outline[(k + 1) % m];
-        const P2& d = outline[(k + 2) % m];
-        const float ux = b[0] - a[0], uy = b[1] - a[1], vx = d[0] - b[0], vy = d[1] - b[1];
-        const float lengths = std::hypot(ux, uy) * std::hypot(vx, vy);
-        bent = lengths > 0.0f && (ux * vy - uy * vx) < -0.17f * lengths;  // turning back more than ~10 degrees
-    }
-    // The middle the rings shrink to: the centroid; for a cell bent round a part (not seen whole
-    // from its centroid) the nearest point to it on the way from the site, which sees all of it.
-    {
-        float most = 1.0f;
-        for (std::size_t k = 0; k < m && most >= 0.0f; ++k) {
+    // The outline (corners rounded by `corners`) and the middle its rings shrink to. Each ring is the
+    // outline scaled about the middle, so the middle must see the whole outline from inside it (a
+    // star's centre): else the rings cross each other and the outline. The centroid, or for a cell
+    // bent round a part (not seen whole from its centroid) the nearest point to it on the way from
+    // the site; where that still misses some of it, the middle of the outline's kernel (the points
+    // that see all of it). False: no middle sees all of it.
+    auto shape = [&](float corners) {
+        outline = rounded(cell, corners, steps);
+        // A mesh's top: the outline even (4 x side points), for its rings and the peak's patch.
+        side = 0;
+        if (!flat && outline.size() >= 3) {
+            const float area0 = areaOf(outline, nullptr);
+            if (area0 <= 0.0f) return false;
+            outline = evenOutline(outline, std::sqrt(area0 / kPi), &side);
+        }
+        area = areaOf(outline, &c);
+        m = outline.size();
+        if (area <= 0.0f || m < 3) return false;
+        // A cell bent round a part (its outline turning back somewhere): its rings no rounder than it.
+        bent = false;
+        for (std::size_t k = 0; k < m && !bent; ++k) {
             const P2& a = outline[k];
             const P2& b = outline[(k + 1) % m];
-            const float ex = b[0] - a[0], ey = b[1] - a[1];
-            if (ex * ex + ey * ey <= 0.0f) continue;
-            const float f0 = ex * (-a[1]) - ey * (-a[0]), f1 = ex * (c[1] - a[1]) - ey * (c[0] - a[0]);
-            if (f1 >= 0.0f) continue;
-            most = f0 > 0.0f ? std::min(most, f0 / (f0 - f1)) : -1.0f;
+            const P2& d = outline[(k + 2) % m];
+            const float ux = b[0] - a[0], uy = b[1] - a[1], vx = d[0] - b[0], vy = d[1] - b[1];
+            const float lengths = std::hypot(ux, uy) * std::hypot(vx, vy);
+            bent = lengths > 0.0f && (ux * vy - uy * vx) < -0.17f * lengths;  // turning back more than ~10 degrees
         }
-        if (most >= 0.0f && most < 1.0f) c = {c[0] * 0.9f * most, c[1] * 0.9f * most};
-    }
+        {
+            float most = 1.0f;
+            for (std::size_t k = 0; k < m && most >= 0.0f; ++k) {
+                const P2& a = outline[k];
+                const P2& b = outline[(k + 1) % m];
+                const float ex = b[0] - a[0], ey = b[1] - a[1];
+                if (ex * ex + ey * ey <= 0.0f) continue;
+                const float f0 = ex * (-a[1]) - ey * (-a[0]), f1 = ex * (c[1] - a[1]) - ey * (c[0] - a[0]);
+                if (f1 >= 0.0f) continue;
+                most = f0 > 0.0f ? std::min(most, f0 / (f0 - f1)) : -1.0f;
+            }
+            if (most >= 0.0f && most < 1.0f) c = {c[0] * 0.9f * most, c[1] * 0.9f * most};
+        }
+        const float least = 1e-4f * std::sqrt(area / kPi);  // (a point on an edge's line: not inside)
+        auto sees = [&](const P2& q) {
+            for (std::size_t k = 0; k < m; ++k) {
+                const P2& a = outline[k];
+                const P2& b = outline[(k + 1) % m];
+                const float ex = b[0] - a[0], ey = b[1] - a[1], l = std::hypot(ex, ey);
+                if (l <= 0.0f) continue;
+                if ((ex * (q[1] - a[1]) - ey * (q[0] - a[0])) / l < least) return false;
+            }
+            return true;
+        };
+        if (sees(c)) return true;
+        Poly kernel = outline, scratch;
+        for (std::size_t k = 0; k < m && kernel.size() >= 3; ++k) {
+            const P2& a = outline[k];
+            const P2& b = outline[(k + 1) % m];
+            const float ex = b[0] - a[0], ey = b[1] - a[1], l = std::hypot(ex, ey);
+            if (l <= 0.0f) continue;
+            // Left of each edge (the outline runs counter-clockwise), a little in.
+            clip(kernel, ey / l, -ex / l, (ey * a[0] - ex * a[1]) / l - 2.0f * least, scratch);
+        }
+        P2 middle;
+        if (kernel.size() < 3 || areaOf(kernel, &middle) <= 0.0f || !sees(middle)) return false;
+        c = middle;
+        return true;
+    };
+    // A rounded outline no middle sees whole (its corners' curves cutting in where a cell is bent
+    // round a part): the cell's own outline, which its site sees whole.
+    if (!shape(inst.corners) && !(inst.corners > 0.0f && shape(0.0f)) && (area <= 0.0f || m < 3)) return;
+    // A scrap (a cell cut to a sliver at a part or the skin's edge): no plate.
+    if (area < 0.1f * kPi * 0.25f * s.spacing * s.spacing) return;
     const float rho = std::sqrt(area / kPi);
     // The dome's rings: the outline at its rim, rounder toward its peak (there an ellipse of the
     // cell's own spread), so no crease runs up the dome from a corner.
@@ -1529,6 +1695,32 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
         fan(inset, middle(0.0f, 2), true);
     }
 
+    // The dome combed down the flow: its crest moved from the middle toward the dome's front edge
+    // (local +y), bulgeLean x kMostCrest of the way, its height along each way out from the crest
+    // falling as the dome's does from its middle (a long back, a short steep front), the dome's edge
+    // where it was. On the rings' disc (ring s, its place k: s times the way to that place on the
+    // outline; the dome's edge at s = domeTop).
+    const float crest = bulge > 0.0f ? std::clamp(inst.bulgeLean, 0.0f, 1.0f) * kMostCrest * domeTop : 0.0f;
+    auto heightOf = [&](const Vertex& v) {
+        if (crest <= 0.0f || v.group != 0 || v.s >= domeTop) return v.z;
+        P2 way{0.0f, 0.0f};
+        if (v.placed) {
+            way = {v.xy[0] - c[0], v.xy[1] - c[1]};
+        } else if (v.k >= 0) {
+            const auto k = static_cast<std::size_t>(v.k);
+            const P2& a = toward[k];
+            const P2& b = toward[(k + 1) % m];
+            way = {a[0] + (b[0] - a[0]) * v.f, a[1] + (b[1] - a[1]) * v.f};
+        }
+        const float l = std::hypot(way[0], way[1]);
+        const float qx = l > 0.0f ? v.s * way[0] / l : 0.0f, qy = l > 0.0f ? v.s * way[1] / l : 0.0f;
+        // From the crest (0, crest) out through q to the dome's edge (the circle of radius domeTop).
+        const float dx = qx, dy = qy - crest, d = std::hypot(dx, dy);
+        if (d <= 1e-12f) return domeAt(0.0f);
+        const float py = crest * dy / d;  // the crest . the way out
+        const float out = -py + std::sqrt(std::max(py * py - crest * crest + domeTop * domeTop, 0.0f));
+        return domeAt(out > 0.0f ? domeTop * std::min(d / out, 1.0f) : domeTop);
+    };
     // Normals on the plane (area-weighted, per group: each vertex its own group's faces).
     auto local = [&](const Vertex& v) {
         const float shift = v.group == 2 ? 0.0f : leanAt(v.s);  // (the underside: never)
@@ -1547,7 +1739,7 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
                 base = {base[0] + (on[0] - base[0]) * v.f, base[1] + (on[1] - base[1]) * v.f};
             }
         }
-        return Vec3f{base[0], base[1] + shift, v.z};
+        return Vec3f{base[0], base[1] + shift, heightOf(v)};
     };
     const std::size_t count = verts.size();
     std::vector<Vec3f> at(count), flatNormals(count, Vec3f{0, 0, 0});
