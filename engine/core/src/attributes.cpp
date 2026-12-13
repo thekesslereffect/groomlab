@@ -69,6 +69,16 @@ bool shown(const Operator& op, const std::vector<ParamSpec>& specs, const ParamS
         const std::string text = conditionText(value);
         for (const std::string& v : spec.showWhen.in) holds = holds || v == text;
     }
+    if (holds && !spec.showWhen.alsoParam.empty()) {
+        const ParamSpec* also = nullptr;
+        for (const ParamSpec& s : specs) {
+            if (s.name == spec.showWhen.alsoParam) also = &s;
+        }
+        if (also) {
+            const std::string text = conditionText(op.params().has(also->name) ? op.params().get(also->name) : also->defaultValue);
+            holds = std::find(spec.showWhen.alsoIn.begin(), spec.showWhen.alsoIn.end(), text) != spec.showWhen.alsoIn.end();
+        }
+    }
     return holds && shown(op, specs, *other, depth + 1);
 }
 

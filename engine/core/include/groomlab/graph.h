@@ -328,6 +328,10 @@ struct ParamCondition {
     // (instancePrototypeNames: Scales' share of each prototype while the list names it). JSON
     // {"param", "names"}.
     std::optional<int> names;
+    // And (when `alsoParam` is set) that param holds one of `alsoIn` too (Scales' share of a placing
+    // mesh: while the list names it and the order is random). JSON "and": {"param", "in"}.
+    std::string alsoParam;
+    std::vector<std::string> alsoIn;
 
     bool empty() const { return param.empty(); }
 };
@@ -551,6 +555,13 @@ struct ParamSpec {
         s.showWhen.param = std::move(param);
         s.showWhen.in.clear();
         s.showWhen.names = count;
+        return s;
+    }
+    // Shown only while `param` holds one of `values` as well (ParamCondition::alsoParam).
+    ParamSpec alsoWhen(std::string param, std::vector<std::string> values) const {
+        ParamSpec s = *this;
+        s.showWhen.alsoParam = std::move(param);
+        s.showWhen.alsoIn = std::move(values);
         return s;
     }
     // Labelled by item `index` of the list text param `param` names (labelFrom).

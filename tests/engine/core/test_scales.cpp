@@ -773,6 +773,46 @@ TEST(Scales, PlacingMeshPickedByShares) {
     EXPECT_EQ(pickPlacingMesh(1, true, {0.0f}, 0.5f), 0);
 }
 
+// Cycle (the Order's default): each scale placed takes the list's next mesh, round it.
+TEST(Scales, PlacingCyclesTheMeshes) {
+    const MeshPtr plane = test::makePlane(8, 4.0f);
+    ToolView view;
+    view.hostRay = [](float x, float y, Vec3f& origin, Vec3f& direction) {
+        origin = {x / 100.0f, 10.0f, 4.0f - y / 100.0f};
+        direction = {0, -1, 0};
+        return true;
+    };
+    PlacingSettings settings;
+    settings.meshes = 3;
+    ScalePlacingTool tool;
+    std::string placed = "[]";
+    for (int k = 0; k < 4; ++k) {
+        ASSERT_TRUE(tool.press(view, *plane, 50.0f + 60.0f * static_cast<float>(k), 200, false));
+        placed = tool.release(*plane, placed, settings);
+    }
+    const std::vector<PlacedScale> scales = placedScalesFromJson(placed);
+    ASSERT_EQ(scales.size(), 4u);
+    EXPECT_EQ(scales[0].mesh, 0);
+    EXPECT_EQ(scales[1].mesh, 1);
+    EXPECT_EQ(scales[2].mesh, 2);
+    EXPECT_EQ(scales[3].mesh, 0);
+}
+
+// A placing mesh's share shows only while the order is random (two conditions: "and").
+TEST(Scales, PlacingSharesShowWhenRandom) {
+    auto op = OperatorRegistry::instance().create(op::kScales);
+    nlohmann::json params = nlohmann::json::array();
+    for (const ParamSpec& spec : op->paramSpecs()) params.push_back(nlohmann::json::parse(paramSpecJson(spec)));
+    nlohmann::json values = {{"shape", "plates"}, {"placeMeshes", "a b"}, {"placeOrder", "cycle"}};
+    auto valueOf = [&](const std::string& n) { return values.contains(n) ? values[n] : nlohmann::json(); };
+    EXPECT_TRUE(paramShown(params, "placeOrder", valueOf));
+    EXPECT_TRUE(paramShown(params, "placeTilt", valueOf));
+    EXPECT_FALSE(paramShown(params, "placeShare1", valueOf));
+    values["placeOrder"] = "random";
+    EXPECT_TRUE(paramShown(params, "placeShare1", valueOf));
+    EXPECT_FALSE(paramShown(params, "placeShare3", valueOf));
+}
+
 // The Scales node's Manual Placement shows last, after Advanced, its placed scales no row.
 TEST(Scales, ManualPlacementIsTheLastSection) {
     auto op = OperatorRegistry::instance().create(op::kScales);

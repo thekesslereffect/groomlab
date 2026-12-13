@@ -79,7 +79,7 @@ std::vector<Vec3f> placedScaleOutline(const ScalpMesh& scalp, const PlacedScale&
 // What the placing tool reads of its Scales node.
 struct PlacingSettings {
     int meshes = 1;              // the meshes it places (placeMeshes, else the node's prototypes)
-    bool random = false;         // placeRandom
+    bool random = false;         // placeOrder "random" (else cycle: each the list's next)
     std::vector<float> shares;   // placeShare1..: each mesh's weight
     float breadthRatio = 0.6f;   // the node's breadth over its length (the preview's footprint)
     float firstLength = 1.0f;    // a click before any drag: the node's plate length

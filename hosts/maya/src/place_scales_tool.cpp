@@ -115,8 +115,8 @@ bool PlaceScalesContext::readNode(std::string* placed, PlacingSettings* settings
     meshes.erase(std::remove_if(meshes.begin(), meshes.end(), [](const std::string& m) { return m.empty(); }), meshes.end());
     if (meshes.empty()) meshes = instancePrototypeNames(text("prototype"));
     settings->meshes = std::max<int>(1, static_cast<int>(meshes.size()));
-    const auto random = params.find("placeRandom");
-    settings->random = random != params.end() && random->is_boolean() ? random->get<bool>() : defaults->params().getBool("placeRandom");
+    const auto order = params.find("placeOrder");
+    settings->random = (order != params.end() && order->is_string() ? order->get<std::string>() : defaults->params().getString("placeOrder")) == "random";
     settings->shares.clear();
     for (int i = 0; i < 8; ++i) settings->shares.push_back(static_cast<float>(number(("placeShare" + std::to_string(i + 1)).c_str())));
     const bool byNode = text("sizeBy") == "node";

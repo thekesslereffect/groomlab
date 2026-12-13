@@ -385,6 +385,11 @@ json specOfNode(const json& node) {
                         const auto on = exposedAs.find(nodeName + "." + when.value("param", std::string()));
                         if (on != exposedAs.end()) when["param"] = on->second.front();
                         else exposedSpec.erase("showWhen");
+                        if (exposedSpec.contains("showWhen") && when.contains("and")) {
+                            const auto also = exposedAs.find(nodeName + "." + when["and"].value("param", std::string()));
+                            if (also != exposedAs.end()) when["and"]["param"] = also->second.front();
+                            else when.erase("and");
+                        }
                     }
                     spec["params"].push_back(exposedSpec);
                 }

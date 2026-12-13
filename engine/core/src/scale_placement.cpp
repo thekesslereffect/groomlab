@@ -326,7 +326,10 @@ std::string ScalePlacingTool::release(const ScalpMesh& scalp, const std::string&
     }
     s.id = nextPlacedScaleId(scales);
     const float draw = unitFloat(hash64(s.id ^ settings.seed ^ 0x9ACE5EEDull));
-    s.mesh = pickPlacingMesh(std::max(settings.meshes, 1), settings.random, settings.shares, draw);
+    // Cycle: the mesh after the last placed one's (round the list); random: by the shares.
+    const int count = std::max(settings.meshes, 1);
+    const int next = scales.empty() ? 0 : (std::max(scales.back().mesh, 0) + 1) % count;
+    s.mesh = pickPlacingMesh(count, settings.random, settings.shares, draw, next);
     scales.push_back(s);
     return placedScalesJson(scales, scalp.topologyHash());
 }

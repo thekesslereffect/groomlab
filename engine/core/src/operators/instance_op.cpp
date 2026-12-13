@@ -528,10 +528,12 @@ public:
                                 .in(kPlacing)
                                 .last()
                                 .when("shape", {"plates"}));
-            specs.push_back(ParamSpec{"placeRandom", false,
-                                      "Each scale the tool places takes one of the meshes at random, by their shares "
-                                      "(off: the first mesh)"}
-                                .named("Randomize")
+            specs.push_back(ParamSpec{"placeOrder", std::string("cycle"),
+                                      "Which mesh each scale the tool places takes: cycle (the list in order, one "
+                                      "after another) or random (by their shares)",
+                                      "", {"cycle", "random"}}
+                                .named("Order")
+                                .choicesNamed({"Cycle", "Randomize"})
                                 .in(kPlacing)
                                 .last()
                                 .whenNames("placeMeshes", 2));
@@ -546,8 +548,20 @@ public:
                                     .labelledBy("placeMeshes", i)
                                     .in(kPlacing)
                                     .last()
-                                    .whenNames("placeMeshes", std::max(i + 1, 2)));
+                                    .whenNames("placeMeshes", std::max(i + 1, 2))
+                                    .alsoWhen("placeOrder", {"random"}));
             }
+            specs.push_back(ParamSpec{"placeTilt", 0.0,
+                                      "Degrees the placed scales' tips turn up off the skin, over the angle the "
+                                      "scattered ones rest at (Tile and Lift); they lie over the scattered ones "
+                                      "without tipping further to clear them",
+                                      "angle"}
+                                .range(-30, 80)
+                                .soft(0, 45)
+                                .named("Tilt")
+                                .in(kPlacing)
+                                .last()
+                                .when("shape", {"plates"}));
             specs.push_back(ParamSpec{"placed", std::string("[]"),
                                       "The scales placed by hand: [[face, u, v, angle, length, mesh, id], ...] on the "
                                       "scalp's triangles (set by the placing tool)"}
@@ -734,6 +748,7 @@ private:
                 return f.maximum();
             }
         };
+        const float placeTilt = static_cast<float>(params().getDouble("placeTilt"));
         auto anchors = std::make_shared<StrandSet>();
         const std::uint64_t salt = seed ^ 0x9A1ACED5CA1Eull;
         for (const PlacedScale& p : placed) {
@@ -745,7 +760,6 @@ private:
             anchors->addStrand(anchor, {base, base + dir * p.length}, {}, p.root);
             const float ratio = sizeByNode ? std::max(at(*fields[8], p.root), 0.0f) / std::max(at(*fields[7], p.root), 1e-6f)
                                            : std::max(at(*fields[1], p.root), 0.0f);
-            const float tiltDegrees = std::clamp(at(*fields[6], p.root), 0.0f, 80.0f);
             InstanceSet::Instance inst;
             inst.strand = anchor;
             inst.id = hashCombine(anchor, 0x91ACEDull);
@@ -764,10 +778,13 @@ private:
             inst.conform = conform;
             inst.preview = previewCode;
             inst.material = materialIndex;
-            inst.lift = at(*fields[3], p.root) * kDegrees;
+            // Their own tilt over the scattered ones' rest (lift), none from stacking: on top of them.
+            inst.lift = (at(*fields[3], p.root) + placeTilt) * kDegrees;
+            inst.handPlaced = true;
+            inst.placedTilt = placeTilt * kDegrees;
             inst.tile = std::max(at(*fields[4], p.root), 0.0f);
             inst.stack = std::clamp(at(*fields[5], p.root), 0.0f, 1.0f);
-            inst.maxTilt = std::abs(tiltDegrees - 35.0f) < 1e-3f ? 0.7f : std::tan(tiltDegrees * kDegrees);
+            inst.maxTilt = 0.0f;
             inst.followStrand = false;
             inst.aimRoot = aimRoot;
             // As long as it was drawn (not times the node's size), the breadth in the node's proportions.

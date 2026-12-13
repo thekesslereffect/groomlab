@@ -399,8 +399,9 @@ class ParamPanel(QtWidgets.QScrollArea):
         if not section or name is None or not self.editor.groom:
             return None
         table = self.node_action_table(name)
-        items = [item for item in definitions.resolve(definitions.get("graph/nodeActions")["items"],
-                                                      self.node_action_state(name))
+        # Every one the section lists (its "needs" not read): one whose needs fail shows disabled,
+        # enabled again as the node changes (refresh_section_actions) without the panel rebuilt.
+        items = [item for item in definitions.resolve(definitions.get("graph/nodeActions")["items"], None)
                  if item["kind"] == "action" and (item.get("entry") or {}).get("section") == section
                  and item["id"] in table]
         if not items:
@@ -411,8 +412,10 @@ class ParamPanel(QtWidgets.QScrollArea):
         row.setContentsMargins(0, theme.px(2), 0, theme.px(2))
         row.setSpacing(theme.px(6))
         self.place_button = None
+        self.section_buttons = getattr(self, "section_buttons", None) or {}
         for item in items:
             button = QtWidgets.QPushButton(item["label"])
+            self.section_buttons[item["id"]] = button
             button.setObjectName("nodeAction_" + item["label"].replace(" ", "").replace(".", ""))
             button.setToolTip(item["tip"])
             if item.get("checkable"):
@@ -424,7 +427,21 @@ class ParamPanel(QtWidgets.QScrollArea):
             button.clicked.connect(lambda _=False, fn=table[item["id"]]: fn())
             row.addWidget(button)
         row.addStretch(1)
+        self.refresh_section_actions()
         return box
+
+    def refresh_section_actions(self):
+        """The section rows' buttons enabled as their needs hold for the node now (Clear Placed
+        Scales once there are any)."""
+        buttons = {k: b for k, b in (getattr(self, "section_buttons", None) or {}).items() if widgets.alive(b)}
+        self.section_buttons = buttons
+        if not buttons or self.node is None:
+            return
+        able = {item["id"] for item in definitions.resolve(definitions.get("graph/nodeActions")["items"],
+                                                           self.node_action_state(self.node))
+                if item["kind"] == "action"}
+        for action_id, button in buttons.items():
+            button.setEnabled(action_id in able)
 
     def refresh_place_button(self):
         """The Place Scales button shows whether the tool is on for this node."""
@@ -1273,6 +1290,7 @@ class ParamPanel(QtWidgets.QScrollArea):
         count = scale_placing.count(model.param(name, "placed"))
         if count:
             model.set_param(name, "placed", "[]")
+            scale_placing.watch_undo()  # (its undo redraws too)
         return count
 
     def node_action_state(self, name):

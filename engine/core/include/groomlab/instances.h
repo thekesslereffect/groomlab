@@ -115,6 +115,12 @@ public:
         // The steepest its stacking may tip it over the scales under it, rise per unit along (0.7:
         // about 35 degrees, the default). Lower: it cuts into them rather than tipping further.
         float maxTilt = 0.7f;
+        // Placed by hand (the Scales node's Manual Placement): it lies over the scattered scales it
+        // overlaps (never under them), turned by its lift alone, not tipped to clear them.
+        bool handPlaced = false;
+        // Placed by hand: radians its tip turns up over the scattered scales under it (their
+        // average angle as they settled); over none, its lift.
+        float placedTilt = 0.0f;
         // Which way +Y points on the skin: the strand's chord, root to tip (false), or its direction
         // near the root (aimRoot: the root to the point a tenth of its length along, at least its
         // first segment; a strand curling back still points the scale the way it leaves the skin).

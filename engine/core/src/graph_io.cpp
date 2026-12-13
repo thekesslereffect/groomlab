@@ -748,6 +748,7 @@ std::string paramSpecJson(const ParamSpec& p) {
         param["showWhen"] = p.showWhen.above   ? json{{"param", p.showWhen.param}, {"above", *p.showWhen.above}}
                             : p.showWhen.names ? json{{"param", p.showWhen.param}, {"names", *p.showWhen.names}}
                                                : json{{"param", p.showWhen.param}, {"in", p.showWhen.in}};
+        if (!p.showWhen.alsoParam.empty()) param["showWhen"]["and"] = {{"param", p.showWhen.alsoParam}, {"in", p.showWhen.alsoIn}};
     }
     if (p.channelOptional) param["channelOptional"] = true;
     if (!p.label.empty()) param["label"] = p.label;

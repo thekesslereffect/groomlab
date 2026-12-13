@@ -34,6 +34,7 @@ description (the panel's top, the search) is its spec's.
     ge.show()            # dockable, for the selected groom
 """
 
+import copy
 import json
 import math
 import os
@@ -403,9 +404,10 @@ def shown_when(spec, value_of, spec_of=None):
         s = spec_of(named) if named and spec_of else None
     values = {}
     for s in chain:
-        named = (s.get("showWhen") or {}).get("param")
-        if named:
-            values[named] = value_of(named)
+        when = s.get("showWhen") or {}
+        for named in (when.get("param"), (when.get("and") or {}).get("param")):
+            if named:
+                values[named] = value_of(named)
     return groomlab_core.param_shown(json.dumps(chain), name, json.dumps(values))
 
 
@@ -3592,12 +3594,60 @@ class GraphEditor(QtWidgets.QWidget):
             return
         if self.previewing() or text == self.model.top().to_json() or text == layout:
             return  # our own edit, our own layout write (edits not applied yet stay), or a live slider drag
+        if self._take_stored_change(text):
+            return  # stored data alone (a placed scale): taken in place, nothing rebuilt
         self.model = load_model(self.groom, self.catalog)
         self._restore_scope()  # back inside the compounds that were open
         self.rebuild()  # keeps the selection where the names still exist
         self.refresh_status()
         if self.model.unreadable:
             self.report(self.model.unreadable, trouble=True)
+
+    def _take_stored_change(self, text):
+        """When the groom's graph differs from the editor's only in stored params (the Scales node's
+        placed scales, set by its placing tool or an undo of it): those taken into the editor's
+        graph as they are, the panel's buttons refreshed, nothing rebuilt (a rebuild after every
+        stroke lagged). True when taken."""
+        top = self.model.top()
+        try:
+            new = json.loads(text)
+            old = json.loads(top.to_json())
+        except ValueError:
+            return False
+
+        def stored_of(node):
+            try:
+                spec = self.catalog.spec(node.get("type"))
+            except Exception:
+                return set()
+            return {p["name"] for p in spec.get("params", []) if p.get("stored")}
+
+        def strip(data):
+            data = copy.deepcopy(data)
+            for node in data.get("nodes", []):
+                for name in stored_of(node):
+                    (node.get("params") or {}).pop(name, None)
+            return data
+
+        if not isinstance(new, dict) or strip(new) != strip(old):
+            return False
+        changed = False
+        for node in new.get("nodes", []):
+            stored = stored_of(node)
+            if not stored or node.get("name") not in top.nodes:
+                continue
+            mine = top.nodes[node["name"]]["params"]
+            theirs = node.get("params") or {}
+            for name in stored:
+                if mine.get(name) != theirs.get(name):
+                    changed = True
+                    if name in theirs:
+                        mine[name] = copy.deepcopy(theirs[name])
+                    else:
+                        mine.pop(name, None)
+        if changed and getattr(self.params, "node", None):
+            self.params.refresh_section_actions()
+        return True
 
     def _watch_selection(self):
         from maya import cmds

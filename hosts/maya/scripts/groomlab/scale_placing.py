@@ -41,16 +41,52 @@ def placed(groom, node):
 def set_placed(groom, node, text, removed=False):
     """Store `text` (the `placed` param the tool made) on Scales node `node`: one undo step."""
     from groomlab import params
+    watch_undo()
     with undo_chunk("Remove Placed Scales" if removed else "Place Scale"):
         params.set_param(groom, node, "placed", text)
     _redraw_soon()
 
 
-def _redraw_soon():
-    """The viewport drawn again once Maya is idle (an undo of a placement redraws too: undo_chunk's
-    setAttr alone waits for the next camera move)."""
+# The undo steps of placing (their names hold one of these): undone or redone, the grooms evaluate
+# and the viewport draws them (an undone setAttr alone showed once the camera moved).
+_STEPS = ("Place Scale", "Placed Scale")
+_undo_jobs = []
+
+
+def watch_undo():
+    """Redraw after an undo or redo of a placing step (once per session)."""
+    if _undo_jobs:
+        return
     try:
-        cmds.evalDeferred("from maya import cmds\ncmds.refresh(force=True)", lowestPriority=True)
+        from maya.api import OpenMaya as om
+    except ImportError:
+        return
+
+    def after(*_):
+        try:
+            names = (cmds.undoInfo(q=True, redoName=True) or "", cmds.undoInfo(q=True, undoName=True) or "")
+        except RuntimeError:
+            return
+        if any(step in name for name in names for step in _STEPS):
+            _redraw_soon()
+    try:
+        _undo_jobs.extend(om.MEventMessage.addEventCallback(event, after) for event in ("Undo", "Redo"))
+    except RuntimeError:
+        pass
+
+
+def _redraw_soon():
+    """Once Maya is idle: every groom evaluated (its strand count read: its evaluation finished, not
+    an older frame drawn), then the viewport drawn."""
+    def redraw():
+        try:
+            for shape in cmds.ls(type="groomLabShape") or []:
+                cmds.getAttr(shape + ".outStrandCount")
+            cmds.refresh(force=True)
+        except RuntimeError:
+            pass
+    try:
+        cmds.evalDeferred(redraw, lowestPriority=True)
     except RuntimeError:
         pass
 
@@ -60,6 +96,7 @@ def clear(groom, node):
     from groomlab import params
     gone = len(placed(groom, node))
     if gone:
+        watch_undo()
         with undo_chunk("Clear Placed Scales"):
             params.set_param(groom, node, "placed", "[]")
         _redraw_soon()

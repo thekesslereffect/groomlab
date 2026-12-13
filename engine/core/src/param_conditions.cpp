@@ -128,6 +128,12 @@ bool paramShown(const nlohmann::json& params, const std::string& name, const std
         const std::string on = condition.is_object() ? condition.value("param", std::string()) : std::string();
         if (on.empty()) return true;
         if (!conditionHolds(condition, valueOf(on))) return false;
+        // A second condition ("and"): its param holds one of its values too.
+        const nlohmann::json also = condition.value("and", nlohmann::json());
+        if (also.is_object() && !also.value("param", std::string()).empty() &&
+            !conditionHolds(also, valueOf(also.value("param", std::string())))) {
+            return false;
+        }
         seen.push_back(spec->value("name", std::string()));
         spec = specOf(on);
         if (spec && std::find(seen.begin(), seen.end(), spec->value("name", std::string())) != seen.end()) return true;

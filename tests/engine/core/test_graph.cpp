@@ -2785,7 +2785,14 @@ TEST(ParamSpecs, EveryOperatorsRangesAreSound) {
             if (p.contains("showWhen")) {
                 // By a param's value alone (never by an input linked: graph.h ParamCondition).
                 const nlohmann::json& when = p["showWhen"];
-                ASSERT_EQ(when.size(), 2u) << what << ": showWhen is {param, in}, {param, above} or {param, names}: " << when.dump();
+                ASSERT_EQ(when.size(), when.contains("and") ? 3u : 2u)
+                    << what << ": showWhen is {param, in}, {param, above} or {param, names}, maybe with \"and\": " << when.dump();
+                if (when.contains("and")) {
+                    // (A second condition: {param, in}, by another param of the node.)
+                    const nlohmann::json& also = when["and"];
+                    ASSERT_TRUE(also.size() == 2u && also.contains("param") && also.contains("in")) << what << ": " << also.dump();
+                    EXPECT_TRUE(byName.count(also["param"].get<std::string>())) << what << " shows when " << also["param"];
+                }
                 ASSERT_TRUE(when.contains("param") && (when.contains("in") || when.contains("above") || when.contains("names")))
                     << what << ": " << when.dump();
                 const std::string other = when["param"].get<std::string>();
