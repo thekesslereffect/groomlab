@@ -421,8 +421,9 @@ random size, spin, roll, stack or color, no offset), for you to add.
   outline evenly spaced, its rings rounding off toward a patch of quads at the peak, so no crease
   runs up from a corner; the patch's corners at the cell's own; the rings scaled about a middle that
   sees the whole outline, so they never cross it or each other, even in a cell bent round a part;
-  rings between the bevel and the patch on a flat top too, evenly up the dome's slope, more of them
-  the higher it bulges), then a
+  rings between the bevel and the patch on a flat top too; the loops from the dome's edge to its
+  peak spread evenly up its slope, so a dome bulging high keeps its density to the tip, its rings
+  running on up and the patch shrinking to its apex; the bevel's band cut as often), then a
   `bevel` cut into the top's edge (0: a sharp edge, sharp normals; above 0 the edge's normals
   soften with it), a wall with loops round it evenly (at least one, more as `thickness` grows),
   and with a bulge the whole scale tilted down the flow about its foot by `bulgeLean` (0 upright, 1

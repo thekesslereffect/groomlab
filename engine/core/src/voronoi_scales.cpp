@@ -1602,41 +1602,59 @@ void makePlate(const Tiling& tiling, std::size_t i, const InstanceSet::Placed& p
         const float rim = thickness - bevel;
         const std::uint32_t rimRing = ring(1.0f, rim, 0);
         std::uint32_t last = rimRing;
-        float top = 1.0f;  // the dome's outer ring (inside the bevel)
-        if (bevel > 0.0f) {
-            const std::uint32_t next = ring(inner, domeAt(inner), 0);
-            band(last, next);
-            last = next;
-            top = inner;
-        }
+        const float top = bevel > 0.0f ? inner : 1.0f;  // the dome's outer ring (inside the bevel)
         const bool quads = side >= 3 && m == static_cast<std::size_t>(4 * side);
+        // The dome's profile: its length up the slope from its edge (s = top) to its peak (s = 0),
+        // at even steps of s, the height it climbs counted.
+        constexpr int kSteps = 128;
+        std::array<float, kSteps + 1> slope{};
+        auto sAt = [&](int j) { return top * (1.0f - static_cast<float>(j) / kSteps); };
+        for (int j = 1; j <= kSteps; ++j) {
+            slope[static_cast<std::size_t>(j)] =
+                slope[static_cast<std::size_t>(j - 1)] + std::hypot((sAt(j - 1) - sAt(j)) * rho, domeAt(sAt(j)) - domeAt(sAt(j - 1)));
+        }
+        auto sAlong = [&](float want) {  // the s that far up the slope
+            int j = 1;
+            while (j < kSteps && slope[static_cast<std::size_t>(j)] < want) ++j;
+            const float a = slope[static_cast<std::size_t>(j - 1)], b = slope[static_cast<std::size_t>(j)];
+            const float u = (static_cast<float>(j - 1) + (b > a ? std::clamp((want - a) / (b - a), 0.0f, 1.0f) : 0.0f)) / kSteps;
+            return top * (1.0f - u);
+        };
+        // The loops from the dome's edge to its peak: as many as a flat top of its size has (rings
+        // half way in, then the patch's half rows: about square quads) plus more as the dome's
+        // slope from its edge to half way in grows, all of them spread evenly up the whole slope. A
+        // dome bulging high so keeps its density everywhere: its rings run on up toward the peak
+        // and the peak's patch shrinks to its apex, rather than a broad patch of sparse quads.
+        const float halfRows = 0.5f * static_cast<float>(std::max(side, 1));
+        float pitch = slope[kSteps];  // the distance between loops up the slope
+        int rings = 0;                // the dome's rings between its edge and the patch
         if (quads) {
-            // The dome's rings to the peak's patch (half way in), as far apart over the dome as the
-            // patch's rows are across it (a flat top too: no ring of long quads round the patch), so a
-            // dome bulging higher, longer from its edge to its peak, gets more of them. Evenly along
-            // its slope (its length from the edge in, the height it climbs counted), then the patch.
-            const float sEdge = 0.5f * top;
-            const float row = 2.0f * sEdge * rho / static_cast<float>(side);
-            constexpr int kSteps = 64;
-            std::array<float, kSteps + 1> slope{};  // the length up the dome from its edge, at even s
-            for (int j = 1; j <= kSteps; ++j) {
-                const float s0 = top - (top - sEdge) * static_cast<float>(j - 1) / kSteps;
-                const float s1 = top - (top - sEdge) * static_cast<float>(j) / kSteps;
-                slope[static_cast<std::size_t>(j)] = slope[static_cast<std::size_t>(j - 1)] + std::hypot((s0 - s1) * rho, domeAt(s1) - domeAt(s0));
+            const float row = top * rho / static_cast<float>(side);  // a flat top's: its patch's rows
+            const float outer = slope[kSteps / 2];  // the slope from the edge half way in
+            const int loops = std::max(1, static_cast<int>(std::ceil(outer / row - 1e-3f)));
+            pitch = slope[kSteps] / (static_cast<float>(loops) + halfRows);
+            rings = loops - 1;
+        }
+        // The bevel: its band cut as often as the loops' pitch has it (no wide band at the base).
+        if (bevel > 0.0f) {
+            const float zIn = domeAt(inner);
+            const float across = std::hypot((1.0f - inner) * rho, zIn - rim);
+            const int pieces = std::clamp(static_cast<int>(std::lround(across / std::max(pitch, 1e-6f * rho))), 1, 16);
+            for (int j = 1; j <= pieces; ++j) {
+                const float u = static_cast<float>(j) / static_cast<float>(pieces);
+                const std::uint32_t next = ring(1.0f + (inner - 1.0f) * u, rim + (zIn - rim) * u, 0);
+                band(last, next);
+                last = next;
             }
-            const float length = slope[kSteps];
-            const int between = std::max(0, static_cast<int>(std::ceil(length / row - 1e-3f)) - 1);
-            for (int r = 1; r <= between; ++r) {
-                const float want = length * static_cast<float>(r) / static_cast<float>(between + 1);
-                int j = 1;
-                while (j < kSteps && slope[static_cast<std::size_t>(j)] < want) ++j;
-                const float a = slope[static_cast<std::size_t>(j - 1)], b = slope[static_cast<std::size_t>(j)];
-                const float u = (static_cast<float>(j - 1) + (b > a ? (want - a) / (b - a) : 0.0f)) / kSteps;
-                const float sr = top - (top - sEdge) * u;
+        }
+        if (quads) {
+            for (int r = 1; r <= rings; ++r) {
+                const float sr = sAlong(pitch * static_cast<float>(r));
                 const std::uint32_t next = ring(sr, domeAt(sr), 0);
                 band(last, next);
                 last = next;
             }
+            const float sEdge = sAlong(pitch * static_cast<float>(rings + 1));
             const std::uint32_t edge = ring(sEdge, domeAt(sEdge), 0);
             band(last, edge);
             patch(edge, sEdge);

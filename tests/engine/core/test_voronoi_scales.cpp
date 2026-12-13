@@ -589,6 +589,32 @@ TEST(VoronoiScales, LoopsSpreadEvenlyOverTheTopAndUpTheWall) {
         // (a quad's diagonal is up to about 1.5 of its sides)
         EXPECT_LT(edges[edges.size() * 99 / 100] / edges[edges.size() / 2], 2.5f);
     }
+    // A dome bulging high: its quads about one size from its edge to its peak (the loops spread
+    // evenly up its slope, the peak's patch shrunk to its apex), none much longer than the rest.
+    {
+        p.set("bulge", 4.0);
+        const auto mesh = cg.mesh();
+        ASSERT_TRUE(mesh);
+        std::vector<float> edges;
+        for (const ScaleMesh::Scale& sc : mesh->scales) {
+            const float rho = sc.x.length();
+            for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
+                const std::uint32_t* tri = &mesh->triangles[3 * t];
+                bool onTop = true;  // (above the wall: thickness 0.3)
+                for (int j = 0; j < 3; ++j) onTop = onTop && mesh->points[tri[j]].length() - 5.0f > 0.31f * rho;
+                if (!onTop) continue;
+                // Each quad's side up the slope: the longer edges of its triangles but the diagonal.
+                std::array<float, 3> l{};
+                for (int j = 0; j < 3; ++j) l[static_cast<std::size_t>(j)] = (mesh->points[tri[j]] - mesh->points[tri[(j + 1) % 3]]).length() / rho;
+                std::sort(l.begin(), l.end());
+                edges.push_back(l[1]);
+            }
+        }
+        ASSERT_FALSE(edges.empty());
+        std::sort(edges.begin(), edges.end());
+        EXPECT_LT(edges[edges.size() * 99 / 100] / edges[edges.size() / 2], 2.0f);
+        p.set("bulge", 0.0);
+    }
     // A thicker wall, a higher dome: more loops.
     auto vertices = [&] { return cg.mesh()->points.size(); };
     const std::size_t thin = vertices();
