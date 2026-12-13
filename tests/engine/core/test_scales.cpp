@@ -925,6 +925,130 @@ TEST(Scales, TheIssueSceneStacksCleanly) {
     EXPECT_LT(highest, 22.0f * plate);  // shingles a few deep, tipped up over the ones under each, not piled up
 }
 
+// Omar_Test_014_scales with scales placed by hand twice as long as the scattered ones (issue 181):
+// each planted, the scattered ones rooted in its base gone and no others; stacked in with them at
+// their angle, cutting into them no deeper than they cut into each other.
+TEST(Scales, PlacedScalesArePlantedAmongTheScattered) {
+    const float xs[11] = {-2.737f, -1.55f, -0.49f, 0.34f, 0.85f, 1.041f, 0.85f, 0.34f, -0.49f, -1.55f, -2.737f};
+    std::vector<Vec3f> points;
+    std::vector<ScalpMesh::Triangle> tris;
+    for (int r = 0; r <= 10; ++r) {  // r across (z), c down (y)
+        for (int c = 0; c <= 10; ++c) points.push_back({xs[r], 171.496f - 7.6353f * static_cast<float>(c), 38.176f - 7.6353f * static_cast<float>(r)});
+    }
+    auto at = [](int r, int c) { return r * 11 + c; };
+    for (int r = 0; r < 10; ++r) {
+        for (int c = 0; c < 10; ++c) {
+            tris.push_back({at(r, c), at(r, c + 1), at(r + 1, c)});
+            tris.push_back({at(r + 1, c), at(r, c + 1), at(r + 1, c + 1)});
+        }
+    }
+    MeshPtr sheet = std::make_shared<const ScalpMesh>(std::move(points), std::move(tris));
+    if (sheet->normal(sheet->closestPoint({1.0f, 133.0f, 0.0f}).root).x < 0.0f) {  // facing out (+X)
+        std::vector<ScalpMesh::Triangle> flipped(sheet->triangles().begin(), sheet->triangles().end());
+        for (auto& t : flipped) std::swap(t[1], t[2]);
+        sheet = std::make_shared<const ScalpMesh>(std::vector<Vec3f>(sheet->points().begin(), sheet->points().end()), std::move(flipped));
+    }
+    Graph g;
+    ExternalInputs ext;
+    ext.set("scalp", sheet, sheet->surfaceHash());
+    const NodeId scalp = g.addNode(op::kScalp), scatter = g.addNode(op::kScatter), bend = g.addNode(op::kBend),
+                 flow = g.addNode(op::kFlow), scales = g.addNode(op::kScales);
+    g.node(scatter).params().set("density", 0.5);
+    g.node(scatter).params().set("length", 6.2);
+    g.node(bend).params().set("angle", 180.0);
+    g.node(bend).params().set("end", 0.0);
+    g.node(bend).params().set("along", std::string("direction"));
+    g.node(bend).params().set("direction", Vec3f{0, -1, 0});
+    g.node(flow).params().set("lift", 2.0);
+    g.node(flow).params().set("rollRandom", 0.0);
+    auto& p = g.node(scales).params();  // the scene's Scales node
+    p.set("prototype", std::string("groomlab:scaleRound"));
+    p.set("sizeBy", std::string("node"));
+    p.set("size", 2.5);
+    p.set("plateLength", 1.0);
+    p.set("breadth", 0.6);
+    p.set("lift", 11.0);
+    p.set("tile", 1.0);
+    p.set("stack", 0.0);
+    p.set("scaleRandom", 0.0);
+    p.set("spinRandom", 0.0);
+    g.connect(scalp, scatter, 0);
+    g.connect(scatter, bend, 0);
+    g.connect(bend, flow, 0);
+    g.connect(flow, scales, 0);
+    EvalContext ctx;
+    ctx.externals = &ext;
+    const StrandsPtr before = g.evaluateStrands(scales, ctx);
+    ASSERT_TRUE(before->instances());
+    // Placed down the sheet (its flow), 5.2 long (the scattered: 2.5).
+    std::vector<PlacedScale> placed;
+    std::vector<Vec3f> bases;
+    for (int k = 0; k < 6; ++k) {
+        PlacedScale ps;
+        const SurfacePoint sp = sheet->closestPoint({3.0f, 145.0f - 6.0f * static_cast<float>(k), -12.0f + 5.0f * static_cast<float>(k)});
+        ps.root = sp.root;
+        ps.angle = placedScaleAngle(*sheet, sp.root, {0.0f, -1.0f, 0.0f});
+        ps.length = 5.18f;
+        ps.id = static_cast<std::uint64_t>(k + 1);
+        ps.position = sp.position;
+        placed.push_back(ps);
+        bases.push_back(sp.position);
+    }
+    p.set("placed", placedScalesJson(placed, sheet->topologyHash()));
+    const StrandsPtr after = g.evaluateStrands(scales, ctx);
+    ASSERT_TRUE(after->instances());
+    // Planted: the scattered ones rooted within half its breadth (1.55) of a base gone, no others.
+    const float reach = 0.5f * 5.18f * 0.6f;
+    auto inPlot = [&](const Vec3f& q) {
+        for (const Vec3f& b : bases) {
+            if ((q - b).length() < reach) return true;
+        }
+        return false;
+    };
+    std::size_t planted = 0;
+    for (std::size_t s = 0; s < before->strandCount(); ++s) planted += inPlot(sheet->position(before->roots()[s])) ? 1 : 0;
+    const std::size_t scattered = before->instances()->instances.size();
+    EXPECT_GT(planted, 0u);
+    EXPECT_EQ(after->instances()->instances.size(), scattered - planted + placed.size());
+    const auto mesh = buildScaleMesh(*after, sheet);
+    const auto plain = buildScaleMesh(*before, sheet);
+    ASSERT_TRUE(mesh && plain);
+    // Each one's tilt along it off the skin at its root.
+    auto tiltOf = [&](const ScaleMesh::Scale& sc, const ScaleMesh& m) {
+        Vec3f root = sc.origin;
+        const SurfacePoint sp = sheet->closestPoint(root);
+        (void)m;
+        return std::asin(std::clamp(sc.y.normalized().dot(sp.normal), -1.0f, 1.0f)) * 57.2957795f;
+    };
+    std::vector<float> theirs, ours;
+    for (const ScaleMesh::Scale& sc : mesh->scales) {
+        const SurfacePoint sp = sheet->closestPoint(sc.origin);
+        if (inPlot(sp.position) || sc.y.length() > 4.0f) {
+            if (sc.y.length() > 4.0f) ours.push_back(tiltOf(sc, *mesh));
+            continue;
+        }
+        if (std::abs(sp.position.y - 130.0f) < 25.0f) theirs.push_back(tiltOf(sc, *mesh));
+    }
+    ASSERT_EQ(ours.size(), placed.size());
+    std::sort(theirs.begin(), theirs.end());
+    const float median = theirs[theirs.size() / 2];
+    // Rays over the placed ones' reach.
+    std::vector<std::pair<Vec3f, Vec3f>> rays;
+    for (int i = 0; i < 50; ++i) {
+        for (int j = 0; j < 40; ++j) {
+            const Vec3f onSheet{0.0f, 150.0f - 0.8f * static_cast<float>(i), -16.0f + 1.0f * static_cast<float>(j)};
+            const SurfacePoint sp = sheet->closestPoint(onSheet + Vec3f{3.0f, 0.0f, 0.0f});
+            rays.push_back({sp.position + sp.normal * 20.0f, sp.normal * -1.0f});
+        }
+    }
+    const float deepest = deepestOverlap(*mesh, rays), deepestBefore = deepestOverlap(*plain, rays);
+    std::printf("[ planted ] %zu gone of %zu; placed tilts", planted, scattered);
+    for (const float t : ours) std::printf(" %.1f", t);
+    std::printf(" (scattered median %.1f, %zu); deepest %.3f (before %.3f)\n", median, theirs.size(), deepest, deepestBefore);
+    for (const float t : ours) EXPECT_NEAR(t, median, 8.0f);
+    EXPECT_LT(deepest, std::max(1.5f * deepestBefore, 0.1f));
+}
+
 TEST(Scales, PerScaleShaderData) {
     ScaleGraph sg(uvSphere(5.0f), 1.0);
     sg.g.node(sg.color).params().set("tipStrength", 1.0);

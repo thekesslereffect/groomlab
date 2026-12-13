@@ -164,7 +164,7 @@ std::uint64_t InstanceSet::hashInstance(std::uint64_t h, const Instance& i) {
                                (static_cast<std::uint64_t>(static_cast<std::uint32_t>(i.material)) << 32));
         h = hashFloat(hashFloat(hashFloat(h, i.lift), i.tile), i.stack);
         if (i.maxTilt != 0.7f) h = hashFloat(hashCombine(h, 0x3A71u), i.maxTilt);  // (the default hashes as it always did)
-        if (i.handPlaced) h = hashFloat(hashCombine(h, 0x4A9Du), i.placedTilt);
+        if (i.handPlaced) h = hashCombine(h, 0x4A9Du);
         if (i.plateLength >= 0.0f || i.breadth >= 0.0f) h = hashFloat(hashFloat(hashCombine(h, 0x512Eu), i.plateLength), i.breadth);
         if (i.voronoi) {  // (plates hash as they always did)
             h = hashCombine(h, 0x7020u + i.cellType + (static_cast<std::uint64_t>(static_cast<std::uint8_t>(i.symmetryAxis)) << 8));

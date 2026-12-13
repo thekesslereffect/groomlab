@@ -552,9 +552,8 @@ public:
                                     .alsoWhen("placeOrder", {"random"}));
             }
             specs.push_back(ParamSpec{"placeTilt", 0.0,
-                                      "Degrees the placed scales' tips turn up off the skin, over the angle the "
-                                      "scattered ones rest at (Tile and Lift); they lie over the scattered ones "
-                                      "without tipping further to clear them",
+                                      "Degrees the placed scales' tips turn up over the angle they stack at among "
+                                      "the scattered ones (added to the node's Lift for them alone)",
                                       "angle"}
                                 .range(-30, 80)
                                 .soft(0, 45)
@@ -727,7 +726,9 @@ private:
     // the node's read at its root (fields: [0] unused, aspect, offset, lift, tile, stack, maxTilt,
     // plateLength, breadth: its breadth over its length the node's); as long as it was drawn, not
     // sized or turned at random, its mesh the placing list's (empty: the node's prototypes).
-    void addPlaced(const std::vector<PlacedScale>& placed, const ScalpMesh& scalp, InstanceSet& set,
+    // Returns each placed scale's plot: its base on the skin and the reach round it where scattered
+    // scales make room for it (half its breadth).
+    std::vector<std::pair<Vec3f, float>> addPlaced(const std::vector<PlacedScale>& placed, const ScalpMesh& scalp, InstanceSet& set,
                    const std::vector<std::string>& nodeNames, std::uint64_t seed, std::int32_t materialIndex,
                    std::uint8_t previewCode, bool conform, bool aimRoot, bool sizeByNode,
                    const std::array<const ScalarField*, 9>& fields,
@@ -749,6 +750,7 @@ private:
             }
         };
         const float placeTilt = static_cast<float>(params().getDouble("placeTilt"));
+        std::vector<std::pair<Vec3f, float>> plots;
         auto anchors = std::make_shared<StrandSet>();
         const std::uint64_t salt = seed ^ 0x9A1ACED5CA1Eull;
         for (const PlacedScale& p : placed) {
@@ -778,13 +780,14 @@ private:
             inst.conform = conform;
             inst.preview = previewCode;
             inst.material = materialIndex;
-            // Their own tilt over the scattered ones' rest (lift), none from stacking: on top of them.
+            // Stacked as the scattered ones are (by the flow, as steep as Max Tilt lets them, clearing
+            // those under them): at their angle once its base has room; its own tilt over their lift.
             inst.lift = (at(*fields[3], p.root) + placeTilt) * kDegrees;
             inst.handPlaced = true;
-            inst.placedTilt = placeTilt * kDegrees;
             inst.tile = std::max(at(*fields[4], p.root), 0.0f);
             inst.stack = std::clamp(at(*fields[5], p.root), 0.0f, 1.0f);
-            inst.maxTilt = 0.0f;
+            const float tiltDegrees = std::clamp(at(*fields[6], p.root), 0.0f, 80.0f);
+            inst.maxTilt = std::abs(tiltDegrees - 35.0f) < 1e-3f ? 0.7f : std::tan(tiltDegrees * kDegrees);
             inst.followStrand = false;
             inst.aimRoot = aimRoot;
             // As long as it was drawn (not times the node's size), the breadth in the node's proportions.
@@ -792,11 +795,13 @@ private:
             inst.breadth = p.length * ratio;
             inst.direction = scalp.normal(p.root);
             set.instances.push_back(inst);
+            plots.emplace_back(base, 0.5f * inst.breadth);
         }
-        if (anchors->empty()) return;
+        if (anchors->empty()) return plots;
         InstanceSet carriers;
         carriers.anchors = anchors;
         set.append(carriers);
+        return plots;
     }
 
     // `made`'s place taken by `next`, a result holding its very instances (the same strands: its
@@ -1336,9 +1341,8 @@ private:
             parallelFor(0, strands, [&](std::size_t s) {
                 if (draws[s].count) write(s, draws[s], instances->instances.data() + (*first)[s]);
             });
-            firstMade = std::move(first);
             if (!placedScales.empty() && scalp) {
-                addPlaced(placedScales, *scalp, *instances, names, seed, materialIndex, previewCode, conform, aimRoot,
+                const std::vector<std::pair<Vec3f, float>> plots = addPlaced(placedScales, *scalp, *instances, names, seed, materialIndex, previewCode, conform, aimRoot,
                           sizeByNode, {&scale, &aspect, &offsetField, &liftField, &tileField, &stackField, &maxTiltField,
                                        &plateLengthField, &breadthField},
                           [&](const StrandRoot& root, std::uint64_t id) -> std::size_t {
@@ -1359,7 +1363,38 @@ private:
                               }
                               return static_cast<std::size_t>(pickPlacingMesh(static_cast<int>(variantCount), true, shares, pick));
                           });
+                // Planted: the scattered scales rooted within a placed one's base make room for it (all
+                // of a strand's); those under the rest of it stay, stacked under it as under any scale.
+                std::vector<char> gone(strands, 0);
+                bool any = false;
+                parallelFor(0, strands, [&](std::size_t s) {
+                    const StrandRoot& root = in->roots()[s];
+                    if ((*first)[s + 1] == (*first)[s] || !scalp->contains(root)) return;
+                    const Vec3f at = scalp->position(root);
+                    for (const auto& [base, reach] : plots) {
+                        if ((at - base).length() < reach) {
+                            gone[s] = 1;
+                            break;
+                        }
+                    }
+                }, 256);
+                for (const char g : gone) any = any || g;
+                if (any) {
+                    std::vector<InstanceSet::Instance>& list = instances->instances;
+                    std::vector<std::size_t>& from = *first;
+                    std::size_t to = from[0];
+                    for (std::size_t s = 0; s < strands; ++s) {
+                        const std::size_t lo = from[s], hi = from[s + 1];
+                        from[s] = to;
+                        if (gone[s]) continue;
+                        for (std::size_t k = lo; k < hi; ++k) list[to++] = list[k];
+                    }
+                    const std::size_t end = from[strands];
+                    from[strands] = to;
+                    list.erase(list.begin() + static_cast<std::ptrdiff_t>(to), list.begin() + static_cast<std::ptrdiff_t>(end));
+                }
             }
+            firstMade = std::move(first);
         }
         if (!made) {
             made = std::move(instances);

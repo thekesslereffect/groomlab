@@ -576,8 +576,6 @@ struct StackScale {
     float floor = 0.0f;  // the least it stands off the skin (its offset)
     float lift = 0.0f;   // radians its tip turns up over how it rests (the same for every scale, whatever its size)
     float maxTilt = 0.7f;  // the steepest rise per unit along its settling may take (InstanceSet::Instance::maxTilt)
-    bool handPlaced = false;  // over every scattered scale it overlaps (InstanceSet::Instance::handPlaced)
-    float placedTilt = 0.0f;  // placed by hand: radians over the scattered ones under it (Instance::placedTilt)
 };
 
 // A scale's footprint over its frame on the skin: a grid over its extent, each cell's middle the
@@ -715,7 +713,6 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
     // all one way are then in one order, no ring of them each over the next); level, the larger
     // hashed ID.
     auto onTop = [&](std::size_t a, std::size_t b) {
-        if (info[a].handPlaced != info[b].handPlaced) return info[a].handPlaced;  // placed by hand: over the scattered
         const Vec3f d = info[b].root - info[a].root;
         const Vec3f f = info[a].along + info[b].along;
         const float s = d.dot(f);
@@ -768,7 +765,6 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
     for (const std::uint32_t k : stackers) anyLifted = anyLifted || info[k].lift != 0.0f;
     std::vector<StackGrid> restGrids(anyLifted ? count : 0);
     std::vector<char> touched(count, 0);  // a ring turned round this round, or next to one
-    std::vector<float> settledAngle(count, 0.0f);  // each one's tilt along it as settled (radians)
 
     // Settles scale k over those under it (already settled), as one rigid plate turned about its
     // root, which stays where it is on the skin (a plane of rise over its frame, none at its root: so
@@ -907,21 +903,6 @@ void stackOverlapping(ScaleMesh& mesh, const std::vector<StackScale>& info, std:
             }
             bestC = std::max(lifted, below[k].empty() ? lifted : restOn(grids));
         }
-        // Placed by hand: at the angle of the scattered scales it lies over (their average, as they
-        // settled), turned up by its own tilt; never tipped further to clear them (a large scale over
-        // many small ones stood up off them). Over none: its lift, as one lying on the skin.
-        if (st.handPlaced) {
-            float sum = 0.0f;
-            int under = 0;
-            for (const std::uint32_t j : below[k]) {
-                if (info[j].handPlaced) continue;
-                sum += settledAngle[j];
-                ++under;
-            }
-            const float angle = under > 0 ? sum / static_cast<float>(under) + st.placedTilt : st.lift;
-            bestC = pm::tan(std::clamp(angle, -1.45f, 1.45f));
-        }
-        settledAngle[k] = pm::atan(bestC);
         // Its rest (as if nothing were lifted), for the scales over it.
         auto turnBy = [](float c) {
             // Turned so its normal is the plane's (z up to (0, -c, 1)) about its root.
@@ -1354,8 +1335,6 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
             st.stacks = stacks;
             st.lift = stacks ? inst.lift : 0.0f;
             st.maxTilt = inst.maxTilt;
-            st.handPlaced = inst.handPlaced;
-            st.placedTilt = inst.placedTilt;
             st.root = p.origin;
             st.normal = normal;
             const Vec3f across = p.x - normal * p.x.dot(normal);
@@ -1376,7 +1355,6 @@ std::shared_ptr<const ScaleMesh> ScaleMeshBuilder::build(const StrandSet& strand
         for (const Vec3f& v : {sc.x, sc.y, sc.z, sc.origin, normal}) key = hashFloat(hashFloat(hashFloat(key, v.x), v.y), v.z);
         key = hashFloat(hashFloat(key, inst.offset), stacks ? inst.lift : 0.0f);
         if (stacks && inst.maxTilt != 0.7f) key = hashFloat(key, inst.maxTilt);
-        if (stacks && inst.handPlaced) key = hashFloat(hashCombine(key, 0x4A9Du), inst.placedTilt);
         if (alongStrand) key = hashFloat(key, p.distance);
         if (follow || alongStrand) {
             const Vec3f* pts = strands.strandPoints(s);

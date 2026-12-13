@@ -468,9 +468,12 @@ one at a time beside the scattered ones (`engine/core/include/groomlab/scale_pla
 - **Order** (`placeOrder`) with two meshes or more: **Cycle** (the default) gives each scale placed
   the list's next mesh, round the list; **Randomize** picks one at random, weighed by its **Share**
   (`placeShare1`..`placeShare8`, not paintable, shown with Randomize).
-- **Tilt** (`placeTilt`, degrees): how far the placed scales' tips turn up over the scattered scales
-  they lie on. A placed scale takes the average angle of the scattered ones under it (it lies over
-  them, never tipped further to clear them), plus this; over none, the node's Lift.
+- **Tilt** (`placeTilt`, degrees): added to the node's Lift for the placed scales alone, turning their
+  tips further up.
+
+A placed scale is planted among the scattered ones: those rooted within half its breadth of its base
+make room for it; the rest stay, and it stacks with them by the same rules (by the flow, as steep as
+Max Tilt allows, clearing the ones under it), so it lies at their angle and does not cut into them.
 - **Place Scales** turns the tool on: a crosshair over the skin. Press where the scale's base goes:
   it points down the screen from there. Drag right or left: the run across the screen is its length;
   going up or down turns it about its base (half a degree a pixel, up counter-clockwise). A click
