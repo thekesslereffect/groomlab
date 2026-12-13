@@ -47,13 +47,12 @@ Vec3f placedScaleDirection(const ScalpMesh& scalp, const PlacedScale& scale);
 // The angle (placed scales' terms) that points along `direction` (laid flat on the skin) at `root`.
 float placedScaleAngle(const ScalpMesh& scalp, const StrandRoot& root, const Vec3f& direction);
 
-// A drag of the placing tool as a scale: pressed on the skin at `root`, the drag `along` (scene
-// units, signed: the screen's right positive) and `turnDegrees` about the root (the drag's rise
-// on screen), `screenRight` the view's right in world space. The scale points the way the drag
-// went across the screen (screenRight laid on the skin, flipped for a leftward drag), turned
-// about the normal by turnDegrees (positive: counter-clockwise seen from outside), as long as
-// |along|. `mesh` and `id` are left for the caller.
-PlacedScale placeScaleByDrag(const ScalpMesh& scalp, const StrandRoot& root, const Vec3f& screenRight, float along,
+// A drag of the placing tool as a scale: pressed on the skin at `root`, `length` long (scene units)
+// and turned `turnDegrees` about the root (the drag's rise on screen), `screenDown` the view's down in
+// world space. The scale points down the screen (screenDown laid on the skin), turned about the
+// normal by turnDegrees (positive: counter-clockwise seen from outside). `mesh` and `id` are left
+// for the caller.
+PlacedScale placeScaleByDrag(const ScalpMesh& scalp, const StrandRoot& root, const Vec3f& screenDown, float length,
                              float turnDegrees);
 
 // The degrees a drag's rise turns a placed scale by: per pixel up the screen.
@@ -88,11 +87,12 @@ struct PlacingSettings {
 };
 
 // The placing tool (every host's): press on the skin, drag, release. In view coordinates (pixels, x
-// right, y up from the bottom: ToolView's). The drag's run across the screen is the scale's length
-// (its way, left or right, the way it points), its rise turns it about its root
-// (kPlaceTurnPerPixel); a click without a drag (under kPlaceDeadZone) places one as the last drag
-// made it (before any: firstLength, pointing right). With `remove` (the host's Ctrl), a click takes
-// away the placed scale whose base is nearest, within kRemovePixels.
+// right, y up from the bottom: ToolView's). A scale points down the screen from where it was
+// pressed; the drag's run across the screen (either way) is its length, its rise turns it about its
+// root (kPlaceTurnPerPixel). A click without a drag (under kPlaceDeadZone) places one as the last
+// drag made it (before any: firstLength, straight down). With `remove` (the host's Ctrl) a click
+// takes away the placed scale whose base is nearest within kRemovePixels, and a drag paints over
+// them: every one whose base is within that reach of its path goes, on release.
 class ScalePlacingTool {
 public:
     static constexpr float kRemovePixels = 16.0f;
@@ -101,7 +101,7 @@ public:
     bool press(const ToolView& view, const ScalpMesh& scalp, float x, float y, bool remove);
     void drag(const ToolView& view, const ScalpMesh& scalp, float x, float y);
     // The node's `placed` param after the stroke (`placed`: before it), or empty when the stroke
-    // changes nothing (a removing click on no scale). Ends the stroke.
+    // changes nothing (removing none). Ends the stroke.
     std::string release(const ScalpMesh& scalp, const std::string& placed, const PlacingSettings& settings);
     void cancel() { active_ = false; }
 
@@ -111,21 +111,25 @@ public:
     PlacedScale preview(const ScalpMesh& scalp, const PlacingSettings& settings) const;
     // Its footprint (placedScaleOutline), empty while removing or idle.
     std::vector<Vec3f> previewOutline(const ScalpMesh& scalp, const PlacingSettings& settings) const;
-    // Where it was pressed on the skin.
+    // While removing: which of `scales` (rooted on `scalp`) the stroke takes away so far (ascending).
+    std::vector<int> removing(const ScalpMesh& scalp, const std::vector<PlacedScale>& scales) const;
+    // Where it was pressed on the skin, and where the stroke is now (removing: the last hit).
     Vec3f pressPoint() const { return hit_; }
-    // The world radius the removing click searches.
+    Vec3f currentPoint() const { return current_; }
+    // The world radius a removing stroke reaches.
     float removeRadius() const { return removeRadius_; }
 
 private:
     bool active_ = false, remove_ = false, dragged_ = false;
     float pressX_ = 0.0f, pressY_ = 0.0f, x_ = 0.0f, y_ = 0.0f;
     StrandRoot root_;
-    Vec3f hit_, right_;       // the press on the skin, the screen's right in world space (unit)
-    float perPixel_ = 0.0f;   // scene units a pixel across the screen at the press
+    Vec3f hit_, current_, down_;  // the press on the skin, the stroke now, the screen's down in world space (unit)
+    std::vector<Vec3f> path_;     // a removing stroke's path on the skin
+    float perPixel_ = 0.0f;       // scene units a pixel across the screen at the press
     float removeRadius_ = 0.0f;
-    // The last drag (a click places its like): length, signed by its way across, and turn.
+    // The last drag (a click places its like): length and turn.
     bool hasLast_ = false;
-    float lastAlong_ = 0.0f, lastTurn_ = 0.0f;
+    float lastLength_ = 0.0f, lastTurn_ = 0.0f;
 };
 
 }  // namespace groomlab

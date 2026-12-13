@@ -19,6 +19,7 @@
 #include <maya/MSelectionList.h>
 #include <maya/MStringArray.h>
 #include <maya/MUIDrawManager.h>
+#include <maya/MViewport2Renderer.h>
 
 #include "active_groom.h"
 #include "command_args.h"
@@ -73,8 +74,8 @@ void PlaceScalesContext::getClassName(MString& name) const { name = "groomLabPla
 
 void PlaceScalesContext::toolOnSetup(MEvent&) {
     setCursor(MCursor::crossHairCursor);
-    setHelpString("Place Scales: drag on the skin to draw a scale (right or left: its length and way; up or down: "
-                  "its turn); click: another like the last; Ctrl+click: remove the nearest placed scale.");
+    setHelpString("Place Scales: drag on the skin to draw a scale pointing down the screen (right or left: its length; "
+                  "up or down: its turn); click: another like the last; Ctrl+click or Ctrl+drag: remove placed scales.");
     M3dView::scheduleRefreshAllViews();
 }
 
@@ -111,6 +112,7 @@ bool PlaceScalesContext::readNode(std::string* placed, PlacingSettings* settings
     };
     *placed = text("placed");
     std::vector<std::string> meshes = instancePrototypeNames(text("placeMeshes"));
+    meshes.erase(std::remove_if(meshes.begin(), meshes.end(), [](const std::string& m) { return m.empty(); }), meshes.end());
     if (meshes.empty()) meshes = instancePrototypeNames(text("prototype"));
     settings->meshes = std::max<int>(1, static_cast<int>(meshes.size()));
     const auto random = params.find("placeRandom");
@@ -164,7 +166,13 @@ void PlaceScalesContext::end() {
                                       pythonString(path.fullPathName().asChar()).c_str() + ", " + pythonString(node).c_str() +
                                       ", " + pythonString(next).c_str() + ", " + (removing ? "True" : "False") + ")",
                                   false, true);
-    M3dView::scheduleRefreshAllViews();
+    // Shown at once: the groom evaluated with the new scales, then drawn now (a scheduled refresh
+    // from inside a tool's release waits for the next camera move; the brushes do the same).
+    if (GroomShape* after = shapeOf(path)) {
+        after->ensureEvaluated();
+        MHWRender::MRenderer::setGeometryDrawDirty(path.node());
+    }
+    if (MGlobal::mayaState() == MGlobal::kInteractive) M3dView::active3dView().refresh(false, true);
 }
 
 MStatus PlaceScalesContext::doPress(MEvent& event, MHWRender::MUIDrawManager&, const MHWRender::MFrameContext&) {
@@ -230,18 +238,26 @@ MStatus PlaceScalesContext::drawFeedback(MHWRender::MUIDrawManager& draw, const 
             std::uint64_t topology = 0;
             const std::vector<PlacedScale> scales = placedScalesOn(*scalp, placedScalesFromJson(placed, &topology), topology);
             if (!scales.empty()) {
-                MPointArray dots;
-                for (const PlacedScale& s : scales) dots.append(point(scalp->position(s.root)));
+                // Those a removing stroke has taken so far in red, the rest orange.
+                const std::vector<int> gone = tool_.removing() ? tool_.removing(*scalp, scales) : std::vector<int>{};
+                MPointArray dots, marked;
+                for (std::size_t i = 0; i < scales.size(); ++i) {
+                    const bool going = std::binary_search(gone.begin(), gone.end(), static_cast<int>(i));
+                    (going ? marked : dots).append(point(scalp->position(scales[i].root)));
+                }
                 draw.setPointSize(5.0f);
                 draw.setColor(MColor(1.0f, 0.62f, 0.15f));
-                draw.mesh(MHWRender::MUIDrawManager::kPoints, dots);
+                if (dots.length()) draw.mesh(MHWRender::MUIDrawManager::kPoints, dots);
+                draw.setPointSize(8.0f);
+                draw.setColor(MColor(1.0f, 0.25f, 0.25f));
+                if (marked.length()) draw.mesh(MHWRender::MUIDrawManager::kPoints, marked);
             }
         }
         if (tool_.removing()) {
-            // The reach of the removing click.
+            // The reach of the removing stroke, where it is now.
             draw.setColor(MColor(1.0f, 0.3f, 0.3f));
             draw.setLineWidth(2.0f);
-            const Vec3f c = tool_.pressPoint();
+            const Vec3f c = tool_.currentPoint();
             const Vec3f n = scalp->normal(scalp->closestPoint(c).root);
             draw.circle(point(c), MVector(n.x, n.y, n.z), tool_.removeRadius(), false);
         } else {

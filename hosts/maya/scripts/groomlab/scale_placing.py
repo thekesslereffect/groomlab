@@ -13,6 +13,16 @@ from groomlab.base import undo_chunk
 CONTEXT = "groomLabPlaceScalesContext"
 
 
+def count(text):
+    """How many scales a `placed` param's text holds."""
+    try:
+        data = json.loads(text or "[]")
+    except ValueError:
+        return 0
+    scales = data.get("scales", []) if isinstance(data, dict) else data
+    return len(scales) if isinstance(scales, list) else 0
+
+
 def placed(groom, node):
     """The scales placed on Scales node `node`: a list of [face, u, v, angle, length, mesh, id, x, y, z]."""
     from groomlab import params
@@ -31,18 +41,29 @@ def placed(groom, node):
 def set_placed(groom, node, text, removed=False):
     """Store `text` (the `placed` param the tool made) on Scales node `node`: one undo step."""
     from groomlab import params
-    with undo_chunk("Remove Placed Scale" if removed else "Place Scale"):
+    with undo_chunk("Remove Placed Scales" if removed else "Place Scale"):
         params.set_param(groom, node, "placed", text)
+    _redraw_soon()
+
+
+def _redraw_soon():
+    """The viewport drawn again once Maya is idle (an undo of a placement redraws too: undo_chunk's
+    setAttr alone waits for the next camera move)."""
+    try:
+        cmds.evalDeferred("from maya import cmds\ncmds.refresh(force=True)", lowestPriority=True)
+    except RuntimeError:
+        pass
 
 
 def clear(groom, node):
     """Remove every scale placed on Scales node `node` (one undo step). Returns how many went."""
     from groomlab import params
-    count = len(placed(groom, node))
-    if count:
+    gone = len(placed(groom, node))
+    if gone:
         with undo_chunk("Clear Placed Scales"):
             params.set_param(groom, node, "placed", "[]")
-    return count
+        _redraw_soon()
+    return gone
 
 
 def _context():

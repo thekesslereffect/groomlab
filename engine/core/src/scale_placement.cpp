@@ -119,18 +119,17 @@ float placedScaleAngle(const ScalpMesh& scalp, const StrandRoot& root, const Vec
     return pm::atan2(d.dot(n.cross(a)), d.dot(a));
 }
 
-PlacedScale placeScaleByDrag(const ScalpMesh& scalp, const StrandRoot& root, const Vec3f& screenRight, float along,
+PlacedScale placeScaleByDrag(const ScalpMesh& scalp, const StrandRoot& root, const Vec3f& screenDown, float length,
                              float turnDegrees) {
     PlacedScale out;
     out.root = root;
-    out.length = std::abs(along);
+    out.length = std::abs(length);
     Vec3f n, a;
     if (!skinFrame(scalp, root, &n, &a)) return out;
-    Vec3f d = screenRight - n * screenRight.dot(n);
-    // Looking straight down the normal at the screen's right: any way across.
-    if (d.length() < 1e-6f * std::max(screenRight.length(), 1e-12f)) d = a;
+    Vec3f d = screenDown - n * screenDown.dot(n);
+    // Looking straight down the normal at the screen's down: any way across.
+    if (d.length() < 1e-6f * std::max(screenDown.length(), 1e-12f)) d = a;
     d = d.normalized();
-    if (along < 0.0f) d = d * -1.0f;
     // Turned about the normal (counter-clockwise from outside for a positive turn).
     const float t = turnDegrees * kDegrees, c = pm::cos(t), s = pm::sin(t);
     d = d * c + n.cross(d) * s;
@@ -192,29 +191,46 @@ std::vector<Vec3f> placedScaleOutline(const ScalpMesh& scalp, const PlacedScale&
     return {base - half, base + half, base + tip + half, base + tip - half};
 }
 
+namespace {
+
+// Where the ray under (x, y) meets `scalp`, false when it misses.
+bool hitSkin(const ToolView& view, const ScalpMesh& scalp, float x, float y, SurfacePoint* hit, Vec3f* direction = nullptr) {
+    Vec3f origin, dir;
+    if (!view.ray(x, y, origin, dir)) return false;
+    if (!scalp.intersectRay(origin, dir, hit) || !scalp.contains(hit->root)) return false;
+    if (direction) *direction = dir;
+    return true;
+}
+
+// The world offset of `pixels` (dx, dy) on screen from `at`: the ray there met with the plane through
+// `at` facing the camera (zero when it meets none).
+Vec3f screenOffset(const ToolView& view, const Vec3f& at, const Vec3f& look, float x, float y) {
+    Vec3f o, d;
+    if (!view.ray(x, y, o, d) || std::abs(d.dot(look)) <= 1e-9f) return {};
+    const float t = (at - o).dot(look) / d.dot(look);
+    return o + d * t - at;
+}
+
+}  // namespace
+
 bool ScalePlacingTool::press(const ToolView& view, const ScalpMesh& scalp, float x, float y, bool remove) {
     active_ = false;
-    Vec3f origin, direction;
-    if (!view.ray(x, y, origin, direction)) return false;
     SurfacePoint hit;
-    if (!scalp.intersectRay(origin, direction, &hit) || !scalp.contains(hit.root)) return false;
-    // The screen's right at the press: the ray 100 pixels to the right met with the plane through
-    // the hit facing the camera.
+    Vec3f direction;
+    if (!hitSkin(view, scalp, x, y, &hit, &direction)) return false;
     Vec3f eye, look;
     bool ortho = false;
     if (!view.camera(eye, look, ortho) || look.length() < 1e-12f) look = direction;
     look = look.normalized();
-    Vec3f o2, d2;
-    Vec3f right;
-    if (view.ray(x + 100.0f, y, o2, d2) && std::abs(d2.dot(look)) > 1e-9f) {
-        const float t = (hit.position - o2).dot(look) / d2.dot(look);
-        right = o2 + d2 * t - hit.position;
-    }
-    if (right.length() < 1e-12f) return false;
+    // A pixel's size at the press, and the screen's down there (view y is up: 100 pixels below).
+    const Vec3f right = screenOffset(view, hit.position, look, x + 100.0f, y);
+    const Vec3f down = screenOffset(view, hit.position, look, x, y - 100.0f);
+    if (right.length() < 1e-12f || down.length() < 1e-12f) return false;
     perPixel_ = right.length() / 100.0f;
-    right_ = right.normalized();
+    down_ = down.normalized();
     root_ = hit.root;
-    hit_ = hit.position;
+    hit_ = current_ = hit.position;
+    path_.assign(1, hit.position);
     pressX_ = x_ = x;
     pressY_ = y_ = y;
     remove_ = remove;
@@ -224,30 +240,39 @@ bool ScalePlacingTool::press(const ToolView& view, const ScalpMesh& scalp, float
     return true;
 }
 
-void ScalePlacingTool::drag(const ToolView&, const ScalpMesh&, float x, float y) {
+void ScalePlacingTool::drag(const ToolView& view, const ScalpMesh& scalp, float x, float y) {
     if (!active_) return;
     x_ = x;
     y_ = y;
     if (std::abs(x - pressX_) >= kPlaceDeadZone || std::abs(y - pressY_) >= kPlaceDeadZone) dragged_ = true;
+    if (remove_) {
+        // The path the removing stroke paints over (points a third of its reach apart, filled in).
+        SurfacePoint hit;
+        if (!hitSkin(view, scalp, x, y, &hit)) return;
+        current_ = hit.position;
+        const Vec3f last = path_.empty() ? hit.position : path_.back();
+        const float gap = (hit.position - last).length(), step = std::max(removeRadius_ / 3.0f, 1e-6f);
+        if (path_.empty()) {
+            path_.push_back(hit.position);
+        } else if (gap >= step) {
+            const int steps = std::min(static_cast<int>(gap / step), 256);
+            for (int k = 1; k <= steps; ++k) path_.push_back(last + (hit.position - last) * (static_cast<float>(k) / static_cast<float>(steps)));
+        }
+    }
 }
 
 PlacedScale ScalePlacingTool::preview(const ScalpMesh& scalp, const PlacingSettings& settings) const {
-    float along = 0.0f, turn = 0.0f;
+    float length = 0.0f, turn = 0.0f;
+    const float lastLength = hasLast_ ? lastLength_ : std::max(settings.firstLength, 0.0f);
     if (dragged_) {
-        along = (x_ - pressX_) * perPixel_;
+        // The run across the screen (either way) is the length; only a rise yet: the last length.
+        length = std::abs(x_ - pressX_) >= kPlaceDeadZone ? std::abs(x_ - pressX_) * perPixel_ : lastLength;
         turn = (y_ - pressY_) * kPlaceTurnPerPixel;
-        // Only a rise and no run yet: the last drag's length (or the first), its way across.
-        if (std::abs(x_ - pressX_) < kPlaceDeadZone) {
-            const float length = hasLast_ ? std::abs(lastAlong_) : std::max(settings.firstLength, 0.0f);
-            along = (hasLast_ && lastAlong_ < 0.0f) ? -length : length;
-        }
-    } else if (hasLast_) {
-        along = lastAlong_;
-        turn = lastTurn_;
     } else {
-        along = std::max(settings.firstLength, 0.0f);
+        length = lastLength;
+        turn = hasLast_ ? lastTurn_ : 0.0f;
     }
-    return placeScaleByDrag(scalp, root_, right_, along, turn);
+    return placeScaleByDrag(scalp, root_, down_, length, turn);
 }
 
 std::vector<Vec3f> ScalePlacingTool::previewOutline(const ScalpMesh& scalp, const PlacingSettings& settings) const {
@@ -257,25 +282,45 @@ std::vector<Vec3f> ScalePlacingTool::previewOutline(const ScalpMesh& scalp, cons
     return placedScaleOutline(scalp, s, settings.breadthRatio);
 }
 
+std::vector<int> ScalePlacingTool::removing(const ScalpMesh& scalp, const std::vector<PlacedScale>& scales) const {
+    std::vector<int> out;
+    if (!active_ || !remove_) return out;
+    if (!dragged_) {  // a click: the nearest
+        const int nearest = nearestPlacedScale(scalp, scales, hit_, removeRadius_);
+        if (nearest >= 0) out.push_back(nearest);
+        return out;
+    }
+    for (std::size_t i = 0; i < scales.size(); ++i) {
+        if (!scalp.contains(scales[i].root)) continue;
+        const Vec3f base = scalp.position(scales[i].root);
+        for (const Vec3f& p : path_) {
+            if ((base - p).length() <= removeRadius_) {
+                out.push_back(static_cast<int>(i));
+                break;
+            }
+        }
+    }
+    return out;
+}
+
 std::string ScalePlacingTool::release(const ScalpMesh& scalp, const std::string& placed, const PlacingSettings& settings) {
     if (!active_) return {};
-    active_ = false;
     std::uint64_t topology = 0;
     std::vector<PlacedScale> scales = placedScalesFromJson(placed, &topology);
     scales = placedScalesOn(scalp, std::move(scales), topology);
     if (remove_) {
-        const int nearest = nearestPlacedScale(scalp, scales, hit_, removeRadius_);
-        if (nearest < 0) return {};
-        scales.erase(scales.begin() + nearest);
+        const std::vector<int> gone = removing(scalp, scales);
+        active_ = false;
+        if (gone.empty()) return {};
+        for (auto it = gone.rbegin(); it != gone.rend(); ++it) scales.erase(scales.begin() + *it);
         return placedScalesJson(scales, scalp.topologyHash());
     }
+    active_ = false;
     PlacedScale s = preview(scalp, settings);
     s.position = hit_;
     if (!(s.length > 0.0f) || !std::isfinite(s.length)) return {};
-    if (dragged_) {
-        // Its like the next click places: the drag's run (or the length it kept) and its turn.
-        const bool leftward = hasLast_ && lastAlong_ < 0.0f;
-        lastAlong_ = std::abs(x_ - pressX_) >= kPlaceDeadZone ? (x_ - pressX_) * perPixel_ : leftward ? -s.length : s.length;
+    if (dragged_) {  // its like the next click places
+        lastLength_ = s.length;
         lastTurn_ = (y_ - pressY_) * kPlaceTurnPerPixel;
         hasLast_ = true;
     }

@@ -1259,16 +1259,21 @@ class ParamPanel(QtWidgets.QScrollArea):
         if scale_placing.placing(name):
             scale_placing.stop()
             return
-        editor.model.save(editor.groom)  # (the tool reads the node's settings off the groom)
+        if not editor.apply():  # (the tool reads the node's settings off the groom)
+            return
         scale_placing.start(editor.groom, name)
-        editor.report("Place Scales: drag on the skin (right/left: length and way, up/down: turn); click: "
-                      "another like the last; Ctrl+click: remove one; Esc or another tool: done")
+        editor.report("Place Scales: drag on the skin (right/left: length, up/down: turn); click: another like "
+                      "the last; Ctrl+click or Ctrl+drag: remove; Esc or another tool: done")
 
     def clear_placed_scales(self, name):
+        """Every placed scale off node `name`, in the editor's graph (the button's runner applies it
+        to the groom: one undo step). Returns how many went."""
         from groomlab import scale_placing
-        editor = self.editor
-        editor.model.save(editor.groom)
-        return scale_placing.clear(editor.groom, name)
+        model = self.editor.model
+        count = scale_placing.count(model.param(name, "placed"))
+        if count:
+            model.set_param(name, "placed", "[]")
+        return count
 
     def node_action_state(self, name):
         """The conditions graph_ui.json's nodeActions need for node `name`: "type.<its type>",

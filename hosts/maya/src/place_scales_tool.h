@@ -11,10 +11,11 @@
 namespace groomlab::maya {
 
 // The Scales node's Place Scales tool (issue 181): a crosshair over the groom's scalp; a press on the
-// skin and a drag draw one scale (the core's ScalePlacingTool: its run across the screen the length
-// and way, its rise the turn about the base), a click places another like the last drag, Ctrl+click
-// removes the nearest placed one. Each stroke sets the node's `placed` param through
-// groomlab.scale_placing.set_placed (one undo step). It draws the scale being drawn and a dot at each
+// skin and a drag draw one scale pointing down the screen (the core's ScalePlacingTool: its run across
+// the screen the length, its rise the turn about the base), a click places another like the last
+// drag, Ctrl+click removes the nearest placed one and Ctrl+drag every one along its path (on
+// release). Each stroke sets the node's `placed` param through groomlab.scale_placing.set_placed (one
+// undo step), then the groom is evaluated and drawn at once. It draws the scale being drawn and a dot at each
 // placed scale's base.
 class PlaceScalesContext : public MPxContext {
 public:

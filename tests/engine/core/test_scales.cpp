@@ -677,11 +677,22 @@ TEST(Scales, PlacedByHandLieWhereTheyWereDrawn) {
     ASSERT_EQ(moved.size(), 1u);
     EXPECT_LT((finer->position(moved[0].root) - Vec3f{2.0f, 0.0f, 2.0f}).length(), 1e-4f);
     EXPECT_EQ(placedScalesOn(*plane, back, plane->topologyHash())[0].root.face, at.face);
+    // No placing meshes: the node's own prototypes, picked by its shares as the scattered ones are.
+    op->params().set("prototype", std::string("groomlab:scale groomlab:scaleRound"));
+    op->params().set("share1", 0.0);
+    const StrandsPtr again = valueAs<StrandsPtr>(op->evaluate(ctx, {Value(strands)}));
+    const InstanceSet& set = *again->instances();
+    EXPECT_EQ(set.prototypes[set.instances.back().prototype], "groomlab:scaleRound");
+    for (const std::string& name : set.prototypes) EXPECT_FALSE(name.empty());  // (none named "" for an empty Meshes)
+    op->params().set("placeMeshes", std::string("groomlab:scaleShield"));
+    const StrandsPtr own = valueAs<StrandsPtr>(op->evaluate(ctx, {Value(strands)}));
+    EXPECT_EQ(own->instances()->prototypes[own->instances()->instances.back().prototype], "groomlab:scaleShield");
 }
 
 // The placing tool on a plane seen from above (a pixel a hundredth of a unit, the screen's right +X,
-// its up -Z): a drag's run is the length and its way, its rise the turn; a click repeats the last
-// drag; Ctrl+click takes the nearest away.
+// its up -Z, so its down +Z): a scale points down the screen, the drag's run (either way) its length,
+// its rise the turn; a click repeats the last drag; Ctrl+click takes the nearest away, Ctrl+drag
+// every one along its path.
 TEST(Scales, ThePlacingToolDrawsClicksAndRemoves) {
     const MeshPtr plane = test::makePlane(8, 4.0f);
     ToolView view;
@@ -700,27 +711,31 @@ TEST(Scales, ThePlacingToolDrawsClicksAndRemoves) {
     settings.meshes = 2;
     settings.random = true;
     settings.shares = {0.0f, 1.0f};  // only the second
+    settings.firstLength = 0.7f;
     ScalePlacingTool tool;
     std::string placed = "[]";
-    // A drag right: 1.5 long, pointing +X.
-    ASSERT_TRUE(tool.press(view, *plane, 200, 200, false));
-    tool.drag(view, *plane, 280, 200);
-    tool.drag(view, *plane, 350, 200);
+    // Pressed: the preview points down the screen (+Z), the node's length.
+    ASSERT_TRUE(tool.press(view, *plane, 200, 300, false));
+    EXPECT_GT(placedScaleDirection(*plane, tool.preview(*plane, settings)).z, 0.999f);
+    EXPECT_NEAR(tool.preview(*plane, settings).length, 0.7f, 1e-4f);
+    // A drag right: 1.5 long, still down the screen.
+    tool.drag(view, *plane, 280, 300);
+    tool.drag(view, *plane, 350, 300);
     EXPECT_EQ(tool.previewOutline(*plane, settings).size(), 4u);
     placed = tool.release(*plane, placed, settings);
     std::vector<PlacedScale> scales = placedScalesFromJson(placed);
     ASSERT_EQ(scales.size(), 1u);
     EXPECT_NEAR(scales[0].length, 1.5f, 1e-3f);
-    EXPECT_GT(placedScaleDirection(*plane, scales[0]).x, 0.999f);
+    EXPECT_GT(placedScaleDirection(*plane, scales[0]).z, 0.999f);
     EXPECT_EQ(scales[0].mesh, 1);
-    // A drag left and up 180 pixels: 1 long, from -X turned a quarter counter-clockwise on screen (to +Z).
+    // A drag left and up 180 pixels: 1 long, turned a quarter counter-clockwise from down (to +X).
     ASSERT_TRUE(tool.press(view, *plane, 300, 100, false));
     tool.drag(view, *plane, 200, 280);
     placed = tool.release(*plane, placed, settings);
     scales = placedScalesFromJson(placed);
     ASSERT_EQ(scales.size(), 2u);
     EXPECT_NEAR(scales[1].length, 1.0f, 1e-3f);
-    EXPECT_GT(placedScaleDirection(*plane, scales[1]).z, 0.999f);
+    EXPECT_GT(placedScaleDirection(*plane, scales[1]).x, 0.999f);
     EXPECT_NE(scales[1].id, scales[0].id);
     // A click: the last drag's like.
     ASSERT_TRUE(tool.press(view, *plane, 100, 300, false));
@@ -729,15 +744,21 @@ TEST(Scales, ThePlacingToolDrawsClicksAndRemoves) {
     scales = placedScalesFromJson(placed);
     ASSERT_EQ(scales.size(), 3u);
     EXPECT_NEAR(scales[2].length, 1.0f, 1e-3f);
-    EXPECT_GT(placedScaleDirection(*plane, scales[2]).z, 0.999f);
+    EXPECT_GT(placedScaleDirection(*plane, scales[2]).x, 0.999f);
     // Ctrl+click by the first one's base: it goes; on nothing: no change.
-    ASSERT_TRUE(tool.press(view, *plane, 205, 198, true));
+    ASSERT_TRUE(tool.press(view, *plane, 205, 298, true));
     placed = tool.release(*plane, placed, settings);
     scales = placedScalesFromJson(placed);
     ASSERT_EQ(scales.size(), 2u);
     EXPECT_NEAR(scales[0].length, 1.0f, 1e-3f);
     ASSERT_TRUE(tool.press(view, *plane, 390, 390, true));
     EXPECT_TRUE(tool.release(*plane, placed, settings).empty());
+    // Ctrl+drag from one base to the other (300,100 to 100,300): both go, marked before the release.
+    ASSERT_TRUE(tool.press(view, *plane, 300, 100, true));
+    for (int k = 1; k <= 20; ++k) tool.drag(view, *plane, 300.0f - 10.0f * k, 100.0f + 10.0f * k);
+    EXPECT_EQ(tool.removing(*plane, placedScalesOn(*plane, scales, plane->topologyHash())).size(), 2u);
+    placed = tool.release(*plane, placed, settings);
+    EXPECT_TRUE(placedScalesFromJson(placed).empty());
     // Off the skin: nothing starts.
     EXPECT_FALSE(tool.press(view, *plane, 900, 200, false));
 }

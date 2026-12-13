@@ -23,6 +23,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <mutex>
 
@@ -715,8 +716,12 @@ private:
     void addPlaced(const std::vector<PlacedScale>& placed, const ScalpMesh& scalp, InstanceSet& set,
                    const std::vector<std::string>& nodeNames, std::uint64_t seed, std::int32_t materialIndex,
                    std::uint8_t previewCode, bool conform, bool aimRoot, bool sizeByNode,
-                   const std::array<const ScalarField*, 9>& fields) const {
+                   const std::array<const ScalarField*, 9>& fields,
+                   const std::function<std::size_t(const StrandRoot&, std::uint64_t)>& nodeVariant) const {
         std::vector<std::string> meshes = instancePrototypeNames(params().getString("placeMeshes"));
+        meshes.erase(std::remove_if(meshes.begin(), meshes.end(), [](const std::string& m) { return m.empty(); }), meshes.end());
+        // None listed: the node's own prototypes, each scale picking one as the scattered ones do.
+        const bool ownMeshes = !meshes.empty();
         if (meshes.empty()) meshes = nodeNames;
         if (meshes.empty()) meshes = {"groomlab:scale"};
         std::vector<std::uint32_t> protos;
@@ -742,11 +747,12 @@ private:
                                            : std::max(at(*fields[1], p.root), 0.0f);
             const float tiltDegrees = std::clamp(at(*fields[6], p.root), 0.0f, 80.0f);
             InstanceSet::Instance inst;
-            const std::size_t which = static_cast<std::size_t>(std::clamp(p.mesh, 0, static_cast<int>(protos.size()) - 1));
-            inst.prototype = protos[which];
-            inst.variant = static_cast<std::uint16_t>(which);
             inst.strand = anchor;
             inst.id = hashCombine(anchor, 0x91ACEDull);
+            const std::size_t which = ownMeshes ? static_cast<std::size_t>(std::clamp(p.mesh, 0, static_cast<int>(protos.size()) - 1))
+                                                : std::min(nodeVariant(p.root, inst.id), protos.size() - 1);
+            inst.prototype = protos[which];
+            inst.variant = static_cast<std::uint16_t>(which);
             inst.onSkin = true;
             inst.t = 0.0f;
             inst.spin = 0.0f;
@@ -1317,7 +1323,25 @@ private:
             if (!placedScales.empty() && scalp) {
                 addPlaced(placedScales, *scalp, *instances, names, seed, materialIndex, previewCode, conform, aimRoot,
                           sizeByNode, {&scale, &aspect, &offsetField, &liftField, &tileField, &stackField, &maxTiltField,
-                                       &plateLengthField, &breadthField});
+                                       &plateLengthField, &breadthField},
+                          [&](const StrandRoot& root, std::uint64_t id) -> std::size_t {
+                              // As write() picks for a scattered scale: by the variant map or the ID,
+                              // within the node's shares.
+                              if (variantCount <= 1) return 0;
+                              auto at = [&](const ScalarField& f, float fallback) {
+                                  try {
+                                      return f.atRoot(root);
+                                  } catch (const GraphError&) {
+                                      return fallback;
+                                  }
+                              };
+                              const float pick = byMap ? std::clamp(at(variant, 0.0f), 0.0f, 1.0f) : unitFloat(hash64(id ^ 0x7A21A47ull));
+                              std::vector<float> shares;
+                              for (std::size_t i = 0; i < kShares && i < variantCount; ++i) {
+                                  shares.push_back(shared ? std::max(at(shareFields[i], 1.0f), 0.0f) : 1.0f);
+                              }
+                              return static_cast<std::size_t>(pickPlacingMesh(static_cast<int>(variantCount), true, shares, pick));
+                          });
             }
         }
         if (!made) {

@@ -463,14 +463,16 @@ The Scales node's last section, **Manual Placement** (after Advanced, plates onl
 one at a time beside the scattered ones (`engine/core/include/groomlab/scale_placement.h`):
 
 - **Meshes** (`placeMeshes`): the meshes the tool lays down (several separated by commas; **Selected**
-  fills it from the scene). Empty: the node's own prototype(s).
+  fills it from the scene). Empty: the node's own prototype(s), each placed scale picking one as the
+  scattered scales do (variantBy, the node's shares).
 - **Randomize** (`placeRandom`) with two meshes or more: each placed scale takes one at random,
   weighed by its **Share** (`placeShare1`..`placeShare8`, not paintable); off: the first mesh.
-- **Place Scales** turns the tool on: a crosshair over the skin. Press and drag right or left to
-  draw a scale from where you pressed: the drag's run across the screen is its length and the way
-  it points; going up or down turns it about its base (half a degree a pixel, up counter-clockwise).
-  A click without a drag places another as the last drag made it. Ctrl+click removes the placed
-  scale nearest the click. Each is one undo step; Esc or another tool ends it.
+- **Place Scales** turns the tool on: a crosshair over the skin. Press where the scale's base goes:
+  it points down the screen from there. Drag right or left: the run across the screen is its length;
+  going up or down turns it about its base (half a degree a pixel, up counter-clockwise). A click
+  without a drag places another as the last drag made it. Ctrl+click removes the placed scale
+  nearest the click; Ctrl+drag paints over placed scales (marked red) and removes them all on
+  release. Each stroke is one undo step, drawn at once; Esc or another tool ends it.
 - **Clear Placed Scales** removes them all.
 
 Each placed scale keeps its root on the scalp, its turn, its length and its mesh in the node's
