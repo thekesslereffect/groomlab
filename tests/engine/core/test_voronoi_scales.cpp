@@ -326,12 +326,10 @@ TEST(VoronoiScales, PartsAreBordersTheCellsGrowAlong) {
 }
 
 TEST(VoronoiScales, CellsAtPartsThatEndBesideOthersStayApartAndOffThem) {
-    // A test scene's groom (issue 183, tests/data/scales/parts_ends_plane.json): Voronoi scales on a
-    // plane, large cells, parts closer together than a cell, some ending beside another, Uniform
-    // Gap. Two faults it had: cells either side of a part near its end each took the other for
-    // across it, so both spread past the end into each other (a wedge, a notch where it reached the
-    // next part); and each piece of a part moved off it by the gap on its own, the pieces
-    // overlapping at their joints in stairs that kinked a plate's edge over the part.
+    // A test scene's groom (issues 183, 186; tests/data/scales/parts_ends_plane.json): Voronoi
+    // scales on a plane, large cells, parts closer together than a cell, some ending beside
+    // another, Uniform Gap. Once cells were cut by the parts and left holes or slits at their ends;
+    // now the parts are the cells' edges: no cell over one, none overlapping another.
     std::ifstream in(std::string(GROOMLAB_TEST_DATA) + "/scales/parts_ends_plane.json");
     ASSERT_TRUE(in.good());
     const nlohmann::json fx = nlohmann::json::parse(in);
@@ -408,26 +406,21 @@ TEST(VoronoiScales, CellsAtPartsThatEndBesideOthersStayApartAndOffThem) {
         }
     }
     EXPECT_LT(shared, 30u) << "cells overlap (a hundredth of a unit square each)";
-    // Never over a part: no cell on both sides of one, but for its tips (a cell past a line's end,
-    // seeing it end on, meets its neighbours there: the tip reaches into it, no hole round it).
+    // Never over a part, all its length, tips too: the parts run along the cells' edges (their
+    // sites in pairs mirrored across them) and end where three cells meet.
     std::size_t onParts = 0;
     auto ownerAt = [&](float y, float z) {
         const int yi = static_cast<int>((y - kY0) / kStep), zi = static_cast<int>((z - kZ0) / kStep);
         if (yi < 0 || zi < 0 || yi >= kNy || zi >= kNz) return -1;
         return owner[static_cast<std::size_t>(zi) * kNy + static_cast<std::size_t>(yi)];
     };
-    constexpr float kTip = 1.2f;
     for (const auto& line : lines.lines()) {
-        float total = 0.0f, along = 0.0f;
-        for (std::size_t k = 0; k + 1 < line.size(); ++k) total += std::hypot(line[k + 1].y - line[k].y, line[k + 1].z - line[k].z);
         for (std::size_t k = 0; k + 1 < line.size(); ++k) {
             const Vec3f a = line[k], b = line[k + 1];
             const float ey = b.y - a.y, ez = b.z - a.z, l = std::hypot(ey, ez);
-            along += l;
             if (!(l > 0.0f)) continue;
             const float ny = -ez / l, nz = ey / l;
             for (float u = 0.0f; u < l; u += 0.05f) {
-                if (along - l + u < kTip || total - (along - l + u) < kTip) continue;
                 const float y = a.y + ey * u / l, z = a.z + ez * u / l;
                 const int one = ownerAt(y + 0.2f * ny, z + 0.2f * nz), other = ownerAt(y - 0.2f * ny, z - 0.2f * nz);
                 onParts += one >= 0 && one == other;

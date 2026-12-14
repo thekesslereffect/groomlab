@@ -402,14 +402,16 @@ random size, spin, roll, stack or color, no offset), for you to add.
   times as many): the sites are a blue-noise sample about the strands' roots, so cells grow and
   shrink everywhere a size or its map says, still fitted to their neighbours. Cells stay inside the
   skin's open edges (cut along them, half a gap in). With `respectParts` (on by default) drawn
-  parts are borders too: no cell crosses one, and a row of cells grows along each side of it (the
-  two rows' cells share their edges with the line, which stay along it as `relax` evens the rest).
-  A cell is what its site sees past the parts, so it follows a curve on its outside as on its
-  inside, and past a part's end the cells run round it, the two rows' last cells splitting what lies
-  past the end between them; a cell past the end meets its neighbours there (no hole round the
-  end: the tip reaches into it), and two cells near each other across a part near its end, crowded
-  off its rows by another part, meet along the part carried on (neither spreads over the other).
-  A part drawn round to its start is a closed loop. Scraps a part or the skin's edge would cut
+  parts are borders too, and the cells arrange themselves round them: no part ever cuts a cell.
+  Each part is sampled along its length about a cell apart, with a disc about each sample; where
+  two neighbouring discs cross sit a pair of cells, one either side, mirrored across the part, so
+  the part is the edge the two share, and each sample is a corner where the pairs meet. At an
+  open end one more cell sits straight on past it, so the end is a corner where three cells meet:
+  no cell cut, no slit, no hole round the end. No other cell's site lies in a disc, so no other
+  cell reaches the part (a Voronoi diagram conforming to the parts). Where parts come closer than
+  a cell, the cells along them get smaller to fit between (one cell where two parts' cells would
+  sit on each other); where a part bends tightly it is sampled closer. `relax` evens the rest
+  round them. A part drawn round to its start is a closed loop. Scraps the skin's edge would cut
   a cell to get no plate.
   `partsGap` (mappable: paint it to open or close the gap along a part) is the gap at a part, a share of the distance between the cells across it as `gap` is
   between neighbours (0: the two rows meet on the part). With `partsGapUniform` (Uniform Gap, on
@@ -455,10 +457,6 @@ random size, spin, roll, stack or color, no offset), for you to add.
   plates are laid out in tiles; kept per plate while Maya runs (only new plates unfold again), so
   the live mesh and the exports use them. The app keeps the core's unfold; Blender is to use its
   own unwrap the same way (`plate_uvs.h`: `finishPlateUvs`, `storePlateUvs`).
-  **Part ends:** a cell past a part's end is cut square to it, the parts' gap off it, so no part
-  runs into a scale; the cells beside the part's end grow into the place no cell took (each as far
-  as it can reach, the nearest that can reach a place taking it), so the tiling stays whole, only
-  the gaps and the parts' gap between the cells.
 - **Viewport:** the scales draw as lit meshes in their own colors (DirectX 11 and OpenGL).
   `preview` `auto` draws flat quads instead past the instances' two-million-triangle budget,
   `quads` always (fast while grooming); renders always take the meshes.
