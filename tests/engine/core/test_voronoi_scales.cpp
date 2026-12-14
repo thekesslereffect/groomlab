@@ -1001,5 +1001,40 @@ TEST(VoronoiScales, PartsMeetingEndToEndAreOneLine) {
     EXPECT_LE(twoNear, oneNear + 1) << "scraps where the two parts meet";
 }
 
+// A part ending on another's side (issue 186: a line drawn to a loop): the place is a corner of
+// both, its cells whole (no fan of slivers where each part crowded its cells down near the other:
+// 48 within 1.5 of it then, 17 now), and no cell over the line.
+TEST(VoronoiScales, APartEndingOnAnotherMeetsItAtACorner) {
+    CellGraph cg(3.0, test::makePlane(8, 10.0f), Vec3f{0, 0, -1});
+    cg.params().set("gap", 0.1);
+    std::vector<Vec3f> loop, line;
+    for (int k = 0; k <= 64; ++k) {
+        const float a = 2.0f * 3.14159265f * static_cast<float>(k) / 64.0f;
+        loop.push_back({5.0f + 2.5f * std::sin(a), 0.0f, 6.0f - 2.5f * std::cos(a)});
+    }
+    for (int k = 0; k <= 20; ++k) line.push_back({5.0f, 0.0f, -0.5f + 3.9f * static_cast<float>(k) / 20.0f});  // (ends 0.1 short of the loop)
+    PartSet set;
+    set.parts.push_back(PartSet::fromPoints("loop", loop, *cg.skin));
+    set.parts.push_back(PartSet::fromPoints("line", line, *cg.skin));
+    const auto lines = std::make_shared<const PartLines>(set, *cg.skin);
+    cg.ext.set("parts", PartsPtr(lines), lines->contentHash());
+    const auto mesh = cg.mesh();
+    ASSERT_TRUE(mesh);
+    ASSERT_GT(mesh->scales.size(), 20u);
+    std::size_t crossing = 0, nearCorner = 0;
+    for (const ScaleMesh::Scale& sc : mesh->scales) {
+        nearCorner += (sc.origin - Vec3f{5.0f, 0.0f, 3.5f}).length() < 1.5f;
+        float lo = 1e9f, hi = -1e9f, zLo = 1e9f;
+        for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) {
+            lo = std::min(lo, mesh->points[v].x);
+            hi = std::max(hi, mesh->points[v].x);
+            zLo = std::min(zLo, mesh->points[v].z);
+        }
+        crossing += zLo < 3.0f && lo < 5.0f - 1e-3f && hi > 5.0f + 1e-3f;  // (over the line, below the loop)
+    }
+    EXPECT_LT(nearCorner, 25u) << "cells crowded at the corner (48 before: a fan of slivers)";
+    EXPECT_EQ(crossing, 0u) << "cells over the line";
+}
+
 }  // namespace
 }  // namespace groomlab

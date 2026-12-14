@@ -225,11 +225,11 @@ public:
                         for (const std::uint32_t o : it->second) {
                             const Site& kept = sites_[o];
                             if (c.row && kept.row) {
-                                // A part's sites all stay (their discs keep them apart), but two of two
-                                // parts all but on each other (the parts' sides meeting between them) are
-                                // one, half way (else the two cells, their sites that near, would meet
-                                // with all but no gap); a part's end's (tips: last) goes for another's.
-                                if (c.line == kept.line && !c.tip && !kept.tip) continue;
+                                // A part's sites all stay (their discs keep them apart), but two all but
+                                // on each other (two parts' sides meeting between them, a tight curve's
+                                // inside) are one, half way (else the two cells, their sites that near,
+                                // would meet with all but no gap); a part's end's (tips: last) goes for
+                                // another's.
                                 const float near = kMergeRows * 0.5f * (c.spacing + kept.spacing);
                                 if ((kept.p - c.p).dot(kept.p - c.p) >= near * near || kept.n.dot(c.n) <= kFacing) continue;
                                 if (!c.tip && !kept.tip) merge = o;
@@ -525,7 +525,8 @@ private:
     static constexpr float kDisc = 0.7071f;    // a part's disc's radius, of the chords to its neighbours (a pair half a chord off)
     static constexpr float kClear = 0.7f;      // a part's step at most this of the distance to another part (their discs apart)
     static constexpr float kLeastStep = 0.25f; // ... and at least this of the spacing (where parts cross)
-    static constexpr float kOwnAhead = 2.5f;   // a part's own pieces this far along it (in steps) are not "another part"
+    static constexpr float kOwnAhead = 2.5f;
+    static constexpr float kBend = 0.6f;  // a part's step at most this of its radius of curvature   // a part's own pieces this far along it (in steps) are not "another part"
     static constexpr float kRedoStep = 0.75f;  // a part sampled again (a site in another's disc): its steps this much shorter
     static constexpr int kRedoRounds = 3;
     static constexpr float kOffDisc = 1.05f;
@@ -694,15 +695,76 @@ private:
         Vec3f c;
         float r = 0.0f;
         std::size_t line = 0;
+        std::size_t junction = std::numeric_limits<std::size_t>::max();  // a corner's (junctions_)
     };
     std::vector<Disc> discs_;
     PointIndex discIndex_;
+    // Where a part ends on another's side (a T: its end within kJoin of the spacing of it): the end
+    // moved onto the other, and both sampled there (lineSeeds), the place a corner of both.
+    struct Junction {
+        Vec3f at;
+        std::vector<std::size_t> lines;  // the parts through it or ending at it
+    };
+    std::vector<Junction> junctions_;
+    static constexpr float kMergeSector = 150.0f * kPi / 180.0f;  // a corner's sector narrower: one cell in it
+    static constexpr float kLeastSector = 20.0f * kPi / 180.0f;   // ... wider: its two cells at least this apart
+    static constexpr float kLeastTurn = 15.0f * kPi / 180.0f;     // a part's cells at a corner: their sites off it at least this
+    static constexpr float kMostTurn = 80.0f * kPi / 180.0f;      // ... and at most this
+
+    void findJunctions() {
+        junctions_.clear();
+        const float join = kJoin * spacing_;
+        for (std::size_t a = 0; a < parts_.size(); ++a) {
+            if (parts_[a].size() < 2 || closedLine(parts_[a])) continue;
+            for (int end = 0; end < 2; ++end) {
+                const Vec3f e = end ? parts_[a].back() : parts_[a].front();
+                float best = join;
+                Vec3f at;
+                std::size_t on = parts_.size();
+                for (std::size_t b = 0; b < parts_.size(); ++b) {
+                    const std::vector<Vec3f>& line = parts_[b];
+                    if (b == a || line.size() < 2) continue;
+                    const std::size_t n = line.size(), pieces = closedLine(line) ? n : n - 1;
+                    for (std::size_t k = 0; k < pieces; ++k) {
+                        const Vec3f& p = line[k];
+                        const Vec3f ab = line[(k + 1) % n] - p;
+                        const float l2 = ab.dot(ab);
+                        const float t = l2 > 0.0f ? std::clamp((e - p).dot(ab) / l2, 0.0f, 1.0f) : 0.0f;
+                        const Vec3f q = p + ab * t;
+                        if ((q - e).length() < best) {
+                            best = (q - e).length();
+                            at = q;
+                            on = b;
+                        }
+                    }
+                }
+                if (on == parts_.size()) continue;
+                // Another end already meeting it there: the same corner.
+                Junction* same = nullptr;
+                for (Junction& j : junctions_) {
+                    if ((j.at - at).length() < 0.5f * join && std::find(j.lines.begin(), j.lines.end(), on) != j.lines.end()) same = &j;
+                }
+                if (same) {
+                    at = same->at;
+                    if (std::find(same->lines.begin(), same->lines.end(), a) == same->lines.end()) same->lines.push_back(a);
+                } else {
+                    junctions_.push_back({at, {on, a}});
+                }
+                if (end) {
+                    parts_[a].push_back(at);
+                } else {
+                    parts_[a].insert(parts_[a].begin(), at);
+                }
+            }
+        }
+    }
     static constexpr std::size_t kNone = std::numeric_limits<std::size_t>::max();
 
     void findWalls() {
         std::vector<Vec3f> middles;
         const float least = 0.15f * spacing_;  // a densely drawn line's points thinned to this apart
         joinParts();
+        findJunctions();
         lineLength_.assign(parts_.size(), 0.0f);
         for (std::size_t w = 0; w < parts_.size(); ++w) {
             const std::vector<Vec3f>& drawn = parts_[w];
@@ -819,6 +881,17 @@ private:
         };
         // The distance from p (`along` line w) to the nearest other part, or to line w's own pieces
         // more than `ahead` along it from there.
+        // A part meeting w at a corner is no part beside it near the corner: its pieces nearer the
+        // corner than p is (and a step more) are left out.
+        auto meetsAt = [&](std::size_t w, std::size_t o, const Vec3f& p, const Vec3f& a, const Vec3f& b, float size) {
+            for (const Junction& j : junctions_) {
+                if (std::find(j.lines.begin(), j.lines.end(), w) == j.lines.end() || std::find(j.lines.begin(), j.lines.end(), o) == j.lines.end()) continue;
+                const Vec3f ab = b - a;
+                const float t = ab.dot(ab) > 0.0f ? std::clamp((j.at - a).dot(ab) / ab.dot(ab), 0.0f, 1.0f) : 0.0f;
+                if ((a + ab * t - j.at).length() < (p - j.at).length() + size) return true;
+            }
+            return false;
+        };
         auto clearance = [&](const Vec3f& p, std::size_t w, float along, float ahead, bool closed) {
             constexpr std::size_t kLook = 32;
             std::array<std::size_t, kLook> idx{};
@@ -831,6 +904,8 @@ private:
                     float apart = std::abs(wall.at - along);
                     if (closed) apart = std::min(apart, std::abs(lineLength_[w] - apart));
                     if (apart < ahead) continue;
+                } else if (!junctions_.empty() && meetsAt(w, wall.line, p, wall.a, wall.b, ahead / kOwnAhead)) {
+                    continue;
                 }
                 const Vec3f ab = wall.b - wall.a;
                 const float u = std::clamp((p - wall.a).dot(ab) / ab.dot(ab), 0.0f, 1.0f);
@@ -842,6 +917,7 @@ private:
             std::size_t w = 0, base = 0;  // its part; its first disc
             bool closed = false;
             std::vector<Vec3f> p, n;
+            std::vector<std::size_t> junction;  // each sample's corner (kNone: none)
         };
         // A pair's site inside another part's disc (the two parts nearer than their steps let
         // them be: a curve's bend, a step stretched to fit): both parts sampled again with shorter
@@ -864,23 +940,53 @@ private:
                 for (std::size_t k = 1; k < line.size(); ++k) at[k] = at[k - 1] + (line[k] - line[k - 1]).length();
                 const float length = at.back();
                 if (length <= 0.0f) continue;
-                auto pointAt = [&](float d) {
+                auto onLine = [&](float d) {
                     const auto it = std::upper_bound(at.begin(), at.end(), d);
                     const std::size_t k = std::min<std::size_t>(it == at.begin() ? 0 : static_cast<std::size_t>(it - at.begin()) - 1, line.size() - 2);
                     const float span = at[k + 1] - at[k];
                     const float u = span > 0.0f ? std::clamp((d - at[k]) / span, 0.0f, 1.0f) : 0.0f;
                     return line[k] + (line[k + 1] - line[k]) * u;
                 };
+                // Its corners (junctions_): where along it each is. A loop with one is walked from
+                // its first (`shift`), so its samples meet there.
+                std::vector<std::pair<float, std::size_t>> corners;
+                for (std::size_t ji = 0; ji < junctions_.size(); ++ji) {
+                    const Junction& jn = junctions_[ji];
+                    if (std::find(jn.lines.begin(), jn.lines.end(), w) == jn.lines.end()) continue;
+                    float best = std::numeric_limits<float>::max(), arc = 0.0f;
+                    for (std::size_t k = 0; k + 1 < line.size(); ++k) {
+                        const Vec3f ab = line[k + 1] - line[k];
+                        const float l2 = ab.dot(ab);
+                        const float t = l2 > 0.0f ? std::clamp((jn.at - line[k]).dot(ab) / l2, 0.0f, 1.0f) : 0.0f;
+                        const float d = (line[k] + ab * t - jn.at).length();
+                        if (d < best) {
+                            best = d;
+                            arc = at[k] + t * (at[k + 1] - at[k]);
+                        }
+                    }
+                    corners.push_back({arc, ji});
+                }
+                std::sort(corners.begin(), corners.end());
+                const float shift = closed && !corners.empty() ? corners.front().first : 0.0f;
+                auto pointAt = [&](float d) { return onLine(closed ? std::fmod(d + shift + length, length) : d); };
                 // The step asked for at d: the nearest strand's size, less near another part.
                 auto stepAt = [&](float d) {
                     const Vec3f p = pointAt(d);
                     const Site* root = rootAt(p);
                     const float size = root ? sizeAt(*root) : spacing_;
-                    const float clear = clearance(p, w, d * lineLength_[w] / length, kOwnAhead * size, closed);
-                    return std::max(std::min(size, kClear * clear) * shorter[w], kLeastStep * spacing_);
+                    const float along = closed ? std::fmod(d + shift + length, length) : d;
+                    const float clear = clearance(p, w, along * lineLength_[w] / length, kOwnAhead * size, closed);
+                    // Where it bends tightly, shorter (kBend of its radius there): each step's chord
+                    // then keeps near the curve (else the curve bows out over the cells' edge).
+                    float bend = std::numeric_limits<float>::max();
+                    const float look = 0.5f * size;
+                    const float d0 = closed ? d - look : std::max(d - look, 0.0f), d1 = closed ? d + look : std::min(d + look, length);
+                    const Vec3f a = pointAt(d0), c = pointAt(d1);
+                    const float twice = (p - a).cross(c - p).length();
+                    if (twice > 1e-12f) bend = kBend * (p - a).length() * (c - p).length() * (c - a).length() / (2.0f * twice);
+                    return std::max(std::min({size, kClear * clear, bend}) * shorter[w], kLeastStep * spacing_);
                 };
-                // The steps so far (the sum of stride / step) at every stride; the samples where that
-                // passes each whole share of it, so the steps are even, the last at the end.
+                // The steps so far (the sum of stride / step) at every stride.
                 const float stride = std::max(std::min(0.05f * spacing_, length / 8.0f), 1e-6f * length);
                 std::vector<float> ds{0.0f}, count{0.0f};
                 for (float d = stride;; d += stride) {
@@ -889,29 +995,61 @@ private:
                     ds.push_back(dd);
                     if (dd >= length) break;
                 }
-                const float total = count.back();
-                // (Rounded up: a step never longer than asked, so the discs never reach another part.)
-                const std::size_t pieces = std::max<std::size_t>(closed ? 3 : 1, static_cast<std::size_t>(std::ceil(total - 1e-3f)));
+                auto countAt = [&](float d) {
+                    const auto it = std::upper_bound(ds.begin(), ds.end(), d);
+                    if (it == ds.begin()) return 0.0f;
+                    if (it == ds.end()) return count.back();
+                    const std::size_t k = static_cast<std::size_t>(it - ds.begin());
+                    const float span = ds[k] - ds[k - 1];
+                    return count[k - 1] + (count[k] - count[k - 1]) * (span > 0.0f ? (d - ds[k - 1]) / span : 0.0f);
+                };
+                auto distanceAt = [&](float want) {
+                    const auto it = std::lower_bound(count.begin(), count.end(), want);
+                    if (it == count.begin()) return 0.0f;
+                    if (it == count.end()) return length;
+                    const std::size_t k = static_cast<std::size_t>(it - count.begin());
+                    const float span = count[k] - count[k - 1];
+                    return ds[k - 1] + (ds[k] - ds[k - 1]) * (span > 0.0f ? (want - count[k - 1]) / span : 0.0f);
+                };
+                // The pieces between its ends and corners, each sampled evenly (rounded up: a step
+                // never longer than asked, so the discs never reach another part).
+                std::vector<std::pair<float, std::size_t>> bounds{{0.0f, closed && !corners.empty() ? corners.front().second : kNone}};
+                for (const auto& [arc, ji] : corners) {
+                    const float d = closed ? std::fmod(arc - shift + length, length) : arc;
+                    const float edge = 1e-4f * length;
+                    if (d <= edge) {
+                        bounds.front().second = ji;
+                    } else if (d >= length - edge) {
+                        if (!closed) bounds.push_back({length, ji});
+                    } else {
+                        bounds.push_back({d, ji});
+                    }
+                }
+                std::sort(bounds.begin() + 1, bounds.end());
+                if (bounds.back().first < length) bounds.push_back({length, closed ? bounds.front().second : kNone});
                 Sampled s;
                 s.w = w;
                 s.closed = closed;
-                for (std::size_t j = 0; j <= pieces; ++j) {
-                    if (closed && j == pieces) break;  // (the first again)
-                    const float want = total * static_cast<float>(j) / static_cast<float>(pieces);
-                    const auto it = std::lower_bound(count.begin(), count.end(), want);
-                    float d = length;
-                    if (it == count.begin()) {
-                        d = 0.0f;
-                    } else if (it != count.end()) {
-                        const std::size_t k = static_cast<std::size_t>(it - count.begin());
-                        const float span = count[k] - count[k - 1];
-                        d = ds[k - 1] + (ds[k] - ds[k - 1]) * (span > 0.0f ? (want - count[k - 1]) / span : 0.0f);
+                const float total = count.back();
+                for (std::size_t b = 0; b + 1 < bounds.size(); ++b) {
+                    const float c0 = countAt(bounds[b].first), c1 = countAt(bounds[b + 1].first);
+                    std::size_t pieces = std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(c1 - c0 - 1e-3f)));
+                    if (closed && bounds.size() == 2) pieces = std::max<std::size_t>(3, static_cast<std::size_t>(std::ceil(total - 1e-3f)));
+                    for (std::size_t j = 0; j < pieces; ++j) {
+                        const float d = j == 0 ? bounds[b].first : distanceAt(c0 + (c1 - c0) * static_cast<float>(j) / static_cast<float>(pieces));
+                        const Vec3f p = pointAt(d);
+                        const Site* root = rootAt(p);
+                        s.p.push_back(p);
+                        s.n.push_back(normalAt(p, root ? root->n : Vec3f{0, 0, 1}));
+                        s.junction.push_back(j == 0 ? bounds[b].second : kNone);
                     }
-                    if (j == pieces) d = length;
-                    const Vec3f p = pointAt(d);
+                }
+                if (!closed) {  // (a loop's last is its first again)
+                    const Vec3f p = pointAt(length);
                     const Site* root = rootAt(p);
                     s.p.push_back(p);
                     s.n.push_back(normalAt(p, root ? root->n : Vec3f{0, 0, 1}));
+                    s.junction.push_back(bounds.back().second);
                 }
                 lines.push_back(std::move(s));
             }
@@ -930,7 +1068,69 @@ private:
                         sum += (s.p[(j + 1) % m] - s.p[j]).length();
                         ++count;
                     }
-                    discs_.push_back({s.p[j], count ? kDisc * sum / static_cast<float>(count) : 0.0f, s.w});
+                    discs_.push_back({s.p[j], count ? kDisc * sum / static_cast<float>(count) : 0.0f, s.w, s.junction[j]});
+                }
+            }
+            // The corners: every part's disc there one radius (kDisc of the shortest step out of it),
+            // and each step out of it a pair of sites turned off it by its own angle (the far end's
+            // disc sized so the two discs cross there), the angles chosen so the sites of two parts
+            // either side of a sector narrower than kMergeSector fall on one place (one cell, which
+            // the two parts bound) and wider sectors keep their two cells apart: every part through
+            // or ending at the corner still runs along cells' edges.
+            for (std::size_t ji = 0; ji < junctions_.size(); ++ji) {
+                struct Ray {
+                    std::size_t far = 0;
+                    float h = 0.0f, angle = 0.0f;
+                };
+                std::vector<Ray> rays;
+                std::vector<std::size_t> here;
+                Vec3f n{0.0f, 0.0f, 0.0f};
+                const Vec3f& J = junctions_[ji].at;
+                for (const Sampled& s : lines) {
+                    const std::size_t m = s.p.size();
+                    for (std::size_t j = 0; j < m; ++j) {
+                        if (s.junction[j] != ji) continue;
+                        here.push_back(s.base + j);
+                        n = n + s.n[j];
+                        const bool hasBefore = s.closed || j > 0, hasAfter = s.closed || j + 1 < m;
+                        if (hasBefore && (j + m - 1) % m != j) rays.push_back({s.base + (j + m - 1) % m, (s.p[(j + m - 1) % m] - s.p[j]).length(), 0.0f});
+                        if (hasAfter && (j + 1) % m != j) rays.push_back({s.base + (j + 1) % m, (s.p[(j + 1) % m] - s.p[j]).length(), 0.0f});
+                    }
+                }
+                if (rays.size() < 2 || here.empty() || n.length() < 1e-6f) continue;
+                n = n.normalized();
+                const Vec3f e1 = onPlane(discs_[rays[0].far].c - J, n), e2 = n.cross(e1);
+                float least = std::numeric_limits<float>::max();
+                for (Ray& r : rays) {
+                    const Vec3f d = discs_[r.far].c - J;
+                    r.angle = std::atan2(d.dot(e2), d.dot(e1));
+                    least = std::min(least, r.h);
+                }
+                std::sort(rays.begin(), rays.end(), [](const Ray& a, const Ray& b) { return a.angle < b.angle; });
+                const std::size_t k = rays.size();
+                std::vector<float> width(k), turn(k, 0.25f * kPi), lowest(k);
+                for (std::size_t i = 0; i < k; ++i) width[i] = i + 1 < k ? rays[i + 1].angle - rays[i].angle : rays[0].angle + 2.0f * kPi - rays[i].angle;
+                for (std::size_t i = 0; i < k; ++i) lowest[i] = std::min(kLeastTurn, 0.45f * std::min(width[i], width[(i + k - 1) % k]));
+                for (int it = 0; it < 200; ++it) {
+                    for (std::size_t i = 0; i < k; ++i) {
+                        const std::size_t j = (i + 1) % k;
+                        const float sum = turn[i] + turn[j];
+                        const float most = width[i] < kMergeSector ? width[i] : width[i] - kLeastSector;
+                        if (width[i] < kMergeSector || sum > most) {
+                            const float excess = sum - most;
+                            turn[i] -= 0.5f * excess;
+                            turn[j] -= 0.5f * excess;
+                        }
+                        turn[i] = std::clamp(turn[i], lowest[i], kMostTurn);
+                        turn[j] = std::clamp(turn[j], lowest[j], kMostTurn);
+                    }
+                }
+                const float r = kDisc * least;
+                for (const std::size_t d : here) discs_[d].r = r;
+                for (std::size_t i = 0; i < k; ++i) {
+                    if (discs_[rays[i].far].junction != kNone) continue;  // (another corner's own)
+                    const float h = rays[i].h;
+                    discs_[rays[i].far].r = std::sqrt(std::max(r * r + h * h - 2.0f * r * h * std::cos(turn[i]), 1e-12f));
                 }
             }
             if (discs_.empty()) return seeds;
@@ -977,6 +1177,7 @@ private:
                 }
                 if (s.closed || m < 2) continue;
                 for (const std::size_t end : {std::size_t{0}, m - 1}) {
+                    if (s.junction[end] != kNone) continue;  // (it ends on another part: a corner)
                     const Vec3f& e = s.p[end];
                     const Vec3f out = onPlane(e - s.p[end == 0 ? 1 : m - 2], s.n[end]);
                     const Site* root = rootAt(e);

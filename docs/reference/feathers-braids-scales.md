@@ -414,7 +414,11 @@ random size, spin, roll, stack or color, no offset), for you to add.
   round them. A cell along a part reaches as far as any cell its size where nothing else bounds
   it (to the skin's edge, into an open space), though it is only a step wide along the part. Parts
   drawn to meet end to end (their ends within most of a cell) are one line, the cells passing the
-  meeting as anywhere along it. A part drawn round to its start is a closed loop. Scraps the
+  meeting as anywhere along it. A part drawn round to its start is a closed loop. A part ending on
+  another's side (a line drawn to a loop, a T) ends exactly on it, and the place is a corner of
+  both: the cells round it are spread evenly between the parts, whole cells, each part still on
+  cells' edges. A part's steps are shorter where it bends tightly, so it keeps to the cells' edges
+  round a small loop. Scraps the
   skin's edge would cut a cell to get no plate.
   `partsGap` (mappable: paint it to open or close the gap along a part) is the gap at a part, a share of the distance between the cells across it as `gap` is
   between neighbours (0: the two rows meet on the part). With `partsGapUniform` (Uniform Gap, on
