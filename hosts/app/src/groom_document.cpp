@@ -159,6 +159,7 @@ GroomDocument::GroomDocument(GroomFile file, std::string path) : path_(std::move
     for (const auto& [group, color] : guideGroupColorWords(scene_->file().guideGroupColors)) groupColors_[group] = color;  // (display.h)
     hiddenGroups_ = parseHiddenGuideGroups(scene_->file().hiddenGuideGroups);
     braidTubes_ = scene_->file().braidTubes;  // Show Tubes' nodes
+    scalpMapShaded_ = scene_->file().scalpMapShaded;  // the scalp's map lit (issue #179)
     // The caches' first frame is where an animated groom opens (Maya opens at the range's start).
     double first = 0.0;
     if (scene_->timeRange(&first, nullptr)) time_ = first;
@@ -2414,6 +2415,12 @@ void GroomDocument::setBraidTubes(const std::string& shown) {
     dirty_ = true;  // saved with the groom ("braidTubes")
 }
 
+void GroomDocument::setScalpMapShaded(bool on) {
+    if (on == scalpMapShaded_) return;
+    scalpMapShaded_ = on;
+    dirty_ = true;  // saved with the groom ("scalpMapShaded")
+}
+
 void GroomDocument::toggleBraidTubes(const std::string& node) {
     try {
         setBraidTubes(GraphEdit(graph_.dump()).braidTubesToggled(node, braidTubes_));
@@ -2564,10 +2571,13 @@ const DisplayFrame& GroomDocument::updateDisplay(const DisplaySettings& settings
             inputs.scalpMapTextureGeneration =
                 view.preview ? hashCombine(hash64(0x9E7A), view.preview->layout())
                              : hashText(hash64(0x9E7B), view.texture + "#" + (view.channels == 4 ? view.channel : std::string("gray")));
+            // (Lit: the renderer's image pipeline draws it unlit, the map's own colors; see the PR.)
+            view.shaded = scalpMapShaded_;
             inputs.scalpMap = view;
             shownMap_ = std::move(view);
         } else {
             inputs.scalpMap = scalpMapView(scalpMapName_, scalpMapChannel_);
+            inputs.scalpMap.shaded = scalpMapShaded_;  // lit: normals with its colors (SurfaceColored)
         }
     }
     if (!selection_.empty()) {
@@ -2636,6 +2646,7 @@ GroomFile GroomDocument::currentFile() const {
     file.hiddenGuideGroups.clear();
     for (const std::string& name : hiddenGroups_) file.hiddenGuideGroups += (file.hiddenGuideGroups.empty() ? "" : " ") + name;
     file.braidTubes = braidTubes_;
+    file.scalpMapShaded = scalpMapShaded_;
     file.data.graphJson = graph_.dump();
     // The guides and overlays as the session holds them now: the strokes' and edits' results.
     const GroomData& data = session().data();

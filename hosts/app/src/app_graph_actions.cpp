@@ -41,6 +41,7 @@
 #include "groomlab/graph_inserts.h"
 #include "groomlab/node_catalog.h"
 #include "groomlab/node_library.h"
+#include "groomlab/param_conditions.h"
 
 namespace groomlab::app {
 
@@ -512,6 +513,15 @@ std::set<std::string> AppActions::nodeState(MainWindow& w, const std::string& no
         }
     }
     if (mappable) s.insert("node.mappable");
+    // What its own params add (the core's nodeParamStates, every host's: scales.placed, mesh.udim...).
+    if (spec) {
+        json params = json::object();
+        for (const json& p : spec->value("params", json::array())) {
+            const std::string name = p.value("name", std::string());
+            if (!name.empty()) params[name] = w.document_->paramOrDefault(node, name);
+        }
+        for (const std::string& state : nodeParamStates(type, params)) s.insert(state);
+    }
     if (type == "Script") s.insert("node.script");
     if (type == "Compound") s.insert("node.compound");
     const json library = w.document_->libraryInfo(node);
@@ -575,6 +585,9 @@ std::vector<ParamPanel::NodeAction> AppActions::nodeActions(MainWindow& w, const
         a.label = qs(item.label);
         a.tip = qs(item.tip);
         a.enabled = item.enabled;
+        a.section = item.entry.value("section", std::string());
+        a.checkable = item.checkable;
+        a.checked = item.checkable && binding.checked && binding.checked(item.value);
         // On this node: the bindings act on the graph's selected one (the node list's panel shows
         // one the graph may not have selected).
         a.run = [m, node, binding, value = item.value] {

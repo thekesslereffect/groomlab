@@ -327,7 +327,9 @@ void GroomRenderer::setFrame(const DisplayFrame& frame) {
                 // Show Tubes: a lit surface in its vertices' colors (each section its own); the
                 // cards by their coverage error too (each card its own: cardGeometry's scaleSurface).
                 const bool coloredCards = item.id == DisplayItemId::Cards && gpu.pending->scaleSurface;
-                if ((item.id == DisplayItemId::BraidTubes || coloredCards) && gpu.pending->triangles && !gpu.pending->colors.empty() &&
+                // A map on the scalp shaded (issue #179): lit in its vertices' colors too.
+                const bool shadedMap = item.id == DisplayItemId::ScalpMap && gpu.pending->mapShaded && !gpu.pending->mapTexture;
+                if ((item.id == DisplayItemId::BraidTubes || coloredCards || shadedMap) && gpu.pending->triangles && !gpu.pending->colors.empty() &&
                     !gpu.pending->normals.empty()) {
                     kind = Kind::SurfaceColored;
                 }

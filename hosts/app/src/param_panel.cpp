@@ -24,6 +24,7 @@
 #include <QScrollArea>
 #include <QResizeEvent>
 #include <QSettings>
+#include <QSpinBox>
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QToolButton>
@@ -40,6 +41,7 @@
 #include "groomlab/scales.h"
 #include "groomlab/node_catalog.h"
 #include "groomlab/simulation.h"
+#include "groomlab/strand_geometry.h"
 
 namespace groomlab::app {
 
@@ -379,6 +381,8 @@ void ParamPanel::clearForm() {
     }
     rows_.clear();
     sections_.clear();
+    sectionButtons_.clear();  // (deleted with the list's widgets)
+    labelSources_.clear();
     layerPanel_ = nullptr;  // (deleted with the list's widgets)
     layerList_ = nullptr;
     layerButtons_.clear();
@@ -649,6 +653,7 @@ void ParamPanel::build() {
         if (!groomlab::paramInVersion(p, std::get<0>(document_->nodeVersion(node_)))) continue;
         // A Compound's definition is its inner graph, not a value to edit: its exposed params are the rows.
         if ((type == "Compound" || type == "Script") && row.name == "definition") continue;
+        if (p.value("stored", false)) continue;  // data a tool keeps (Scales' placed scales), never a row
         if (layerCount_ > 0) {
             if (row.name == "layers") continue;  // the layer panel's + and - set it
             row.layer = layerOfParam(row.name, &row.layerPart);
@@ -660,8 +665,16 @@ void ParamPanel::build() {
         const bool exposed = document_->paramExposed(node_, row.name);
         // What it is called: the spec's label ("Object(s)"), else its name as words; a ◆ when it is
         // exposed as an input (as Maya's Attribute Editor marks it).
-        const QString shownName = (p.contains("label") ? QString::fromStdString(p.value("label", std::string())) : prettyName(row.name)) +
-                                  (exposed ? QStringLiteral(" ◆") : QString());
+        // One labelled by an item of a list another param names (labelFrom: Scales' share of each
+        // prototype, by its name): the core's paramListLabel, every host's.
+        QString label = p.contains("label") ? QString::fromStdString(p.value("label", std::string())) : prettyName(row.name);
+        if (p.contains("labelFrom") && p["labelFrom"].is_object()) {
+            const std::string source = p["labelFrom"].value("param", std::string());
+            labelSources_.insert(source);
+            const std::string listed = paramListLabel(p, document_->paramOrDefault(node_, source));
+            if (!listed.empty()) label = QString::fromStdString(listed);
+        }
+        const QString shownName = label + (exposed ? QStringLiteral(" ◆") : QString());
         const json value = document_->paramOrDefault(node_, row.name);
         const QString description = QString::fromStdString(p.value("description", std::string()));
         const bool mappable = p.value("mappable", false);
@@ -706,9 +719,41 @@ void ParamPanel::build() {
             row.map = map;
             row.editor = "map";
             field = map;
+        } else if (row.kind == "int" && p.value("field", false)) {
+            // A plain number box, no slider (a UDIM: one picked, not dragged through).
+            auto* box = new QSpinBox(formHost_);
+            box->setRange(p.contains("min") ? p["min"].get<int>() : -1000000000, p.contains("max") ? p["max"].get<int>() : 1000000000);
+            box->setValue(value.is_number() ? static_cast<int>(std::lround(value.get<double>())) : 0);
+            box->setKeyboardTracking(false);
+            connect(box, QOverload<int>::of(&QSpinBox::valueChanged), this,
+                    [this, name](int v) { edit(name, static_cast<std::int64_t>(v), true); });
+            row.editors = {box};
+            row.editor = "field";
+            field = box;
         } else if (row.kind == "int" || row.kind == "float") {
             field = numberEditor(row, p, value, shownName);
             row.editor = row.kind;
+        } else if (row.kind == "string" && p.value("meshAttribute", false)) {
+            // An attribute of the nodes upstream to order a To Mesh's UDIMs by: the core's list
+            // (meshUvAttributesJson, every host's), each as "Node: Param"; none, or another typed.
+            auto* combo = new QComboBox(formHost_);
+            combo->addItem(tr("(none)"), QString());
+            json found = json::array();
+            try {
+                found = json::parse(meshUvAttributesJson(document_->graph().dump(), node_));
+            } catch (const std::exception&) {
+            }
+            for (const json& a : found) {
+                combo->addItem(QString::fromStdString(a.value("label", std::string())), QString::fromStdString(a.value("key", std::string())));
+            }
+            const QString current = QString::fromStdString(value.is_string() ? value.get<std::string>() : std::string());
+            if (combo->findData(current) < 0) combo->addItem(current, current);
+            combo->setCurrentIndex(std::max(0, combo->findData(current)));
+            connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+                    [this, name, combo](int i) { edit(name, combo->itemData(i).toString().toStdString(), true); });
+            row.editors = {combo};
+            row.editor = "enum";
+            field = combo;
         } else if (row.kind == "string" && (p.value("channel", std::string()) == "writes" || p.value("channel", std::string()) == "reads")) {
             field = attributeEditor(row, p, value, nodeChannels);
         } else if (row.kind == "string") {
@@ -1043,12 +1088,9 @@ void ParamPanel::build() {
         row.host = rowHost;
         rows_.push_back(std::move(row));
     }
-    // The rows by section: the main params, each group under its header, Advanced last.
-    std::vector<std::string> order{std::string()};
-    for (const std::string& section : sections) {
-        if (!section.empty() && section != kAdvanced && std::find(order.begin(), order.end(), section) == order.end()) order.push_back(section);
-    }
-    order.push_back(kAdvanced);
+    // The rows by section: the main params, each group under its header, Advanced, then the groups
+    // marked groupLast (the core's paramSectionOrder, every host's).
+    const std::vector<std::string> order = paramSectionOrder(spec->value("params", json::array()));
     for (const std::string& section : order) {
         if (!section.empty() && layerCount_ > 0 && !layerPanel_) buildLayerPanel(labelLines);  // after the main params
         if (std::none_of(rows_.begin(), rows_.end(), [&](const Row& r) { return r.section == section && r.layer == 0; })) continue;
@@ -1089,10 +1131,16 @@ void ParamPanel::build() {
             }
             list_->addWidget(r.host);
         }
+        // The node's actions for this section (graph_ui.json's "section"): at its end.
+        if (QWidget* actions = sectionActions(section)) {
+            list_->addWidget(actions);
+            s.actions = actions;
+        }
         sections_.push_back(s);
     }
     if (layerCount_ > 0 && !layerPanel_) buildLayerPanel(labelLines);
     list_->addStretch(1);
+    sectionActionsShown_ = sectionActionsKey();
     updateVisibility();
     updating_ = false;
     updateGeometry();
@@ -1148,6 +1196,7 @@ void ParamPanel::updateVisibility() {
             r.host->setVisible(shown && open);
         }
         if (s.header) s.header->setVisible(anyShown);
+        if (s.actions) s.actions->setVisible(anyShown && open);
     }
     updateLayerPanel();
     updateGeometry();
@@ -1438,6 +1487,7 @@ void ParamPanel::buildActions() {
     const bool shown = document_ && !node_.empty() && document_->nodeSpec(node_) && nodeActionsFiller_;
     if (shown) {
         for (const NodeAction& a : nodeActionsFiller_(node_)) {
+            if (!a.section.empty()) continue;  // (in its section: sectionActions)
             auto* b = new QPushButton(a.label, actions_);
             b->setObjectName(QStringLiteral("nodeAction_") + QString::fromStdString(a.id));
             b->setToolTip(a.tip);
@@ -1454,6 +1504,49 @@ void ParamPanel::buildActions() {
     actions_->setVisible(!actionButtons_.empty());
 }
 
+QWidget* ParamPanel::sectionActions(const std::string& section) {
+    if (section.empty() || !nodeActionsFiller_ || !document_ || node_.empty()) return nullptr;
+    QWidget* box = nullptr;
+    QHBoxLayout* line = nullptr;
+    for (const NodeAction& a : nodeActionsFiller_(node_)) {
+        if (a.section != section) continue;
+        if (!box) {
+            box = new QWidget(formHost_);
+            box->setObjectName(QStringLiteral("sectionActions_") + QString::fromStdString(section).remove(QLatin1Char(' ')));
+            line = new QHBoxLayout(box);
+            line->setContentsMargins(0, 2, 0, 2);
+            line->setSpacing(6);
+        }
+        auto* b = new QPushButton(a.label, box);
+        b->setObjectName(QStringLiteral("nodeAction_") + QString::fromStdString(a.id));
+        b->setToolTip(a.tip);
+        b->setEnabled(a.enabled);
+        b->setCheckable(a.checkable);
+        b->setChecked(a.checked);
+        // After the click is over: the action may rebuild this panel (and this button).
+        connect(b, &QPushButton::clicked, this, [this, run = a.run] {
+            if (run) QTimer::singleShot(0, this, [this, run] {
+                run();
+                refresh();  // (its state: Place Scales on, Clear Placed Scales enabled)
+            });
+        });
+        line->addWidget(b);
+        sectionButtons_.emplace_back(a.id, b);
+    }
+    if (line) line->addStretch(1);
+    return box;
+}
+
+std::string ParamPanel::sectionActionsKey() const {
+    std::string key;
+    if (!nodeActionsFiller_ || !document_ || node_.empty()) return key;
+    for (const NodeAction& a : nodeActionsFiller_(node_)) {
+        if (a.section.empty()) continue;
+        key += a.section + "/" + a.id + (a.enabled ? "+" : "-") + (a.checked ? "*" : "") + ";";
+    }
+    return key;
+}
+
 std::vector<std::string> ParamPanel::actionIds() const {
     std::vector<std::string> ids;
     for (const auto& [id, b] : actionButtons_) ids.push_back(id);
@@ -1462,6 +1555,9 @@ std::vector<std::string> ParamPanel::actionIds() const {
 
 QPushButton* ParamPanel::actionButton(const std::string& id) const {
     for (const auto& [i, b] : actionButtons_) {
+        if (i == id) return b;
+    }
+    for (const auto& [i, b] : sectionButtons_) {
         if (i == id) return b;
     }
     return nullptr;
@@ -1582,6 +1678,9 @@ void ParamPanel::edit(const std::string& name, const json& value, bool record) {
         return;
     }
     updateVisibility();  // rows shown only in some mode follow it at once
+    // A row labelled by this param's list (labelFrom), or a section's actions it changes (UVs' Add
+    // Attribute with the mode): the form again.
+    if (labelSources_.count(name) || sectionActionsKey() != sectionActionsShown_) refresh();
     emit edited();
 }
 

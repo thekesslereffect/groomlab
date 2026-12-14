@@ -296,6 +296,14 @@ void AppActions::addListBindings(ui::Bindings& b, MainWindow& w) {
                           else m->chooseTool(QStringLiteral("paint"));
                       },
                       [painting](const json&) { return painting(); }, groomOpen};
+    // Shaded (issue #179): the map on the scalp lit, kept with the groom.
+    b["map.shaded"] = {[m](const json&, bool checked) {
+                           if (!m->document_) return;
+                           m->document_->setScalpMapShaded(checked);
+                           m->redisplay();
+                           m->refreshTitle();  // (saved with the groom: the document is changed)
+                       },
+                       [m](const json&) { return m->document_ && m->document_->scalpMapShaded(); }, groomOpen};
     b["map.new"] = {run([m] {
                         if (!m->document_) return;
                         m->groomTools_->showTab(QStringLiteral("paint"));
@@ -305,9 +313,15 @@ void AppActions::addListBindings(ui::Bindings& b, MainWindow& w) {
     b["map.import"] = {run([m, mapDone] {
                            if (!m->document_ || !m->interactive_) return;
                            const QString folder = m->document_->path().empty() ? QString() : QFileInfo(qs(m->document_->path())).absolutePath();
-                           const QString path = QFileDialog::getOpenFileName(m, QObject::tr("Import Image as Map"), folder, kImageFilter);
-                           if (path.isEmpty()) return;
-                           if (mapDone(m->maps_->importImage(path))) m->notify(QObject::tr("%1 reads %2").arg(qs(m->maps_->selectedMap()), path));
+                           // Several at once with Ctrl or Shift (issue #175): a map each, the last one picked.
+                           const QStringList paths = QFileDialog::getOpenFileNames(m, QObject::tr("Import Images as Maps"), folder, kImageFilter);
+                           if (paths.isEmpty()) return;
+                           QStringList names;
+                           for (const QString& path : paths) {
+                               if (mapDone(m->maps_->importImage(path))) names << qs(m->maps_->selectedMap());
+                           }
+                           if (names.size() == 1) m->notify(QObject::tr("%1 reads %2").arg(names.front(), paths.front()));
+                           else if (names.size() > 1) m->notify(QObject::tr("Imported %1 maps: %2").arg(names.size()).arg(names.join(QStringLiteral(", "))));
                        }),
                        {}, groomOpen};
     b["map.rename"] = {run([m] { m->maps_->editSelectedName(); }), {}, has("map")};

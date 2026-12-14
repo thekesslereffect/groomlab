@@ -20,6 +20,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -107,6 +108,10 @@ public:
         QString label, tip;
         std::function<void()> run;
         bool enabled = true;
+        // graph_ui.json's "section": shown at the end of that param section, not pinned over the
+        // params (Scales' Manual Placement, ToMesh's UVs); a checkable one shows whether it is on.
+        std::string section;
+        bool checkable = false, checked = false;
     };
     using NodeActionsFiller = std::function<std::vector<NodeAction>(const std::string& node)>;
     void setNodeActionsFiller(NodeActionsFiller filler) { nodeActionsFiller_ = std::move(filler); }
@@ -193,6 +198,7 @@ private:
     struct Section {
         std::string name;
         QAbstractButton* header = nullptr;  // null for the main params
+        QWidget* actions = nullptr;         // its actions' row (sectionActions), null: none
     };
     void build();
     void clearForm();
@@ -227,6 +233,7 @@ private:
     QWidget* actions_ = nullptr;        // the node's actions (NodeAction), over the scroll area
     QGridLayout* actionsGrid_ = nullptr;
     std::vector<std::pair<std::string, QPushButton*>> actionButtons_;
+    std::vector<std::pair<std::string, QPushButton*>> sectionButtons_;  // the sections' (in the form, gone with it)
     QScrollArea* scroll_ = nullptr;
     // The rows: a name beside a small editor, or a name over a wide one (a ramp, a color, a map source).
     QVBoxLayout* list_ = nullptr;
@@ -244,6 +251,11 @@ private:
     ParamMenuFiller paramMenuFiller_;
     NodeActionsFiller nodeActionsFiller_;
     void buildActions();  // the shown node's actions (none: the bar hidden)
+    // The node's actions for param section `section` as a row of buttons (null: none).
+    QWidget* sectionActions(const std::string& section);
+    std::string sectionActionsKey() const;  // which section actions show, and how: rebuilt when it changes
+    std::string sectionActionsShown_;
+    std::set<std::string> labelSources_;  // params a row's label is read from (labelFrom): rebuilt when they change
     // The layer panel (a Layers or ColorLayers node): its rows taken from the built ones.
     QWidget* layerPanel_ = nullptr;
     QVBoxLayout* layerList_ = nullptr;

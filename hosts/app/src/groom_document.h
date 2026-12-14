@@ -668,6 +668,10 @@ public:
     // a rename takes it along and a removed node's goes, in the edit's own undo step. Display only.
     const std::string& braidTubes() const { return braidTubes_; }
     void setBraidTubes(const std::string& shown);
+    // The map on the scalp lit by the viewport's lights (issue #179, ScalpMapView::shaded): saved with
+    // the groom ("scalpMapShaded"), in and out of painting. Display only.
+    bool scalpMapShaded() const { return scalpMapShaded_; }
+    void setScalpMapShaded(bool on);
     // A click on a node's Show Tubes: on, or off again (GraphEdit::braidTubesToggled). Not in the
     // history (as the hidden groups are not).
     void toggleBraidTubes(const std::string& node);
@@ -1193,6 +1197,7 @@ private:
     bool tubePreview_ = false;  // previewTubeShape's preview is the session's
     std::set<std::string> hiddenGroups_;
     std::string braidTubes_;  // Show Tubes' nodes (braidTubes)
+    bool scalpMapShaded_ = false;  // the scalp's map lit (scalpMapShaded)
     std::map<std::string, std::string> groupColors_;
     RenderOverrides renderOverrides_;
     double time_ = 0.0;
