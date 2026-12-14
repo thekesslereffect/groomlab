@@ -47,7 +47,8 @@ constexpr std::size_t kInstancesPerType = 3;  // preset nodes of one type evalua
 
 // Params an operator never reads itself, each with who does.
 const std::map<std::string, std::string>& allowlist() {
-    static const std::map<std::string, std::string> list = {
+    static const std::map<std::string, std::string> list = [] {
+        std::map<std::string, std::string> out = {
         // The render look: GroomSession::hairLook reads them off the groom's FeatherColor node for
         // the shaders (Maya's, Arnold's, Blender's), not the strands.
         {"FeatherColor.iridescenceColor", "render look (GroomSession::hairLook)"},
@@ -70,7 +71,31 @@ const std::map<std::string, std::string>& allowlist() {
         // Joining by tube: each braid's width when tubes are marked as braids, which the reference
         // groom has none of (test_tube_braids.cpp braids marked tubes).
         {"Braid.tubeWidth", "tubes marked as braids (test_tube_braids.cpp)"},
-    };
+        // Scales' Place Scales settings: the tool reads them (scale_placement.h placingSettingsOf), and
+        // the operator for placed scales (its stored `placed`), which no preset has
+        // (test_scales.cpp's placing tests).
+        {"Scales.placeMeshes", "the Place Scales tool and placed scales (scale_placement.h)"},
+        {"Scales.placeOrder", "the Place Scales tool (scale_placement.h placingSettingsOf)"},
+        {"Scales.placeTilt", "placed scales (the stored `placed`), none in the presets"},
+        // To Mesh's UV layout: Mesh in Scene and Export Mesh read them into uvApplied
+        // (strand_geometry.h meshUvSettingsJson), so editing them builds nothing.
+        {"ToMesh.uvMode", "Mesh in Scene / Export Mesh (meshUvSettingsJson)"},
+        {"ToMesh.udimFrom", "Mesh in Scene / Export Mesh (meshUvSettingsJson)"},
+        {"ToMesh.udimTo", "Mesh in Scene / Export Mesh (meshUvSettingsJson)"},
+        {"ToMesh.padding", "Mesh in Scene / Export Mesh (meshUvSettingsJson)"},
+        {"ToMesh.udimAttributes", "Mesh in Scene / Export Mesh (meshUvSettingsJson)"},
+        };
+        for (int i = 1; i <= 8; ++i) {
+            const std::string n = std::to_string(i);
+            out["Scales.placeShare" + n] = "the Place Scales tool (scale_placement.h placingSettingsOf)";
+            // Each prototype's share: several prototypes (scene meshes), which the reference groom
+            // has none of (test_scales.cpp's share tests).
+            out["Scales.share" + n] = "several prototypes (test_scales.cpp)";
+            out["ToMesh.udimBy" + n] = "Mesh in Scene / Export Mesh (meshUvSettingsJson)";
+            out["ToMesh.udimStrict" + n] = "Mesh in Scene / Export Mesh (meshUvSettingsJson)";
+        }
+        return out;
+    }();
     return list;
 }
 
@@ -89,6 +114,7 @@ const std::map<std::string, ParamValue>& fixtureValues() {
         {"Plume.rankChannel", std::string("featherId")},
         {"Layers.layers", std::int64_t{8}},  // every layer in the stack, so each layer's params show
         {"ColorLayers.layers", std::int64_t{8}},
+        {"Scales.shape", std::string("voronoi")},  // Voronoi cells: their cell types, symmetry
     };
     return list;
 }

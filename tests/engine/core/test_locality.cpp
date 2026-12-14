@@ -73,6 +73,11 @@ const std::map<std::string, std::string> kGlobal = {
     {"underwater_hair", "its own guides are scattered over the whole scalp, a dozen of them: the far strands blend "
                         "guides rooted in the bulge (the same at frame 0, before its Simulate steps); and its Clumps "
                         "pick about `count` clumps"},
+    // Scales stacked as shingles: each settles over those it overlaps, bottom up along the flow, so a
+    // chain of overlapping scales carries a change downstream past the edit (a little each).
+    {"dragon_scales", "its stacking settles each scale over those under it, a chain of them reaching past the edit"},
+    {"scales_from_flow", "its stacking settles each scale over those under it, a chain of them reaching past the edit"},
+    {"scales_from_guides", "its stacking settles each scale over those under it, a chain of them reaching past the edit"},
 };
 // Presets this scalp cannot grow, and why.
 const std::map<std::string, std::string> kCannot = {

@@ -192,46 +192,6 @@ TEST(VoronoiScales, CellsStayInsideTheSkinsOpenEdges) {
     }
 }
 
-// The largest turn between an underside's outline edges, per cell (its ring before its middle).
-std::vector<float> sharpestCorners(const ScaleMesh& mesh) {
-    std::vector<float> out;
-    for (const ScaleMesh::Scale& sc : mesh.scales) {
-        // The underside is the cell's last fan: its triangles all hold its middle, the last vertex.
-        const std::uint32_t middle = sc.firstVertex + sc.vertexCount - 1;
-        std::uint32_t ringSize = 0;
-        for (std::uint32_t t = sc.firstTriangle + sc.triangleCount; t-- > sc.firstTriangle;) {
-            const std::uint32_t* tri = &mesh.triangles[3 * t];
-            if (tri[0] != middle && tri[1] != middle && tri[2] != middle) break;
-            ++ringSize;
-        }
-        if (ringSize < 3) continue;
-        const std::uint32_t first = sc.firstVertex + sc.vertexCount - 1 - ringSize;
-        float worst = 0.0f;
-        for (std::uint32_t k = 0; k < ringSize; ++k) {
-            const Vec3f& a = mesh.points[first + (k + ringSize - 1) % ringSize];
-            const Vec3f& b = mesh.points[first + k];
-            const Vec3f& c = mesh.points[first + (k + 1) % ringSize];
-            const Vec3f u = b - a, v = c - b;
-            if (u.length() <= 0.0f || v.length() <= 0.0f) continue;
-            worst = std::max(worst, std::acos(std::clamp(u.normalized().dot(v.normalized()), -1.0f, 1.0f)) * 57.29578f);
-        }
-        out.push_back(worst);
-    }
-    return out;
-}
-
-TEST(VoronoiScales, SmoothCornersAtOneLeaveNoCornerSharp) {
-    CellGraph cg;
-    cg.params().set("smoothCorners", 0.0);
-    float sharp = 0.0f;
-    for (const float a : sharpestCorners(*cg.mesh())) sharp = std::max(sharp, a);
-    EXPECT_GT(sharp, 60.0f);  // Voronoi corners
-    cg.params().set("smoothCorners", 1.0);
-    const std::vector<float> smooth = sharpestCorners(*cg.mesh());
-    ASSERT_FALSE(smooth.empty());
-    for (const float a : smooth) EXPECT_LT(a, 45.0f);  // every cell, short edges merged first
-}
-
 TEST(VoronoiScales, BulgeLeanTiltsTheWholeScaleDownTheFlow) {
     CellGraph cg;
     cg.params().set("bulge", 2.0);

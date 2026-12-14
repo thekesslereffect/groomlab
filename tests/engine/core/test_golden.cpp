@@ -1084,9 +1084,10 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         "Instance.variant", "Instance.fitScale", "Instance.aspect", "Scales.variant", "InstanceFitStrand.variant",
         "InstanceFitStrand.scale", "InstanceDeform.variant", "InstanceDeform.scale",
         // Scales sized by the strands (sizeBy strands: no length or breadth of its own), plates (no
-        // Voronoi cells), no symmetry.
+        // Voronoi cells), no symmetry, no parts to keep a gap from, one prototype (no shares).
         "Scales.plateLength", "Scales.breadth", "Scales.gap", "Scales.thickness", "Scales.smoothCorners", "Scales.bulge", "Scales.bulgeLean",
-        "Scales.bevel", "Scales.symmetryAffect",
+        "Scales.bevel", "Scales.symmetryAffect", "Scales.partsGap", "Scales.share1", "Scales.share2", "Scales.share3", "Scales.share4",
+        "Scales.share5", "Scales.share6", "Scales.share7", "Scales.share8",
         // Strands within the radius take the guides as they are.
         "InterpolateRadius.guideWeight",
         // Joining by tube only (no tube marked as a braid here: test_tube_braids.cpp).

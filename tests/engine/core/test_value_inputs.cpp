@@ -79,7 +79,9 @@ void drive(Graph& g, NodeId src, NodeId dst, const std::string& param) {
 
 TEST(ValueInputs, EveryParamTakesAPort) {
     // Every param of every operator takes an input port but the few that set the node's own ports
-    // (and a Map's own map, which no node gives).
+    // (and a Map's own map, which no node gives), and those a node keeps as data: Scales' placed
+    // scales, To Mesh's UVs as last applied, how many UDIM attribute rows it shows and the
+    // attributes picked in them (names from the graph upstream).
     std::size_t total = 0, linkable = 0, values = 0;
     std::vector<std::string> none;
     for (const std::string& type : OperatorRegistry::instance().typeNames()) {
@@ -102,7 +104,8 @@ TEST(ValueInputs, EveryParamTakesAPort) {
     std::cout << "\n";
     for (const std::string& n : none) {
         EXPECT_TRUE(n == "Compound.definition" || n == "Script.definition" || n == "Input.name" || n == "Input.type" || n == "Value.kind" ||
-                    n == "Expression.output" || n == "Map.map" || n == "GrowFeathers.designs")  // (how many design inputs it has)
+                    n == "Expression.output" || n == "Map.map" || n == "GrowFeathers.designs" ||  // (how many design inputs it has)
+                    n == "Scales.placed" || n == "ToMesh.uvApplied" || n == "ToMesh.udimAttributes" || n.rfind("ToMesh.udimBy", 0) == 0)
             << n << " cannot be an input";
     }
     // And a graph exposes them all (but a param named as one of the node's own inputs).
