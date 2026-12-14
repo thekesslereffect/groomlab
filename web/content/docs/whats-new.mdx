@@ -14,6 +14,53 @@ version. While GroomLab is in early access, a node's params can still change bet
 param renamed, or two merged into one); the entries below say when one does and what to set. Once
 it leaves early access, saved grooms will keep their look across updates.
 
+## 0.55.0 (December 14, 2026)
+
+A Feather Designer, Voronoi scales, scales placed by hand, and UV layouts for meshes. New node
+versions get the changes; **grooms saved before keep their look** until you **Upgrade** them.
+
+- **Feather Designer** (issue #178): **GroomLab > Utilities > Feather Designer...**, or the
+  **Designer** button on a feather node, in the app, Maya and Blender. Draw each feather design
+  flat and watch its barbs grow inside the drawing: the vane's outline, flow lines the barbs follow,
+  notches (V gaps) and where the down ends. Below the drawing every part has its controls (Shaft,
+  Vane, Down, Afterfeather, Color, Underside, Pattern, Iridescence). Each design is a **Feather
+  Design** node wired into a **Grow Feathers** node, which gives each design its share of the
+  feathers: at random, by a value the guides carry, or by maps you paint (**Paint where it grows**;
+  the designs are layers, the first the base). **Blend** turns the borders between designs into
+  transitions, with separate amounts for the outline, the plumage and the shading. The feather
+  presets open drawn in the designer.
+- **Voronoi scales** (Omar Hesham, #167, #183): the Scales node's **Shape** can be **voronoi**:
+  cells round each root fitted tight to their neighbours (a lizard's head, a crocodile's back), with
+  symmetry, all-quad plates with a bulge that leans along the flow, and drawn parts as the cells'
+  borders (**Parts Gap** paintable). **Lift**, **Tile** and the new **Max Tilt** are paintable, a
+  share slider per prototype sets how often each grows, and stacked scales keep their roots on the
+  skin.
+- **Scales 2 sizes its plates itself:** **Size By** node (the default) sizes plates by **Length**
+  and **Breadth** in scene units; **Size By** strands sizes them by the strands as before, which
+  scales saved before keep.
+- **Place scales by hand** (Omar Hesham, #181): the **Place Scales** tool drags out a scale's
+  length and turn, a click repeats it, Ctrl removes; **Order** and **Tilt** settings. Placed scales
+  sit among the scattered ones without moving them and are saved with the groom; **Clear Placed
+  Scales** removes them.
+- **To Mesh UVs** (Omar Hesham, #182, #186): **Keep**, **Single Tile**, or **UDIMs** ordered by up
+  to 8 attributes (**Add Attribute**), with From/To tiles and **Padding**. Scale plates unfold like
+  hand-made UVs (no triangles, straight seams, no gaps at part ends).
+- **To Mesh: tubes.** **Make** tubes turns the guides' tubes (plain and drawn from the root) into
+  one closed quad mesh that follows the guides as you comb, pose or simulate them. Plug a Guides
+  node into the ToMesh node's **guides** input (Maya's To Mesh...: **Of** a Guides node).
+- **Live curves from the scene:** an **ImportCurves** node's **Source** set to **scene** reads
+  curves in the scene (**Use Selected**; Blender: **Curves from Selection**) and keeps them live;
+  **Bake Node to Guides...** turns them into guides you can brush. Groom files keep a copy, so the
+  app and renders show the same guides.
+- **Painting:** **Shaded** beside Paint lights the map on the scalp so the skin's detail shows
+  through (Omar Hesham, #179; in Blender and the app a texture map still draws unlit). **Import
+  Image as Map** takes several images at once, a map each (#175).
+- **Photos (Maya):** a camera you lined up by hand keeps its own film back, image plane and lens
+  (**Film Setup**; thanks to re23071998, #176). Undo now gets past **Generate** in the Photos window.
+- **Renaming a groom** in Maya moves its folders (masks, cards, caches, exports, renders) and the
+  files named after it, and repoints its paths; undo moves them back (Omar Hesham, #184).
+- The "Tube locks (anime)" preset is now called **Tubes** (#171).
+
 ## 0.54.0 (December 7, 2026)
 
 Script nodes that see their neighbors, softer clumps, coils that stay round, and strand directions
