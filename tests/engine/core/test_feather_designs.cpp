@@ -225,9 +225,11 @@ TEST(PickDesign, SharesByIdMapOrChannel) {
 
     op->params().set("pickBy", std::string("map"));
     op->params().set("select", 0.9);  // past 3/4: design 2
-    for (const float d : *f.run(*op)->strandChannel(kFeatherDesignChannel)) EXPECT_EQ(d, 2.0f);
+    const StrandsPtr past = f.run(*op);  // (kept: a range-for drops a temporary before its loop)
+    for (const float d : *past->strandChannel(kFeatherDesignChannel)) EXPECT_EQ(d, 2.0f);
     op->params().set("select", 0.5);
-    for (const float d : *f.run(*op)->strandChannel(kFeatherDesignChannel)) EXPECT_EQ(d, 1.0f);
+    const StrandsPtr before = f.run(*op);
+    for (const float d : *before->strandChannel(kFeatherDesignChannel)) EXPECT_EQ(d, 1.0f);
 
     // A channel's own IDs, rounded.
     auto tagged = std::make_shared<StrandSet>(*f.shafts);
@@ -394,7 +396,8 @@ TEST(PickDesign, MapsPickWhereEachDesignsMapIs) {
     op->params().set("map1", map("none"));
     op->params().set("map2", map("none"));
     op->params().set("map3", map("none"));
-    for (const float d : *f.run(*op, shafts)->strandChannel(kFeatherDesignChannel)) EXPECT_EQ(d, 0.0f);
+    const StrandsPtr none = f.run(*op, shafts);  // (kept: a range-for drops a temporary before its loop)
+    for (const float d : *none->strandChannel(kFeatherDesignChannel)) EXPECT_EQ(d, 0.0f);
 }
 
 TEST(FeatherDesigns, EachDesignsInputShareAndMap) {
