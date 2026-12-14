@@ -104,7 +104,10 @@ files there named after it (`cards/<groom>/<groom>_Color.tga`), and repoints eve
 it: its texture maps, card bake, guide cache, Simulate bakes, the files its graph reads, and the
 scene's file and aiImage nodes reading them. A folder whose new name another groom's files already
 hold stays as it is (a warning says so). Undo the rename and they move back. Referenced grooms keep
-their own file's folders.
+their own file's folders. The move itself is the core's (`asset_files.h` `moveGroomFolders`). In
+Blender and the app the files a groom owns (texture maps, card bake, Simulate bakes) follow a rename
+at its next save instead: the groom file's writer copies them under the new name
+(`groomlab/<file>/<kind>/<new name>`, `groom_package.h`), and the old folder stays.
 
 ## Paths, referencing and moving projects
 

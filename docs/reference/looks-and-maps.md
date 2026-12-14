@@ -233,7 +233,9 @@ and a color PNG read as a gray map is its luminance.
 **Shaded** (Groom Tools > Paint, beside Whole faces; the groom's `scalpMapShaded`) lights the map
 on the scalp: the paint shows as a color on the shaded model, lit from the camera as Maya's
 default lighting is, so the skin's sculpted detail shows through it. Off, the map draws in its
-flat colors, unlit. The groom keeps the setting, in and out of painting and with the scene.
+flat colors, unlit. The groom keeps the setting, in and out of painting and with the scene
+(`"scalpMapShaded"` in the `.groom` file, so every host opens it as it was). Blender and the app
+light a vertex map or guide layer the same way; a texture map's image still draws unlit there.
 
 The graph reads a map through a **Map** node (Graph Editor > Add Node > Fields & Curves, or
 right-click a mappable param > **Paint** > On Guides / On Scalp Vertices / As Texture): `name`

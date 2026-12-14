@@ -178,7 +178,7 @@
                     "tips": {"app": "The scales baked into the scalp's uvs as normal, height and color maps (PNG, UDIM tiles too), in <groom>_scales beside the groom: distant or tiny scales without their geometry"}},
     "mesh.addUdimAttribute": {"label": "Add Attribute", "tip": "One more attribute to order the UDIMs by (up to 8): where the attributes above tie, the pieces go in its order"},
     "scales.place": {"label": "Place Scales", "tip": "Place scales one at a time on the skin with a crosshair: drag right or left to draw one (its length, the way it points), up or down to turn it about its base; a click places another like the last drag; Ctrl+click removes the nearest placed scale. Kept on the Scales node (one undo step each). Esc or another tool ends it", "checkable": true, "hosts": ["maya"]},
-    "scales.clearPlaced": {"destructive": true, "label": "Clear Placed Scales", "tip": "Remove every scale placed by hand on this Scales node (one undo step)", "hosts": ["maya"]},
+    "scales.clearPlaced": {"destructive": true, "label": "Clear Placed Scales", "tip": "Remove every scale placed by hand on this Scales node (one undo step)"},
     "follicles.bakeMap": {"label": "Bake Follicle Map", "tip": "A gradient round every strand's root baked into the scalp's uvs (a 16-bit gray PNG, UDIM tiles too), in the exports folder, for skin shaders: follicle dots, stubble shadow, a hairline's density. Its radius set in the window (from the roots' spacing to start), the gradient shaped in the shader"},
     "flow.deleteAll": {"label": "Delete All Flow Arrows", "tip": "Remove every flow arrow and sink from the groom (one undo step). They are kept on the groom, laid with the Flow tool (Groom Tools > Create > Flow), and the Flow node lays the strands along them"},
     "flow.mirrorNegative": {"label": "Mirror -X to +X", "tip": "Across the brushes' Mirror (X when it is off): -X's flow arrows and sinks copied over +X, whose own go (a whorl's mirror turns the other way). One undo step"},
@@ -238,7 +238,7 @@
     "parts.mirrorPositive": {"label": "Mirror +X to -X", "tip": "Across the brushes' Mirror (X when it is off): +X's parts copied over -X, whose own parts go; a part crossing the middle once (ear to ear) is made symmetric from its +X half. One undo step"},
 
     "map.paint": {"label": "Paint", "tip": "Paint the picked map: on until clicked again (or another tool takes over, Q in Maya), and on while you pick other maps", "icon": "groomLab_paint", "checkable": true},
-    "map.shaded": {"label": "Shaded", "tip": "The map on the scalp lit, as a color painted on the shaded model, so its surface detail shows through; off, the map's flat colors. Kept with the groom, in and out of painting", "checkable": true, "hosts": ["maya"]},
+    "map.shaded": {"label": "Shaded", "tip": "The map on the scalp lit, as a color painted on the shaded model, so its surface detail shows through; off, the map's flat colors. Kept with the groom, in and out of painting", "checkable": true},
     "map.new": {"label": "New Map...", "tip": "A new map: on the guides, on the scalp's vertices, or a texture; blank, or for a setting (Density, Width, Length...: made, linked and painted at once; Ctrl on Density removes hair)"},
     "map.import": {"label": "Import Image as Map...", "tip": "A new texture map from an image (named after the file; a JPEG, TGA, PSD... is copied into the masks folder as a PNG; color or gray as the image is)"},
     "map.rename": {"label": "Rename...", "tip": "Rename the map; Map nodes and params reading it follow", "needs": ["map"]},

@@ -65,9 +65,14 @@ engine.
 ## Map images
 
 **Import...** (beside **+ New Map** in the Paint tab, or right-click > **Import Image as Map...**)
-makes a texture map from an image in one step, named after the file. A color image makes a color
-map, a grayscale image a grayscale one. A PNG is used in place; other formats are copied into the
-masks folder as a PNG. In Python: `groomlab.import_map(groom, path)`.
+makes a texture map from an image in one step, named after the file. Pick several images at once
+(Ctrl or Shift in the file dialog) for a map each; the last one is picked. A color image makes a
+color map, a grayscale image a grayscale one. A PNG is used in place; other formats are copied into
+the masks folder as a PNG. In Python: `groomlab.import_map(groom, path)`.
+
+**Shaded** (beside Paint at the top of the Maps list) lights the map shown on the scalp, so the
+skin's sculpted detail shows through the paint; off, the map draws in its flat colors. The groom
+keeps the setting. In Blender and the app a texture map's image still draws unlit.
 
 Right-click a map in the Paint tab:
 

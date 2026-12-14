@@ -515,8 +515,10 @@ them moves for it: those up the flow still lie over its base, those down the flo
   going up or down turns it about its base (half a degree a pixel, up counter-clockwise). A click
   without a drag places another as the last drag made it. Ctrl+click removes the placed scale
   nearest the click; Ctrl+drag paints over placed scales (marked red) and removes them all on
-  release. Each stroke is one undo step, drawn at once; Esc or another tool ends it.
-- **Clear Placed Scales** removes them all.
+  release. Each stroke is one undo step, drawn at once; Esc or another tool ends it. (Maya for now:
+  Blender and the app draw and keep the placed scales, and clear them, but have no tool to place
+  them yet.)
+- **Clear Placed Scales** removes them all (Maya, Blender and the app).
 
 Each placed scale keeps its root on the scalp, its turn, its length and its mesh in the node's
 `placed` param (a stored param: saved with the graph and the groom file, no row in the panel). It
