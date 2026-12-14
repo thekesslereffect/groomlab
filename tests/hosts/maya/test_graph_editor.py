@@ -902,13 +902,15 @@ class GraphApiTest(unittest.TestCase):
         self.assertEqual(cmds.exactWorldBoundingBox(self.groom), before)
 
     def test_value_nodes_drive_any_param(self):
-        # Every param of every node can be an input, but the few that set a node's own ports.
+        # Every param of every node can be an input, but the few that set a node's own ports and
+        # those a node keeps as data (Scales' placed scales, To Mesh's applied UVs, its UDIM
+        # attribute rows and the attributes picked in them): as the core's test_value_inputs.cpp.
         ports = {"Compound.definition", "Script.definition", "Expression.output", "Input.name", "Input.type", "Value.kind",
-                 "GrowFeathers.designs"}
+                 "GrowFeathers.designs", "Scales.placed", "ToMesh.uvApplied", "ToMesh.udimAttributes"}
         for op_type in self.catalog.types():
             for spec in self.catalog.spec(op_type)["params"]:
-                self.assertEqual(gm.linkable(spec), "%s.%s" % (op_type, spec["name"]) not in ports,
-                                 "%s.%s" % (op_type, spec["name"]))
+                name = "%s.%s" % (op_type, spec["name"])
+                self.assertEqual(gm.linkable(spec), name not in ports and not name.startswith("ToMesh.udimBy"), name)
         model = gm.GraphModel.from_groom(self.groom, self.catalog)
         before = cmds.exactWorldBoundingBox(self.groom)
         # A Value node sets Scatter's seed (an integer, the same on every frame) for the whole node.

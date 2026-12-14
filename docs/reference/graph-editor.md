@@ -398,6 +398,7 @@ gets more clumps of the same size than a head, not the same number stretched ove
 | Scales | `dragon_scales` | Scales laid out by strands: a Bend combs them down the body, Transform (`scale`, `scaleRandom`) and Width size them (bigger on the back), HairColor colors them (darker tips), a Scales node lays a built-in keeled plate on each root (shields on the belly), tiled and bent onto the skin |
 | Scales | `scales_from_guides` | Scales pointed by guides (Interpolate): comb or brush the guides and the scales turn with them; a Bend lays them down the body until there are guides |
 | Scales | `scales_from_flow` | Scales pointed by Flow, no guides: draw flow arrows and the scales follow |
+| Scales | `voronoi_scales` | Voronoi cells (Scales `shape` `voronoi`) fitted tight over the skin, pointing nowhere, as on a lizard's head or a crocodile's back: gaps, thickness, round corners and bevelled tops; flow arrows lean their bulges, drawn parts border them |
 | Scales | `swept_spikes` | Long, narrow plates in `follow` `strand`: spikes or quills based on the skin that bend along their guides' curves |
 | Motion | `everyday_sim` | Shoulder-length hair whose guides go through Simulate (calm settings: some bend, damping, a soft root hold) before Interpolate |
 | Motion | `wind_and_jiggle` | Wind and Jiggle after the look and before Collide: motion with no cache |

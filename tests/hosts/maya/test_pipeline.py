@@ -647,7 +647,7 @@ SCALES_GRAPH = {
         {"name": "scatter", "type": "Scatter", "params": {"density": 40.0, "length": 0.25}},
         {"name": "width", "type": "Width", "params": {"width": 0.12}},
         {"name": "color", "type": "HairColor", "params": {"melaninRandom": 0.3}},
-        {"name": "scales", "type": "Scales", "params": {"prototype": "groomlab:scale"}},
+        {"name": "scales", "type": "Scales", "params": {"prototype": "groomlab:scale", "sizeBy": "strands"}},
         {"name": "output", "type": "Output"},
     ],
     "connections": [

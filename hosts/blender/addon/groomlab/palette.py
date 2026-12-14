@@ -1045,12 +1045,24 @@ class VIEW3D_PT_groomlab_tools(bpy.types.Panel):
         layout = look(layout, "card")
         head = section_header(layout, "Maps", len(t.maps))
         # Paint as a toggle (issue #145, lists.json's maps header): pressed while painting, on
-        # until clicked again or another tool takes over.
+        # until clicked again or another tool takes over. Shaded (issue #179) is the active
+        # groom's setting: a toggle of it.
         for aid in defs.get("lists/maps/header") or []:
-            if actions.bound(aid):
-                op_id, _props = actions.binding(aid)
-                head.operator(op_id, text=defs.action(aid)["label"], icon_value=icons.icon("paint"),
-                              depress=t.tool == "paint")
+            if not actions.bound(aid):
+                continue
+            op_id, _props = actions.binding(aid)
+            if op_id.startswith("prop:"):
+                data, path = context.scene, op_id[len("prop:"):].split(".")
+                if path[0] == "groom":
+                    data, path = active_groom(context), path[1:]
+                if data is None:
+                    continue
+                for part in path[:-1]:
+                    data = getattr(data, part)
+                head.prop(data, path[-1], text=defs.label(aid), toggle=True)
+                continue
+            head.operator(op_id, text=defs.action(aid)["label"], icon_value=icons.icon("paint"),
+                          depress=t.tool == "paint")
         sub = head.row(align=True)
         sub.alignment = "RIGHT"
         bar_icons(sub, "lists/maps/bar", "mapsbar", context, ("map.new", "map.import"))
