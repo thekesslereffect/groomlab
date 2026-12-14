@@ -737,5 +737,168 @@ TEST(FollowScalp, GroomFilesKeepTheFlag) {
     EXPECT_TRUE(session.following());
 }
 
+// ---- Hair stuck to the skin (Lay's stick) -------------------------------------------------------
+
+// The front of the head swelled out (a cheek puffed): each point pushed from the center by up to 30%
+// where z > 0, nothing behind: skin that stretches and moves away from the roots on top.
+std::vector<Vec3f> swollenPoints(const ScalpMesh& rest) {
+    std::vector<Vec3f> points = rest.points();
+    for (Vec3f& p : points) p = p * (1.0f + 0.3f * std::max(p.z, 0.0f));
+    return points;
+}
+
+// A bump on the front of the head, past z = 0.5 (up to 30% out at the front): skin moving away
+// from roots that stay where they were.
+std::vector<Vec3f> bumpedPoints(const ScalpMesh& rest) {
+    std::vector<Vec3f> points = rest.points();
+    for (Vec3f& p : points) p = p * (1.0f + 0.6f * std::max(p.z - 0.5f, 0.0f));
+    return points;
+}
+
+// How far `p` is from lying `offset` over `skin`'s surface.
+float offSkin(const ScalpMesh& skin, const Vec3f& p, float offset) {
+    const SurfacePoint hit = skin.closestPoint(p);
+    return std::fabs((p - hit.position).length() - offset);
+}
+
+TEST(SkinStick, PointsStuckToTheSkinRideItAndTheTipPastThemFollows) {
+    // Strands rooted near the top of the head, laid over the front at an offset of 0.02, the last
+    // two points of each lifting off (not stuck): with a bump on the front, the stuck points stay on
+    // the skin, the tip past them keeps its segments' lengths, and carried by their roots alone
+    // (no channel) the same points sink into the skin.
+    const std::shared_ptr<ScalpMesh> rest = headWithEverything();
+    constexpr std::size_t kStrands = 40, kPoints = 10;
+    constexpr float kOffset = 0.02f;
+    auto strands = std::make_shared<StrandSet>();
+    strands->resizeUniform(kStrands, kPoints);
+    for (std::size_t s = 0; s < kStrands; ++s) {
+        strands->mutableIds()[s] = hashCombine(hash64(s), 0x571Cu);
+        const float across = -0.5f + static_cast<float>(s) / static_cast<float>(kStrands - 1);  // (spread in x)
+        for (std::size_t k = 0; k < kPoints; ++k) {
+            // Down the front from the top: along a circle of the sphere toward +z, the last two lifting.
+            const float t = 0.12f * static_cast<float>(k);
+            Vec3f p = Vec3f(across * 0.5f, std::cos(t + 0.3f), std::sin(t + 0.3f)).normalized();
+            const float lift = k >= kPoints - 2 ? 0.05f * static_cast<float>(k - (kPoints - 3)) : 0.0f;
+            strands->mutablePositions()[s * kPoints + k] = p * (1.0f + kOffset + lift);
+        }
+        strands->mutableRoots()[s] = rest->closestPoint(strands->positions()[s * kPoints]).root;
+        strands->mutablePositions()[s * kPoints] = rest->position(strands->roots()[s]);
+    }
+    const ScalpMesh now = rest->withPoints(bumpedPoints(*rest));
+    const StrandsPtr rigid = carryStrands(strands, *rest, now);
+
+    auto stuck = std::make_shared<StrandSet>(*strands);
+    std::vector<float>& weights = stuck->addPointChannel(kSkinStickChannel, 0.0f);
+    for (std::size_t s = 0; s < kStrands; ++s) {
+        for (std::size_t k = 1; k + 2 < kPoints; ++k) weights[s * kPoints + k] = 1.0f;
+    }
+    EXPECT_FALSE(carriesPointsAndInstances(*stuck)) << "not by their roots alone: no host carries them";
+    const StrandsPtr ridden = carryStrands(stuck, *rest, now);
+    float worstStuck = 0.0f, worstRigid = 0.0f;
+    for (std::size_t s = 0; s < kStrands; ++s) {
+        for (std::size_t k = 1; k + 2 < kPoints; ++k) {
+            const std::size_t i = s * kPoints + k;
+            worstStuck = std::max(worstStuck, offSkin(now, ridden->positions()[i], kOffset));
+            worstRigid = std::max(worstRigid, offSkin(now, rigid->positions()[i], kOffset));
+        }
+        // The tip past the stuck points: carried with the last of them, its segments their lengths.
+        for (std::size_t k = kPoints - 2; k < kPoints; ++k) {
+            const std::size_t i = s * kPoints + k;
+            EXPECT_NEAR((ridden->positions()[i] - ridden->positions()[i - 1]).length(),
+                        (strands->positions()[i] - strands->positions()[i - 1]).length(), 1e-4f)
+                << "strand " << s << " point " << k;
+        }
+        EXPECT_EQ(ridden->positions()[s * kPoints], rigid->positions()[s * kPoints]) << "the root by its root";
+    }
+    EXPECT_LT(worstStuck, 0.006f) << "riding the skin";
+    EXPECT_GT(worstRigid, 0.05f) << "by the roots alone: off the skin";
+
+    // The strands' boxes (a playback) find the same points under them: the same carry, to the bit.
+    const std::shared_ptr<const StrandBoxes> boxes = strandBoxes(*stuck, *rest);
+    ASSERT_TRUE(boxes->stuck);
+    EXPECT_EQ(boxes->stuck->points.size(), kStrands * (kPoints - 3));
+    EXPECT_EQ(carryStrands(stuck, *rest, now, boxes.get())->positions(), ridden->positions());
+    // Half stuck: the first stuck point halfway between the two, the ones after it more by the
+    // ones before them (1 - 0.5^k of the way).
+    for (float& w : weights) w *= 0.5f;
+    const StrandsPtr half = carryStrands(stuck, *rest, now);
+    for (std::size_t k = 1; k <= 4; ++k) {
+        const std::size_t i = 5 * kPoints + k;
+        const float share = 1.0f - std::pow(0.5f, static_cast<float>(k));
+        const Vec3f want = rigid->positions()[i] + (ridden->positions()[i] - rigid->positions()[i]) * share;
+        EXPECT_LT((half->positions()[i] - want).length(), 1e-5f) << k;
+    }
+    // None stuck (a channel of zeros): by the roots, to the bit; at rest nothing moves.
+    for (float& w : weights) w = 0.0f;
+    EXPECT_EQ(carryStrands(stuck, *rest, now)->positions(), rigid->positions());
+    EXPECT_EQ(carryStrands(stuck, *rest, *rest), stuck);
+}
+
+const char* kStuckGraph = R"({
+  "version": 1,
+  "nodes": [
+    {"name": "scalp", "type": "Scalp"},
+    {"name": "guides", "type": "Guides"},
+    {"name": "scatter", "type": "Scatter", "params": {"density": 400.0}},
+    {"name": "interpolate", "type": "Interpolate"},
+    {"name": "comb", "type": "Gravity", "params": {"strength": 0.7}},
+    {"name": "lay", "type": "Lay", "params": {"reach": 0.4, "softness": 0.2, "offset": 0.01, "stick": 1.0}},
+    {"name": "output", "type": "Output"}
+  ],
+  "connections": [
+    {"from": "scalp", "to": "scatter", "input": "scalp"},
+    {"from": "scatter", "to": "interpolate", "input": "strands"},
+    {"from": "guides", "to": "interpolate", "input": "guides"},
+    {"from": "scalp", "to": "interpolate", "input": "scalp"},
+    {"from": "interpolate", "to": "comb", "input": "strands"},
+    {"from": "comb", "to": "lay", "input": "strands"},
+    {"from": "lay", "to": "output", "input": "strands"}
+  ],
+  "output": "output"
+})";
+
+TEST(SkinStick, HairLaidWithStickStaysOnASwellingFaceWhileFollowing) {
+    // A groom following the scalp, its hair laid with stick 1: on the swollen head the points laid
+    // fully keep their offset over the skin; stick 0 carries them by their roots, off it. A host
+    // asking to carry the strands itself gets them carried here (its roots alone would not do).
+    GroomData data = followData(kStuckGraph);
+    data.followScalp = true;
+    const std::vector<Vec3f> swollen = swollenPoints(*data.scalp);
+    const ScalpMesh skin = data.scalp->withPoints(swollen);
+    // The points laid fully (stick 1's channel at rest).
+    const StrandsPtr laidRest = GroomSession(data).evaluate(1.0f, 0.0);
+    ASSERT_TRUE(laidRest->pointChannel(kSkinStickChannel));
+    const std::vector<float> full = *laidRest->pointChannel(kSkinStickChannel);
+    auto offWorst = [&](bool stick, bool hosted) {
+        GroomData d = data;
+        if (!stick) {
+            const std::string from = "\"stick\": 1.0";
+            d.graphJson.replace(d.graphJson.find(from), from.size(), "\"stick\": 0.0");
+        }
+        GroomSession session(d);
+        EXPECT_EQ(session.evaluate(1.0f, 0.0)->pointChannel(kSkinStickChannel) != nullptr, stick);
+        session.updateScalpPoints(swollen);
+        ViewRequest request;
+        request.hostCarries = hosted;
+        const ViewResult& view = session.evaluate(request);
+        EXPECT_FALSE(hosted && stick && view.follow) << "stuck points: carried by the session";
+        const StrandsPtr now = view.follow ? view.placed() : view.strands;
+        EXPECT_EQ(now->positions().size(), full.size());
+        float worst = 0.0f;
+        std::size_t counted = 0;
+        for (std::size_t i = 0; i < full.size() && i < now->positions().size(); ++i) {
+            if (full[i] < 0.999f || now->positions()[i].z < 0.2f) continue;  // (laid fully, on the swelling)
+            worst = std::max(worst, offSkin(skin, now->positions()[i], 0.01f));
+            ++counted;
+        }
+        EXPECT_GT(counted, 100u);
+        return worst;
+    };
+    const float stuck = offWorst(true, false);
+    EXPECT_LT(stuck, 0.01f);
+    EXPECT_EQ(offWorst(true, true), stuck);
+    EXPECT_GT(offWorst(false, false), 0.05f);
+}
+
 }  // namespace
 }  // namespace groomlab

@@ -21,6 +21,7 @@ add_executable(groomlab_tests
     engine/core/test_pin_morph.cpp
     engine/core/test_reference_edit.cpp
     engine/core/test_reference_guides.cpp
+    engine/core/test_synthhair_run.cpp
     engine/core/test_lock_guides.cpp
     engine/core/test_guide_field.cpp
     engine/core/test_guide_rooting.cpp
@@ -71,6 +72,7 @@ add_executable(groomlab_tests
     engine/core/test_value_inputs.cpp
     engine/core/test_cards.cpp
     engine/core/test_card_separation.cpp
+    engine/core/test_card_coverage.cpp
     engine/core/test_card_maps.cpp
     engine/core/test_card_blocks.cpp
     engine/core/test_host_rules.cpp
@@ -123,7 +125,9 @@ add_executable(groomlab_tests
     engine/core/test_semver.cpp
     engine/core/test_profile.cpp
     engine/core/test_strand_geometry.cpp
+    engine/core/test_to_mesh_tubes.cpp
     engine/core/test_strand_set.cpp
+    engine/core/test_curve_refinement.cpp
     engine/core/test_stroke.cpp
     engine/core/test_scalp_pieces.cpp
     engine/core/test_subdivision.cpp
@@ -146,6 +150,9 @@ target_link_libraries(groomlab_tests PRIVATE groomlab::core groomlab::editor gro
 target_include_directories(groomlab_tests SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/stb")
 if(WIN32)
     target_link_libraries(groomlab_tests PRIVATE psapi)  # peak memory in the budget tests
+    if(MSVC)
+        target_compile_options(groomlab_tests PRIVATE /bigobj)  # (test_look.cpp: past the default's sections)
+    endif()
 else()
     # `if (c) EXPECT_...(...) << ...;`: GoogleTest's macros end in an if/else of their own.
     target_compile_options(groomlab_tests PRIVATE -Wno-dangling-else)

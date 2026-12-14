@@ -117,14 +117,19 @@ TEST(AttributeFlow, ChainedClumpsWithTheirOwnNamesEachReachTheNodesAfter) {
     EXPECT_TRUE(small.overwrites.empty());
     ASSERT_NE(incoming(small, "lockId"), nullptr);
     EXPECT_EQ(sourceOf(small, "lockId"), "clumpLarge");
-    EXPECT_EQ(writtenNames(small), std::vector<std::string>{"clumpId"});
+    // Its clumps' edges beside them (version 6), named by the same param and never an overwrite.
+    EXPECT_EQ(writtenNames(small), (std::vector<std::string>{"clumpId", "clumpIdEdge"}));
     EXPECT_EQ(small.writes.at(0).param, "clumpChannel");
+    EXPECT_EQ(small.writes.at(1).param, "clumpChannel");
+    EXPECT_TRUE(small.writes.at(1).extends);
 
     const NodeChannels& curl = channels.at("curl");
     ASSERT_NE(incoming(curl, "lockId"), nullptr);
     ASSERT_NE(incoming(curl, "clumpId"), nullptr);
     EXPECT_EQ(sourceOf(curl, "lockId"), "clumpLarge");
     EXPECT_EQ(sourceOf(curl, "clumpId"), "clumpSmall");
+    EXPECT_EQ(sourceOf(curl, "lockIdEdge"), "clumpLarge");
+    EXPECT_EQ(sourceOf(curl, "clumpIdEdge"), "clumpSmall");
     const ChannelRead* r = read(curl, "clumpChannel");
     ASSERT_NE(r, nullptr);
     EXPECT_TRUE(r->reaches);
@@ -154,6 +159,9 @@ TEST(AttributeFlow, AClumpWritingTheNameOfAnUpstreamClumpOverwritesIt) {
     EXPECT_EQ(region->name, "region");
     EXPECT_FALSE(region->reaches);
     EXPECT_TRUE(region->optional);  // region exists only with a regionMap: the default missing is no mistake
+    // Before version 6 a Clump writes no Edge.
+    saved["version"] = 5;
+    EXPECT_EQ(writtenNames(graphChannels(chainGraph({saved}).dump()).at("clump")), std::vector<std::string>{"clumpId"});
 }
 
 TEST(AttributeFlow, ACurlReadingANameThatDoesNotReachItIsFlagged) {
@@ -275,7 +283,7 @@ TEST(AttributeFlow, BypassMergeSwitchGroupAndCompounds) {
     g = chainGraph({node("clump", "Clump"), node("look", "Compound", {{"definition", definition}}),
                     node("curl", "Curl", {{"coherence", "clump"}})});
     channels = graphChannels(g.dump());
-    EXPECT_EQ(writtenNames(channels.at("look")), std::vector<std::string>{"clumpId"});
+    EXPECT_EQ(writtenNames(channels.at("look")), (std::vector<std::string>{"clumpId", "clumpIdEdge"}));
     ASSERT_EQ(channels.at("look").overwrites.size(), 1u);
     EXPECT_EQ(channels.at("look").overwrites[0].param, "innerClump.clumpChannel");
     EXPECT_EQ(channels.at("look").overwrites[0].node, "clump");

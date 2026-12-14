@@ -214,33 +214,6 @@ section[id] {
 }
 
 
-/*
- * Node rows (Under the hood): still and wrapped by default, drifting sideways
- * in a seamless loop when motion is welcome. The chips are drawn twice, and
- * one loop moves the row by one copy plus one gap.
- */
-.marquee {
-  --gap: 10px;
-  gap: var(--gap);
-  flex-wrap: wrap;
-  justify-content: center;
-  padding-inline: var(--gutter, 20px);
-}
-.marquee-copy,
-.marquee-wire {
-  display: none;
-}
-@media (min-width: 640px) {
-  .marquee {
-    --gap: 14px;
-  }
-}
-@keyframes marquee {
-  to {
-    translate: calc(-50% - var(--gap) / 2) 0;
-  }
-}
-
 /* Strands and wires are SVG paths with pathLength="1", so drawing one is a dash offset. */
 .strand,
 .wire-draw {
@@ -345,22 +318,6 @@ section[id] {
   71%,
   100% {
     stroke-dashoffset: 0;
-    opacity: 0;
-  }
-}
-@keyframes vwire-run {
-  from {
-    translate: 0 -8px;
-    opacity: 0;
-  }
-  20% {
-    opacity: 1;
-  }
-  80% {
-    opacity: 1;
-  }
-  to {
-    translate: 0 28px;
     opacity: 0;
   }
 }
@@ -511,12 +468,6 @@ section[id] {
     scale: 1;
   }
 }
-@keyframes mcp-in {
-  from {
-    opacity: 0;
-    translate: 0 6px;
-  }
-}
 
 @media (prefers-reduced-motion: no-preference) {
   .squish:hover {
@@ -543,30 +494,6 @@ section[id] {
     animation: pulse-run var(--pulse-dur, 2.8s) linear infinite;
     animation-delay: calc(1.4s + var(--pulse-delay, 0s));
   }
-  .vwire-pulse {
-    animation: vwire-run 1.8s linear infinite;
-  }
-  .marquee-row {
-    overflow-x: clip;
-    mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-  }
-  .marquee {
-    flex-wrap: nowrap;
-    width: max-content;
-    padding-inline: 0;
-    animation: marquee var(--marquee-dur, 60s) linear infinite;
-  }
-  .marquee-reverse {
-    animation-direction: reverse;
-  }
-  .marquee-row:hover .marquee {
-    animation-play-state: paused;
-  }
-  .marquee-copy,
-  .marquee-wire {
-    display: block;
-  }
-
   /* Toolkit scenes loop once their card is on screen. */
   .art-comb {
     animation: art-comb 3.6s var(--ease-out-soft) infinite;
@@ -609,11 +536,6 @@ section[id] {
   [data-reveal]:not([data-shown]) .art * {
     animation-play-state: paused;
   }
-  /* The agent session types itself out once shown. */
-  [data-reveal][data-shown] .mcp-line {
-    animation: mcp-in 0.5s var(--ease-out-soft) both;
-    animation-delay: var(--d, 0s);
-  }
 
   /*
    * Flipbooks step through the frames laid side by side in one image: a couple
@@ -653,17 +575,8 @@ section[id] {
     animation: node-in 0.7s var(--ease-rise) both;
     animation-delay: calc(0.1s + var(--d, 0s));
   }
-  [data-reveal]:not([data-shown]) .node-in,
-  [data-reveal]:not([data-shown]) .mcp-line {
+  [data-reveal]:not([data-shown]) .node-in {
     opacity: 0;
-  }
-  /* ...and benchmark bars grow from the left. */
-  [data-reveal] .bar-grow {
-    transform-origin: left center;
-    transition: scale 1.1s var(--ease-rise) var(--d, 0s);
-  }
-  [data-reveal]:not([data-shown]) .bar-grow {
-    scale: 0 1;
   }
 }
 
@@ -704,8 +617,110 @@ section[id] {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-  .wire-pulse,
-  .vwire-pulse {
+  .wire-pulse {
     display: none;
   }
+}
+
+/* ------------------------------------------------------------------------
+ * "Comb a few guides" (components/home/play-section): three orbits of tool icons arching over
+ * the centered text. --k scales the orbits with the screen, --cy is their center; below it the
+ * icons fade out (the mask), so each orbit reads as a half circle.
+ * --------------------------------------------------------------------- */
+.orbit-stage {
+  --k: 0.44;
+  --cy: calc(var(--k) * 660px + 30px);
+  --box: calc(40px + 20px * var(--k));
+  min-height: calc(var(--cy) + 190px);
+  padding-top: calc(var(--cy) - 40px);
+  padding-bottom: 72px;
+}
+/* Wider screens: the words sit on the orbits' center, so the arcs frame them evenly. */
+@media (min-width: 640px) {
+  .orbit-stage {
+    --k: 0.72;
+    padding: 0;
+  }
+  .orbit-text {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: var(--cy);
+    translate: 0 -50%;
+  }
+}
+@media (min-width: 1024px) {
+  .orbit-stage {
+    --k: 0.88;
+  }
+}
+@media (min-width: 1280px) {
+  .orbit-stage {
+    --k: 1;
+  }
+}
+.orbits {
+  mask-image: linear-gradient(to bottom, #000 calc(var(--cy) - 10px), transparent calc(var(--cy) + 170px));
+}
+.orbit-ring {
+  position: absolute;
+  left: 50%;
+  top: var(--cy);
+  width: calc(var(--r) * var(--k) * 2px);
+  height: calc(var(--r) * var(--k) * 2px);
+  translate: -50% -50%;
+  border-radius: 9999px;
+  border: 1px solid rgb(255 255 255 / 0.07);
+}
+.orbit {
+  position: absolute;
+  left: 50%;
+  top: var(--cy);
+  width: 0;
+  height: 0;
+}
+.orbit-slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: rotate(var(--a)) translateY(calc(var(--r) * var(--k) * -1px)) rotate(calc(-1 * var(--a))) translate(-50%, -50%);
+}
+.orbit-icon {
+  display: grid;
+  place-items: center;
+  width: var(--box);
+  height: var(--box);
+  border-radius: 14px;
+  background: #1c1d21;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  box-shadow: 0 10px 24px -14px rgb(0 0 0 / 0.9);
+}
+@keyframes orbit {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Each orbit turns; its icons turn back as fast, so they stay upright. */
+  .orbit {
+    animation: orbit var(--dur, 120s) linear infinite;
+  }
+  .orbit-reverse {
+    animation-direction: reverse;
+  }
+  .orbit .orbit-icon {
+    animation: orbit var(--dur, 120s) linear infinite reverse;
+  }
+  .orbit-reverse .orbit-icon {
+    animation-direction: normal;
+  }
+}
+/* A pool of the page's dark behind the words, so an icon passing behind them stays quiet. */
+.orbit-text::before {
+  content: '';
+  position: absolute;
+  inset: -60px -40px;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgb(11 12 15 / 0.92), rgb(11 12 15 / 0.6) 70%, transparent);
+  pointer-events: none;
 }

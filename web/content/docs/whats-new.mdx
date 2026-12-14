@@ -1,5 +1,6 @@
 ---
 title: What's new
+icon: info
 description: Notable improvements in GroomLab, newest first.
 ---
 
@@ -12,6 +13,55 @@ or something you would like to see? Write to
 version. While GroomLab is in early access, a node's params can still change between updates (a
 param renamed, or two merged into one); the entries below say when one does and what to set. Once
 it leaves early access, saved grooms will keep their look across updates.
+
+## 0.54.0 (December 7, 2026)
+
+Script nodes that see their neighbors, softer clumps, coils that stay round, and strand directions
+read from photos. New node versions get the changes; **grooms saved before keep their look** until
+you **Upgrade** them.
+
+- **Clump 5 and 6:**
+  - `tipContinuity`: past the end of a lock's guide, its tips keep curving the way the guide does
+    instead of going straight on (#170). Paintable; 0.5 for new nodes, 0 as before.
+  - `borderSoftness`: the pull fades from a clump's core to its border with the next clump instead
+    of reaching all the way; `borderSoftnessRandom` varies it per clump.
+  - Each Clump writes an **Edge** channel (a strand's place from core to border); a Clump inside an
+    earlier one's clumps loosens at those borders too.
+  - Taking a Clump's centers link away by hand goes back to `clumpBy` count instead of leaving the
+    hair unclumped (undo brings both back).
+- **Mirror 2:** `asymmetryAngle`, `asymmetryLength` and `asymmetrySize` let the mirrored side fall a
+  little differently; 0 keeps the exact mirror.
+- **Part 4:** an auto Part parts as strongly as the same lines painted (#168), and finds more
+  partings in dense hair and in hair combed apart further along.
+- **Lay `stick`:** laid hair stays on a moving skin (wet strands on a face, gelled edges).
+- **Script nodes:**
+  - Neighbor queries: a script reads the strands near each strand (their points, distances,
+    channels, weighted averages), never across a hard part; `passes` runs a script again over its
+    own result, and `points` finds the nearest point of the other strands.
+  - The rest of SeExpr: `def`, `extern`, text, `getVar`, `printf` and constants such as `PI`, so
+    pasted XGen expressions work.
+  - Ten new example nodes under Scripts: Tiger Stripes, Giraffe Patches, Static Shock, Hair on Fire,
+    Tornado, Voxel, Magnetosphere, Fiber Optics, Galaxy and Medusa.
+  - **New Script Node** in the Graph Editor's search (Tab or right-click), in every host.
+  - A script that only colors hair keeps the GPU preview running while you drag.
+- **Photos: strand directions from SynthHair.** Guides from photos can follow the strand directions
+  SynthHair, a research model, reads from the photo. **Directions > Install SynthHair** (in Blender,
+  the add-on's preferences) downloads it from its authors once you agree to its licence
+  (non-commercial use only; about 3 GB to download). GroomLab ships none of it. Guides traced from
+  photos also come out smoother.
+- **Round coils on export:** USD, Alembic, Unreal, Arnold, RenderMan and Redshift add points where a
+  strand turns sharply, so tight coils render round instead of as triangles (**Round coils**; 0
+  turns it off). Straight and wavy hair export as before.
+- **Feather undersides:** FeatherColor 3 `underStrength` and `underColor` shade the vane's underside
+  in the app, Maya, Arnold and Blender.
+- **Cards 42:** `thinStrands` (a crowded texture bakes from 1 strand in 2, 3 or 4), `bakeSmoothing`
+  (tight curls stay in the texture), and a coverage error drawn on each card, worst cards listed.
+- **Select:** a box or lasso picks guides whose segments it crosses; **Front facing only** on the
+  tool card lets a pick go through the head; Place and Draw follow **Keep off scalp** (#169).
+- **Maya viewport:** self-shadowing no longer draws bands across the strands.
+- **Fixes:** Maya 2025-2027 no longer crash on exit (from 0.53's Alt + middle drag scroll); stacked
+  scales stay on the skin of closed bodies; Curl's GPU preview matches the CPU on Intel graphics,
+  and Clump's on DirectX 11 past coiled centers.
 
 ## 0.53.0 (December 4, 2026)
 

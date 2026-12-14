@@ -48,7 +48,7 @@ from maya import cmds
 from maya.api import OpenMaya as om
 
 from groomlab.base import ensure_plugin, kept_selection, undo_chunk
-from groomlab.guides import guides_from_curves, list_guide_groups, remove_guide_group
+from groomlab.guides import guides_from_points, list_guide_groups, remove_guide_group
 
 GROUP = "fromReference"
 
@@ -284,8 +284,10 @@ def guides_from_reference(groom, views, group=GROUP, replace=True, guide_count=3
     """Grow guides from reference photos into guide group `group` (replaced when `replace`).
 
     `views`: reference cameras (groomlab.reference), or dicts {"camera": camera, "mask": path,
-    "image": path, "hints": strokes, "hint_image": path} to give a mask (white where the hair is),
-    another image or flow hints (see above; the strokes the groom keeps for the camera otherwise). `symmetry`: "auto"
+    "image": path, "hints": strokes, "hint_image": path, "orientation": path, "orientation_format":
+    "doubled_angle" | "direction"} to give a mask (white where the hair is; a learned soft matte
+    works), another image, flow hints (see above; the strokes the groom keeps for the camera
+    otherwise) or another tool's strand directions (reference_guides.h orientationFieldFromImage). `symmetry`: "auto"
     (the scalp's topology when it mirrors), "x", "topology" or "none". `max_length`: the longest
     hair (scene units; None: the scalp's size; negative: that many times the rim of hair the
     photos show past the scalp, for fur). `occluders`: meshes that hide hair (a head under a scalp
@@ -305,8 +307,14 @@ def guides_from_reference(groom, views, group=GROUP, replace=True, guide_count=3
     prepared = []
     for v in views:
         if isinstance(v, dict):
-            prepared.append(_camera_view(groom, v["camera"], v.get("image"), v.get("mask"), v.get("hints"),
-                                         v.get("hint_image"), v.get("mask_strokes")))
+            view = _camera_view(groom, v["camera"], v.get("image"), v.get("mask"), v.get("hints"),
+                                v.get("hint_image"), v.get("mask_strokes"))
+            # Another tool's strand directions (a learned model's, e.g. SynthHair's 2d_orientation):
+            # read instead of the photo's own filters.
+            if v.get("orientation"):
+                view["orientation"] = v["orientation"]
+                view["orientation_format"] = v.get("orientation_format", "doubled_angle")
+            prepared.append(view)
         else:
             prepared.append(_camera_view(groom, v))
     kwargs = dict(options)
@@ -321,15 +329,11 @@ def guides_from_reference(groom, views, group=GROUP, replace=True, guide_count=3
     with undo_chunk("guides from reference"), kept_selection():  # (the groom stays the active one)
         if replace and group in [g["name"] for g in list_guide_groups(groom)]:
             remove_guide_group(groom, group)
-        curves = []
-        try:
-            for g in result["guides"]:
-                curves.append(cmds.curve(degree=1, point=[tuple(p) for p in g["points"]]))
-            if curves:
-                ids = guides_from_curves(groom, curves, group=group, tube_radius=tube_radius)
-        finally:
-            if curves:
-                cmds.delete(curves)
+        # (From points, not curves made and deleted: Maya's isolate select logs an update for each
+        # such node a later undo replays, and the undo queue never gets past them.)
+        lines = [g["points"] for g in result["guides"]]
+        if lines:
+            ids = guides_from_points(groom, lines, group=group, tube_radius=tube_radius)
     out = {k: v for k, v in result.items() if k not in ("guides", "scalp_coverage")}
     out["guide_ids"] = list(ids or [])
     box = cmds.exactWorldBoundingBox(shape)
@@ -544,16 +548,168 @@ def set_view_mask(groom, camera, path):
         _store_views(groom, data)
 
 
+def view_orientation(groom, camera):
+    """The strand directions image kept for a reference camera on the groom: (path, format), path
+    None when none (the photo's own filters read them)."""
+    from groomlab import reference
+    camera = reference._camera(camera)
+    for v in reference_views(groom)["views"]:
+        if v.get("camera") == camera:
+            return v.get("orientation") or None, v.get("orientation_format") or "doubled_angle"
+    return None, "doubled_angle"
+
+
+def set_view_orientation(groom, camera, path, orientation_format="doubled_angle"):
+    """Keep another tool's strand directions for a reference camera on the groom (an image in
+    `orientation_format`: "doubled_angle", SynthHair's 2d_orientation, or "direction"); None: the
+    photo's own filters. One undo step."""
+    if path and not os.path.isfile(path):
+        raise ValueError("no strand directions image at %s" % path)
+    if orientation_format not in ("doubled_angle", "direction"):
+        raise ValueError("unknown strand directions format %r (doubled_angle or direction)" % orientation_format)
+    with undo_chunk("reference strand directions"):
+        data = reference_views(groom)
+        entry = _view_entry(data, camera)
+        entry["orientation"] = path.replace("\\", "/") if path else None
+        entry["orientation_format"] = orientation_format if path else None
+        _store_views(groom, data)
+
+
+SYNTHHAIR_REPO_VAR = "groomlabSynthHairRepo"
+SYNTHHAIR_DEVICE_VAR = "groomlabSynthHairDevice"
+
+
+def synthhair_settings():
+    """SynthHair as kept in Maya's preferences: (clone folder, "" GroomLab's own install; device,
+    "" the install's)."""
+    repo = cmds.optionVar(q=SYNTHHAIR_REPO_VAR) if cmds.optionVar(exists=SYNTHHAIR_REPO_VAR) else ""
+    device = cmds.optionVar(q=SYNTHHAIR_DEVICE_VAR) if cmds.optionVar(exists=SYNTHHAIR_DEVICE_VAR) else ""
+    return repo or "", device or ""
+
+
+def set_synthhair_settings(repo, device=""):
+    cmds.optionVar(sv=(SYNTHHAIR_REPO_VAR, repo or ""))
+    cmds.optionVar(sv=(SYNTHHAIR_DEVICE_VAR, device or ""))
+
+
+def synthhair_installed(repo=None):
+    """"" when SynthHair can run (Maya's preferences' clone, else GroomLab's own install), else why not."""
+    import groomlab_core as gl
+    return gl.synthhair_install(synthhair_settings()[0] if repo is None else repo)["problem"]
+
+
+def _run_command(argv, cwd, env, wait=None):
+    """Run one command to its end (`wait()` called while it runs, e.g. to keep Maya drawn): its exit
+    code and the last lines it printed."""
+    import subprocess
+    import tempfile
+    import time
+    with tempfile.TemporaryFile() as log:
+        p = subprocess.Popen(argv, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        while p.poll() is None:
+            if wait:
+                wait()
+            time.sleep(0.05)
+        log.seek(0)
+        out = log.read().decode("utf-8", "replace")
+    return p.returncode, "\n".join(out.strip().splitlines()[-8:])
+
+
+def _command_env(extra):
+    # (Maya's own Python settings left out: SynthHair's Python finds its own packages)
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP")}
+    env.update(extra or {})
+    return env
+
+
+def synthhair_licence_notice():
+    import groomlab_core as gl
+    return gl.synthhair_licence_notice()
+
+
+def install_synthhair(progress=None, setup=None):
+    """Install SynthHair into GroomLab's own folder for it (synthhair_run.h), from its authors' pages:
+    run only once the artist agreed to synthhair_licence_notice(). `progress(step, count, label)` is
+    called before each step and while it runs; `setup`: a prepared setup (gl.prepare_synthhair_setup's
+    dict) instead of a new one. Blocks until done (minutes: about 3 GB to download). Maya's preferences then use
+    it (the clone folder cleared). Raises RuntimeError with the failing step's own message."""
+    import groomlab_core as gl
+    if setup is None:
+        try:
+            setup = gl.prepare_synthhair_setup()
+        except ValueError as e:
+            raise RuntimeError(str(e))
+    env = _command_env(setup["env"])
+    steps = setup["steps"]
+    for i, step in enumerate(steps):
+        wait = (lambda i=i, step=step: progress(i, len(steps), step["label"])) if progress else None
+        if wait:
+            wait()
+        try:
+            code, tail = _run_command(step["argv"], step["cwd"], env, wait)
+        except OSError as e:
+            raise RuntimeError("%s failed: %s" % (step["label"], e))
+        if code != 0:
+            raise RuntimeError("%s failed:\n%s" % (step["label"], tail))
+    problem = gl.finish_synthhair_setup(setup["folder"], setup["repo"], setup["device"])
+    if problem:
+        raise RuntimeError(problem)
+    set_synthhair_settings("", synthhair_settings()[1])
+    return setup["repo"]
+
+
+def run_synthhair(groom, camera, repo=None, device=None, use_matte=True, python=None, wait=None):
+    """Run SynthHair (GroomLab's own install, or the artist's clone: synthhair_run.h; GroomLab ships
+    none of it) on a reference camera's photo and keep what it writes for the camera: its strand
+    directions, and with `use_matte` its hair matte as the mask. `repo`, `device`: Maya's
+    preferences' unless given; `python`: the install's environment's unless given.
+    Blocks until it is done (`wait()` called meanwhile). Returns {"orientation", "matte"}; raises
+    RuntimeError with SynthHair's own message when it fails."""
+    import groomlab_core as gl
+    from groomlab import reference
+    kept_repo, kept_device = synthhair_settings()
+    repo = kept_repo if repo is None else repo
+    device = device or kept_device
+    photo = reference.image_path(reference._camera(camera))
+    if not photo or not os.path.isfile(photo):
+        raise ValueError("%s's photo is missing: %s" % (camera, photo))
+    try:
+        run = gl.prepare_synthhair_run(repo, photo, device=device, python=python or "")
+    except ValueError as e:
+        raise RuntimeError(str(e))
+    env = _command_env(run["env"])
+    for argv in run["commands"]:
+        code, tail = _run_command(argv, run["cwd"], env, wait)
+        if code != 0:
+            raise RuntimeError("SynthHair failed (%s):\n%s" % (argv[7], tail))
+    problem = gl.synthhair_run_problem(run["orientation"], run["matte"])
+    if problem:
+        raise RuntimeError(problem)
+    with undo_chunk("SynthHair directions"):
+        set_view_orientation(groom, camera, run["orientation"], "doubled_angle")
+        if use_matte:
+            set_view_mask(groom, camera, run["matte"])
+    return {"orientation": run["orientation"], "matte": run["matte"]}
+
+
 def generate(groom, cameras=None, guide_count=300, symmetry="auto", max_length=None, select=True, **options):
     """Guides from Photos as the Groom Tools run it: every reference camera (or `cameras`), each
-    with the mask and the flow strokes the groom keeps for it, into the fromReference group
+    with the mask, strand directions image and flow strokes the groom keeps for it (`options`:
+    guides_from_reference's, e.g. bake_curls=True for curls in the guides), into the fromReference group
     (replaced). The measured look is kept on the groom for apply_measured_look. With `select`,
     the new guides are selected. Returns guides_from_reference's result."""
     from groomlab import reference
     cameras = cameras or reference.list_references()
     if not cameras:
         raise ValueError("no reference photos: import one (Groom Tools > Photos)")
-    views = [{"camera": c, "mask": view_mask(groom, c)} for c in cameras]
+    views = []
+    for c in cameras:
+        view = {"camera": c, "mask": view_mask(groom, c)}
+        orientation, orientation_format = view_orientation(groom, c)
+        if orientation and os.path.isfile(orientation):  # (a directions image since moved: the filters)
+            view["orientation"], view["orientation_format"] = orientation, orientation_format
+        views.append(view)
     with undo_chunk("guides from reference"):  # the guides, the measured look and the selection: one step
         result = guides_from_reference(groom, views, guide_count=guide_count, symmetry=symmetry, max_length=max_length,
                                        **options)

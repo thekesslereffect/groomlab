@@ -1,9 +1,10 @@
 ---
 title: Rendering
+icon: sun
 description: Rendering in Arnold and with Maya Hardware 2.0, studio lighting presets, the viewport hair shading, the hair shader, the strand attributes each renderer and cache format receives, instances and scales, render LOD and overrides, and farm rendering from groom files.
 ---
 
-<Example name="hairstyle.png" alt="A wolf's head fur in the Maya viewport" caption="GroomLab's hair shading in the Maya viewport; Arnold renders the same strands" />
+<Example name="wolf-head.png" alt="Close-up of a white wolf's head fur in profile" caption="The wolf's head, rendered in the standalone app (Look mode, refine, studio lighting); Arnold, V-Ray and RenderMan render the same strands" />
 
 ## Render in Arnold
 
@@ -164,6 +165,9 @@ own shading group, run `groomlab.assign_shading_group(groom, sg)`.
 - **Iridescence** (FeatherColor): Create Hair Shader adds a small network that mixes in the
   iridescent color by the angle between the camera and each strand's root normal, close to the
   viewport result.
+- **Underside** (FeatherColor): Create Hair Shader adds a network that switches to the
+  `under_color` user data where the camera sees a vane from below (the camera ray against
+  `root_normal`), by `under_mix`. See [Color patterns](/docs/color-patterns#underside).
 - **Your own shader:** read any strand attribute with an `aiUserDataFloat` (or `aiUserDataColor`
   for `hair_color` and `root_normal`) whose **Attribute** is the attribute name. See
   [Strand attributes](#strand-attributes).
@@ -267,13 +271,13 @@ Attributes whose names start with `_` are internal and removed at the Output nod
 
 | | Per-strand attributes | Per-point attributes |
 | --- | --- | --- |
-| **Arnold** (translator and `groomlab_procedural`) | Every one, as user data `uniform FLOAT` | Only `opacity`, `iridescence` and `wetness` (`varying FLOAT`) and the per-point color (in `hair_color`) |
-| **RenderMan** (`groomlab_renderman`) | Every one, as `uniform float` primvars | Only `opacity`, `iridescence` and `wetness` (`vertex float`) and the per-point color (in `hair_color`) |
+| **Arnold** (translator and `groomlab_procedural`) | Every one, as user data `uniform FLOAT` | Only `opacity`, `iridescence`, `wetness` and `under_mix` (`varying FLOAT`), the per-point color (in `hair_color`) and the underside's color (`under_color`, `varying RGB`) |
+| **RenderMan** (`groomlab_renderman`) | Every one, as `uniform float` primvars | Only `opacity`, `iridescence`, `wetness` and `under_mix` (`vertex float`), the per-point color (in `hair_color`) and the underside's color (`under_color`, `vertex color`) |
 | **Alembic** | Every one, as a float arbGeomParam, uniform scope | None (USD carries them) |
 | **USD** | Every one, as `primvars:<name>`, `float[]`, `uniform` | Every one, as `primvars:<name>`, `float[]`, `vertex` |
 | **Blender** hair object | A fixed set used by the hair material ([Blender](/docs/blender#rendering)) | The point color, `iridescence`, `opacity` |
 
-- **Arnold** also writes `root_normal` (`uniform RGB`) with FeatherColor's iridescence. A
+- **Arnold** also writes `root_normal` (`uniform RGB`) with FeatherColor's iridescence or underside. A
   strand attribute whose name is a built-in `curves` parameter (`id`, `mode`, `radius`, `uvs`,
   `opaque`...) is skipped.
 - **RenderMan** also writes derived primvars for the hair network shipped with the procedural:

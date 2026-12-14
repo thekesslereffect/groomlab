@@ -324,8 +324,10 @@ void GroomRenderer::setFrame(const DisplayFrame& frame) {
                 gpu.pendingColors.reset();
                 gpu.overlay = item.geometry->overlay;
                 Kind kind = kindOf(*gpu.pending, gpu.overlay);
-                // Show Tubes: a lit surface in its vertices' colors (each section its own).
-                if (item.id == DisplayItemId::BraidTubes && gpu.pending->triangles && !gpu.pending->colors.empty() &&
+                // Show Tubes: a lit surface in its vertices' colors (each section its own); the
+                // cards by their coverage error too (each card its own: cardGeometry's scaleSurface).
+                const bool coloredCards = item.id == DisplayItemId::Cards && gpu.pending->scaleSurface;
+                if ((item.id == DisplayItemId::BraidTubes || coloredCards) && gpu.pending->triangles && !gpu.pending->colors.empty() &&
                     !gpu.pending->normals.empty()) {
                     kind = Kind::SurfaceColored;
                 }

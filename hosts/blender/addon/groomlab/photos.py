@@ -864,10 +864,11 @@ def _show_pairs(on):
 
 # ---- Guides from Photos -----------------------------------------------------------------------------
 
-def guides_from_photos(scalp, guide_count=300, symmetry="auto", max_length=0.0, photos=None):
+def guides_from_photos(scalp, guide_count=300, symmetry="auto", max_length=0.0, photos=None, bake_curls=False):
     """Guides grown from the photos (every photo camera, or `photos`: names) into guide group
-    fromReference (replaced), one GroomLab undo step. Returns the helper's answer (guides,
-    symmetry, roots tried, unseen and bald, the measured look)."""
+    fromReference (replaced), one GroomLab undo step. With `bake_curls`, on curly or wavy hair each
+    guide follows its lock's curls (else every guide is its lock's smooth middle). Returns the
+    helper's answer (guides, symmetry, roots tried, unseen and bald, the measured look)."""
     from . import tools
     if not tools.is_hierarchy(scalp):
         raise HelperError("state", "this groom's guides are Blender curves: Guides from Photos needs a groom made "
@@ -876,12 +877,181 @@ def guides_from_photos(scalp, guide_count=300, symmetry="auto", max_length=0.0, 
     if not list_photos(scene):
         raise HelperError("state", "no photos: import one in Groom Tools > Photos, line it up, then Guides from Photos")
     sync(scalp, scene)
-    args = {"guideCount": int(guide_count), "symmetry": symmetry, "maxLength": float(max_length)}
+    args = {"guideCount": int(guide_count), "symmetry": symmetry, "maxLength": float(max_length),
+            "bakeCurls": bool(bake_curls)}
     if photos:
         args["photos"] = list(photos)
     r = tools.call(scalp, "guides_from_photos", **args)
     tools.after_edit(scalp, scene, r.get("undo"), refresh=True)
     return r
+
+
+def photo_directions(scalp, cam):
+    """A photo's strand directions from another tool, as the groom keeps them: (path, format), path
+    None when the photo's own filters read them."""
+    for p in process.call("reference_photos", session=groom.ensure(scalp, groom.scene_of(scalp)).session)["photos"]:
+        if p.get("name") == cam.name:
+            return p.get("orientation") or None, p.get("orientationFormat") or "doubled_angle"
+    return None, "doubled_angle"
+
+
+def set_photo_directions(scalp, cam, path, orientation_format="doubled_angle", mask=False):
+    """Keep another tool's strand directions for a photo with the groom (an image in
+    `orientation_format`: "doubled_angle", SynthHair's 2d_orientation, or "direction"); None: the
+    photo's own filters. `mask` (a path, or None for none) sets the photo's hair mask too; False
+    leaves it. Returns the photo as the helper keeps it."""
+    scene = groom.scene_of(scalp)
+    sync(scalp, scene)
+    args = {"name": cam.name, "orientation": path or None, "format": orientation_format}
+    if mask is not False:
+        args["mask"] = mask or None
+    r = process.call("set_photo_directions", session=groom.ensure(scalp, scene).session, **args)
+    from . import tools
+    if tools.is_hierarchy(scalp):
+        tools.mark_state(scalp)
+    return r
+
+
+class SynthHairJob(object):
+    """SynthHair's commands (a run's or the setup's steps: {label, argv, cwd}) one after another
+    without blocking: poll() starts the next when one is done and says whether any is still going.
+    `env` is added to Blender's (its own Python settings left out: SynthHair's Python finds its own
+    packages). After: `failure` "" when every step ran, else the failing step's label and last lines."""
+
+    def __init__(self, steps, env=None):
+        self.steps = list(steps)
+        self.env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP")}
+        self.env.update(env or {})
+        self.step = -1
+        self.failure = ""
+        self._p = self._log = None
+
+    @property
+    def label(self):
+        return self.steps[self.step]["label"] if 0 <= self.step < len(self.steps) else ""
+
+    def _tail(self):
+        self._log.seek(0)
+        out = self._log.read().decode("utf-8", "replace")
+        self._log.close()
+        self._p = self._log = None
+        return "\n".join(out.strip().splitlines()[-8:])
+
+    def poll(self):
+        import subprocess
+        import tempfile
+        if self._p is not None:
+            if self._p.poll() is None:
+                return True
+            code = self._p.returncode
+            tail = self._tail()
+            if code != 0:
+                self.failure = "%s failed:\n%s" % (self.label, tail)
+                return False
+        if self.failure or self.step + 1 >= len(self.steps):
+            self.step = len(self.steps)
+            return False
+        self.step += 1
+        step = self.steps[self.step]
+        self._log = tempfile.TemporaryFile()
+        try:
+            self._p = subprocess.Popen(step["argv"], cwd=step["cwd"], env=self.env, stdout=self._log,
+                                       stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as e:
+            self._log.close()
+            self._p = self._log = None
+            self.failure = "%s failed: %s" % (step["label"], e)
+            return False
+        return True
+
+    def cancel(self):
+        if self._p is not None:
+            self._p.kill()
+            self._p.wait()
+            self._tail()
+        self.failure = self.failure or "stopped"
+
+    def wait(self, progress=None):
+        """Run to the end here (blocking); `progress(step, count, label)` while it runs."""
+        import time
+        while self.poll():
+            if progress:
+                progress(self.step, len(self.steps), self.label)
+            time.sleep(0.05)
+        return not self.failure
+
+
+def synthhair_licence():
+    """What the artist agrees to before Install SynthHair downloads anything."""
+    return process.call("synthhair_licence")["text"]
+
+
+def synthhair_problem():
+    """"" when SynthHair can run (the preferences' clone, else GroomLab's own install), else why not."""
+    prefs = _prefs()
+    repo = prefs.synthhair_repo if prefs else ""
+    return process.call("synthhair_install", repo=bpy.path.abspath(repo) if repo else "")["problem"]
+
+
+def prepare_synthhair_setup():
+    """Install SynthHair's steps (GroomLab's own folder for it: an earlier setup there cleared)."""
+    return process.call("prepare_synthhair_setup")
+
+
+def finish_synthhair_setup(setup):
+    """After the setup's steps: the install checked and marked done, the preferences set to use it
+    (their clone folder cleared). Raises HelperError when it cannot run."""
+    problem = process.call("finish_synthhair_setup", folder=setup["folder"], repo=setup["repo"],
+                           device=setup.get("device", ""))["problem"]
+    if problem:
+        raise HelperError("io", problem)
+    prefs = _prefs()
+    if prefs is not None:
+        prefs.synthhair_repo = ""
+    return setup["repo"]
+
+
+def install_synthhair(setup=None, progress=None):
+    """Install SynthHair into GroomLab's own folder for it, from its authors' pages, blocking (minutes:
+    about 3 GB to download); run only once the artist agreed to synthhair_licence(). `setup`: a prepared setup
+    (prepare_synthhair_setup's) instead of a new one. The Install SynthHair button in the add-on's
+    preferences does the same in the background. Raises HelperError with the failing step's message."""
+    setup = setup or prepare_synthhair_setup()
+    job = SynthHairJob(setup["steps"], setup["env"])
+    if not job.wait(progress):
+        raise HelperError("io", job.failure)
+    return finish_synthhair_setup(setup)
+
+
+def run_synthhair(scalp, cam, repo=None, device=None, use_matte=True, python=None):
+    """Run SynthHair (GroomLab's own install, or the artist's clone; GroomLab ships none of it: it is
+    for non-commercial use) on a photo and keep what it writes with the groom: its strand
+    directions, and with `use_matte` its hair matte as the photo's mask. `repo`, `device`: the
+    add-on's preferences' unless given ("": GroomLab's own install, its device); `python`: the
+    install's environment's unless given. Blocks until it is done. Returns {"orientation",
+    "matte"}; raises HelperError with SynthHair's own message when it fails."""
+    prefs = _prefs()
+    repo = (prefs.synthhair_repo if prefs else "") if repo is None else repo
+    device = device or (prefs.synthhair_device if prefs else "") or ""
+    photo = image_path(cam)
+    if not photo or not os.path.isfile(photo):
+        raise HelperError("io", "%s's photo is missing: %s" % (cam.name, photo))
+    run = process.call("prepare_synthhair_run", repo=bpy.path.abspath(repo) if repo else "", photo=photo, device=device,
+                       python=python or "")
+    job = SynthHairJob([{"label": "SynthHair (%s)" % argv[7], "argv": argv, "cwd": run["cwd"]} for argv in run["commands"]],
+                       run["env"])
+    if not job.wait():
+        raise HelperError("io", job.failure)
+    problem = process.call("synthhair_run_problem", orientation=run["orientation"], matte=run["matte"])["problem"]
+    if problem:
+        raise HelperError("io", problem)
+    set_photo_directions(scalp, cam, run["orientation"], "doubled_angle", run["matte"] if use_matte else False)
+    return {"orientation": run["orientation"], "matte": run["matte"]}
+
+
+def _prefs():
+    addon = bpy.context.preferences.addons.get(__package__)
+    return addon.preferences if addon else None
 
 
 # ---- Operators -------------------------------------------------------------------------------------
@@ -890,6 +1060,68 @@ class _Tipped(object):
     @classmethod
     def description(cls, context, properties):
         return actions.tip_for(cls.bl_idname, properties, cls.__doc__ or "")
+
+
+class GROOMLAB_OT_install_synthhair(bpy.types.Operator):
+    """Download and set up SynthHair (strand directions and hair mattes from photos) for GroomLab, once you agree to its non-commercial licence"""
+    bl_idname = "groomlab.install_synthhair"
+    bl_label = "Install SynthHair"
+
+    def invoke(self, context, event):
+        try:
+            self._licence = synthhair_licence()
+        except HelperError as e:
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
+        return context.window_manager.invoke_props_dialog(self, width=520, confirm_text="Agree and Install")
+
+    def draw(self, context):
+        import textwrap
+        col = self.layout.column(align=True)
+        for paragraph in getattr(self, "_licence", "").split("\n"):
+            for line in textwrap.wrap(paragraph, 88) or [""]:
+                col.label(text=line)
+
+    def execute(self, context):
+        try:
+            self._setup = prepare_synthhair_setup()
+        except HelperError as e:
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
+        self._job = SynthHairJob(self._setup["steps"], self._setup["env"])
+        wm = context.window_manager
+        self._timer = wm.event_timer_add(0.25, window=context.window)
+        wm.modal_handler_add(self)
+        return {"RUNNING_MODAL"}
+
+    def _stop(self, context):
+        context.window_manager.event_timer_remove(self._timer)
+        if context.workspace is not None:
+            context.workspace.status_text_set(None)
+
+    def modal(self, context, event):
+        if event.type == "ESC":
+            self._job.cancel()
+            self._stop(context)
+            self.report({"WARNING"}, "Install SynthHair stopped")
+            return {"CANCELLED"}
+        if event.type != "TIMER":
+            return {"PASS_THROUGH"}
+        if self._job.poll():
+            if context.workspace is not None:
+                context.workspace.status_text_set("GroomLab: installing SynthHair (%d/%d): %s... Esc stops"
+                                                  % (self._job.step + 1, len(self._job.steps), self._job.label))
+            return {"PASS_THROUGH"}
+        self._stop(context)
+        try:
+            if self._job.failure:
+                raise HelperError("io", self._job.failure)
+            finish_synthhair_setup(self._setup)
+        except HelperError as e:
+            self.report({"ERROR"}, "Install SynthHair: %s" % e)
+            return {"CANCELLED"}
+        self.report({"INFO"}, "SynthHair installed: photos.run_synthhair reads a photo with it")
+        return {"FINISHED"}
 
 
 def _photo_op_poll(context):
@@ -1524,7 +1756,8 @@ def draw_tab(layout, context, chars):
         body.prop(s, "morph_stiffness", slider=True)
 
 
-classes = (GroomLabPhotoPair, GroomLabPhoto, GroomLabPhotos, GROOMLAB_OT_photo_import, GROOMLAB_OT_photo_look_through,
+classes = (GroomLabPhotoPair, GroomLabPhoto, GroomLabPhotos, GROOMLAB_OT_install_synthhair, GROOMLAB_OT_photo_import,
+           GROOMLAB_OT_photo_look_through,
            GROOMLAB_OT_photo_select_camera, GROOMLAB_OT_photo_add_view,
            GROOMLAB_OT_photo_rename, GROOMLAB_OT_photo_remove, GROOMLAB_OT_photo_pick, GROOMLAB_OT_photo_align,
            GROOMLAB_OT_pairs_solve,

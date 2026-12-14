@@ -7,14 +7,10 @@ import os
 
 import groomlab_core
 
-from maya import cmds, mel
+from maya import cmds
 
 from groomlab.paths import asset_folder, asset_name
-from groomlab.shading import hair_look
-from groomlab.cards import (
-    CARD_MAPS, SCALP_MAPS, bake_cards, bake_scalp, card_material,
-    card_stats, cards_preset, scalp_cap, _card_maps, _cards_nodes, _existing_scalp_cap,
-    _file_texture, _pointed_textures)
+from groomlab.cards import card_stats, cards_preset, _card_maps, _cards_nodes
 from groomlab.exports import export_scales, has_scales
 from groomlab.feathers import export_rachis, rachis_width
 
@@ -115,11 +111,6 @@ def export_cards_unreal(groom, directory=None, name=None, resolution=None, occlu
 UNITY_STRAND_POINTS = (3, 128)
 UNITY_MAX_STRANDS = 64000
 UNITY_CARD_MAPS = ("BaseColor", "Mask", "AO", "AO_world", "Tangent", "Depth", "Attribute", "Normal")
-# The world-space ambient occlusion every card bake writes beside the maps: each card's own island
-# in the mesh's second UV set (aoWorld), so the occlusion of the whole groom, not the shared texture's.
-AO_WORLD = "AO_world"
-AO_WORLD_NOTE = ("R (gray): ambient occlusion of the whole groom (1 open), linear, in the second UV set (UV1, "
-                 "aoWorld: each card its own island), so it varies card to card where the shared maps can't")
 
 
 def _unity_points(value, what):
@@ -204,59 +195,6 @@ def _stale_atlas_warning(groom, what):
     if "Atlas" in _card_maps(groom) and card_stats(groom)["stale"]:
         cmds.warning("GroomLab: the cards changed since the groom's last Bake Maps; the %s keeps that "
                      "bake's UVs, so bake the maps again before exporting" % what)
-
-
-def _unity_material(mesh, name, base_color):
-    """A lambert on `mesh` for Unity's FBX import: the BaseColor PNG as its color, its alpha as
-    transparency (Unity's material import picks both up)."""
-    shapes = cmds.listRelatives(mesh, shapes=True, fullPath=True) or [mesh]
-    material = cmds.shadingNode("lambert", asShader=True, name=name)
-    group = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name=name + "SG")
-    cmds.connectAttr(material + ".outColor", group + ".surfaceShader")
-    if base_color:
-        texture = _file_texture(name + "BaseColor", base_color, "sRGB")
-        cmds.connectAttr(texture + ".outColor", material + ".color", force=True)
-        cmds.connectAttr(texture + ".outTransparency", material + ".transparency", force=True)
-    cmds.sets(shapes[0], edit=True, forceElement=group)
-    return material
-
-
-def _shading_groups(node):
-    shapes = cmds.listRelatives(node, shapes=True, fullPath=True) or [node]
-    return shapes[0], cmds.listConnections(shapes[0], type="shadingEngine") or []
-
-
-def _require_card_uv_sets(node):
-    """Evaluate a card mesh and fail closed unless both exported atlas UV sets are present."""
-    shape = (cmds.listRelatives(node, shapes=True, fullPath=True) or [node])[0]
-    sets = cmds.polyUVSet(shape, query=True, allUVSets=True) or []
-    missing = [name for name in ("map1", "aoWorld") if name not in sets]
-    if missing:
-        raise RuntimeError("card mesh is missing UV set%s %s" %
-                           ("s" if len(missing) > 1 else "", ", ".join(missing)))
-    cmds.polyUVSet(shape, currentUVSet=True, uvSet="map1")
-    return shape
-
-
-def _static_card_export_mesh(node):
-    """A history-free evaluated copy, so FBX receives every UV set on the mesh data itself."""
-    _require_card_uv_sets(node)
-    copy = cmds.duplicate(node, returnRootsOnly=True, name=node.split("|")[-1] + "Export")[0]
-    cmds.delete(copy, constructionHistory=True)
-    _require_card_uv_sets(copy)
-    shape = (cmds.listRelatives(copy, shapes=True, fullPath=True) or [copy])[0]
-    sets = cmds.polyUVSet(shape, query=True, allUVSets=True) or []
-    if "map2" in sets:
-        cmds.polyUVSet(shape, delete=True, uvSet="map2")
-    # Export exactly two concrete sets. Keeping aoWorld and adding a copied alias produced three
-    # sets, which Autodesk FBX could collapse back to UV0. Renaming the evaluated second set makes
-    # it unambiguously FBX UV channel 1 while preserving its unique per-card coordinates.
-    cmds.polyUVSet(shape, rename=True, uvSet="aoWorld", newUVSet="map2")
-    sets = cmds.polyUVSet(shape, query=True, allUVSets=True) or []
-    if "map2" not in sets:
-        raise RuntimeError("could not rename the AO-world UV set to FBX UV1 map2")
-    cmds.polyUVSet(shape, currentUVSet=True, uvSet="map1")
-    return copy
 
 
 def export_cards_unity(groom, directory=None, name=None, resolution=None, occlusion=1.0, scalp=True, lod=None):

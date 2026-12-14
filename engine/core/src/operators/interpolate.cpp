@@ -1772,7 +1772,7 @@ private:
                     guideShape(g, samples, smoothGuides, resampled);
                     TubeSpine& spine = fill->spines[kept.size() + i];
                     spine = TubeSpine(resampled.data(), samples, g.frameUp, g.tube);
-                    if (align) layFootprint(spine, g, *scalp, scalpNormalAt(*scalp, g.root, resampled.front()));
+                    if (align) layGuideFootprint(spine, g, *scalp, scalpNormalAt(*scalp, g.root, resampled.front()));
                     fill->deepest[kept.size() + i] = deepestOf(spine, g);
                 }, 8);
             }
@@ -1799,7 +1799,7 @@ private:
                 // The tube along the guide, its root footprint laid on the scalp.
                 fill->spines[k] = TubeSpine(resampled.data(), samples, g.frameUp, g.tube);
                 if (align) {
-                    layFootprint(fill->spines[k], g, *scalp, scalpNormalAt(*scalp, g.root, resampled.front()));
+                    layGuideFootprint(fill->spines[k], g, *scalp, scalpNormalAt(*scalp, g.root, resampled.front()));
                 } else {
                     fill->spines[k].setRootSurface(Vec3f{});
                 }
@@ -2425,23 +2425,6 @@ private:
             lowest = std::min(lowest, along);
         }
         return lowest - 0.25f * std::max(spine.rootWidth(), spine.rootHeight());
-    }
-
-    static void layFootprint(TubeSpine& spine, const Guide& g, const ScalpMesh& scalp, const Vec3f& normal) {
-        if (isRootTube(g.tube, 0) && scalp.contains(g.root)) {  // (a slice of one too: its own root shape)
-            spine.setRootOnScalp(normal, g.rootAcross.length() > 0.5f ? g.rootAcross : scalp.acrossAt(g.root));
-            if (g.rootFootSet) spine.setFootprintCenter(g.rootFoot);  // (a slice: its place in its root's footprint)
-            return;
-        }
-        if (g.points.size() >= 2) {
-            TubeSpine own(g.points.data(), g.points.size(), g.frameUp, g.tube);
-            own.setRootSurface(normal);
-            if (!own.empty()) {
-                spine.setFootprint(own);
-                return;
-            }
-        }
-        spine.setRootSurface(normal);
     }
 
     // How far inside its tube's root footprint section coordinates `at` lie, as a length on the

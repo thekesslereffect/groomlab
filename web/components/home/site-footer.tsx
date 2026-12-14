@@ -9,6 +9,8 @@ const columns = [
       { href: '/docs', label: 'Docs' },
       { href: '/docs/installation', label: 'Install' },
       { href: '/docs/quick-start', label: 'Quick start' },
+      { href: '/docs/performance', label: 'Performance' },
+      { href: '/docs/python-api', label: 'Python API' },
     ],
   },
   {

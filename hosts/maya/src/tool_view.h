@@ -18,13 +18,4 @@ namespace groomlab::maya {
 ToolView toolView(const M3dView& view);
 inline ToolView activeToolView() { return toolView(M3dView::active3dView()); }
 
-// What a selection tool projects with in a view: whole pixels as worldToView gives them (points
-// inside the view volume, truncated), read from the matrix when it gives worldToView's answers
-// at a few points, else worldToView itself (`matrix` then invalid: no bounds to skip guides by).
-struct SelectionProjector {
-    ViewProjector project;
-    ViewProjection matrix;
-};
-SelectionProjector selectionProjector(const M3dView& view);
-
 }  // namespace groomlab::maya

@@ -28,12 +28,13 @@ namespace groomlab {
 
 namespace {
 
-// The parts found in `strands`' flow with a Part node's params (findAutoParts, parts.h); null
-// when none.
-PartsPtr autoPartLines(const ParamSet& params, const StrandSet& strands, const ScalpMesh& scalp) {
+// The parts found in `strands`' flow with a Part node's params (findAutoParts, parts.h; from
+// version 4 at the roots, so dense hair on a coarse scalp is seen, and along each strand's whole
+// length, so hair combed apart past its roots splits); null when none.
+PartsPtr autoPartLines(const ParamSet& params, const StrandSet& strands, const ScalpMesh& scalp, int version) {
     const PartSet found = findAutoParts(strands, scalp, static_cast<float>(params.getDouble("splitAngle")),
                                         static_cast<float>(params.getDouble("minPartLength")),
-                                        static_cast<float>(params.getDouble("smoothness")));
+                                        static_cast<float>(params.getDouble("smoothness")), version >= 4, version >= 4);
     return found.empty() ? nullptr : std::make_shared<const PartLines>(found, scalp);
 }
 
@@ -216,7 +217,7 @@ private:
 // theirs too (Graph::handOnFoundParts): on the guides, before Interpolate, it finds the parting
 // combed into them and Interpolate, Clump and BlendNeighbors keep to it, and a Part after them on
 // the strands opens it; strength 0 then finds alone (its input handed on as it came). Nodes before
-// it never see what it finds. Every host draws the lines found (Operator::partsFound). The lines
+// it never see what it finds (version 3; from 4 they keep to it as to a drawn part). Every host draws the lines found (Operator::partsFound). The lines
 // found are kept with the result (operator_state.h autoPartState): the GPU preview opens those
 // while a drag or a stroke upstream moves the strands, until the release evaluates here and finds
 // them again.
@@ -230,17 +231,27 @@ public:
     // (Graph::softenedParts: Interpolate, Clump and BlendNeighbors before it blend across a part
     // that much; version 1 left every drawn part hard). 3: with partsFrom auto the nodes after it
     // read the parts it finds (handsOnParts), and strength 0 hands its input on as it came (version
-    // 2: the nodes after it saw only the painted parts).
-    int version() const override { return 3; }
+    // 2: the nodes after it saw only the painted parts). 4: with partsFrom auto the parts it finds
+    // act as painted ones (findsFirst): found where the strands it takes split, the nodes before it
+    // (Interpolate, Clump, BlendNeighbors) make them again keeping to them as firmly as its strength
+    // says, and it opens them (version 3 opened the lines in strands the nodes before it had blended
+    // across: a softer part than the same lines drawn, issue 168); and it takes strands only
+    // (leaning the guides by a part parted nothing: the strands pick their guides on their own side;
+    // a Part 3 on the guides stays one).
+    int version() const override { return 4; }
     std::string category() const override { return "shape"; }
-    std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
-    PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
+    // Strands only from version 4 (the parts it finds act as drawn ones in the nodes before it);
+    // before, the strands or the guides, as fed (a Part 3 on the guides, before Interpolate).
+    std::vector<PortSpec> inputs() const override {
+        return {{"strands", nodeVersion() >= 4 ? PortType::Strands : PortType::Curves}};
+    }
+    PortSpec output() const override { return {"out", nodeVersion() >= 4 ? PortType::Strands : PortType::Curves}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"partsFrom", std::string("painted"),
                       "Where the parts come from: painted: the lines drawn with the Part tool; auto: found where the "
-                      "hair it takes splits on the scalp, flowing away to both sides of a line (a parting combed into "
-                      "the guides)",
+                      "hair it takes splits on the scalp, flowing away to both sides of a line, and kept to as drawn "
+                      "parts by the nodes before it (Interpolate, Clump)",
                       "", {"painted", "auto"}},
             ParamSpec{"width", 1.5, "Distance from the part over which strands lean away (scene units; mappable)", "length"}
                 .atLeast(1e-6)
@@ -269,14 +280,19 @@ public:
         };
     }
     std::vector<std::string> externalInputs() const override {
-        if (params().getString("partsFrom") == "auto") return {"scalp"};
+        if (params().getString("partsFrom") == "auto") {
+            if (findsFirst()) return {"scalp", "foundParts"};
+            return {"scalp"};
+        }
         return {"scalp", "parts"};
     }
     void softParts(const EvalContext&, std::vector<SoftPart>* out) const override {
-        if (nodeVersion() < 2 || params().getString("partsFrom") == "auto") return;
+        const bool flow = params().getString("partsFrom") == "auto";
+        if (nodeVersion() < 2 || (flow && !findsFirst())) return;
         SoftPart soft;
-        soft.part = params().getString("part");
+        if (!flow) soft.part = params().getString("part");
         soft.strength.set("strength", params().get("strength"));
+        soft.found = flow;  // (its own: the parts it finds)
         out->push_back(std::move(soft));
     }
 
@@ -295,6 +311,10 @@ public:
         return kept_.found ? kept_.lines : nullptr;
     }
     bool handsOnParts() const override { return nodeVersion() >= 3 && params().getString("partsFrom") == "auto"; }
+    bool findsFirst() const override { return nodeVersion() >= 4 && params().getString("partsFrom") == "auto"; }
+    PartsPtr findParts(const StrandSet& strands, const ScalpMesh& scalp) const override {
+        return autoPartLines(params(), strands, scalp, nodeVersion());
+    }
 
     // operator_state.h autoPartState.
     bool autoLines(const StrandsPtr& output, PartsPtr* lines) const {
@@ -334,9 +354,13 @@ private:
         const StrandsPtr in = requireStrands(inputs, op::kPart);
         const ScalpMesh* scalp = scalpOf(ctx);
         const bool flow = params().getString("partsFrom") == "auto";
-        if (flow && incremental) return false;  // found from every strand: made anew
-        const PartsPtr parts = flow ? (scalp ? autoPartLines(params(), *in, *scalp) : nullptr)
-                                    : valueAs<PartsPtr>(ctx.external("parts"));
+        // Version 4 in a graph: the parts the graph found in the strands it takes as made before
+        // the nodes before it kept to them (an empty set: none); else found here, anew.
+        PartsPtr given = flow && findsFirst() ? valueAs<PartsPtr>(ctx.external("foundParts")) : nullptr;
+        if (flow && incremental && !given) return false;
+        const PartsPtr parts = !flow  ? valueAs<PartsPtr>(ctx.external("parts"))
+                               : given ? (given->empty() ? nullptr : given)
+                                          : (scalp ? autoPartLines(params(), *in, *scalp, nodeVersion()) : nullptr);
         if (!parts || parts->empty() || !scalp) {
             if (incremental) return false;  // the input handed on: the graph passes its changes on
             if (flow && scalp) {
@@ -370,7 +394,7 @@ private:
             if (changes->none()) {  // the same strands in: the same result
                 *result = last;
                 *changed = *changes;
-                remember(*result, false, nullptr);  // (incremental runs are never auto)
+                remember(*result, flow, parts);  // (incremental runs are auto only with the guides' parts)
                 return true;
             }
         }
@@ -557,8 +581,9 @@ private:
 
 }  // namespace
 
-PartsPtr partLinesFor(const ParamSet& part, const StrandSet& strands, const ScalpMesh& scalp, const PartsPtr& painted) {
-    if (part.getString("partsFrom") == "auto") return autoPartLines(part, strands, scalp);
+PartsPtr partLinesFor(const ParamSet& part, const StrandSet& strands, const ScalpMesh& scalp, const PartsPtr& painted,
+                      int version) {
+    if (part.getString("partsFrom") == "auto") return autoPartLines(part, strands, scalp, version);
     return painted && !painted->empty() ? painted : nullptr;
 }
 

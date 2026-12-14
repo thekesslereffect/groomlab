@@ -124,6 +124,97 @@ TEST(Alembic, CurvesCarryTheirVelocitiesForMotionBlur) {
     std::remove(path.c_str());
 }
 
+// A coil of 3 points a turn about x = `x`, turned by `phase`.
+StrandSet coiledStrands(float x, float phase) {
+    StrandSet s;
+    std::vector<Vec3f> points;
+    std::vector<float> widths;
+    for (int k = 0; k <= 9; ++k) {
+        const float a = 2.0f * 3.14159265f * static_cast<float>(k) / 3.0f + phase;
+        points.push_back({x + std::cos(a), 0.1f * static_cast<float>(k), std::sin(a)});
+        widths.push_back(0.01f * static_cast<float>(k + 1));
+    }
+    s.addStrand(1, points, widths);
+    s.addStrand(2, {{x + 5, 0, 0}, {x + 5, 1, 0}, {x + 5, 2, 0}}, {0.02f, 0.01f, 0.0f});
+    return s;
+}
+
+TEST(Alembic, CoilsGetPointsWhereTheyTurnTheSameOnEveryFrame) {
+    // export_view.h planCurveRefinement: the first frame decides the split, every frame keeps it
+    // (each strand's count the same in every sample), the velocities and widths following.
+    const std::string path = tempPath("groomlab_refined.abc");
+    const StrandSet one = coiledStrands(0.0f, 0.0f), two = coiledStrands(0.5f, 0.3f);
+    const std::vector<Vec3f> v1 = strandVelocities(one, nullptr, &two, 1.0 / 24.0);
+    const std::vector<Vec3f> v2 = strandVelocities(two, &one, nullptr, 1.0 / 24.0);
+    {
+        AlembicCurvesWriter writer(path, "groom", 1.0 / 24.0, 1.0 / 24.0);
+        writer.writeFrame(one, nullptr, nullptr, &v1);
+        writer.writeFrame(two, nullptr, nullptr, &v2);
+    }
+    const auto frames = readAlembicCurves(path, "groom");
+    ASSERT_EQ(frames.size(), 2u);
+    for (const AlembicCurvesFrame& f : frames) {
+        ASSERT_EQ(f.strands.strandCount(), 2u);
+        EXPECT_GE(f.strands.strandPointCount(0), 3u * 12u + 1u) << "12 points a turn or more";
+        EXPECT_EQ(f.strands.strandPointCount(0), frames[0].strands.strandPointCount(0));
+        EXPECT_EQ(f.strands.strandPointCount(1), 3u) << "the straight strand as it was";
+        EXPECT_EQ(f.velocities.size(), f.strands.pointCount());
+        EXPECT_EQ(f.strands.strandPoints(0)[0], (&f == &frames[0] ? one : two).strandPoints(0)[0]);
+    }
+    // A new point's width and velocity lie between its segment's ends.
+    const StrandSet& s = frames[0].strands;
+    EXPECT_GT(s.widths()[1], 0.01f);
+    EXPECT_LT(s.widths()[1], 0.02f);
+    EXPECT_GE(frames[0].velocities[1].x, std::min(v1[0].x, v1[1].x) - 1e-3f);
+    EXPECT_LE(frames[0].velocities[1].x, std::max(v1[0].x, v1[1].x) + 1e-3f);
+    std::remove(path.c_str());
+
+    // Off: the strands' own points.
+    {
+        AlembicCurvesWriter::Options options;
+        options.refineAngle = 0.0f;
+        AlembicCurvesWriter writer(path, "groom", 1.0 / 24.0, 1.0 / 24.0, options);
+        writer.writeFrame(one);
+    }
+    EXPECT_EQ(readAlembicCurves(path, "groom")[0].strands.pointCount(), one.pointCount());
+    std::remove(path.c_str());
+}
+
+TEST(Alembic, UnrealRefinesTheStrandsNotTheGuides) {
+    namespace Abc = Alembic::Abc;
+    namespace AbcG = Alembic::AbcGeom;
+    const std::string path = tempPath("groomlab_unreal_refined.abc");
+    const StrandSet strands = coiledStrands(0.0f, 0.0f), guides = coiledStrands(0.0f, 0.0f);
+    {
+        UnrealGroomWriter writer(path, "hair", "hair", 1.0 / 24.0, 1.0 / 24.0);
+        writer.writeFrame(strands, &guides, nullptr);
+        writer.writeFrame(coiledStrands(0.5f, 0.3f), &guides, nullptr);
+        EXPECT_THROW(writer.setRefineAngle(10.0f), AlembicError) << "before the first frame";
+    }
+    Abc::IArchive archive(Alembic::AbcCoreOgawa::ReadArchive(), path);
+    Abc::IObject hair(archive.getTop(), "hair");
+    AbcG::ICurves curves(hair, "strands"), guideCurves(hair, "guides");
+    ASSERT_TRUE(curves.valid());
+    ASSERT_TRUE(guideCurves.valid());
+    ASSERT_EQ(curves.getSchema().getNumSamples(), 2u);
+    std::vector<std::int32_t> first;
+    for (std::size_t i = 0; i < 2; ++i) {
+        const AbcG::ICurvesSchema::Sample sample = curves.getSchema().getValue(Abc::ISampleSelector(static_cast<Abc::index_t>(i)));
+        const Abc::Int32ArraySamplePtr counts = sample.getCurvesNumVertices();
+        std::vector<std::int32_t> now(counts->get(), counts->get() + counts->size());
+        if (i == 0) first = now;
+        EXPECT_EQ(now, first);
+        ASSERT_EQ(now.size(), 2u);
+        EXPECT_GE(now[0], 37);
+        EXPECT_EQ(now[1], 3);
+        AbcG::IFloatGeomParam width(curves.getSchema().getArbGeomParams(), "groom_width");
+        EXPECT_EQ(width.getExpandedValue(Abc::ISampleSelector(static_cast<Abc::index_t>(i))).getVals()->size(),
+                  static_cast<std::size_t>(now[0] + now[1]));
+    }
+    EXPECT_EQ(guideCurves.getSchema().getValue().getPositions()->size(), guides.pointCount()) << "the guides as they are";
+    std::remove(path.c_str());
+}
+
 TEST(Alembic, CurvesBlendBetweenSamples) {
     const std::string path = tempPath("groomlab_blend.abc");
     {

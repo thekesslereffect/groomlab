@@ -8,8 +8,8 @@ import type { EngineOptions, Groom3D, GroomStats } from './strand-3d';
 /**
  * The groom's viewport. Once it comes near the screen it fetches three.js and the bare head, standing
  * still, that a drag orbits; the real GroomLab engine (WebAssembly, in a worker) then grows the
- * `engine` groom with `edits` on it. Nothing animates: it draws a frame when its edits change, when
- * it is resized or shown, and while it is dragged.
+ * `engine` groom with `edits` on it. It draws a frame when its edits change, when it is resized or
+ * shown, and while it is dragged; with `spin` it also turns on its own while on screen.
  */
 export function StrandViewport({
   className,
@@ -17,6 +17,7 @@ export function StrandViewport({
   pitch,
   fill,
   yaw,
+  spin,
   skin,
   framing,
   showGuides = false,
@@ -30,6 +31,8 @@ export function StrandViewport({
   fill?: number;
   /** Which way the head faces, radians (0 faces the camera). */
   yaw?: number;
+  /** A turntable, radians per second (none with reduced motion); a drag still turns it. */
+  spin?: number;
   /** The head's clay color, sRGB 0 to 1. */
   skin?: number[];
   /** The sphere the camera frames, in head units. */
@@ -93,6 +96,7 @@ export function StrandViewport({
             pitch,
             fill,
             yaw,
+            spin,
             skin,
             framing,
             showGuides: guidesRef.current,

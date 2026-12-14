@@ -1,0 +1,50 @@
+{
+  "glnode": 1,
+  "id": "groomlab.separate",
+  "version": 1,
+  "label": "Separate",
+  "category": "Scripts",
+  "description": "Pushes strands apart where they bunch up closer than a gap, more toward the tips. Reads its neighbors (a neighbor query).",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [
+    {
+      "name": "strands",
+      "type": "Strands"
+    }
+  ],
+  "output": {
+    "name": "out",
+    "type": "Strands"
+  },
+  "params": [
+    {
+      "name": "gap",
+      "type": "length",
+      "label": "Gap",
+      "default": 0.05,
+      "min": 0,
+      "softMax": 0.5,
+      "mappable": true,
+      "description": "How close strands may come before they push apart, in scene units"
+    },
+    {
+      "name": "strength",
+      "type": "number",
+      "label": "Strength",
+      "default": 1,
+      "min": 0,
+      "softMax": 2,
+      "mappable": true,
+      "description": "How far apart they push: 1 opens the gap at the tips"
+    }
+  ],
+  "neighbors": {
+    "count": 8
+  },
+  "writes": [
+    "P"
+  ],
+  "script": "# Separate: pushes strands apart where they bunch up.\n# Each point moves away from its neighbors' points at the same place along them (t) that are\n# closer than $gap, by how much closer, weighted by each neighbor's weight (which fades to 0 at\n# the edge of the query, so nothing pops). From nothing at the root to the full push at the tip.\nper point {\n    $push = [0, 0, 0];\n    for $i in 0 .. neighborCount {\n        if ($i < neighborsFound) {\n            $away = P - neighborPoint($i, t);\n            $d = length($away);\n            if ($d < $gap && $d > 0) { $push += normalize($away) * ($gap - $d) * neighborWeight($i); }\n        }\n    }\n    P += $push * $strength * t;\n}\n"
+}

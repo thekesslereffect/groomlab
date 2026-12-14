@@ -578,6 +578,20 @@ TEST(AgentTools, PhotosRootsTubesExpressionsAndSimulation) {
     EXPECT_EQ(g.referencePhotos, "");
     call(tools, "redo", {{"steps", 3}});
     EXPECT_EQ(photosFromJson(g.referencePhotos)[0].state.strokes.size(), 1u);
+    // Another tool's strand directions (a learned model's): stored with the photo, the strokes kept;
+    // a bad form refused; "" takes it off.
+    writePhoto(fs::u8path(target.folders().root) / "shot_orientation.png", 320, 240);
+    call(tools, "photo_edit", {{"op", "set_orientation"}, {"path", "shot_orientation.png"}});
+    AgentPhoto withField = photosFromJson(g.referencePhotos)[0];
+    EXPECT_NE(withField.orientation.find("shot_orientation.png"), std::string::npos);
+    EXPECT_EQ(withField.orientationFormat, "doubled_angle");
+    EXPECT_EQ(withField.state.strokes.size(), 1u);
+    call(tools, "photo_edit", {{"op", "set_orientation"}, {"path", "shot_orientation.png"}, {"format", "sideways"}}, true);
+    call(tools, "photo_edit", {{"op", "set_orientation"}, {"path", "shot_orientation.png"}, {"format", "direction"}});
+    EXPECT_EQ(photosFromJson(g.referencePhotos)[0].orientationFormat, "direction");
+    call(tools, "photo_edit", {{"op", "set_orientation"}, {"path", ""}});
+    EXPECT_EQ(photosFromJson(g.referencePhotos)[0].orientation, "");
+    EXPECT_EQ(g.referencePhotos.find("orientationFormat"), std::string::npos);  // (saved as before without one)
     const ToolResult overlay = tools.call("render_preview", {{"camera", {{"photo", "shot"}}}, {"size", 160}});
     ASSERT_FALSE(overlay.isError) << overlay.content.dump();
 

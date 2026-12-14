@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "groomlab/card_coverage.h"
 #include "groomlab/color.h"
 #include "groomlab/curve.h"
 #include "groomlab/display.h"
@@ -196,11 +197,20 @@ void writeOverlayColors(const DisplayGeometry& geometry, const std::vector<float
     }
 }
 
-DisplayGeometry cardGeometry(const CardMesh& cardMesh, bool textured) {
+DisplayGeometry cardGeometry(const CardMesh& cardMesh, bool textured, const CardCoverage* coverage) {
     DisplayGeometry cardBatch;
     cardBatch.triangles = true;
     cardBatch.surface = true;
     cardBatch.cardTextures = true;
+    // Coverage error: each card in its error's color, lit as the scales (no maps).
+    std::vector<float> errorColors = coverage ? cardCoverageVertexColors(cardMesh, *coverage) : std::vector<float>();
+    const bool byError = !errorColors.empty();
+    if (byError) {
+        cardBatch.surface = false;
+        cardBatch.cardTextures = false;
+        cardBatch.scaleSurface = true;
+        textured = false;
+    }
     const std::size_t count = cardMesh.vertexCount();
     cardBatch.positions.assign(count * 3, 0.0f);
     cardBatch.normals.assign(count * 3, 0.0f);
@@ -239,6 +249,12 @@ DisplayGeometry cardGeometry(const CardMesh& cardMesh, bool textured) {
                 for (std::size_t k = 0; k < 3; ++k) cardBatch.colors[v * 4 + k] = 0.5f * tint[k];
                 // 1 plus the card's iridescence, as the lit strands' colors carry theirs.
                 cardBatch.colors[v * 4 + 3] = 1.0f + (v < cardMesh.iridescence.size() ? cardMesh.iridescence[v] : 0.0f);
+                if (byError) {
+                    // Its error's color, uvs x root (0) to tip (1) as the scales' (their ramp).
+                    for (std::size_t ch = 0; ch < 4; ++ch) cardBatch.colors[v * 4 + ch] = errorColors[v * 4 + ch];
+                    cardBatch.uvs[v * 2] = card.stations > 1 ? static_cast<float>(k) / static_cast<float>(card.stations - 1) : 0.0f;
+                    cardBatch.uvs[v * 2 + 1] = columns > 1 ? static_cast<float>(e) / static_cast<float>(columns - 1) : 0.0f;
+                }
             }
         }
     }, 64);

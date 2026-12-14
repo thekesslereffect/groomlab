@@ -214,6 +214,9 @@ void MainWindow::refreshCards() {
         textures += n.textures;
     }
     panel->setStats(cards, triangles, textures, document_->bakeStale());
+    // Coverage error: the numbers of the last measure (updateDisplay's), while the cards show by it.
+    const std::shared_ptr<const CardCoverage> coverage = settings_.cardCoverage ? document_->cardCoverage() : nullptr;
+    panel->setCoverageText(coverage && view.cards ? QString::fromStdString(cardCoverageText(*view.cards, *coverage)) : QString());
 }
 
 void MainWindow::bakeCards() {
@@ -639,9 +642,12 @@ void MainWindow::reevaluate(bool quiet) {
     // bake as a surface beside the props (the lookdev path draws no builder triangles).
     const bool showCards = cardsPanel->showCards() && shown.cards && !shown.cards->cards.empty();
     const CardBakeFiles* bake = document_->lastBake();
-    const bool textured = showCards && cardsPanel->textures() && bake && !bake->preview.empty();
+    // Coverage error: each card in its error's color (the builder's item, not the textured surface).
+    const bool coverage = showCards && cardsPanel->coverage();
+    const bool textured = showCards && !coverage && cardsPanel->textures() && bake && !bake->preview.empty();
     settings_.cardsView = showCards;
     settings_.drawCards = showCards && !textured;
+    settings_.cardCoverage = coverage;
     // The cards are judged on their own, as a game sees them; the guides belong to Groom mode
     // (Look mode shows the hair alone).
     settings_.guides = guides_->isChecked() && !showCards && shell_->mode() == OverlayHost::Mode::Groom;

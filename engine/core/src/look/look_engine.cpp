@@ -1103,17 +1103,25 @@ void LookEngine::putStageInputs(const LookRun& run) {
             if (!data || !data->assigned || data->assigned->size() != stageN) {
                 throw std::runtime_error("GPU preview: Clump's centers are for other strands");
             }
-            if (held.a != data->assigned.get()) {
+            // Soft borders (Clump version 6, ClumpInputs::borders): after the centers, each strand's
+            // share of its pull.
+            const bool bordered = data->borders && data->borders->size() == stageN && stageN > 0;
+            if (held.a != data->assigned.get() || held.tables.get() != (bordered ? data->borders.get() : nullptr)) {
                 // (On the CPU the very memory: read alone, kept alive while held.)
                 if (data->assigned->empty()) {
                     const std::uint32_t none = 0xffffffffu;
                     write(auxBuffer(k, 0), &none, 4, false);
+                } else if (bordered) {
+                    std::vector<std::uint32_t> words(*data->assigned);
+                    words.insert(words.end(), data->borders->begin(), data->borders->end());
+                    write(auxBuffer(k, 0), words.data(), words.size() * 4, false);
                 } else {
                     share(auxBuffer(k, 0), data->assigned->data(), data->assigned->size() * 4);
                 }
                 held.a = data->assigned.get();
                 held.keep = data->assigned;
-                runUploadMegabytes_ += static_cast<double>(data->assigned->size() * 4) / 1e6;
+                held.tables = bordered ? std::shared_ptr<const void>(data->borders) : nullptr;
+                runUploadMegabytes_ += static_cast<double>(data->assigned->size() * (bordered ? 12 : 4)) / 1e6;
             }
             // The centers' curves, then their frames (kernels write the frames, and the curves
             // where they make them), then their root normals (a float4 each: what the frames
@@ -2342,6 +2350,8 @@ void LookEngine::run(const LookRun& r, bool frames, const LookTargets& targets) 
                 }
                 const ClumpInputs& in = *r.inputs[k].clump;
                 c.flag2[3] = in.spots ? 1u : 0u;  // centers on the scalp (ClumpInputs::spots)
+                // Soft borders (ClumpInputs::borders): each strand's share of its pull in aux 0.
+                c.table2[2] = in.borders && in.assigned && in.borders->size() == in.assigned->size() && !in.assigned->empty() ? 1u : 0u;
                 const bool made = !in.curves;
                 // Frames for a volume (the lock round each center: volumize, or packing's radius in
                 // a center's variation) or a flatness.

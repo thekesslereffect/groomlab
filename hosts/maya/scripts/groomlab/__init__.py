@@ -8,6 +8,7 @@ The functions live in modules by what they work on, each imported into the packa
     params     the graph (get_graph, set_graph, set_param), controls, keyed params
     paths      project, scene and asset folders, portable paths, shared libraries
     collision  colliders
+    scene_curves  curves in the scene ImportCurves nodes read by name
     extra_scalps  several scalps on one groom: other meshes the hair grows on
     guides     guides from curves, groups, selection, hierarchy tools, sculpt display
     brushes    sculpting brushes, the brush tool and its alphas
@@ -54,13 +55,15 @@ from groomlab.paths import (  # noqa: F401
     library_user_dir, portable_path, project_root, remember_scene_folder, resolve_path, scene_folder, _relative_to,
     _same_file, _unique_path)
 from groomlab.collision import add_collider, colliders, remove_collider, set_collider_friction  # noqa: F401
+from groomlab.scene_curves import (clear_scene_curves, import_guides_from_scene_curves, scene_curves,  # noqa: F401
+                                   set_scene_curves)
 from groomlab.extra_scalps import add_scalp, remove_scalp, scalps, valid_name as valid_scalp_name  # noqa: F401
 from groomlab.guides import (  # noqa: F401
     SELECT_CONTEXT, add_guide_group, add_guides, clear_guide_selection, clear_guides, color_guides_by_map,
     demote_group, end_guide_preview, generate_children, get_hierarchy, group_users,
     guide_group_colors, guide_ids, guide_segments, guides_from_curves, hidden_guide_groups, import_guides_from_alembic,
     isolate_group, list_guide_groups, lock_guides, mirror_group, mirror_guide_selection, mirror_to_other_side,
-    preview_resample_guides,
+    guides_from_points, preview_resample_guides,
     promote_group, remove_guide_group, rename_guide_group, reparent_guides, resample_guides, reset_group_segments,
     move_guides_to_group, duplicate_guides_to_group, new_group_from_guides, copy_guides, paste_guides, groups_beside,
     select_guides, select_tool,
@@ -104,7 +107,7 @@ from groomlab.transfer import (transfer_groom, get_transfer_markers, set_transfe
                                snap_markers)
 from groomlab.cards import (  # noqa: F401
     CARD_MAPS, CARD_MAP_PRESET, CARD_NORMALS_NOTE, CARD_PRESETS, CARD_TINT_NOTE, FEATHER_CARD_NOTE, FEATHER_CARD_PRESETS,
-    SCALP_MAPS, bake_card_maps, bake_cards, bake_scalp, card_display, card_map_presets, card_map_sources,
+    SCALP_MAPS, bake_card_maps, bake_cards, bake_scalp, card_coverage, card_display, card_map_presets, card_map_sources,
     delete_card_map_preset, save_card_map_preset, card_material, card_mesh, card_node_kind, card_stats, cards_preset,
     compare_cards, create_card_mesh, create_cards, feather_card_triangles, scalp_cap, _card_maps, _preset_params)
 from groomlab.exports import (  # noqa: F401

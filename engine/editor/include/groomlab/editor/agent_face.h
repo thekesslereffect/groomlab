@@ -45,7 +45,6 @@ struct FaceLandmarks {
 };
 
 FaceLandmarks faceLandmarks(const ScalpMesh& mesh, const std::string& upAxis);
-const std::vector<std::string>& faceLandmarkNames();
 
 // How much a point of the head is scalp (1: hair grows there) rather than face, ears or neck (0):
 // above a hairline through the forehead's middle, the temples, over the ears and down behind them

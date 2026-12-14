@@ -77,8 +77,12 @@ def cli_hash(path):
     return int(re.search(r"^all=([0-9a-f]+)", out, re.M).group(1), 16)
 
 
-def cli_eval(groom, out, density=None, frame=1):
+def cli_eval(groom, out, density=None, frame=1, refined=False):
+    # Not `refined`: the strands' own points, to compare with the helper's evaluation (no points
+    # added where they turn sharply, as an export adds them).
     args = [CLI, "eval", groom, "-o", out, "-f", str(frame)]
+    if not refined:
+        args += ["--refine-angle", "0"]
     if density is not None:
         args += ["--density", repr(density)]
     run = subprocess.run(args, capture_output=True, text=True)
@@ -296,7 +300,7 @@ class GroomTest(HelperTestCase):
         ours = os.path.join(self.tmp, "helper.abc")
         self.h.call("export", session=s, format="alembic", path=ours, frames={"first": 1, "last": 1})
         theirs = os.path.join(self.tmp, "cli_full.abc")
-        cli_eval(os.path.join(self.tmp, "preset.groom"), theirs)
+        cli_eval(os.path.join(self.tmp, "preset.groom"), theirs, refined=True)
         self.assertEqual(cli_hash(ours), cli_hash(theirs))
         usd = os.path.join(self.tmp, "helper.usda")
         self.h.call("export", session=s, format="usd", path=usd)
@@ -367,6 +371,38 @@ class GroomTest(HelperTestCase):
         np.testing.assert_allclose(host, np.stack([groom_normals[:, 0], -groom_normals[:, 2], groom_normals[:, 1]], 1),
                                    atol=1e-6)
 
+    def test_a_feather_underside_reaches_the_attributes_and_the_look(self):
+        """FeatherColor's underside: the look says so (the material builds its underside), and the
+        hair gets underColor (an RGB per point), underMix (per point) and the root normals the
+        view's side is taken from. Off (underStrength 0): neither under channel (the root normals
+        come with the barred feather's iridescence)."""
+        s = self.head_session(preset="feathers_barred")
+        wanted = ["underColor", "underMix", "rootNormal"]
+        r = self.h.call("evaluate", session=s, density=0.05, attributes=wanted)
+        self.assertEqual(r["errors"], [])
+        self.assertFalse(r["look"]["underside"])
+        self.assertEqual(sorted(r["missingAttributes"]), ["underColor", "underMix"])
+        after = next(c for c in self.h.call("get_graph", session=s)["graph"]["connections"] if c["to"] == "output")
+        under = self.h.call("edit_graph", session=s, op="add_node", type="FeatherColor")["name"]
+        self.h.call("edit_graph", session=s, op="connect", **{"from": after["from"], "to": under, "input": "strands"})
+        self.h.call("edit_graph", session=s, op="connect", **{"from": under, "to": "output", "input": after["input"]})
+        for param, value in (("pattern", "none"), ("underStrength", 0.75), ("underColor", [0.9, 0.85, 0.7])):
+            self.h.call("set_param", session=s, node=under, param=param, value=value)
+        r = self.h.call("evaluate", session=s, density=0.05, attributes=wanted)
+        self.assertEqual(r["errors"], [])
+        look = r["look"]
+        self.assertTrue(look["underside"] and look["colorsByRgb"])
+        self.assertAlmostEqual(look["undersideBand"], 0.1, places=6)
+        S, P = r["strandCount"], r["pointCount"]
+        at = r["arrays"]["attributes"]
+        self.assertEqual((at["underColor"]["scope"], at["underColor"]["shape"]), ("point", [P, 3]))
+        self.assertEqual((at["underMix"]["scope"], at["underMix"]["shape"][0]), ("point", P))
+        self.assertEqual((at["rootNormal"]["scope"], at["rootNormal"]["shape"]), ("strand", [S, 3]))
+        mix = self.h.array(at["underMix"])
+        self.assertAlmostEqual(float(mix.max()), 0.75, places=5)
+        color = self.h.array(at["underColor"])
+        np.testing.assert_allclose(color[0], [0.9, 0.85, 0.7], atol=1e-6)
+
     def test_an_auto_part_on_the_guides_draws_the_lines_it_finds(self):
         # A parting combed into the guides (leaning apart either side of the head's middle) and a
         # Part of partsFrom auto on them before Interpolate: the lines it finds draw with the parts
@@ -386,7 +422,7 @@ class GroomTest(HelperTestCase):
         self.h.call("evaluate", session=s, density=0.05)
         self.assertEqual(self.h.call("display", session=s)["items"]["parts"]["vertexCount"], 0)
         graph = self.h.call("get_graph", session=s)["graph"]
-        graph["nodes"].append({"name": "find", "type": "Part", "params": {"partsFrom": "auto", "strength": 0.0}})
+        graph["nodes"].append({"name": "find", "type": "Part", "version": 3, "params": {"partsFrom": "auto", "strength": 0.0}})
         for c in graph["connections"]:
             if c["to"] == "interpolate" and c["input"] == "guides":
                 c["from"] = "find"
@@ -737,6 +773,9 @@ class GroomTest(HelperTestCase):
         spots = self.h.call("edit_graph", session=s, op="add_node", type="ToGuides")["name"]
         self.h.call("edit_graph", session=s, op="connect", **{"from": spots, "to": clump, "input": "centers"})
         self.assertEqual(self.h.call("get_param", session=s, node=clump, param="clumpBy")["value"], "centers")
+        # Unlinked in the node tree: nothing linked, it picks its own again (GraphEdit::disconnectByHand).
+        self.assertTrue(self.h.call("edit_graph", session=s, op="disconnect", to=clump, input="centers")["disconnected"])
+        self.assertEqual(self.h.call("get_param", session=s, node=clump, param="clumpBy")["value"], "count")
         for n in (clump, spots):
             self.h.call("edit_graph", session=s, op="remove_node", name=n)
         inserted = self.h.call("insert_preset", session=s, name="frizz", after="noise")
@@ -3073,6 +3112,27 @@ class PipelineTest(HelperTestCase):
         self.assertIn("strandUVs", m["uvSets"])
         self.assertEqual(self.call("strand_mesh", session=s, nodes=True)["nodes"], [])  # no ToMesh node
 
+    def test_to_mesh_node_makes_the_tubes_of_its_guides(self):
+        # A ToMesh node making the tubes of the guides plugged into it (a groom with a hierarchy):
+        # closed tubes, quads but a cap's odd one; the groom's To Mesh asks for no tubes.
+        s = self.compat_session()
+        graph = self.call("get_graph", session=s)["graph"]
+        guides = next(n["name"] for n in graph["nodes"] if n["type"] == "Guides")
+        into = next(c for c in graph["connections"] if c["to"] == graph["output"] and c["input"] == "strands")
+        tubes = self.call("edit_graph", session=s, op="add_node", type="ToMesh")["name"]
+        self.call("edit_graph", session=s, op="insert_on_link", **{"from": into["from"]}, to=into["to"], input="strands",
+                  node=tubes)
+        self.call("set_param", session=s, node=tubes, param="make", value="tubes")
+        self.assertEqual(self.call("edit_graph", session=s, op="connect", **{"from": guides, "to": tubes, "input": "guides"})
+                         ["graphError"], "")
+        self.call("evaluate", session=s, density=0.1)  # (the view's evaluation hands the session its guides, as in Blender)
+        r = self.call("strand_mesh", session=s, nodes=True)
+        self.assertEqual(r["nodes"], [tubes])
+        faces = self.h.array(r["meshes"][tubes]["faceCounts"])
+        self.assertGreater(len(faces), 0)
+        self.assertGreater((faces == 4).sum(), 0.95 * len(faces))
+        self.assertEqual(self.h.request("strand_mesh", session=s, make="tubes")["error"]["code"], "bad_request")
+
     def test_scales_mesh_maps_and_instancer(self):
         s = self.head_session(preset="dragon_scales")
         r = self.call("scale_mesh", session=s)
@@ -3469,6 +3529,70 @@ class PhotosTest(HelperTestCase):
         with self.assertRaises(HelperError) as e:
             self.call("guides_from_photos", session=s, photos=["side"])
         self.assertEqual(e.exception.code, "state")
+        # Another tool's strand directions kept with a photo (through set_reference_photos again too),
+        # read by guides_from_photos, curls baked or not; a bad form or a missing image refused.
+        field = os.path.join(self.tmp, "front_orientation.tga")
+        write_tga(field, size, size, bytearray(b"\xff\x80\x00" * (size * size)))
+        kept = self.call("set_photo_directions", session=s, name="front", orientation=field)
+        self.assertEqual((kept["orientation"], kept["orientationFormat"]), (field, "doubled_angle"))
+        self.call("set_reference_photos", session=s, photos=[
+            {"name": "front", "image": image, "width": size, "height": size, "camera": cam}])
+        front = self.call("reference_photos", session=s)["photos"][0]
+        self.assertEqual(front["orientation"], field)
+        learned = self.call("guides_from_photos", session=s, guideCount=80, symmetry="none", maxLength=1.2)
+        self.assertGreater(learned["guides"], 5)
+        baked = self.call("guides_from_photos", session=s, guideCount=80, symmetry="none", maxLength=1.2, bakeCurls=True)
+        self.assertGreater(baked["guides"], 5)
+        for bad, code in ((dict(orientation=field, format="sideways"), "bad_request"),
+                          (dict(orientation=field + ".missing"), "io"), (dict(name="nobody", orientation=field), "bad_request")):
+            with self.assertRaises(HelperError) as e:
+                self.call("set_photo_directions", session=s, **dict(dict(name="front"), **bad))
+            self.assertEqual(e.exception.code, code)
+        cleared = self.call("set_photo_directions", session=s, name="front", orientation=None, mask=None)
+        self.assertEqual((cleared["orientation"], cleared["mask"]), (None, None))
+        # SynthHair (the artist's own install): found or said what is missing; a photo's run prepared,
+        # here run with a stand-in clone, the images it writes named.
+        clone = os.path.join(self.tmp, "synth-hair")
+        os.makedirs(clone, exist_ok=True)
+        self.assertNotEqual(self.call("synthhair_install", repo=clone)["problem"], "")
+        with open(os.path.join(clone, "inference_folder.py"), "w") as f:
+            f.write("import os, shutil, sys\n"
+                    "a = sys.argv\n"
+                    "src, out, model = a[a.index('--input-path') + 1], a[a.index('--output-path') + 1], a[a.index('--ckpt-path') + 1]\n"
+                    "kind = '2d_orientation' if model == 'hf:attributes' else 'matte'\n"
+                    "os.makedirs(os.path.join(out, kind), exist_ok=True)\n"
+                    "for name in os.listdir(src):\n"
+                    "    shutil.copy(os.path.join(src, name), os.path.join(out, kind, name.split('.')[0] + '.png'))\n")
+        self.assertIn("Python", self.call("synthhair_install", repo=clone)["problem"])
+        self.assertEqual(self.call("synthhair_install", repo=clone, python=sys.executable)["problem"], "")
+        run = self.call("prepare_synthhair_run", repo=clone, photo=image, device="cpu", python=sys.executable)
+        self.assertEqual([c[7] for c in run["commands"]], ["hf:attributes", "hf:matte"])
+        self.assertNotEqual(self.call("synthhair_run_problem", orientation=run["orientation"], matte=run["matte"])["problem"], "")
+        for argv in run["commands"]:
+            subprocess.check_call(argv, cwd=run["cwd"])
+        self.assertEqual(self.call("synthhair_run_problem", orientation=run["orientation"], matte=run["matte"])["problem"], "")
+        with self.assertRaises(HelperError) as e:
+            self.call("prepare_synthhair_run", repo=self.tmp, photo=image)
+        self.assertEqual(e.exception.code, "state")
+        # Install SynthHair (no download here): the steps planned in a given folder, the licence
+        # text, then the install finished once a clone is in place, found with its device.
+        own = os.path.join(self.tmp, "own_synthhair")
+        setup = self.call("prepare_synthhair_setup", folder=own, nvidia=0)
+        self.assertTrue(setup["steps"][0]["label"].startswith("Downloading uv"))
+        self.assertIn("CC BY-NC", setup["licence"])
+        self.assertIn("CC BY-NC", self.call("synthhair_licence")["text"])
+        self.assertNotEqual(self.call("finish_synthhair_setup", folder=setup["folder"], repo=setup["repo"],
+                                      device=setup["device"])["problem"], "")
+        shutil.copy(os.path.join(clone, "inference_folder.py"), os.path.join(setup["repo"], "inference_folder.py"))
+        venv = os.path.join(setup["repo"], ".venv", "Scripts")
+        os.makedirs(venv)
+        open(os.path.join(venv, "python.exe"), "w").close()
+        self.assertEqual(self.call("finish_synthhair_setup", folder=setup["folder"], repo=setup["repo"],
+                                   device=setup["device"])["problem"], "")
+        found = self.call("synthhair_install", repo=setup["repo"])
+        self.assertEqual((found["problem"], found["device"]), ("", setup["device"]))
+        run = self.call("prepare_synthhair_run", repo=setup["repo"], photo=image, python=sys.executable)
+        self.assertEqual(run["env"]["HF_HOME"], setup["env"]["HF_HOME"])
 
 
 if __name__ == "__main__":

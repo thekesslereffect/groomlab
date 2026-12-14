@@ -469,8 +469,12 @@ class _Export(GroomOperator, ExportHelper):
         first = last = scene.frame_current
         if self.frames == "SCENE":
             first, last = scene.frame_start, scene.frame_end
+        options = {}
+        if hasattr(self, "refine_angle"):  # the curves' formats
+            options["refineAngle"] = float(self.refine_angle)
         try:
-            r = groom.export(active_groom(context), scene, self.fmt, self.filepath, first, last, density=self.density)
+            r = groom.export(active_groom(context), scene, self.fmt, self.filepath, first, last, density=self.density,
+                             **options)
         except HelperError as e:
             return _fail(self, e)
         self.report({"INFO"}, "Exported %s" % r.get("path", self.filepath))
@@ -483,6 +487,9 @@ class GROOMLAB_OT_export_alembic(_Export):
     bl_label = "Export Alembic"
     filename_ext = ".abc"
     filter_glob: StringProperty(default="*.abc", options={"HIDDEN"})
+    refine_angle: FloatProperty(name="Round Coils", default=25.0, min=0.0, max=180.0, soft_max=90.0,
+                                description="Points added where a strand turns more than this many degrees, so a "
+                                            "tight coil renders round, not as corners (0: the strands' own points only)")
     fmt = "alembic"
 
 
@@ -492,6 +499,9 @@ class GROOMLAB_OT_export_usd(_Export):
     bl_label = "Export USD"
     filename_ext = ".usda"
     filter_glob: StringProperty(default="*.usd;*.usda", options={"HIDDEN"})
+    refine_angle: FloatProperty(name="Round Coils", default=25.0, min=0.0, max=180.0, soft_max=90.0,
+                                description="Points added where a strand turns more than this many degrees, so a "
+                                            "tight coil renders round, not as corners (0: the strands' own points only)")
     fmt = "usd"
 
 

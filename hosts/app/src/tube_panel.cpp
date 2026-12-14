@@ -1266,9 +1266,6 @@ bool TubePanel::hasTubes() {
     return h && !rootTubesOf(*h).empty();
 }
 
-QAbstractButton* TubePanel::makeBraidButton() const { return makeBraid_; }
-QAbstractButton* TubePanel::unbraidButton() const { return unbraid_; }
-QAbstractButton* TubePanel::braidLevelButton() const { return braidLevel_; }
 
 void TubePanel::makeBraid(bool on) {
     GroomDocument* doc = document();

@@ -1327,6 +1327,7 @@ TEST_P(LookEngineTest, MappedParamsPerStrandAndPerPoint) {
 
 gpu::PointError cpuShake(GroomSession& session, const std::string& name, float by);
 void expectGridShakenClose(const Compared& c, const gpu::PointError& shake, bool widths);
+void printShake(const std::string& api, const char* type, const gpu::PointError& shake);
 
 TEST_P(LookEngineTest, MoreMappedParamsPerStrand) {
     // Each by an expression per strand (reading no positions): the Clump's flatness and
@@ -1711,6 +1712,25 @@ TEST_P(LookEngineTest, ClumpDragsGiveWhatTheCpuClumps) {
     EXPECT_GPU_MATCHES(mapped.json(), gpu::Overrides{}, mapped.json());
 }
 
+TEST_P(LookEngineTest, ClumpSoftBordersGiveWhatTheCpuClumps) {
+    // Soft borders (version 6, borderSoftness): each strand's share of its pull as the CPU found it,
+    // less near its clump's border: onto the axes, into locks, flattened, and a strength dragged;
+    // mapped per strand.
+    LookGraph g;
+    g.clump = R"("params": {"strength": 0.8, "borderSoftness": 0.4})";
+    LookGraph c = g;
+    c.clump = R"("params": {"strength": 0.55, "borderSoftness": 0.4})";
+    EXPECT_GPU_MATCHES(g.json(), (gpu::Overrides{{"clump", {{"strength", 0.55}}}}), c.json());
+    // (Flat along the scalp on strands straight out of it, a flat clump's thin way is a rounding's:
+    // ClumpVariesItsClumpsAsTheCpuDoes. Turned at random here.)
+    LookGraph lock = g;
+    lock.clump = R"("params": {"strength": 0.9, "volumize": 0.2, "flatness": 0.4, "flatAlong": "random", "borderSoftness": 0.6})";
+    EXPECT_GPU_MATCHES(lock.json(), gpu::Overrides{}, lock.json());
+    LookGraph mapped = g;
+    mapped.clump = R"("params": {"strength": 0.9, "volumize": 0.1, "borderSoftness": {"expression": "rand", "min": 0.0, "max": 1.0}})";
+    EXPECT_GPU_MATCHES(mapped.json(), gpu::Overrides{}, mapped.json());
+}
+
 TEST_P(LookEngineTest, ClumpOnCoiledCentersGivesWhatTheCpuClumps) {
     // Centers coiled a dozen times (a sparse Scatter's strands through a Curl, centersFrom
     // inputCurves: Tonic's ringlets, hair clumped onto curled guides). The CPU samples them finer
@@ -1735,10 +1755,13 @@ TEST_P(LookEngineTest, ClumpOnCoiledCentersGivesWhatTheCpuClumps) {
     LookGraph c = g;
     c.clump = R"("params": {"centersFrom": "inputCurves", "strength": 0.6})";
     EXPECT_GPU_MATCHES(g.json(), (gpu::Overrides{{"clump", {{"strength", 0.6}}}}), c.json());
+    // (The locks at version 4: version 5 carries a strand on past its pulled shape's end round the
+    // bends of its last points, here 16 over a dozen coils, an extrapolation that takes the GPU's
+    // roundings of those points, 2e-5, to 1e-3.)
     LookGraph lock = g;
-    lock.clump = R"("params": {"centersFrom": "inputCurves", "strength": 1.0, "volumize": 0.015})";
+    lock.clump = R"("version": 4, "params": {"centersFrom": "inputCurves", "strength": 1.0, "volumize": 0.015})";
     LookGraph locked = g;
-    locked.clump = R"("params": {"centersFrom": "inputCurves", "strength": 1.0, "volumize": 0.025})";
+    locked.clump = R"("version": 4, "params": {"centersFrom": "inputCurves", "strength": 1.0, "volumize": 0.025})";
     EXPECT_GPU_MATCHES(lock.json(), (gpu::Overrides{{"clump", {{"volumize", 0.025}}}}), locked.json());
 }
 
@@ -1860,6 +1883,52 @@ TEST_P(LookEngineTest, HairColorHandsTheGpusPointsOn) {
     LookGraph c = g;
     c.noise = R"("params": {"amplitude": 0.45, "frequency": 1.0, "octaves": 2})";
     EXPECT_GPU_MATCHES(g.json(), (gpu::Overrides{{"noise", {{"amplitude", 0.45}}}}), c.json());
+}
+
+// A Script node's params: its definition writing `writes` by `script`.
+std::string scriptAfter(const std::string& script, const std::vector<std::string>& writes) {
+    const nlohmann::json definition = {{"glnode", 1}, {"id", "test.script"}, {"version", 1}, {"label", "Test script"},
+                                       {"category", "Scripts"}, {"description", "A test script"},
+                                       {"inputs", nlohmann::json::array({{{"name", "strands"}, {"type", "Strands"}}})},
+                                       {"output", {{"name", "out"}, {"type", "Strands"}}}, {"params", nlohmann::json::array()},
+                                       {"writes", writes}, {"script", script}};
+    return R"("params": {"definition": )" + nlohmann::json(definition.dump()).dump() + "}";
+}
+
+TEST_P(LookEngineTest, ColorScriptsHandTheGpusPointsOn) {
+    // A script writing colors from nothing of the shapes hands the points on as HairColor does: the
+    // stages above it run on the GPU.
+    LookGraph g;
+    g.after = "Script";
+    g.afterParams = scriptAfter("per point { color = mix([0.9, 0.1, 0.1], [0.1, 0.1, 0.9], t * rand); }", {"color"});
+    LookGraph c = g;
+    c.noise = R"("params": {"amplitude": 0.45, "frequency": 1.0, "octaves": 2})";
+    EXPECT_GPU_MATCHES(g.json(), (gpu::Overrides{{"noise", {{"amplitude", 0.45}}}}), c.json());
+    {
+        GroomSession session(groom(g.json()));
+        ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+        gpu::LookChain chain;
+        std::string why;
+        ASSERT_TRUE(gpu::findLookChain(*session.viewDocument(), &chain, &why)) << why;
+        const NodeId after = session.viewDocument()->nodesByName.at("after");
+        EXPECT_NE(std::find(chain.passOn.begin(), chain.passOn.end(), after), chain.passOn.end());
+    }
+    // Colors from the shapes, or points written: the script ends the run (the CPU's, as before).
+    const std::pair<const char*, const char*> ends[] = {{"per point { color = [P.y, 0, 0]; }", "color"},
+                                                        {"per strand { color = [length, 0, 0]; }", "color"},
+                                                        {"per point { P += [0, 0.1, 0]; }", "P"},
+                                                        {"per point { width = 0.01; }", "width"}};
+    for (const auto& [text, writes] : ends) {
+        SCOPED_TRACE(text);
+        LookGraph e = g;
+        e.afterParams = scriptAfter(text, {writes});
+        GroomSession session(groom(e.json()));
+        ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+        gpu::LookChain chain;
+        std::string why;
+        EXPECT_FALSE(gpu::findLookChain(*session.viewDocument(), &chain, &why));
+        EXPECT_NE(why.find("a script node runs on the CPU"), std::string::npos) << why;
+    }
 }
 
 std::string withParam(const std::string& graphJson, const std::string& name, const std::string& param, const nlohmann::json& value);
@@ -2963,7 +3032,12 @@ TEST_P(LookEngineTest, FieldsAfterInterpolateAsTheCpuMakesThem) {
         const Prepared p = prepare(session, {}, "interpolate");
         ASSERT_GE(p.run.fields.stages.size(), 2u);
         EXPECT_TRUE(p.run.fields.stages[1].field[0].program) << "Clump's strength made on the GPU";
-        expectClose(runAndCompare(session, {}, session, "interpolate"));
+        // Clump on the GPU's Interpolate takes points within its roundings of the CPU's, and its
+        // tangents (a point's move over a short segment: Metal's 0.0025 off) turn further than the
+        // usual frame tolerance: compared as the hair grid's nodes are.
+        const gpu::PointError shake = cpuShake(session, "clump", 1e-5f);
+        printShake(GetParam(), "Clump", shake);
+        expectGridShakenClose(runAndCompare(session, {}, session, "interpolate"), shake, true);
         // A dab: the guides bent (their roots kept).
         const StrandsPtr before = session.last().strands;
         const GuidesPtr bent = guideSet(*data.scalp, 1.4f);
@@ -2975,7 +3049,7 @@ TEST_P(LookEngineTest, FieldsAfterInterpolateAsTheCpuMakesThem) {
         after.guides = bent;
         GroomSession fresh(after);
         ASSERT_TRUE(fresh.evaluate(ViewRequest{}).strands);
-        expectClose(runAndCompare(session, {}, fresh, "interpolate"));
+        expectGridShakenClose(runAndCompare(session, {}, fresh, "interpolate"), cpuShake(fresh, "clump", 1e-5f), true);
     }
     // The influence's radius dragged: the strength read from it made again (no centerWeight).
     LookGraph reach = influenced;
@@ -3082,7 +3156,9 @@ GroomData autoPartGroom(const std::string& partParams = "", float x0 = 0.0f) {
     g.interpolate = R"("params": {"respectParts": false})";
     g.clump = R"("params": {"strength": 0.8, "respectParts": false})";
     g.after = "Part";
-    g.afterParams = R"("params": {"partsFrom": "auto")" + (partParams.empty() ? "" : ", " + partParams) + "}";
+    // (Version 3: opening what it finds as the nodes before it made the strands; version 4 has
+    // them keep to it, tested in AnAutoPartAfterTheLookActsAsTheSameLinesPainted.)
+    g.afterParams = R"("version": 3, "params": {"partsFrom": "auto")" + (partParams.empty() ? "" : ", " + partParams) + "}";
     GroomData data = groom(g.json());
     data.guides = partedGuides(*data.scalp, x0);
     return data;
@@ -3145,7 +3221,7 @@ GroomData autoPartOnGuidesGroom(const std::string& openParams = R"("params": {"w
     g.after = "Part";
     g.afterParams = openParams;
     nlohmann::json graph = nlohmann::json::parse(g.json());
-    graph["nodes"].push_back({{"name", "find"}, {"type", "Part"}, {"params", {{"partsFrom", "auto"}, {"strength", 0.0}}}});
+    graph["nodes"].push_back({{"name", "find"}, {"type", "Part"}, {"version", 3}, {"params", {{"partsFrom", "auto"}, {"strength", 0.0}}}});
     for (auto& c : graph["connections"]) {
         if (c["to"] == "interpolate" && c["input"] == "guides") c["from"] = "find";
     }
@@ -3220,6 +3296,69 @@ TEST_P(LookEngineTest, ADabUpstreamOfAnAutoPartOpensTheLinesItFound) {
     EXPECT_TRUE(!refound || refound->contentHash() != kept->contentHash());
 }
 
+TEST_P(LookEngineTest, AnAutoPartAfterTheLookActsAsTheSameLinesPainted) {
+    // Issue 168: a Part 4 of partsFrom auto after the look finds the parts where the strands it
+    // takes split, as the look makes them with none (Graph::handOnFoundParts), and they act as
+    // painted ones: Interpolate and Clump make them again keeping to them and the Part opens them,
+    // on the GPU as on the CPU (from Part, Clump and Interpolate), the same strands as those lines
+    // painted.
+    LookGraph g;
+    g.guides = true;
+    g.clump = R"("params": {"strength": 0.8})";
+    g.after = "Part";
+    g.afterParams = R"("params": {"partsFrom": "auto"})";
+    GroomData data = groom(g.json());
+    data.guides = partedGuides(*data.scalp);
+    GroomSession session(data);
+    ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+    PartsPtr kept;
+    ASSERT_TRUE(keptAutoParts(session, &kept));
+    ASSERT_TRUE(kept && !kept->empty()) << "the parting found";
+    GroomData unparted = data;
+    unparted.graphJson = withParam(data.graphJson, "after", "partsFrom", "painted");
+    GroomSession plain(unparted);
+    ASSERT_TRUE(plain.evaluate(ViewRequest{}).strands);
+    const StrandsPtr made = valueAs<StrandsPtr>(plain.evaluateNode("resample", 1.0f, 0.0));  // (what it takes)
+    ASSERT_TRUE(made);
+    const PartSet found = findAutoParts(*made, *data.scalp, 90.0f, 0.15f, 0.25f, true, true);
+    EXPECT_EQ(PartLines(found, *data.scalp).contentHash(), kept->contentHash()) << "found in the strands it takes";
+    {
+        const Prepared p = prepare(session, {}, "after");
+        ASSERT_EQ(p.chain.stages.size(), 1u);
+        std::size_t parted = 0;
+        for (std::size_t s = 0; s < p.base->strandCount(); ++s) parted += (*p.run.inputs[0].part->sides)[s * 4 + 3] >= 0.0f;
+        EXPECT_GT(parted, 50u);
+    }
+    expectPointsClose(runAndCompare(session, {}, session, "after"));
+    expectClose(runAndCompare(session, {}, session, "clump"));
+    expectClose(runAndCompare(session, {}, session, "interpolate"));
+    GroomData painted = data;
+    painted.graphJson = withParam(data.graphJson, "after", "partsFrom", "painted");
+    painted.partsJson = found.toJson();
+    GroomSession drawn(painted);
+    ASSERT_TRUE(drawn.evaluate(ViewRequest{}).strands);
+    EXPECT_LT(gpu::compareVectors(session.last().strands->positions(), drawn.last().strands->positions()).max, 1e-4);
+    // A drag of its params shows what the release makes: previewed on the GPU what only the Part
+    // opens (width, affect), the CPU's what the nodes before it keep to (strength).
+    for (const auto& [param, value] : std::vector<std::pair<std::string, double>>{{"width", 0.8}, {"affect", 0.5}, {"strength", 0.4}}) {
+        SCOPED_TRACE(param);
+        GroomData released = data;
+        released.graphJson = withParam(data.graphJson, "after", param, value);
+        GroomSession committed(released);
+        ASSERT_TRUE(committed.evaluate(ViewRequest{}).strands);
+        std::string why;
+        const bool previewed = gpu::previewableOverrides(*session.viewDocument(), {{"after", {{param, value}}}}, &why);
+        EXPECT_EQ(previewed, param != "strength") << why;
+        if (previewed) expectPointsClose(runAndCompare(session, {{"after", {{param, value}}}}, committed));
+        // Released: the same session made again with it (its caches) as a fresh one makes it.
+        GroomSession edited(data);
+        ASSERT_TRUE(edited.evaluate(ViewRequest{}).strands);
+        edited.setGraphJson(released.graphJson);
+        ASSERT_TRUE(edited.evaluate(ViewRequest{}).strands);
+        EXPECT_LT(gpu::compareVectors(edited.last().strands->positions(), committed.last().strands->positions()).max, 1e-5);
+    }
+}
+
 // ---- Gravity, Flyaway, Collide, Curl's coil (B4b) ----------------------------------------------------
 
 // Scatter's strands shaped by Interpolate from the guides, then `nodes` in order (type, then its
@@ -3257,6 +3396,52 @@ std::string chainGraph(const std::vector<std::pair<std::string, std::string>>& n
         last = "width";
     }
     return j + R"(, {"from": ")" + last + R"(", "to": "output", "input": "strands"}], "output": "output"})";
+}
+
+TEST_P(LookEngineTest, DraggingAnAutoPartRightAfterInterpolateShowsWhatTheReleaseMakes) {
+    // Issue 168, as a groom has it: Interpolate, an auto Part 4, then Length and Noise. A drag of
+    // the Part's width or affect previewed (from the Part, and from the Interpolate, the chain's
+    // start) shows what the release evaluates; its strength the CPU's. Evaluated again first (as
+    // a host does as a drag starts): the nodes before the Part keep their results made keeping to
+    // what it found (Graph::foundFirst_), which the drag starts from, not those made without them.
+    GroomData data = groom(chainGraph({{"Part", R"("params": {"partsFrom": "auto", "width": 1.0})"},
+                                       {"Length", R"("params": {"scale": 0.9})"},
+                                       {"Noise", R"("params": {"amplitude": 0.05})"}}));
+    data.guides = partedGuides(*data.scalp);
+    GroomSession session(data);
+    ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+    const StrandsPtr first = session.last().strands;
+    ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+    EXPECT_EQ(session.last().strands->positions(), first->positions());
+    PartsPtr kept;
+    {
+        const GraphDocument& doc = *session.viewDocument();
+        const NodeId part = doc.nodesByName.at("n0");
+        ASSERT_TRUE(autoPartState(doc.graph.node(part), valueAs<StrandsPtr>(doc.graph.cachedValue(part)), &kept));
+        ASSERT_TRUE(kept && !kept->empty()) << "the parting found";
+    }
+    for (const auto& [param, value] : std::vector<std::pair<std::string, double>>{{"width", 1.6}, {"affect", 0.5}, {"strength", 0.4}}) {
+        SCOPED_TRACE(param);
+        GroomData released = data;
+        released.graphJson = withParam(data.graphJson, "n0", param, value);
+        GroomSession committed(released);
+        ASSERT_TRUE(committed.evaluate(ViewRequest{}).strands);
+        for (const std::string from : {"", "n0", "interpolate"}) {
+            SCOPED_TRACE("from " + from);
+            std::string why;
+            const bool previewed = gpu::previewableOverrides(*session.viewDocument(), {{"n0", {{param, value}}}}, &why);
+            if (param == "strength") {
+                EXPECT_FALSE(previewed);
+                continue;
+            }
+            Prepared p;
+            if (!previewed || !prepareRun(session, {{"n0", {{param, value}}}}, from, &p)) {
+                ADD_FAILURE() << why << p.why;
+                continue;
+            }
+            expectPointsClose(runAndCompare(session, {{"n0", {{param, value}}}}, committed, from));
+        }
+    }
 }
 
 // `graphJson` with node `name`'s param set to `value` (what a drag's release commits).
@@ -6406,6 +6591,23 @@ TEST_P(LookEngineTest, CullSplitAndMirrorRunADragUpTheirInputAsTheCpuDoes) {
         EXPECT_EQ(chain.base, doc.nodesByName.at("picked"));
         EXPECT_EQ(gpu::firstOverridden(doc, chain, {{"noise", {{"amplitude", 0.55}}}}), gpu::kNoStage);
     }
+    // A Mirror breaking its symmetry (asymmetry: its mirrors turned and grown, not copies): a drag up
+    // its input is the CPU's; one after it runs from its result as cached.
+    {
+        const std::string graph = gatherGraph("Mirror", R"({"axis": "x", "mode": "add", "asymmetry": 0.6})");
+        GroomSession session(groom(graph));
+        ASSERT_TRUE(session.evaluate(ViewRequest{}).strands);
+        const GraphDocument& doc = *session.viewDocument();
+        Prepared p;
+        EXPECT_FALSE(prepareRun(session, {{"noise", {{"amplitude", 0.55}}}}, "", &p));
+        EXPECT_NE(p.why.find("asymmetry"), std::string::npos) << p.why;
+        GroomSession committed(groom(withParam(graph, "after", "amplitude", 0.25)));
+        ASSERT_TRUE(committed.evaluate(ViewRequest{}).strands);
+        const gpu::Overrides drag{{"after", {{"amplitude", 0.25}}}};
+        const Prepared after = prepare(session, drag);
+        EXPECT_EQ(doc.nameOf(after.chain.stages.front().node), "after");
+        expectPointsClose(runAndCompare(session, drag, committed));
+    }
 }
 
 TEST_P(LookEngineTest, ASculptStrokeThroughACullRunsOnTheGpu) {
@@ -6912,6 +7114,7 @@ TEST(CpuEngine, TheOperatorsGiveTheirStagesBits) {
                                           std::make_shared<const std::vector<Vec3f>>(state.centerNormals), state.centerIds,
                                           static_cast<std::uint64_t>(op.params().getInt("seed")), &state.lockRadius, packing);
             clump->spots = !state.offsets.empty();  // centers on the scalp (version 2), as ClumpOp says
+            clump->borders = state.borders;  // soft borders (version 6), as ClumpOp found them
             clump->samples = state.samples;
             stageInputs.clump = std::move(clump);
         }

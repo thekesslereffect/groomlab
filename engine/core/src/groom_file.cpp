@@ -576,6 +576,17 @@ json groomObject(FloatArrays& arrays, const GroomFile& file) {
         if (mesh) colliders[name] = meshJson(arrays, *mesh, "colliders." + name);
     }
     if (!colliders.empty()) root["colliders"] = std::move(colliders);
+    // The scene curves ImportCurves nodes read, as they were when written (world space).
+    json sceneCurves = json::object();
+    for (const auto& [name, set] : file.data.sceneCurves) {
+        if (!set || set->empty()) continue;
+        json curves = json::array();
+        for (const Guide& g : set->guides()) {
+            curves.push_back({{"id", g.id}, {"points", points(arrays, g.points, "sceneCurves.points")}});
+        }
+        sceneCurves[name] = std::move(curves);
+    }
+    if (!sceneCurves.empty()) root["sceneCurves"] = std::move(sceneCurves);
     if (!file.transferMarkers.empty()) root["transferMarkers"] = json::parse(transferMarkersToJson(file.transferMarkers));
     if (!file.referencePhotos.empty()) {
         json photos = json::parse(file.referencePhotos, nullptr, false);
@@ -744,6 +755,15 @@ GroomFile groomFromObject(const json& root, const std::string& baseDir) {
                 file.data.meshes[name] = mesh;
             }
         }
+        if (root.contains("sceneCurves") && root.at("sceneCurves").is_object()) {
+            for (const auto& [name, list] : root.at("sceneCurves").items()) {
+                auto set = std::make_shared<GuideSet>();
+                for (const json& c : list) {
+                    set->add(c.at("id").get<std::uint64_t>(), readPoints(c.at("points"), "sceneCurves.points"));
+                }
+                if (!set->empty()) file.data.sceneCurves[name] = set;
+            }
+        }
         file.directory = baseDir;
         // Map names an older standalone app allowed (-, ., a leading digit) under the one rule
         // every host keeps (scalp_maps.h), with everything that reads them.
@@ -884,6 +904,12 @@ void convertUpAxis(GroomFile& file, const std::string& upAxis) {
         auto drivers = std::make_shared<GuideSet>(*file.data.drivers);
         for (Guide& g : drivers->guides()) g.points = turnAll(std::move(g.points));
         file.data.drivers = drivers;
+    }
+    for (auto& [name, set] : file.data.sceneCurves) {
+        if (!set) continue;
+        auto turned = std::make_shared<GuideSet>(*set);
+        for (Guide& g : turned->guides()) g.points = turnAll(std::move(g.points));
+        set = turned;
     }
     if (!file.data.driverBindJson.empty()) {  // anchors stay: faces and barycentrics turn with the scalp
         DriverBind bind = DriverBind::fromJson(file.data.driverBindJson);

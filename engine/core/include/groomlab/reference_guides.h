@@ -178,6 +178,35 @@ struct OrientationField {
 // diffusion.
 OrientationField orientationField(const RefImage& gray, const RefImage& mask, const OrientationOptions& options = {});
 
+// Strand directions another tool worked out, as an image (a learned model's output; ground truth):
+// - DoubledAngle: R, G = 0.5 + 0.5 c (cos 2a, sin 2a), the angle a from the image's right toward its
+//   up, c the confidence (the vector's length): SynthHair's "2d_orientation" (Karmann et al. 2026, its
+//   H2M2 attributes model's output, run outside GroomLab: its code and weights are CC BY-NC).
+// - Direction: RGB = 0.5 + 0.5 (toward the camera, right, up), each strand's 3D way root to tip, alpha
+//   (a 4th channel) the hair: SynthHair's "hair_growing_direction" label. Its line in the picture; the
+//   confidence the alpha, fading out where the strand points at the camera (under 0.3 of it in the
+//   picture's plane).
+// The image is read at any size (the mask's, when one is given, else its own); outside the mask the
+// confidence is 0. `smoothSigma` pixels: a blur of the doubled-angle vectors inside the mask (0: none).
+enum class OrientationImageFormat { DoubledAngle, Direction };
+const char* orientationImageFormatName(OrientationImageFormat f);
+OrientationImageFormat orientationImageFormatFromName(const std::string& name);  // doubled_angle, direction; throws
+OrientationField orientationFieldFromImage(const RefImage& image, const RefImage& mask, OrientationImageFormat format,
+                                           float smoothSigma = 0.0f);
+
+// How well a field agrees with a true one (orientationFieldFromImage of a ground-truth label): over the
+// truth's pixels (each weighted by its confidence, inside `mask` when given), the angle between the
+// lines (0-90 degrees, sign free), the field's smoothed direction read where the truth is (the field
+// may be any size).
+struct OrientationAgreement {
+    std::size_t pixels = 0;      // the truth's pixels counted
+    double meanError = 0.0;      // degrees, confidence weighted
+    double medianError = 0.0;    // degrees
+    double within20 = 0.0;       // the weighted share within 20 degrees
+    double coverage = 0.0;       // the weighted share where the field says anything (confidence over 0.05)
+};
+OrientationAgreement compareOrientation(const OrientationField& field, const OrientationField& truth, const RefImage& mask = {});
+
 // The field smoothed over `sigma` pixels inside the mask (a lock's flow, past its curls): the
 // doubled-angle vectors, which carry each pixel's confidence, averaged; `bilateral`: each neighbour
 // also weighted by its agreement with the plain average's direction at the pixel (exp(-(1 - cos 2d)
@@ -266,6 +295,11 @@ struct ReferenceView {
     // (over hintRadius).
     std::vector<RefHintStroke> hints;
     RefImage hintOverlay;  // 4 channels
+    // The strands' directions from another tool (optional: orientationFieldFromImage's formats), at
+    // any size over the whole photo: read instead of the Gabor filters' (cropped and scaled as the
+    // photo is). A learned model's soft hair matte goes in `mask`.
+    RefImage orientationImage;  // 3 or 4 channels
+    OrientationImageFormat orientationFormat = OrientationImageFormat::DoubledAngle;
 };
 
 enum class ReferenceSymmetry { None, WorldX, Topology, Auto };
@@ -357,7 +391,12 @@ struct ReferenceGuideOptions {
     // (its swing's period, size and phase where a view sees the guide's lock broadside) baked into
     // the guide's points as a helix; guides no view traces take their traced neighbours' curl.
     bool lockCurls = true;
-    float lockGain = 2.4f;              // the curl's radius from the swing the photo shows (strands of a lock
+    // Whether the curls and waves the photos show are baked into the guides' points (lockCurls on
+    // curly hair, the fine wave on wavy). Off (the default): every guide is its lock's smooth
+    // centreline in `points` points, the curls measured (look, lockWavelength) for a Curl node to
+    // put on the strands.
+    bool bakeCurls = false;
+    float lockGain = 2.4f;             // the curl's radius from the swing the photo shows (strands of a lock
                                         // out of phase and the field's smoothing read it about half: the
                                         // synthetic locks' calibration)
     // Locks as objects (wavy hair, where the fine directions follow each wave, not the lock): in each

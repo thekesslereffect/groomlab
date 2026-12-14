@@ -26,11 +26,68 @@ def start():
 
 
 def run():
-    if os.environ.get("GROOMLAB_HAIR_COMPARE"):
+    if os.environ.get("GROOMLAB_HAIR_SCENE"):
+        scene_pictures(os.environ["GROOMLAB_HAIR_SCENE"], os.environ.get("GROOMLAB_HAIR_OUT") or ".")
+    elif os.environ.get("GROOMLAB_HAIR_COMPARE"):
         compare_scene(os.environ.get("GROOMLAB_HAIR_OUT") or ".")
     else:
         hair_check(os.environ.get("GROOMLAB_HAIR_OUT"))
     finish()
+
+
+def scene_pictures(path, folder):
+    """A saved scene's hair as its persp camera sees it (GROOMLAB_HAIR_SCENE=<.ma or .mb>), under its
+    lights or the default light, without and with GroomLab's self-shadowing: for looking at the
+    shadows' look on a groom of the user's (scene_<api>_plain.png, scene_<api>_shadows.png)."""
+    cmds.file(path, open=True, force=True)
+    shown = cmds.getPanel(visiblePanels=True) or []
+    panel = next(p for p in cmds.getPanel(type="modelPanel") if p in shown)  # (the scene's own layout)
+    cmds.modelPanel(panel, edit=True, camera=os.environ.get("GROOMLAB_HAIR_VIEW") or "persp")
+    lights = cmds.ls(type="light")
+    cmds.modelEditor(panel, edit=True, displayLights="all" if lights else "default", shadows=False, grid=False,
+                     headsUpDisplay=False)
+    width, height = (int(v) for v in (os.environ.get("GROOMLAB_HAIR_SIZE") or "1280x720").split("x"))
+    api = cmds.groomLabGpuPreview(drawApi=True)
+    grooms = cmds.ls(type="groomLabShape")
+    for g in grooms:
+        cmds.setAttr(g + ".displayGuides", False)
+    fit = float(os.environ.get("GROOMLAB_HAIR_FIT") or 0.0)  # (0: the camera as saved)
+    if fit > 0.0 and grooms:
+        cmds.select(cmds.listRelatives(grooms, parent=True))
+        cmds.viewFit("persp", fitFactor=fit)
+        cmds.select(clear=True)
+
+    def shot(name):
+        cmds.refresh(currentView=True, force=True)
+        cmds.refresh(currentView=True, force=True)
+        out = os.path.join(folder, "scene_%s_%s.png" % (api, name))
+        cmds.playblast(frame=[cmds.currentTime(query=True)], format="image", compression="png", viewer=False,
+                       showOrnaments=False, percent=100, widthHeight=(width, height), completeFilename=out)
+        say("scene: %s" % out)
+        return out
+
+    for g in grooms:
+        cmds.setAttr(g + ".displaySelfShadowing", 0.0)
+    shot("plain")
+    for g in grooms:
+        cmds.setAttr(g + ".displaySelfShadowing", 1.0)
+    shot("shadows")
+    for g in grooms:
+        say("scene: %s grid %s" % (g, json.loads(cmds.groomLabGraphStats(g, hairShading=True)).get("grid")))
+    if os.environ.get("GROOMLAB_HAIR_ORBIT"):  # the panel's draw rate orbiting, without and with the shadows
+        import time
+        camera = cmds.modelPanel(panel, query=True, camera=True)
+        size = (cmds.control(panel, query=True, width=True), cmds.control(panel, query=True, height=True))
+        for strength in (0.0, 1.0, 0.0, 1.0):
+            for g in grooms:
+                cmds.setAttr(g + ".displaySelfShadowing", strength)
+            cmds.refresh(currentView=True, force=True)
+            start = time.perf_counter()
+            for _ in range(60):
+                cmds.orbit(camera, rotationAngles=(0.0, 1.0))
+                cmds.refresh(currentView=True, force=True)
+            say("scene: orbit, self shadowing %g, panel %dx%d: %.1f fps"
+                % (strength, size[0], size[1], 60.0 / (time.perf_counter() - start)))
 
 
 def compare_scene(folder):

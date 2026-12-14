@@ -316,9 +316,15 @@ def guard_wheel(root):
 #
 # As in Maya's Attribute Editor (issue #160): holding Alt and the middle button anywhere over a
 # panel's scrolling area (the tools window, the graph's params, a list in them) drags it, the
-# content following the pointer up and down, over its fields too. One filter on the application
-# serves every panel drag_scroll marked; a panel not marked (the graph's canvas, Maya's own) keeps
-# Alt + middle for itself.
+# content following the pointer up and down, over its fields too. Each panel drag_scroll marks has
+# a filter of its own on its widgets (and on those added to it later); a panel not marked (the
+# graph's canvas, Maya's own) keeps Alt + middle for itself.
+#
+# Never a filter on the application: PySide hands Python every object an event goes to, Qt's own
+# among them (its animation timers, the main thread's objects), and marks each one it wraps with a
+# property holding Python. Qt deletes some of those in its static cleanup as Maya's process exits,
+# with Python already gone: an access violation in shiboken on every quit after a session that
+# opened a GroomLab panel (PySide 6, Maya 2025 on).
 
 
 def _drag_scroll_area(widget):
@@ -327,8 +333,8 @@ def _drag_scroll_area(widget):
     it can); None outside them.
 
     Only the marked panels are looked through (Qt's isAncestorOf), never `widget`'s own parents: a
-    parentWidget() walk up from one of Maya's widgets inside the application's filter left PySide2
-    wrappers of it dead (the viewport's, held by the photo view's 2D gestures)."""
+    parentWidget() walk up from one of Maya's widgets in an event filter left PySide2 wrappers of it
+    dead (the viewport's, held by the photo view's 2D gestures)."""
     _drag_areas[:] = [a for a in _drag_areas if alive(a)]
     for marked in _drag_areas:
         if not marked.isAncestorOf(widget):  # (true of the panel itself too)
@@ -374,20 +380,31 @@ def _unhover(widget, stop):
 
 
 class _DragScroll(QtCore.QObject):
-    """The application's filter drag_scroll installs: a press of the middle button with Alt in a
-    marked panel starts a drag (the press goes no further: no field under it takes it, and none
-    stays highlighted as if in use, nor lights up as the drag passes it), the moves scroll it, the
-    release ends it (Qt then gives the hover to whatever is under the pointer)."""
+    """The filter drag_scroll puts on a marked panel's widgets: a press of the middle button with Alt
+    on one starts a drag (the press goes no further: no field under it takes it, and none stays
+    highlighted as if in use, nor lights up as the drag passes it), the moves scroll it, the release
+    ends it (Qt then gives the hover to whatever is under the pointer). A widget added to the panel
+    later gets the filter once Qt has polished it (made whole: its wrapper is of its own class)."""
 
-    def __init__(self, parent=None):
-        super(_DragScroll, self).__init__(parent)
+    def __init__(self, panel):
+        super(_DragScroll, self).__init__(panel)
         self.setObjectName("groomlabDragScroll")
         self.area = None  # the area being dragged
         self.start_y = 0
         self.start_value = 0
 
+    def watch(self, root):
+        """The filter on `root` and every widget under it (again on one already watched: no-op)."""
+        for widget in [root] + root.findChildren(QtWidgets.QWidget):
+            widget.installEventFilter(self)
+
     def eventFilter(self, obj, event):
         kind = event.type()
+        if kind == QtCore.QEvent.ChildPolished:
+            child = event.child()
+            if isinstance(child, QtWidgets.QWidget):
+                self.watch(child)
+            return False
         if kind == QtCore.QEvent.MouseButtonPress:
             if (self.area is None and event.button() == QtCore.Qt.MiddleButton
                     and qt.to_int(event.modifiers()) & qt.to_int(QtCore.Qt.AltModifier)
@@ -406,7 +423,8 @@ class _DragScroll(QtCore.QObject):
         if kind in _HOVER_EVENTS:
             return True
         if kind == QtCore.QEvent.MouseMove:
-            if not alive(self.area):
+            # (Not held any more: a release that went elsewhere, the window left mid-drag.)
+            if not alive(self.area) or not qt.to_int(event.buttons()) & qt.to_int(QtCore.Qt.MiddleButton):
                 self.stop()
                 return False
             bar = self.area.verticalScrollBar()
@@ -417,7 +435,7 @@ class _DragScroll(QtCore.QObject):
             return True
         if kind == QtCore.QEvent.MouseButtonDblClick:
             return True
-        if kind in (QtCore.QEvent.ApplicationDeactivate, QtCore.QEvent.WindowDeactivate):
+        if kind == QtCore.QEvent.WindowDeactivate:
             self.stop()
         return False
 
@@ -429,28 +447,14 @@ class _DragScroll(QtCore.QObject):
 
 def drag_scroll(area):
     """Alt + middle drag scrolls `area` (a QAbstractScrollArea: a panel's scrolling column) and the
-    lists in it. The application's filter is installed once (one left by a reloaded GroomLab is
-    replaced)."""
+    lists in it: its filter (one, going with it) on its widgets, now and as more are added."""
     area.setProperty("groomlabDragScroll", True)
     if not any(a is area for a in _drag_areas):
         _drag_areas.append(area)
-    app =QtWidgets.QApplication.instance()
-    if app is None:
-        return
-    current = _drag_filter[0]
-    if current is not None and alive(current):
-        return
-    for old in app.findChildren(QtCore.QObject, "groomlabDragScroll"):
-        try:
-            app.removeEventFilter(old)
-            old.deleteLater()
-        except RuntimeError:
-            pass
-    _drag_filter[0] = _DragScroll(app)
-    app.installEventFilter(_drag_filter[0])
-
-
-_drag_filter = [None]
+    drag = getattr(area, "_drag_scroll", None)
+    if drag is None or not alive(drag):
+        drag = area._drag_scroll = _DragScroll(area)
+    drag.watch(area)
 
 
 # -- Maya quitting -------------------------------------------------------------------------------

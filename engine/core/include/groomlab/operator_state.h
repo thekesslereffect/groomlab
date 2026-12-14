@@ -80,6 +80,9 @@ struct ClumpState {
     // start from (so they turn with the scalp).
     std::vector<Vec3f> centerNormals;
     std::shared_ptr<const std::vector<std::uint32_t>> assigned;
+    // Soft borders (Clump version 6): per strand the float bits of its share of its pull
+    // (ClumpInputs::borders). Null: none.
+    std::shared_ptr<const std::vector<std::uint32_t>> borders;
     std::vector<std::size_t> centerGuides;  // per center: its index among the centers input's guides
     // A Clump of centersFrom pick picks its centers among the strands it takes: the strand each
     // of those guides is (guide g: strand chosen[g]), when the choice is by roots alone (every
@@ -320,8 +323,9 @@ bool collideMeshPush(const ScalpMesh& mesh, Vec3f& p, float to, float maxDepth, 
 // The part lines a Part node with params `part` opens on `strands` (the strands it takes) on
 // `scalp`: with partsFrom auto the ones findAutoParts finds there (parts.h), else `painted` (the
 // groom's "parts" external). What PartOp opens, for a host drawing a selected Part's parts. Null
-// without any.
-PartsPtr partLinesFor(const ParamSet& part, const StrandSet& strands, const ScalpMesh& scalp, const PartsPtr& painted);
+// without any. `version`: the node's (from 4 found with the flow gathered at the roots).
+PartsPtr partLinesFor(const ParamSet& part, const StrandSet& strands, const ScalpMesh& scalp, const PartsPtr& painted,
+                      int version);
 // The part lines a Part of partsFrom auto found in the strands it took for `output` (its last
 // result, or what the graph handed on of it with no strand hidden), into *lines: null when it
 // found none (or had no scalp) and handed its strands on as they came. A host opening the parts
@@ -518,5 +522,13 @@ inline constexpr double kJiggleBandsHz[] = {0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0,
 double hairFrequencyHz(double lengthCm, double stiffness);
 // How many frames of `state`'s history a Jiggle with `params` reads.
 std::size_t jiggleFramesRead(const ParamSet& params, const JiggleState& state);
+
+// ---- Script -------------------------------------------------------------------------------------
+
+// A Script node (script_op.cpp) whose result has its input's very points and widths and whose
+// channels follow nothing of the strands' shapes (Script::readsShape): a GPU preview runs the
+// stages above it and hands its points on through it, its channels as its last evaluation wrote
+// them (as HairColor's). False for any other operator, and for a script that does not compile.
+bool scriptHandsPointsOn(const Operator& op);
 
 }  // namespace groomlab

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -78,5 +79,21 @@ NodeSearchWords nodeSearchWords(const std::string& specJson);
 // (2), its params (3), its about (4), anywhere (5; the name counts for each); -1 no match. An empty
 // search: 5.
 int nodeSearchRank(const std::string& text, const NodeSearchWords& words);
+
+// Find Command (every host's search over its commands, brushes and presets). How well `text`
+// matches `query` (0: not at all): 3 where it starts with the query, 2.5 where a word in it does,
+// 2 anywhere else in it, 1 holding the query's letters in order; a query of several words scores
+// its worst word. An empty query: 1. Case is ignored.
+double commandMatchScore(const std::string& query, const std::string& text);
+struct CommandEntry {
+    std::string label;   // "Export Alembic"
+    std::string detail;  // what it does (its tooltip)
+    bool brush = false;  // a brush (the rest: commands and presets)
+};
+constexpr std::size_t kCommandsShown = 12;
+// The entries Find Command lists for `query`, by their index in `entries`: the best matches first
+// (its label weighs 2, its detail 0.6; ties in list order), at most kCommandsShown. Nothing typed:
+// the first 4 brushes, then the first 6 others.
+std::vector<std::size_t> findCommandShown(const std::string& query, const std::vector<CommandEntry>& entries);
 
 }  // namespace groomlab

@@ -34,13 +34,9 @@ export function Hero() {
               Get GroomLab
               <ArrowRight aria-hidden="true" className="size-[18px]" strokeWidth={2.2} />
             </Link>
-            <a href="#try" className={cn(button.base, button.lg, button.outline)}>
-              <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5" fill="none">
-                <circle cx="10" cy="10" r="8.6" stroke="currentColor" strokeWidth="1.5" />
-                <path d="M8.3 6.9v6.2l5-3.1-5-3.1Z" fill="currentColor" />
-              </svg>
-              Try the node graph
-            </a>
+            <Link href="/docs/quick-start" className={cn(button.base, button.lg, button.outline)}>
+              Read the quick start
+            </Link>
           </div>
           <p className="rise mt-6 text-[13px] text-gl-ink-3" style={delay(0.22)}>
             Free and open source · Apache-2.0 ·{' '}

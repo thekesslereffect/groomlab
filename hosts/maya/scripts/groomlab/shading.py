@@ -42,6 +42,12 @@ def create_hair_shader(groom, name="groomHair", melanin=0.35, redness=0.2, from_
     and the app shade it (color_patterns.h's iridescentTint). An approximation: a
     ramp of five keys, the normal not leaned along the strand.
 
+    A FeatherColor with an underside adds the underside network: where the camera ray
+    meets a vane from below (the ray along each strand's root normal, which faces away
+    from the skin), the base color goes toward the under_color user data by the
+    under_mix user data (both per point), across a narrow smoothstep of the angle
+    (an aiRange: core's undersideWeight), as the viewport and the app shade it.
+
     The highlight is the groom's HairColor node's (hair_color_node: the one making the
     output; 0.3, 0.5 and 3 degrees without one), as the viewport shows it: its specular a
     strength whose default is Arnold's full specular tint, its roughness Arnold's roughness
@@ -146,6 +152,7 @@ def _look_signature(look):
     return json.dumps({
         "rgb": bool(look.get("colorsByRgb") or look.get("colorBlends")),
         "iridescent": [look.get("iridescenceColor"), look.get("iridescenceShift")] if look.get("iridescent") else None,
+        "underside": bool(look.get("underside")),
         "wet": bool(look.get("wet")),
         "dye": [_single(c) for c in look.get("dye") or [1.0, 1.0, 1.0]],
         "lobes": {k: _single(v) for k, v in (look.get("lobes") or {}).items()},
@@ -208,6 +215,8 @@ def _build_hair_shader(groom, name, melanin, redness, from_groom):
         cmds.setAttr(shader + ".specularTint", tint, tint, tint, type="double3")
         cmds.setAttr(shader + ".roughness", lobes["roughness"])
         cmds.setAttr(shader + ".shift", lobes["shift"])
+    if rgb and look.get("underside"):
+        _underside_network(hair, look)  # FeatherColor's underside: the vane seen from below
     if iridescent is not None:
         _iridescence_network(hair, iridescent, tint)  # structural color: the RGB's look
     if rgb:
@@ -427,6 +436,50 @@ def iridescent_tint(color, shift, grazing):
     as the viewport and the app shade it)."""
     import groomlab_core
     return tuple(groomlab_core.iridescent_tint([float(c) for c in color[:3]], float(shift), float(grazing)))
+
+
+def _underside_network(hair, look):
+    """An aiStandardHair's base color mixed toward FeatherColor's under color (the under_color
+    user data, per point) by its under_mix (per point) times how far the camera ray meets the
+    vane from below: the ray against the strand's root normal (root_normal user data, away from
+    the skin), smoothstep from -band to band (an aiRange; core's undersideWeight)."""
+    band = _single(look.get("undersideBand", groomlab_core.UNDERSIDE_BAND))
+    ray = cmds.shadingNode("aiStateVector", asUtility=True, name=hair + "_underside_ray")
+    variables = cmds.attributeQuery("variable", node=ray, listEnum=True)[0].split(":")
+    cmds.setAttr(ray + ".variable", variables.index("Rd"))  # the ray's direction
+    normal = cmds.shadingNode("aiUserDataColor", asUtility=True, name=hair + "_underside_normal")
+    cmds.setAttr(normal + ".attribute", "root_normal", type="string")
+    cmds.setAttr(normal + ".default", 0.0, 1.0, 0.0, type="double3")
+    dot = cmds.shadingNode("aiDot", asUtility=True, name=hair + "_underside_facing")
+    cmds.connectAttr(ray + ".outValue", dot + ".input1")
+    cmds.connectAttr(normal + ".outColor", dot + ".input2")
+    # The ray along the normal (its cosine above 0): the vane seen from below.
+    side = cmds.shadingNode("aiRange", asUtility=True, name=hair + "_underside_side")
+    for channel in "RGB":
+        cmds.connectAttr(dot + ".outValue", side + ".input" + channel)
+    cmds.setAttr(side + ".inputMin", -band)
+    cmds.setAttr(side + ".inputMax", band)
+    cmds.setAttr(side + ".outputMin", 0.0)
+    cmds.setAttr(side + ".outputMax", 1.0)
+    cmds.setAttr(side + ".smoothstep", True)
+    mix = cmds.shadingNode("aiUserDataFloat", asUtility=True, name=hair + "_under_mix")
+    cmds.setAttr(mix + ".attribute", "under_mix", type="string")
+    cmds.setAttr(mix + ".default", 0.0)
+    amount = cmds.shadingNode("multiplyDivide", asUtility=True, name=hair + "_underside_amount")
+    cmds.connectAttr(side + ".outColorR", amount + ".input1X")
+    cmds.connectAttr(mix + ".outValue", amount + ".input2X")
+    color = cmds.shadingNode("aiUserDataColor", asUtility=True, name=hair + "_under_color")
+    cmds.setAttr(color + ".attribute", "under_color", type="string")
+    cmds.setAttr(color + ".default", *groomlab_core.DEFAULT_HAIR_COLOR, type="double3")
+    base = cmds.listConnections(hair + ".baseColor", source=True, destination=False, plugs=True)
+    blend = cmds.shadingNode("blendColors", asUtility=True, name=hair + "_underside_base")
+    cmds.connectAttr(color + ".outColor", blend + ".color1")
+    if base:
+        cmds.connectAttr(base[0], blend + ".color2")
+    else:
+        cmds.setAttr(blend + ".color2", *cmds.getAttr(hair + ".baseColor")[0], type="double3")
+    cmds.connectAttr(amount + ".outputX", blend + ".blender")
+    cmds.connectAttr(blend + ".output", hair + ".baseColor", force=True)
 
 
 def _iridescence_network(hair, params, specular_tint):

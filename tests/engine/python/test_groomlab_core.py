@@ -6,6 +6,7 @@ import json
 import math
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 
@@ -709,6 +710,14 @@ class GraphTest(SceneMixin, unittest.TestCase):
         self.assertTrue(edit.connect_by_hand("g", "c", "centers"))
         self.assertEqual(json.loads(edit.to_json())["nodes"][1]["params"]["clumpBy"], "centers")
         self.assertFalse(edit.connect_by_hand("g", "c", "centers"))  # already taking them
+        # Taken away by hand: nothing linked, it picks its own again (clumpBy count); plain disconnect
+        # leaves it.
+        self.assertTrue(edit.disconnect_by_hand("c", "centers"))
+        self.assertEqual(json.loads(edit.to_json())["nodes"][1]["params"]["clumpBy"], "count")
+        self.assertFalse(edit.disconnect_by_hand("c", "centers"))
+        self.assertTrue(edit.connect_by_hand("g", "c", "centers"))
+        self.assertTrue(edit.disconnect("c", "centers"))
+        self.assertEqual(json.loads(edit.to_json())["nodes"][1]["params"]["clumpBy"], "centers")
         # From a Guides node (through a curve node after it too): each clump along its guide.
         for source in ("guides", "wave"):
             edit = gl.GraphEdit(json.dumps({"version": 1, "nodes": [
@@ -1367,7 +1376,8 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
             "nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "guides", "type": "Guides"},
                       {"name": "scatter", "type": "Scatter", "params": {"density": 600.0}},
                       {"name": "interpolate", "type": "Interpolate"},
-                      {"name": "part", "type": "Part", "params": {"partsFrom": "auto"}}, {"name": "output", "type": "Output"}],
+                      {"name": "part", "type": "Part", "version": 3, "params": {"partsFrom": "auto"}},
+                      {"name": "output", "type": "Output"}],
             "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},
                             {"from": "scatter", "to": "interpolate", "input": "strands"},
                             {"from": "guides", "to": "interpolate", "input": "guides"},
@@ -1389,7 +1399,7 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
         on_guides = gl.load_graph_json({
             "version": 1,
             "nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "guides", "type": "Guides"},
-                      {"name": "find", "type": "Part", "params": {"partsFrom": "auto", "strength": 0.0}},
+                      {"name": "find", "type": "Part", "version": 3, "params": {"partsFrom": "auto", "strength": 0.0}},
                       {"name": "scatter", "type": "Scatter", "params": {"density": 600.0}},
                       {"name": "interpolate", "type": "Interpolate"},
                       {"name": "part", "type": "Part"}, {"name": "output", "type": "Output"}],
@@ -1405,6 +1415,23 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
         opened = on_guides.graph.part_lines(on_guides.nodes_by_name["part"], ctx)
         self.assertIsInstance(found, gl.PartLines)
         self.assertEqual(opened.content_hash(), found.content_hash())
+        # A Part 4 set to auto after Interpolate (issue 168) finds them where the strands it takes
+        # split (the flow gathered at the roots), as Interpolate makes them with none.
+        after = gl.load_graph_json({
+            "version": 1,
+            "nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "guides", "type": "Guides"},
+                      {"name": "scatter", "type": "Scatter", "params": {"density": 600.0}},
+                      {"name": "interpolate", "type": "Interpolate"},
+                      {"name": "part", "type": "Part", "params": {"partsFrom": "auto"}}, {"name": "output", "type": "Output"}],
+            "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},
+                            {"from": "scatter", "to": "interpolate", "input": "strands"},
+                            {"from": "guides", "to": "interpolate", "input": "guides"},
+                            {"from": "scalp", "to": "interpolate", "input": "scalp"},
+                            {"from": "interpolate", "to": "part", "input": "strands"},
+                            {"from": "part", "to": "output", "input": "strands"}],
+            "output": "output"})
+        split = gl.PartLines(gl.auto_parts(interpolated, head, 90.0, 0.15, 0.25, True, True), head)
+        self.assertEqual(after.graph.part_lines(after.nodes_by_name["part"], ctx).content_hash(), split.content_hash())
 
     def test_flow(self):
         flow = gl.FlowSet()
@@ -1730,6 +1757,19 @@ class ExtrasTest(SceneMixin, unittest.TestCase):
             shutil.rmtree(folder, ignore_errors=True)
         with self.assertRaises(ValueError):
             gl.bake_scalp_textures(strands, self.scalp)  # no UVs
+        # The cards' coverage error: a score per card, the groom's, the worst first, the text hosts show.
+        coverage = gl.measure_card_coverage(cards, strands)
+        self.assertEqual(len(coverage.cards), cards.card_count)
+        self.assertEqual(coverage.views, 13)
+        self.assertEqual(len(gl.card_coverage_views()), 13)
+        self.assertTrue(0.0 < coverage.total.iou <= 1.0)
+        self.assertAlmostEqual(coverage.cards[0].error, 1.0 - coverage.cards[0].iou, places=6)
+        self.assertEqual(sorted(coverage.worst), list(range(cards.card_count)))
+        self.assertTrue(gl.card_coverage_matches(coverage, cards))
+        self.assertIn("Coverage", gl.card_coverage_text(cards, coverage))
+        self.assertEqual(json.loads(gl.card_coverage_json(cards, coverage, 2))["cards"], cards.card_count)
+        self.assertEqual(len(gl.card_coverage_color(0.9)), 3)
+        self.assertGreater(len(gl.card_fit_distances(strands, cards)), 0)
         # Cards through the graph: EvalContext.build_cards.
         doc = gl.load_graph_json(LOOK_GRAPH)
         doc.add_node("cards", "Cards")
@@ -1879,6 +1919,61 @@ class ReferenceGuidesTest(unittest.TestCase):
                     down += 1
             self.assertGreater(down, 0.6 * len(guides))
             self.assertIn("melanin", out["look"])
+            baked = gl.guides_from_reference(scalp, [{"image": path, "camera": cam}], guide_count=80, symmetry="none",
+                                             max_length=1.2, bake_curls=True)
+            self.assertGreater(len(baked["guides"]), 5)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_synthhair_run_prepared_for_the_artists_install(self):
+        # (GroomLab ships none of SynthHair: a stand-in clone, the commands built, what they write named.)
+        folder = tempfile.mkdtemp(prefix="groomlab_synthhair_")
+        try:
+            clone = os.path.join(folder, "synth-hair")
+            os.makedirs(clone)
+            self.assertNotEqual(gl.synthhair_install(clone)["problem"], "")  # (no inference_folder.py)
+            open(os.path.join(clone, "inference_folder.py"), "w").close()
+            self.assertIn("Python", gl.synthhair_install(clone)["problem"])
+            self.assertEqual(gl.synthhair_install(clone, python=sys.executable)["problem"], "")
+            photo = os.path.join(folder, "front.tga")
+            gl.write_tga(photo, 4, 4, 3, bytes(48))
+            run = gl.prepare_synthhair_run(clone, photo, device="cpu", python=sys.executable)
+            self.assertEqual([c[7] for c in run["commands"]], ["hf:attributes", "hf:matte"])
+            self.assertTrue(os.path.isfile(os.path.join(run["input"], "photo.tga")))
+            self.assertTrue(run["orientation"].endswith("synthhair/front/output/2d_orientation/photo.png"))
+            self.assertNotEqual(gl.synthhair_run_problem(run["orientation"], run["matte"]), "")
+            self.assertRaises(ValueError, gl.prepare_synthhair_run, folder, photo)
+            self.assertEqual(run["cwd"], clone.replace("\\", "/"))
+            self.assertEqual(run["env"], {})  # (the artist's clone: run as it is)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_synthhair_setup_planned_and_finished(self):
+        # Install SynthHair (no download here): its steps planned in a given folder, then finished
+        # once a stand-in clone is in place; a run then uses its environment.
+        folder = tempfile.mkdtemp(prefix="groomlab_synthhair_setup_")
+        try:
+            self.assertIn("CC BY-NC", gl.synthhair_licence_notice())
+            setup = gl.prepare_synthhair_setup(folder, nvidia=0)
+            self.assertEqual(setup["device"], gl.synthhair_default_device() if sys.platform == "darwin" else "cpu")
+            self.assertEqual(setup["env"]["HF_HOME"], folder.replace("\\", "/") + "/models")
+            labels = [s["label"] for s in setup["steps"]]
+            self.assertTrue(labels[0].startswith("Downloading uv"))
+            self.assertIn("models", labels[-1])
+            self.assertNotEqual(gl.finish_synthhair_setup(setup["folder"], setup["repo"], setup["device"]), "")
+            open(os.path.join(setup["repo"], "inference_folder.py"), "w").close()
+            venv = os.path.join(setup["repo"], ".venv", "Scripts" if os.name == "nt" else "bin")
+            os.makedirs(venv)
+            open(os.path.join(venv, "python.exe" if os.name == "nt" else "python"), "w").close()
+            self.assertEqual(gl.finish_synthhair_setup(setup["folder"], setup["repo"], setup["device"]), "")
+            install = gl.synthhair_install(setup["repo"])
+            self.assertEqual(install["problem"], "")
+            self.assertEqual(install["device"], setup["device"])
+            photo = os.path.join(folder, "side.tga")
+            gl.write_tga(photo, 4, 4, 3, bytes(48))
+            run = gl.prepare_synthhair_run(setup["repo"], photo)
+            self.assertEqual(run["env"]["HF_HOME"], setup["env"]["HF_HOME"])
+            self.assertEqual(run["commands"][0][-1], setup["device"])
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 

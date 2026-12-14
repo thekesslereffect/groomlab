@@ -42,7 +42,33 @@ SCRIPT_WORDS = [
     ("tip", "The strand's last point"),
     ("pointCount", "The strand's points"),
     ("pointP", "The point as it came in"),
+    ("neighborsFound", "How many neighbors the strand's query found (the header's \"neighbors\")"),
+    ("neighborCount", "The query's count: bounds a loop, for $i in 0 .. neighborCount { }"),
+    ("nearestDistance", "Root distance to the nearest neighbor"),
+    ("neighborSpacing", "Mean root distance to the neighbors found"),
+    ("neighborDensity", "Core strands per unit area around the root"),
 ]
+
+
+def neighbors_text(definition):
+    """The header's neighbor query as the form shows it: its count (or count param), "" none."""
+    query = definition.get("neighbors")
+    if not isinstance(query, dict):
+        return ""
+    return str(query.get("count", 8))
+
+
+def with_neighbors(data, text):
+    """`data` with its neighbor query's count from the form's text ("" removes the query; its
+    other fields kept)."""
+    text = text.strip()
+    if not text:
+        data.pop("neighbors", None)
+        return data
+    query = dict(data.get("neighbors") or {})
+    query["count"] = int(text) if text.lstrip("-").isdigit() else text
+    data["neighbors"] = query
+    return data
 
 
 def script_completions(params=()):
@@ -376,6 +402,11 @@ class ScriptNodePanel(QtWidgets.QWidget):
         version = QtWidgets.QSpinBox()
         version.setRange(1, 1000000)
         version.setValue(int(definition.get("version", 1) or 1))
+        neighbors = QtWidgets.QLineEdit(neighbors_text(definition))
+        neighbors.setObjectName("scriptNodeNeighbors")
+        neighbors.setPlaceholderText("none")
+        neighbors.setToolTip("How many nearby strands each strand reads (1 to 32, or an int param's name): the "
+                             "header's \"neighbors\" query, for neighborPoint, neighborMean... Empty: none")
         writes_row = QtWidgets.QHBoxLayout()
         written = list(definition.get("writes") or [])
         writes = {}
@@ -389,7 +420,7 @@ class ScriptNodePanel(QtWidgets.QWidget):
         channels.setPlaceholderText("channels it writes, e.g. mask, kinked")
         writes_row.addWidget(channels, 1)
         for name, widget in (("Label", label), ("Category", category), ("Description", description), ("Author", author),
-                             ("Id", node_id), ("Version", version)):
+                             ("Id", node_id), ("Version", version), ("Neighbors", neighbors)):
             form.addRow(name, widget)
         form.addRow("Writes", writes_row)
         layout.addLayout(form)
@@ -444,7 +475,7 @@ class ScriptNodePanel(QtWidgets.QWidget):
         layout.addLayout(buttons)
 
         self.fields = {"label": label, "category": category, "description": description, "author": author,
-                       "id": node_id, "version": version, "writes": writes, "channels": channels, "params": params,
+                       "id": node_id, "version": version, "neighbors": neighbors, "writes": writes, "channels": channels, "params": params,
                        "add": add, "remove": remove, "script": script, "errors": errors, "status": status,
                        "save": save, "save_new": save_new, "done": done}
         # Live: the header and table after a pause; the script after its own (CodeEdit's commit).
@@ -452,7 +483,7 @@ class ScriptNodePanel(QtWidgets.QWidget):
         self.timer.setSingleShot(True)
         self.timer.setInterval(300)
         self.timer.timeout.connect(self.check)
-        for widget in (label, description, author, node_id, channels):
+        for widget in (label, description, author, node_id, channels, neighbors):
             widget.textEdited.connect(lambda _t: self.timer.start())
         category.currentTextChanged.connect(lambda _t: self.timer.start())
         version.valueChanged.connect(lambda _v: self.timer.start())
@@ -492,6 +523,7 @@ class ScriptNodePanel(QtWidgets.QWidget):
         writes = [w for w in WRITES if f["writes"][w].isChecked()]
         writes += ["channel." + c.strip() for c in f["channels"].text().split(",") if c.strip()]
         data["writes"] = writes
+        with_neighbors(data, f["neighbors"].text())
         data["script"] = f["script"].toPlainText()
         return data
 

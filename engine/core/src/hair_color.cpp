@@ -185,6 +185,17 @@ float packWetLook(float iridescence, float wetness) {
     return kWetPacked + std::round(std::clamp(wetness, 0.0f, 1.0f) * 1000.0f) + 0.5f * std::clamp(iridescence, 0.0f, 1.0f);
 }
 
+float undersideWeight(float facing) {
+    // smoothstep(-band, band, -facing): GLSL's, aiRange's with smoothstep on, Blender's Map Range.
+    const float t = std::clamp((-facing + kUndersideBand) / (2.0f * kUndersideBand), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+std::array<float, 3> undersideColor(const std::array<float, 3>& top, const std::array<float, 3>& under, float mix, float facing) {
+    const float w = std::clamp(mix, 0.0f, 1.0f) * undersideWeight(facing);
+    return {top[0] + (under[0] - top[0]) * w, top[1] + (under[1] - top[1]) * w, top[2] + (under[2] - top[2]) * w};
+}
+
 std::array<float, 3> meanHairAppearance(const float* rgb, std::size_t count, std::size_t stride, std::size_t samples) {
     if (!rgb || count == 0) return {0.5f, 0.5f, 0.5f};
     const std::size_t step = std::max<std::size_t>(1, count / std::max<std::size_t>(1, samples));

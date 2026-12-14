@@ -80,7 +80,7 @@
     uint4 gField;        // mapped params 0 to 2, a word each (the mode in the top two bits: 0 the number, 1 per strand, 2 per point; the offset in gFields below), w: where the stage's table of the others' words is in gFields, plus 1 (0: none)
     uint4 gAux;          // offsets into gAux0 and gAux1 (words), by node
     uint4 gDispatch;     // x: the groups in a row of the dispatch (threadIndex)
-    float4 gValue2;      // more numbers (Clump: strengthRandom, volumizeRandom, copyAmount; FieldCS: min, max)
+    float4 gValue2;      // more numbers (Clump: strengthRandom, volumizeRandom, copyAmount, tipContinuity; FieldCS: min, max)
     uint4 gFlag2;        // more switches (Clump: flatDirection's bits; Interpolate: x, write the influence)
     uint4 gRamp2;        // a second profile (Clump's volumizeProfile), as gRamp
     uint4 gTable2;       // x: its table's offset
@@ -2586,7 +2586,9 @@ void ShareCS(uint3 id : SV_DispatchThreadID) {
 // the root; past the center's tip, on along its last way; 0: fit, each point by its share of the
 // strand's length, laid along the center's whole length; 2 nearest, the center's nearest point
 // walked along it), gFlag.z: flatten (0 surface, 1 random, 2 direction); gValue2: strengthRandom
-// (field 4), volumizeRandom (5) (fields 2-5 per strand, each strand's own); gFlag2.xyz: flatDirection's bits; the profile, and volumizeProfile (the lock's
+// (field 4), volumizeRandom (5), .w tipContinuity (6; fields 2-6 per strand, each strand's own):
+// past the center's tip on along that share of its bend and twist (version 5: tipWalkTo; 0, and
+// before version 5, straight on along its last way); gFlag2.xyz: flatDirection's bits; the profile, and volumizeProfile (the lock's
 // radius along it) the second. The strand's numbers: unused, its spot in the lock (angle and radius as fractions). A
 // negative strength repels (look_ops.cpp repelled), off the skin where the root normals' block
 // says the root is on it (w 1).
@@ -2700,12 +2702,225 @@ float3 flattened(float3 p, float3 center, Frame fr, float2 thin, float w, float 
     return center + offset;
 }
 
+// ---- Past a center's tip: on along its bend and twist (Clump version 5, tipContinuity) ----------
+//
+// A strand longer than its center (keepLength, pastTip extend) lies past the center's tip on a
+// continuation of it that turns as the center turned toward its tip, rather than straight on along
+// its last segment: a coil keeps coiling, a wave keeps its waves in phase, a hook keeps hooking, a
+// straight center stays straight (issue #170). The center's turning is read as its bend at each
+// sample in a frame carried along it without spin (parallel transport): two numbers a sample, a
+// curvature signal that a helix turns round at a steady rate, a planar wave swings to and fro on
+// one line, a steady bend holds. Over its last TIP_HISTORY samples (every second one where a center
+// has more than twice that: a stride that also evens out a polyline's corners), the signal is
+// matched against itself `lag` samples back (each lag, the last max(lag, TIP_MATCH) samples against
+// as many lag before, a turn of the frame allowed: a helix matches at lag 1, a wave at its
+// wavelength or half of it; the signal smoothed 1 2 1 for the match, so a sample's noise picks no
+// lag); the smallest lag matching within TIP_LAG_SLACK of the best is the period it repeats. Its
+// template, the last period of the signal averaged with the periods before it over at least
+// TIP_SPAN samples (so a sample's noise is not repeated with it), is stepped on from the tip a
+// period at a time, turned each period as the frame turned (a helix's twist). A center whose
+// signal repeats at no lag (a match leaving more than TIP_NOT_PERIODIC of it) goes on with its
+// mean bend of the last TIP_MATCH samples, turning as it did a sample; one too coarse to read
+// (turning about TIP_COARSE a point on average or more: aliased, its bends faded out) or of under
+// four points, straight on. tipContinuity (a strand's `amount`, 0-1) takes that share of each bend,
+// the template's turn a period kept (a coil looser, a wave lower, in phase; 0: straight on). The walk steps a sample's length at a time from the tip, the center's
+// frame (the lock's disk, the ribbon's thin way) carried along it the same way.
+#define TIP_HISTORY 64
+#define TIP_MATCH 16
+#define TIP_SPAN 4
+#define TIP_NOT_PERIODIC 0.3f
+#define TIP_LAG_SLACK 0.02f
+#define TIP_COARSE 0.5f  // (the sine of a 30 degree turn: read in full under 0.4, not over 0.6)
+#define TIP_STEPS 4096  // (past that many steps beyond the tip: straight on)
+struct TipWalk {
+    float3 p, before;   // the walk's point and the one a step back
+    float3 t, tBefore;  // the way of the step to it (at the tip: the center's last segment's), and the one before
+    float3 n, nBefore;  // the center's frame normal carried along, at p and a step back
+    float3 u;           // the bend's frame (transported along t)
+    float2 spin, turned;  // the frame's turn a period (a unit complex), and as far as the period stepped
+    uint lag;           // the period, in steps
+    float h, done;      // the step, the walk's length past the tip so far
+    uint steps;
+};
+// The walk's template (tipWalkStart), one period of bends in (u, t x u): the thread's own, a
+// strand's walk at a time (each kernel walks one). Not an array handed to tipWalkTo: DirectX 11
+// (FXC's copy of an array parameter, inlined into the strand's loop) read it at a step's index
+// wrong, its walks off by whole units past coiled centers' tips (a period of more than one
+// sample), where OpenGL and the CPU agreed.
+static float2 sTipPeriod[TIP_HISTORY / 2];
+float2 cmul(float2 x, float2 y) { return float2(x.x * y.x - x.y * y.y, x.x * y.y + x.y * y.x); }
+float2 cconj(float2 x) { return float2(x.x, -x.y); }
+// v (square to t) carried from way t to way t2 by the least rotation between them.
+float3 transported(float3 v, float3 t, float3 t2) {
+    const float c = dot(t, t2);
+    float3 r = c > -0.999f ? v - (t + t2) * (dot(v, t2) / (1.0f + c)) : v;
+    r = r - t2 * dot(r, t2);
+    return dot(r, r) > 1e-12f ? normalized(r) : anyPerpendicular(t2);
+}
+// The bend from way t to way t2 in the frame (u, t x u): its sine's components.
+float2 tipBend(float3 t, float3 u, float3 t2) {
+    const float3 bend = t2 - t * dot(t, t2);
+    return float2(dot(bend, u), dot(bend, cross(t, u)));
+}
+// Bend i of `count` smoothed 1 2 1 (the ends as they are). (A macro: FXC unrolls no loop over an
+// array handed to a function, nor indexes one held in a struct.)
+#define TIP_SMOOTHED(i) ((i) == 0u || (i) + 1u >= count ? bends[i] : bends[(i) - 1u] * 0.25f + bends[i] * 0.5f + bends[(i) + 1u] * 0.25f)
+// The curve a walk goes on from: its points, the last its tip.
+interface ITipCurve {
+    uint samples();
+    float3 point(uint k);
+}
+// Center c's samples.
+struct CenterTip : ITipCurve {
+    uint c;
+    uint samples() { return clumpSamples(); }
+    float3 point(uint k) { return centerPoint(c, k); }
+}
+// Point i of `points` read every `stride` samples back from the curve's tip (the last, the tip).
+float3 tipPoint<C : ITipCurve>(C curve, uint i, uint points, uint stride) { return curve.point(curve.samples() - 1u - stride * (points - 1u - i)); }
+// The walk at the curve's tip (its frame normal there `normal`: any where none is used), its
+// template into sTipPeriod (one period of bends, in (u, t x u)), `amount` of its turning (0-1).
+TipWalk tipWalkStart<C : ITipCurve>(C curve, float3 normal, float amount) {
+    TipWalk w = {};
+    const uint samples = curve.samples();
+    for (uint k = 0u; k < uint(TIP_HISTORY / 2); ++k) sTipPeriod[k] = float2(0.0f, 0.0f);
+    const float3 tip = curve.point(samples - 1u);
+    w.p = tip;
+    w.before = tip;
+    w.lag = 1u;
+    w.spin = float2(1.0f, 0.0f);
+    w.turned = float2(1.0f, 0.0f);
+    w.t = normalized(tip - curve.point(samples - 2u));
+    const float3 across = normal - w.t * dot(normal, w.t);
+    w.n = dot(across, across) > 1e-12f ? normalized(across) : anyPerpendicular(w.t);
+    w.tBefore = w.t;
+    w.nBefore = w.n;
+    w.u = anyPerpendicular(w.t);
+    // The center read every `stride` samples back from its tip: point i of `points`, the last the tip.
+    const uint stride = samples > 2u * TIP_HISTORY + 1u ? 2u : 1u;
+    const uint points = (samples - 1u) / stride + 1u;
+    w.h = len3(tip - curve.point(samples - 2u));
+    if (points < 4u) return w;  // (no bend to read: straight on, a last segment a step)
+    const uint count = min(points - 2u, uint(TIP_HISTORY));  // the bends read (joints)
+    const uint first = points - 1u - count;                   // the first one's point
+    float2 bends[TIP_HISTORY];
+    float3 t = normalized(tipPoint(curve, first, points, stride) - tipPoint(curve, first - 1u, points, stride));
+    float3 u = anyPerpendicular(t);
+    float chords = 0.0f, turning = 0.0f;
+    for (uint i = 0u; i < count; ++i) {
+        const uint at = first + i;  // the joint's point: the chord on from it
+        const float3 d = tipPoint(curve, at + 1u, points, stride) - tipPoint(curve, at, points, stride);
+        chords += len3(d);
+        const float3 t2 = normalized(d);
+        bends[i] = tipBend(t, u, t2);
+        turning += sqrt(dot(bends[i], bends[i]));
+        u = transported(u, t, t2);
+        t = t2;
+    }
+    // Too coarse to read (turning about TIP_COARSE a point on average or more: a polyline of a few
+    // points over a coil, its bends aliased): its bends faded out over TIP_COARSE +- 0.1, straight
+    // on past that (a fade, not a cut, so a rounding never flips a strand between the two).
+    const float read = clamp((TIP_COARSE + 0.1f - turning / float(count)) / 0.2f, 0.0f, 1.0f) * clamp(amount, 0.0f, 1.0f);
+    w.h = chords / float(count);
+    if (read <= 0.0f) return w;
+    // The lag the signal repeats at best: the smallest within TIP_LAG_SLACK of the best match (a
+    // coil matches at every lag a whole turn, a wave at each of its wavelengths; and lags as good to
+    // a rounding are picked alike on every backend). Two passes: the best match, then that lag.
+    float best = 3.0e38f;
+    float2 match = float2(1.0f, 0.0f);
+    const uint lags = min(count / 2u, uint(TIP_HISTORY / 2));
+    for (uint pass = 0u; pass < 2u; ++pass) {
+        const float enough = best + TIP_LAG_SLACK;
+        for (uint lag = 1u; lag <= lags; ++lag) {
+            const uint span = min(max(lag, uint(TIP_MATCH)), count - lag);
+            float2 cross2 = float2(0.0f, 0.0f);
+            float energy = 0.0f;
+            for (uint i = count - span; i < count; ++i) {
+                const float2 y = TIP_SMOOTHED(i), x = TIP_SMOOTHED(i - lag);
+                cross2 += cmul(cconj(x), y);
+                energy += dot(y, y) + dot(x, x);
+            }
+            const float left = energy > 1e-14f ? (energy - 2.0f * sqrt(dot(cross2, cross2))) / energy : 0.0f;
+            if (pass == 0u) {
+                best = min(best, left);
+            } else if (left <= enough) {
+                w.lag = lag;
+                match = cross2;
+                break;
+            }
+        }
+    }
+    uint periods = max(1u, uint(TIP_SPAN) / w.lag);
+    if (best > TIP_NOT_PERIODIC) {  // no period: the mean bend, turning as it did a sample
+        w.lag = 1u;
+        const uint span = min(uint(TIP_MATCH), count - 1u);
+        match = float2(0.0f, 0.0f);
+        for (uint i = count - span; i < count; ++i) match += cmul(cconj(TIP_SMOOTHED(i - 1u)), TIP_SMOOTHED(i));
+        periods = span;
+    }
+    const float m = sqrt(dot(match, match));
+    w.spin = m > 1e-20f ? match / m : float2(1.0f, 0.0f);
+    periods = min(periods, count / w.lag);
+    // The template: the last period, the ones before turned on to it and averaged in.
+    for (uint k = 0u; k < w.lag; ++k) {
+        float2 sum = float2(0.0f, 0.0f), turn = float2(1.0f, 0.0f);
+        for (uint q = 0u; q < periods; ++q) {
+            sum += cmul(bends[count - w.lag + k - q * w.lag], turn);
+            turn = cmul(turn, w.spin);
+        }
+        sTipPeriod[k] = sum * (read / float(periods));
+    }
+    // On from the tip: the bend frame carried from the last chord's way to the last segment's.
+    w.u = transported(u, t, w.t);
+    w.h = chords / float(count);  // (a step a bend: a chord's length)
+    return w;
+}
+#undef TIP_SMOOTHED
+// The walk taken on to `past` beyond the tip (never back): the point there and the center's frame.
+void tipWalkTo(inout TipWalk w, float past, out float3 at, out Frame fr) {
+    while (w.done < past && w.h > 0.0f) {
+        w.before = w.p;
+        w.tBefore = w.t;
+        w.nBefore = w.n;
+        float3 t2 = w.t;
+        if (w.steps < uint(TIP_STEPS)) {
+            const uint k = w.steps % w.lag;
+            if (k == 0u) w.turned = cmul(w.turned, w.spin);
+            float2 b = cmul(sTipPeriod[k], w.turned);
+            const float s = sqrt(dot(b, b));
+            if (s > 0.95f) b = b * (0.95f / s);
+            t2 = normalized(w.t * sqrt(1.0f - dot(b, b)) + w.u * b.x + cross(w.t, w.u) * b.y);
+            w.u = transported(w.u, w.t, t2);
+            w.n = transported(w.n, w.t, t2);
+        }
+        w.t = t2;
+        w.p = w.p + t2 * w.h;
+        w.done += w.h;
+        ++w.steps;
+    }
+    const float f = w.h > 0.0f ? clamp(1.0f - (w.done - past) / w.h, 0.0f, 1.0f) : 1.0f;
+    at = w.before + (w.p - w.before) * f;
+    Frame a, b;
+    a.t = w.tBefore;
+    a.n = w.nBefore - w.tBefore * dot(w.nBefore, w.tBefore);
+    a.n = dot(a.n, a.n) > 1e-12f ? normalized(a.n) : anyPerpendicular(a.t);
+    a.b = cross(a.t, a.n);
+    b.t = w.t;
+    b.n = w.n;
+    b.b = cross(b.t, b.n);
+    fr = frameBetween(a, b, f);
+}
+
 // Strand s clumped into gOut (a strand a thread); whether it is to be walked along the pull's
 // shape after (keepLength version 4, gValue.w 2: ClumpWalkCS's keepLengthAlongPull).
+// Soft borders (Clump version 6, gTable2.z 1): past the strands' centers gAux0 holds each strand's
+// share of its pull (word gStrandCount + s, a float 0-1: smoothstep(0, borderSoftness, how far in
+// from its clump's border it is rooted)), so the strands near a border stay loose between clumps.
 bool clumpStrand(uint s) {
     if (s >= gStrandCount) return false;
     const uint begin = strandBegin(s), n = strandCountOf(s);
     const uint c = gAux0.Load(s * 4);
+    const float edgePull = gTable2.z != 0u ? asfloat(gAux0.Load((gStrandCount + s) * 4)) : 1.0f;
     [branch] if (n > 0) storePoint(gOut, begin, loadPoint(begin));
     if (c == 0xffffffffu) {
         for (uint i = 1; i < n; ++i) storePoint(gOut, begin + i, loadPoint(begin + i));
@@ -2812,8 +3027,14 @@ bool clumpStrand(uint s) {
             if (b > 1e-6f) lockWay = blended / b;
         }
     }
-    // pastTip extend: past the center's tip, on along its last segment's way.
+    // pastTip extend: past the center's tip, on along its last segment's way; version 5 (gValue2.w
+    // 1), on along its bend and twist (tipWalkTo, started at the first point past it).
     const float3 tipWay = normalized(centerPoint(c, samples - 1) - centerPoint(c, samples - 2));
+    const float continuity = clamp(fieldAt(6, gValue2.w, s, 0), 0.0f, 1.0f);  // (tipContinuity)
+    const bool curvedPast = continuity > 0.0f && samples >= 3u;
+    const bool framed = lockRadius > 0.0f || shaped;
+    TipWalk tip = {};
+    bool tipStarted = false;
     float arc = 0.0f;  // the strand's length up to point i, as it came
     uint k = 0;        // the center's sample at or before it
     float3 previous = loadPoint(begin);
@@ -2829,7 +3050,7 @@ bool clumpStrand(uint s) {
         if (raw < 0.0f && repelRadius > 0.0f) {
             moved = repelled(p, c, centerLength, arc, min(-raw, 1.0f), repelRadius, rootOffset, angle, skin, t);
         } else {
-            const float w = clamp(raw, 0.0f, 1.0f);
+            const float w = clamp(raw, 0.0f, 1.0f) * edgePull;
             float f = 0.0f;
             if (nearest) {
                 centerNearestFrom(c, p, 3.0f * step, k, f);
@@ -2842,18 +3063,33 @@ bool clumpStrand(uint s) {
                 centerSampleAt(c, along, k, f);
             }
             float3 at = centerPoint(c, k) * (1.0f - f) + centerPoint(c, k + 1) * f;
-            if (extend && arc > centerLength) at = at + tipWay * (arc - centerLength);  // pastTip extend
+            Frame pastFrame = {};
+            bool past = false;
+            if (extend && arc > centerLength) {  // pastTip extend
+                if (curvedPast) {
+                    if (!tipStarted) {
+                        CenterTip center;
+                        center.c = c;
+                        tip = tipWalkStart(center, framed ? centerFrame(c, samples - 1).n : float3(0.0f, 0.0f, 0.0f), continuity);
+                        tipStarted = true;
+                    }
+                    tipWalkTo(tip, arc - centerLength, at, pastFrame);
+                    past = true;
+                } else {
+                    at = at + tipWay * (arc - centerLength);
+                }
+            }
             if (lockRadius > 0.0f) {
                 // A fixed spot in the lock's disk, in the center's frame there (between samples), the
                 // disk as wide there as volumizeProfile says (and no thinner than its hair packs).
-                const Frame fr = frameBetween(centerFrame(c, k), centerFrame(c, k + 1), f);
+                const Frame fr = past ? pastFrame : frameBetween(centerFrame(c, k), centerFrame(c, k + 1), f);
                 const float ri = max(r * profile2Along(along, i), packed * d.z);
                 const float3 target = at + ((fr.n * (ri * lockWay.x) + fr.b * (ri * lockWay.y)) + fr.t * 0.0f);
                 moved = p + (target - p) * w;
                 if (shaped) moved = flattened(moved, at, fr, thin, w, flatness);
             } else {
                 moved = p + (at - p) * w;
-                if (shaped) moved = flattened(moved, at, frameBetween(centerFrame(c, k), centerFrame(c, k + 1), f), thin, w, flatness);
+                if (shaped) moved = flattened(moved, at, past ? pastFrame : frameBetween(centerFrame(c, k), centerFrame(c, k + 1), f), thin, w, flatness);
             }
         }
         if (repelling) {
@@ -2898,7 +3134,7 @@ void ClumpWalkCS(uint3 id : SV_DispatchThreadID) {
     if (s >= gStrandCount) return;
     const uint begin = strandBegin(s), n = strandCountOf(s);
     if (gAux0.Load((gFlag2.y + s) * 4) != 0u) {
-        keepLengthAlongPull(begin, n);
+        keepLengthAlongPull(begin, n, clamp(fieldAt(6, gValue2.w, s, 0), 0.0f, 1.0f));
         return;
     }
     for (uint i = 0; i < n; ++i) storePoint(gOut, begin + i, pulledPoint(begin + i));
@@ -2909,7 +3145,9 @@ void ClumpWalkCS(uint3 id : SV_DispatchThreadID) {
 // The strand at [begin, begin + n) as a pull left it in gAux0, walked from its root along that
 // shape into gOut (ClumpWalkCS): each next point the segment's length (as it came in, gIn) from
 // the point before, toward where the pulled polyline is as far along it as the strand's own length
-// to that point (past the shape's end: on along its last segment). Every point keeps to the shape the profile asks for,
+// to that point (past the shape's end: on along its last segment; Clump version 5, `continuity`
+// (tipContinuity) of the way the shape bent and twisted toward its end, tipWalkStart: a pull that left the shape shorter than
+// the strand, its own way and the center's apart, no longer ends it straight). Every point keeps to the shape the profile asks for,
 // so a clump gathers as tightly as its profile says, and each segment keeps its length: pulled
 // sideways, the strand ends a little farther back along the clump. (keepLengthOf, each segment
 // the pull's way by index, starts lagging along the clump where the pull lengthened the strand and
@@ -2921,11 +3159,21 @@ void ClumpWalkCS(uint3 id : SV_DispatchThreadID) {
 #define PULL_BEHIND 32
 float3 pulledPoint(uint p) { return asfloat(gAux0.Load3(p * 12)); }
 #define PULLED_POINT(j) pulledPoint(begin + (j))
-void keepLengthAlongPull(uint begin, uint n) {
+// The pulled shape of the strand at [begin, begin + n).
+struct PulledTip : ITipCurve {
+    uint begin, n;
+    uint samples() { return n; }
+    float3 point(uint k) { return pulledPoint(begin + k); }
+}
+void keepLengthAlongPull(uint begin, uint n, float continuity) {
     if (n == 0) return;
     storePoint(gOut, begin, pulledPoint(begin));  // the root stays
     if (n < 2) return;
+    const bool curvedPast = continuity > 0.0f && n >= 4u;
+    TipWalk tip = {};
+    bool tipStarted = false;
     float3 rebuilt = loadPoint(begin), before = rebuilt;
+    float3 aimed = pulledPoint(begin);  // the target the point before was walked toward
     uint m = 0;          // the pulled shape's segment the walk is on (its last: on past its end too)
     float base = 0.0f;   // the pulled shape's length to point m
     float s = 0.0f;      // the strand's own length to point i
@@ -2947,13 +3195,29 @@ void keepLengthAlongPull(uint begin, uint n) {
         }
         const float3 fallback = i > 1u ? rebuilt - before : loadPoint(begin + 1) - loadPoint(begin);
         float3 target;
+        bool chord = false;  // (the segment laid the continuation's way from the target before)
         if (base + span >= s) {
             target = span > 0.0f ? a + (b - a) * (max(s - base, 0.0f) / span) : a;
+        } else if (curvedPast) {  // past the shape's end (on its last segment): on as it bent
+            if (!tipStarted) {
+                PulledTip pulled;
+                pulled.begin = begin;
+                pulled.n = n;
+                tip = tipWalkStart(pulled, float3(0.0f, 0.0f, 0.0f), continuity);
+                tipStarted = true;
+            }
+            Frame unused;
+            tipWalkTo(tip, s - base - span, target, unused);
+            // Each segment the continuation's chord over it, from the target before: not toward
+            // the target from the point (a tight bend's target can lie nearer the lagging point
+            // than a segment, its way there turning on a rounding).
+            chord = true;
         } else {
             const float3 way = keepSegment(float3(0, 0, 0), b - a, 1.0f, fallback);
             target = b + way * (s - base - span);
         }
-        const float3 next = keepSegment(rebuilt, target - rebuilt, length, b - a);
+        const float3 next = keepSegment(rebuilt, chord ? target - aimed : target - rebuilt, length, b - a);
+        aimed = target;
         storePoint(gOut, begin + i, next);
         before = rebuilt;
         rebuilt = next;
@@ -3348,6 +3612,39 @@ void NoisePointsCS(uint3 id : SV_DispatchThreadID) {
 // else that many on the curve through them), walked along with its points (CurlCS); weighted, its
 // own axis is walked once before to its tip for the stretch. The GPU runs a Curl that adds no
 // points (look_chain.cpp).
+
+// sin and cos within an ulp or two of the CPU's (the core's, pm::) at any angle a curl winds to:
+// a GPU's own lose accuracy as the angle grows (Intel's, on DirectX 11 and OpenGL alike, are off
+// by enough at a winding's hundred radians to move a weighted or coiled curl's points a
+// millimetre and turn its tangents 0.007). Cephes' sinf and cosf: the angle less a whole number
+// of quarter turns (pi / 2 in three parts, each product with the count exact), then their
+// polynomials on the rest.
+void sinCosAccurate(float x, out float s, out float c) {
+    PRECISE float k = round(x * 0.636619772367581343f);
+    PRECISE float r0 = x - k * 1.5703125f;
+    PRECISE float r1 = r0 - k * 4.837512969970703125e-4f;
+    PRECISE float r = r1 - k * 7.54978995489188216e-8f;
+    PRECISE float z = r * r;
+    PRECISE float sp = (-1.9515295891e-4f * z + 8.3321608736e-3f) * z - 1.6666654611e-1f;
+    PRECISE float sn = r + r * z * sp;
+    PRECISE float cp = (2.443315711809948e-5f * z - 1.388731625493765e-3f) * z + 4.166664568298827e-2f;
+    PRECISE float cs = 1.0f - 0.5f * z + z * z * cp;
+    const int q = int(k) & 3;
+    s = q == 0 ? sn : q == 1 ? cs : q == 2 ? -sn : -cs;
+    c = q == 0 ? cs : q == 1 ? -sn : q == 2 ? -cs : sn;
+}
+float sinAccurate(float x) {
+    __target_switch { case cpp: return sin(x); default: break; }  // (the CPU: the core's, pm::)
+    float s, c;
+    sinCosAccurate(x, s, c);
+    return s;
+}
+float cosAccurate(float x) {
+    __target_switch { case cpp: return cos(x); default: break; }  // (the CPU: the core's, pm::)
+    float s, c;
+    sinCosAccurate(x, s, c);
+    return c;
+}
 
 #define CURL_GAUSS0 0.211324865f  // two-point Gauss on [0, 1]
 #define CURL_GAUSS1 0.788675135f
@@ -4185,7 +4482,7 @@ CurlSkip curlSkipNear(CurlPlan p, float turns, float along, float lock) {
     if (start < 1.0f || curlDraw(window, CURL_SALT_SKIP_HIT) >= p.skipChance) return k;
     const float u = (x - m) + more;
     k.share = smoothstepStd(0.0f, 1.0f, u / CURL_SKIP_EDGE) * smoothstepStd(0.0f, 1.0f, (1.0f - u) / CURL_SKIP_EDGE) * lock;
-    k.bow = sin(0.5f * kTwoPi * u);
+    k.bow = sinAccurate(0.5f * kTwoPi * u);
     k.start = curlAngleAtTurns(start, p.frequency, p.phase, p.flip);
     k.toward = k.start + CURL_SKIP_SPREAD * (2.0f * curlDraw(window, CURL_SALT_SKIP_TOWARD) - 1.0f);
     return k;
@@ -4284,16 +4581,16 @@ float curlSkippedReachShare(CurlPlan p, float ds, CurlTurn a, float lock0, CurlT
 float3 curlOffsetOf(Frame fr, CurlTurn c, float plane, uint key) {
     if (gFlag.x == 0u || gFlag.x == 3u) {
         const float flat = curlFlatness(), hand = curlHand(key);
-        if (flat == 0.0f && hand > 0.0f) return fr.n * (c.r * cos(c.angle)) + fr.b * (c.r * sin(c.angle));
+        if (flat == 0.0f && hand > 0.0f) return fr.n * (c.r * cosAccurate(c.angle)) + fr.b * (c.r * sinAccurate(c.angle));
         // Flattened: each turn an ellipse, its long axis turned toward the strand's plane by the
         // flatness (at 1 a wave in that plane, as a wave's); wound left: the other way round.
         const float turn = plane * flat;
-        const float3 across = fr.n * cos(turn) + fr.b * sin(turn), side = fr.b * cos(turn) - fr.n * sin(turn);
-        return across * (c.r * cos(c.angle)) + side * (c.r * (1.0f - flat) * hand * sin(c.angle));
+        const float3 across = fr.n * cosAccurate(turn) + fr.b * sinAccurate(turn), side = fr.b * cosAccurate(turn) - fr.n * sinAccurate(turn);
+        return across * (c.r * cosAccurate(c.angle)) + side * (c.r * (1.0f - flat) * hand * sinAccurate(c.angle));
     }
     // A wave or zigzag in the plane at the strand's angle about it.
-    const float3 across = fr.n * cos(plane) + fr.b * sin(plane);
-    return across * (c.r * (gFlag.x == 1u ? sin(c.angle) : zigzagWave(c.angle)));
+    const float3 across = fr.n * cosAccurate(plane) + fr.b * sinAccurate(plane);
+    return across * (c.r * (gFlag.x == 1u ? sinAccurate(c.angle) : zigzagWave(c.angle)));
 }
 
 // ---- Curl keeping the hair's length (keepLength: gValue2.z 1) ------------------------------------
@@ -4332,7 +4629,7 @@ float curlRateAt(float t, float w, float frequency, float spacing, uint key, flo
 // wave's or zigzag's (its one way across) the rate of r times its wave there.
 float curlRunSquared(float r, float rp, float rate, float angle) {
     if (gFlag.x == 1u) {
-        const float o = rp * sin(angle) + r * rate * cos(angle);
+        const float o = rp * sinAccurate(angle) + r * rate * cosAccurate(angle);
         return o * o;
     }
     if (gFlag.x == 2u) {
@@ -4344,7 +4641,7 @@ float curlRunSquared(float r, float rp, float rate, float angle) {
     const float q = 1.0f - curlFlatness();
     if (q < 1.0f) {
         // An ellipse's: its long way's and its short way's (q of it) parts.
-        const float a = rp * cos(angle) - r * rate * sin(angle), b = rp * sin(angle) + r * rate * cos(angle);
+        const float a = rp * cosAccurate(angle) - r * rate * sinAccurate(angle), b = rp * sinAccurate(angle) + r * rate * cosAccurate(angle);
         return a * a + q * q * (b * b);
     }
     return rp * rp + r * rate * (r * rate);

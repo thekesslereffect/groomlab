@@ -220,6 +220,11 @@ struct HairLook {
     bool iridescent = false;
     std::array<float, 3> iridescenceColor{0.05f, 0.55f, 0.2f};
     float iridescenceShift = 0.3f;
+    // Whether a FeatherColor making the output gives the feathers an underside (its underStrength
+    // above 0, or a map): the strands then carry export_view.h's kUnderColorChannels and
+    // kUnderMixChannel, and the hosts' hair shading picks by the side of the vane seen
+    // (hair_color.h undersideWeight; create_hair_shader's underside network).
+    bool underside = false;
     // Whether a color node makes the output (HairColor, Bands, FeatherColor): the strands' RGB
     // (a hair color, hair_color.h: HairColor's pigment and dye already in it) is then the hair's
     // color, as create_hair_shader gives it to aiStandardHair as its base color over no melanin;
@@ -495,6 +500,11 @@ public:
     // Other meshes for ColliderMesh nodes, by name; a null mesh removes the name.
     void setMeshes(std::map<std::string, MeshPtr> meshes);
     void setMesh(const std::string& name, MeshPtr mesh);
+    // Scene curves for ImportCurves nodes of source "scene", by name (GroomData::sceneCurves); a
+    // null or empty set removes the name.
+    void setSceneCurves(std::map<std::string, GuidesPtr> curves);
+    void setSceneCurve(const std::string& name, GuidesPtr curves);
+    const std::map<std::string, GuidesPtr>& sceneCurves() const { return data_.sceneCurves; }
     // The scalp's earlier frames (Jiggle); null: none. Each frame holds the points of the scalp
     // joined with the other scalps (joinedScalp: every scalp's own earlier points, so hair on a
     // moving other scalp jiggles too), or the groom's own scalp's alone (the other scalps then
@@ -705,10 +715,13 @@ public:
     // copy of the graph at the node's density (one per density), thinned to its maxStrands
     // (thinStrandsById), carried to the scalp now while following. A node whose strands did not
     // change hands the same pointer again. Hosts make the mesh of them (buildStrandMesh, and
-    // strandMeshPoints while strandMeshTopologyKey stays). Throws as the graph does; empty without a
-    // graph. releaseStrandMeshes drops the copies.
+    // strandMeshPoints while strandMeshTopologyKey stays). A node making tubes evaluates only what
+    // feeds its guides input (its options' tubes; no strands: an empty set). `tubesOnly`: only the
+    // nodes making tubes (a view whose strands are kept: a stroke the host previews, whose tubes
+    // still follow the brush). Throws as the graph does; empty without a graph.
+    // releaseStrandMeshes drops the copies.
     using StrandMeshSource = groomlab::StrandMeshSource;
-    std::vector<StrandMeshSource> evaluateStrandMeshes(double seconds);
+    std::vector<StrandMeshSource> evaluateStrandMeshes(double seconds, bool tubesOnly = false);
     void releaseStrandMeshes();
     // ToMesh node `node`'s UV layout as last applied (its uvApplied, meshUvLayoutFromJson), with
     // each of `strands`' values of the attributes it orders a UDIM layout by: the upstream nodes'
@@ -794,7 +807,8 @@ public:
     HairLook hairLook() const;
     // The look as JSON for hosts (Maya's groomLabGraphStats -hairLook, Blender's evaluate): the
     // HairLook's fields (node, specular, roughness, specularRandom, roughnessRandom, tilt, dye,
-    // colorsByRgb, colorBlends, iridescent, iridescenceColor, iridescenceShift, wet),
+    // colorsByRgb, colorBlends, iridescent, iridescenceColor, iridescenceShift, underside, wet;
+    // undersideBand: hair_color.h kUndersideBand),
     // "lobes" (hair_color.h hairLobes: specularTint, roughness, azimuthalRoughness, ior, shift), and
     // the params of the nodes it comes from, inner ones with their compound's exposed params set
     // (graph_io.h paramsJson): "hairColorParams" and "renderDataParams" (the first HairColor and

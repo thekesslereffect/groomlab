@@ -1,0 +1,65 @@
+{
+  "glnode": 1,
+  "id": "groomlab.tiger_stripes",
+  "version": 1,
+  "label": "Tiger Stripes",
+  "category": "Scripts",
+  "description": "Dark stripes across the coat that fork and wander, darkest toward the tips, as on a tiger. Colors only: put it after HairColor (an orange coat: high redness, low melanin).",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [
+    {
+      "name": "strands",
+      "type": "Strands"
+    }
+  ],
+  "output": {
+    "name": "out",
+    "type": "Strands"
+  },
+  "params": [
+    {
+      "name": "stripeColor",
+      "type": "color",
+      "label": "Stripe Color",
+      "default": [
+        0.035,
+        0.025,
+        0.02
+      ],
+      "description": "The stripes' color"
+    },
+    {
+      "name": "stripes",
+      "type": "number",
+      "default": 14.0,
+      "min": 0,
+      "softMax": 30,
+      "description": "Stripes across the scalp's V",
+      "label": "Stripes"
+    },
+    {
+      "name": "warp",
+      "type": "number",
+      "default": 0.25,
+      "min": 0,
+      "softMax": 1,
+      "description": "How much the stripes wander",
+      "label": "Warp"
+    },
+    {
+      "name": "stripeWidth",
+      "type": "number",
+      "default": 0.35,
+      "min": 0,
+      "max": 1,
+      "description": "How wide a stripe is",
+      "label": "Stripe Width"
+    }
+  ],
+  "writes": [
+    "color"
+  ],
+  "script": "# Tiger Stripes: a sine across the scalp's V, its phase warped by fractal noise so the\n# stripes fork and wander; the dark shows from a third along each strand, as on fur.\nper strand {\n    $s = sin((v + $warp * (fbm([u * 3, v * 3, 0], 4) - 0.5)) * $stripes * 6.2832);\n    $dark = smoothstep($s, 1 - 2 * $stripeWidth, 1 - 2 * $stripeWidth + 0.15);\n}\nper point {\n    color = mix(color, $stripeColor, $dark * smoothstep(t, 0.15, 0.4));\n}\n"
+}

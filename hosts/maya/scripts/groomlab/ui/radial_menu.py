@@ -618,14 +618,6 @@ def pick_group(name):
                  warning=False)
 
 
-def show_group(name, visible):
-    """A guide group of the current groom shown or hidden (the Guides panel's eye)."""
-    from groomlab import guides
-    guides.show_guide_group(_groom(), name, visible)
-    _refresh_groups_panel()
-    messages.say("%s %s" % (name, "shown" if visible else "hidden"), warning=False)
-
-
 def _ring(entries, slots=8):
     out = []
     for entry in entries:

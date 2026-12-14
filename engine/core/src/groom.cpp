@@ -59,6 +59,14 @@ void setMeshExternals(ExternalInputs& externals, const std::map<std::string, Mes
     }
 }
 
+std::string sceneCurvesExternal(const std::string& name) { return "curves:" + name; }
+
+void setSceneCurveExternals(ExternalInputs& externals, const std::map<std::string, GuidesPtr>& curves) {
+    for (const auto& [name, set] : curves) {
+        if (set && !set->empty()) externals.set(sceneCurvesExternal(name), set, set->contentHash());
+    }
+}
+
 void setControlExternals(ExternalInputs& externals, const std::map<std::string, float>& controls) {
     for (const auto& [name, value] : controls) {
         externals.set(controlInputName(name), constantField(value), hashFloat(hash64(0xC7), value));

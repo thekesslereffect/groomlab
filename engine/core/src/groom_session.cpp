@@ -460,6 +460,26 @@ void foldCompoundTimes(const GraphEdit::FlatCompounds& flat, std::map<std::strin
     }
     for (const auto& [compound, ms] : sums) times[compound] = ms;
 }
+// The notes Cards nodes left on the last card evaluation (`cards`: a triangle budget's, a thinned
+// bake's) joined to the view's, by node: the view's evaluation never builds cards, so they are not
+// there. Each part once (the view's own notes for the node are on the card evaluation too).
+void addCardNotes(const GraphDocument* cards, std::map<std::string, std::string>& notes) {
+    if (!cards) return;
+    const auto& cardNotes = cards->graph.lastNotes();
+    for (const auto& [name, id] : cards->nodesByName) {
+        const auto it = cardNotes.find(id);
+        if (it == cardNotes.end() || cards->graph.node(id).typeName() != "Cards") continue;
+        std::string& note = notes[name];
+        for (std::size_t start = 0; start <= it->second.size();) {
+            const std::size_t end = std::min(it->second.find("; ", start), it->second.size());
+            const std::string part = it->second.substr(start, end - start);
+            if (!part.empty() && note.find(part) == std::string::npos) note += (note.empty() ? "" : "; ") + part;
+            start = end + 2;
+        }
+        if (note.empty()) notes.erase(name);
+    }
+}
+
 void foldCompoundNotes(const GraphEdit::FlatCompounds& flat, std::map<std::string, std::string>& notes) {
     std::map<std::string, std::string> joined;
     for (const auto& [compound, output] : flat.output) {
@@ -1157,6 +1177,20 @@ void GroomSession::setMeshes(std::map<std::string, MeshPtr> meshes) {
     data_.meshes = std::move(meshes);
 }
 
+void GroomSession::setSceneCurves(std::map<std::string, GuidesPtr> curves) {
+    for (auto it = curves.begin(); it != curves.end();) it = it->second && !it->second->empty() ? std::next(it) : curves.erase(it);
+    if (curves == data_.sceneCurves) return;
+    data_.sceneCurves = std::move(curves);
+}
+
+void GroomSession::setSceneCurve(const std::string& name, GuidesPtr curves) {
+    if (curves && !curves->empty()) {
+        data_.sceneCurves[name] = std::move(curves);
+    } else {
+        data_.sceneCurves.erase(name);
+    }
+}
+
 void GroomSession::setMesh(const std::string& name, MeshPtr mesh) {
     if (mesh) {
         data_.meshes[name] = std::move(mesh);
@@ -1566,6 +1600,7 @@ void GroomSession::fillExternals(ExternalInputs& externals) const {
         setGroomExternals(externals, scalp_, guides_, activeHierarchy_, parts_, flow_);
     }
     setMeshExternals(externals, data_.meshes);          // "mesh:<name>" for ColliderMesh nodes
+    setSceneCurveExternals(externals, data_.sceneCurves);  // "curves:<name>" for ImportCurves nodes
     // The driver curves as bound and as they are now, in the space the graph evaluates in (on the
     // rest pose while following), for DriveGuides nodes. Their anchors are on the scalp before any
     // subdivision (cageScalp_: its faces whatever the level), and so is their carry.
@@ -1920,6 +1955,23 @@ const ViewResult& GroomSession::evaluate(const ViewRequest& request) {
             }
             out.strands = previousStrands;
             out.follow = previousFollow;
+            // ToMesh nodes making tubes follow their guides though the strands are kept (a stroke
+            // the host previews): theirs made again, the other nodes' meshes as they were.
+            if (request.wantStrandMeshes && !out.strandMeshes.empty()) {
+                const std::vector<StrandMeshSource> tubes = evaluateStrandMeshes(request.time, true);
+                if (!tubes.empty()) {
+                    std::vector<StrandMeshSource> meshes = out.strandMeshes;
+                    for (StrandMeshSource& m : meshes) {
+                        for (const StrandMeshSource& t : tubes) {
+                            if (t.node == m.node) m = t;
+                        }
+                    }
+                    if (!sameStrandMeshes(meshes, out.strandMeshes)) {
+                        out.strandMeshes = std::move(meshes);
+                        ++out.versions.strandMeshes;
+                    }
+                }
+            }
         } catch (const std::exception& e) {
             failure_ = std::current_exception();
             errors.push_back(e.what());
@@ -2441,7 +2493,7 @@ MeshUvLayout GroomSession::meshUvLayout(const std::string& node, const StrandSet
     return layout;
 }
 
-std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(double seconds) {
+std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(double seconds, bool tubesOnly) {
     std::vector<StrandMeshSource> out;
     if (!doc_ || !parsed_) return out;
     // The nodes making the output (a compound's inner ones are left out: their paths have a '/').
@@ -2470,12 +2522,16 @@ std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(d
     for (const std::string& name : names) {
         const NodeId id = parsed_->nodesByName.at(name);
         const StrandMeshSettings settings = strandMeshSettings(parsed_->graph.node(id).params());
-        const float density = settings.density > 0.0f ? settings.density : 1.0f;
+        const bool tubes = settings.options.make == StrandMeshOptions::Make::Tubes;
+        if (tubesOnly && !tubes) continue;
+        // (Tubes: the guides, whatever the density: the first density's copy of the graph.)
+        const float density = tubes ? (docs.empty() ? (meshDocs_.empty() ? 1.0f : meshDocs_.begin()->first) : docs.begin()->first)
+                                    : settings.density > 0.0f ? settings.density : 1.0f;
         auto doc = docs.find(density);
         if (doc == docs.end()) {
             auto old = meshDocs_.find(density);
             std::unique_ptr<GraphDocument> made;
-            if (old != meshDocs_.end()) {
+            if (old != meshDocs_.end() && old->second) {
                 made = std::move(old->second);
             } else {
                 made = std::make_unique<GraphDocument>(parsed_->clone());
@@ -2488,6 +2544,24 @@ std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(d
         // Cards (the Cards nodes upstream build them): only when the node may make a mesh of them.
         ctx.buildCards = settings.options.make == StrandMeshOptions::Make::Auto ||
                          settings.options.make == StrandMeshOptions::Make::Cards;
+        if (tubes) {
+            // Its tubes: the guides plugged into its guides input, carried as strands are. Its
+            // strands are not evaluated (the mesh is the guides' alone: quick enough to follow a
+            // stroke).
+            static const StrandsPtr kNoStrands = std::make_shared<const StrandSet>();
+            StrandMeshOptions options = settings.options;
+            const Graph& graph = doc->second->graph;
+            const NodeId at = doc->second->nodesByName.at(name);
+            NodeId src = 0;
+            std::size_t output = 0;
+            if (graph.inputSource(at, 1, &src, &output)) {
+                GuidesPtr guides = valueAs<GuidesPtr>(doc->second->graph.evaluateOutput(src, output, ctx));
+                if (following_ && followRest_ && scalp_) guides = carryGuides(guides, *followRest_, *scalp_);
+                options.tubes = std::move(guides);
+            }
+            out.push_back({name, kNoStrands, options});
+            continue;
+        }
         const StrandsPtr in = doc->second->graph.evaluateStrands(doc->second->nodesByName.at(name), ctx);
         // The same strands on the same scalps as last time: the same result (hosts keep their mesh).
         MeshMemo memo;
@@ -2510,6 +2584,10 @@ std::vector<GroomSession::StrandMeshSource> GroomSession::evaluateStrandMeshes(d
         if (memo.out && options.uv.mode != MeshUvLayout::Mode::Keep) options.uv = meshUvLayout(name, *memo.out);
         out.push_back({name, memo.out, options});
         memos[name] = std::move(memo);
+    }
+    if (tubesOnly) {  // (the other nodes' copies and memos kept for the next whole evaluation)
+        for (auto& [density, doc] : docs) meshDocs_[density] = std::move(doc);
+        return out;
     }
     meshDocs_ = std::move(docs);
     meshMemos_ = std::move(memos);
@@ -2866,6 +2944,8 @@ std::string GroomSession::hairLookJson() const {
                           {"iridescent", look.iridescent},
                           {"iridescenceColor", {look.iridescenceColor[0], look.iridescenceColor[1], look.iridescenceColor[2]}},
                           {"iridescenceShift", look.iridescenceShift},
+                          {"underside", look.underside},
+                          {"undersideBand", kUndersideBand},
                           {"wet", look.wet},
                           {"lobes",
                            {{"specularTint", lobes.specularTint},
@@ -2968,7 +3048,8 @@ HairLook GroomSession::hairLook() const {
                 look.iridescenceColor = {c.x, c.y, c.z};
                 look.iridescenceShift = static_cast<float>(p.getDouble("iridescenceShift"));
             }
-            look.colorsByRgb = true;  // a pattern, a down color, iridescence: RGB
+            if (on(p, "underStrength")) look.underside = true;
+            look.colorsByRgb = true;  // a pattern, a down color, iridescence, an underside: RGB
         }
         if (op.typeName() == "Bands") look.colorsByRgb = true;
         if (op.typeName() == "Wet" || (op.typeName() == "Attribute" && p.getString("name") == kWetnessChannel)) look.wet = true;
@@ -3404,6 +3485,7 @@ GroomStats GroomSession::stats() const {
         // Each compound as the one node hosts show (its nodes inline): their times summed, how
         // the last of them ran, their notes, its output node's channels.
         foldCompoundTimes(flat_, out.times);
+        addCardNotes(cardDoc_.get(), out.notes);
         foldCompoundNotes(flat_, out.notes);
         for (const auto& [compound, output] : flat_.output) {
             const std::string prefix = compound + "/";
@@ -3478,6 +3560,7 @@ std::vector<std::pair<std::string, std::string>> GroomSession::nodeNotes() const
         auto it = notes.find(id);
         if (it != notes.end()) byName[name] = it->second;
     }
+    addCardNotes(cardDoc_.get(), byName);
     foldCompoundNotes(flat_, byName);
     out.assign(byName.begin(), byName.end());
     return out;

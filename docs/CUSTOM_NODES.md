@@ -106,9 +106,11 @@ same bits: the goldens and PresetDigests are unchanged), with a script mode in i
   the run stops and the node errors ("the per point block ran past its budget..."), never a hang.
 
 What a script node cannot do: add or remove strands or points, or read other strands (neighbours:
-see the open questions). Not built yet: the GPU preview (a graph ending in a Script node is not a
-GPU chain, `findLookChain` says "Script, which the GPU does not run", and drags and brushing over
-it evaluate on the CPU), editing params in the app's editor, editing in Blender.
+see the open questions). Not built yet: scripts on the GPU (a Script node ends a GPU chain, and
+drags and brushing over it evaluate on the CPU), except that a script writing only colors or
+channels from nothing of the shapes (`Script::readsShape`) hands the GPU's points on as HairColor
+does (operator_state.h `scriptHandsPointsOn`; NEIGHBOR_QUERIES.md N4a). Also not built: editing
+params in the app's editor, editing in Blender.
 
 **How it runs:** `script::compile` makes the script two lists of the expression ops (one per
 block) with five ops of the script's own (`Load`, `Store`, `Jump`, `JumpIfZero`, `ScriptCall`) and
@@ -289,7 +291,10 @@ evaluates it: no library is read to open or render a groom.
   through the helper (`library_nodes`, `edit_graph` `add_node` with a `node:<id>` type and
   `update_library_node`); saving a compound as a node is Maya's and the app's for now.
 - Script nodes: **New Script Node** (Maya's Add Node menu, the app's canvas menu) adds one from
-  `scriptNodeTemplate`, wired after the selected node, and opens its editor. **Edit Node...**
+  `scriptNodeTemplate`, wired after the selected node, and opens its editor. Every host's node
+  search (Tab, right-click the canvas) has it too (Maya `SCRIPT_ENTRY`, the app's `script:new`,
+  Blender's `SCRIPT_ITEM`): there it goes where the search was opened, wired into the search's
+  wire if it has one. **Edit Node...**
   (right-click, its panel; double-click in the app) opens it again. Maya's editor is in the Graph
   Editor's side panel (`groomlab/ui/script_editor.py`, never a dialog): the header as a form
   (label, category, description, author, id, version, writes), the params as a table (name, type,
@@ -335,7 +340,13 @@ evaluates it: no library is read to open or render a groom.
 
 ## Open questions
 
-1. **Neighbour queries** (a script reading nearby strands): not in phase 2; next. See below.
+1. **Neighbour queries** (a script reading nearby strands): N1-N3 built 2026-12-06 (the header's
+   `"neighbors"` query, its lists kept and incremental runs, `"passes"`, point queries; Separate
+   and Stray Marker ship). N4a built (color-only scripts hand the GPU's points on); the rest of
+   N4 (a GPU script stage) is scoped and parked. The design:
+   [NEIGHBOR_QUERIES.md](NEIGHBOR_QUERIES.md) (a query the node declares in its header, in place
+   of the `neighbours(radius, count)` sketch below; script names spelled the American way,
+   `neighborPoint`). What it allows: below.
 
 ### What neighbour queries would allow
 

@@ -88,6 +88,7 @@ struct AlembicCurvesWriter::Impl {
         std::map<std::string, AbcG::OFloatGeomParam> pointChannels;  // and point channels (Options::pointChannels)
         bool hasColor = false;
         bool hasUVs = false;
+        CurveRefiner refiner;  // Options::refineAngle's, planned on the object's first frame
     };
     // The scales' mesh (writeFrame's scales), when the first frame had some.
     struct Scales {
@@ -119,6 +120,7 @@ struct AlembicCurvesWriter::Impl {
     // A curves object `curvesName` under `parent`.
     std::unique_ptr<Objects> makeObjects(Abc::OObject parent, const std::string& curvesName) {
         auto o = std::make_unique<Objects>();
+        o->refiner.setRefineAngle(options.refineAngle);
         o->curves = AbcG::OCurves(parent, curvesName, ts);
         o->ids = AbcG::OUInt64GeomParam(o->curves.getSchema().getArbGeomParams(), "strandId", false, AbcG::kUniformScope,
                                         1, ts);
@@ -333,9 +335,14 @@ void AlembicCurvesWriter::writeGroups(const std::vector<Group>& groups, const Sc
     ++d.frames;
 }
 
-void AlembicCurvesWriter::Impl::write(Objects& o, const StrandSet& input, const ScalpMesh* scalp, bool first,
+void AlembicCurvesWriter::Impl::write(Objects& o, const StrandSet& given, const ScalpMesh* scalp, bool first,
                                       const std::vector<Vec3f>* velocityValues) {
     Impl& d = *this;
+    // Points where the strands turn sharply (Options::refineAngle), the same on every frame, before
+    // any resampling (which then follows the round coil, not its corners).
+    StrandSet refined;
+    const StrandSet& input = o.refiner.apply(given, refined);
+    const bool refining = &input != &given;
     // Scaled or resampled for an importer: a copy; as they are: the strands themselves.
     const std::size_t points = o.pointsPerStrand >= 2 ? o.pointsPerStrand : d.options.pointsPerStrand;
     StrandSet adjusted;
@@ -347,6 +354,12 @@ void AlembicCurvesWriter::Impl::write(Objects& o, const StrandSet& input, const 
         keepRootWidthsPositive(adjusted, 1e-3f * d.options.scale);
     }
     const StrandSet& strands = adjust ? adjusted : input;
+    // The velocities refined as the points were (linear along each new segment).
+    std::vector<Vec3f> refinedVelocities;
+    if (refining && velocityValues && velocityValues->size() == given.pointCount()) {
+        refinedVelocities = refinePointValues(*velocityValues, o.refiner.plan());
+        velocityValues = &refinedVelocities;
+    }
     // Cd: the hair's appearance (no per-point colors or bounds: not written here).
     // Options::vertexData: Cd at every point (a tip blend's own colors where there are some).
     const bool perVertex = d.options.vertexData;
@@ -694,12 +707,13 @@ struct UnrealCurves {
     AbcG::OInt32GeomParam versionMajor, versionMinor, groupId, groomId, guide, clumpId;
     AbcG::OUInt32GeomParam idLow, idHigh;
     AbcG::OStringGeomParam groupName;
-    AbcG::OFloatGeomParam width, roughness, iridescence, ao;
+    AbcG::OFloatGeomParam width, roughness, iridescence, ao, underMix;
     AbcG::OV2fGeomParam rootUv;
-    AbcG::OV3fGeomParam color;
+    AbcG::OV3fGeomParam color, underColor;
     bool hasUv = false;
     bool hasColor = false;
     bool hasIridescence = false;
+    bool hasUnderside = false;
     bool iridescenceAo = false;
     bool hasRoughness = false;
     bool hasClumps = false;
@@ -716,6 +730,7 @@ struct UnrealCurves {
         : curves(parent, name, ts), hasUv(first.hasUVs()), hasColor(first.hasColors() || first.hasPointColors()),
           hasIridescence(!guides && first.pointChannel(kIridescenceChannel) != nullptr),
           iridescenceAo(iridescenceAsAo && hasIridescence),
+          hasUnderside(!guides && first.pointChannel(kUnderMixChannel) != nullptr),
           hasRoughness(first.strandChannel(kRoughnessChannel) != nullptr),
           hasClumps(first.strandChannel(kClumpIdChannel) != nullptr), isGuide(guides) {
         Abc::OCompoundProperty arb = curves.getSchema().getArbGeomParams();
@@ -739,6 +754,12 @@ struct UnrealCurves {
         // FeatherColor's iridescence per vertex: GroomLab's own attribute, and Unreal's AO when asked.
         if (hasIridescence) iridescence = AbcG::OFloatGeomParam(arb, "groom_iridescence", false, AbcG::kVertexScope, 1, ts);
         if (iridescenceAo) ao = AbcG::OFloatGeomParam(arb, "groom_ao", false, AbcG::kVertexScope, 1, ts);
+        // FeatherColor's underside per vertex (GroomLab's own attributes, for a material to pick by
+        // the vane's side: export_view.h kUnderColorChannels, kUnderMixChannel).
+        if (hasUnderside) {
+            underColor = AbcG::OV3fGeomParam(arb, "groom_under_color", false, AbcG::kVertexScope, 1, ts);
+            underMix = AbcG::OFloatGeomParam(arb, "groom_under_mix", false, AbcG::kVertexScope, 1, ts);
+        }
     }
 
     // `fixedGroup` < 0: each curve's group from the groupId channel; `firstId`: where groom_id starts.
@@ -834,6 +855,23 @@ struct UnrealCurves {
             iridescence.set(AbcG::OFloatGeomParam::Sample(sample, AbcG::kVertexScope));
             if (iridescenceAo) ao.set(AbcG::OFloatGeomParam::Sample(sample, AbcG::kVertexScope));
         }
+        if (hasUnderside) {
+            // A frame without the channels writes zeros (no underside).
+            std::array<const std::vector<float>*, 3> rgb{};
+            for (int k = 0; k < 3; ++k) rgb[static_cast<std::size_t>(k)] = view.pointChannel(kUnderColorChannels[k]);
+            const std::vector<float>* mix = view.pointChannel(kUnderMixChannel);
+            const bool all = rgb[0] && rgb[1] && rgb[2] && mix;
+            colors.assign(view.pointCount(), Imath::V3f(0.0f, 0.0f, 0.0f));
+            values.assign(view.pointCount(), 0.0f);
+            if (all) {
+                for (std::size_t i = 0; i < values.size(); ++i) {
+                    colors[i] = Imath::V3f((*rgb[0])[i], (*rgb[1])[i], (*rgb[2])[i]);
+                    values[i] = std::clamp((*mix)[i], 0.0f, 1.0f);
+                }
+            }
+            underColor.set(AbcG::OV3fGeomParam::Sample(Abc::V3fArraySample(colors), AbcG::kVertexScope));
+            underMix.set(AbcG::OFloatGeomParam::Sample(Abc::FloatArraySample(values), AbcG::kVertexScope));
+        }
     }
 };
 
@@ -857,10 +895,22 @@ struct UnrealGroomWriter::Impl {
     std::size_t frames = 0;
     bool iridescenceAo = false;
     UnrealSpace space;
+    // The strands' points where they turn sharply (setRefineAngle), writeFrame's and each group's
+    // by its id, planned on the first frame; the guides (what Unreal simulates) as they are.
+    float refineAngle = kDefaultRefineAngle;
+    CurveRefiner refiner;
+    std::map<int, CurveRefiner> groupRefiners;
 };
 
 void UnrealGroomWriter::setIridescenceAsAo(bool on) {
     if (impl_) impl_->iridescenceAo = on;
+}
+
+void UnrealGroomWriter::setRefineAngle(float degrees) {
+    if (!impl_) throw AlembicError("writer is closed");
+    if (impl_->frames > 0) throw AlembicError("the refine angle is set before the first frame");
+    impl_->refineAngle = degrees;
+    impl_->refiner.setRefineAngle(degrees);
 }
 
 void UnrealGroomWriter::setSourceSpace(const std::string& upAxis, double centimetersPerUnit) {
@@ -904,7 +954,8 @@ void UnrealGroomWriter::writeFrame(const StrandSet& strands, const StrandSet* gu
     Impl::Objects& o = *d.objects;
     if (d.frames > 0 && !o.strands) throw AlembicError("the groom was written in groups");
     try {
-        const ExportView view = describeExport(strands, scalp, kExportPointColors | kExportAppearanceColors);
+        StrandSet refined;
+        const ExportView view = describeExport(d.refiner.apply(strands, refined), scalp, kExportPointColors | kExportAppearanceColors);
         const StrandSet none;
         const ExportView guideView = describeExport(guides ? *guides : none, nullptr, kExportPointColors | kExportAppearanceColors);
         if (d.frames == 0) {
@@ -936,12 +987,21 @@ void UnrealGroomWriter::writeGroups(const std::vector<Group>& groups, const Scal
             }
             return nullptr;
         };
-        // Each group's strands and guides described once (the first frame's make the objects too).
+        // Each group's strands and guides described once (the first frame's make the objects too),
+        // the strands refined by the group's own plan (held here while the views point at them).
         std::vector<ExportView> strandViews, guideViews;
+        std::vector<StrandSet> refined;
         auto describeGroups = [&](auto&& groupOf) {
+            refined.resize(groupOf.size());
             for (std::size_t i = 0; i < groupOf.size(); ++i) {
                 const Group* g = groupOf[i];
-                strandViews.push_back(describeExport(g && g->strands ? *g->strands : none, scalp, kExportPointColors | kExportAppearanceColors));
+                const StrandSet* curves = &none;
+                if (g && g->strands) {
+                    auto it = d.groupRefiners.find(g->id);
+                    if (it == d.groupRefiners.end()) it = d.groupRefiners.emplace(g->id, CurveRefiner(d.refineAngle)).first;
+                    curves = &it->second.apply(*g->strands, refined[i]);
+                }
+                strandViews.push_back(describeExport(*curves, scalp, kExportPointColors | kExportAppearanceColors));
                 guideViews.push_back(describeExport(g && g->guides ? *g->guides : none, nullptr, kExportPointColors | kExportAppearanceColors));
             }
         };

@@ -308,6 +308,9 @@ MSyntax ExportAlembicCmd::newSyntax() {
     syntax.addFlag(kGuidePosesFlag, kGuidePosesFlagLong);
     syntax.addFlag(kDriverCurvesFlag, kDriverCurvesFlagLong);  // the driver curves (DriveGuides), as the groom reads them
     syntax.addFlag("-vel", "-velocities");  // each point's velocity (.velocities), for motion blur
+    // Points added where a strand turns more than this many degrees, so a tight coil renders
+    // round (export_view.h planCurveRefinement; 0 off). The guides and drivers keep their own.
+    syntax.addFlag("-rfa", "-refineAngle", MSyntax::kDouble);
     syntax.addFlag("-ue", "-unreal");
     // Unreal only: groom groups ("": one object, groom_group_id from the groupId channel;
     // "auto": by groupId, an object each; else by that channel), the feathers' shafts as
@@ -438,6 +441,10 @@ MStatus ExportAlembicCmd::doIt(const MArgList& args) {
         }
         options.vertexUVs = db.isFlagSet("-vuv");
         options.vertexData = db.isFlagSet("-vxd");
+        const double refineAngle = flagDouble(db, "-rfa", kDefaultRefineAngle);
+        if (!(refineAngle >= 0.0)) return fail(kName, "-refineAngle must be 0 (off) or more");
+        // The guides and drivers as they are: a cache read back (a guide cache, a simulation's start).
+        options.refineAngle = guides ? 0.0f : static_cast<float>(refineAngle);
         options.pointChannels = options.pointChannels || db.isFlagSet(kDriverCurvesFlag);  // the drivers' twist
         const bool adjusted = options.scale != 1.0f || options.pointsPerStrand != 0 || options.vertexUVs;
 
@@ -498,6 +505,7 @@ MStatus ExportAlembicCmd::doIt(const MArgList& args) {
             }
             engine.barbDensity = static_cast<float>(flagDouble(db, "-bd", 1.0));
             engine.barbWidthScale = static_cast<float>(flagDouble(db, "-bws", 1.0));
+            engine.refineAngle = options.refineAngle;
             if (!(engine.barbDensity > 0.0f && engine.barbDensity <= 1.0f)) return fail(kName, "-barbDensity must be above 0 and at most 1");
             if (!(engine.barbWidthScale > 0.0f)) return fail(kName, "-barbWidthScale must be positive");
             if (unreal) {
@@ -651,6 +659,8 @@ MSyntax ExportUsdCmd::newSyntax() {
     // The RenderMan procedural's primvars too (rman_*, hair_index: UsdCurvesWriter::Options::
     // rendermanLook), for GroomLab's RenderMan hair network in Maya's Hydra viewport.
     syntax.addFlag("-rm", "-renderman");
+    // Points added where a strand turns more than this many degrees (usd_writer.h; 0 off).
+    syntax.addFlag("-rfa", "-refineAngle", MSyntax::kDouble);
     return syntax;
 }
 
@@ -674,6 +684,8 @@ MStatus ExportUsdCmd::doIt(const MArgList& args) {
             options.metersPerUnit = 0.01;  // Maya's internal unit is the centimeter, whatever the UI unit
             options.upAxis = MGlobal::isZAxisUp() ? "Z" : "Y";
             if (!scalesMode(db, &options.scales)) return fail(kName, "-scales must be mesh, instancer, both or none");
+            options.refineAngle = static_cast<float>(flagDouble(db, "-rfa", kDefaultRefineAngle));
+            if (!(options.refineAngle >= 0.0f)) return fail(kName, "-refineAngle must be 0 (off) or more");
             SceneScales scales;
             options.prototypes = scales.lookup();  // the instancers' prototypes, as the scene has them
             if (db.isFlagSet("-rm")) {

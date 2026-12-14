@@ -1221,7 +1221,20 @@ TEST(Session, TheHairLookCarriesTheIridescenceAndWhetherColorIsRgb) {
         EXPECT_TRUE(look.colorsByRgb);  // a feather color: per point RGB
         EXPECT_FLOAT_EQ(look.iridescenceColor[2], 0.9f);
         EXPECT_FLOAT_EQ(look.iridescenceShift, -0.2f);
+        EXPECT_FALSE(look.underside);  // (its underStrength at 0)
         EXPECT_EQ(session.stats().colorNodes, (std::vector<std::string>{"feathers", "color"}));
+    }
+    {
+        // FeatherColor's underside: the hosts build their underside networks from the look.
+        GroomSession session(groomData(withNodes(R"({"name": "color", "type": "HairColor"})", "color",
+                                                 R"({"name": "feathers", "type": "FeatherColor", "params": {"underStrength": 0.5}})",
+                                                 "feathers")));
+        session.evaluate(ViewRequest{});
+        EXPECT_TRUE(session.hairLook().underside);
+        EXPECT_FALSE(session.hairLook().iridescent);
+        const nlohmann::json look = nlohmann::json::parse(session.hairLookJson());
+        EXPECT_TRUE(look.at("underside").get<bool>());
+        EXPECT_FLOAT_EQ(look.at("undersideBand").get<float>(), kUndersideBand);
     }
     {
         GroomSession session(groomData(withNodes(R"({"name": "color", "type": "HairColor"})", "color",

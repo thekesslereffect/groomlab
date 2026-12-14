@@ -536,7 +536,8 @@ def _per_strand(groom, foreign, graph, report):
 
 
 def median_strand_length(groom, sample=2000):
-    """The median length of a groom's strands as it renders (an Alembic export, read back)."""
+    """The median length of a groom's strands as it renders (an Alembic export, read back), as
+    the strands' own points have it: no points added where they turn sharply."""
     import os
     import shutil
     import tempfile
@@ -545,7 +546,7 @@ def median_strand_length(groom, sample=2000):
     folder = tempfile.mkdtemp(prefix="groomlab_length_")
     try:
         path = os.path.join(folder, "strands.abc")
-        groomlab.export_alembic(groom, path, scales="none")
+        groomlab.export_alembic(groom, path, scales="none", refine_angle=0.0)
         strands = groomlab_core.read_alembic_curves_at(path)
         step = max(1, strands.strand_count // sample)
         lengths = []

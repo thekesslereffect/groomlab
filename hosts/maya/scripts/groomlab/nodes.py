@@ -27,7 +27,6 @@ A node in an earlier directory hides one with the same id in a later one.
 """
 
 import json
-import os
 
 import groomlab_core
 

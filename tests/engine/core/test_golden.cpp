@@ -1105,8 +1105,20 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         "ExpressionClump.strengthRandom",
         // A comb's 180 degrees turns every strand onto the direction at any random share of them.
         "BendComb.randomness",
-        // Repelled points are pushed, not pulled into a lock or a ribbon.
-        "ClumpRepel.volumize", "ClumpRepel.flatness",
+        // Repelled points are pushed, not pulled into a lock or a ribbon, nor laid past a center's tip.
+        "ClumpRepel.volumize", "ClumpRepel.flatness", "ClumpRepel.tipContinuity",
+        // Its strength fed by a port: no strand pulled past a center's tip here.
+        "ExpressionClump.tipContinuity",
+        // Its strength fed by a port: no strand loosened at a border here. Feathers clump along
+        // their vanes, whose borders stay hard. Soft borders fade the pull, and a repel pulls none.
+        "ExpressionClump.borderSoftness", "PropagateClump.borderSoftness", "ClumpRepel.borderSoftness",
+        // Each clump's softness scaled down: nothing to scale at borderSoftness 0.
+        "Clump.borderSoftnessRandom", "ClumpRepel.borderSoftnessRandom", "ClumpFlat.borderSoftnessRandom",
+        "ClumpGuides.borderSoftnessRandom", "ClumpLocks.borderSoftnessRandom", "ClumpOwnCenters.borderSoftnessRandom",
+        "ClumpRegions.borderSoftnessRandom", "ClumpScatterCenters.borderSoftnessRandom",
+        "ClumpVariation.borderSoftnessRandom", "CurveProfile.borderSoftnessRandom",
+        "ExpressionClump.borderSoftnessRandom", "PropagateClump.borderSoftnessRandom",
+        "ToGuidesClump.borderSoftnessRandom", "ValueCount.borderSoftnessRandom",
         // Every strand's partner candidates lie within the radius at these roots' spacing
         // (TangleRadius's is tighter).
         "Tangle.radius",

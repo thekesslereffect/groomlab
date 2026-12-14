@@ -3659,6 +3659,16 @@ void NodeGraphView::openScriptEditor(const std::string& node) {
     written->setToolTip(tr("The outputs the script may assign"));
     layout->addWidget(written);
     scriptFields_[QStringLiteral("writes")] = written;
+    // The neighbor query's count (the header's "neighbors"; its other fields kept): empty, none.
+    const nlohmann::json query = definition.value("neighbors", nlohmann::json());
+    const nlohmann::json counted = query.is_object() ? query.value("count", nlohmann::json(8)) : nlohmann::json();
+    auto* neighbors = new QLineEdit(counted.is_null() ? QString() : QString::fromStdString(counted.is_string() ? counted.get<std::string>() : counted.dump()),
+                                    scriptEditor_);
+    neighbors->setObjectName(QStringLiteral("scriptNodeNeighbors"));
+    neighbors->setPlaceholderText(tr("Neighbors it reads: 1 to 32, or an int param's name (empty: none)"));
+    neighbors->setToolTip(tr("How many nearby strands each strand reads, for neighborPoint, neighborMean..."));
+    layout->addWidget(neighbors);
+    scriptFields_[QStringLiteral("neighbors")] = neighbors;
     auto* code = new QPlainTextEdit(QString::fromStdString(definition.value("script", std::string())), scriptEditor_);
     code->setObjectName(QStringLiteral("scriptNodeCode"));
     QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -3696,6 +3706,7 @@ void NodeGraphView::openScriptEditor(const std::string& node) {
     connect(scriptPause_, &QTimer::timeout, this, [this] { applyScriptEditor(); });
     connect(label, &QLineEdit::textEdited, scriptPause_, qOverload<>(&QTimer::start));
     connect(written, &QLineEdit::textEdited, scriptPause_, qOverload<>(&QTimer::start));
+    connect(neighbors, &QLineEdit::textEdited, scriptPause_, qOverload<>(&QTimer::start));
     connect(code, &QPlainTextEdit::textChanged, scriptPause_, qOverload<>(&QTimer::start));
     connect(save, &QPushButton::clicked, this, [this] { saveScriptEditor(false); });
     connect(saveNew, &QPushButton::clicked, this, [this] { saveScriptEditor(true); });
@@ -3741,6 +3752,17 @@ QString NodeGraphView::applyScriptEditor() {
         if (!w.trimmed().isEmpty()) writes.push_back(w.trimmed().toStdString());
     }
     definition["writes"] = writes;
+    const QString counted = scriptEditorField(QStringLiteral("neighbors")).trimmed();
+    if (counted.isEmpty()) {
+        definition.erase("neighbors");
+    } else {
+        nlohmann::json query = definition.value("neighbors", nlohmann::json::object());
+        if (!query.is_object()) query = nlohmann::json::object();
+        bool whole = false;
+        const int count = counted.toInt(&whole);
+        query["count"] = whole ? nlohmann::json(count) : nlohmann::json(counted.toStdString());
+        definition["neighbors"] = query;
+    }
     definition["script"] = scriptEditorField(QStringLiteral("script")).toStdString();
     // Its errors (each "line L, column C: ..."), the line of the first tinted; none: the node takes it.
     std::string error;
@@ -3871,6 +3893,18 @@ void NodeGraphView::filterSearch(const QString& text) {
         rows.push_back({rank, order++, QString::fromLatin1(label) + QStringLiteral("    ") + tr("Layout"), tr(about), QString::fromLatin1(key),
                         theme::nodeCategoryColor("utility").lighter(130)});
     }
+    // New Script Node (Add Node's): a script node from the template, its editor open.
+    {
+        const char* about = "A node of your own, written as a short script run per strand and per point: its editor opens";
+        const nlohmann::json entry = {{"type", "script:new"}, {"label", "New Script Node"},
+                                      {"keywords", "script custom code write own node expression scripts"},
+                                      {"categoryTitle", "Scripts"}, {"description", about}};
+        const int rank = nodeSearchRank(text, entry);
+        if (rank >= 0) {
+            rows.push_back({rank, order++, tr("New Script Node") + QStringLiteral("    ") + tr("Scripts"), tr(about),
+                            QStringLiteral("script:new"), theme::nodeCategoryColor("utility").lighter(130)});
+        }
+    }
     // The graph's portals: an exit of one placed here (then linked from its nub).
     for (const std::string& portal : portalNames(document_->viewGraph())) {
         const nlohmann::json entry = {{"type", "portal:" + portal}, {"label", "Portal: " + portal}, {"keywords", "portal teleport link exit"},
@@ -3932,6 +3966,30 @@ void NodeGraphView::addFromSearch() {
     }
     if (type == "backdrop:") {
         addBackdrop(toWidget(searchScene_));
+        return;
+    }
+    if (type == "script:new") {
+        // Where the search was opened, wired as any node from the search is: fed from a dropped
+        // wire's output, or into the wire under the cursor (read before the node changes the wires).
+        GroomDocument::NodeLink link;
+        const bool onWire = wire >= 0 && wireLink(wire, &link.from, &link.output, &link.to, &link.input);
+        const std::string made = newScriptNode(toWidget(searchScene_));
+        const nlohmann::json* spec = made.empty() ? nullptr : document_->nodeSpec(made);
+        if (!spec) return;
+        const nlohmann::json inputs = spec->value("inputs", nlohmann::json::array());
+        const nlohmann::json outputs = spec->value("outputs", nlohmann::json::array());
+        const std::string in = inputs.empty() ? std::string() : inputs.front().value("name", std::string());
+        const std::string out = outputs.empty() ? std::string() : outputs.front().value("name", std::string());
+        if (source && !in.empty()) {
+            document_->connectNodes(source->first, source->second, made, in);
+        } else if (onWire && !in.empty() && !out.empty()) {
+            document_->connectNodes(link.from, link.output, made, in);
+            document_->connectNodes(made, out, link.to, link.input);
+        } else {
+            return;
+        }
+        emit edited();
+        refresh();
         return;
     }
     if (type.rfind("portal:", 0) == 0) {
@@ -4230,16 +4288,6 @@ std::vector<NodeGraphView::PortalDot> NodeGraphView::portalDots() const {
     std::vector<PortalDot> out;
     for (const Portal& p : portals_) out.push_back({p.name, p.exit, p.pos});
     return out;
-}
-
-QPointF NodeGraphView::portPoint(const std::string& node, const std::string& port, bool output) const {
-    const int i = nodeIndex(node);
-    if (i < 0) return QPointF(std::nan(""), 0.0);
-    const std::vector<Port>& ports = output ? nodes_[i].outputs : nodes_[i].inputs;
-    for (std::size_t p = 0; p < ports.size(); ++p) {
-        if (ports[p].name == port) return toWidget(output ? outputPos(nodes_[i], static_cast<int>(p)) : inputPos(nodes_[i], static_cast<int>(p)));
-    }
-    return QPointF(std::nan(""), 0.0);
 }
 
 // ---- The properties of a selected backdrop or dot (a glass card at the top right) -----------------

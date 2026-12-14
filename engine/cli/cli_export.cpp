@@ -78,9 +78,13 @@ ExportReport exportStrands(GroomScene& scene, const ExportOptions& a, std::ostre
         using S = UsdCurvesWriter::Options::Scales;
         options.scales = a.scales == "instancer" ? S::Instancer : a.scales == "both" ? S::Both : a.scales == "none" ? S::None : S::Mesh;
         options.prototypes = storedPrototypes(scene);
+        options.refineAngle = a.refineAngle;
         usdWriter = std::make_unique<UsdCurvesWriter>(a.out, name, options);
     } else {
-        abc = std::make_unique<AlembicCurvesWriter>(a.out, name, frameToSeconds(a.start, fps), frameToSeconds(a.step, fps));
+        AlembicCurvesWriter::Options options;
+        options.refineAngle = a.refineAngle;
+        abc = std::make_unique<AlembicCurvesWriter>(a.out, name, frameToSeconds(a.start, fps), frameToSeconds(a.step, fps),
+                                                    options);
     }
 
     ExportReport report;

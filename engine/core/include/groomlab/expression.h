@@ -15,7 +15,15 @@
 // locals for the lines below, and the last expression is the value (comments: # or //).
 // Names may be written with a `$` or without: `$length` is `length`. Constants (the Expression
 // node's own variables) are passed in; a vector is three of them, `dir.x`, `dir.y`, `dir.z`, read
-// as `$dir.x` and so on, or `$dir` whole. Strings appear only as map names: map("name").
+// as `$dir.x` and so on, or `$dir` whole. SeExpr's named constants: PI, E, linear 0, smooth 1,
+// gaussian 2, box 3 (a local or node variable of that name comes first).
+// SeExpr 2's declarations come first: `def [TYPE] name([TYPE] a, ...) { statements; value }` (types
+// FLOAT, FLOAT[3], STRING, a lifetime after one ignored), compiled in place where called (its own
+// scope: its arguments, the variables, the node's own; no recursion), and `extern TYPE name(TYPE,
+// ...)`, which names a built-in. Text names things and is fixed when compiled: in quotes, a text
+// local ($m = "crown";) or sprintf(format, fixed values...); it is taken by map("name"),
+// getVar("name", default) (the variable, else a channel of that name, else the default) and
+// printf(format, ...) (prints nothing, 0). Vectors have 3 components (no FLOAT[n]).
 //
 // Variables:
 //   u, v        root UV on the scalp (0 without UVs)
@@ -141,10 +149,12 @@ private:
 // What an expression's text reads beyond the strands, found without compiling it (cheap: what
 // a node's cache key asks on every evaluation): the time (frame, F, time), and the maps it names
 // with map("..."), cmap("...") or vmap("...") (an XGen path by expressionMapName). May say time for
-// a local named so (only a needless re-evaluation).
+// a local named so (only a needless re-evaluation). A map named by a text local or sprintf, which
+// only compiling would tell, is anyMap: it may read any of the groom's maps.
 struct ExpressionDependencies {
     bool time = false;
     std::vector<std::string> maps;
+    bool anyMap = false;
 };
 ExpressionDependencies scanExpression(const std::string& text);
 
@@ -223,7 +233,7 @@ public:
     // t, px, py, pz); false when it reads only roots, IDs, channels and point indices.
     bool readsPositions() const { return readsShape_ || readsLongest_ || readsPointPosition_; }
 
-    // Value for strand s. Missing channels read 0. Pass bind(strands) in loops.
+    // Value for strand s. Missing channels read 0 (getVar's default). Pass bind(strands) in loops.
     // Point variables read the root's; a point channel reads its root value.
     float evaluate(const StrandSet& strands, std::size_t s, const ScalpMesh* scalp, const Bound* bound = nullptr) const;
     // Value at point `point` of strand s. Per-strand work (root, shape, arc

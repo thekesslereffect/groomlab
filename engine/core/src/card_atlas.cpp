@@ -205,6 +205,47 @@ std::vector<std::array<float, 4>> packRects(const std::vector<std::array<float, 
 
 }  // namespace detail
 
+std::vector<float> cardCoverageMap(const CardMesh::Card& card, const StrandSet& s) {
+    constexpr int kSteps = 2 * kCardCoverageAlong + 1;  // samples along each strand: two a cell
+    std::vector<float> map(static_cast<std::size_t>(kCardCoverageAcross * kCardCoverageAlong), 0.0f);
+    // A strand a line one cell wide: each cell it passes through marked, by steps of half a cell.
+    auto mark = [&](float x, float y) {
+        const int cx = std::clamp(static_cast<int>(x), 0, kCardCoverageAcross - 1);
+        const int cy = std::clamp(static_cast<int>(y), 0, kCardCoverageAlong - 1);
+        map[static_cast<std::size_t>(cy * kCardCoverageAcross + cx)] = 1.0f;
+    };
+    // Every strand up to 512 of them (more would only fill what is full already).
+    const std::size_t stride = std::max<std::size_t>(1, card.strands.size() / 512);
+    Vec3f pts[kSteps];
+    for (std::size_t m = 0; m < card.strands.size(); m += stride) {
+        const std::size_t si = card.strands[m];
+        if (si >= s.strandCount() || s.strandPointCount(si) < 2) continue;
+        resampleByArcLengthInto(s.strandPoints(si), s.strandPointCount(si), pts, kSteps);
+        int segment = -1;
+        bool previousIn = false;
+        float px = 0.0f, py = 0.0f;
+        for (const Vec3f& p : pts) {
+            const CardPoint cp = projectOntoCard(card, p, segment);
+            const bool in = cp.along >= 0.0f && cp.along <= 1.0f && cp.across >= 0.0f && cp.across <= 1.0f;
+            const float x = cp.across * kCardCoverageAcross, y = cp.along * kCardCoverageAlong;
+            if (in) {
+                if (previousIn) {
+                    const int steps = 1 + static_cast<int>(std::ceil(2.0f * std::max(std::abs(x - px), std::abs(y - py))));
+                    for (int k = 1; k <= steps; ++k) {
+                        const float t = static_cast<float>(k) / static_cast<float>(steps);
+                        mark(px + (x - px) * t, py + (y - py) * t);
+                    }
+                } else {
+                    mark(x, y);
+                }
+            }
+            previousIn = in;
+            px = x, py = y;
+        }
+    }
+    return map;
+}
+
 void shareCardTextures(std::vector<CardMesh::Card>& cards, const StrandSet* strands, int variations, bool mirror) {
     const std::size_t n = cards.size();
     for (CardMesh::Card& c : cards) c.variationOf = -1, c.mirrored = false;
@@ -221,7 +262,8 @@ void shareCardTextures(std::vector<CardMesh::Card>& cards, const StrandSet* stra
     });
     const std::vector<int> labels = kMeans(features, static_cast<std::size_t>(variations), 30);
     std::vector<std::size_t> group(labels.begin(), labels.end());
-    // Each group shows its most typical card's texture; the others alternate mirrored.
+    // Each group shows its most typical card's texture; the others show it mirrored where that
+    // matches them better.
     const std::vector<int> representative = detail::mostTypical(features, labels);
     for (std::size_t i = 0; i < n; ++i) {
         const int rep = representative[group[i]];
@@ -239,6 +281,64 @@ void shareCardTextures(std::vector<CardMesh::Card>& cards, const StrandSet* stra
         // alternating receivers turns a compatible curved bake into the opposite curve.
         cards[i].mirrored = mirror && reversed < direct;
     }
+}
+
+bool cardStrandKept(std::uint64_t id, int thinBy) {
+    return thinBy <= 1 || unitFloat(hashCombine(0x7419B4E5ull, id)) * static_cast<float>(thinBy) < 1.0f;
+}
+
+CardThinning thinCardBakes(std::vector<CardMesh::Card>& cards, const StrandSet* strands, int atlasSize, float padding,
+                           float minTexels) {
+    CardThinning out;
+    for (CardMesh::Card& c : cards) c.thinBy = 1;
+    const std::size_t n = cards.size();
+    if (minTexels <= 0.0f || atlasSize <= 0 || n == 0) return out;
+    // The textures as layoutCards packs them: the cards with their own, by their size in the world.
+    std::vector<std::size_t> owners;
+    std::vector<std::array<float, 2>> sizes;
+    for (std::size_t c = 0; c < n; ++c) {
+        const int of = cards[c].variationOf;
+        if (of >= 0 && static_cast<std::size_t>(of) < n && static_cast<std::size_t>(of) != c &&
+            cards[static_cast<std::size_t>(of)].variationOf < 0) {
+            continue;  // (it shows another's)
+        }
+        owners.push_back(c);
+        sizes.push_back({std::max(textureWidthOf(cards[c]), 1e-6f), std::max(arcLength(CardShape(cards[c]).center), 1e-6f)});
+    }
+    const auto cells = packRects(sizes, std::max(padding, 0.0f));
+    std::vector<std::size_t> kept(owners.size(), 0);
+    parallelFor(0, owners.size(), [&](std::size_t o) {
+        CardMesh::Card& card = cards[owners[o]];
+        const StrandSet* s = card.source ? card.source.get() : strands;
+        // Hair on a flat card: a tube's coverage is closed solid, a feather's barbs run across it.
+        if (!s || card.tubeArc > 0.0f || card.feather >= 0 || card.strands.size() < 2) return;
+        const float length = sizes[o][1];
+        // Strands crossing a row of the texture, on average: their length on it over its own.
+        double crossing = 0.0;
+        for (const std::size_t si : card.strands) {
+            if (si < s->strandCount()) crossing += std::min(arcLength(s->strandPoints(si), s->strandPointCount(si)), length);
+        }
+        crossing /= length;
+        const float texelsAcross = (cells[o][2] - cells[o][0]) * static_cast<float>(atlasSize);
+        const float texels = crossing > 1e-9 ? texelsAcross / static_cast<float>(crossing) : texelsAcross;
+        if (texels >= minTexels) return;
+        const int thinBy = std::clamp(static_cast<int>(std::ceil(minTexels / std::max(texels, 1e-9f) - 1e-4f)), 2, 4);
+        std::size_t drawn = 0;
+        for (const std::size_t si : card.strands) {
+            if (si < s->strandCount() && cardStrandKept(s->ids()[si], thinBy)) ++drawn;
+        }
+        if (drawn == 0) return;  // (a few strands, none picked: all of them)
+        card.thinBy = thinBy;
+        kept[o] = drawn;
+    }, 1);
+    for (std::size_t o = 0; o < owners.size(); ++o) {
+        const CardMesh::Card& card = cards[owners[o]];
+        if (card.thinBy <= 1) continue;
+        ++out.textures;
+        out.strands += card.strands.size();
+        out.kept += kept[o];
+    }
+    return out;
 }
 
 CardMesh combineCardLayers(const std::vector<std::shared_ptr<const CardMesh>>& layers) {
@@ -302,6 +402,8 @@ std::vector<CardNodeSummary> summarizeCardNodes(const CardMesh& mesh, const Stra
         std::set<int> feathers;
         for (const CardMesh::Card* card : members[n]) {
             if (card->feather >= 0) feathers.insert(card->feather);
+            // A thinned bake draws another texture (only then: an unthinned card's stamp as ever).
+            if (card->thinBy > 1) h = hashCombine(h, static_cast<std::uint64_t>(card->thinBy));
             const auto columns = static_cast<std::size_t>(std::max(card->across, 1) + 1);
             const std::size_t first = card->firstVertex;
             const std::size_t end = std::min(mesh.positions.size(), first + columns * static_cast<std::size_t>(card->stations));

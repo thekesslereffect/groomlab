@@ -2,22 +2,8 @@
 /*
  * The home page's real grooms, evaluated in the browser by the engine built to WebAssembly
  * (home-engine.ts, loaded lazily): the hero's ball of curls (webhero.groom, groomed in Maya and
- * exported as it is) and the curly cut on the Manny head that the Try section plays with (made by
- * the engine from a preset: engine/web/tools/make_home_samples.mjs, CC BY 4.0). Small and dependency free, so the page can
- * draw its controls before the engine has loaded: the values here mirror what the generator printed
- * (the engine's own ranges, labels and values replace them once it answers).
+ * exported as it is). Small and dependency free, so the page can draw before the engine has loaded.
  */
-
-/** A slider: one of the groom's exposed params, as the engine lists it (GroomControl's fields). */
-export interface EngineSlider {
-  /** "param:<node>.<param>": what setParam takes. */
-  id: string;
-  label: string;
-  min: number;
-  max: number;
-  step: number;
-  value: number;
-}
 
 /** What a viewer asks of the engine: a groom, and how many strands it shows. */
 export interface EngineSource {
@@ -57,23 +43,3 @@ export const HERO_GROOM: EngineSource = {
   space: { center: [0, 0, 0], scale: 0.17 },
   bareHead: false,
 };
-/** The Try section's curly cut on the Manny head, on its chain node for node. */
-export const CURLS_URL = '/samples/manny_curls.groom';
-export const CURLS_FULL = 79040;
-/** Scatter's seed in the file (a new seed: new roots). */
-export const CURLS_SEED = 7;
-
-/** The groom's exposed params, in the Try section's order. */
-export const CURLS_SLIDERS: EngineSlider[] = [
-  { id: 'param:scatter.density', label: 'Density', min: 0, max: 2000, step: 0.1, value: 120 },
-  { id: 'param:length.scale', label: 'Length', min: 0, max: 2, step: 0.001, value: 1.8 },
-  { id: 'param:clump.strength', label: 'Strength', min: -1, max: 1, step: 0.001, value: 0.8 },
-  { id: 'param:clump.count', label: 'Count', min: 0, max: 1000, step: 1, value: 300 },
-  { id: 'param:curl.radius', label: 'Radius', min: 0, max: 2, step: 0.001, value: 0.42 },
-  { id: 'param:curl.frequency', label: 'Frequency', min: 0, max: 2, step: 0.001, value: 0.42 },
-  { id: 'param:noise.amplitude', label: 'Amplitude', min: 0, max: 1, step: 0.001, value: 0.12 },
-  { id: 'param:color.melanin', label: 'Melanin', min: 0, max: 1, step: 0.001, value: 0.5 },
-  { id: 'param:color.redness', label: 'Redness', min: 0, max: 1, step: 0.001, value: 0.42 },
-];
-
-export const sliderValues = (sliders: EngineSlider[]) => Object.fromEntries(sliders.map((s) => [s.id, s.value]));

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <map>
 #include <cmath>
 #include <filesystem>
@@ -2305,6 +2306,265 @@ TEST(Cards, ACardsNodeInsideACompoundNamesItsCardsByItsPath) {
         return ++visited < 2;
     }));
     EXPECT_EQ(visited, 2u);
+}
+
+// ---- Paper picks: thinning crowded bakes, sharing by coverage, bake smoothing ----------------
+
+TEST(Cards, ACrowdedTextureBakesAStableShareOfItsStrands) {
+    const StrandsPtr s = clumpedFur();
+    const auto plane = test::makePlane(16);
+    CardSettings settings;
+    settings.crossStyle = CardSettings::CrossStyle::Single;
+    const CardMesh mesh = buildCards(*s, plane.get(), settings);
+    ASSERT_GE(mesh.cards.size(), 8u);
+    // Room enough (a huge atlas): nothing thinned; 0: never.
+    CardMesh roomy = mesh;
+    EXPECT_EQ(thinCardBakes(roomy.cards, s.get(), 16384, mesh.padding, 1.0f).textures, 0u);
+    CardMesh off = mesh;
+    EXPECT_EQ(thinCardBakes(off.cards, s.get(), 16, mesh.padding, 0.0f).textures, 0u);
+    for (std::size_t c = 0; c < mesh.cards.size(); ++c) {
+        EXPECT_EQ(roomy.cards[c].thinBy, 1);
+        EXPECT_EQ(off.cards[c].thinBy, 1);
+    }
+    // Crowded (a small atlas): each texture keeps one in 2 to 4 of its strands, by their IDs.
+    CardMesh crowded = mesh;
+    const CardThinning thinned = thinCardBakes(crowded.cards, s.get(), 64, mesh.padding, 1.0f);
+    ASSERT_GT(thinned.textures, 0u);
+    EXPECT_GT(thinned.kept, thinned.strands / 6);
+    EXPECT_LT(thinned.kept, thinned.strands * 2 / 3);
+    std::size_t counted = 0;
+    for (const CardMesh::Card& card : crowded.cards) {
+        EXPECT_GE(card.thinBy, 1);
+        EXPECT_LE(card.thinBy, 4);
+        if (card.thinBy == 1) continue;
+        for (const std::size_t si : card.strands) counted += cardStrandKept(s->ids()[si], card.thinBy) ? 1 : 0;
+    }
+    EXPECT_EQ(counted, thinned.kept);
+    // Stable: the same cards thin the same way; the strands kept at 4 are among those kept at 3 and 2.
+    CardMesh again = mesh;
+    const CardThinning second = thinCardBakes(again.cards, s.get(), 64, mesh.padding, 1.0f);
+    EXPECT_EQ(second.kept, thinned.kept);
+    for (std::size_t c = 0; c < mesh.cards.size(); ++c) EXPECT_EQ(again.cards[c].thinBy, crowded.cards[c].thinBy);
+    std::size_t half = 0;
+    for (std::uint64_t id = 1; id <= 4000; ++id) {
+        if (cardStrandKept(id, 4)) EXPECT_TRUE(cardStrandKept(id, 3) && cardStrandKept(id, 2)) << id;
+        if (cardStrandKept(id, 3)) EXPECT_TRUE(cardStrandKept(id, 2)) << id;
+        half += cardStrandKept(id, 2) ? 1 : 0;
+        EXPECT_TRUE(cardStrandKept(id, 1));
+    }
+    EXPECT_NEAR(static_cast<double>(half) / 4000.0, 0.5, 0.04);
+    // The bake: unthinned cards bake exactly as before; thinned ones draw less, the same each time.
+    CardBakeSettings bake;
+    bake.size = 64;
+    bake.occlusion = 0.0f;
+    const CardTextures before = bakeCardTextures(*s, mesh, bake);
+    const CardTextures unthinned = bakeCardTextures(*s, off, bake);
+    EXPECT_EQ(unthinned.coverage, before.coverage);
+    EXPECT_EQ(unthinned.color, before.color);
+    EXPECT_EQ(unthinned.attribute, before.attribute);
+    const CardTextures thin = bakeCardTextures(*s, crowded, bake);
+    EXPECT_EQ(bakeCardTextures(*s, crowded, bake).coverage, thin.coverage);
+    double full = 0.0, less = 0.0;
+    for (std::size_t p = 0; p < before.coverage.size(); ++p) full += before.coverage[p], less += thin.coverage[p];
+    EXPECT_LT(less, 0.95 * full);
+    EXPECT_GT(less, 0.1 * full);
+    // A thinned texture is another bake: its node's stamp changes (an unthinned one's doesn't).
+    EXPECT_EQ(summarizeCardNodes(off, s.get()).front().bakeHash, summarizeCardNodes(mesh, s.get()).front().bakeHash);
+    EXPECT_NE(summarizeCardNodes(crowded, s.get()).front().bakeHash, summarizeCardNodes(mesh, s.get()).front().bakeHash);
+}
+
+TEST(Cards, ACoverageMapMarksWhereACardsStrandsLie) {
+    const StrandsPtr s = clumpedFur();
+    const auto plane = test::makePlane(16);
+    CardSettings settings;
+    settings.crossStyle = CardSettings::CrossStyle::Single;
+    settings.cardsPerClump = 2;
+    const std::vector<CardMesh::Card> cards = makeCards(*s, plane.get(), settings);
+    ASSERT_GT(cards.size(), 8u);
+    for (std::size_t c = 0; c < cards.size(); ++c) {
+        const std::vector<float> map = cardCoverageMap(cards[c], *s);
+        ASSERT_EQ(map.size(), static_cast<std::size_t>(kCardCoverageAcross * kCardCoverageAlong));
+        float filled = 0.0f;
+        for (const float v : map) filled += v;
+        EXPECT_GT(filled, 0.0f) << c;
+    }
+}
+
+// Clumped fur through a Cards node of 4 shared textures at `atlas` pixels; `version`: "" the
+// newest node, else a saved one's ("\"version\": 41, ").
+GroomData crowdableCards(const std::string& version, int atlas) {
+    GroomData d;
+    d.scalp = test::makePlane(16);
+    d.graphJson = std::string(R"j({"version": 1, "output": "out", "nodes": [
+        {"name": "scalp", "type": "Scalp"},
+        {"name": "scatter", "type": "Scatter", "params": {"density": 800.0}},
+        {"name": "clump", "type": "Clump", "params": {"count": 12, "strength": 0.8}},
+        {"name": "cards", "type": "Cards", )j") + version + R"j("params": {"segments": 4, "crossStyle": "single",
+         "cardsPerClump": 2, "variations": 4, "atlasSize": )j" + std::to_string(atlas) + R"j(}},
+        {"name": "out", "type": "Output"}],
+      "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"},
+        {"from": "scatter", "to": "clump", "input": "strands"},
+        {"from": "clump", "to": "cards", "input": "strands"}, {"from": "cards", "to": "out", "input": "strands"}]})j";
+    return d;
+}
+
+TEST(Cards, TheCardsNodeThinsCrowdedBakesAndOldNodesKeepTheirs) {
+    auto run = [](const std::string& version, int atlas, std::string* note) {
+        const GroomData d = crowdableCards(version, atlas);
+        GraphDocument doc = loadGraphJson(d.graphJson);
+        ExternalInputs externals;
+        setGroomExternals(externals, d.scalp, nullptr, nullptr);
+        EvalContext ctx;
+        ctx.externals = &externals;
+        ctx.buildCards = true;
+        const StrandsPtr strands = doc.graph.evaluateStrands(doc.output, ctx);
+        const auto notes = doc.graph.lastNotes();
+        const auto it = notes.find(doc.node("cards"));
+        *note = it != notes.end() ? it->second : std::string();
+        return *strands->cardLayers().front();
+    };
+    auto thinnedCards = [](const CardMesh& m) {
+        return std::count_if(m.cards.begin(), m.cards.end(), [](const CardMesh::Card& c) { return c.thinBy > 1; });
+    };
+    std::string note;
+    const CardMesh crowded = run("", 16, &note);
+    EXPECT_GT(thinnedCards(crowded), 0);
+    EXPECT_NE(note.find("thinStrands"), std::string::npos) << note;
+    EXPECT_NE(note.find("the bake keeps"), std::string::npos) << note;
+    const CardMesh roomy = run("", 8192, &note);
+    EXPECT_EQ(thinnedCards(roomy), 0);
+    EXPECT_EQ(note.find("thinStrands"), std::string::npos) << note;
+    // Saved at version 41: no thinning (its thinStrands 0, the default it had).
+    const CardMesh saved = run(R"("version": 41, )", 16, &note);
+    EXPECT_EQ(thinnedCards(saved), 0);
+    EXPECT_EQ(note.find("thinStrands"), std::string::npos) << note;
+}
+
+TEST(Cards, AThinnedBakesNoteShowsOnItsCardsNode) {
+    // The cards' evaluation (not the view's) thins: its note is the node's all the same.
+    GroomSession session(crowdableCards("", 16));
+    ViewRequest request;
+    request.wantCards = true;
+    ASSERT_TRUE(session.evaluate(request).cards);
+    std::string note;
+    for (const auto& [node, text] : session.nodeNotes()) {
+        if (node == "cards") note = text;
+    }
+    EXPECT_NE(note.find("thinStrands"), std::string::npos) << note;
+    EXPECT_NE(session.stats().notes["cards"].find("the bake keeps"), std::string::npos);
+    // Room enough: no note.
+    GroomSession roomy(crowdableCards("", 8192));
+    ASSERT_TRUE(roomy.evaluate(request).cards);
+    for (const auto& [node, text] : roomy.nodeNotes()) EXPECT_EQ(text.find("thinStrands"), std::string::npos) << node;
+}
+
+// A flat lock waving sideways in its own plane (a crimp): `waves` waves of `amplitude` along its
+// `length`, its strands side by side across the wave's direction (x).
+StrandsPtr wavyLock(float amplitude, float waves, float length = 0.6f) {
+    auto s = std::make_shared<StrandSet>();
+    for (int j = 0; j < 9; ++j) {
+        std::vector<Vec3f> pts;
+        for (int k = 0; k <= 90; ++k) {
+            const float t = static_cast<float>(k) / 90.0f;
+            pts.push_back({0.5f + 0.005f * static_cast<float>(j - 4) + amplitude * std::sin(6.2831853f * waves * t), length * t, 0.5f});
+        }
+        s->addStrand(static_cast<StrandId>(j + 1), pts, std::vector<float>(pts.size(), 0.002f));
+    }
+    s->addStrandChannel("clumpId", 0.0f);
+    return s;
+}
+
+// The share of a card's strand samples lying across the card's final mesh past its edges (the
+// stations, each segment's nearest point, the side and width there).
+float shareOffTheMesh(const StrandSet& s, const CardMesh::Card& card) {
+    std::size_t off = 0, all = 0;
+    for (const std::size_t si : card.strands) {
+        for (const Vec3f& p : resampleByArcLength(s.strandPoints(si), s.strandPointCount(si), 60)) {
+            float best = std::numeric_limits<float>::max(), offset = 0.0f, width = 1.0f;
+            for (std::size_t k = 0; k + 1 < card.center.size(); ++k) {
+                const Vec3f a = card.center[k], e = card.center[k + 1] - a;
+                const float t = std::clamp((p - a).dot(e) / std::max(e.dot(e), 1e-12f), 0.0f, 1.0f);
+                const Vec3f q = a + e * t;
+                if ((p - q).length() >= best) continue;
+                best = (p - q).length();
+                const Vec3f side = (card.side[k] * (1.0f - t) + card.side[k + 1] * t).normalized();
+                offset = (p - q).dot(side);
+                width = card.width[k] * (1.0f - t) + card.width[k + 1] * t;
+            }
+            off += std::abs(offset) > 0.5f * width * 1.001f ? 1 : 0;
+            ++all;
+        }
+    }
+    return static_cast<float>(off) / static_cast<float>(std::max<std::size_t>(all, 1));
+}
+
+TEST(Cards, BakeSmoothingKeepsACurlInTheTextureOfACardTooCoarseToFollowIt) {
+    // Three waves along the lock, wider than the lock: a card of two segments can't follow them.
+    const StrandsPtr s = wavyLock(0.06f, 3.0f);
+    CardSettings settings;
+    settings.crossStyle = CardSettings::CrossStyle::Single;
+    settings.segments = 2;
+    settings.minStrands = 3;
+    // 0: the median curve as it was (the card fitted along the wave).
+    const std::vector<CardMesh::Card> plain = makeCards(*s, nullptr, settings);
+    settings.bakeSmoothing = 0.0f;
+    const std::vector<CardMesh::Card> zero = makeCards(*s, nullptr, settings);
+    ASSERT_EQ(plain.size(), 1u);
+    ASSERT_EQ(zero.size(), 1u);
+    for (std::size_t k = 0; k < plain[0].refCenter.size(); ++k) {
+        EXPECT_EQ(zero[0].refCenter[k], plain[0].refCenter[k]);
+        EXPECT_EQ(zero[0].refSide[k], plain[0].refSide[k]);
+        EXPECT_EQ(zero[0].refWidth[k], plain[0].refWidth[k]);
+    }
+    // Its mesh cuts across the waves: much of the hair lies past its edges.
+    EXPECT_GT(shareOffTheMesh(*s, plain[0]), 0.2f);
+    // Smoothed: the card runs along the waves' axis, as wide as they swing, so the hair stays on
+    // it (and the waves are in its texture).
+    settings.bakeSmoothing = 0.1f;
+    const std::vector<CardMesh::Card> smooth = makeCards(*s, nullptr, settings);
+    ASSERT_EQ(smooth.size(), 1u);
+    EXPECT_LT(shareOffTheMesh(*s, smooth[0]), 0.02f);
+    float swing = 0.0f;  // the centerline's sideways swing: mostly gone
+    for (const Vec3f& c : smooth[0].refCenter) swing = std::max(swing, std::abs(c.x - 0.5f));
+    EXPECT_LT(swing, 0.03f);
+    // The ends stay where they were; a straight lock is the same smoothed or not.
+    EXPECT_LT((smooth[0].refCenter.front() - plain[0].refCenter.front()).length(), 1e-4f);
+    const StrandsPtr straight = wavyLock(0.0f, 0.0f);
+    settings.bakeSmoothing = 0.0f;
+    const std::vector<CardMesh::Card> line = makeCards(*straight, nullptr, settings);
+    settings.bakeSmoothing = 0.2f;
+    const std::vector<CardMesh::Card> lineSmoothed = makeCards(*straight, nullptr, settings);
+    ASSERT_EQ(line.size(), 1u);
+    ASSERT_EQ(lineSmoothed.size(), 1u);
+    for (std::size_t k = 0; k < line[0].refCenter.size(); ++k) {
+        EXPECT_LT((lineSmoothed[0].refCenter[k] - line[0].refCenter[k]).length(), 1e-4f) << k;
+    }
+    // The bake follows: the wavy hair's texture swings across the cell (its strands drawn where they
+    // are on the smoothed card), where the plain card's runs straight down it.
+    auto swingInBake = [&](std::vector<CardMesh::Card> cards) {
+        CardMesh mesh;
+        mesh.cards = std::move(cards);
+        layoutCards(mesh, 0.02f);
+        CardBakeSettings bake;
+        bake.size = 256;
+        bake.occlusion = 0.0f;
+        bake.dilate = 0;
+        const CardTextures t = bakeCardTextures(*s, mesh, bake);
+        // Per row, the coverage-weighted mean column; their spread.
+        float lo = 1e9f, hi = -1e9f;
+        for (int y = 0; y < 256; ++y) {
+            double sum = 0.0, weight = 0.0;
+            for (int x = 0; x < 256; ++x) {
+                const double c = t.coverage[static_cast<std::size_t>(y) * 256 + static_cast<std::size_t>(x)];
+                sum += c * x, weight += c;
+            }
+            if (weight < 255.0) continue;
+            lo = std::min(lo, static_cast<float>(sum / weight)), hi = std::max(hi, static_cast<float>(sum / weight));
+        }
+        return hi - lo;
+    };
+    settings.bakeSmoothing = 0.1f;
+    EXPECT_GT(swingInBake(makeCards(*s, nullptr, settings)), 2.0f * swingInBake(plain));
 }
 
 TEST(Resample, ItsSegmentsAreTheStrandsResolution) {

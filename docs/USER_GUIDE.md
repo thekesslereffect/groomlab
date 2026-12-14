@@ -228,6 +228,13 @@ and **Hide Guides** its guides; the other grooms stay as they are.
   Guides > Mirror > Selected to Other Side**: each one's mirror guide takes its exact mirror image
   (shape, tube, painted layers) and keeps its own identity; one is made where there is none. Good
   for eyebrows: groom one side, mirror it, then tweak a side to break the symmetry a little.
+- **Break a Mirror node's symmetry:** a perfect mirror image reads as CG. Raise the Mirror node's
+  **asymmetry** (0.3 to 0.5 is subtle, 1 is clearly two sides): each mirrored strand turns a little
+  about its root and grows or shrinks a little, varying smoothly over the scalp, so the sides keep
+  the same style but stop matching strand for strand. **asymmetryAngle** and **asymmetryLength** set
+  the most it turns and changes length, **asymmetrySize** how big the patches that vary together
+  are. Paint it to keep the sides exact where they should match. Mirroring the guides (before
+  Interpolate) already gives each side its own clumps and noise; asymmetry adds the shape change.
 - **Keep it symmetric as you work:** turn on **Mirror** in the tool card's **Applies to** block
   (or **Alt+Shift+X** with the GroomLab hotkey set). Every stroke is
   mirrored across world X, or, with **Topology** picked, across the scalp's own left and right. Use
@@ -242,12 +249,15 @@ and **Hide Guides** its guides; the other grooms stay as they are.
 - **Part:** pick **Part** and draw along the parting on the scalp; it is added when you release.
   Hair stops blending across the line, and a Part node opens the gap (its `width` sets how far).
   The Parts box lists and removes parts; **From Curves** makes parts from selected curves.
-- **Parts from the comb:** if you combed the parting into the guides, add a Part node on the
-  guides, before Interpolate, and set its `partsFrom` to `auto` instead of drawing. It finds the
-  lines the hair flows away from on both sides and draws them in red like drawn parts. Every node
-  after it keeps to them: Interpolate and Clump stop blending across the parting, and a second Part
-  node on the strands (`partsFrom` `painted`) opens the gap. The Part on the guides leans the guides
-  apart too; set its `strength` to 0 to only find the parts. Raise `splitAngle` (90 degrees) to find
+- **Parts from the comb:** if you combed the parting into the guides, set the Part node's
+  `partsFrom` to `auto` instead of drawing. It finds the lines the hair flows away from on both
+  sides, judging each hair over its whole length (hair that leaves the scalp together and is
+  combed apart further along still parts), and draws them in red; they work exactly like drawn parts: Interpolate and Clump stop
+  blending across the parting (as firmly as `strength` says) and the Part node opens the gap. Hair
+  from a few guides blends smoothly from one side to the other, so it may turn less than
+  `splitAngle` anywhere: lower it until the part shows. The Part node takes strands; grooms saved
+  before 0.54 with a Part node on the guides (finding the parts there, its `strength` at 0 to only
+  find them) keep working. Raise `splitAngle` (90 degrees) to find
   only sharp partings, lower it for soft ones; `minPartLength` drops short splits like the center
   of a whorl; `smoothness` evens out the lines. Nothing found, the node says so in its note: the
   split may be softer than `splitAngle`, or the roots stand almost straight up (the flow is each
@@ -335,8 +345,9 @@ Add a **Clump**. By default it picks its own clump centers on the scalp (`clumpB
   `centers`, one clump at each center. Curves shape their clumps (groomed clump curves, or a Noise
   on the centers that waves each clump as one). Centers that are only points (a Scatter of
   `length` 0, which connecting a Scatter straight in sets) place the clumps, and each clump follows
-  the hair grown there. `centers` with nothing connected leaves the strands unclumped; the node's
-  note says so.
+  the hair grown there. Disconnecting the `centers` link sets `clumpBy` back to `count` (undo
+  brings back both). `centers` with nothing connected (a groom saved that way, or a script's
+  disconnect) leaves the strands unclumped; the node's note says so.
 - **Many clumps shaped by a few curves:** connect curves to `centers` (a Noise on a Scatter and
   Interpolate, or groomed guides), then set `clumpBy` back to `count` or `size`: it picks as many
   clumps as that asks, each following the curve rooted nearest it. Curves shaped like the hair
@@ -346,9 +357,24 @@ Add a **Clump**. By default it picks its own clump centers on the scalp (`clumpB
   (each large clump gets its own) and never cross their borders. For noise on the large clumps,
   connect `Clump -> Noise` to the small Clump's `centers`. Each keeps its own `clumpChannel` (`clumpId` for the large, `subClumpId` for the small)
   so a Twist, Cards or HairColor's `clumpShare` can follow the one it names.
+- **Soft clump borders:** `borderSoftness` (0-1) loosens the strands near the border between two
+  clumps instead of splitting them along a hard line: each strand's pull fades from full in the
+  clump's core to nothing on the border, the softness being how far in from the border the fade
+  reaches (0.3: the outer 30%). 0 (the default) pulls every strand fully, right up to the border;
+  0.1 loosens the clumps' edges and keeps them apart; 0.3 fills most of the gaps between them.
+  `borderSoftnessRandom` (Advanced, Random) scales each clump's softness down by a random share up
+  to it, so some clumps keep crisp edges while others loosen.
+  It is mappable: paint where clumps split sharply (a part, wet hair) and where they stay loose. In
+  a chain, a Clump within an earlier one's clumps loosens its smaller clumps at the earlier one's
+  borders too (each Clump writes how far in from its border each strand is rooted, its clump
+  channel's `Edge`, e.g. `clumpIdEdge`), so the big clumps' edges stay soft all the way down.
 - **Strand length in a clump:** with `keepLength` (on by default) each hair keeps its length as it
   clumps: it follows the shape the profile pulls it to, as tight as the profile says, and a strand
-  pulled far sideways ends a little farther back along its clump. Off, strands take their clump's length, Yeti's and XGen's way (tighter, pointier tips),
+  pulled far sideways ends a little farther back along its clump. A strand longer than its clump's
+  axis goes on past the axis's tip as the axis bends and twists there (coils keep coiling, waves keep
+  their phase), not straight on; `tipContinuity` says how much of that turning it carries on (1 all,
+  0 straight on, 0.5 half, the default: a looser coil, a lower wave). It is mappable: paint a map where tips curl
+  on and where they run straight. Off, strands take their clump's length, Yeti's and XGen's way (tighter, pointier tips),
   and `pastTip` (Advanced) says how: `fit` tip to tip along the axis, `extend` keeping each
   strand's own length past a shorter axis's tip. Clumps stay inside parts, painted regions and
   tube guides on their own.

@@ -35,7 +35,9 @@ def convert_to_xgen_interactive(groom, path=None, name=None, density=1.0, render
     if path is None:
         path = os.path.join(asset_folder("exports"), name + ".abc")
     path = os.path.abspath(path).replace("\\", "/")
-    export_alembic(groom, path, density=density, scales="none", render_overrides=render_overrides)
+    # The strands' own points: XGen draws its splines smooth through them, and a spline of fewer
+    # points grooms on lighter.
+    export_alembic(groom, path, density=density, scales="none", render_overrides=render_overrides, refine_angle=0.0)
 
     selection = cmds.ls(selection=True, long=True) or []
     cmds.undoInfo(openChunk=True, chunkName="groomLab convert to XGen Interactive Groom")

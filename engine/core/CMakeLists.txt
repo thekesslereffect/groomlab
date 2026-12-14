@@ -22,6 +22,7 @@ add_library(groomlab_core_objects OBJECT
     src/card_blocks.cpp
     src/card_bake.cpp
     src/card_feathers.cpp
+    src/card_coverage.cpp
     src/asset_files.cpp
     src/retriangulate.cpp
     src/root_tubes.cpp
@@ -109,6 +110,7 @@ add_library(groomlab_core_objects OBJECT
     src/guide_merge.cpp
     src/reference_look.cpp
     src/reference_orientation.cpp
+    src/synthhair_run.cpp
     src/render_overrides.cpp
     src/scalp_history.cpp
     src/scalp_mesh.cpp
@@ -138,6 +140,7 @@ add_library(groomlab_core_objects OBJECT
     src/follow_scalp.cpp
     src/strand_geometry.cpp
     src/mesh_uv_layout.cpp
+    src/guide_tube_mesh.cpp
     src/preview_core.cpp
     src/process_caches.cpp
     src/strand_set.cpp

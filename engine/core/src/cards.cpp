@@ -730,6 +730,38 @@ std::vector<Vec3f> medianCurve(const StrandSet& s, const std::vector<std::size_t
     return center;
 }
 
+// A card's centerline smoothed by a Gaussian over its arc length (CardSettings::bakeSmoothing):
+// sigma `share` of its length (at most a third), each end held where it is (the curve continued past
+// it by its point reflection there, so a straight line stays itself), then spaced evenly by arc
+// length again. A curl the card's few segments can't follow leaves the line: its axis remains.
+std::vector<Vec3f> smoothedCenterline(const std::vector<Vec3f>& c, float share) {
+    const std::size_t n = c.size();
+    if (n < 3 || share <= 0.0f) return c;
+    std::vector<float> at(n, 0.0f);
+    for (std::size_t k = 1; k < n; ++k) at[k] = at[k - 1] + (c[k] - c[k - 1]).length();
+    const float length = at.back();
+    if (length <= 1e-12f) return c;
+    const float sigma = std::min(share, 1.0f / 3.0f) * length;
+    const float reach = 3.0f * sigma;
+    std::vector<Vec3f> out(c);
+    for (std::size_t k = 1; k + 1 < n; ++k) {
+        Vec3f sum{};
+        float weights = 0.0f;
+        auto add = [&](const Vec3f& p, float s) {
+            const float d = s - at[k];
+            if (std::abs(d) > reach) return;
+            const float w = pm::exp(-0.5f * d * d / (sigma * sigma));
+            sum += p * w;
+            weights += w;
+        };
+        for (std::size_t j = 0; j < n; ++j) add(c[j], at[j]);
+        for (std::size_t j = 1; j < n; ++j) add(c.front() * 2.0f - c[j], -at[j]);                   // past the root
+        for (std::size_t j = 0; j + 1 < n; ++j) add(c.back() * 2.0f - c[j], 2.0f * length - at[j]);  // past the tip
+        out[k] = sum * (1.0f / weights);
+    }
+    return resampleByArcLength(out.data(), n, n);
+}
+
 // A clump's strands split into `layers` depth bands (by how far out of the scalp they
 // run, along the clump's normal), each band into groups of strands lying together (k-means
 // over their offsets from the clump's median curve at a few heights), `groups` in all.
@@ -1331,6 +1363,10 @@ std::vector<CardMesh::Card> buildGroupCards(const StrandSet& s, const std::vecto
             center = resampleByArcLength(extended.data(), extended.size(), kRefStations);
         }
     }
+    // Bake smoothing: the card along its strands' smoothed curve, which their curl winds around
+    // (framed, sized and baked against it, so the curl goes into the texture). Not a guide's card
+    // (it follows its guide) nor a braid's (its weave is the curve's).
+    if (settings.bakeSmoothing > 0.0f && !spec.spine && spec.braid < 0) center = smoothedCenterline(center, settings.bakeSmoothing);
     const std::vector<Frame> frames = cardFrames(center, hasScalp ? scalp : nullptr);
     const std::vector<Offset> offsets = strandOffsets(s, members, center, 16);
     const float twist = settings.twist * 0.0174532925f;

@@ -400,6 +400,20 @@ class GraphEditorTest(unittest.TestCase):
         self.assertEqual(self.editor.model.param(maps[0], "name"), "freckles")
         self.assertEqual(maps[0], "freckles")
 
+    def test_tab_offers_a_new_script_node(self):
+        # Tab (and right-click on the canvas) finds New Script Node by "script" or "custom": a
+        # script node from the template, its editor open.
+        search = self.ge.NodeSearch(self.editor, (10.0, 20.0))
+        for text in ("script", "new script", "custom code"):
+            search.fill(text)
+            keys = [search.list.item(i).data(0x0100) for i in range(search.list.count())]  # Qt.UserRole
+            self.assertIn(self.ge.SCRIPT_ENTRY, keys, text)
+        before = set(self.editor.model.order)
+        search.choose(self.ge.SCRIPT_ENTRY)
+        made = [n for n in self.editor.model.order if n not in before]
+        self.assertEqual(len(made), 1)
+        self.assertEqual(self.editor.model.node_type(made[0]), "Script")
+
     def test_an_invalid_link_drop_says_why_and_keeps_the_link(self):
         from groomlab.ui.qt import QtCore, QtWidgets
         self.editor.resize(1200, 600)
@@ -3135,7 +3149,9 @@ class GraphEditorTest(unittest.TestCase):
         self.assertEqual(curl[0], "Reads")
         self.assertIn("no node upstream writes lockId", curl[2])
         self.assertIn("lockId", self.editor.note_of("curl"))  # the node's grey "i"
-        self.assertEqual([curl[1].itemText(i) for i in range(curl[1].count())], ["clumpId (from clumpSmall)"])
+        # (and the clumps' edges, Clump's <clumpChannel>Edge beside them)
+        self.assertEqual([curl[1].itemText(i) for i in range(curl[1].count())],
+                         ["clumpId (from clumpSmall)", "clumpIdEdge (from clumpSmall)"])
         self.assertEqual(self.editor.params.suggestions("clumpSmall", "clumpChannel")[0], [])
 
         # Its own name for the large clumps: no overwrite, and the Curl reads it.
@@ -3145,7 +3161,8 @@ class GraphEditorTest(unittest.TestCase):
         self.assertEqual(curl[2], "")
         self.assertNotIn("curl", self.editor.attribute_notes)
         self.assertEqual(sorted(curl[1].itemText(i) for i in range(curl[1].count())),
-                         ["clumpId (from clumpSmall)", "lockId (from clumpLarge)"])
+                         ["clumpId (from clumpSmall)", "clumpIdEdge (from clumpSmall)", "lockId (from clumpLarge)",
+                          "lockIdEdge (from clumpLarge)"])
         self.assertEqual(curl[1].currentText(), "lockId")
         # Picking one stores its name alone.
         index = curl[1].findData("clumpId")
@@ -5976,7 +5993,7 @@ class ReferenceWindowTest(unittest.TestCase):
         self.assertIsNotNone(reference.photo_morph_node(self.groom))
 
     def test_landmarks_solve_live_and_the_photo_tools(self):
-        from groomlab.ui.qt import QtCore
+        from groomlab.ui.qt import QtCore, QtGui
         from maya.api import OpenMaya as om
         from groomlab import from_reference, reference
         from groomlab.ui import menu, reference_window
@@ -6171,6 +6188,23 @@ class ReferenceWindowTest(unittest.TestCase):
         groups = {g["name"]: g["count"] for g in groomlab.list_guide_groups(self.groom)}
         self.assertGreater(groups.get(from_reference.GROUP, 0), 10)
         self.assertIn("guides in fromReference", window.message.text())
+        # Another tool's strand directions for the photo (shown in the panel, read by the preview and
+        # Generate), curls baked; back to the filters. Each its own Maya undo step.
+        field = QtGui.QImage(self.photo).copy()
+        field.fill(QtGui.QColor(0, 128, 255))  # (SynthHair's doubled angle: strands running down)
+        field_path = os.path.join(self.folder, "photo_orientation.png").replace("\\", "/")
+        self.assertTrue(field.save(field_path))
+        self.assertIn("filters", window.directions_label.text())
+        self.assertFalse(window.set_directions_image(field_path + ".missing"))
+        self.assertTrue(window.set_directions_image(field_path))
+        self.assertEqual(window.directions_label.text(), "photo_orientation.png")
+        window.gen_bake.setChecked(True)
+        self.assertTrue(window.generate(), window.message.text())
+        window.gen_bake.setChecked(False)
+        cmds.undo()  # the generate with curls
+        cmds.undo()  # the directions
+        wait(50)
+        self.assertEqual(from_reference.view_orientation(self.groom, cam), (None, "doubled_angle"))
         self.assertTrue(window.look_button.isEnabled())
         rows = window.preview_look()
         self.assertTrue(rows and window.look_panel.isVisible())

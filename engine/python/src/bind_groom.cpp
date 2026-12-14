@@ -10,7 +10,9 @@
 #include "groomlab/editor/graph_edits.h"
 #include "groomlab/asset_files.h"
 #include "groomlab/color_patterns.h"
+#include "groomlab/hair_color.h"
 #include "groomlab/display.h"
+#include "groomlab/card_coverage.h"
 #include "groomlab/card_files.h"
 #include "groomlab/engine_cards.h"
 #include "groomlab/card_maps.h"
@@ -117,7 +119,7 @@ void bindGroom(py::module_& m) {
         .def_property_readonly("names", [](const PartLines& p) { return p.names(); })
         .def("content_hash", &PartLines::contentHash);
     m.def("auto_parts", &findAutoParts, py::arg("strands"), py::arg("scalp"), py::arg("split_angle"), py::arg("min_length"),
-          py::arg("smoothness") = 0.25f, py::call_guard<py::gil_scoped_release>(),
+          py::arg("smoothness") = 0.25f, py::arg("at_roots") = false, py::arg("whole_length") = false, py::call_guard<py::gil_scoped_release>(),
           "The parts where the strands' flow splits on the scalp (a Part node's partsFrom auto): a PartSet "
           "named auto1, auto2... split_angle in degrees, min_length a share of the scalp's size, smoothness "
           "0-1 how smooth the lines are (the Part node's).");
@@ -134,10 +136,6 @@ void bindGroom(py::module_& m) {
         .def_readwrite("root", &FlowSink::root)
         .def_readwrite("angle", &FlowSink::angle)
         .def_readwrite("radius", &FlowSink::radius);
-    m.def("rename_sculpt_node", &renameSculptNode, py::arg("json"), py::arg("old"), py::arg("new"),
-          "A sculpts text with node `old`'s edits under `new`.");
-    m.def("copy_sculpt_node", &copySculptNode, py::arg("json"), py::arg("source"), py::arg("copy"),
-          "A sculpts text with `copy` given a copy of `source`'s edits.");
     m.def(
         "follow_graph_edit",
         [](const std::string& graphAfter, const std::string& sculpts, const std::string& sculptTarget, const std::string& braidTubes,
@@ -157,9 +155,6 @@ void bindGroom(py::module_& m) {
         py::arg("moved") = std::vector<std::pair<std::string, std::string>>{}, py::arg("copied") = std::map<std::string, std::string>{},
         "What follows a graph edit, every host's (engine/editor graph_edits.h): {sculpts, sculpt_target, braid_tubes, "
         "view_node} after renames (`moved`, in order), copies ({copy: source}) and removals.");
-    m.def("move_sculpt_nodes", &moveSculptNodes, py::arg("json"), py::arg("moves"),
-          "A sculpts text with each (old, new) node move applied in order (GraphEdit.moved_nodes), a compound's "
-          "inner nodes' edits with it.");
     m.def("clear_sculpt_node", &clearSculptNode, py::arg("json"), py::arg("node"), "A sculpts text without `node`'s edits.");
     m.def("sculpted_nodes", &sculptedNodes, py::arg("json"), "The nodes holding edits in a sculpts text.");
     m.def("flow_sink_angle", &flowSinkAngle, py::arg("kind"), "The angle of a sink kind: whorl, whorlcw, converge, part.");
@@ -333,7 +328,6 @@ void bindGroom(py::module_& m) {
         .def_static("read", &readGroomFile, py::arg("path"), "Raises GroomFileError.");
     m.def("groom_file_to_json", &groomFileToJson, py::arg("file"));
     m.def("groom_file_from_json", &groomFileFromJson, py::arg("text"), py::arg("base_dir") = std::string{});
-    m.def("write_groom_file", &writeGroomFile, py::arg("path"), py::arg("file"));
     m.def("read_groom_file", &readGroomFile, py::arg("path"), "The file's first groom. Raises GroomFileError.");
     m.def("read_groom_files", &readGroomFiles, py::arg("path"),
           "Every groom of a file (one, or several: the first, then those in \"grooms\"). Raises GroomFileError.");
@@ -477,6 +471,7 @@ void bindGroom(py::module_& m) {
         .def_readwrite("volume_normals", &CardSettings::volumeNormals)
         .def_readwrite("variations", &CardSettings::variations)
         .def_readwrite("mirror", &CardSettings::mirror)
+        .def_readwrite("bake_smoothing", &CardSettings::bakeSmoothing)
         .def_readwrite("padding", &CardSettings::padding)
         .def_readwrite("feather_mode", &CardSettings::featherMode)
         .def_readwrite("feather_segments", &CardSettings::featherSegments)
@@ -508,7 +503,8 @@ void bindGroom(py::module_& m) {
         .def_readonly("spine_offset", &CardMesh::Card::spineOffset, "Where the spine sits across from the card's center (scene units along side).")
         .def_readonly("curvature", &CardMesh::Card::curvature)
         .def_readonly("variation_of", &CardMesh::Card::variationOf)
-        .def_readonly("mirrored", &CardMesh::Card::mirrored);
+        .def_readonly("mirrored", &CardMesh::Card::mirrored)
+        .def_readonly("thin_by", &CardMesh::Card::thinBy, "The bake draws one of this many of its strands (thinStrands; 1: all).");
     cardMesh.def(py::init<>())
         .def_property_readonly("positions", [](const CardMesh& c) { return c.positions; })
         .def_property_readonly("normals", [](const CardMesh& c) { return c.normals; })
@@ -535,6 +531,45 @@ void bindGroom(py::module_& m) {
     m.def("build_cards", [](const StrandSet& s, const ScalpMesh* scalp, const CardSettings& settings) { return buildCards(s, scalp, settings); },
           py::arg("strands"), py::arg("scalp"), py::arg("settings") = CardSettings{}, py::call_guard<py::gil_scoped_release>(),
           "Groups strands into cards and lays out the atlas.");
+    // The cards' coverage error (card_coverage.h): each card's strands against its quads in 13 views.
+    py::class_<CardCoverageSettings>(m, "CardCoverageSettings", "How the coverage error is measured (card_coverage.h).")
+        .def(py::init<>())
+        .def_readwrite("resolution", &CardCoverageSettings::resolution, "Pixels a side of each view.")
+        .def_readwrite("strand_radius", &CardCoverageSettings::strandRadius, "A strand's line, pixels round its middle.")
+        .def_readwrite("close_pixels", &CardCoverageSettings::closePixels, "The strands' picture closed by this many pixels (the lock's outline).")
+        .def_readwrite("opacity", &CardCoverageSettings::opacity, "The quads only where their texture shows hair.")
+        .def_readwrite("max_strands_per_card", &CardCoverageSettings::maxStrandsPerCard, "At most this many of a card's strands drawn (0: all).");
+    py::class_<CardCoverageScore>(m, "CardCoverageScore", "One card's (or the groom's) coverage: pixels summed over the views.")
+        .def_readonly("strand_pixels", &CardCoverageScore::strandPixels)
+        .def_readonly("card_pixels", &CardCoverageScore::cardPixels)
+        .def_readonly("both", &CardCoverageScore::both)
+        .def_readonly("iou", &CardCoverageScore::iou)
+        .def_readonly("excess", &CardCoverageScore::excess, "Card pixels its strands are not in, over the card's.")
+        .def_readonly("see_through", &CardCoverageScore::seeThrough, "Strand pixels no card is in, over the strands'.")
+        .def_property_readonly("error", &CardCoverageScore::error, "1 - IoU.");
+    py::class_<CardCoverage, std::shared_ptr<CardCoverage>>(m, "CardCoverage", "The cards' coverage error, card by card and the groom's.")
+        .def_readonly("cards", &CardCoverage::cards)
+        .def_readonly("total", &CardCoverage::total)
+        .def_readonly("worst", &CardCoverage::worst, "Card indices, the highest error first.")
+        .def_readonly("views", &CardCoverage::views)
+        .def_readonly("resolution", &CardCoverage::resolution)
+        .def_readonly("milliseconds", &CardCoverage::milliseconds);
+    m.def("measure_card_coverage",
+          [](const CardMesh& cards, const StrandSet* strands, const CardCoverageSettings& settings) {
+              return std::make_shared<CardCoverage>(measureCardCoverage(cards, strands, settings));
+          },
+          py::arg("cards"), py::arg("strands") = nullptr, py::arg("settings") = CardCoverageSettings{}, py::call_guard<py::gil_scoped_release>(),
+          "Each card's strands against its quads in 13 orthographic views: IoU, excess, see-through per card and the groom's.");
+    m.def("card_coverage_views", &cardCoverageViews, "The 13 view directions the coverage error is measured from.");
+    m.def("card_coverage_color", &cardCoverageColor, py::arg("error"), "The display's color (linear RGB) for an error (1 - IoU).");
+    m.def("card_coverage_matches", &cardCoverageMatches, py::arg("coverage"), py::arg("cards"), "Whether the coverage is of these cards.");
+    m.def("card_coverage_json", &cardCoverageJson, py::arg("cards"), py::arg("coverage"), py::arg("worst") = 5,
+          "The numbers every host shows, as JSON.");
+    m.def("card_coverage_text", &cardCoverageText, py::arg("cards"), py::arg("coverage"), py::arg("worst") = 3,
+          "The totals and the worst cards, two lines.");
+    m.def("card_fit_distances", &cardFitDistances, py::arg("strands"), py::arg("cards"), py::arg("samples") = 12,
+          py::arg("all_strands") = false, py::call_guard<py::gil_scoped_release>(),
+          "How far the strands lie from the cards (sorted ascending, scene units).");
     m.def("combine_card_layers",
           [](const std::vector<std::shared_ptr<CardMesh>>& layers) {
               std::vector<std::shared_ptr<const CardMesh>> in(layers.begin(), layers.end());
@@ -606,6 +641,10 @@ void bindGroom(py::module_& m) {
     m.def("sanitize_map_name", &sanitizeMapName, py::arg("name"), "A valid map name made from any text.");
     m.def("iridescent_tint", &iridescentTint, py::arg("color"), py::arg("shift"), py::arg("grazing"),
           "The structural color at `grazing` (0 facing .. 1 edge-on): color_patterns.h, every host's.");
+    m.attr("UNDERSIDE_BAND") = kUndersideBand;
+    m.def("underside_weight", &undersideWeight, py::arg("facing"),
+          "How much of FeatherColor's under color shows, 0 (the vane's top seen) .. 1 (its underside), by the cosine "
+          "between the way to the viewer and the root normal: hair_color.h, every host's.");
     m.def("graph_map_names", &graphMapNames, py::arg("graph_json"),
           "[(name, how)]: the painted maps a graph reads (Map nodes, image-less map params, guide layers, color sets), every host's list.");
     m.def("map_name_from_file",
@@ -622,8 +661,6 @@ void bindGroom(py::module_& m) {
           "The color source reading `channel` as node `node` leaves it (Color by Channel).");
     m.def("channel_colored_at", &channelColoredAt, py::arg("source"), py::arg("node"),
           "The channel a color source reads of node `node` (\"\" when none of its).");
-    m.def("param_map_name", &paramMapName, py::arg("node"), py::arg("param"),
-          "The map a param's own map is named (<node>_<param>, sanitized); one of that name already is linked again.");
     m.def(
         "refit_vertex_maps",
         [](const std::string& mapsJson, const ScalpCounts& before, const ScalpCounts& after) {
@@ -675,9 +712,6 @@ void bindGroom(py::module_& m) {
           py::arg("graph_json"), py::arg("name"),
           "(graph_json, changed, [(node, param)]): every reader of map `name` letting go of it, as when the map is removed "
           "(scalp_maps.h unlinkMapReaders).");
-    m.def("renamed_map_image", &renamedMapImage, py::arg("full"), py::arg("old"), py::arg("new"), py::arg("folder"),
-          "Where a texture map's image goes on a rename (asset_files.h, every host's rule): named after the map, inside the "
-          "groom's maps folder `folder`, to a free name; \"\" when it stays.");
     m.def("groom_asset_kinds", &groomAssetKinds, "The kinds of folder a groom has one of its own in (masks, cards...).");
     m.def("renamed_groom_file_name", &renamedGroomFileName, py::arg("name"), py::arg("old"), py::arg("new"),
           "A file name made for a groom renamed `old` -> `new` (<old>_Color.tga -> <new>_Color.tga), else as it is.");
@@ -948,6 +982,9 @@ void bindGroom(py::module_& m) {
         .def_readwrite("meters_per_unit", &UsdCurvesWriter::Options::metersPerUnit)
         .def_readwrite("up_axis", &UsdCurvesWriter::Options::upAxis)
         .def_readwrite("comment", &UsdCurvesWriter::Options::comment)
+        .def_readwrite("refine_angle", &UsdCurvesWriter::Options::refineAngle,
+                       "Points added where a strand turns more than this many degrees, so a tight coil renders round "
+                       "(0: the strands' own points only).")
         .def_property(
             "scales",
             [](const UsdCurvesWriter::Options& o) {

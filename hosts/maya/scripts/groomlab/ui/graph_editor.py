@@ -37,7 +37,6 @@ description (the panel's top, the search) is its spec's.
 import copy
 import json
 import math
-import os
 import sys
 
 from groomlab.base import no_undo
@@ -46,9 +45,7 @@ from groomlab.ui.qt import QtCore, QtGui, QtWidgets
 
 from groomlab import graph as gm
 from groomlab.ui import definitions, theme, widgets
-from groomlab.ui.messages import plain as plain_message
 from groomlab.ui.shortcuts import keys as shortcut_keys
-from groomlab.ui.widgets import shrinkable
 
 
 _SLIDER_PRESSED = [True]  # timeControl -pressed: newer Mayas only (Maya 2022 has no such flag)
@@ -1748,6 +1745,7 @@ class PortalItem(QtWidgets.QGraphicsItem):
 MAP_ENTRY = "map:"
 PORTAL_ENTRY = "portal:"  # Tab search's entries for the graph's portals (an exit placed)
 DOT_ENTRY, BACKDROP_ENTRY = "dot:", "backdrop:"  # Tab search's Dot and Backdrop
+SCRIPT_ENTRY = "script:new"  # Tab search's New Script Node (Add Node's, also found by typing)
 PAINTED_MAPS = "Painted maps"
 
 
@@ -1805,6 +1803,11 @@ class NodeSearch(QtWidgets.QFrame):
             self.labels[key] = (label, about)
             self.entries.append((key, "Layout", {"label": label.lower(), "params": "", "about": "", "details": "",
                                                  "keywords": "dot pin portal reroute teleport backdrop frame network box"}))
+        # New Script Node (Add Node's): a script node from the template, its editor open.
+        self.labels[SCRIPT_ENTRY] = ("New Script Node", "A node of your own, written as a short script run per strand "
+                                     "and per point: its editor opens in the side panel")
+        self.entries.append((SCRIPT_ENTRY, "Scripts", {"label": "new script node", "params": "", "about": "", "details": "",
+                                                       "keywords": "script custom code write own node expression scripts"}))
         # The graph's portals: an exit of one placed here (then linked from its nub).
         for p in editor.model.portals if editor.model is not None else []:
             key = PORTAL_ENTRY + p["name"]
@@ -1866,6 +1869,9 @@ class NodeSearch(QtWidgets.QFrame):
             return
         if op_type == BACKDROP_ENTRY:
             self.editor.add_backdrop()
+            return
+        if op_type == SCRIPT_ENTRY:  # where Tab was pressed, wired as a node from the search is
+            self.editor.new_script_node(at=self.at, wire=True, on_link=self.on_link)
             return
         if op_type.startswith(PORTAL_ENTRY):  # an exit of a portal, where Tab was pressed
             self.editor.add_portal_exit(op_type[len(PORTAL_ENTRY):], self.at)
@@ -3445,7 +3451,7 @@ class GraphEditor(QtWidgets.QWidget):
                 # The scalp or a collider rewired (the Attribute Editor, a script): a Scalp or
                 # ColliderMesh node's panel shows the mesh it reads now.
                 root = plug.partialName(useLongNames=True, useFullAttributePath=True).split("[")[0].split(".")[0]
-                if root in ("inMesh", "colliderMeshes", "extraScalps") and widgets.alive(self):
+                if root in ("inMesh", "colliderMeshes", "extraScalps", "sceneCurves") and widgets.alive(self):
                     self.params.scene_soon()
                 return
             if not (message & om.MNodeMessage.kAttributeSet):
@@ -4698,13 +4704,6 @@ class GraphEditor(QtWidgets.QWidget):
                 text = self.model.save_layout(self.groom)
         self._layout_text = text if text != before else None
 
-    def layout_nodes(self):
-        self.model.auto_layout()
-        self.rebuild()
-        self.view.frame_all()
-        if self.groom:
-            self._save_layout("tidy layout")
-
     # -- Arranging by hand, portals, pass-through, compounds (the core's: graph_arrange.h,
     # graph_portals.h, graph_edit.h; the app's too) ----------------------------------------------
 
@@ -5473,15 +5472,16 @@ class GraphEditor(QtWidgets.QWidget):
 
     # -- Script nodes (groomlab.nodes, groomlab.ui.script_editor) --------------------------------
 
-    def new_script_node(self, at=None, label="My Script"):
+    def new_script_node(self, at=None, label="My Script", wire=None, on_link=None):
         """New Script Node: a script node from the template, wired after the selected node (as Add
-        Node wires), its editor open in the side panel. Returns its name."""
+        Node wires; `wire` and `on_link` as add_node takes them: Tab search's), its editor open in
+        the side panel. Returns its name."""
         from groomlab import nodes
         if not self.model:
             self.report("Select a groom first: its graph opens here, then add nodes to it")
             return None
         definition = nodes.script_template(label)
-        name = self.add_node("Script", at=at, params={"definition": definition},
+        name = self.add_node("Script", at=at, wire=wire, on_link=on_link, params={"definition": definition},
                              name=self.model.unique_name(nodes.node_name(label)))
         if name:
             self.show_script_editor(name)
@@ -5725,7 +5725,7 @@ class GraphEditor(QtWidgets.QWidget):
         input) is a link being moved: removed in the same step."""
         try:
             if detach and detach != (dst, input_name):
-                self.model.disconnect(*detach)
+                self.model.disconnect(*detach, by_hand=True)
             # (by hand: a Value node no link leaves takes the param's kind, GraphEdit.connect_by_hand)
             self.model.connect(src, dst, input_name, output=output, by_hand=True)
         except gm.GraphError as e:
@@ -5769,7 +5769,7 @@ class GraphEditor(QtWidgets.QWidget):
         self.changed()
 
     def unlink(self, dst, input_name):
-        self.model.disconnect(dst, input_name)
+        self.model.disconnect(dst, input_name, by_hand=True)
         self.rebuild()
         self.changed()
 
@@ -5777,7 +5777,7 @@ class GraphEditor(QtWidgets.QWidget):
         """Disconnects the links (src, output, dst, input) an Alt+Shift drag crossed: one edit, as
         Delete on them would be (one undo step once applied)."""
         for _src, _output, dst, input_name in links:
-            self.model.disconnect(dst, input_name)
+            self.model.disconnect(dst, input_name, by_hand=True)
         self.rebuild()
         self.changed()
         if not self.model.validate():
@@ -5899,7 +5899,7 @@ class GraphEditor(QtWidgets.QWidget):
                 self.rebuild()
                 return
         for e in edges:
-            self.model.disconnect(e.dst_item.name, e.input_name)
+            self.model.disconnect(e.dst_item.name, e.input_name, by_hand=True)
         for name in nodes:
             self.model.remove_node(name, keep_flow=True)  # the flow passes through (issue #80)
         for data in backdrops:

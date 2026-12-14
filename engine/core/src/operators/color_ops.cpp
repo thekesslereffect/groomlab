@@ -398,8 +398,10 @@ private:
                 out->removePointChannel(kColorChannels[k]);
             }
         }
-        // HairColor sets a look afresh: an earlier node's iridescence would show through.
+        // HairColor sets a look afresh: an earlier node's iridescence or underside would show through.
         out->removePointChannel(kIridescenceChannel);
+        for (const char* name : kUnderColorChannels) out->removePointChannel(name);
+        out->removePointChannel(kUnderMixChannel);
         // The highlight's channels (a later HairColor's replace an earlier one's: at the defaults, none).
         auto highlightChannel = [&](bool set, const char* name, float fallbackValue) -> std::vector<float>* {
             if (set) return channel(name, fallbackValue);
@@ -807,16 +809,21 @@ private:
 // spots, an edge fringe, eye spots), a color for the down zone's barbs, and iridescence, which is
 // not pigment: the per-point `iridescence` channel says how much structural color the hair
 // shading mixes in, the node's iridescenceColor and iridescenceShift what it is
-// (GroomSession::hairLook hands them to every host).
+// (GroomSession::hairLook hands them to every host). And an underside: the color the feathers'
+// barbs show seen from below (the per-point underColorR/G/B and underMix channels, export_view.h:
+// the hair shading picks by the side of the vane the view sees).
 class FeatherColorOp : public Operator {
 public:
     std::string typeName() const override { return op::kFeatherColor; }
     // 2: downStrength 1 by default (nodes saved before keep 0: ParamSpec::formerDefault).
-    int version() const override { return 2; }
+    // 3: the underside (underColor, underStrength; off by default, so a node saved before looks the same).
+    int version() const override { return 3; }
     std::vector<ChannelWrite> channelWrites() const override {
         std::vector<ChannelWrite> out;
         for (const char* name : kColorChannels) out.push_back({name, ""});
         out.push_back({kIridescenceChannel, ""});
+        for (const char* name : kUnderColorChannels) out.push_back({name, ""});
+        out.push_back({kUnderMixChannel, ""});
         return out;
     }
     std::string category() const override { return "color"; }
@@ -913,6 +920,20 @@ public:
                 .range(0, 1)
                 .formerDefault(2, 0.0)
                 .in("Down"),
+            // The underside: what the feathers' barbs show seen from below (the shading's pick).
+            ParamSpec{"underStrength", 0.0,
+                      "How far the feathers go to underColor where the view sees them from below (the vane's side "
+                      "toward the skin), 0 the same both sides to 1 underColor alone (mappable, per point): pale "
+                      "undersides of flight feathers, an owl's, a blue back over a grey belly side",
+                      "fraction"}
+                .range(0, 1)
+                .addedIn(3)
+                .in("Underside"),
+            ParamSpec{"underColor", Vec3f(0.8f, 0.78f, 0.72f),
+                      "The feathers' color seen from below, linear RGB (with underStrength above 0)", "color"}
+                .colorMap()
+                .addedIn(3)
+                .in("Underside"),
             // Iridescence: structural color, angle-dependent, in the shading.
             ParamSpec{"iridescence", 0.0,
                       "Structural color, 0 none to 1 full (mappable, per point): an angle-dependent sheen the hair shading "
@@ -1039,19 +1060,27 @@ private:
                                 : iridescenceOn == "pattern"   ? ShineOn::Pattern
                                                                : ShineOn::NotPattern;
         const bool recolors = patterned || downColored;
+        // The underside: per-point channels of its color and how much, on the feathers' strands.
+        const ScalarField underStrengthField(params(), "underStrength", scalp);
+        const ColorField underColorField(params(), "underColor", scalp);
+        underStrengthField.validate(*in);
+        underColorField.validate(*in);
+        const bool undersided =
+            vanes.available() && (!underStrengthField.isConstant() || underStrengthField.at(*in, 0) > 0.0f);
 
         const StrandChanges* changes = nullptr;
         StrandsPtr last;
         if (incremental) {
             changes = someStrandsChanged(*incremental, 0);
             if (!changes) return false;
-            if (!recolors && !iridescent) {  // nothing to do: the input as it came
+            if (!recolors && !iridescent && !undersided) {  // nothing to do: the input as it came
                 *result = inputs[0];
                 *changed = *changes;
                 return true;
             }
             last = previousStrandsFor(*incremental, *in);
             if (!last || !iridescenceField.strandLocal() || !patternDye.strandLocal() || !downColorField.strandLocal()) return false;
+            if (!underStrengthField.strandLocal() || !underColorField.strandLocal()) return false;
             for (const ScalarField* f : strandFields) {
                 if (!f->strandLocal()) return false;
             }
@@ -1062,7 +1091,7 @@ private:
                 return true;
             }
         }
-        if (!recolors && !iridescent) {
+        if (!recolors && !iridescent && !undersided) {
             *result = inputs[0];
             return true;
         }
@@ -1108,6 +1137,14 @@ private:
         if (iridescent) {
             iridescenceOut = last ? out->copyPointChannelFrom(kIridescenceChannel, *last) : &out->addPointChannel(kIridescenceChannel, 0.0f);
             if (!iridescenceOut) return false;
+        }
+        std::array<std::vector<float>*, 4> underOut{};  // r, g, b, mix
+        if (undersided) {
+            for (int k = 0; k < 4; ++k) {
+                const char* name = k < 3 ? kUnderColorChannels[k] : kUnderMixChannel;
+                underOut[static_cast<std::size_t>(k)] = last ? out->copyPointChannelFrom(name, *last) : &out->addPointChannel(name, 0.0f);
+                if (!underOut[static_cast<std::size_t>(k)]) return false;
+            }
         }
 
         auto recolor = [&](std::size_t s) {
@@ -1186,6 +1223,16 @@ private:
                     (*iridescenceOut)[begin + i] = std::clamp(iridescenceField.atPoint(*out, s, i), 0.0f, 1.0f) * on;
                 }
             }
+            if (undersided) {
+                // Off a feather's strands: no underside (the color left as the node's, unused).
+                const bool perPointColor = underColorField.perPoint();
+                const std::array<float, 3> strandUnder = perPointColor ? std::array<float, 3>{} : underColorField.at(*out, s);
+                for (std::size_t i = 0; i < n; ++i) {
+                    const std::array<float, 3> c = perPointColor ? underColorField.atPoint(*out, s, i) : strandUnder;
+                    for (std::size_t k = 0; k < 3; ++k) (*underOut[k])[begin + i] = std::max(c[k], 0.0f);
+                    (*underOut[3])[begin + i] = feather ? std::clamp(underStrengthField.atPoint(*out, s, i), 0.0f, 1.0f) : 0.0f;
+                }
+            }
         };
         if (last) {
             forEachListed(changes->strands, recolor);
@@ -1219,8 +1266,8 @@ void registerBandsOperator(OperatorRegistry& registry) {
 void registerFeatherColorOperator(OperatorRegistry& registry) {
     registry.registerType(op::kFeatherColor,
                           {"color",
-                           "Patterns on feathers (bars, spots, an eye, a painted image), a down color and iridescence. After HairColor.",
-                           "pattern bars spots iridescence"},
+                           "Patterns on feathers (bars, spots, an eye, a painted image), a down color, iridescence and an underside color. After HairColor.",
+                           "pattern bars spots iridescence underside"},
                           [] { return std::make_unique<FeatherColorOp>(); });
 }
 

@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "groomlab/export_view.h"
 #include "groomlab/scales.h"
 #include "groomlab/scalp_mesh.h"
 #include "groomlab/strand_set.h"
@@ -21,7 +22,8 @@ public:
 // Writes strands as animated Alembic curves (OR-2).
 //
 // Layout: /<name> (xform, identity) / <name>Shape (curves). Curves are linear
-// and non-periodic. Per-point "width" holds strand widths (diameters, scene
+// and non-periodic, with points added where a strand turns sharply
+// (Options::refineAngle). Per-point "width" holds strand widths (diameters, scene
 // units). Arbitrary geometry parameters, all per curve (uniform), mirror the
 // USD writer (export_view.h): "strandId" (uint64) carries stable strand IDs so
 // downstream tools can match strands across frames; every strand channel
@@ -90,6 +92,11 @@ public:
         // them; each strand channel (melanin, melaninRedness...) at its strand's points; and every
         // point channel (as pointChannels).
         bool vertexData = false;
+        // Points added to the curves where a strand turns more than this many degrees, so a tight
+        // coil renders round (export_view.h planCurveRefinement: decided on an object's first
+        // frame, the same on every frame); 0: the strands' own points only, as a cache read back
+        // wants them (a simulation's, the guides').
+        float refineAngle = kDefaultRefineAngle;
     };
 
     AlembicCurvesWriter(const std::string& path, const std::string& name, double startSeconds,
@@ -153,8 +160,10 @@ private:
 // groom_color (V3f linear RGB, the scope Epic's schema gives it: HairColor's
 // colorR/G/B point channels when it wrote them, else its strand channels or
 // the HairColor melanin color repeated along each strand; see strandColors in
-// export_view.h), and groom_iridescence (float, FeatherColor's iridescence channel)
-// when the strands carry one. One frame is a static groom; more make a groom
+// export_view.h), groom_iridescence (float, FeatherColor's iridescence channel)
+// when the strands carry one, and groom_under_color (V3f) and groom_under_mix
+// (float) when they carry FeatherColor's underside (kUnderColorChannels,
+// kUnderMixChannel). One frame is a static groom; more make a groom
 // cache. Written to "<path>.tmp" and moved into place on close.
 //
 // Space: Unreal's importer takes every point as its own (Z up, left-handed,
@@ -184,6 +193,11 @@ public:
     // node gives a material the groom's AO, not attributes of its own, so a material reading the
     // mask takes it there (docs: the Unreal hair material recipe).
     void setIridescenceAsAo(bool on);
+
+    // Points added to the strands where they turn more than this many degrees (before the first
+    // frame; kDefaultRefineAngle unless set, 0 off): export_view.h planCurveRefinement, so a tight
+    // coil renders round. The guides keep their own points (Unreal simulates them).
+    void setRefineAngle(float degrees);
 
     UnrealGroomWriter(const UnrealGroomWriter&) = delete;
     UnrealGroomWriter& operator=(const UnrealGroomWriter&) = delete;

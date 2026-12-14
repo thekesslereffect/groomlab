@@ -14,7 +14,8 @@
 //
 //   /<name>            Xform, the default prim
 //   /<name>/strands    BasisCurves, linear, nonperiodic
-//     points, curveVertexCounts, widths (vertex), extent
+//     points, curveVertexCounts, widths (vertex), extent: the strands' points, more where they
+//     turn sharply (Options::refineAngle), the same counts on every frame
 //     primvars:strandId     (int64, uniform)   stable strand IDs
 //     primvars:st           (uniform)          root UV on the scalp, when it has UVs
 //     primvars:displayColor (color3f, uniform) linear RGB: HairColor's RGB, else from melanin, when present
@@ -48,6 +49,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "groomlab/export_view.h"
 #include "groomlab/scales.h"
 #include "groomlab/scalp_mesh.h"
 #include "groomlab/strand_set.h"
@@ -89,6 +91,9 @@ public:
         // RenderMan hair network (PxrPrimvar readers) shades them as in RIS: RenderMan in Maya's
         // Hydra viewport (XPU lookdev). Null: not written.
         std::shared_ptr<const HairLook> rendermanLook;
+        // Points added to the curves where a strand turns more than this many degrees, so a tight
+        // coil renders round (export_view.h planCurveRefinement); 0: the strands' own points only.
+        float refineAngle = kDefaultRefineAngle;
     };
 
     // `name` becomes the root prim's name (made a valid USD identifier).

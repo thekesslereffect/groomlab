@@ -32,6 +32,12 @@ SIZE = int(os.environ.get("FIDELITY_SIZE", "720"))
 GROOMS = [g for g in os.environ.get("FIDELITY_GROOMS", "long,fur,curly").split(",") if g]
 LODS = [l for l in os.environ.get("FIDELITY_LODS", "hero,mid,low").split(",") if l]
 CAP = os.environ.get("FIDELITY_CAP", "1") == "1"  # the hair cap (bake_scalp) under the cards
+# A scene of one's own instead of the test grooms (FIDELITY_SCENE: a .ma/.mb, opened, never saved):
+# its groom with a Cards node, its cards as they are set, at each FIDELITY_LODS entry read as a
+# Cards node version ("v41", "v42": the node at that version, its params as saved).
+SCENE = os.environ.get("FIDELITY_SCENE", "")
+if SCENE:
+    GROOMS = ["scene"]
 
 # Unit directions from the head's center to the camera, and the camera's up.
 VIEWS = (
@@ -214,6 +220,44 @@ def build_scene(kind):
     return groom, scalp
 
 
+def open_scene():
+    """FIDELITY_SCENE opened: its groom with a Cards node (the others hidden), every mesh a holdout."""
+    import groomlab
+    cmds.file(SCENE, open=True, force=True, prompt=False)
+    shapes = cmds.ls(type="groomLabShape") or []
+    groom = next(s for s in shapes if '"type": "Cards"' in json.dumps(json.loads(cmds.getAttr(s + ".glgr") or "{}")))
+    for other in shapes:
+        if other != groom:
+            cmds.setAttr(cmds.listRelatives(other, parent=True)[0] + ".visibility", False)
+    meshes = [cmds.listRelatives(m, parent=True)[0] for m in cmds.ls(type="mesh", noIntermediate=True) or []]
+    if meshes:
+        _holdout(meshes)
+    cmds.setAttr(groom + ".previewDensity", 1.0)
+    cmds.setAttr(groom + ".previewPointBudget", 0.0)
+    cmds.setAttr(groom + ".displayGuides", False)
+    SCENE_GRAPH[groom] = json.loads(cmds.getAttr(groom + ".glgr"))
+    return groom, (meshes[0] if meshes else None)
+
+
+SCENE_GRAPH = {}
+
+
+def set_scene_version(groom, lod):
+    """The scene's Cards nodes at version `lod` ("v41"), on, their params as saved (a version
+    before 42 without the params 42 added)."""
+    import groomlab
+    version = int(lod.lstrip("v"))
+    graph = json.loads(json.dumps(SCENE_GRAPH[groom]))
+    for n in graph["nodes"]:
+        if n.get("type") == "Cards":
+            n["version"] = version
+            n.pop("bypass", None)  # measured on, whatever the scene saved
+            if version < 42:
+                for key in ("thinStrands", "bakeSmoothing"):
+                    n.get("params", {}).pop(key, None)
+    groomlab.set_graph(groom, graph)
+
+
 def set_background(rgb):
     cmds.displayPref(displayGradient=False)
     cmds.displayRGBColor("background", *rgb)
@@ -268,7 +312,7 @@ def run_groom(kind, view_panel, meta):
     if not os.path.isdir(folder):
         os.makedirs(folder)
     started = time.time()
-    groom, scalp = build_scene(kind)
+    groom, scalp = open_scene() if SCENE else build_scene(kind)
     groomlab.compare_cards(groom, False)
     center, radius, xyz = frame(groom)
     strands = cmds.getAttr(groom + ".outStrandCount")
@@ -282,12 +326,15 @@ def run_groom(kind, view_panel, meta):
     cmds.modelEditor(view_panel, edit=True, twoSidedLighting=True, displayAppearance="smoothShaded",
                      displayLights="default", grid=False, headsUpDisplay=False, manipulators=False)
     shoot(view_panel, cams, folder, "strands")
-    if CAP:
+    if CAP and not SCENE:
         # The hair cap the exports carry (scalp=True, cap=True): it shows with the cards.
         groomlab.bake_scalp(groom, directory=os.path.join(folder, "maps_cap"), name=kind)
     for lod in LODS:
         t0 = time.time()
-        groomlab.cards_preset(groom, lod)
+        if SCENE:
+            set_scene_version(groom, lod)
+        else:
+            groomlab.cards_preset(groom, lod)
         groomlab.compare_cards(groom, True)
         stats = groomlab.card_stats(groom)
         t1 = time.time()

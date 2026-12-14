@@ -1,5 +1,6 @@
 ---
 title: Expressions
+icon: node:Expression
 description: GroomLab's expression language (SeExpr, as in Maya XGen), its variables and functions, and what differs from XGen.
 ---
 
@@ -85,7 +86,40 @@ a vector applies to every component, and a number passed where a function takes 
 becomes `[x, x, x]`. A vector where a number is needed is an error (write `.x`, `length(v)` or
 `dot(a, b)`), as is comparing vectors.
 
-**Strings** appear only as map names: `map("crown")`, `map('crown')`.
+**Constants**: `PI`, `E`, and the falloffs `remap()` takes by name: `linear` (0), `smooth` (1),
+`gaussian` (2) and `box` (3). A local or the node's own variable of the same name comes first.
+
+**Functions of your own** (`def`, from SeExpr 2) go first, before the statements:
+
+```
+def FLOAT soft(FLOAT a, FLOAT width) {   # types are optional: def soft(a, width)
+    $e = clamp(a / width, 0, 1);
+    $e * $e * (3 - 2 * $e)
+}
+def lift(FLOAT[3] p, h) { p + [0, h, 0] }
+soft($length, 2) * lift($P, 1).y
+```
+
+A def's body is statements, then its value, like an expression's. It reads its arguments, the
+variables and the node's own variables, but not the locals of the line that calls it. A def may
+call another def, but not itself. The types are `FLOAT` (a number), `FLOAT[3]` (a vector) and
+`STRING` (a name); a lifetime after a type (`CONSTANT`, `UNIFORM`, `VARYING`) is read and ignored.
+A def is put in where it is called, so it costs nothing extra and still runs in the viewport.
+`extern FLOAT name(FLOAT, ...)` declares a function the host provides: in GroomLab, one of the
+built-ins.
+
+**Text** names things: a map, a variable for `getVar`, a format. It can be in quotes
+(`map("crown")`, `map('crown')`), a text local (`$m = "crown"; map($m)`), or made with
+`sprintf("crown%d", 2)` from fixed values (numbers, the node's own variables). Text is fixed when
+the expression compiles. It can't change per strand, and nothing computes with it.
+
+**getVar("name", default)** reads the variable of that name where there is one (a local, a
+built-in, the node's own), and otherwise the default. Any other name is a channel's: it reads that
+channel where the strands carry it, and the default (a fixed number) where they don't. A plain
+channel name reads 0 where the channel is missing.
+
+**printf(format, ...)** compiles and prints nothing; its value is 0. Expressions run per strand on
+many threads at once, so to see a value, return it.
 
 ## Variables
 
@@ -250,7 +284,10 @@ variable and read it as `$min`.
   constants, so this only matters for hand-written curves with computed keys.
 - **Vectors in a number's place** are an error here (SeExpr takes the first component). Write
   `$v[0]` or `$v.x`. Comparing two vectors is also an error.
-- **Not supported**: `printf`, `sprintf` and `getVar`, and the variables `$Nref`, `$dPdu`,
+- **printf** prints nothing (its value is 0), and **sprintf**'s text is made from fixed values
+  only, since text here names maps and variables. Neither can change per strand.
+- **Vectors** have 3 components. SeExpr 2's longer `FLOAT[n]` vectors are not supported.
+- **Not supported**: the variables `$Nref`, `$dPdu`,
   `$dPdv` (and their variants), `$cWidth`, `$cDepth`, `$aCount`, `$descId`, `$patchId`,
   `$objectId`, `$Cs` and `$As`. Each is an error that names it. None is read as 0.
 - **A number as a noise point** is `[x, 0, 0]`, a line through the noise, where other vector
@@ -380,6 +417,26 @@ mix([1, 0, 0], [0, 0, 1], $t)
 # the scalp's U and V as red and green
 [$u, $v, 0]
 ```
+
+```
+# tiger stripes: an orange coat, dark stripes across V that fork and wander,
+# darkest from a third along each strand
+$s = sin(($v + 0.25 * (fbm([$u * 3, $v * 3, 0], 4) - 0.5)) * 14 * 6.2832);
+$dark = smoothstep($s, 0.3, 0.45) * smoothstep($t, 0.15, 0.4);
+mix([0.9, 0.45, 0.12], [0.035, 0.025, 0.02], $dark)
+```
+
+```
+# giraffe patches: Voronoi cells over the scalp's UV, each its own shade,
+# pale seams between (voronoi type 4: the gap to the next cell, 0 on a seam)
+$p = [$u * 9, $v * 9, 0];
+$cell = ccellnoise(pvoronoi($p, 0.9));
+$patch = mix([0.45, 0.22, 0.07], [0.62, 0.36, 0.12], $cell[0]);
+mix([0.93, 0.85, 0.68], $patch, smoothstep(voronoi($p, 4, 0.9), 0.06, 0.12))
+```
+
+The **Tiger Stripes** and **Giraffe Patches** script nodes (Add Node > Scripts) do the same over
+HairColor's own color, with sliders for the stripes, the patches and their colors.
 
 A channel holds its raw numbers: `$clumpId` is 0, 1, 2 and so on, so `$clumpId * [1, 1, 1]` is
 white past the first clump. Turn numbers like that into colors with `ccellnoise(...)` or

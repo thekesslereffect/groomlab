@@ -12,7 +12,6 @@ renderable one). The scene is left as it was (the frame put back). Each one rais
 with what to do when its renderer is missing.
 """
 
-import json
 import os
 import subprocess
 import time
@@ -189,9 +188,4 @@ def render(request):
     finally:
         if cmds.currentTime(query=True) != now:
             cmds.currentTime(now, update=True)
-
-
-def render_json(request_text):
-    """render() for groomLabAgent's glue: JSON in, JSON out."""
-    return json.dumps(render(json.loads(request_text)))
 

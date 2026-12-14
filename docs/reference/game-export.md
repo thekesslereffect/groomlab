@@ -80,6 +80,17 @@ Game cards as glTF, below).
   and the atlas). `groomlab.create_cards` and `cards_preset` change every Cards node of the
   graph (not those inside compounds), or only the one named (`node=`); the panel's LOD menu sets
   its own node.
+- **Thin Strands** (`thinStrands`, in the atlas's pixels, 1 by default; Cards nodes saved before
+  version 42 keep 0, off): a dense groom on a small atlas bakes to solid coverage, its strands
+  too close to show apart. A texture whose strands lie closer than this across it (its cell's
+  width at `atlasSize`, this node's cards laid out alone, over the strands crossing a row of it on
+  average: their summed length over the card's) bakes one in 2, 3 or 4 of them, the fewest
+  dropped that bring it to the limit, picked by a hash of their IDs so a rebake picks the same
+  ones (the strands kept at a quarter are among those kept at a half). Only the bake thins: the
+  cards keep every strand, and the occlusion still sees them all. Hair on flat cards only (not a
+  braid's tubes, whose coverage is closed, nor feathers). The node's note says how many textures
+  thinned and how many of their strands the bake keeps; 0 keeps every strand. A groom that
+  doesn't crowd its textures bakes exactly as without it.
 - **Cards from guides** (`cardsFrom` `guides`, with the node's `guides` input linked to a Guides
   node; drawing that link in a Graph Editor sets it, and `groomlab.create_cards(groom,
   from_guides=True)` does both): each strand joins the guide whose root is nearest its own, and
@@ -160,6 +171,17 @@ Game cards as glTF, below).
 - **Segments are only edge loops:** a card is made at a fixed resolution; `segments` picks how
   many of its rings become the mesh. Its texture's place in the atlas and the bake don't change,
   so changing the segments keeps the UVs and the baked maps valid.
+- **Bake Smoothing** (`bakeSmoothing`, 0 by default, up to 0.3): a curl or wave tighter than a
+  card's segments can follow is lost: the card is fitted along it, its few edge loops cut across
+  the waves and the texture shows the hair straight. Above 0 each hair card's centerline (its
+  strands' median curve) is smoothed by a Gaussian over its arc length, sigma this share of the
+  card's length, its root and tip held where they are, before the card is framed (its stations'
+  rotation-minimizing frames along the smoothed line), sized and baked: the card runs along the
+  curl's axis, as wide as the hair swings about it, and the curl is drawn into the texture. It
+  smooths the mesh as well as the texture space on purpose: a texture baked against a line the
+  mesh doesn't follow would put the hair where the mesh isn't (and at many segments show the curl
+  twice). 0.05 to 0.1 suits a wave a tenth to a fifth of the card long. Not for a guide's cards
+  (they follow their guide), braids' or feathers'.
 - **Levels of detail:** `groomlab.cards_preset(groom, "hero" | "mid" | "low", triangles=None,
   node=None)` sets (on every Cards node, or on `node`) a triangle budget (about 50k, 15k and 4k) and the card count, cards per clump and layers
   (hero 6 x 2 with flyaway cards, mid 2 x 1, low one flat card per clump), segments, width,
@@ -167,8 +189,10 @@ Game cards as glTF, below).
   groom's silhouette (`widthScale` 1 at all three): fewer cards cover the same envelope, the
   coverage in their maps (`tools/bench/card_fidelity` measures it).
 - **Texture space:** alike cards (length, width, how their strands lie, color) share one of
-  `variations` textures, baked from the most typical of them; every other card shows it mirrored,
-  so the repeat doesn't show. Textures are packed by their size in the world, so texel density is
+  `variations` textures, each baked from the most typical card of its group. With `mirror` on, a
+  card sharing a texture shows it mirrored only where the mirrored strand flow matches its own
+  better (a curve bending the other way), not every other card.
+  Textures are packed by their size in the world, so texel density is
   even and the atlas is used well; `variations` 0 gives every card its own texture. Each card is
   **tinted** to its own strands' color: it keeps their mean color root to tip (a tip color and
   bands too) and that of the strands its texture was baked from, and its vertices carry the ratio
@@ -240,7 +264,7 @@ named `<groom>_<map>`) renders the strands into the atlas as TGA files in Unreal
 
 Strands are drawn at their own width, to scale by default; with the Cards node's Thinnest Strand
 at 1 (`minStrandTexels`) at least a texel wide and opaque (a hair's width is a fraction of a texel,
-so to scale they bake fainter), where they actually lie
+so to scale they bake fainter; a crowded texture draws a share of them, Thin Strands above), where they actually lie
 on the card (a short strand ends partway, it isn't stretched), front ones over back ones, and
 colors spread a few pixels past them so mip maps don't pull in black. Every texture keeps its
 edge rows and columns clear (the card's margin, and strands past an edge drawn along it), so
@@ -277,6 +301,37 @@ tint): in the material, Base Color = Color x 2 x Vertex Color (RGB, read as line
 Mask of the Coverage map (dithered, or with alpha-to-coverage, keeps thin strands as the card
 shrinks on screen). Unreal can also import the strands themselves
 (Exporting for Unreal Engine).
+
+### Reading the coverage error
+
+**Coverage error** (the Cards node's panel, beside Show cards and Show textures, in Maya, Blender and
+the app; Maya: `groomlab.card_coverage(groom, show=True)`, the groom's `displayCardCoverage`) colors
+each card by how well it covers its own strands, and writes the groom's totals and the worst cards
+under it. It measures, it changes nothing: each card's strands and each card's quads are drawn as
+pixel masks from 13 directions round the groom (the faces', edges' and corners' directions of a
+cube, 160 pixels a side, no depth test; the strands' picture closed by 2 pixels so a lock reads as
+its outline, and a card drawn only where its texture shows hair). Per card, over all 13 views:
+
+- **IoU** (shown as **Coverage**): the pixels both cover over the pixels either covers. 1 is a
+  perfect fit.
+- **Excess:** the share of the card's pixels with none of its hair: a card too wide, too long, or
+  off its lock, which shows as empty or borrowed texture in an engine.
+- **See-through:** the share of its hair's pixels the card misses: a card too narrow, too short, or
+  a round lock flattened onto one card (the views that see the card edge on see the lock's depth
+  and only the card's edge).
+
+A card's color is its error (1 - IoU): green up to 0.3, yellow, red from 0.7. A flat card well
+over a dense lock scores about 0.3 to 0.4 by itself, so read the colors to compare cards: the red
+ones and the worst listed (`card 41 (cards) 0.82`: the card's index and its Cards node) are the
+ones to fix, with more Cards per Clump, Layers, a wider Width Scale or Fit Twist. The groom's
+totals compare every card's strands against every card, where neighbours cover one another's
+edges, so they read better than the cards' own. The measure runs when the switch goes on and
+again when the cards change, never while a brush stroke is live (the cards then show flat until it
+ends); it takes milliseconds to a few tenths of a second (5,000 strands and 184 cards: about 17 ms).
+In Maya the colors show on the cards the groom draws, not on a card mesh on `outCards` (that shows
+its own material; the numbers still show). From Python, `groomlab_core.measure_card_coverage(cards,
+strands)` gives every card's score (`iou`, `excess`, `see_through`, `error`), the totals and the
+cards worst first; `card_coverage_text` and `card_coverage_json` give what the panels show.
 
 ## Card Atlas (hair card textures block by block)
 

@@ -14,17 +14,33 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "groomlab/expression.h"
+#include "groomlab/point_index.h"
 #include "groomlab/ramp.h"
+#include "groomlab/script.h"
 
 namespace groomlab {
 
 class ScalpMesh;
 class StrandSet;
 struct StrandRoot;
+
+// A neighbor query's lists (script.h ScriptNeighborLists): strand s's neighbors, nearest first,
+// at [offsets[s], offsets[s + 1]) with their root distances and weights (summing to 1, or all 0);
+// how far each strand's query looked (density's area); each strand's group (by `within`); who
+// reads each strand (the reverse lists: strand g is in the lists of readers[readerOffsets[g]..]).
+struct ScriptNeighborLists {
+    std::uint64_t key = 0;  // what they go by, hashed
+    std::vector<std::uint32_t> offsets, found;
+    std::vector<float> distances, weights, reach;
+    std::vector<std::uint32_t> groupOf;
+    std::uint32_t groups = 0;
+    std::vector<std::uint32_t> readerOffsets, readers;
+};
 
 namespace script {
 
@@ -39,8 +55,17 @@ constexpr std::uint16_t kSlotTip = 16;        // its last point
 constexpr std::uint16_t kSlotPointCount = 19; // its points
 constexpr std::uint16_t kFirstFreeSlot = 20;
 
-// Script functions (ScriptCall's code).
-enum Function : std::uint8_t { kStrandPoint, kGuidePoint, kScalpNormal, kClosestOnScalp, kRampParam };
+// Script functions (ScriptCall's code). The neighbor ones read Frame::neighbors (a neighbor
+// query's lists); those taking a channel's name have its index among Program::neighborChannels in
+// the op's channel.
+enum Function : std::uint8_t {
+    kStrandPoint, kGuidePoint, kScalpNormal, kClosestOnScalp, kRampParam,
+    kNeighborsFound, kNearestDistance, kNeighborSpacing, kNeighborDensity,
+    kNeighborPoint, kNeighborRoot, kNeighborTip, kNeighborTangent, kNeighborDistance, kNeighborWeight,
+    kNeighborLength, kNeighborRand, kNeighborId, kNeighborChannel, kNeighborPointChannel,
+    kNeighborMean, kNeighborShape, kNeighborAverage,
+    kNearestStrandPoint, kPointDensity  // with "points": true
+};
 
 // A header param as the compiler needs it.
 struct ParamInfo {
@@ -80,12 +105,38 @@ struct Program {
     bool strandColor = false, pointColor = false;
     // What it reads beyond the strand.
     bool readsTime = false, readsLongest = false, readsGuides = false, readsScalp = false;
+    bool readsNeighbors = false, readsNeighborPoints = false;
+    // Reads the strands' shapes as they came in (their points past the root, widths, tangents,
+    // lengths, other strands): a GPU preview's run above the node would change what it reads.
+    bool readsShape = false;
+    std::vector<std::string> neighborChannels;  // channels read off neighbors, by name
 };
 
 // Compiles `text` for a node with these params, allowed to write `writes` ("P", "width",
 // "color", "channel.<name>"). Throws ScriptError (script.h) with the line and column. Reads the
 // thread's ExpressionEnvironment (time, maps), as Expression does.
-Program compile(const std::string& text, const std::vector<ParamInfo>& params, const std::vector<std::string>& writes);
+// `neighbors`: the node's neighbor query (null: none, and the neighbor names are errors).
+Program compile(const std::string& text, const std::vector<ParamInfo>& params, const std::vector<std::string>& writes,
+                const ScriptNeighbors* neighbors = nullptr);
+
+// A neighbor query's answer for a run (script.cpp): every strand's neighbors (`lists`, kept
+// between runs) and what the neighbor functions read off the strands as they came in.
+struct Neighbors {
+    const StrandSet* strands = nullptr;
+    const ScriptNeighborLists* lists = nullptr;
+    std::vector<float> arc;              // every point's arc share along its strand
+    std::vector<float> lengths;          // every strand's length
+    std::vector<Vec3f> normals;          // every strand's root normal (zero off the scalp)
+    std::vector<const std::vector<float>*> channels, pointChannels;  // Program::neighborChannels bound
+    // "points": true: per group (ScriptNeighborLists::groupOf) an index of its core strands'
+    // points as they came in, and each one's strand.
+    struct Points {
+        std::optional<PointIndex> index;
+        std::vector<std::uint32_t> strandOf;
+        std::vector<Vec3f> at;
+    };
+    std::vector<Points> points;
+};
 
 // What one block's run reads and writes.
 struct Frame {
@@ -108,6 +159,7 @@ struct Frame {
     std::size_t guideCount = 0;
     const ScalpMesh* scalp = nullptr;
     const Ramp* const* ramps = nullptr;
+    const Neighbors* neighbors = nullptr;  // the node's neighbor query's (null: none)
 };
 
 // Runs a block's ops; false when it took more than `budget` steps (it stops there).

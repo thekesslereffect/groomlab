@@ -635,6 +635,21 @@ def card_display(groom, textures=None):
             "stale": stats["stale"]}
 
 
+def card_coverage(groom, show=None):
+    """The cards' coverage error (card_coverage.h, every host's): each card's strands against its quads
+    in 13 views of the groom, pixel masks with no depth test. show=True colors each card by its
+    error in the cards view (the groom's displayCardCoverage: green fits, red misses or covers air;
+    the cards the groom draws, not a card mesh on outCards), False shows them as before, None leaves
+    it. Returns the measure of the cards shown, {} without any (the cards view off): {"cards",
+    "views", "resolution", "ms", "total": {"iou", "excess", "seeThrough", "error"}, "good", "fair",
+    "bad" (cards by the colors' bands), "worst": [{"card", "node", "kind", "iou", "excess",
+    "seeThrough", "error"}], "current", "text"} (text: the two lines the Cards node's panel shows).
+    Measured now unless the last measure is of these cards: on demand, never while brushing."""
+    if show is not None:
+        cmds.setAttr(groom + ".displayCardCoverage", bool(show))
+    return json.loads(cmds.groomLabGraphStats(groom, cardCoverage=True) or "{}")
+
+
 def _existing_scalp_cap(groom):
     plugs = cmds.listConnections(groom + ".message", destination=True, source=False, plugs=True) or []
     return next((p.split(".")[0] for p in plugs if p.endswith(".groomLabScalpCapOf")), None)

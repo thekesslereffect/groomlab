@@ -10,6 +10,8 @@ export type Category =
   | 'Sources'
   | 'Grow'
   | 'Shape'
+  | 'Deform'
+  | 'Collide'
   | 'Look'
   | 'Color'
   | 'Fields'
@@ -24,6 +26,8 @@ export const category: Record<Category, { hue: string; on: string; tint: string;
   Sources: { hue: '#2ECC8F', on: '#0b3d2a', tint: '#2ECC8F40', ink: '#5fe0ae' },
   Grow: { hue: '#4FD1C5', on: '#0b3a36', tint: '#4FD1C540', ink: '#78e0d6' },
   Shape: { hue: '#2F7BF6', on: '#ffffff', tint: '#2F7BF64d', ink: '#7cb0ff' },
+  Deform: { hue: '#6FA8FF', on: '#0a2552', tint: '#6FA8FF40', ink: '#9cc3ff' },
+  Collide: { hue: '#5CC4D6', on: '#073a43', tint: '#5CC4D640', ink: '#8ad7e4' },
   Look: { hue: '#FFC53D', on: '#3d2c00', tint: '#FFC53D40', ink: '#ffd36e' },
   Color: { hue: '#FF7AB6', on: '#4a0a28', tint: '#FF7AB640', ink: '#ff9fcb' },
   Fields: { hue: '#A36BFF', on: '#ffffff', tint: '#A36BFF4d', ink: '#c09bff' },
@@ -35,7 +39,7 @@ export const category: Record<Category, { hue: string; on: string; tint: string;
   Output: { hue: '#ECE7E1', on: '#141518', tint: '#ECE7E133', ink: '#ECE7E1' },
 };
 
-/** The dark node card: its body, hairline, labels, values and slider track (svg-graph, try-graph). */
+/** The dark node card: its body, hairline, labels, values and slider track (svg-graph). */
 export const surface = {
   body: '#14161b',
   line: '#2a2d35',

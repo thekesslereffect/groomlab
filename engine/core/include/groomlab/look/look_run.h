@@ -80,7 +80,8 @@ struct LookChain {
 //   Clump: value[0] strength (mapped; negative repels), [1] volumize (mapped, per strand: the lock's
 //          radius), [2] flatness; flag[0] repelRadius's float bits, [1] pastTip extend, [2]
 //          flatten (0 surface, 1 random, 2 direction); value2[0] strengthRandom, [1]
-//          volumizeRandom, [2] copyAmount; flag2[0-2] flatDirection's float bits; seed;
+//          volumizeRandom, [2] copyAmount, [3] tipContinuity (mapped, per strand; 0 before
+//          version 5); flag2[0-2] flatDirection's float bits; seed;
 //          ramp: the profile; ramp2: volumizeProfile (the lock's radius along it). A Wet's level the same, from its level's
 //          Clump params (WetState), its profile wetLevelProfile at the (dragged) wetness.
 //   Noise: value[0] amplitude (mapped), [1] frequency, [2] fraction (mapped, at the root); flag[0]
@@ -309,6 +310,9 @@ struct InterpolateInputs {
 };
 struct ClumpInputs {
     std::shared_ptr<const std::vector<std::uint32_t>> assigned;  // per strand: its center (kNoClumpCenter: none)
+    // Soft borders (Clump version 6, borderSoftness): per strand the float bits of its share of its
+    // pull (0-1: less nearer its clump's border). Null: none.
+    std::shared_ptr<const std::vector<std::uint32_t>> borders;
     std::size_t centers = 0;
     std::size_t samples = kClumpCenterSamples;  // points a center's curve (ClumpState::samples)
     // The centers' curves (`samples` points each) as the CPU made them, when the run

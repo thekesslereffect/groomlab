@@ -1,0 +1,39 @@
+{
+  "glnode": 1,
+  "id": "groomlab.stray_marker",
+  "version": 1,
+  "label": "Stray Marker",
+  "category": "Scripts",
+  "description": "Writes a stray channel: 1 on strands whose tips sit apart from every neighbor's tip (left out of the clumps), 0 elsewhere. For Color, Width or a Flyaway's mask after Clump.",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [
+    {
+      "name": "strands",
+      "type": "Strands"
+    }
+  ],
+  "output": {
+    "name": "out",
+    "type": "Strands"
+  },
+  "params": [
+    {
+      "name": "apart",
+      "type": "number",
+      "label": "Apart",
+      "default": 1.5,
+      "min": 0,
+      "softMax": 5,
+      "description": "How far a tip sits from its neighbors' tips to start counting as a stray, in root spacings (fully a stray at twice that)"
+    }
+  ],
+  "neighbors": {
+    "count": 8
+  },
+  "writes": [
+    "channel.stray"
+  ],
+  "script": "# Stray Marker: a stray's tip sits apart from every neighbor's tip.\n# How far its tip is from the nearest neighbor's tip, in root spacings (neighborSpacing: the\n# mean root distance to the neighbors): 0 below $apart, 1 from twice that. Clumped strands' tips\n# sit together (0); a strand left out of the clumps sits apart (1).\nper strand {\n    $alone = 1e9;\n    for $i in 0 .. neighborCount {\n        if ($i < neighborsFound) { $alone = min($alone, length(neighborTip($i) - tip)); }\n    }\n    channel.stray = neighborsFound > 0 ? smoothstep($alone / max(neighborSpacing, 1e-6), $apart, 2 * $apart) : 0;\n}\n"
+}

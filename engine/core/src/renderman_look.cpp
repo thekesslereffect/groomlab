@@ -106,7 +106,7 @@ std::vector<Primvar> curvePrimvars(const ExportView& view, const HairLook& look)
 
     // The names taken: a renderer's own, and this function's.
     const std::set<std::string> reserved = {"P", "width", "N", "Cs", "Os", "id", "st", "scalp_st", "strand_id",
-                                            "hair_index", "hair_color", "opacity", "wetness", "iridescence",
+                                            "hair_index", "hair_color", "opacity", "wetness", "iridescence", "under_color", "under_mix",
                                             "rman_melanin", "rman_redness", "rman_dye", "rman_color", "rman_rgbShare",
                                             "rman_specularGainR", "rman_coneAngleR", "rman_coneAngleTT",
                                             "rman_coneAngleTRT", "rman_specularOffset"};
@@ -127,6 +127,17 @@ std::vector<Primvar> curvePrimvars(const ExportView& view, const HairLook& look)
     }
     for (const char* name : {kOpacityChannel, kIridescenceChannel}) {
         if (const std::vector<float>* values = view.pointChannel(name)) add(name, Detail::Vertex, Type::Float).floats = *values;
+    }
+    // FeatherColor's underside (data for a network of the scene's: GroomLab's own picks no side).
+    const std::vector<float>* underR = view.pointChannel(kUnderColorChannels[0]);
+    const std::vector<float>* underG = view.pointChannel(kUnderColorChannels[1]);
+    const std::vector<float>* underB = view.pointChannel(kUnderColorChannels[2]);
+    const std::vector<float>* underMix = view.pointChannel(kUnderMixChannel);
+    if (underR && underG && underB && underMix) {
+        Primvar& c = add("under_color", Detail::Vertex, Type::Color);
+        c.floats.reserve(3 * points);
+        for (std::size_t i = 0; i < points; ++i) c.floats.insert(c.floats.end(), {(*underR)[i], (*underG)[i], (*underB)[i]});
+        add("under_mix", Detail::Vertex, Type::Float).floats = *underMix;
     }
     bool wetPerPoint = false;
     const std::vector<float>* wetness = wetnessChannel(s, &wetPerPoint);

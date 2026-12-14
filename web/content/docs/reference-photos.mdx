@@ -1,5 +1,6 @@
 ---
 title: Reference photos
+icon: camera
 description: Importing reference photos as image-plane cameras, aligning them to the head mesh in the Photos window, and grooming through them.
 ---
 
@@ -175,11 +176,50 @@ and **Redo**) walk the current photo's edits.
 </Step>
 <Step>
 
+### Strand directions from SynthHair (optional)
+
+The strand directions come from filters run on the photo. A hair model can read them better: on
+SynthHair's test portraits its directions were off by 5° on average where the filters were off by
+11°, and on real curly hair it follows the locks where the filters see noise. GroomLab doesn't ship
+such a model ([SynthHair](https://github.com/mkarmann/synth-hair)'s code and weights are for
+non-commercial use only), but it can download it for you and run it.
+
+1. In the photo's panel, **Directions > Run SynthHair**. The first time, GroomLab offers to install
+   it: read the licence, then **Agree and Install**. It downloads SynthHair from its authors' GitHub
+   and Hugging Face pages, with [uv](https://docs.astral.sh/uv/) to set up its own Python, into
+   GroomLab's folder for it (`%LOCALAPPDATA%\GroomLab\synthhair` on Windows,
+   `~/Library/Application Support/GroomLab/synthhair` on macOS, `~/.local/share/GroomLab/synthhair`
+   on Linux). That is about 3 GB to download (5 GB on disk) and two or three minutes; the message
+   line shows each step. With an NVIDIA card it installs PyTorch for the GPU; without one it runs on
+   the processor, slower.
+2. Once installed, **Run SynthHair** reads the current photo in about half a minute on a GPU. Its
+   strand directions are kept for the photo and its hair matte becomes the photo's **Mask**. They
+   are written to a `synthhair` folder beside the photo.
+
+**Directions > Install SynthHair...** installs it again (a newer version, or after a failed
+install). Already have your own clone? **Directions > SynthHair Folder...** picks it instead (set up
+its Python environment as its README says: a `.venv` or `venv` in the clone, or a `venv` beside it).
+
+**Directions > Pick Image...** takes a directions image you made yourself (SynthHair's
+`2d_orientation`), and **From the Photo (filters)** goes back to the filters. **Show > Flow field**
+draws the directions in use. Either way, Generate reads them.
+
+Scripts: in Maya, `from_reference.install_synthhair()`, `from_reference.run_synthhair(groom, camera)`
+and `from_reference.set_view_orientation(groom, camera, path)`; in Blender (whose Photos page has no
+Guides from Photos), **Install SynthHair** in the add-on's preferences, then
+`photos.run_synthhair(scalp, camera)` and `photos.set_photo_directions(scalp, camera, path)`.
+Agents: `photo_edit` with `set_orientation` and `set_mask`.
+
+</Step>
+<Step>
+
 ### Generate
 
 Set **Symmetry** (Auto uses the scalp's own symmetry), **Guide count** and **Max length** (Auto: as
 far as the photos show the hair reaching), uncheck **Use this photo** on a photo to leave it out, then
-**Generate**. The guides go into the **fromReference** group and are selected, and they draw over
+**Generate**. Each guide is its lock's smooth middle in a few points: the curls and waves go on the
+strands, with a Curl node. Check **Curls in the guides** to have each guide follow its lock's curls
+or waves instead. The guides go into the **fromReference** group and are selected, and they draw over
 each photo (**Show > Guides**, root green to tip red; in Maya on the scalp in the mesh view too): where they
 stray from the hair, draw guide lines there and Generate again. Generate again replaces them; one
 Maya undo step each time. While it works, the window shows a wait cursor, greys
@@ -212,9 +252,9 @@ dropped and the rest joined end to end in 3D where one carries on into the next 
 and allowing more of a turn pass by pass, a tenth of the head's radius and 20 degrees up to three
 tenths and 40 degrees; never folding back), each chain rooted on the scalp and kept only where all
 the photos score it well. On the test head it gives about what matching does (14 lock guides
-against 15, the same outlines), so matching stays the default. Each guide then carries the photos' fine wave along
-it (its size, length and phase where a photo shows it; the rest take their neighbours'), and with
-Apply each guide's strands clump onto it, with no Curl node over all of them. Long hair that hangs
+against 15, the same outlines), so matching stays the default. With **Curls in the guides**, each
+guide then carries the photos' fine wave along it (its size, length and phase where a photo shows
+it; the rest take their neighbours'). Long hair that hangs
 past the part of the photo first worked on (past the neck, down the back) is worked on wider, and
 hair hanging over the neck or the back is hair (a beard, on the face's side, is not).
 
@@ -228,10 +268,14 @@ instead). The thresholds scale with the head's size.
 
 On curly hair each guide follows a lock. The photos' locks are found first (the strands curling
 clearly along each lock) and guides start where they grow from, the rest spread evenly. Where a
-photo shows a lock along a guide, the guide moves onto it and takes that lock's curl: its size, the
-length of a turn, where along the guide the curl turns, and which way it winds. Guides no photo
-shows a lock for take their neighbours' curl. These are rough measures too: check them against the
-photos.
+photo shows a lock along a guide, the guide moves onto its middle. With **Curls in the guides** it
+takes that lock's curl too: its size, the length of a turn, where along the guide the curl turns,
+and which way it winds (guides no photo shows a lock for take their neighbours' curl). These are
+rough measures too: check them against the photos.
+
+Without it, every guide is smoothed to its lock's middle: what the guide still swings with, shorter
+than half a curl (or five steps of its growth), goes; a guide that doubles back on itself or hooks
+at its tip is cut there; and its points are eased where one turns sharply.
 
 **Measured Look** shows what the photos measure against what your graph has: the hair color (and
 lighter or darker tips), clumps (how far apart and how tight), curls (or waves: a Curl node with

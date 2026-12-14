@@ -26,6 +26,7 @@
 #include "groomlab/root_tube_tool.h"
 #include "groomlab/async_evaluation.h"
 #include "groomlab/correctives.h"
+#include "groomlab/card_coverage.h"
 #include "groomlab/card_files.h"
 #include "groomlab/cards.h"
 #include "groomlab/graph_io.h"
@@ -136,6 +137,9 @@ public:
     static MObject aExtraScalpRestMesh;
     static MObject aGuideCurves;     // array of nurbsCurve (world space)
     static MObject aDriverTwist;     // array of double: each driver's twist, degrees at its tip (by its index)
+    static MObject aSceneCurves;     // array of compound: curves ImportCurves nodes read by name ("curves:<name>")
+    static MObject aSceneCurve;      // ... its nurbsCurve (world space)
+    static MObject aSceneCurveName;  // ... the name it is read under
     static MObject aDriverCurves;    // array of nurbsCurve (world space): DriveGuides nodes' drivers (drive_guides.h)
     static MObject aDriverBind;      // the drivers as bound (DriverBind's JSON; groomLabDrivers -bind)
     static MObject aTime;            // scene time
@@ -279,6 +283,9 @@ public:
     // Cards view: the cards with their baked maps (cut out by the coverage); off, flat in
     // the theme's card color, to look at the geometry.
     static MObject aDisplayCardTextures;
+    // Cards view: each card colored by its coverage error (card_coverage.h; measured on demand,
+    // never while a stroke is live), the worst named in the Cards node's panel.
+    static MObject aDisplayCardCoverage;
     // Guides, parts and flow drawn over the strands, tubes and cards (pulled toward the
     // camera by the hair's depth in the viewport; the head still hides what is behind it).
     static MObject aDisplayOverlaysOnTop;
@@ -450,6 +457,9 @@ public:
     // The Cards nodes' cards (laid out in one atlas) while displayCards is on
     // or outCards is connected; null otherwise.
     std::shared_ptr<const CardMesh> evaluatedCards();
+    // The cards' coverage error (card_coverage.h): the last measured, measured now first when
+    // `measure` and the cards shown are others than it measured (null: none yet, or no cards).
+    std::shared_ptr<const CardCoverage> cardCoverage(bool measure);
     // The ToMesh nodes' strands the viewport shows (displayMesh; empty without), and
     // whether outMesh is connected (a Maya mesh shows them).
     std::vector<StrandMeshSource> evaluatedStrandMeshes();
@@ -683,6 +693,7 @@ private:
         bool meshDirty = true;       // inMesh or restMesh (or their connections) changed
         bool curvesDirty = true;     // guideCurves changed (their CVs are fingerprinted only then)
         bool driversDirty = true;    // driverCurves changed (the same)
+        bool sceneCurvesDirty = true;  // sceneCurves changed (the same)
         bool collidersDirty = true;  // colliderMeshes (or their connections) changed
         bool scalpsDirty = true;     // extraScalps (or their connections) changed
         bool meshReconnected = false;
@@ -703,6 +714,9 @@ private:
         std::uint64_t driversDataKey = 0;          // fingerprint of the driver curves' data, taken when they were dirtied
         std::uint64_t driversKey = 0;              // what drivers was made from
         GuidesPtr drivers;                         // the driver curves (driverCurves), world space, by logical index
+        std::uint64_t sceneCurvesDataKey = 0;      // fingerprint of the scene curves' data, taken when they were dirtied
+        std::uint64_t sceneCurvesKey = 0;          // what sceneCurves was made from
+        std::map<std::string, GuidesPtr> sceneCurves;  // by name: the externals "curves:<name>"
         MeshPtr rawScalp;     // the scalp as converted from the mesh (the session lays the maps on it)
         std::string poseKey;  // guide cache file, object and time of posesFromCache
         GuidesPtr posesFromCache;
@@ -723,11 +737,12 @@ private:
         StrandsPtr rachisMeshFrom;
         bool rachisMeshMade = false;
         MObject unusedRachisData;  // an empty mesh: outRachis while nothing is connected to it
-        // outMesh: the mesh, what it was made from (each ToMesh node's strands and
-        // widthScale), its topology key and points (strandMeshTopologyKey of each, joined).
+        // outMesh: the mesh, what it was made from (each ToMesh node's strands, widthScale and
+        // tubes' guides), its topology key and points (strandMeshTopologyKey of each, joined).
         MObject strandMeshData;
         std::vector<StrandsPtr> strandMeshFrom;
         std::vector<float> strandMeshWidths;
+        std::vector<std::shared_ptr<const GuideSet>> strandMeshTubes;
         std::uint64_t strandMeshKey = 0;
         unsigned strandMeshPoints = 0;
         bool strandMeshMade = false;
@@ -796,6 +811,7 @@ private:
     void updateGraph(GroomSession& session, const std::string& text, bool report);  // a graph that does not load is reported
 
     GroomSession session_;  // the groom evaluated live (fed by compute; previews by the tools)
+    CardCoverageCache cardCoverage_;  // the cards' coverage error, measured on demand (cardCoverage)
     Lane live_{session_, true};
     // A commit off the UI thread (expectCommit): the detached evaluations of copies of session_'s
     // document (in order, the last landing), what the evaluation that started the last one read

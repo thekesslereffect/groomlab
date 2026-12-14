@@ -737,6 +737,9 @@ DisplaySettings GroomSubSceneOverride::readSettings() {
     // which shows them itself).
     s.cardsView = shape_->cardsView();
     s.drawCards = s.cardsView && !shape_->cardMeshConnected();
+    // Coverage error: each card in its error's color (the cards drawn here; a card mesh on outCards
+    // shows its own material, the numbers are in the Cards node's panel either way).
+    s.cardCoverage = s.drawCards && displayFlag(GroomShape::aDisplayCardCoverage);
     // The ToMesh nodes' meshes instead of the strands (drawn here unless a mesh on
     // outMesh shows them).
     s.strandMeshView = displayFlag(GroomShape::aDisplayMesh);
@@ -903,6 +906,9 @@ void GroomSubSceneOverride::updateGuarded(MHWRender::MSubSceneContainer& contain
     in.cardsVersion = shape_->cardsVersion();
     in.strandMeshVersion = shape_->strandMeshVersion();
     in.stroke = stroke;  // sculpting: the strands step back so the guides read
+    // The cards' coverage error: the shape's last, measured again only when the cards shown are
+    // others (on demand: the toggle on, never while a stroke is live; a stroke's cards draw flat).
+    if (settings.cardCoverage) in.cardCoverage = shape_->cardCoverage(!stroke);
     in.selection = [this] { return shape_->guideSelectionWeights(); };
     in.selectionHash = shape_->selectionHash();
     // Instances: each its prototype mesh, from the scene by name (refetched when it changed).
@@ -915,7 +921,7 @@ void GroomSubSceneOverride::updateGuarded(MHWRender::MSubSceneContainer& contain
     }
     in.prototypes = &prototypes_;
     // The cards' baked maps (once baked, displayCardTextures on): loaded or reloaded when rewritten.
-    const bool wantTextures = settings.drawCards && displayFlag(GroomShape::aDisplayCardTextures);
+    const bool wantTextures = settings.drawCards && !settings.cardCoverage && displayFlag(GroomShape::aDisplayCardTextures);
     const std::string cardMaps = wantTextures ? MPlug(object_, GroomShape::aCardMaps).asString().asChar() : std::string();
     const bool textured = wantTextures && loadCardTextures(cardMaps);
     if (!wantTextures) releaseCardTextures();  // not shown: give the textures back

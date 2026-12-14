@@ -119,7 +119,6 @@ public:
     // ---- The pieces (tests) ------------------------------------------------------------------------
     QListWidget* list() const { return list_; }
     ValueSlider* focalSlider() const { return focal_; }
-    ValueSlider* opacitySlider() const { return opacity_; }
     PopupPanel* settingsPopup() const { return settingsPopup_; }  // a row's sliders icon's
 
     // Morph to Photos: the groom's scalp as it was before the first morph (kept while the panel

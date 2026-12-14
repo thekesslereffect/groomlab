@@ -1324,6 +1324,32 @@ class GraphEditorTest(unittest.TestCase):
         graph.remove_node(self.head, made)
         gt.flush()
 
+    def test_8eb_canvas_search_offers_a_new_script_node(self):
+        """The node search (Tab, right-click) offers New Script Node, as Add Node does: picked, a
+        script node from the template where the search was opened, its text blocks open."""
+        import types
+        canvas = importlib.import_module(bu.MODULE + ".graph_canvas")
+        tree = gt.rebuild(self.head)
+        view2d = types.SimpleNamespace(view_to_region=lambda x, y, clip=False: (100.0 + x, 900.0 + y),
+                                       region_to_view=lambda x, y: (x - 100.0, y - 900.0))
+        region = types.SimpleNamespace(width=4000, height=2000, view2d=view2d)
+        space = types.SimpleNamespace(type="NODE_EDITOR", tree_type=gt.TREE, edit_tree=tree, node_tree=tree)
+        context = types.SimpleNamespace(space_data=space, region=region, preferences=bpy.context.preferences)
+        items = canvas._node_items(context)
+        found = canvas._matches(items, "new script")
+        self.assertTrue(found)
+        self.assertEqual(found[0][:3], ("New Script Node", "Scripts", canvas.SCRIPT_ITEM))
+        canvas._search.clear()
+        before = {n["name"] for n in helper_graph(self.head)["nodes"]}
+        node = canvas._add_node(context, found[0], (600.0, 700.0))
+        self.assertIsNotNone(node)
+        data = helper_graph(self.head)
+        made = {n["name"] for n in data["nodes"]} - before
+        self.assertEqual(made, {node.gl_name})
+        self.assertEqual(next(n["type"] for n in data["nodes"] if n["name"] == node.gl_name), "Script")
+        graph.remove_node(self.head, node.gl_name)
+        gt.flush()
+
     def test_8f_canvas_pins_backdrops_and_compounds(self):
         """The canvas' double-click (graph_canvas.double_click): on a wire a pin, the wire through it
         and the graph keeping it; on a Compound its nodes back in the graph. A drag carries a

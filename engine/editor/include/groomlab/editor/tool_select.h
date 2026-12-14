@@ -24,12 +24,13 @@ struct GuidePick {
     std::set<std::string> hiddenGroups;     // hidden groups' guides are not picked
     bool rootsOnly = false;                 // a lasso picks a guide by its root only
     float clickPixels = 12.0f;              // a click picks the guide nearest it, closer than this
+    bool frontFacingOnly = true;            // guide points behind the scalp not picked (off: through it)
     StrokeSymmetry symmetry;                // on: each picked guide's mirror guide too
 };
 
 // The guides a pick in `view` takes, every host's Select: `lasso` in the view's pixels, one point a
 // click, two a box's corners, more a lasso; only what the view shows (a guide point behind `scalp`
-// is not picked); with symmetry on, each picked guide's mirror guide too.
+// is not picked; frontFacingOnly off: it is); with symmetry on, each picked guide's mirror guide too.
 std::vector<GuideId> pickGuidesInView(const GuideHierarchy& h, const ToolView& view, const std::shared_ptr<const ScalpMesh>& scalp,
                                       const std::vector<std::array<float, 2>>& lasso, const GuidePick& pick);
 

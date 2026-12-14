@@ -1879,6 +1879,25 @@ class GroomingTest(unittest.TestCase):
         self.assertEqual(set(groomlab.guide_segments(self.groom, group="primary")), {6})
         self.assertEqual(groomlab.errors(self.groom), [])
 
+    def test_guides_from_points_as_from_curves(self):
+        # Guides from point lists (Guides from Photos' Generate) are the guides degree-1 curves
+        # through the same points make, with no node made in the scene, and one undo step.
+        line = [(0.3, 0.95, 0.0), (0.3, 1.6, 0.3), (0.6, 1.9, 0.6)]
+        from_curve = groomlab.guides_from_curves(self.groom, [cmds.curve(degree=1, point=line)])[0]
+        nodes = set(cmds.ls(dag=True, long=True))
+        from_points = groomlab.guides_from_points(self.groom, [line, [list(p) for p in reversed(line)]])
+        self.assertEqual(len(from_points), 2)
+        self.assertEqual(set(cmds.ls(dag=True, long=True)), nodes)
+        points = guide_points(self.groom)
+        self.assertEqual(len(points[from_points[0]]), len(points[from_curve]))
+        for a, b in zip(points[from_points[0]], points[from_curve]):
+            self.assertLess(max(abs(x - y) for x, y in zip(a, b)), 1e-5, (a, b))
+        cmds.undo()
+        self.assertNotIn(from_points[0], groomlab.guide_ids(self.groom, "primary"))
+        self.assertIn(from_curve, groomlab.guide_ids(self.groom, "primary"))
+        with self.assertRaises(RuntimeError):
+            groomlab.guides_from_points(self.groom, [[(0.0, 1.0, 0.0)]])
+
     def test_scripted_strokes_reach_the_other_scalps(self):
         # A scripted stroke sees every scalp of the groom (its own and the ones add_scalp joins), as
         # the interactive brush does: a guide placed on the ear is rooted there, flow arrows laid
@@ -4103,7 +4122,7 @@ class GroomingTest(unittest.TestCase):
         overlays = json.loads(cmds.groomLabGraphStats(self.groom, overlays=True))
         self.assertEqual((overlays["parts"], overlays["foundParts"]), ([], []))
         graph = groomlab.get_graph(self.groom, expand_default=True)
-        graph["nodes"].append({"name": "find", "type": "Part", "params": {"partsFrom": "auto", "strength": 0.0}})
+        graph["nodes"].append({"name": "find", "type": "Part", "version": 3, "params": {"partsFrom": "auto", "strength": 0.0}})
         for c in graph["connections"]:
             if c["to"] == "interpolate" and c["input"] == "guides":
                 c["from"] = "find"
@@ -4391,6 +4410,31 @@ class GroomingTest(unittest.TestCase):
         self.assertFalse(cmds.getAttr(self.groom + ".displayCardTextures"))
         self.assertEqual(groomlab.errors(self.groom), [])
 
+    def test_card_coverage(self):
+        # Coverage error (card_coverage.h, every host's): the cards view's cards measured on demand,
+        # each card's score and the groom's, the text the Cards node's panel shows; a display
+        # attribute (off by default) that never upsets the evaluation.
+        self.assertTrue(cmds.attributeQuery("displayCardCoverage", node=self.groom, exists=True))
+        self.assertFalse(cmds.getAttr(self.groom + ".displayCardCoverage"))
+        groomlab.create_cards(self.groom, max_cards=12)  # (shows them: the cards view)
+        count = cmds.getAttr(self.groom + ".outStrandCount")
+        measured = groomlab.card_coverage(self.groom, show=True)
+        self.assertTrue(cmds.getAttr(self.groom + ".displayCardCoverage"))
+        cards = groomlab.card_stats(self.groom)["cards"]
+        self.assertEqual(measured["cards"], cards)
+        self.assertEqual(measured["views"], 13)
+        self.assertTrue(measured["current"])
+        self.assertTrue(0.0 < measured["total"]["iou"] <= 1.0)
+        self.assertEqual(measured["good"] + measured["fair"] + measured["bad"], cards)
+        self.assertEqual(len(measured["worst"]), min(5, cards))
+        self.assertTrue(measured["text"].startswith("Coverage "))
+        # Asked again for the same cards: the same measure (not measured again).
+        self.assertEqual(groomlab.card_coverage(self.groom)["total"], measured["total"])
+        self.assertEqual(cmds.getAttr(self.groom + ".outStrandCount"), count)
+        groomlab.card_coverage(self.groom, show=False)
+        self.assertFalse(cmds.getAttr(self.groom + ".displayCardCoverage"))
+        self.assertEqual(groomlab.errors(self.groom), [])
+
     def test_cards_view_draws_through_every_toggle(self):
         # Drawn, not only evaluated: the viewport (offscreen here) with the cards view and its
         # textures switched on and off in every order. Turning the textured cards off once
@@ -4423,6 +4467,10 @@ class GroomingTest(unittest.TestCase):
         draw("cards once more")
         cmds.setAttr(self.groom + ".cardMaps", "", type="string")  # maps gone while shown
         draw("cards without maps")
+        groomlab.card_coverage(self.groom, show=True)  # each card in its coverage error's color
+        draw("cards by coverage")
+        groomlab.card_coverage(self.groom, show=False)
+        draw("cards flat again")
         # Guides, parts and flow over the hair (the overlay effect's pull), and depth-tested.
         self.assertTrue(cmds.getAttr(self.groom + ".displayOverlaysOnTop"))
         cmds.setAttr(self.groom + ".displayGuides", True)
@@ -5869,6 +5917,22 @@ def write_photo(path, width, height, spot=None):
     return path.replace("\\", "/")
 
 
+def film_projection(camera, points, width, height, photo_width_in):
+    """Where the camera puts world `points` on a photo of width x height pixels spanning
+    `photo_width_in` of its film (centred, square pixels): pixels from the top-left."""
+    from maya.api import OpenMaya as om
+    path = om.MSelectionList().add(camera).getDagPath(0)
+    inverse = path.inclusiveMatrixInverse()
+    focal = om.MFnCamera(om.MDagPath(path).extendToShape()).focalLength
+    photo_height_in = photo_width_in * height / float(width)
+    out = []
+    for p in points:
+        c = om.MPoint(*p) * inverse
+        x_in, y_in = focal * c.x / -c.z / 25.4, focal * c.y / -c.z / 25.4
+        out.append(((x_in / photo_width_in + 0.5) * width, (0.5 - y_in / photo_height_in) * height))
+    return out
+
+
 def maya_projection(camera, points, width, height):
     """Where Maya's camera sees world `points` on a photo of width x height pixels filling its film
     gate (pixels from the top-left): the camera's own viewing frustum for the gate's aspect."""
@@ -6021,6 +6085,117 @@ class ReferenceTest(unittest.TestCase):
         self.assertFalse(cmds.getAttr(shape + ".focalLength", lock=True))
         cmds.tumble(cam, rotationAngles=(15, 25))
         self.assertNotEqual(cmds.xform(cam, query=True, worldSpace=True, matrix=True), before)
+
+    def test_a_camera_can_use_its_own_film_setup(self):
+        """A camera lined up by hand keeps its own film back, image plane and lens: the switch reads
+        the photo's size on the film from them, a solve leaves them alone, and a setup GroomLab
+        cannot read is refused."""
+        cam = self.ref.import_reference(self.photo, groom=self.groom)  # 64 x 48
+        shape = self.ref._shape(cam)
+        plane = self.ref.image_plane(cam)
+        # Off: the photo covers the whole film gate and a solve may set the lens.
+        self.assertFalse(self.ref.film_setup(cam))
+        self.assertFalse(self.ref.reference_info(cam)["filmSetup"])
+        self.assertFalse(self.ref.keep_focal(cam))
+        self.assertAlmostEqual(self.ref.photo_aperture(cam), cmds.getAttr(shape + ".horizontalFilmAperture"))
+        # By hand: a 36 x 24 mm film back, a 24 mm lens and the photo fitted vertically. It spans
+        # 32 mm of the gate's 36 mm width (24 mm / 48 px * 64 px), whole and unstretched.
+        cmds.setAttr(shape + ".horizontalFilmAperture", 36.0 / 25.4)
+        cmds.setAttr(shape + ".verticalFilmAperture", 24.0 / 25.4)
+        cmds.setAttr(shape + ".focalLength", 24.0)
+        cmds.setAttr(plane + ".fit", 3)  # Vertical
+        self.ref.set_film_setup(cam)
+        self.assertTrue(self.ref.film_setup(cam))
+        self.assertTrue(self.ref.reference_info(cam)["filmSetup"])
+        self.assertAlmostEqual(self.ref.photo_aperture(cam), 32.0 / 25.4)
+        self.assertAlmostEqual(self.ref.camera_dict(cam)["aperture_in"], 32.0 / 25.4)
+        self.assertAlmostEqual(self.ref.focal_px(cam), 24.0 / 32.0 * 64.0)
+        # The camera keeps its lens: a solve moves it and leaves the film back, plane and lens alone.
+        self.assertTrue(self.ref.keep_focal(cam))
+        with self.assertRaises(ValueError):
+            self.ref.set_reference_focal(cam, 50.0)
+        # Lined up by hand: it counts as lined up with no solve (Guides from Photos takes it).
+        self.assertLess(cmds.getAttr(cam + ".glRefRms"), 0.0)
+        self.assertTrue(self.ref.is_lined_up(cam))
+        # Pairs placed as this setup puts the photo (32 mm of the gate): moved off, the solve puts
+        # the camera back where it was, with no error, and keeps the lens.
+        points = self.sphere_points(6)
+        before = cmds.xform(cam, query=True, worldSpace=True, translation=True)
+        images = film_projection(cam, points, 64, 48, 32.0 / 25.4)
+        for index, (point, image) in enumerate(zip(points, images)):
+            self.ref.set_pair(cam, index, image=tuple(image), mesh=tuple(point))
+        cmds.move(0.15, -0.1, 0.2, cam, relative=True)
+        result = self.ref.solve(cam)
+        self.assertAlmostEqual(result["focal"], 24.0)
+        self.assertLess(result["rms"], 0.01)
+        for a, b in zip(cmds.xform(cam, query=True, worldSpace=True, translation=True), before):
+            self.assertAlmostEqual(a, b, delta=1e-3)
+        self.assertAlmostEqual(cmds.getAttr(shape + ".focalLength"), 24.0)
+        self.assertAlmostEqual(cmds.getAttr(shape + ".horizontalFilmAperture"), 36.0 / 25.4)
+        self.assertAlmostEqual(cmds.getAttr(shape + ".verticalFilmAperture"), 24.0 / 25.4)
+        self.assertEqual(cmds.getAttr(plane + ".fit"), 3)
+        self.ref.apply_solved_camera(cam, {"position": cmds.xform(cam, query=True, worldSpace=True, translation=True),
+                                           "rotate_xyz": (0.0, 0.0, 0.0), "focal_px": 80.0, "rms": 0.0})
+        self.assertAlmostEqual(cmds.getAttr(shape + ".focalLength"), 24.0)
+        # Off again: the whole gate, and the lens is GroomLab's to set.
+        self.ref.set_film_setup(cam, False)
+        self.assertAlmostEqual(self.ref.photo_aperture(cam), 36.0 / 25.4)
+        cmds.setAttr(cam + ".glRefRms", -1.0)
+        self.assertFalse(self.ref.is_lined_up(cam))  # neither solved nor its own setup
+        self.ref.set_reference_focal(cam, 50.0)
+        self.assertAlmostEqual(cmds.getAttr(shape + ".focalLength"), 50.0)
+        # A setup GroomLab cannot read changes nothing.
+        for change in (lambda: cmds.setAttr(plane + ".fit", 2),  # Horizontal: the gate crops the photo
+                       lambda: (cmds.setAttr(plane + ".fit", 4), cmds.setAttr(plane + ".sizeX", 36.0 / 25.4),
+                                cmds.setAttr(plane + ".sizeY", 24.0 / 25.4)),  # To Size, stretched to the gate
+                       lambda: (cmds.setAttr(plane + ".fit", 3), cmds.setAttr(plane + ".offsetX", 2.0)),
+                       lambda: (cmds.setAttr(plane + ".offsetX", 0.0), cmds.setAttr(plane + ".coverageX", 32)),
+                       lambda: (cmds.setAttr(plane + ".coverageX", 64),
+                                cmds.setAttr(shape + ".lensSqueezeRatio", 1.2)),
+                       lambda: (cmds.setAttr(shape + ".lensSqueezeRatio", 1.0),
+                                cmds.setAttr(shape + ".horizontalFilmOffset", 0.1)),
+                       lambda: (cmds.setAttr(shape + ".horizontalFilmOffset", 0.0),
+                                cmds.setAttr(shape + ".filmRollValue", 10.0)),
+                       lambda: (cmds.setAttr(shape + ".filmRollValue", 0.0),
+                                cmds.setAttr(shape + ".cameraScale", 1.5)),
+                       lambda: (cmds.setAttr(shape + ".cameraScale", 1.0), cmds.setAttr(shape + ".postScale", 1.5)),
+                       lambda: (cmds.setAttr(shape + ".postScale", 1.0), cmds.setAttr(plane + ".rotate", 10.0)),
+                       lambda: (cmds.setAttr(plane + ".rotate", 0.0), cmds.setAttr(plane + ".squeezeCorrection", 1.2))):
+            change()
+            with self.assertRaises(ValueError):
+                self.ref.set_film_setup(cam)
+            self.assertFalse(self.ref.film_setup(cam))
+        cmds.setAttr(plane + ".squeezeCorrection", 1.0)
+        self.ref.set_film_setup(cam)  # all put back: read again
+        self.assertTrue(self.ref.film_setup(cam))
+
+    def test_adopting_a_camera_keeps_its_film_setup(self):
+        """A camera of the artist's own becomes a reference as it is: its film back and image plane
+        stay, GroomLab uses them, and a setup it cannot read is left alone with the switch off."""
+        own = cmds.camera()[0]
+        shape = cmds.listRelatives(own, shapes=True, type="camera")[0]
+        cmds.setAttr(shape + ".horizontalFilmAperture", 36.0 / 25.4)
+        cmds.setAttr(shape + ".verticalFilmAperture", 24.0 / 25.4)
+        plane = cmds.imagePlane(camera=own, fileName=self.photo)[1]  # 64 x 48
+        cmds.setAttr(plane + ".fit", 3)  # Vertical: 32 mm of the 36 mm gate
+        adopted = self.ref.adopt_camera(own)
+        self.assertTrue(self.ref.is_reference(adopted))
+        self.assertTrue(self.ref.film_setup(adopted))
+        self.assertAlmostEqual(cmds.getAttr(shape + ".horizontalFilmAperture"), 36.0 / 25.4)
+        self.assertAlmostEqual(cmds.getAttr(shape + ".verticalFilmAperture"), 24.0 / 25.4)
+        self.assertEqual(cmds.getAttr(plane + ".fit"), 3)
+        self.assertAlmostEqual(self.ref.photo_aperture(adopted), 32.0 / 25.4)
+        # The photo cropped by the gate: adopted as it is, and GroomLab takes the whole gate.
+        other = cmds.camera()[0]
+        other_shape = cmds.listRelatives(other, shapes=True, type="camera")[0]
+        cmds.setAttr(other_shape + ".horizontalFilmAperture", 24.0 / 25.4)
+        cmds.setAttr(other_shape + ".verticalFilmAperture", 24.0 / 25.4)
+        other_plane = cmds.imagePlane(camera=other, fileName=self.photo)[1]
+        cmds.setAttr(other_plane + ".fit", 0)  # Fill: the photo runs past the gate
+        other = self.ref.adopt_camera(other)
+        self.assertFalse(self.ref.film_setup(other))
+        self.assertAlmostEqual(cmds.getAttr(other_shape + ".verticalFilmAperture"), 24.0 / 25.4)
+        self.assertEqual(cmds.getAttr(other_plane + ".fit"), 0)
 
     def test_the_2d_view_zooms_about_a_point_without_moving_the_camera(self):
         # Through a locked reference the view zooms and pans in 2D (the camera's own 2D Pan/Zoom,
@@ -6313,16 +6488,19 @@ class ReferenceTest(unittest.TestCase):
         cmds.file(path, open=True, force=True)
         groom = cmds.ls(type="groomLabShape")[0]
         self.assertEqual(fr.reference_hints(groom, cam), [{"points": [[80.0, 30.0], [80.0, 100.0]], "directed": True}])
-        # A camera of the artist's own with a photo on an image plane becomes a view.
+        # A camera of the artist's own with a photo on an image plane becomes a view, its own film
+        # back and image plane left as they are.
         own = cmds.camera()[0]
         cmds.imagePlane(camera=own, fileName=photo)
         self.assertIn(cmds.ls(own)[0], self.ref.image_plane_cameras())
+        shape = cmds.listRelatives(own, shapes=True, type="camera")[0]
+        film = (cmds.getAttr(shape + ".horizontalFilmAperture"), cmds.getAttr(shape + ".verticalFilmAperture"))
         adopted = self.ref.adopt_camera(own)
         self.assertTrue(self.ref.is_reference(adopted))
         self.assertEqual((cmds.getAttr(adopted + ".glRefWidth"), cmds.getAttr(adopted + ".glRefHeight")), (160, 120))
         shape = cmds.listRelatives(adopted, shapes=True, type="camera")[0]
-        self.assertAlmostEqual(cmds.getAttr(shape + ".horizontalFilmAperture") / cmds.getAttr(shape + ".verticalFilmAperture"),
-                               160.0 / 120.0, places=4)
+        self.assertEqual((cmds.getAttr(shape + ".horizontalFilmAperture"), cmds.getAttr(shape + ".verticalFilmAperture")),
+                         film)
 
 
     def test_reference_window_data_landmarks_solve_strokes_masks_and_generate(self):
@@ -6395,6 +6573,74 @@ class ReferenceTest(unittest.TestCase):
         cmds.undo()  # the generate
         cmds.undo()  # the touch-ups: one undo step
         self.assertEqual(fr.mask_strokes(self.groom, cam)[0]["radius"], 3.0)
+        # Another tool's strand directions: kept for the photo, read by Generate (curls baked or not),
+        # a missing image or an unknown form refused, None back to the filters; one undo step each.
+        directions = QtGui.QImage(160, 120, QtGui.QImage.Format_RGB32)
+        directions.fill(QtGui.QColor(0, 128, 255))  # (SynthHair's doubled angle: strands running down)
+        field = os.path.join(self.home, "strands_orientation.png").replace("\\", "/")
+        self.assertTrue(directions.save(field))
+        self.assertEqual(fr.view_orientation(self.groom, cam), (None, "doubled_angle"))
+        fr.set_view_orientation(self.groom, cam, field)
+        self.assertEqual(fr.view_orientation(self.groom, cam), (field, "doubled_angle"))
+        self.assertRaises(ValueError, fr.set_view_orientation, self.groom, cam, field, "sideways")
+        self.assertRaises(ValueError, fr.set_view_orientation, self.groom, cam, field + ".missing")
+        learned = fr.generate(self.groom, guide_count=120, symmetry="x", max_length=8.0)
+        self.assertGreater(len(learned["guide_ids"]), 10)
+        baked = fr.generate(self.groom, guide_count=120, symmetry="x", max_length=8.0, bake_curls=True)
+        self.assertGreater(len(baked["guide_ids"]), 10)
+        cmds.undo()
+        cmds.undo()
+        cmds.undo()  # the directions
+        self.assertEqual(fr.view_orientation(self.groom, cam), (None, "doubled_angle"))
+        # Run SynthHair: the artist's own install's commands run (here a stand-in clone writing the
+        # two images), what it writes kept as the photo's directions and mask; a folder that is no
+        # clone said so.
+        clone = os.path.join(self.home, "synth-hair")
+        os.makedirs(clone)
+        with open(os.path.join(clone, "inference_folder.py"), "w") as f:
+            f.write("import os, shutil, sys\n"
+                    "a = sys.argv\n"
+                    "src, out, model = a[a.index('--input-path') + 1], a[a.index('--output-path') + 1], a[a.index('--ckpt-path') + 1]\n"
+                    "kind = '2d_orientation' if model == 'hf:attributes' else 'matte'\n"
+                    "os.makedirs(os.path.join(out, kind), exist_ok=True)\n"
+                    "for name in os.listdir(src):\n"
+                    "    shutil.copy(os.path.join(src, name), os.path.join(out, kind, name.split('.')[0] + '.png'))\n")
+        mayapy = os.path.join(os.path.dirname(sys.executable), "mayapy" + (".exe" if os.name == "nt" else ""))
+        self.assertRaises(RuntimeError, fr.run_synthhair, self.groom, cam, repo=self.home, python=mayapy)
+        made = fr.run_synthhair(self.groom, cam, repo=clone, device="cpu", python=mayapy)
+        self.assertEqual(fr.view_orientation(self.groom, cam)[0], made["orientation"].replace("\\", "/"))
+        self.assertEqual(fr.view_mask(self.groom, cam), made["matte"].replace("\\", "/"))
+        self.assertTrue(made["orientation"].replace("\\", "/").startswith(os.path.dirname(photo) + "/synthhair/strands/"))
+        cmds.undo()  # the run: one step
+        self.assertEqual(fr.view_orientation(self.groom, cam), (None, "doubled_angle"))
+        self.assertIsNone(fr.view_mask(self.groom, cam))
+        # Install SynthHair (stand-in steps putting the clone in place, with the setup's
+        # environment): a failing step says which; then Maya's preferences use the install.
+        own = os.path.join(self.home, "own_synthhair").replace("\\", "/")
+        os.makedirs(own)
+        setup = {"folder": own, "repo": own + "/synth-hair", "device": "cpu", "env": {"GROOMLAB_STANDIN": "1"},
+                 "steps": [{"label": "Failing on purpose", "argv": [mayapy, "-c", "import sys; sys.exit(3)"], "cwd": own}]}
+        with self.assertRaises(RuntimeError) as e:
+            fr.install_synthhair(setup=setup)
+        self.assertIn("Failing on purpose", str(e.exception))
+        setup["steps"] = [{"label": "Putting the clone in place", "cwd": own, "argv": [
+            mayapy, "-c",
+            "import os, shutil, sys\n"
+            "assert os.environ['GROOMLAB_STANDIN'] == '1'\n"
+            "repo = sys.argv[1]\n"
+            "os.makedirs(os.path.join(repo, '.venv', 'Scripts'))\n"
+            "open(os.path.join(repo, '.venv', 'Scripts', 'python.exe'), 'w').close()\n"
+            "shutil.copy(sys.argv[2], os.path.join(repo, 'inference_folder.py'))\n",
+            setup["repo"], os.path.join(clone, "inference_folder.py")]}]
+        fr.set_synthhair_settings(clone, "")
+        steps = []
+        self.assertEqual(fr.install_synthhair(progress=lambda i, n, label: steps.append(label), setup=setup), setup["repo"])
+        self.assertIn("Putting the clone in place", steps)
+        self.assertEqual(fr.synthhair_settings(), ("", ""))
+        self.assertEqual(fr.synthhair_installed(setup["repo"]), "")
+        made = fr.run_synthhair(self.groom, cam, repo=setup["repo"], python=mayapy)
+        self.assertTrue(made["orientation"].replace("\\", "/").endswith("2d_orientation/photo.png"))
+        cmds.undo()
         # A locked camera stays where it is.
         self.ref.lock_reference(cam)
         self.assertFalse(self.ref.apply_solved_camera(cam, dict(solve, position=(0, 0, 100))))
@@ -6633,7 +6879,9 @@ class MotionTest(unittest.TestCase):
     def assert_export_matches_viewport(self, frames):
         viewport = {f: self.points_at(f) for f in frames}
         path = os.path.join(tempfile.mkdtemp(prefix="groomlab_jiggle_"), "jiggle.abc")
-        self.assertEqual(groomlab.export_alembic(self.groom, path, start=frames[0], end=frames[-1]), frames[-1] - frames[0] + 1)
+        # Point for point: no points added where the simulated strands turn sharply.
+        self.assertEqual(groomlab.export_alembic(self.groom, path, start=frames[0], end=frames[-1], refine_angle=0.0),
+                         frames[-1] - frames[0] + 1)
         before = set(cmds.ls(long=True))
         cmds.loadPlugin("AbcImport", quiet=True)
         cmds.AbcImport(path, mode="import")

@@ -15,6 +15,9 @@ What Maya builds, and what this builds from the same evaluation (the helper's `l
   node's opacity per point mixes the hair toward transparent.
 - Iridescence: the base color mixed toward the structural color off a ramp of the angle between
   the view and each strand's root normal, by the per-point iridescence channel.
+- FeatherColor's underside: where the view sees a vane from below (the side its root normal faces
+  away from), the base color mixed toward the under color by the per-point underMix, across a
+  narrow smoothstep of the angle (core's undersideWeight).
 - The highlight: roughness 0.1 + 0.4 x HairColor's roughness, specular tint its specular / 0.3,
   the cuticle tilt (Principled Hair's offset) its tilt (0.5, 0.3 and 3 degrees without one).
 
@@ -41,7 +44,10 @@ GROUP = "GroomLab Hair Color"
 GROUP_VERSION = 1
 STRAND_COLOR = "groomlab_color"       # hair curves: the color nodes' RGB per strand (linear)
 POINT_COLOR = "groomlab_point_color"   # hair curves: their RGB per point (a tip color, bands...)
-ROOT_NORMAL = "groomlab_root_normal"   # hair curves: the strand's root normal (iridescence)
+ROOT_NORMAL = "groomlab_root_normal"   # hair curves: the strand's root normal (iridescence, underside)
+UNDER_COLOR = "groomlab_under_color"   # hair curves: FeatherColor's underside color per point
+UNDER_MIX = "underMix"                 # hair curves: how far the underside goes to it, per point
+UNDERSIDE_BAND = 0.1                   # core's kUndersideBand (the look's undersideBand)
 DEFAULT_MELANIN, DEFAULT_REDNESS = 0.35, 0.2  # create_hair_shader's, for strands without the channels
 
 # The fit (Arnold 7.0 standard_hair against Cycles' Chiang hair, kick vs Blender 5.2 on the same
@@ -238,6 +244,8 @@ def wiring_key(present, look):
     if look.get("iridescent"):
         parts.append("ir %s %.4f" % (",".join("%.4f" % c for c in look.get("iridescenceColor") or ()),
                                      float(look.get("iridescenceShift", 0.3))))
+    if look.get("underside"):
+        parts.append("under %.4f" % float(look.get("undersideBand", UNDERSIDE_BAND)))
     return "|".join(parts)
 
 
@@ -308,6 +316,8 @@ def build(mat, present, look):
         rgb_node.label = "RGB"
         if base is None:
             rgb_node.inputs["Color"].default_value = (0.038, 0.014, 0.0022, 1.0)  # create_hair_shader's default (HairColor's)
+        if look.get("underside") and UNDER_COLOR in present and UNDER_MIX in present:
+            base = _underside(nodes, links, look, base, present)
         if look.get("iridescent") and "iridescence" in present:
             base = _iridescence(nodes, links, look, base, present)
         if base is not None:
@@ -373,31 +383,73 @@ def build(mat, present, look):
         links.new(shader, out.inputs["Surface"])
 
 
+def _facing(nodes, links, present, x, y):
+    """The cosine between the way toward the viewer (Incoming) and the strand's root normal (in
+    world space); None without the root normal attribute."""
+    if ROOT_NORMAL not in present:
+        return None
+    geo = nodes.new("ShaderNodeNewGeometry")
+    geo.location = (x, y)
+    normal = nodes.new("ShaderNodeVectorTransform")  # the scalp's space (the hair's object) to world
+    normal.vector_type = "NORMAL"
+    normal.convert_from = "OBJECT"
+    normal.convert_to = "WORLD"
+    normal.location = (x + 200, y - 150)
+    links.new(_attribute(nodes, ROOT_NORMAL, (x, y - 200)).outputs["Vector"], normal.inputs[0])
+    unit = nodes.new("ShaderNodeVectorMath")
+    unit.operation = "NORMALIZE"
+    unit.location = (x + 350, y - 150)
+    links.new(normal.outputs[0], unit.inputs[0])
+    dot = nodes.new("ShaderNodeVectorMath")
+    dot.operation = "DOT_PRODUCT"
+    dot.location = (x + 500, y - 50)
+    links.new(geo.outputs["Incoming"], dot.inputs[0])
+    links.new(unit.outputs[0], dot.inputs[1])
+    return dot.outputs["Value"]
+
+
+def _socket(sockets, name, kind):
+    return next(x for x in sockets if x.name == name and x.type == kind)
+
+
+def _underside(nodes, links, look, base, present):
+    """create_hair_shader's underside network: where the view sees the vane from below (the cosine
+    to the root normal below 0), the base color mixed toward the strands' under color by their
+    underMix, across a smoothstep from -band to band (core's undersideWeight)."""
+    facing = _facing(nodes, links, present, -2300, -1100)
+    if facing is None:
+        return base
+    band = float(look.get("undersideBand", UNDERSIDE_BAND))
+    side = nodes.new("ShaderNodeMapRange")  # 1 seen from below .. 0 from the top
+    side.data_type = "FLOAT"
+    side.interpolation_type = "SMOOTHSTEP"
+    side.clamp = True
+    side.location = (-1600, -1000)
+    links.new(facing, side.inputs["Value"])
+    side.inputs["From Min"].default_value = -band
+    side.inputs["From Max"].default_value = band
+    side.inputs["To Min"].default_value = 1.0
+    side.inputs["To Max"].default_value = 0.0
+    amount = _math(nodes, links, "MULTIPLY", side.outputs["Result"],
+                   _attribute(nodes, UNDER_MIX, (-1600, -1250)).outputs["Fac"], x=-1400, y=-1050)
+    m = nodes.new("ShaderNodeMix")
+    m.data_type = "RGBA"
+    m.location = (-1200, -900)
+    links.new(amount, _socket(m.inputs, "Factor", "VALUE"))
+    if base is not None:
+        links.new(base, _socket(m.inputs, "A", "RGBA"))
+    else:
+        _socket(m.inputs, "A", "RGBA").default_value = (0.038, 0.014, 0.0022, 1.0)  # create_hair_shader's default
+    links.new(_attribute(nodes, UNDER_COLOR, (-1600, -800)).outputs["Color"], _socket(m.inputs, "B", "RGBA"))
+    return _socket(m.outputs, "Result", "RGBA")
+
+
 def _iridescence(nodes, links, look, base, present):
     """create_hair_shader's iridescence network: a ramp of the structural color by |cos| of the
     angle between the view and the strand's root normal, mixed over the base color by the
     iridescence channel."""
     color = look.get("iridescenceColor") or (0.05, 0.55, 0.2)
-    geo = nodes.new("ShaderNodeNewGeometry")
-    geo.location = (-1500, -500)
-    facing = None
-    if ROOT_NORMAL in present:
-        normal = nodes.new("ShaderNodeVectorTransform")  # the scalp's space (the hair's object) to world
-        normal.vector_type = "NORMAL"
-        normal.convert_from = "OBJECT"
-        normal.convert_to = "WORLD"
-        normal.location = (-1300, -650)
-        links.new(_attribute(nodes, ROOT_NORMAL, (-1500, -700)).outputs["Vector"], normal.inputs[0])
-        unit = nodes.new("ShaderNodeVectorMath")
-        unit.operation = "NORMALIZE"
-        unit.location = (-1150, -650)
-        links.new(normal.outputs[0], unit.inputs[0])
-        dot = nodes.new("ShaderNodeVectorMath")
-        dot.operation = "DOT_PRODUCT"
-        dot.location = (-1000, -550)
-        links.new(geo.outputs["Incoming"], dot.inputs[0])
-        links.new(unit.outputs[0], dot.inputs[1])
-        facing = dot.outputs["Value"]
+    facing = _facing(nodes, links, present, -1500, -500)
     ramp = nodes.new("ShaderNodeValToRGB")
     ramp.location = (-850, -450)
     ramp.color_ramp.interpolation = "LINEAR"

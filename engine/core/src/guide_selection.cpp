@@ -28,6 +28,37 @@ bool insidePolygon(const std::array<float, 2>& p, const std::vector<std::array<f
     return inside;
 }
 
+// Whether segments ab and cd cross (touching counts).
+bool segmentsCross(const std::array<float, 2>& a, const std::array<float, 2>& b, const std::array<float, 2>& c,
+                   const std::array<float, 2>& d) {
+    const auto side = [](const std::array<float, 2>& p, const std::array<float, 2>& q, const std::array<float, 2>& r) {
+        const float v = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+        return (v > 0.0f) - (v < 0.0f);
+    };
+    const int d1 = side(a, b, c), d2 = side(a, b, d), d3 = side(c, d, a), d4 = side(c, d, b);
+    if (d1 != d2 && d3 != d4) return true;
+    // Collinear: overlapping spans.
+    const auto within = [](const std::array<float, 2>& p, const std::array<float, 2>& q, const std::array<float, 2>& r) {
+        return std::min(p[0], q[0]) <= r[0] && r[0] <= std::max(p[0], q[0]) && std::min(p[1], q[1]) <= r[1] &&
+               r[1] <= std::max(p[1], q[1]);
+    };
+    return (d1 == 0 && within(a, b, c)) || (d2 == 0 && within(a, b, d)) || (d3 == 0 && within(c, d, a)) ||
+           (d4 == 0 && within(c, d, b));
+}
+
+// Whether segment ab crosses an edge of the polygon (its ends both outside it).
+bool crossesPolygon(const std::array<float, 2>& a, const std::array<float, 2>& b, const std::vector<std::array<float, 2>>& poly,
+                    const std::array<float, 4>& box) {
+    if (std::max(a[0], b[0]) < box[0] || std::min(a[0], b[0]) > box[2] || std::max(a[1], b[1]) < box[1] ||
+        std::min(a[1], b[1]) > box[3]) {
+        return false;
+    }
+    for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+        if (segmentsCross(a, b, poly[j], poly[i])) return true;
+    }
+    return false;
+}
+
 Vec3f rootOf(const HierarchyGuide& g) { return g.points.empty() ? Vec3f{} : g.points.front(); }
 
 }  // namespace
@@ -63,17 +94,29 @@ std::vector<GuideId> guidesInLasso(const GuideHierarchy& h, const std::vector<Gu
                                    bool rootsOnly) {
     std::vector<GuideId> out;
     if (polygon.size() < 3) return out;
+    std::array<float, 4> box{polygon[0][0], polygon[0][1], polygon[0][0], polygon[0][1]};
+    for (const auto& p : polygon) {
+        box = {std::min(box[0], p[0]), std::min(box[1], p[1]), std::max(box[2], p[0]), std::max(box[3], p[1])};
+    }
+    std::vector<std::array<float, 2>> shown;  // the guide's points on screen
+    std::vector<char> seen;                   // (and whether each one is: hidden ones end a run)
     for (const GuideId id : candidates) {
         const HierarchyGuide* g = h.guide(id);
         if (!g || g->points.empty()) continue;
         const std::size_t count = rootsOnly ? 1 : g->points.size();
-        for (std::size_t i = 0; i < count; ++i) {
-            std::array<float, 2> v{};
-            if (project(g->points[i], &v) && insidePolygon(v, polygon)) {
-                out.push_back(id);
-                break;
-            }
+        shown.assign(count, {});
+        seen.assign(count, 0);
+        bool in = false;
+        for (std::size_t i = 0; i < count && !in; ++i) {
+            seen[i] = project(g->points[i], &shown[i]) ? 1 : 0;
+            in = seen[i] && insidePolygon(shown[i], polygon);
         }
+        // A segment between two points shown crossing the lasso picks the guide too: a narrow box
+        // dragged across guides takes the ones it passes between points of.
+        for (std::size_t i = 1; i < count && !in; ++i) {
+            in = seen[i - 1] && seen[i] && crossesPolygon(shown[i - 1], shown[i], polygon, box);
+        }
+        if (in) out.push_back(id);
     }
     return out;
 }

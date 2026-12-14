@@ -9,7 +9,8 @@ kept lined up (from the solve), so the viewport, renders and Arnold can look thr
 Two stages (the chips at the top left), each showing only what its step needs:
   - Align (one photo at a time): the landmarks over the photo and the mesh, the mesh's outline
     through the camera (Mesh over photo, under the photo). The panel: the pairs and their errors,
-    the camera (Focal Length, Keep focal length, Lock) and the scalp's shape (Morph to Photos).
+    the camera (its own film setup, Focal Length, Keep focal length, Lock) and the scalp's shape
+    (Morph to Photos).
     Next: Guides moves on.
   - Guides (experimental, every lined-up photo): the tools Guide Lines, Hair and Backdrop over the
     photo (no landmarks, no mesh outline), what it shows under it (Mask, Flow field, the generated
@@ -56,7 +57,7 @@ import os
 
 from maya import cmds
 
-from groomlab.ui.qt import QtCore, QtGui, QtWidgets, event_pos, to_int
+from groomlab.ui.qt import QtCore, QtGui, QtWidgets, event_pos, exec_, to_int
 from groomlab.ui import mesh_views, theme, widgets
 
 _window = None
@@ -696,6 +697,14 @@ class ReferenceWindow(QtWidgets.QWidget):
         layout.addLayout(row)
 
         self._heading(layout, "CAMERA")
+        self.film_setup = QtWidgets.QCheckBox("Use the camera's own film setup")
+        self.film_setup.setObjectName("referenceFilmSetup")
+        self.film_setup.setMinimumHeight(widgets.SoftSlider.row_height())  # padded as the rows around it
+        self.film_setup.setToolTip("GroomLab uses this camera's film back, image plane and lens as they are, as a camera "
+                                   "lined up by hand has them, instead of taking the photo to cover the whole film gate "
+                                   "and solving the focal length")
+        self.film_setup.toggled.connect(self.set_film_setup)
+        layout.addWidget(self.film_setup)
         form = QtWidgets.QFormLayout()
         form.setLabelAlignment(QtCore.Qt.AlignRight)
         self.focal = widgets.SoftSlider(self.ref.DEFAULT_FOCAL, self.ref.FOCAL_RANGE[0], self.ref.FOCAL_RANGE[1],
@@ -815,6 +824,29 @@ class ReferenceWindow(QtWidgets.QWidget):
         pick.setToolTip("Where the hair is: automatic on a plain backdrop, or an image (white where the hair is)")
         masks.addWidget(pick)
         form.addRow("Mask", masks)
+        directions = QtWidgets.QHBoxLayout()
+        self.directions_label = QtWidgets.QLabel()
+        self.directions_label.setObjectName("referenceDirectionsLabel")
+        directions.addWidget(self.directions_label, 1)
+        directions_menu = QtWidgets.QMenu(self)
+        directions_menu.addAction("From the Photo (filters)", lambda: self.set_directions_image(None))
+        directions_menu.addAction("Pick Image...", lambda: self.pick_directions_image())
+        directions_menu.addSeparator()
+        directions_menu.addAction("Run SynthHair", lambda: self.run_synthhair())
+        directions_menu.addAction("Install SynthHair...", lambda: self.install_synthhair())
+        directions_menu.addAction("SynthHair Folder...", lambda: self.pick_synthhair_folder())
+        pick = QtWidgets.QToolButton()
+        pick.setText("Directions")
+        pick.setObjectName("referenceDirectionsImage")
+        pick.setProperty("role", "chip")
+        pick.setMenu(directions_menu)
+        pick.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        pick.setToolTip("Which way the strands run in this photo: read by filters on the photo, or another tool's image "
+                        "(SynthHair's 2d_orientation). Run SynthHair runs it on this photo and keeps its directions "
+                        "and its hair matte as the mask; Install SynthHair downloads it the first time (GroomLab "
+                        "ships none of it: it is for non-commercial use).")
+        directions.addWidget(pick)
+        form.addRow("Directions", directions)
         layout.addLayout(form)
 
         self._heading(layout, "GENERATE (EVERY PHOTO)")
@@ -843,6 +875,11 @@ class ReferenceWindow(QtWidgets.QWidget):
                                    "Guides stop earlier where the photos show the hair ending.")
         self.gen_length.valueChanged.connect(lambda *_: self._invalidate_preview())
         form.addRow("Max length", self.gen_length)
+        self.gen_bake = QtWidgets.QCheckBox("Curls in the guides")
+        self.gen_bake.setObjectName("referenceBakeCurls")
+        self.gen_bake.setToolTip("On curly or wavy hair, each guide follows its lock's curls or waves. Off: every guide is "
+                                 "its lock's smooth middle in few points (add the curl on the strands, with a Curl node).")
+        form.addRow("", self.gen_bake)
         layout.addLayout(form)
         # Generate and Measured Look sit in the window's bottom row (always in view, beside Close).
         self.generate_button = QtWidgets.QPushButton("Generate")
@@ -924,9 +961,9 @@ class ReferenceWindow(QtWidgets.QWidget):
         self.select_photo(current)
 
     def lined_up(self, camera):
-        """Whether a photo's camera is lined up (its last solve stored)."""
+        """Whether a photo's camera is lined up (solved, or by hand with its own film setup)."""
         try:
-            return cmds.getAttr(self.ref._camera(camera) + ".glRefRms") >= 0.0
+            return self.ref.is_lined_up(camera)
         except (RuntimeError, ValueError):
             return False
 
@@ -1178,18 +1215,39 @@ class ReferenceWindow(QtWidgets.QWidget):
         if not on:
             self._edited(store=False)
 
+    def set_film_setup(self, on):
+        """The current photo's camera: GroomLab uses its own film setup, or takes the photo to cover
+        the whole film gate (the switch goes back when the camera's setup cannot be read)."""
+        try:
+            self._need_photo()
+            self.ref.set_film_setup(self.camera, on)
+        except (RuntimeError, ValueError) as e:
+            self.message.setText(str(e))
+            self._show_camera()
+            return
+        self._show_camera()
+        self._solve(apply=True, find_bad=True)
+        self._store()
+        self._redraw()
+
     def _show_camera(self):
         """The camera controls from the current photo's camera."""
         camera = self.camera if self.camera and cmds.objExists(self.camera) else None
         locked = bool(camera) and self.ref.is_locked(camera)
+        own = bool(camera) and self.ref.film_setup(camera)
+        if self.film_setup.isChecked() != own:
+            self.film_setup.blockSignals(True)
+            self.film_setup.setChecked(own)
+            self.film_setup.blockSignals(False)
+        self.film_setup.setEnabled(bool(camera))
         for widget, value in ((self.keep_focal, bool(camera) and self.ref.keep_focal(camera)), (self.lock, locked)):
             if widget.isChecked() != value:
                 widget.blockSignals(True)
                 widget.setChecked(value)
                 widget.blockSignals(False)
         for widget in (self.keep_focal, self.lock, self.focal):
-            widget.setEnabled(bool(camera))
-        self.focal.setEnabled(bool(camera) and not locked)
+            widget.setEnabled(bool(camera) and not own)  # (the camera's own film setup has them)
+        self.focal.setEnabled(bool(camera) and not own and not locked)
         if camera and not self.focal.busy():
             focal = cmds.getAttr(self.ref._shape(camera) + ".focalLength")
             if abs(self.focal.value() - focal) > 1e-4:
@@ -1304,7 +1362,8 @@ class ReferenceWindow(QtWidgets.QWidget):
         editor = self.editor()
         camera = self.ref.camera_dict(self.camera)
         return (self.camera, editor.revision if editor else 0, self.fr.view_mask(self.groom, self.camera),
-                tuple(camera["matrix"]), camera["focal_mm"], self.gen_length.value())
+                self.fr.view_orientation(self.groom, self.camera), tuple(camera["matrix"]), camera["focal_mm"],
+                self.gen_length.value())
 
     def _invalidate_preview(self):
         if self.mask_tint.isChecked() or self.field_lines.isChecked():
@@ -1337,6 +1396,9 @@ class ReferenceWindow(QtWidgets.QWidget):
         try:
             view = self.fr._camera_view(self.groom, self.camera, mask=self.fr.view_mask(self.groom, self.camera),
                                         hints=editor.strokes, masks=editor.mask_strokes)
+            directions, directions_format = self.fr.view_orientation(self.groom, self.camera)
+            if directions and os.path.isfile(directions):
+                view["orientation"], view["orientation_format"] = directions, directions_format
             length = self.gen_length.value()
             preview = self.gl.preview_reference_view(scalp, view, max_length=length if length > 0 else 0.0)
         except (RuntimeError, ValueError) as e:
@@ -1499,6 +1561,98 @@ class ReferenceWindow(QtWidgets.QWidget):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Hair Mask (white where the hair is)", "", PHOTO_FILTER)
         if path:
             self.set_mask_image(path)
+
+    def set_directions_image(self, path, orientation_format="doubled_angle"):
+        """The current photo's strand directions image (another tool's, SynthHair's 2d_orientation by
+        default), or None: read by filters on the photo. One Maya undo step."""
+        if not self.camera:
+            return False
+        try:
+            self.fr.set_view_orientation(self.groom, self.camera, path, orientation_format)
+        except (RuntimeError, ValueError) as e:
+            self.message.setText(str(e).strip())
+            return False
+        self._invalidate_preview()
+        self._update_panel()
+        return True
+
+    def pick_directions_image(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Strand Directions (SynthHair's 2d_orientation)", "",
+                                                        PHOTO_FILTER)
+        if path:
+            self.set_directions_image(path)
+
+    def pick_synthhair_folder(self):
+        """Where the artist's own SynthHair clone is (kept in Maya's preferences)."""
+        repo, device = self.fr.synthhair_settings()
+        path = QtWidgets.QFileDialog.getExistingDirectory(self, "SynthHair Folder (your clone of synth-hair)", repo)
+        if not path:
+            return False
+        import groomlab_core as gl
+        problem = gl.synthhair_install(path)["problem"]
+        self.fr.set_synthhair_settings(path, device)
+        self.message.setText(problem or "SynthHair at %s: Run SynthHair reads the current photo." % path)
+        return not problem
+
+    def _keep_drawn(self):
+        QtWidgets.QApplication.processEvents(QtCore.QEventLoop.ExcludeUserInputEvents)
+
+    def install_synthhair(self, agreed=None, setup=None):
+        """Install SynthHair into GroomLab's own folder for it, once the artist agreed to its licence
+        (`agreed` None: asked; True: agreed already, e.g. in a test). `setup`: a prepared setup
+        (tests). Progress in the message line. Returns True when it can run."""
+        if agreed is None:
+            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Information, "Install SynthHair",
+                                        self.fr.synthhair_licence_notice(), parent=self)
+            install = box.addButton("Agree and Install", QtWidgets.QMessageBox.AcceptRole)
+            box.addButton(QtWidgets.QMessageBox.Cancel)
+            exec_(box)
+            agreed = box.clickedButton() is install
+        if not agreed:
+            return False
+
+        def progress(step, count, label):
+            text = "Installing SynthHair (%d/%d): %s..." % (step + 1, count, label)
+            if self.message.text() != text:
+                self.message.setText(text)
+            self._keep_drawn()
+
+        try:
+            with widgets.busy([self.generate_button, self.look_button], self.message, "Installing SynthHair..."):
+                self.fr.install_synthhair(progress=progress, setup=setup)
+        except (RuntimeError, ValueError, OSError) as e:
+            self.message.setText("Install SynthHair: %s" % str(e).strip())
+            return False
+        self.message.setText("SynthHair installed: Run SynthHair reads the current photo.")
+        return True
+
+    def run_synthhair(self):
+        """SynthHair (GroomLab's own install, or the artist's clone) on the current photo: its strand
+        directions and hair matte kept for it. Not installed yet: Install SynthHair offered first.
+        Returns True when done, else False with why in the message line."""
+        if not self.camera:
+            return False
+        repo, _ = self.fr.synthhair_settings()
+        problem = self.fr.synthhair_installed()
+        if problem:
+            if repo:  # (the artist's own clone, broken: said, not replaced)
+                self.message.setText(problem)
+                return False
+            if not self.install_synthhair():
+                return False
+        try:
+            with widgets.busy([self.generate_button, self.look_button], self.message,
+                              "Running SynthHair on %s (about half a minute)..." % self.camera):
+                self.fr.run_synthhair(self.groom, self.camera, wait=self._keep_drawn)
+        except (RuntimeError, ValueError, OSError) as e:
+            self.message.setText(str(e).strip())
+            return False
+        self.stored[self.camera] = self.fr.photo_state(self.groom, self.camera)
+        self._invalidate_preview()
+        self._update_panel()
+        self._redraw()
+        self.message.setText("SynthHair's strand directions and hair matte kept for %s." % self.camera)
+        return True
 
     # ---- Undo ---------------------------------------------------------------------------------------
 
@@ -1670,7 +1824,7 @@ class ReferenceWindow(QtWidgets.QWidget):
             self.solve_label.setText("No photo yet: Import Photo... above.")
         elif solve.get("ok"):
             bad_count = sum(1 for b in solve.get("bad") or [] if b)
-            focal_mm = solve["focal_px"] * cmds.getAttr(self.ref._shape(self.camera) + ".horizontalFilmAperture") * 25.4 / \
+            focal_mm = solve["focal_px"] * self.ref.photo_aperture(self.camera) * 25.4 / \
                 max(1.0, solve["width"])
             text = "%s; camera lined up: %.2f px error, %.0f mm%s." % (
                 editor.summary(), solve["rms"], focal_mm, " (solved)" if solve.get("focal_solved") else " (kept)")
@@ -1692,6 +1846,8 @@ class ReferenceWindow(QtWidgets.QWidget):
                                                                         "" if touchups == 1 else "s"))
         mask = self.fr.view_mask(self.groom, self.camera) if (self.camera and self.groom) else None
         self.mask_label.setText(os.path.basename(mask) if mask else "Auto (a plain backdrop)")
+        directions = self.fr.view_orientation(self.groom, self.camera)[0] if (self.camera and self.groom) else None
+        self.directions_label.setText(os.path.basename(directions) if directions else "From the photo (filters)")
         why = self.requirement()
         self.generate_button.setEnabled(not why)
         self.generate_button.setToolTip(why or "Grow guides from the photos into the fromReference group (again: "
@@ -1859,7 +2015,8 @@ class ReferenceWindow(QtWidgets.QWidget):
                               "Generating %d guides from %d photo(s)..." % (self.gen_count.value(), len(views))):
                 result = self.fr.generate(self.groom, views, guide_count=self.gen_count.value(),
                                           symmetry=self.gen_symmetry.currentData(),
-                                          max_length=length if length > 0 else None)
+                                          max_length=length if length > 0 else None,
+                                          bake_curls=self.gen_bake.isChecked())
         except (RuntimeError, ValueError) as e:
             self.message.setText(str(e).strip())
             return None

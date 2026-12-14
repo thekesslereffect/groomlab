@@ -201,11 +201,16 @@ Difference compare(const StrandSet& a, const StrandSet& b, float k, double exten
             d.channel = name + " (missing at k)";
             break;
         }
+        // A Clump's edge (its clumpChannel's Edge: (far - near) / (far + near) of each root from two
+        // centers) is read from the roots on the scalp, which edits keep on a decimal lattice: a
+        // strand rooted a few lattice steps from a border takes a share a step's worth apart.
+        const bool edge = name.size() > 4 && name.compare(name.size() - 4, 4, "Edge") == 0;
+        const double close = edge ? 1e-2 : 1e-3;
         std::size_t notSame = 0, notTimesK = 0;
         for (std::size_t i = 0; i < ca->size(); ++i) {
             const double x = (*ca)[i], y = (*cb)[i];
-            notSame += std::abs(y - x) <= 1e-3 * std::max(1.0, std::abs(x)) ? 0 : 1;
-            notTimesK += std::abs(y - x * k) <= 1e-3 * std::max(1.0, std::abs(x * k)) ? 0 : 1;
+            notSame += std::abs(y - x) <= close * std::max(1.0, std::abs(x)) ? 0 : 1;
+            notTimesK += std::abs(y - x * k) <= close * std::max(1.0, std::abs(x * k)) ? 0 : 1;
         }
         // A share of a thousandth may differ: a choice among the strands (Clump's centers, a
         // tangle's partner) that a tie decides, which the rounding at another scale breaks the other way.

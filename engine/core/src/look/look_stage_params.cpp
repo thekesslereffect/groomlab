@@ -116,12 +116,18 @@ bool readStageParams(StageKind kind, const StageParamReader& r, StageParams* s, 
             return true;
         case StageKind::Clump: {
             // Its strength and volumize mapped, and (fields 2-6, read at each strand) its flatness,
-            // repelRadius, strengthRandom and volumizeRandom; the rest numbers
+            // repelRadius, strengthRandom, volumizeRandom and tipContinuity; the rest numbers
             // and choices (clumpShape).
             if (!mappable("strength", &s->value[0]) || !mappable("volumize", &s->value[1])) return false;
             clumpShape(params, [&](const char* name) { return number(name); }, s);
             // keepLength walking along the pull's shape (version 4: look.slang keepLengthAlongPull).
             if (s->value[3] != 0.0f && (r.nodeVersion == 0 || r.nodeVersion >= 4)) s->value[3] = 2.0f;  // (0: the newest)
+            // Past a center's tip on along its bend and twist, tipContinuity's share of it (version 5,
+            // field 6 per strand: look.slang tipWalkStart; before, straight on).
+            s->value2[3] = 0.0f;
+            if ((r.nodeVersion == 0 || r.nodeVersion >= 5) && params.has("tipContinuity") && !mappable("tipContinuity", &s->value2[3])) {
+                return false;
+            }
             float repelRadius = 0.0f;
             if (!mappable("flatness", &s->value[2]) || !mappable("repelRadius", &repelRadius) || !mappable("strengthRandom", &s->value2[0]) ||
                 !mappable("volumizeRandom", &s->value2[1])) {

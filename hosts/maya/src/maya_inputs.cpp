@@ -506,6 +506,7 @@ void prepareSimulation(const MObject& node, GroomSession& session, SimCacheInput
         session.setScalps(extraScalpsFromNode(handle.object()));
         session.setMeshes(colliderMeshesFromNode(handle.object()));
         session.setDrivers(driverCurvesFromNode(handle.object()));  // a rig's drivers then (DriveGuides)
+        session.setSceneCurves(sceneCurvesFromNode(handle.object()));  // animated scene curves (ImportCurves)
         return true;
     });
     const MPlug plug = MFnDependencyNode(node).findPlug("simCaches", true);
@@ -935,6 +936,48 @@ GuidesPtr driverCurvesFromNode(const MObject& node) {
         twist[element.logicalIndex()] = element.asDouble();
     }
     return toDrivers(curves, twist);
+}
+
+std::map<std::string, GuidesPtr> toSceneCurves(const std::vector<SceneCurveData>& curves) {
+    std::map<std::string, std::shared_ptr<GuideSet>> sets;
+    for (const SceneCurveData& c : curves) {
+        if (c.name.empty()) continue;
+        MStatus status;
+        const MFnNurbsCurve fn(c.curve, &status);
+        if (!status) continue;
+        std::vector<Vec3f> pts;
+        if (fn.degree() == 1) {  // a polyline: its points exactly (the node resamples it as Maya would)
+            MPointArray cvs;
+            fn.getCVs(cvs, MSpace::kObject);
+            const MMatrix m = dataMatrix(c.curve);
+            for (unsigned i = 0; i < cvs.length(); ++i) {
+                const MPoint p = cvs[i] * m;
+                pts.push_back({static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)});
+            }
+        } else {  // sixteen points a span: its bends kept, within reason
+            pts = sampleCurveData(c.curve, std::clamp(static_cast<unsigned>(fn.numSpans()) * 16 + 1, 32u, 1024u));
+        }
+        if (pts.size() < 2) continue;
+        auto& set = sets[c.name];
+        if (!set) set = std::make_shared<GuideSet>();
+        set->add(c.id, std::move(pts));
+    }
+    return {sets.begin(), sets.end()};
+}
+
+std::map<std::string, GuidesPtr> sceneCurvesFromNode(const MObject& node) {
+    const MFnDependencyNode fn(node);
+    MPlug plug = fn.findPlug("sceneCurves", true);
+    if (plug.isNull()) return {};
+    std::vector<SceneCurveData> curves;
+    const unsigned count = plug.evaluateNumElements();
+    for (unsigned i = 0; i < count; ++i) {
+        const MPlug element = plug.elementByPhysicalIndex(i);
+        const MPlug curvePlug = element.child(0);
+        if (!curvePlug.isConnected()) continue;  // (a curve deleted: its element goes, kDelete)
+        curves.push_back({element.logicalIndex(), element.child(1).asString().asChar(), curvePlug.asMObject()});
+    }
+    return toSceneCurves(curves);
 }
 
 struct GuideCacheReader {
@@ -1427,6 +1470,7 @@ GroomData groomDataFromNode(const MObject& node, NodeInputCache* cache, std::str
     if (cache) cache->controlsListed = false;  // a full read lists the control attributes again
     data.controls = controlsFromNode(node, cache);
     data.meshes = colliderMeshesFromNode(node, cache);  // "mesh:<name>" for the graph's ColliderMesh nodes
+    data.sceneCurves = sceneCurvesFromNode(node);       // "curves:<name>" for the graph's ImportCurves nodes
     data.time = mayaSeconds(fn.findPlug("time", true).asMTime());
     data.followScalp = fn.findPlug("followScalp", true).asBool();
     const ScaleRead scale = readScale(node, cache);  // scaling with the scalp, as the node evaluates
@@ -1446,6 +1490,7 @@ GroomData groomMotionFromNode(const MObject& node, NodeInputCache& cache) {
     data.drivers = driverCurvesFromNode(node);
     data.controls = controlsFromNode(node, &cache);
     data.meshes = colliderMeshesFromNode(node, &cache);
+    data.sceneCurves = sceneCurvesFromNode(node);
     data.time = mayaSeconds(MFnDependencyNode(node).findPlug("time", true).asMTime());
     return data;
 }
@@ -1570,6 +1615,7 @@ StrandsPtr NodeEvaluator::evaluate(float density, std::string* error, MeshPtr* s
             session_->setControls(data.controls);  // animated sliders
             session_->setMeshes(data.meshes);      // moving colliders
             session_->setDrivers(data.drivers);    // the rig's driver curves then (DriveGuides)
+            session_->setSceneCurves(data.sceneCurves);  // animated scene curves (ImportCurves)
             // A stored text edited into something that does not parse: an error, as a fresh read gives
             // (bad painted maps are left out, as a fresh read leaves them).
             std::vector<std::string> bad = session_->inputErrors();

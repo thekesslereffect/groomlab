@@ -153,10 +153,11 @@ groomlab.set_part_strength(groom, "crown", 0.5)           # a soft part (1: hard
   BlendNeighbors' neighbours across it weigh that share, a Clump's centers across it are as many times
   as far, and the Part node opens it that much. 0 is no part. Stored on the part (`strength` in its
   JSON, only below 1), so saved parts stay hard (`groomLabParts -strength name 0.5` in Maya).
-- **Parts found in the guides:** a Part node set to `partsFrom` `auto` on the guides, before
-  Interpolate, finds where they split (flowing away to both sides of a line), and every node after it
-  keeps to those parts as to drawn ones: Interpolate and Clump never blend across them, and a Part
-  node on the strands opens them. Interpolates saved before version 4 that find their own
+- **Parts found act as drawn ones:** a Part node set to `partsFrom` `auto` after Interpolate
+  finds where the strands it takes split (flowing away to both sides of a line), and those parts
+  act as drawn ones: Interpolate and Clump never blend across them, and the Part node opens them
+  (Part nodes from version 4; Part 3 nodes on the guides, before Interpolate, hand what they find
+  to the nodes after them, a Part node on the strands opening it). Interpolates saved before version 4 that find their own
   (`partsFrom` `auto`) keep doing so; new ones have no `partsFrom` (`retiredIn` 4).
 
 - **No mixing:** `Interpolate` and `Clump` never take a guide or a clump center from the other
@@ -181,8 +182,20 @@ groomlab.set_part_strength(groom, "crown", 0.5)           # a soft part (1: hard
   put it on the guides, before Interpolate, and Interpolate, Clump and BlendNeighbors never blend
   across the parting, and a Part node on the strands after them (`partsFrom` `painted`: the drawn
   parts and those found) opens it. On the guides it also leans them apart like the strands; at
-  `strength` 0 it only finds the parts and hands the guides on as they came. Nodes before it never
-  see what it finds, and Part nodes saved at version 2 keep what they find to themselves. The GPU
+  `strength` 0 it only finds the parts and hands the guides on as they came. After an Interpolate,
+  where a painted Part goes (Part nodes from version 4, issue 168), the parts it finds act as
+  drawn parts: found first in the strands it takes as the nodes before it make them, the
+  Interpolate, Clump and BlendNeighbors before it then make them again keeping to them as firmly as
+  its `strength` says (a drawn part's soft parts), whichever node you view, and it opens them (the
+  nodes before it run twice while you edit them). It gathers the hair's flow at the strands' roots,
+  so dense hair on a coarse scalp is seen, and takes each strand's flow root to tip over its whole
+  length rather than its first segment's, so hair leaving the scalp together and combed apart
+  further along parts. Part nodes saved at version 3 open what they find in the
+  strands as they were blended (a softer part) and gather the flow of the strands' first segments
+  at the scalp's vertices (on a scalp coarse for the hair's density they find nothing), and Part nodes saved at version 2 keep
+  what they find to themselves. Part 4 takes strands only (its port `Strands`):
+  leaning the few guides by a part parted nothing, the strands taking their guides on their own
+  side. A Part 3 on the guides stays at version 3 (Upgrade leaves it; nothing newer can be there). The GPU
   preview opens the parts an auto Part found at its last evaluation: while you drag or brush
   upstream of it they stay where they were, and the release finds them again (dragging
   `splitAngle`, `minPartLength` or `smoothness` previews on the CPU). Scripted,

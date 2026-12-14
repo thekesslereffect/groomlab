@@ -481,8 +481,6 @@ void bindStrands(py::module_& m) {
           "Whether the file name ends in .png (any case): a texture map is painted only into a PNG (texture.h).");
     m.def("is_gray_image", [](const std::string& path) { return isGrayImage(*loadTexture(path)); }, py::arg("path"),
           "Whether an image (a UDIM tile set: every tile) holds no color, r = g = b everywhere. Raises TextureError.");
-    m.def("same_map_image", &sameMapImage, py::arg("source"), py::arg("target"),
-          "Whether a texture map's image at target is the one at source (a UDIM tile set: every tile).");
     m.def("copy_map_image", &copyMapImage, py::arg("source"), py::arg("target"),
           "A texture map's image copied (a UDIM tile set: every tile), nothing overwritten; the files written.");
     m.def("map_image_moves", &mapImageMoves, py::arg("source"), py::arg("target"),
@@ -532,15 +530,6 @@ void bindStrands(py::module_& m) {
              "A set of files sharing a prefix (a card bake) followed together: the new prefix.")
         .def("copied", &FileFollower::copied, "The files written (absolute).")
         .def("warnings", &FileFollower::warnings, "The copies made under another name.");
-    m.def("retarget_file_readers",
-          [](const std::string& graphJson, const std::string& from, const std::string& to,
-             const std::function<std::string(const std::string&)>& resolve) {
-              bool changed = false;
-              const std::string out = retargetFileReaders(graphJson, from, to, resolve, &changed);
-              return py::make_tuple(out, changed);
-          },
-          py::arg("graph_json"), py::arg("from_path"), py::arg("to"), py::arg("resolve"),
-          "(graph, changed): the file params naming `from_path` (each read through resolve) name `to` instead.");
     m.def("follow_graph_files",
           [](const std::string& graphJson, const std::function<std::string(const std::string&)>& follow) {
               bool changed = false;

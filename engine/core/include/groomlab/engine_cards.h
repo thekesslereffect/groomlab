@@ -16,7 +16,7 @@ struct CardTextures;
 struct ScalpTextures;
 
 // What the card exports' manifests (and glTF's) say about the cards' vertex colors, the AO_world
-// map, the normals and feather cards (Maya's CARD_TINT_NOTE, AO_WORLD_NOTE, CARD_NORMALS_NOTE,
+// map, the normals and feather cards (Maya's CARD_TINT_NOTE, CARD_NORMALS_NOTE,
 // FEATHER_CARD_NOTE).
 extern const char* const kCardTintNote;
 extern const char* const kAoWorldNote;

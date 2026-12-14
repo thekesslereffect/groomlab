@@ -8,7 +8,8 @@ close. It is how the menus and panels can stay short: anything not on screen is 
     find_command.show()
 """
 
-from groomlab.ui import qt
+import groomlab_core
+
 from groomlab.ui.qt import QtCore, QtWidgets
 
 from groomlab.ui import definitions, theme, widgets
@@ -66,32 +67,8 @@ def _preset(name):
     presets.apply_preset(groom, name)
 
 
-def score(query, text):
-    """How well `text` matches `query` (0: not at all): a word start best, then anywhere, then the
-    query's letters in order."""
-    if not query:
-        return 1.0
-    t = text.lower()
-    q = query.lower()
-    words = q.split()
-    if len(words) > 1:
-        return min(score(w, text) for w in words)
-    i = t.find(q)
-    if i == 0:
-        return 3.0
-    if i > 0:
-        return 2.5 if not t[i - 1].isalnum() else 2.0
-    k = 0
-    for ch in t:
-        if k < len(q) and ch == q[k]:
-            k += 1
-    return 1.0 if k == len(q) else 0.0
-
-
 class FindCommand(QtWidgets.QFrame):
     """The search box and its results, a popup over the window that opened it."""
-
-    MAX = 12
 
     def __init__(self, parent=None):
         super(FindCommand, self).__init__(parent, QtCore.Qt.Popup | QtCore.Qt.FramelessWindowHint | QtCore.Qt.NoDropShadowWindowHint)
@@ -128,19 +105,17 @@ class FindCommand(QtWidgets.QFrame):
         self.filter("")
 
     def filter(self, text):
-        ranked = sorted(((max(score(text, e[0]) * 2.0, score(text, e[1]) * 0.6), i, e)
-                         for i, e in enumerate(self._entries)), key=lambda x: (-x[0], x[1]))
+        # The core's ranking (node_catalog.h findCommandShown: the app's too).
+        picked = groomlab_core.find_command_shown(text, [(e[0], e[1], e[2] == "Brush") for e in self._entries])
         self.list.clear()
-        shown = [e for v, _i, e in ranked if v > 0][:self.MAX] if text.strip() else \
-            [e for e in self._entries if e[2] == "Brush"][:4] + [e for e in self._entries if e[2] != "Brush"][:6]
-        for label, detail, kind, fn in shown:
+        for label, detail, kind, fn in (self._entries[i] for i in picked):
             item = QtWidgets.QListWidgetItem("%s    · %s" % (label, kind))
             item.setToolTip(detail)
             item.setData(QtCore.Qt.UserRole, fn)
             self.list.addItem(item)
         if self.list.count():
             self.list.setCurrentRow(0)
-        rows = min(max(self.list.count(), 1), self.MAX)
+        rows = min(max(self.list.count(), 1), groomlab_core.COMMANDS_SHOWN)
         self.list.setFixedHeight(rows * max(self.list.sizeHintForRow(0), theme.px(22)) + theme.px(4))
         self.foot.setText("%d commands, brushes and presets · Enter runs · Esc closes" % len(self._entries)
                           if not text.strip() else "%d found" % self.list.count())

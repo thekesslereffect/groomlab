@@ -425,6 +425,9 @@ CardMaps bakeCardMaps(const StrandSet& strands, const CardMesh& cards, const Car
 
         for (std::size_t m = 0; m < card.strands.size(); ++m) {
             const std::size_t si = card.strands[m];
+            // A crowded texture draws a share of its strands (thinCardBakes); its occlusion above
+            // still comes from them all.
+            if (card.thinBy > 1 && !cardStrandKept(s.ids()[si], card.thinBy)) continue;
             const std::size_t n = s.strandPointCount(si);
             if (n < 2 || arcLength(s.strandPoints(si), n) <= 0.0f) continue;
             const bool rachis = shafts && (*shafts)[si] > 0.5f;

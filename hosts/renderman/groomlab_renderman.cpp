@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // RenderMan procedural: renders a groom file at render time in prman, without Maya, the
 // counterpart of the Arnold procedural (hosts/arnold). It evaluates the groom at the frame (and at
-// each motion key across the shutter) and emits one RiCurves: linear, nonperiodic, a width per
-// point, and the look as primvars (renderman_look.h curvePrimvars) for a PxrHairColor and
-// PxrMarschnerHair network the scene provides (examples/groom.rib).
+// each motion key across the shutter) and emits one RiCurves: linear, nonperiodic (points added
+// where a strand turns sharply, so a tight coil renders round: export_view.h
+// planCurveRefinement), a width per point, and the look as primvars (renderman_look.h
+// curvePrimvars) for a PxrHairColor and PxrMarschnerHair network the scene provides
+// (examples/groom.rib).
 //
 // A Procedural2 "DynamicLoad" DSO: prman calls Subdivide2 with the RIB's typed parameters, and
 // Bound for a "DSOBound" bounder (the groom evaluated once: the bound and the curves both come
@@ -32,6 +34,8 @@
 //                 resolve after the groom file's folder and its own search paths
 //   name          the curves' identifier name
 //   debug         1: print the strand and point counts and every primvar with its count
+//   refineAngle   points added where a strand turns more than this many degrees (0: off; 25
+//                 unless given)
 //   revision      ignored: a host changes it to say the groom changed (RenderMan for Maya's IPR
 //                 renders a procedural again when its data string changes, and the groom file's
 //                 name stays the same)
@@ -46,8 +50,8 @@
 //       [-100 100 -100 100 -100 100]
 //
 // Keys (the names above; -file for filename): -file, -frame, -fps, -density, -widthScale,
-// -lengthScale, -motionStart, -motionEnd, -motionKeys, -searchPaths, -name, -debug (alone: 1),
-// -revision. A
+// -lengthScale, -motionStart, -motionEnd, -motionKeys, -refineAngle, -searchPaths, -name, -debug
+// (alone: 1), -revision. A
 // value with spaces goes in double or single quotes (no escapes inside: Windows paths keep their
 // backslashes). An unknown key warns and is skipped with its value. A Procedural2 call's "data"
 // string parameter is read the same way, before its typed parameters (RenderMan for Maya's node
@@ -149,6 +153,7 @@ struct Params {
     std::string filename, searchPaths, name;
     float frame = 1.0f, fps = 0.0f, density = 1.0f, widthScale = 1.0f, lengthScale = 1.0f;
     float motionStart = 0.0f, motionEnd = 0.0f;
+    float refineAngle = groomlab::kDefaultRefineAngle;
     int motionKeys = 2;
     bool debug = false;
     // What identifies the groom made: Bound's result is reused by Subdivide2 for the same key.
@@ -156,7 +161,7 @@ struct Params {
         std::ostringstream s;
         s.precision(9);
         s << filename << '|' << searchPaths << '|' << name << '|' << frame << '|' << fps << '|' << density << '|'
-          << widthScale << '|' << lengthScale << '|' << motionStart << '|' << motionEnd << '|' << motionKeys;
+          << widthScale << '|' << lengthScale << '|' << motionStart << '|' << motionEnd << '|' << motionKeys << '|' << refineAngle;
         return s.str();
     }
 };
@@ -220,7 +225,7 @@ void parseData(const std::string& text, Params& p) {
     const std::map<std::string, float Params::*> floats = {
         {"frame", &Params::frame}, {"fps", &Params::fps}, {"density", &Params::density},
         {"widthscale", &Params::widthScale}, {"lengthscale", &Params::lengthScale},
-        {"motionstart", &Params::motionStart}, {"motionend", &Params::motionEnd}};
+        {"motionstart", &Params::motionStart}, {"motionend", &Params::motionEnd}, {"refineangle", &Params::refineAngle}};
     const std::map<std::string, std::string Params::*> strings = {
         {"file", &Params::filename}, {"filename", &Params::filename}, {"searchpaths", &Params::searchPaths},
         {"name", &Params::name}};
@@ -297,6 +302,7 @@ Params readParams(int n, RtToken const toks[], RtPointer const vals[]) {
         else if (name == "motionStart") p.motionStart = flt();
         else if (name == "motionEnd") p.motionEnd = flt();
         else if (name == "motionKeys") p.motionKeys = num();
+        else if (name == "refineAngle") p.refineAngle = flt();
         else if (name == "debug") p.debug = num() != 0;
     }
     return p;
@@ -345,10 +351,14 @@ std::shared_ptr<Curves> makeCurves(const Params& p) {
         warning("[groomlab] %s: instances and scales are not rendered by the RenderMan procedural yet", filename.c_str());
     }
     if (first->instances() && first->instances()->hidesStrands) first = std::make_shared<groomlab::StrandSet>();
-    const groomlab::ExportView view = groomlab::describeExport(*first, scalp.get(), groomlab::kExportPointColors);
+    // The curves with points where they turn sharply, planned on this key and given to every key.
+    groomlab::CurveRefiner refiner(p.refineAngle);
+    groomlab::StrandSet refined;
+    const groomlab::StrandSet& curves = refiner.apply(*first, refined);
+    const groomlab::ExportView view = groomlab::describeExport(curves, scalp.get(), groomlab::kExportPointColors);
     const groomlab::HairLook look = scene->session().hairLook();
 
-    out->pointCount = first->pointCount();
+    out->pointCount = curves.pointCount();
     out->counts.assign(view.counts.begin(), view.counts.end());
     out->widths.resize(out->pointCount);
     for (std::size_t i = 0; i < out->pointCount; ++i) out->widths[i] = view.width(i) * p.widthScale;
@@ -362,7 +372,7 @@ std::shared_ptr<Curves> makeCurves(const Params& p) {
         }
         return xyz;
     };
-    out->points.push_back(copyPoints(*first));
+    out->points.push_back(copyPoints(curves));
     out->times.push_back(static_cast<float>(keyOffset(0)));
     // A groom that nothing moves: one key is every key (RenderMan needs no motion block for it).
     const bool still = !scene->readsTime();
@@ -375,7 +385,8 @@ std::shared_ptr<Curves> makeCurves(const Params& p) {
             out->times.resize(1);
             break;
         }
-        out->points.push_back(copyPoints(*strands));
+        groomlab::StrandSet keyRefined;
+        out->points.push_back(copyPoints(refiner.apply(*strands, keyRefined)));
         out->times.push_back(static_cast<float>(keyOffset(k)));
     }
     out->primvars = groomlab::renderman::curvePrimvars(view, look);

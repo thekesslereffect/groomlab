@@ -42,7 +42,7 @@ void printUsage() {
                  "       groomlab-cli info <file.groom>\n"
                  "       groomlab-cli eval <file.groom> -o <out.abc|out.usda|out.vrscene> [-f <frame>|<start>-<end>]\n"
                  "                    [--step <frames>] [--density <0-1>] [--timings] [--stats]\n"
-                 "                    [--scales mesh|instancer|both|none]\n"
+                 "                    [--scales mesh|instancer|both|none] [--refine-angle <degrees, 0 off>]\n"
                  "       groomlab-cli bake-scales <file.groom> -o <prefix> [-f <frame>] [--resolution <16-8192>]\n"
                  "                    [--max-height <h>] [--padding <texels>] [--background r,g,b]\n"
                  "       groomlab-cli abc-info <file.abc> [object]\n"
@@ -206,6 +206,8 @@ int evalGroom(int argc, char** argv) {
             a.density = std::stof(value());
         } else if (arg == "--velocities") {
             a.velocities = true;
+        } else if (arg == "--refine-angle") {
+            a.refineAngle = std::stof(value());
         } else if (arg == "--timings") {
             a.timings = true;
         } else if (arg == "--stats") {

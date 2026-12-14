@@ -259,7 +259,7 @@ std::string checkNodeFile(const std::string& text) {
         }
         const ScriptNodeHeader header = scriptNodeHeader(file.dump());
         try {
-            Script(header.script, header.scriptParams, header.writes);
+            Script(header.script, header.scriptParams, header.writes, header.neighbors);
         } catch (const ScriptError& e) {
             throw GraphError(std::string("script: ") + e.what());
         }
@@ -774,6 +774,93 @@ ScriptNodeHeader scriptNodeHeader(const std::string& definitionJson) {
         header.labels.push_back(trimmed(textField(p, "label", where)));
         header.scriptParams.push_back(script);
     }
+
+    // The neighbor query: {"count": 8 | "aParam", "radius": 0 | "aParam", "space": "rest" | "current",
+    // "respectParts": true, "within": "channelName"}.
+    if (file.contains("neighbors")) {
+        const json& q = file["neighbors"];
+        const std::string where = "neighbors: ";
+        if (!q.is_object()) throw GraphError("\"neighbors\" must be an object ({\"count\": 8})");
+        static const char* const kKeys[] = {"count", "radius", "space", "respectParts", "within", "points"};
+        for (auto it = q.begin(); it != q.end(); ++it) {
+            if (std::find_if(std::begin(kKeys), std::end(kKeys), [&](const char* k) { return it.key() == k; }) == std::end(kKeys)) {
+                throw GraphError(where + "'" + it.key() + "' is none of count, radius, space, respectParts, within, points");
+            }
+        }
+        auto param = [&](const std::string& name) -> int {
+            for (std::size_t i = 0; i < header.scriptParams.size(); ++i) {
+                if (header.scriptParams[i].name == name) return static_cast<int>(i);
+            }
+            return -1;
+        };
+        ScriptNeighbors n;
+        const std::string most = std::to_string(kMaxNeighborCount);
+        if (q.contains("count")) {
+            const json& c = q["count"];
+            if (c.is_string()) {
+                const int at = param(c.get<std::string>());
+                if (at < 0 || header.scriptParams[static_cast<std::size_t>(at)].kind != ScriptParam::Kind::Int) {
+                    throw GraphError(where + "\"count\" '" + c.get<std::string>() + "' is no int param");
+                }
+                const std::optional<double>& max = header.scriptParams[static_cast<std::size_t>(at)].max;
+                if (!max || *max > kMaxNeighborCount) {
+                    throw GraphError(where + "the count param '" + c.get<std::string>() + "' needs a \"max\" of " + most + " at most");
+                }
+                n.countParam = c.get<std::string>();
+            } else {
+                const bool whole = c.is_number_integer() || (c.is_number_float() && c.get<double>() == std::floor(c.get<double>()));
+                if (!whole || c.get<double>() < 1.0 || c.get<double>() > kMaxNeighborCount) {
+                    throw GraphError(where + "\"count\" " + c.dump() + " is not a whole number from 1 to " + most + " (or an int param's name)");
+                }
+                n.count = static_cast<int>(c.get<double>());
+            }
+        }
+        if (q.contains("radius")) {
+            const json& r = q["radius"];
+            if (r.is_string()) {
+                const int at = param(r.get<std::string>());
+                if (at < 0 || header.scriptParams[static_cast<std::size_t>(at)].kind != ScriptParam::Kind::Number) {
+                    throw GraphError(where + "\"radius\" '" + r.get<std::string>() + "' is no number or length param");
+                }
+                n.radiusParam = r.get<std::string>();
+            } else {
+                if (!r.is_number() || r.is_boolean() || !(r.get<double>() >= 0.0)) {
+                    throw GraphError(where + "\"radius\" " + r.dump() + " is not a number of 0 or more (0: none) or a param's name");
+                }
+                n.radius = r.get<float>();
+            }
+        }
+        if (q.contains("space")) {
+            const std::string space = q["space"].is_string() ? q["space"].get<std::string>() : q["space"].dump();
+            if (space != "rest" && space != "current") throw GraphError(where + "\"space\" '" + space + "' is none of rest, current");
+            n.rest = space == "rest";
+        }
+        if (q.contains("respectParts")) {
+            if (!q["respectParts"].is_boolean()) throw GraphError(where + "\"respectParts\" must be true or false");
+            n.respectParts = q["respectParts"].get<bool>();
+        }
+        if (q.contains("within")) {
+            if (!q["within"].is_string() || !isIdentifier(q["within"].get<std::string>())) {
+                throw GraphError(where + "\"within\" must be a strand channel's name (letters, digits and _)");
+            }
+            n.within = q["within"].get<std::string>();
+        }
+        if (q.contains("points")) {
+            if (!q["points"].is_boolean()) throw GraphError(where + "\"points\" must be true or false");
+            n.points = q["points"].get<bool>();
+        }
+        header.neighbors = n;
+    }
+
+    // Passes: the script run again over its own result, 1 to 8 times (settling spacing).
+    if (file.contains("passes")) {
+        const json& passes = file["passes"];
+        const bool whole = passes.is_number_integer() || (passes.is_number_float() && passes.get<double>() == std::floor(passes.get<double>()));
+        if (!whole || passes.get<double>() < 1.0 || passes.get<double>() > kScriptMaxPasses) {
+            throw GraphError("\"passes\" " + passes.dump() + " is not a whole number from 1 to " + std::to_string(kScriptMaxPasses));
+        }
+        header.passes = static_cast<int>(passes.get<double>());
+    }
     return header;
 }
 
@@ -790,7 +877,7 @@ std::string scriptNodeErrorsJson(const std::string& text) {
     try {
         const ScriptNodeHeader header = scriptNodeHeader(text);
         try {
-            Script(header.script, header.scriptParams, header.writes);
+            Script(header.script, header.scriptParams, header.writes, header.neighbors);
         } catch (const ScriptError& e) {
             add("script", e.message(), e.line(), e.column());
             return json{{"errors", errors}}.dump();

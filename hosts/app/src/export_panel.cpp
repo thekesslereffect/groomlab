@@ -253,6 +253,18 @@ ExportPanel::ExportPanel(QWidget* parent) : GlassPanel(parent, 24.0) {
     density_->setFormat([](double v) { return QString::number(std::lround(v * 100.0)) + QStringLiteral("%"); });
     density_->setToolTip(tr("The share of the strands written (a lighter groom for a game's lower LOD)"));
     outputLayout->addWidget(density_);
+    // Curves: points added where a strand turns sharply (export_view.h planCurveRefinement).
+    refineAngle_ = new ValueSlider(this);
+    refineAngle_->setCaption(tr("Round coils"));
+    refineAngle_->setRange(0.0, 90.0);
+    refineAngle_->setLimits(0.0, 180.0);
+    refineAngle_->setValue(kDefaultRefineAngle);
+    refineAngle_->setFormat([this](double v) {
+        return v > 0.0 ? QString::number(std::lround(v)) + QStringLiteral("°") : tr("Off");
+    });
+    refineAngle_->setToolTip(tr("Points added where a strand turns more than this many degrees, so a tight coil renders "
+                                "round, not as corners (0: the strands' own points only)"));
+    outputLayout->addWidget(refineAngle_);
 
     // ---- Each target's own options. Unreal's and Unity's are the Maya host's export's
     // (engine_export.h): groom groups, the feathers' shafts and a lighter groom of barbs.
@@ -593,6 +605,7 @@ ExportOptions ExportPanel::options() const {
     o.frames.last = range ? std::max(first_->value(), last_->value()) : frame_;
     o.frames.step = range ? step_->value() : 1.0;
     o.density = static_cast<float>(density_->value());
+    o.refineAngle = static_cast<float>(refineAngle_->value());
     o.groups = groups_->isChecked();
     o.guides = guides_->isChecked();
     const int shafts = shafts_->currentData().toInt();
@@ -936,6 +949,9 @@ void ExportPanel::refresh() {
     cardOptions_->setVisible(cards);
     mapOptions_->setVisible(maps);
     density_->setVisible(!cards && !maps);
+    // The curves' writers (V-Ray draws smooth splines through the points: none needed).
+    refineAngle_->setVisible(target_ == Target::Alembic || target_ == Target::Usd || target_ == Target::Unreal ||
+                             target_ == Target::Unity);
     if (!docked()) adjustSize();  // docked: the dock sizes it
 }
 

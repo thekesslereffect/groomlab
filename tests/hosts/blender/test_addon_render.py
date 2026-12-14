@@ -246,6 +246,32 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(hair.data.materials[0], own)
         self.assertFalse(own.node_tree and any(n.bl_idname == "ShaderNodeGroup" for n in own.node_tree.nodes))
 
+    def test_the_material_shows_a_feather_underside_from_below(self):
+        """FeatherColor's underside (the look's underside, the hair's underColor and underMix
+        attributes): the RGB mixed toward the under color by underMix times a smoothstep Map Range
+        of the view against the root normal (core's undersideWeight), before the iridescence."""
+        mat = bpy.data.materials.new("UndersideCheck")
+        present = {shading.POINT_COLOR, shading.UNDER_COLOR, shading.UNDER_MIX, shading.ROOT_NORMAL, "iridescence"}
+        look = {"colorsByRgb": True, "underside": True, "undersideBand": 0.1, "iridescent": True}
+        shading.build(mat, present, look)
+        nodes = mat.node_tree.nodes
+        ranges = [n for n in nodes if n.bl_idname == "ShaderNodeMapRange"]
+        self.assertEqual(len(ranges), 1)
+        side = ranges[0]
+        self.assertEqual(side.interpolation_type, "SMOOTHSTEP")
+        self.assertAlmostEqual(side.inputs["From Min"].default_value, -0.1, places=6)
+        self.assertAlmostEqual(side.inputs["From Max"].default_value, 0.1, places=6)
+        self.assertEqual((side.inputs["To Min"].default_value, side.inputs["To Max"].default_value), (1.0, 0.0))
+        names = {n.attribute_name for n in nodes if n.bl_idname == "ShaderNodeAttribute"}
+        self.assertTrue({shading.UNDER_COLOR, shading.UNDER_MIX, shading.ROOT_NORMAL, shading.POINT_COLOR} <= names, names)
+        self.assertEqual(len([n for n in nodes if n.bl_idname == "ShaderNodeValToRGB"]), 1)  # the iridescence's ramp
+        # Without the attributes (no feathers carry it), no underside network.
+        shading.build(mat, {shading.POINT_COLOR}, look)
+        self.assertFalse([n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeMapRange"])
+        self.assertIn("|under ", shading.wiring_key(present, look))
+        self.assertNotIn("|under ", shading.wiring_key(present, {"colorsByRgb": True}))
+        bpy.data.materials.remove(mat)
+
     def test_the_hair_color_group_computes_arnolds_absorption(self):
         """The node group's Cycles output is shading.cycles_color (the fitted absorption as a
         direct color): rendered as an emission filling an ortho camera's frame."""

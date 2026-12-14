@@ -343,7 +343,7 @@ void GroomSubSceneOverride::updateLod(MHWRender::MSubSceneContainer& container, 
                     case 0:
                     case 1: shader = acquireLinesShader(*shaders, base.shaderKind == 1); break;
                     case 2:
-                    case 9: shader = acquireLitShader(*shaders, base.shaderKind, true); break;
+                    case 9: shader = acquireLitShader(*shaders, base.shaderKind, true, base.underShaded); break;
                     default: break;
                 }
             }

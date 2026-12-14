@@ -133,9 +133,16 @@ void setHairGrid(MHWRender::MShaderInstance& shader, const HairGroomState* groom
 // or with `card` HairCard (game cards: the baked color map cut out by its coverage, parameters as
 // the cards' own effect names them: map, cutoff, solid, solidColor, mapSize), with hairPreDraw and
 // hairPostDraw (the lights; with `coverage` the strand lines' blending too). Null where it does not
-// compile (said once) or the draw API takes none (legacy OpenGL).
+// compile (said once) or the draw API takes none (legacy OpenGL). `colored` with `under`:
+// HairColoredUnder, the colors stream and FeatherColor's underside in the bitangent stream (packUnder;
+// HairColored where that technique does not compile).
 MHWRender::MShaderInstance* acquireHairShader(const MHWRender::MShaderManager& shaders, bool colored, bool coverage,
-                                              const std::shared_ptr<HairGroomState>& groom, bool card = false);
+                                              const std::shared_ptr<HairGroomState>& groom, bool card = false,
+                                              bool under = false);
+// FeatherColor's underside (StrandColors::writeUnder's RGBA a vertex) packed into the three floats
+// a vertex of HairColoredUnder's bitangent stream: x the mix in thousandths plus the red, y the
+// green, z the blue (each clamped below 1: the viewport's look of it).
+void packUnder(const float* rgba, float* packed, std::size_t vertices);
 bool hairShaderAvailable(const MHWRender::MShaderManager& shaders);
 // What a hair shader's draw callbacks know it by, set again for the item drawing with it (style(),
 // every update): its groom and whether it draws the strand lines' coverage (their blending). An

@@ -29,7 +29,7 @@ std::vector<GuideId> guidesAt(const GuideHierarchy& h, int level, const std::str
 using ViewProjector = std::function<bool(const Vec3f& world, std::array<float, 2>* view)>;
 
 // Candidates with a point inside the polygon (view coordinates): the root
-// only, or any point of the guide.
+// only, or any point of the guide or a segment between two shown points crossing it.
 std::vector<GuideId> guidesInLasso(const GuideHierarchy& h, const std::vector<GuideId>& candidates,
                                    const ViewProjector& project, const std::vector<std::array<float, 2>>& polygon,
                                    bool rootsOnly = true);
@@ -45,7 +45,8 @@ std::shared_ptr<const ScalpVisibility> scalpVisibility(const std::shared_ptr<con
 ViewProjector visibleProjector(ViewProjector project, std::shared_ptr<const ScalpVisibility> occlusion);
 
 // The selection tool's pick in a view: with a lasso (3 points or more, spanning more than 3
-// pixels), the candidates with a point inside it (the root only with `rootsOnly`); otherwise a
+// pixels), the candidates with a point inside it or a segment crossing it (guidesInLasso; the root
+// only with `rootsOnly`); otherwise a
 // click at lasso[0]: the candidate with a point nearest it, closer than `clickPixels` (the first
 // such in candidate order on equal distances). `bounds`, when given, is the matrix `project`
 // reads (pixelProjector of it): a guide whose projected bounds lie off the lasso's is passed

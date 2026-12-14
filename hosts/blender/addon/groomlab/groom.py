@@ -28,12 +28,14 @@ STRAND_ID = "groomlab_strand_id"     # hair curves: the strand's 64-bit ID as tw
 COLOR = shading.STRAND_COLOR         # hair curves: GroomLab's per-strand linear RGB
 POINT_COLOR = shading.POINT_COLOR    # hair curves: its per-point RGB, when the color varies along the strands
 ROOT_UV = "surface_uv_coordinate"    # hair curves: the root's scalp UV (Blender's own name for it)
-ROOT_NORMAL = shading.ROOT_NORMAL    # hair curves: the root's normal (with iridescence)
+ROOT_NORMAL = shading.ROOT_NORMAL    # hair curves: the root's normal (with iridescence or an underside)
 # The helper's attributes the hair gets: {name: (Blender attribute, data type)}; the domain is the
 # attribute's scope (strand: CURVE, point: POINT). What Arnold's look reads (shading.py).
 HAIR_ATTRIBUTES = {"color": (COLOR, "FLOAT_COLOR"), "pointColor": (POINT_COLOR, "FLOAT_COLOR"),
                    "melanin": ("melanin", "FLOAT"), "melaninRedness": ("melaninRedness", "FLOAT"),
                    "iridescence": ("iridescence", "FLOAT"),
+                   # FeatherColor's underside: its color and mix per point (shading.py)
+                   "underColor": (shading.UNDER_COLOR, "FLOAT_COLOR"), "underMix": (shading.UNDER_MIX, "FLOAT"),
                    "rootNormal": (ROOT_NORMAL, "FLOAT_VECTOR"), "rootUV": (ROOT_UV, "FLOAT2"),
                    # RenderData's opacity and HairColor's highlight (shading.py)
                    "opacity": ("opacity", "FLOAT"), "roughness": ("roughness", "FLOAT"),
@@ -80,7 +82,7 @@ class Runtime(object):
         self.attributes = []
         self.look = {}
         self.scalp_note = ""
-        self.cards_view = {}  # the cards view's last card_view: stale, baked, cards, triangles
+        self.cards_view = {}  # the cards view's last card_view: stale, baked, cards, triangles, coverage
 
 
 _runtimes = {}
@@ -956,7 +958,8 @@ def evaluate(scalp, rt, mode="preview", **extra):
         rt.serial, rt.mode = r.get("serial"), mode
         if mode != "render" and scalp.groomlab_tools.show_cards:
             from . import cards_view
-            cards_view.refresh_safely(scalp, rt)  # the cards follow the groom
+            # The cards follow the groom (a live stroke's: their coverage error not measured again).
+            cards_view.refresh_safely(scalp, rt, measure="sculptDensity" not in extra)
     return r
 
 

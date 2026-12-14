@@ -53,7 +53,7 @@ MAYA = os.environ.get("MAYA_LOCATION", r"C:\Program Files\Autodesk\Maya2022")
 
 # -- Running Maya -------------------------------------------------------------------------------
 
-def run_maya(out, build, grooms, lods, opengl, size, cap=True):
+def run_maya(out, build, grooms, lods, opengl, size, cap=True, scene=""):
     build = os.path.abspath(build)
     plugin = os.path.join(build, "hosts", "maya", "RelWithDebInfo", "GroomLab.mll")
     module = os.path.join(build, "engine", "python", "RelWithDebInfo")
@@ -79,7 +79,7 @@ def run_maya(out, build, grooms, lods, opengl, size, cap=True):
     env.update({"MAYA_APP_DIR": app_dir, "PYTHONPATH": module, "GROOMLAB_PLUGIN": plugin,
                 "GROOMLAB_SCRIPTS": os.path.join(REPO, "hosts", "maya", "scripts"),
                 "FIDELITY_OUT": os.path.abspath(out), "FIDELITY_GROOMS": ",".join(grooms),
-                "FIDELITY_LODS": ",".join(lods), "FIDELITY_SIZE": str(size), "FIDELITY_CAP": "1" if cap else "0",
+                "FIDELITY_LODS": ",".join(lods), "FIDELITY_SCENE": scene, "FIDELITY_SIZE": str(size), "FIDELITY_CAP": "1" if cap else "0",
                 "FIDELITY_SCALP": os.path.join(REPO, "tests", "data", "app", "head_scalp.obj").replace("\\", "/")})
     if not opengl:
         env["MAYA_VP2_DEVICE_OVERRIDE"] = "VirtualDeviceDx11"
@@ -380,6 +380,8 @@ def main():
     r.add_argument("--opengl", action="store_true", help="Viewport 2.0 on OpenGL instead of DirectX 11")
     r.add_argument("--size", type=int, default=720)
     r.add_argument("--no-cap", action="store_true", help="no hair cap (bake_scalp) under the cards")
+    r.add_argument("--scene", default="", help="a scene's groom with a Cards node instead of the test grooms; "
+                   "--lods then names Cards node versions (v41,v42)")
     m = sub.add_parser("metrics")
     m.add_argument("out")
     c = sub.add_parser("compare")
@@ -388,7 +390,8 @@ def main():
     c.add_argument("--md")
     a = parser.parse_args()
     if a.command == "run":
-        run_maya(a.out, a.build, a.grooms.split(","), a.lods.split(","), a.opengl, a.size, not a.no_cap)
+        run_maya(a.out, a.build, a.grooms.split(","), a.lods.split(","), a.opengl, a.size, not a.no_cap,
+                 os.path.abspath(a.scene) if a.scene else "")
         metrics(a.out)
     elif a.command == "metrics":
         metrics(a.out)

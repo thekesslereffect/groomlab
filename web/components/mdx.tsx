@@ -5,6 +5,7 @@ import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 import type { MDXComponents } from 'mdx/types';
 import { AppShortcuts } from '@/components/app-shortcuts';
 import { BenchmarkSetup, BenchmarkTable } from '@/components/benchmark-table';
+import { Brush, Node } from '@/components/doc-chips';
 import { ExampleImage, type ExampleImageProps } from '@/components/example-image';
 import { hasExample } from '@/lib/examples';
 
@@ -28,6 +29,8 @@ export function getMDXComponents(components?: MDXComponents) {
     AppShortcuts,
     BenchmarkSetup,
     BenchmarkTable,
+    Node,
+    Brush,
     ...components,
   } satisfies MDXComponents;
 }

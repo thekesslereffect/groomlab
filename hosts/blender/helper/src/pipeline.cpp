@@ -22,6 +22,7 @@
 #include "groomlab/asset_files.h"
 #include "groomlab/follicle_map.h"
 #include "groomlab/engine_cards.h"
+#include "groomlab/card_coverage.h"
 #include "groomlab/card_files.h"
 #include "groomlab/card_presets.h"
 #include "groomlab/cards.h"
@@ -272,13 +273,6 @@ std::string outFile(const std::string& directory, const std::string& file) {
     std::error_code ec;
     fs::create_directories(fs::u8path(directory), ec);
     return (fs::u8path(directory) / fs::u8path(file)).generic_u8string();
-}
-
-void writeJsonFile(const std::string& path, const json& value) {
-    std::ofstream f(fs::u8path(path), std::ios::binary | std::ios::trunc);
-    if (!f) fail("io", "cannot write '" + path + "'");
-    f << value.dump(2) << "\n";
-    if (!f) fail("io", "cannot write '" + path + "'");
 }
 
 std::string baseName(const std::string& path) { return fs::u8path(path).filename().u8string(); }
@@ -619,6 +613,7 @@ json strandMesh(Session& s, const json& args) {
         request.time = s.seconds;
         request.wantBounds = false;
         const StrandMeshOptions options = meshOptions(args);
+        if (options.make == StrandMeshOptions::Make::Tubes) fail("bad_request", "make tubes is a ToMesh node's (the tubes of its guides input)");
         request.buildCards = options.make == StrandMeshOptions::Make::Auto || options.make == StrandMeshOptions::Make::Cards;
         request.gameExport = true;  // (meshes: as every host's To Mesh)
         feedSessionTime(s);
@@ -1534,11 +1529,34 @@ json bakeScalpCommand(Session& s, const json& args) {
 // atlas UVs, the strands' normals, the aoWorld UV set), with `cap` the hair cap (the scalp just
 // above itself, its UVs), and the groom's bake to texture the cards with: its preview (the color
 // darkened by the occlusion, the coverage in alpha; made from the maps for another host's bake
-// that has none) and whether the cards changed since (stale).
+// that has none) and whether the cards changed since (stale). With `coverage` (Coverage error,
+// card_coverage.h): the cards measured unless the last measure is theirs (`measure` false: never,
+// a live stroke's), the mesh's coverageError color set (each card its error's color, per corner)
+// when the measure is of these cards, and "coverage": cardCoverageJson with its "text" (null: none).
 json cardView(Session& s, const json& args) {
     const ViewResult& view = evaluateNow(s, true);
     if (!view.cards || view.cards->cards.empty()) fail("state", "the graph has no Cards node making cards: add one first");
     std::vector<MeshOut> meshes{cardsMesh(*view.cards, "cards")};
+    json coverage = nullptr;
+    if (optBool(args, "coverage", false)) {
+        const std::shared_ptr<const CardCoverage> measured =
+            s.cardCoverage.update(view.cards, view.cardStrands.get(), optBool(args, "measure", true));
+        if (measured) {
+            coverage = json::parse(cardCoverageJson(*view.cards, *measured));
+            coverage["text"] = cardCoverageText(*view.cards, *measured);
+            const std::vector<float> colors = cardCoverageVertexColors(*view.cards, *measured);
+            if (!colors.empty()) {
+                std::vector<float> corners;
+                corners.reserve(meshes.front().faceIndices.size() * 4);
+                for (const std::int32_t v : meshes.front().faceIndices) {
+                    const std::size_t at = static_cast<std::size_t>(v) * 4;
+                    corners.insert(corners.end(), colors.begin() + static_cast<std::ptrdiff_t>(at),
+                                   colors.begin() + static_cast<std::ptrdiff_t>(at + 4));
+                }
+                meshes.front().colors["coverageError"] = std::move(corners);
+            }
+        }
+    }
     if (optBool(args, "cap", false)) {
         const MeshPtr scalp = scalpOf(s, view);
         if (scalp && scalp->triangleCount() > 0) meshes.push_back(scalpCapMesh(*scalp, "scalpCap"));
@@ -1560,6 +1578,7 @@ json cardView(Session& s, const json& args) {
             {"stale", stats.cardsStale},
             {"cards", stats.cards},
             {"triangles", stats.cardTriangles},
+            {"coverage", coverage},
             {"meshes", putMeshes(s, meshes, groomSpaceOf(args))}};
 }
 
@@ -1593,6 +1612,34 @@ json setDrivers(Session& s, const json& args) {
     }
     s.groom->setDrivers(drivers->empty() ? nullptr : GuidesPtr(drivers));
     return {{"drivers", drivers->size()}};
+}
+
+// set_scene_curves: the curves ImportCurves nodes of source "scene" read by name (GroomData::
+// sceneCurves; Maya's sceneCurves), in place of all the session had.
+json setSceneCurves(Session& s, const json& args) {
+    const json& map = need(args, "curves");
+    if (!map.is_object()) fail("bad_request", "curves is {name: [{id, points}]}");
+    std::map<std::string, GuidesPtr> next;
+    json counts = json::object();
+    for (const auto& [name, list] : map.items()) {
+        if (name.empty() || name.find(':') != std::string::npos) fail("bad_request", "pick another curves name than '" + name + "'");
+        if (!list.is_array()) fail("bad_request", "curves is {name: [{id, points}]}");
+        auto set = std::make_shared<GuideSet>();
+        for (const json& c : list) {
+            if (!c.is_object() || !c.contains("id") || !c["id"].is_number_integer()) fail("bad_request", "a curve needs an integer id");
+            const json& flat = need(c, "points");
+            if (!flat.is_array() || flat.size() % 3 != 0) fail("bad_request", "a curve's points are x, y, z, ...");
+            std::vector<Vec3f> points;
+            for (std::size_t i = 0; i + 2 < flat.size(); i += 3) {
+                points.push_back(s.space.toGroom(flat[i].get<float>(), flat[i + 1].get<float>(), flat[i + 2].get<float>()));
+            }
+            if (points.size() >= 2) set->add(c["id"].get<std::uint64_t>(), std::move(points));
+        }
+        counts[name] = set->size();
+        if (!set->empty()) next[name] = set;
+    }
+    s.groom->setSceneCurves(std::move(next));
+    return {{"curves", counts}};
 }
 
 json driverBindJson(const Session& s) {
@@ -1668,7 +1715,7 @@ bool isPipelineCommand(const std::string& cmd) {
         "bake_scale_maps", "bake_follicle_map", "scale_mesh", "strand_mesh", "set_scalp_frames", "simulate_status", "simulate_range", "simulate_poll",
         "simulate_cancel", "simulate_bake", "simulate_clear", "set_meshes", "set_scalps", "meshes_info", "transfer",
         "transfer_markers", "sample_meshes", "cards_preset", "card_stats", "bake_to_guides", "import_alembic_curves", "bake_cards", "bake_scalp", "card_view",
-        "set_drivers", "driver_bind", "set_driver_bind", "bind_drivers", "attach_guides", "detach_guides"};
+        "set_drivers", "driver_bind", "set_driver_bind", "bind_drivers", "attach_guides", "detach_guides", "set_scene_curves"};
     return kCommands.count(cmd) > 0;
 }
 
@@ -1726,6 +1773,7 @@ json runPipelineCommand(const std::string& cmd, const json& args, BlockReader& b
         return driverCommand(s, cmd, args);
     }
     if (cmd == "set_meshes") return setMeshes(s, args, blocks);
+    if (cmd == "set_scene_curves") return setSceneCurves(s, args);
     if (cmd == "set_scalps") return setScalps(s, args, blocks);
     if (cmd == "meshes_info") return meshesJson(s);
     if (cmd == "transfer") return transfer(s, args, blocks);

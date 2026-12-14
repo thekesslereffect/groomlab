@@ -37,6 +37,7 @@ const char* kSoloSelectionFlag[] = {"-sos", "-soloSelection"};
 const char* kHideOthersFlag[] = {"-hdo", "-hideOthers"};
 const char* kAnyGroupFlag[] = {"-agr", "-anyGroup"};
 const char* kSymmetryFlag[] = {"-sym", "-symmetry"};
+const char* kFrontFacingFlag[] = {"-ffo", "-frontFacingOnly"};
 
 std::string modeFor(const MEvent& event) {
     const bool shift = event.isModifierShift();
@@ -107,6 +108,7 @@ int GuideSelectContext::select(const std::vector<std::array<float, 2>>& lasso, c
     pick.solo = soloSelection;
     pick.hide = hideOthers;
     pick.symmetry = symmetry;
+    pick.frontFacingOnly = frontFacingOnly;
     return selectGuidesInView(lasso, mode, pick);
 }
 
@@ -131,6 +133,7 @@ std::vector<GuideId> pickGuidesInView(const std::vector<std::array<float, 2>>& l
     p.hiddenGroups = readHiddenGuideGroups(groom.node());
     p.rootsOnly = rootsOnly;
     p.clickPixels = clickPixels;
+    p.frontFacingOnly = pick.frontFacingOnly;
     const MeshPtr scalp = shape->evaluatedScalp();
     if (symmetry != "none") {
         BrushToolSettings mirror;
@@ -199,6 +202,7 @@ MStatus GuideSelectContextCmd::appendSyntax() {
     s.addFlag(kHideOthersFlag[0], kHideOthersFlag[1], MSyntax::kBoolean);
     s.addFlag(kAnyGroupFlag[0], kAnyGroupFlag[1], MSyntax::kBoolean);
     s.addFlag(kSymmetryFlag[0], kSymmetryFlag[1], MSyntax::kString);
+    s.addFlag(kFrontFacingFlag[0], kFrontFacingFlag[1], MSyntax::kBoolean);
     return MS::kSuccess;
 }
 
@@ -215,6 +219,7 @@ MStatus GuideSelectContextCmd::doEditFlags() {
         if (args.isFlagSet(kSoloSelectionFlag[0]) && args.getFlagArgument(kSoloSelectionFlag[0], 0, b)) context_->soloSelection = b;
         if (args.isFlagSet(kHideOthersFlag[0]) && args.getFlagArgument(kHideOthersFlag[0], 0, b)) context_->hideOthers = b;
         if (args.isFlagSet(kAnyGroupFlag[0]) && args.getFlagArgument(kAnyGroupFlag[0], 0, b)) context_->anyGroup = b;
+        if (args.isFlagSet(kFrontFacingFlag[0]) && args.getFlagArgument(kFrontFacingFlag[0], 0, b)) context_->frontFacingOnly = b;
         if (args.isFlagSet(kSymmetryFlag[0]) && args.getFlagArgument(kSymmetryFlag[0], 0, text)) {
             try {
                 BrushToolSettings check;
@@ -249,6 +254,7 @@ MStatus GuideSelectContextCmd::doQueryFlags() {
         else if (args.isFlagSet(kHideOthersFlag[0])) setResult(context_->hideOthers);
         else if (args.isFlagSet(kAnyGroupFlag[0])) setResult(context_->anyGroup);
         else if (args.isFlagSet(kSymmetryFlag[0])) setResult(MString(context_->symmetry.c_str()));
+        else if (args.isFlagSet(kFrontFacingFlag[0])) setResult(context_->frontFacingOnly);
         return MS::kSuccess;
     });
 }

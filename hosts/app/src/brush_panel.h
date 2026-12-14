@@ -177,6 +177,7 @@ private:
     QWidget* curveChips_ = nullptr;
     QToolButton* pressure_ = nullptr;
     QToolButton* collide_ = nullptr;
+    QToolButton* frontFacing_ = nullptr;  // Front facing only (brushes and Select)
     QToolButton* stretch_ = nullptr;
     QToolButton* stretchPoints_ = nullptr;  // Stretch's points: added (Snake Hook) or kept
     QToolButton* straighten_ = nullptr;

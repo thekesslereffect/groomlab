@@ -25,6 +25,7 @@
 #include "groomlab/look/look_cpu.h"
 #include "groomlab/map_ref.h"
 #include "groomlab/math.h"
+#include "groomlab/operator_state.h"
 #include "groomlab/operators.h"
 #include "groomlab/parallel.h"
 #include "groomlab/point_index.h"
@@ -219,6 +220,12 @@ bool channelsOnly(const std::string& type) {
     const GpuNode* node = gpuNode(type);
     return node && node->passThrough;
 }
+// The same for a node: one of those types, or a Script node writing channels only, from nothing
+// of the strands' shapes (scriptHandsPointsOn).
+bool channelsOnly(const Graph& graph, NodeId id) {
+    const Operator& node = graph.node(id);
+    return channelsOnly(node.typeName()) || (node.typeName() == op::kScript && scriptHandsPointsOn(node));
+}
 
 // A Bands node whose colors depend on the strands' shapes: guard hairs picked as the longest (its
 // band colors go by point index, FeatherColor's patterns by vane space, which no stage changes).
@@ -321,11 +328,11 @@ bool previewableOverrides(const GraphDocument& doc, const Overrides& overrides, 
                 *why = node + "." + param + " is the CPU's";
                 return false;
             }
-            // A Part's strength (version 2, painted parts) softens the drawn parts for every node
-            // reading them (Graph::softenedParts): with one (Interpolate, Clump, BlendNeighbors), the
-            // CPU's, which evaluates them again.
+            // A Part's strength (version 2, painted parts; version 4, the parts it finds too) softens
+            // the parts for every node reading them (Graph::softenedParts): with one (Interpolate,
+            // Clump, BlendNeighbors), the CPU's, which evaluates them again.
             if (type == op::kPart && param == "strength" && doc.graph.node(it->second).nodeVersion() >= 2 &&
-                doc.graph.node(it->second).params().getString("partsFrom") != "auto") {
+                (doc.graph.node(it->second).params().getString("partsFrom") != "auto" || doc.graph.node(it->second).findsFirst())) {
                 bool read = false;
                 for (const NodeId other : doc.graph.nodeIds()) {
                     if (doc.graph.node(other).typeName() == op::kPart) continue;
@@ -397,7 +404,7 @@ Role roleOf(const GraphDocument& doc, NodeId id, StageKind* kind, std::string* w
         return Role::Refuse;
     }
     if (type == op::kOutput || off || (affect == AffectKind::None && !affectPlugged) || type == op::kSwitch ||
-        (type == op::kResample && evenResample(graph, id)) || channelsOnly(type) ||
+        (type == op::kResample && evenResample(graph, id)) || channelsOnly(graph, id) ||
         // A Resample subdividing by no viewport levels hands its input on in the viewport
         // (subdivideLevels), as one does while a host drags a param (EvalContext::liveDrag: its
         // strands handed on as they came).
@@ -1157,7 +1164,7 @@ bool lookStrands(const GraphDocument& doc, const LookChain& chain, StrandsPtr* b
         const NodeId in = handedFrom(graph, id);
         const StrandsPtr out = cachedStrands(graph, id), taken = inputStrands(graph, id, handedSlot(graph, id));
         const bool same = out && taken &&
-                          (out == taken || (channelsOnly(graph.node(id).typeName()) &&
+                          (out == taken || (channelsOnly(graph, id) &&
                                             out->positions().data() == taken->positions().data() && out->offsets() == taken->offsets()));
         if (!in || !same) {
             *why = "node '" + doc.nameOf(id) + "' changes the strands";
@@ -1353,6 +1360,10 @@ std::shared_ptr<const FieldProgram> fieldProgram(const FieldRead& r, const Stran
                 break;
             }
             case Expression::Op::Channel: {
+                if (op.value != 0.0f) {  // getVar's default where the strands carry no such channel
+                    *why = "a channel read with a default (getVar)";
+                    return nullptr;
+                }
                 const std::string& name = op.channel < channels.size() ? channels[op.channel] : std::string();
                 if (r.influence && name == r.influenceName) {
                     push(kOpInfluence, 0, 0.0f, 0);
@@ -2107,6 +2118,7 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
                 }
                 auto fixed = std::make_shared<ClumpInputs>();
                 fixed->assigned = state.assigned;
+                fixed->borders = state.borders;
                 fixed->centers = state.centerGuides.size();
                 fixed->samples = state.samples;
                 fixed->curves = std::make_shared<const std::vector<Vec3f>>(state.curves);
@@ -2872,6 +2884,15 @@ bool LookInputs::readGather(const GraphDocument& doc, NodeId id, std::size_t out
         return false;
     }
     const bool mirror = graph.node(id).typeName() == op::kMirror;
+    if (mirror && graph.node(id).nodeVersion() >= 2) {
+        // Asymmetry turns and grows the mirrored strands past their roots: not a copy the gather
+        // makes (the CPU's then).
+        const ParamSet& p = graph.node(id).params();
+        if (mappedParam(p, "asymmetry") || p.getDouble("asymmetry") > 0.0) {
+            *why = name + " varies its mirrored side (asymmetry)";
+            return false;
+        }
+    }
     GatherMemo& memo = gather_[id];
     if (memo.inputs && memo.in == in && memo.out == made && (!mirror || memo.scalp == groomScalp)) {
         out->gather = memo.inputs;

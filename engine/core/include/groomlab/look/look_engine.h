@@ -375,7 +375,7 @@ private:
         // end and the buffer's room for them (a chunk bound again that outgrows its room goes last).
         std::vector<std::uint32_t> chunkAt, chunkRoom;
         std::size_t recordsEnd = 0, recordsRoom = 0;
-        std::shared_ptr<const void> tables;  // Interpolate: the clearance field's tables its buffer holds
+        std::shared_ptr<const void> tables;  // Interpolate: the clearance field's tables its buffer holds; Clump: its borders
         std::shared_ptr<const void> walk;    // Interpolate: a deformed scalp's walk words its buffer holds after them
         // Interpolate keeping clearance: every strand's walked points (its aux buffer 4) as the last
         // run left them, from these guides and what walkKey hashes (the base, binding, field and

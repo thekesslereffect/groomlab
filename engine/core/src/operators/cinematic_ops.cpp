@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <mutex>
 
@@ -452,7 +453,8 @@ public:
     std::string typeName() const override { return op::kCards; }
     std::string category() const override { return "look"; }
     // 2: featherFlatten 1 and featherSeparation 0 by default. 3: hair-card flatten 1 by default.
-    int version() const override { return 41; }
+    // 42: thinStrands 1 by default (0 before).
+    int version() const override { return 42; }
     // The guides: what cardsFrom guides lays the cards along.
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}, {"guides", PortType::Guides, true}}; }
     std::vector<ParamSpec> paramSpecs() const override {
@@ -545,7 +547,8 @@ public:
                 .range(0, 4096)
                 .soft(0, 64)
                 .in("Texture"),
-            ParamSpec{"mirror", true, "Cards sharing a texture alternate mirrored, so the repeat doesn't show"}.in("Texture")
+            ParamSpec{"mirror", true, "A card sharing a texture shows it mirrored where its strands match the mirrored texture "
+                                     "better (a curve bending the other way)"}.in("Texture")
                 .adv(),
             ParamSpec{"crossStyle", std::string("auto"), "Cards per clump: single (one ribbon), cross (crossCount crossed "
                                                 "around its axis) or auto (a cross for round tufts standing off the "
@@ -675,6 +678,26 @@ public:
                 .in("Texture")
                 .adv()
                 .formerDefault(25, 1.0),
+            notAnimatable({"thinStrands", 1.0, "A texture whose strands lie closer than this many atlas pixels apart across it "
+                                               "(its width at atlasSize over the strands crossing it) bakes one in 2, 3 or 4 of "
+                                               "them, picked by their IDs (a rebake picks the same), instead of solid coverage; "
+                                               "the cards keep every strand. A note says what the bake keeps. 0: every strand "
+                                               "(Cards nodes saved before version 42)", "pixels"})
+                .range(0, 16)
+                .soft(0, 4)
+                .in("Texture")
+                .adv()
+                .formerDefault(42, 0.0),
+            notAnimatable({"bakeSmoothing", 0.0, "Smooths each hair card's centerline over its length (a Gaussian, sigma this share "
+                                                 "of the card's length) before it is fitted and baked: the card runs along a curl's "
+                                                 "axis and the curl goes into its texture, which a card of few segments can't follow. "
+                                                 "Smooths the mesh too, so the texture stays on it. 0: the strands' median curve "
+                                                 "(not guides' or braids' cards)", "fraction"})
+                .range(0, 0.3)
+                .soft(0, 0.15)
+                .in("Shape")
+                .when("featherMode", {"auto", "perVane", "off"})
+                .adv(),
         };
     }
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
@@ -721,6 +744,7 @@ public:
         s.maxCards = static_cast<int>(params().getInt("maxCards"));
         s.variations = static_cast<int>(params().getInt("variations"));
         s.mirror = params().getBool("mirror");
+        s.bakeSmoothing = static_cast<float>(params().getDouble("bakeSmoothing"));
         s.volumeNormals = params().getBool("volumeNormals");
         const std::string style = params().getString("crossStyle");
         s.crossStyle = style == "single" ? CardSettings::CrossStyle::Single
@@ -811,6 +835,19 @@ public:
         }
         layer->atlasSize = static_cast<int>(params().getInt("atlasSize"));
         layer->thinnestStrand = static_cast<float>(params().getDouble("thinnestStrand"));
+        // Crowded textures bake a share of their strands (judged on this node's cards laid out
+        // alone in its atlasSize: other Cards nodes sharing the atlas leave each less room).
+        const float thinStrands = static_cast<float>(params().getDouble("thinStrands"));
+        const CardThinning thinned = thinCardBakes(layer->cards, source.get(), layer->atlasSize, layer->padding, thinStrands);
+        if (thinned.textures > 0) {
+            char text[256];
+            std::snprintf(text, sizeof text,
+                          "thinStrands: %zu texture%s with strands under %g pixels apart: the bake keeps %zu of their %zu "
+                          "strands (a larger atlasSize keeps more)",
+                          thinned.textures, thinned.textures == 1 ? "" : "s", static_cast<double>(thinStrands), thinned.kept,
+                          thinned.strands);
+            ctx.note(text);
+        }
         layer->dilate = true;  // (every empty texel filled from the nearest strand: mip-safe textures)
         auto out = std::make_shared<StrandSet>(*in);
         out->addCardLayer(std::move(layer));

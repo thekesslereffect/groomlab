@@ -208,6 +208,52 @@ class PluginTest(unittest.TestCase):
             self.assertAlmostEqual(e, a, delta=1e-3)
         self.assertEqual(cmds.getAttr(direct + ".outStrandCount"), cmds.getAttr(imported + ".outStrandCount"))
 
+    def test_scene_curves_feed_import_curves_live_and_bake(self):
+        # Curves in the scene (a scaled group of them, one drawn tip first) as an ImportCurves
+        # node's guides: the same groom as those curves connected as guides; reshaping a curve
+        # reshapes its guide; Bake Node to Guides makes them guides of their own; one undo each.
+        from groomlab import bake
+        group = cmds.group(empty=True, name="sceneGuidesGrp")
+        c1 = cmds.curve(degree=1, point=[(0, 1, 0), (0.5, 1.2, 0), (1.0, 1.3, 0.2)])
+        c2 = cmds.curve(degree=1, point=[(-1.3, -1.4, 0), (-0.5, -1.2, 0), (0, -1, 0)])  # tip first
+        cmds.parent([c1, c2], group)
+        cmds.setAttr(group + ".scaleX", 1.5)
+        direct = groomlab.create_groom(self.scalp, [c1, c2], name="directGroom")
+
+        imported = groomlab.create_groom(self.scalp, name="sceneGroom")
+        shapes = groomlab.import_guides_from_scene_curves(imported, group, name="hair")
+        self.assertEqual(len(shapes), 2)
+        self.assertEqual(groomlab.scene_curves(imported), {"hair": shapes})
+        node = next(n for n in groomlab.get_graph(imported)["nodes"] if n["type"] == "ImportCurves")
+        self.assertEqual((node["params"]["source"], node["params"]["curves"]), ("scene", "hair"))
+        self.assertEqual(groomlab.errors(imported), [])
+        for e, a in zip(cmds.exactWorldBoundingBox(direct), cmds.exactWorldBoundingBox(imported)):
+            self.assertAlmostEqual(e, a, delta=1e-3)
+        self.assertEqual(cmds.getAttr(direct + ".outStrandCount"), cmds.getAttr(imported + ".outStrandCount"))
+
+        # Live: a curve moved moves its strands.
+        before = cmds.exactWorldBoundingBox(imported)
+        cmds.move(0, 0.6, 0, c1 + ".cv[2]", relative=True)
+        self.assertGreater(cmds.exactWorldBoundingBox(imported)[4], before[4] + 0.2)
+        cmds.undo()
+        for e, a in zip(before, cmds.exactWorldBoundingBox(imported)):
+            self.assertAlmostEqual(e, a, delta=1e-3)
+
+        # Baked: two guides of their own group, rooted on the scalp (a unit sphere).
+        count = len(groomlab.get_hierarchy(imported).get("guides", []))
+        ids = bake.bake_guides(imported, node["name"], group="baked")
+        self.assertEqual(len(ids), 2)
+        self.assertEqual(sorted(groomlab.guide_ids(imported, "baked")), sorted(ids))
+        cmds.undo()
+        self.assertEqual(len(groomlab.get_hierarchy(imported).get("guides", [])), count)
+
+        # Cleared: no curves, no guides from them, and no error.
+        self.assertTrue(groomlab.clear_scene_curves(imported, "hair"))
+        self.assertEqual(groomlab.scene_curves(imported), {})
+        self.assertEqual(groomlab.errors(imported), [])
+        with self.assertRaises(ValueError):
+            groomlab.set_scene_curves(imported, [self.scalp], "hair")  # no curves in a mesh
+
     # -- Guide hierarchy ---------------------------------------------------
 
     def _hierarchy_groom(self):

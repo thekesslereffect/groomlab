@@ -11,8 +11,9 @@
 //
 // Texture space: cards share a few texture variations (`variations`): cards
 // alike in length, width, the way their strands lie and their color use one
-// texture, baked from the most typical of them, every other one mirrored so
-// the repeat doesn't show. Variations are packed by their size in the world,
+// texture, baked from the most typical of them,
+// each of the others mirrored where its strands match the mirrored texture
+// better. Variations are packed by their size in the world,
 // so texel density is even over the atlas. `variations` 0 gives every card
 // its own texture.
 //
@@ -135,7 +136,14 @@ struct CardSettings {
     // of like flat planes; false keeps each card's own (geometric) normals.
     bool volumeNormals = true;
     int variations = 0;        // textures the cards share (0: each its own)
-    bool mirror = true;        // cards sharing a texture alternate mirrored
+    bool mirror = true;        // cards sharing a texture show it mirrored where that matches them better
+    // Bake smoothing (0..0.3): a hair card's centerline (the strands' median curve) smoothed by a
+    // Gaussian over its arc length, sigma this share of the card's length (the ends held), before
+    // the card is framed, sized and baked against it: the mesh runs along the curl's axis and the
+    // curl itself goes into the texture (the strands drawn across the card as they wind), which a
+    // card of a few segments could never follow. 0: the median curve as it is. Not for braids,
+    // guides' cards (they follow their guide), tubes or feathers.
+    float bakeSmoothing = 0.0f;
     float padding = 0.004f;    // atlas units between textures
     // Feathers: strands with a featherId (Propagate's barbs and kept shafts, told apart by the
     // shaft's featherId and root) are carded per feather: a strip along the shaft of
@@ -290,6 +298,10 @@ struct CardMesh {
         // -1: its own), and whether it shows it mirrored across.
         int variationOf = -1;
         bool mirrored = false;
+        // The bake draws one of this many of its strands (thinCardBakes: a texture too crowded to
+        // show its strands apart), picked by a hash of each strand's ID (cardStrandKept), so a rebake
+        // draws the same ones; the card itself keeps them all. 1: every strand.
+        int thinBy = 1;
         // Its root at the cell's top (v1) and its tip at the bottom (v0), as hand-made card
         // atlases lay hair out (the Card Atlas' blocks: card_blocks.h rootAtTop); the bake writes
         // it so (the along direction in its tangent and normal maps turned with it) and its UVs
@@ -349,6 +361,29 @@ std::vector<CardMesh::Card> makeCards(const StrandSet& strands, const ScalpMesh*
 // Groups `cards` into `variations` shared textures (see CardSettings):
 // variationOf and mirrored. Strands come from each card's source, else `strands`.
 void shareCardTextures(std::vector<CardMesh::Card>& cards, const StrandSet* strands, int variations, bool mirror);
+// Where a card's texture shows hair, coarsely (the coverage error's opacity): kCardCoverageAcross x kCardCoverageAlong
+// cells over the card's texture (across first, root row first), 1 where a strand passes (each a
+// line one cell wide), else 0.
+constexpr int kCardCoverageAcross = 8, kCardCoverageAlong = 24;
+std::vector<float> cardCoverageMap(const CardMesh::Card& card, const StrandSet& strands);
+
+// Strand thinning for crowded textures (the Cards node's thinStrands): a texture whose strands
+// lie fewer than `minTexels` texels apart across it (its cell's width in texels at `atlasSize`,
+// the cards laid out alone with `padding`, over how many strands cross a row of it on average:
+// their summed length over the card's) bakes one in 2, 3 or 4 of them (Card::thinBy: the fewest
+// skipped that bring it to `minTexels`, at most 4), else they bake to solid coverage. Hair cards
+// with a texture of their own only (not tubes or feathers); the cards themselves keep every
+// strand. `minTexels` 0: none thinned. Strands come from each card's source, else `strands`.
+struct CardThinning {
+    std::size_t strands = 0;   // the strands of the textures (cards with their own)
+    std::size_t kept = 0;      // of them, those the bake draws
+    std::size_t textures = 0;  // textures thinned
+};
+CardThinning thinCardBakes(std::vector<CardMesh::Card>& cards, const StrandSet* strands, int atlasSize, float padding,
+                           float minTexels);
+// Whether the bake draws strand `id` of a card thinned by `thinBy` (Card::thinBy): one in thinBy by
+// a hash of the ID, the strands kept at 4 among those kept at 3 and at 2.
+bool cardStrandKept(std::uint64_t id, int thinBy);
 // Several layers' cards in one list (variation indices follow), each card keeping the Cards
 // node it came from (a layer's nodes; an unnamed layer is "#<its index>"). All the layers
 // share one atlas and one bake: the atlas size is the largest any layer asks for, the padding

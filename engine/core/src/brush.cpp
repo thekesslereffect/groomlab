@@ -2346,7 +2346,7 @@ GuideId placeGuide(GuideHierarchy& hierarchy, const ScalpMesh& scalp, const Plac
         for (Vec3f& p : pts) p += at.position;
         // The neighbors' shape at the group's own segments (else their point count).
         if (matched) pts = hierarchy.withGroupSegments(gid, std::move(pts));
-        if (!pts.empty()) pts = keepOffScalp(pts, scalp);
+        if (!pts.empty() && s.collide) pts = keepOffScalp(pts, scalp);
     }
     if (pts.empty()) {
         for (int i = 0; i <= segments; ++i) pts.push_back(at.position + at.normal * (s.length * i / segments));
@@ -2397,7 +2397,7 @@ GuideId drawGuide(GuideHierarchy& hierarchy, const ScalpMesh& scalp, const Place
     pts.front() = root.position;
     pts = resampleByArcLength(pts.data(), pts.size(),
                               static_cast<std::size_t>(newGuideSegments(hierarchy, gid, s.segments, arcLength(pts.data(), pts.size()))) + 1);
-    pts = keepOffScalp(pts, scalp);
+    if (s.collide) pts = keepOffScalp(pts, scalp);
     // The shape is drawn; painted layers and the tube come from the neighbors, as for Place.
     std::map<std::string, float> layers;
     if (s.matchNeighbors && hierarchy.groupDepth(gid) == 0) layers = neighborAttributes(hierarchy, neighborGroups(hierarchy, gid), root);

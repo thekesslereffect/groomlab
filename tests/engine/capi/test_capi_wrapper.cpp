@@ -277,7 +277,7 @@ TEST(CApi, AGroomWithLibraryNodesRendersWithoutTheLibrary) {
         last = name;
         ++added;
     }
-    EXPECT_EQ(added, 9u);  // the compound nodes and the script nodes
+    EXPECT_EQ(added, 21u);  // the compound nodes and the script nodes
     edit.connect(last, out, "strands");
     groomlab::setShippedNodeDir("");
     file.data.graphJson = edit.toJson();

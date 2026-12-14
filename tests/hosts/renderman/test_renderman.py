@@ -189,10 +189,11 @@ class RenderManProcedural(unittest.TestCase):
             self.assertEqual(count, want, name)
 
     def test_counts_match_the_core(self):
-        # groomlab-cli's evaluation at the same density: the same strands and points.
+        # groomlab-cli's evaluation at the same density: the same strands and points (round coils
+        # off, refineAngle 0: they add points where a strand turns, which the CLI's stats count not).
         stats = self.cli_stats()
         out = self.check(prman(scene('Display "counts" "null" "rgba"\n', 'Bxdf "PxrDiffuse" "d"\n',
-                                     '"string filename" ["%s"] "float density" [0.5] "int debug" [1]' %
+                                     '"string filename" ["%s"] "float density" [0.5] "float refineAngle" [0] "int debug" [1]' %
                                      rib_path(self.counted), size=16, samples=1), "counts"))
         got = re.search(r"\[groomlab\] \S+: (\d+) strands, (\d+) points, 1 motion key", out)
         self.assertIsNotNone(got, out[-3000:])
@@ -281,15 +282,16 @@ class RenderManProcedural(unittest.TestCase):
     # for Maya's RenderManProcedural node makes, its data string the parameters.
 
     def test_data_string_counts_match_the_core(self):
+        # (Round coils off in each call, -refineAngle 0, as in test_counts_match_the_core.)
         stats = self.cli_stats()
         out = self.check(prman(scene('Display "old_counts" "null" "rgba"\n', 'Bxdf "PxrDiffuse" "d"\n',
-                                     old_style("-file %s -frame 1 -density 0.5 -debug" % rib_path(self.counted)),
+                                     old_style("-file %s -frame 1 -density 0.5 -refineAngle 0 -debug" % rib_path(self.counted)),
                                      size=16, samples=1), "old_counts"))
         self.check_counts(out, stats)
         self.assertRegex(out, r"\[groomlab\] \S+: \d+ strands, \d+ points, 1 motion key\(s\) at frame 1 ")
         # A Procedural2 call with a "data" string (and RenderMan for Maya's typed frame) reads it the same.
         out = self.check(prman(scene('Display "data_counts" "null" "rgba"\n', 'Bxdf "PxrDiffuse" "d"\n',
-                                     '"string data" ["-file %s -density 0.5 -debug 1"] "float frame" [3]' %
+                                     '"string data" ["-file %s -density 0.5 -refineAngle 0 -debug 1"] "float frame" [3]' %
                                      rib_path(self.counted), size=16, samples=1), "data_counts"))
         self.check_counts(out, stats)
         self.assertRegex(out, r"motion key\(s\) at frame 3 ")

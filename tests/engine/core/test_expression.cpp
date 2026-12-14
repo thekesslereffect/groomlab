@@ -28,10 +28,10 @@
 namespace groomlab {
 namespace {
 
-float eval(const std::string& text) {
+float eval(const std::string& text, const std::vector<std::pair<std::string, float>>& constants = {}) {
     StrandSet s;
     s.addStrand(42, {{1, 2, 3}, {1, 3, 3}});
-    return Expression(text).evaluate(s, 0, nullptr);
+    return Expression(text, constants).evaluate(s, 0, nullptr);
 }
 
 TEST(Expression, ArithmeticAndPrecedence) {
@@ -848,14 +848,7 @@ TEST(Expression, XGenVariablesAndUnsupportedNames) {
             EXPECT_NE(std::string(err.what()).find("XGen"), std::string::npos) << err.what();
         }
     }
-    for (const char* call : {"printf(\"%f\", 1)", "getVar(\"x\", 1)", "sprintf(\"a\")"}) {
-        try {
-            Expression{call};
-            FAIL() << call;
-        } catch (const ExpressionError& err) {
-            EXPECT_NE(std::string(err.what()).find("not supported"), std::string::npos) << err.what();
-        }
-    }
+    // printf, sprintf and getVar: SeExprDeclarationsTextAndGetVar.
     try {
         Expression("wobble(1)");
         FAIL();
@@ -1055,6 +1048,31 @@ TEST(Expression, TheDocsExamplesEvaluate) {
         ASSERT_NO_THROW(e = Expression(text, {}, ExpressionType::Vector)) << text;
         for (std::size_t i = 0; i < s.strandCount(); ++i) EXPECT_NEAR(e.evaluateVector(s, i, scalp.get()).length(), 1.0f, 1e-5f) << text;
     }
+    // "Coloring with an expression": the tiger and giraffe coats, colors in 0-1 that vary over the head.
+    const std::vector<std::string> colors = {
+        "$s = sin(($v + 0.25 * (fbm([$u * 3, $v * 3, 0], 4) - 0.5)) * 14 * 6.2832);\n"
+        "$dark = smoothstep($s, 0.3, 0.45) * smoothstep($t, 0.15, 0.4);\nmix([0.9, 0.45, 0.12], [0.035, 0.025, 0.02], $dark)",
+        "$p = [$u * 9, $v * 9, 0];\n$cell = ccellnoise(pvoronoi($p, 0.9));\n"
+        "$patch = mix([0.45, 0.22, 0.07], [0.62, 0.36, 0.12], $cell[0]);\n"
+        "mix([0.93, 0.85, 0.68], $patch, smoothstep(voronoi($p, 4, 0.9), 0.06, 0.12))",
+    };
+    for (const std::string& text : colors) {
+        Expression e;
+        ASSERT_NO_THROW(e = Expression(text, {}, ExpressionType::Vector)) << text;
+        float lo = 1e9f, hi = -1e9f;
+        for (std::size_t i = 0; i < s.strandCount(); ++i) {
+            for (std::size_t p = 0; p < 4; ++p) {
+                const Vec3f c = e.evaluatePointVector(s, i, p, scalp.get());
+                for (const float v : {c.x, c.y, c.z}) {
+                    EXPECT_GE(v, 0.0f) << text;
+                    EXPECT_LE(v, 1.0f) << text;
+                }
+                lo = std::min(lo, c.x);
+                hi = std::max(hi, c.x);
+            }
+        }
+        EXPECT_GT(hi - lo, 0.2f) << text;  // stripes or patches, not one color
+    }
     // The map example, with the groom's map named "length".
     struct Half : ExpressionMap {
         float at(const StrandRoot&, int) const override { return 0.5f; }
@@ -1213,6 +1231,157 @@ TEST(Expression, EveryBuiltinIsDocumentedAndHasItsOwnGpuCode) {
     }
     EXPECT_EQ(Expression::gpuFunction(Expression::functionCode("voronoi")), -1);
     EXPECT_EQ(Expression::gpuFunction(-1), -1);
+}
+
+
+TEST(Expression, SeExprNamedConstants) {
+    // SeExpr's lexer reads these words as numbers (here they once read as missing channels, 0).
+    EXPECT_FLOAT_EQ(eval("PI"), 3.14159265f);
+    EXPECT_FLOAT_EQ(eval("$PI / 2"), 3.14159265f / 2.0f);
+    EXPECT_FLOAT_EQ(eval("E"), 2.71828183f);
+    EXPECT_FLOAT_EQ(eval("linear + smooth + gaussian + box"), 6.0f);
+    // remap's falloff by name: as by its number.
+    EXPECT_FLOAT_EQ(eval("remap(0.62, 0.5, 0.1, 0.1, smooth)"), eval("remap(0.62, 0.5, 0.1, 0.1, 1)"));
+    EXPECT_FLOAT_EQ(eval("remap(0.62, 0.5, 0.1, 0.1, linear)"), eval("remap(0.62, 0.5, 0.1, 0.1, 0)"));
+    EXPECT_NE(eval("remap(0.62, 0.5, 0.1, 0.1, smooth)"), eval("remap(0.62, 0.5, 0.1, 0.1, linear)"));
+    // A local or the node's own variable of that name comes first.
+    EXPECT_FLOAT_EQ(eval("$E = 4; $E"), 4.0f);
+    EXPECT_FLOAT_EQ(eval("box", {{"box", 9.0f}}), 9.0f);
+    EXPECT_TRUE(Expression("PI * smooth").channels().empty());
+    // A vector has 3 components: SeExpr 2's longer ones say so.
+    try {
+        Expression("[1, 2, 3, 4][0]");
+        FAIL();
+    } catch (const ExpressionError& err) {
+        EXPECT_NE(std::string(err.what()).find("3 components"), std::string::npos) << err.what();
+    }
+}
+
+// What compiling `text` says (empty when it compiles).
+std::string compileError(const std::string& text) {
+    try {
+        Expression{text};
+    } catch (const ExpressionError& err) {
+        return err.what();
+    }
+    return {};
+}
+
+TEST(Expression, SeExprLocalFunctions) {
+    // def, SeExpr 2's: untyped or typed arguments, a block body, called anywhere below.
+    EXPECT_FLOAT_EQ(eval("def twice(a) { a * 2 } twice(3)"), 6.0f);
+    EXPECT_FLOAT_EQ(eval("def twice($a) { $a * 2 } twice(3) + twice(x)"), 8.0f);
+    EXPECT_FLOAT_EQ(eval("def FLOAT f(FLOAT a, FLOAT b) { $c = a + b; $c *= 2; $c } f(1, 2)"), 6.0f);
+    EXPECT_FLOAT_EQ(eval("def FLOAT CONSTANT f(FLOAT VARYING a) { a } f(2)"), 2.0f);  // lifetimes read and ignored
+    EXPECT_FLOAT_EQ(eval("def g(FLOAT[3] p) { p.y + p[2] } g(P)"), 5.0f);
+    EXPECT_FLOAT_EQ(eval("def g(FLOAT[3] p) { p.z } g(7)"), 7.0f);  // a number made a vector
+    expectVector(evalVector("def FLOAT[3] up3(a) { a } up3(2)"), {2, 2, 2});
+    expectVector(evalVector("def lift(v, h) { v + [0, h, 0] } lift(P, 1)"), {1, 3, 3});
+    EXPECT_FLOAT_EQ(eval("def sq(a) { a * a } 3->sq()"), 9.0f);  // the apply operator
+    EXPECT_FLOAT_EQ(eval("def sq(a) { a * a } 2 + 1 -> sq() - 1"), 8.0f);
+    EXPECT_FLOAT_EQ(eval("def one() { 1 } one() + one()"), 2.0f);
+    // Defs call others defined above the call, with if/else and locals of their own.
+    EXPECT_FLOAT_EQ(eval("def sq(a) { a * a }\ndef hyp(a, b) { sqrt(sq(a) + sq(b)) }\nhyp(3, 4)"), 5.0f);
+    EXPECT_FLOAT_EQ(eval("def sign2(a) { $s = 1; if (a < 0) { $s = -1; } $s } sign2(-3) * 10 + sign2(x)"), -9.0f);
+    // A def sees its arguments, the variables and the node's own; not the caller's locals.
+    EXPECT_FLOAT_EQ(eval("def f(b) { b + y }\n$y = 100;\nf(1)"), 3.0f);
+    EXPECT_FLOAT_EQ(eval("def f(b) { b * $amount } f(2)", {{"amount", 0.25f}}), 0.5f);
+    // Compiled in place: a GPU runs a def's call as any expression.
+    const Expression gpu("def ramp(a) { a > 0.5 ? 1 : a * 2 } ramp(x) + ramp(y)");
+    for (const Expression::Op& op : gpu.program()) {
+        EXPECT_TRUE(op.kind == Expression::Op::Number || op.kind == Expression::Op::Variable ||
+                    op.kind == Expression::Op::Binary || op.kind == Expression::Op::Select);
+    }
+    // extern declares a host's function: here one of GroomLab's.
+    EXPECT_FLOAT_EQ(eval("extern FLOAT hypot(FLOAT, FLOAT)\nhypot(3, 4)"), 5.0f);
+    EXPECT_FLOAT_EQ(eval("extern FLOAT[3] CONSTANT norm(FLOAT[3]);\nnorm([0, 2, 0]).y"), 1.0f);
+    struct Bad {
+        const char* text;
+        const char* says;
+    };
+    for (const Bad& bad : std::initializer_list<Bad>{
+             {"def f(a) { f(a) } f(1)", "recurse"},
+             {"def f(a) { g(a) } def g(a) { f(a) } f(1)", "recurse"},
+             {"def f(a, b) { a } f(1)", "takes 2"},
+             {"def f(a) { a } f(1, 2)", "takes 1"},
+             {"def sin(a) { a } sin(1)", "built-in"},
+             {"def f(a) { a } def f(b) { b } 1", "twice"},
+             {"def f(a, a) { a } 1", "two arguments"},
+             {"def f(FLOAT a) { a } f(P)", "not a vector"},
+             {"def FLOAT f(a) { a } f(P)", "not a vector"},
+             {"def f(FLOAT[4] a) { a } 1", "3 components"},
+             {"def STRING f() { 1 } 1", "number or a vector"},
+             {"def f(a) { a 1", "not closed"},
+             {"$a = 1; def f(b) { b } f($a)", "goes first"},
+             {"extern FLOAT nothere(FLOAT) 1", "no function"},
+         }) {
+        EXPECT_NE(compileError(bad.text).find(bad.says), std::string::npos) << bad.text << ": " << compileError(bad.text);
+    }
+    for (const char* bad : {"def f(a) { $b = a; } f(1)", "if (x > 0) { def f(a) { a } } 1", "extern FLOAT $u; $u"}) {
+        EXPECT_THROW(Expression{bad}, ExpressionError) << bad;
+    }
+    // A def's errors say where in its body.
+    EXPECT_NE(compileError("def f(a) {\n  a + nothing()\n}\nf(1)").find("line 2"), std::string::npos);
+}
+
+TEST(Expression, SeExprTextGetVarAndPrintf) {
+    StrandSet s;
+    s.addStrand(42, {{1, 2, 3}, {1, 3, 3}});
+    s.addStrandChannel("clumpId")[0] = 7.0f;
+    auto on = [&](const std::string& text) {
+        const Expression e(text);
+        const Expression::Bound bound = e.bind(s);
+        return e.evaluate(s, 0, nullptr, &bound);
+    };
+    // getVar: the variable where there is one, else the default; any other name is a channel's,
+    // the default where the strands carry none.
+    EXPECT_FLOAT_EQ(on("getVar(\"y\", 9)"), 2.0f);
+    EXPECT_FLOAT_EQ(on("getVar(\"$y\", 9)"), 2.0f);
+    EXPECT_FLOAT_EQ(on("$a = 5; getVar(\"a\", 9)"), 5.0f);
+    EXPECT_FLOAT_EQ(on("getVar(\"P.z\", 9)"), 3.0f);
+    EXPECT_FLOAT_EQ(on("getVar(\"clumpId\", 9)"), 7.0f);
+    EXPECT_FLOAT_EQ(on("getVar(\"melanin\", 9)"), 9.0f);
+    EXPECT_FLOAT_EQ(on("getVar(\"melanin\", 2 + 1)"), 3.0f);
+    EXPECT_FLOAT_EQ(on("clumpId + melanin"), 7.0f);  // read without getVar: 0 where missing, as ever
+    EXPECT_FLOAT_EQ(on("getVar(\"N.q\", [1, 2, 3]).y"), 2.0f);  // no such vector: the default
+    EXPECT_TRUE(Expression("getVar(\"frame\", 0)").readsTime());
+    EXPECT_NE(compileError("getVar(\"melanin\", x)").find("fixed number"), std::string::npos);
+    // Text: in quotes, a text local or sprintf of fixed values, wherever a name is taken.
+    EXPECT_FLOAT_EQ(on("$n = \"clumpId\"; getVar($n, 0)"), 7.0f);
+    EXPECT_FLOAT_EQ(on("getVar(sprintf(\"clump%s\", \"Id\"), 0)"), 7.0f);
+    EXPECT_FLOAT_EQ(on("$part = \"Id\"; $n = sprintf(\"%s%s\", \"clump\", $part); getVar($n, 0)"), 7.0f);
+    EXPECT_FLOAT_EQ(on("getVar(sprintf(\"%c\", 120), 0)"), 1.0f);  // "x"
+    EXPECT_FLOAT_EQ(on("getVar(sprintf(\"%.0f%%\", 2 * 3), 4)"), 4.0f);
+    EXPECT_FLOAT_EQ(on("def pick2(STRING name, d) { getVar(name, d) } pick2(\"clumpId\", 0) + pick2(\"nope\", 1)"), 8.0f);
+    EXPECT_NO_THROW(Expression("$n = \"len\"; map($n) + map(sprintf(\"len%d\", 2)) + cmap($n).x"));
+    // A map named by text: which one, only compiling tells; the scan says any.
+    EXPECT_TRUE(scanExpression("$n = \"len\"; map($n)").anyMap);
+    EXPECT_FALSE(scanExpression("map(\"len\")").anyMap);
+    EXPECT_TRUE(scanExpression("getVar(\"time\", 0)").time);
+    // printf compiles and prints nothing: 0 (expressions run per strand, on many threads at once).
+    EXPECT_FLOAT_EQ(on("$d = printf(\"%f %v\", x, P); $d + 1"), 1.0f);
+    EXPECT_FLOAT_EQ(on("printf(\"%s\", \"text\")"), 0.0f);
+    struct Bad {
+        const char* text;
+        const char* says;
+    };
+    for (const Bad& bad : std::initializer_list<Bad>{
+             {"$s = \"a\"; $s + 1", "is text"},
+             {"$s = \"a\" + 1; 1", "';'"},
+             {"if (x > 0) { $s = \"a\"; } 1", "outside an if"},
+             {"\"a\"", "a name"},
+             {"sprintf(\"%d\", 3)", "makes text"},
+             {"map(sprintf(\"len%d\", x))", "fixed value"},
+             {"map(sprintf(\"len%d\"))", "more arguments"},
+             {"map(sprintf(\"len\", 1))", "more arguments than"},
+             {"map(sprintf(\"len%q\", 1))", "not a whole format"},
+             {"map(sprintf(\"len%s\", 1))", "is text"},
+             {"getVar(y, 1)", "name in quotes"},
+             {"def f(STRING n) { 1 } f(2)", "is text"},
+             {"def f(FLOAT n) { n } f(\"a\")", "not text"},
+         }) {
+        EXPECT_NE(compileError(bad.text).find(bad.says), std::string::npos) << bad.text << ": " << compileError(bad.text);
+    }
 }
 
 }  // namespace

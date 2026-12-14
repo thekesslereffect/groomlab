@@ -1,0 +1,54 @@
+{
+  "glnode": 1,
+  "id": "groomlab.tornado",
+  "version": 1,
+  "label": "Tornado",
+  "category": "Scripts",
+  "description": "The hair whipped into a vortex around the up axis through the origin (a head centered there), flaring wider toward the tips.",
+  "author": "GroomLab",
+  "license": "Apache-2.0",
+  "size": 20,
+  "inputs": [
+    {
+      "name": "strands",
+      "type": "Strands"
+    }
+  ],
+  "output": {
+    "name": "out",
+    "type": "Strands"
+  },
+  "params": [
+    {
+      "name": "spin",
+      "type": "number",
+      "label": "Spin",
+      "default": 0.45,
+      "softMin": -3,
+      "softMax": 3,
+      "description": "Turns around the axis at the tips"
+    },
+    {
+      "name": "flare",
+      "type": "number",
+      "label": "Flare",
+      "default": 0.35,
+      "min": 0,
+      "softMax": 3,
+      "description": "How much wider the tips swing out"
+    },
+    {
+      "name": "rise",
+      "type": "length",
+      "label": "Rise",
+      "default": 3.0,
+      "softMin": -10,
+      "softMax": 10,
+      "description": "How far the tips are lifted"
+    }
+  ],
+  "writes": [
+    "P"
+  ],
+  "script": "# Tornado: every point turned around the vertical axis through the origin (center the head there), by\n# more the farther along its strand (t * t), pushed out from the axis and lifted.\nper point {\n    $axis = [0, pointP.y, 0];\n    $a = $spin * t * t * 6.2832;\n    P = $axis + rotate(pointP - $axis, [0, 1, 0], $a) * (1 + $flare * t * t);\n    P.y += $rise * t * t;\n}\n"
+}

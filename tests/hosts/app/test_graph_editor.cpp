@@ -792,6 +792,37 @@ TEST(AppGraphEditor, TabOverAWireAddsIntoItAndTheSearchListsPaintedMaps) {
     const std::string map = view.selectedNode();
     EXPECT_EQ(map, "frizzMask");
     EXPECT_EQ(doc->param(map, "name"), json("frizzMask"));
+    // New Script Node, as Add Node has it: found by typing, adds a script node with its editor open.
+    view.openSearchAt(QPointF(20, 20));
+    view.setSearchText(QStringLiteral("new script"));
+    ASSERT_FALSE(view.searchTypes().empty());
+    EXPECT_EQ(view.searchTypes().front(), "script:new");
+    EXPECT_TRUE(view.searchRows().front().startsWith(QStringLiteral("New Script Node")));
+    view.acceptSearch();
+    const std::string script = view.selectedNode();
+    EXPECT_TRUE(doc->param(script, "definition").contains("script")) << script;
+    EXPECT_TRUE(view.scriptEditorOpen());
+    // Over a wire: the script node goes into it, as a node from the search does.
+    ASSERT_TRUE(linkInto(*doc, "Output", &link));
+    wire = -1;
+    for (int i = 0; i < view.wireCount(); ++i) {
+        std::string from, output, to, input;
+        view.wireLink(i, &from, &output, &to, &input);
+        if (from == link.from && to == link.to) wire = i;
+    }
+    ASSERT_GE(wire, 0);
+    view.openSearchAt(view.wirePathOf(wire).pointAtPercent(0.5) * view.viewScale() + view.viewPan());
+    view.setSearchText(QStringLiteral("new script"));
+    view.acceptSearch();
+    const std::string wired = view.selectedNode();
+    ASSERT_NE(wired, script);
+    in = out = false;
+    for (const GroomDocument::ConnectionInfo& c : doc->connections()) {
+        in = in || (c.from == link.from && c.to == wired);
+        out = out || (c.from == wired && c.to == link.to);
+    }
+    EXPECT_TRUE(in && out) << wired << " into the wire the search was opened over";
+    EXPECT_TRUE(view.scriptEditorOpen());
 }
 
 TEST(AppGraphEditor, AltRightDragZoomsAndOpensNoMenu) {

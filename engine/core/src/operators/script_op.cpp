@@ -26,7 +26,9 @@
 #include "groomlab/field.h"
 #include "groomlab/graph.h"
 #include "groomlab/node_library.h"
+#include "groomlab/operator_state.h"
 #include "groomlab/operators.h"
+#include "groomlab/parts.h"
 #include "groomlab/script.h"
 #include "incremental.h"
 #include "internal.h"
@@ -51,7 +53,12 @@ public:
         if (d) return d->header.inputs;
         return {{"strands", PortType::Strands}};
     }
-    std::vector<std::string> externalInputs() const override { return {"scalp"}; }
+    // The parts too for a neighbor query that keeps to their sides.
+    std::vector<std::string> externalInputs() const override {
+        const auto d = definition();
+        if (d && d->header.neighbors && d->header.neighbors->respectParts) return {"scalp", "parts"};
+        return {"scalp"};
+    }
     // A script reading the time or a map (expressionSalt), as an expression's.
     std::uint64_t contextSalt(const EvalContext& ctx) const override {
         const auto d = definition();
@@ -80,6 +87,22 @@ public:
         return run(ctx, inputs, &incremental, out, changed);
     }
 
+    // (operator_state.h scriptHandsPointsOn.)
+    bool handsPointsOn() const {
+        const auto d = definition();
+        if (!d) return false;
+        std::shared_ptr<const Script> script = d->compiled;
+        if (!script) {
+            try {
+                const ExpressionEnvironmentScope none(nullptr);
+                script = std::make_shared<const Script>(d->header.script, d->header.scriptParams, d->header.writes, d->header.neighbors);
+            } catch (const std::exception&) {
+                return false;
+            }
+        }
+        return !script->writesPoints() && !script->writesWidths() && !script->readsShape();
+    }
+
 private:
     struct Definition {
         ScriptNodeHeader header;
@@ -103,7 +126,7 @@ private:
         std::shared_ptr<const Script> script = d->compiled;
         if (!script) {
             try {
-                script = std::make_shared<const Script>(d->header.script, d->header.scriptParams, d->header.writes);
+                script = std::make_shared<const Script>(d->header.script, d->header.scriptParams, d->header.writes, d->header.neighbors);
             } catch (const ScriptError& e) {
                 if (incremental) return false;
                 ctx.note("Error: script node '" + d->name + "' cannot run and hands its strands on: " + e.what());
@@ -125,6 +148,9 @@ private:
         Script::Inputs given;
         given.scalp = scalp;
         given.guides = guides.get();
+        const bool partsRead = d->header.neighbors && d->header.neighbors->respectParts;
+        const PartsPtr parts = partsRead ? valueAs<PartsPtr>(ctx.external("parts")) : nullptr;
+        given.parts = parts.get();
         std::vector<std::unique_ptr<ScalarField>> fields;
         std::vector<Ramp> ramps;
         ramps.reserve(d->header.params.size());  // (pointers into it are handed on)
@@ -158,12 +184,29 @@ private:
             given.params.push_back(v);
         }
 
+        // The neighbor query's lists: the last evaluation's while what they go by holds.
+        const int passes = std::max(1, d->header.passes);
+        ScriptNeighborListsPtr lastLists;
+        {
+            const std::lock_guard<std::mutex> lock(listsMutex_);
+            lastLists = lists_;
+        }
+        if (script->readsNeighbors()) given.lists = script->neighborLists(*in, given, lastLists);
+
         const StrandChanges* changes = nullptr;
         StrandsPtr last;  // the last result, to make again only the strands the input changed in
+        std::vector<std::uint32_t> remade;  // with neighbors: the changed strands and their readers
         if (incremental) {
             changes = someStrandsChanged(*incremental, 0);
             last = changes ? previousStrandsFor(*incremental, *in) : nullptr;
-            if (!last || script->readsLongest()) return false;
+            // The longest strand changes with any strand, and a pass reads the one before: all again.
+            if (!last || script->readsLongest() || passes > 1) return false;
+            // Neighbors: only while the lists held (the roots stayed), the changed strands and
+            // every strand reading one of them.
+            if (script->readsNeighbors()) {
+                if (!given.lists || given.lists != lastLists) return false;
+                remade = Script::neighborReaders(*given.lists, changes->strands);
+            }
             for (const auto& f : fields) {
                 if (!f->strandLocal()) return false;
             }
@@ -179,6 +222,10 @@ private:
                 if (!in->strandChannel(name) && !in->pointChannel(name)) {
                     ctx.note(d->name + " reads '" + name + "', which is no input, param or channel of the strands coming in (it reads 0)");
                 }
+            }
+            const std::string& within = d->header.neighbors ? d->header.neighbors->within : std::string();
+            if (script->readsNeighbors() && !within.empty() && !in->strandChannel(within)) {
+                ctx.note(d->name + "'s neighbor query keeps within '" + within + "', which is no strand channel of the strands coming in (all are one group)");
             }
         }
         auto out = std::make_shared<StrandSet>(*in);
@@ -202,12 +249,33 @@ private:
                 if (!out->copyPointChannelFrom(c, *last)) return false;
             }
         }
+        const bool neighbors = script->readsNeighbors();
         try {
-            script->run(*out, *in, given, last ? &changes->strands : nullptr);
+            script->run(*out, *in, given, last ? (neighbors ? &remade : &changes->strands) : nullptr);
+            // Passes after the first: each over the last one's result (never incremental).
+            for (int pass = 1; pass < passes; ++pass) {
+                const std::shared_ptr<const StrandSet> before = out;
+                Script::Inputs again = given;
+                if (neighbors) again.lists = script->neighborLists(*before, again, given.lists);
+                out = std::make_shared<StrandSet>(*before);
+                script->run(*out, *before, again);
+            }
         } catch (const ScriptError& e) {
             throw GraphError(d->name + ": " + e.what());
         }
-        if (last) *changed = *changes;
+        if (neighbors) {
+            const std::lock_guard<std::mutex> lock(listsMutex_);
+            lists_ = given.lists;
+        }
+        if (last) {
+            if (neighbors) {
+                StrandChanges made = StrandChanges::listed(std::move(remade));
+                made.pointsKept = changes->pointsKept && !script->writesPoints();
+                *changed = std::move(made);
+            } else {
+                *changed = *changes;
+            }
+        }
         *result = StrandsPtr(out);
         return true;
     }
@@ -239,9 +307,9 @@ private:
                 // from one evaluation to the next (the time, a map's values). Maps are found
                 // when it evaluates (here any name will do).
                 const ExpressionEnvironmentScope none(nullptr);
-                auto compiled = std::make_shared<const Script>(d->header.script, d->header.scriptParams, d->header.writes);
+                auto compiled = std::make_shared<const Script>(d->header.script, d->header.scriptParams, d->header.writes, d->header.neighbors);
                 const ExpressionDependencies reads = scanExpression(d->header.script);
-                if (!reads.time && reads.maps.empty()) d->compiled = std::move(compiled);
+                if (!reads.time && reads.maps.empty() && !reads.anyMap) d->compiled = std::move(compiled);
                 parsed_ = std::move(d);
             } catch (const std::exception& e) {
                 error_ = e.what();
@@ -259,6 +327,9 @@ private:
     }
 
     mutable std::mutex mutex_;
+    // The neighbor query's last lists (Script::neighborLists), reused while what they go by holds.
+    mutable std::mutex listsMutex_;
+    mutable ScriptNeighborListsPtr lists_;
     mutable std::string parsedText_;
     mutable std::shared_ptr<const Definition> parsed_;
     mutable std::string error_;
@@ -266,6 +337,11 @@ private:
 };
 
 }  // namespace
+
+bool scriptHandsPointsOn(const Operator& op) {
+    const auto* script = dynamic_cast<const ScriptOp*>(&op);
+    return script && script->handsPointsOn();
+}
 
 void registerScriptOperator(OperatorRegistry& registry) {
     registry.registerType(op::kScript,
