@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """A groom renamed (the Outliner, rename, a parent renamed: its asset name changes): its own
 folders in the scene's groomlab folder (masks/<groom>, cards/<groom>, caches/<groom>...) take the
 new name, the files named after it with them (cards/<groom>/<groom>_Color.tga), and every path
