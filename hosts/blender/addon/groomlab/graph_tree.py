@@ -218,13 +218,17 @@ def categories(specs=None):
 
 
 def param_sections(specs):
-    """[(section, [spec])]: the main params (no header), each group in order, then Advanced; no
-    group headers with fewer than two groups (Maya's param_sections)."""
-    groups = []
+    """[(section, [spec])]: the main params (no header), each group in order, then Advanced, then the
+    groups marked groupLast; no group headers with fewer than two groups (Maya's param_sections, the
+    core's paramSectionOrder). A stored param (data, never a row) makes no section."""
+    specs = [s for s in specs if not s.get("stored")]
+    groups, last = [], []
     for spec in specs:
         group = spec.get("group") or ""
         if group and group != ADVANCED and not spec.get("advanced") and group not in groups:
             groups.append(group)
+        if group and group != ADVANCED and spec.get("groupLast") and group not in last:
+            last.append(group)
     headed = len(groups) >= 2
 
     def section_of(spec):
@@ -233,7 +237,8 @@ def param_sections(specs):
             return ADVANCED
         return group if headed else ""
 
-    sections = [(key, [s for s in specs if section_of(s) == key]) for key in [""] + groups + [ADVANCED]]
+    order = [""] + [g for g in groups if g not in last] + [ADVANCED] + [g for g in last if headed]
+    sections = [(key, [s for s in specs if section_of(s) == key]) for key in order]
     return [(key, members) for key, members in sections if members]
 
 
@@ -248,6 +253,9 @@ def shown_when(spec, value_of, spec_of=None):
         if not param:
             return True
         if not units.condition_holds(condition, value_of(param)):  # (the core's rule: 3.0 reads "3")
+            return False
+        also = condition.get("and") or {}  # a second condition: its param holds too (the core's paramShown)
+        if also.get("param") and not units.condition_holds(also, value_of(also["param"])):
             return False
         seen.add(spec.get("name"))
         spec = spec_of(param) if spec_of else None

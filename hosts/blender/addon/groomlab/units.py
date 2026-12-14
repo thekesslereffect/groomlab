@@ -68,7 +68,36 @@ def condition_holds(condition, value):
             return True  # (a map: it varies)
         v = float(value) if isinstance(value, (int, float)) else 0.0
         return v > above
+    names = condition.get("names")
+    if isinstance(names, (int, float)) and not isinstance(names, bool):
+        # (While a list param names at least that many: Scales' share of each prototype.)
+        return isinstance(value, str) and len(prototype_names(value)) >= names
     return condition_text(value) in (condition.get("in") or [])
+
+
+def prototype_names(text):
+    """The names a list param holds (the core's instancePrototypeNames): separated by spaces, tabs,
+    line breaks or commas, a quoted one whole (to its closing quote, else the end); none: [text]."""
+    names, at, n = [], 0, len(text)
+    separators = " \t\r\n,"
+    while True:
+        while at < n and text[at] in separators:
+            at += 1
+        if at >= n:
+            break
+        if text[at] == '"':
+            close = text.find('"', at + 1)
+            names.append(text[at + 1:] if close < 0 else text[at + 1:close])
+            if close < 0:
+                break
+            at = close + 1
+            continue
+        end = at
+        while end < n and text[end] not in separators:
+            end += 1
+        names.append(text[at:end])
+        at = end
+    return names or [text]
 
 
 def effective(spec, value_of):

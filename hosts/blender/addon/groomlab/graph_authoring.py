@@ -1491,6 +1491,41 @@ class GROOMLAB_OT_graph_sculpt_clear(_NodeOp):
         return {"FINISHED"}
 
 
+class GROOMLAB_OT_graph_udim_attribute_add(_NodeOp):
+    """One more attribute to order the UDIMs by (up to 8): where the attributes above tie, the pieces go in its order"""
+    bl_idname = "groomlab.graph_udim_attribute_add"
+    bl_label = "Add Attribute"
+    action_id = "mesh.addUdimAttribute"
+
+    def execute(self, context):
+        scalp = _ge().context_groom(context)
+        node = _node(context, self.node)
+        if scalp is None or node is None:
+            return {"CANCELLED"}
+        # How many it orders by next (the core's addedUdimAttributes through the helper; 0: no more).
+        count = int((graph_tree.node_facts(scalp).get(node.gl_name) or {}).get("udimNext") or 0)
+        if count <= 0 or not graph_tree.set_param_value(scalp, node, "udimAttributes", count):
+            return {"CANCELLED"}
+        return {"FINISHED"}
+
+
+class GROOMLAB_OT_graph_scales_clear_placed(_NodeOp):
+    """Remove every scale placed by hand on this Scales node (one undo step)"""
+    bl_idname = "groomlab.graph_scales_clear_placed"
+    bl_label = "Clear Placed Scales"
+    action_id = "scales.clearPlaced"
+
+    def execute(self, context):
+        scalp = _ge().context_groom(context)
+        node = _node(context, self.node)
+        if scalp is None or node is None:
+            return {"CANCELLED"}
+        # (The stored param, as Maya clears it: the core reads "[]" as none placed.)
+        if not graph_tree.set_param_value(scalp, node, "placed", "[]"):
+            return {"CANCELLED"}
+        return {"FINISHED"}
+
+
 class GROOMLAB_OT_graph_sculpt_brush(_NodeOp):
     """Brush this node: the brushes shape the guides it hands on (a SculptStrands node's: its strands), each stroke kept in the node"""
     bl_idname = "groomlab.graph_sculpt_brush"
@@ -1635,6 +1670,8 @@ def _bind_all():
     bind("node.brushSculpt", "groomlab.graph_brush_sculpt", _n,
          lambda ctx, item: bool(ctx.scalp) and sculpt_target(ctx.scalp) == ctx.node)
     bind("sculpt.clearEdits", "groomlab.graph_sculpt_clear", _n)
+    bind("mesh.addUdimAttribute", "groomlab.graph_udim_attribute_add", _n)  # (To Mesh's UVs, issue #182)
+    bind("scales.clearPlaced", "groomlab.graph_scales_clear_placed", _n)  # (issue #181)
     bind("sculpt.brush", "groomlab.graph_sculpt_brush", _n)
     bind("sculpt.done", "groomlab.graph_sculpt_done", _n)
     bind("braid.sculptSections", "groomlab.graph_sculpt_sections", _n)
@@ -1652,6 +1689,7 @@ classes = (GROOMLAB_OT_graph_group, GROOMLAB_OT_graph_ungroup, GROOMLAB_OT_graph
            GROOMLAB_OT_graph_paste, GROOMLAB_OT_graph_backdrop_add, GROOMLAB_OT_graph_backdrop_rename,
            GROOMLAB_OT_graph_backdrop_color, GROOMLAB_OT_graph_backdrop_delete, GROOMLAB_OT_graph_rename,
            GROOMLAB_OT_graph_delete, GROOMLAB_OT_graph_brush_sculpt, GROOMLAB_OT_graph_sculpt_clear,
+           GROOMLAB_OT_graph_udim_attribute_add, GROOMLAB_OT_graph_scales_clear_placed,
            GROOMLAB_OT_graph_sculpt_brush, GROOMLAB_OT_graph_sculpt_done, GROOMLAB_OT_graph_sculpt_sections,
            GROOMLAB_OT_graph_sculpt_sections_done, GROOMLAB_OT_graph_paint_param)
 

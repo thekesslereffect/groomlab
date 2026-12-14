@@ -881,6 +881,11 @@ def menu_context(context, node=None, param=None, frame=None):
                        frame=frame.name if frame is not None else None)
 
 
+def _node_fact(node):
+    """The helper's facts of `node` (graph_tree.node_facts: the core's rules), {} when none yet."""
+    return graph_tree.node_facts(_node_scalp(node)).get(node.gl_name) or {}
+
+
 def node_state(node):
     """The node menu's conditions (Maya's NodeItem.menu_state) and the values its labels name."""
     state = set()
@@ -894,6 +899,8 @@ def node_state(node):
         state.add("node.mappable")
     if node.gl_type in ("Script", "Compound"):
         state.add("node." + node.gl_type.lower())
+    # What its own params add (the core's nodeParamStates through the helper: scales.placed, mesh.udim...).
+    state.update(_node_fact(node).get("states") or [])
     info = graph_authoring.library_info(node)
     if info:
         state.add("node.library")
@@ -960,6 +967,7 @@ def draw_pinned_actions(layout, context, node):
     container = graph_ui.get("graph/nodeActions", {}) or {}
     items = [i for i in graph_ui.resolve(container.get("items", []), state, values) if i["kind"] == "action"]
     items = [i for i in items if i["id"] in graph_ui.ACTIONS or i["id"] in actions.BINDINGS]
+    items = [i for i in items if not (i.get("entry") or {}).get("section")]  # (in their section: draw_section_actions)
     if not items:
         return []
     col = layout.column(align=True)
@@ -976,6 +984,29 @@ def draw_pinned_actions(layout, context, node):
         _draw_card_coverage(col, node)
     col.separator()
     return [i["id"] for i in items]
+
+
+def draw_section_actions(layout, context, node, section):
+    """The node's actions graph_ui.json puts in param section `section` (their "section": Scales'
+    Manual Placement, To Mesh's UVs), in a row at its end, as Maya and the app draw them."""
+    if not section:
+        return
+    from . import actions, menu
+    state, values = node_state(node)
+    state.add("type." + node.gl_type)
+    container = graph_ui.get("graph/nodeActions", {}) or {}
+    items = [i for i in graph_ui.resolve(container.get("items", []), state, values) if i["kind"] == "action"]
+    items = [i for i in items if (i.get("entry") or {}).get("section") == section and
+             (i["id"] in graph_ui.ACTIONS or i["id"] in actions.BINDINGS)]
+    if not items:
+        return
+    row = layout.row(align=True)
+    ctx = menu_context(context, node)
+    for item in items:
+        if item["id"] in graph_ui.ACTIONS:
+            graph_ui.draw_prepared(row, graph_ui.prepare([item], ctx, "nodeActions"))
+        else:
+            menu.draw_action(row, item, context)
 
 
 def _draw_card_coverage(layout, node):
@@ -1487,6 +1518,8 @@ def draw_params(layout, context, node, scene):
         name = spec["name"]
         if op_type in ("Compound", "Script") and name == "definition":
             continue  # (a script node's file: Edit Node..., its text blocks)
+        if spec.get("stored"):
+            continue  # data a tool keeps (Scales' placed scales), never a row
         if (op_type, name) in graph_tree.PLUMBING and params.get(name, spec.get("default")) == spec.get("default"):
             continue
         if layered and LAYER_PARAM.match(name):
@@ -1498,10 +1531,13 @@ def draw_params(layout, context, node, scene):
         if not layered:
             layout.label(text="No parameters.")
         return
+    labels = _node_fact(node).get("labels") or {}  # (labelFrom: the core's paramListLabel)
     for section, members in graph_tree.param_sections(shown):
         visible = [s for s in members if graph_tree.shown_when(s, value_of, spec_of)]
         if not visible:
             continue
+        if labels:
+            visible = [dict(s, label=labels[s["name"]]) if s["name"] in labels else s for s in visible]
         col = layout.column()
         if section:
             folded = is_folded(op_type, section)
@@ -1526,6 +1562,7 @@ def draw_params(layout, context, node, scene):
                     draw_param(row, node, other, scene, mapped, inputs, drivers, collection, context)
             else:
                 draw_param(col, node, spec, scene, mapped, inputs, drivers, collection, context)
+        draw_section_actions(col, context, node, section)
 
 
 def _map_label(value):
@@ -1620,6 +1657,15 @@ def draw_param(layout, node, spec, scene, mapped, inputs, drivers, collection, c
     if spec.get("channel") in ("writes", "reads") and spec.get("kind") == "string":
         draw_attribute_param(layout, node, spec, prop, label)
         return
+    if spec.get("meshAttribute") and spec.get("kind") == "string":
+        # An attribute upstream to order a To Mesh's UDIMs by (the core's meshUvAttributesJson,
+        # each "Node: Param"): its key typed, or picked from the list.
+        row = layout.row(align=True)
+        row.prop(node, prop, text=label)
+        op = row.operator("groomlab.graph_pick_mesh_attribute", text="", icon="DOWNARROW_HLT")
+        op.node, op.param = node.gl_name, name
+        draw_param_menu(row, context, node, spec)
+        return
     row = layout.row(align=True)
     if spec.get("kind") == "vec3" and unit != "color":
         col = layout.column(align=True)
@@ -1652,8 +1698,8 @@ def fill_slider(node, prop, spec):
     """Whether a number param draws as a fill slider (the name inside, filled by the value): when its
     property has a soft range to fill (the spec's softMin/softMax or min/max, a fraction's 0-100 %). Blender's
     number fields drag and take typed values either way."""
-    if spec.get("kind") not in ("float", "int"):
-        return False
+    if spec.get("kind") not in ("float", "int") or spec.get("field"):
+        return False  # (a "field": a plain number box, a UDIM picked, not dragged through)
     rna = node.bl_rna.properties.get(prop)
     lo, hi = getattr(rna, "soft_min", None), getattr(rna, "soft_max", None)
     return lo is not None and hi is not None and -SOFT_LIMIT < lo < hi < SOFT_LIMIT
@@ -1712,6 +1758,38 @@ class GROOMLAB_OT_graph_pick_attribute(bpy.types.Operator):
                     op = menu.layout.operator(GROOMLAB_OT_graph_pick_attribute.bl_idname, text=text)
                     op.node, op.param, op.value, op.pick = node, param, source["name"], True
             context.window_manager.popup_menu(draw, title="Attributes reaching " + self.node)
+            return {"FINISHED"}
+        setattr(target, graph_tree.prop_name(self.param), self.value)
+        return {"FINISHED"}
+
+
+class GROOMLAB_OT_graph_pick_mesh_attribute(bpy.types.Operator):
+    """Pick an attribute of the nodes upstream to order the UDIMs by (each as Node: Param)"""
+    bl_idname = "groomlab.graph_pick_mesh_attribute"
+    bl_label = "Order UDIMs By"
+    bl_options = {"INTERNAL"}
+
+    node: StringProperty()
+    param: StringProperty()
+    value: StringProperty(options={"SKIP_SAVE"})
+    pick: BoolProperty(options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        tree = editor_tree(context)
+        target = graph_tree.node_named(tree, self.node)
+        if target is None:
+            return {"CANCELLED"}
+        if not self.pick:  # the menu: none, then the core's list
+            found = (graph_tree.node_facts(tree.gl_scalp).get(self.node) or {}).get("meshAttributes") or []
+            node, param = self.node, self.param
+
+            def draw(menu, _context):
+                op = menu.layout.operator(GROOMLAB_OT_graph_pick_mesh_attribute.bl_idname, text="(none)")
+                op.node, op.param, op.value, op.pick = node, param, "", True
+                for entry in found:
+                    op = menu.layout.operator(GROOMLAB_OT_graph_pick_mesh_attribute.bl_idname, text=entry.get("label", ""))
+                    op.node, op.param, op.value, op.pick = node, param, entry.get("key", ""), True
+            context.window_manager.popup_menu(draw, title="Order UDIMs by")
             return {"FINISHED"}
         setattr(target, graph_tree.prop_name(self.param), self.value)
         return {"FINISHED"}
@@ -1972,7 +2050,7 @@ _keymaps = []
 classes = (GROOMLAB_OT_graph_open, GROOMLAB_OT_graph_add_search, GROOMLAB_OT_graph_frame, GROOMLAB_OT_graph_duplicate,
            GROOMLAB_OT_graph_view_node, GROOMLAB_OT_graph_clump_colors, GROOMLAB_OT_graph_color_by_channel, GROOMLAB_OT_graph_braid_tubes, GROOMLAB_OT_graph_scalp_view, GROOMLAB_OT_graph_bypass, GROOMLAB_OT_graph_detach, GROOMLAB_OT_graph_evaluation, GROOMLAB_OT_graph_set_output,
            GROOMLAB_OT_graph_upgrade_node, GROOMLAB_OT_graph_upgrade_nodes, GROOMLAB_OT_graph_layer_select, GROOMLAB_OT_graph_layer_add,
-           GROOMLAB_OT_graph_layer_remove, GROOMLAB_OT_graph_layer_move, GROOMLAB_OT_graph_fold, GROOMLAB_OT_graph_pick_attribute, GROOMLAB_OT_graph_tidy, GROOMLAB_OT_graph_reload,
+           GROOMLAB_OT_graph_layer_remove, GROOMLAB_OT_graph_layer_move, GROOMLAB_OT_graph_fold, GROOMLAB_OT_graph_pick_attribute, GROOMLAB_OT_graph_pick_mesh_attribute, GROOMLAB_OT_graph_tidy, GROOMLAB_OT_graph_reload,
            GROOMLAB_OT_graph_preset, GROOMLAB_OT_graph_presets_refresh, GROOMLAB_MT_graph_presets,
            GROOMLAB_MT_graph_edit, GROOMLAB_PT_graph_node, GROOMLAB_PT_graph_groom, GROOMLAB_PT_graph_presets)
 

@@ -56,6 +56,7 @@
 #include "groomlab/presets.h"
 #include "groomlab/scales.h"
 #include "groomlab/scalp_mesh.h"
+#include "groomlab/strand_geometry.h"
 #include "groomlab/schema.h"
 #include "groomlab/subdivision.h"
 #include "groomlab/usd_writer.h"
@@ -1683,6 +1684,7 @@ json Helper::run(const std::string& cmd, const json& args) {
         const json names = grooms;
         const std::string name = file.name;
         const std::string braidTubes = file.braidTubes;
+        const bool scalpMapShaded = file.scalpMapShaded;
         // Keyed controls ({name: [[frame, value], ...]}): the add-on keys its ctl_ properties from
         // them (Blender's keys then give the values each frame, set_controls).
         json controlKeys = json::object();
@@ -1699,6 +1701,7 @@ json Helper::run(const std::string& cmd, const json& args) {
         info["name"] = name;
         info["grooms"] = names;  // every groom's name, in the file's order
         info["braidTubes"] = braidTubes;  // Show Tubes' nodes, as saved (the add-on keeps them)
+        info["scalpMapShaded"] = scalpMapShaded;  // the scalp's map lit (issue #179), as saved
         info["controlKeys"] = std::move(controlKeys);
         return info;
     }
@@ -1719,6 +1722,7 @@ json Helper::run(const std::string& cmd, const json& args) {
         file.directory = oldDir;
         file.name = optString(args, "name", "");
         if (args.contains("braidTubes")) file.braidTubes = optString(args, "braidTubes", "");  // Show Tubes' nodes (the add-on's)
+        if (args.contains("scalpMapShaded")) file.scalpMapShaded = optBool(args, "scalpMapShaded", false);  // (issue #179)
         // Keyed controls, as the add-on's ctl_ properties' keys have them ({name: [[frame, value], ...]}).
         if (args.contains("controlKeys")) {
             const json& keyed = args["controlKeys"];
@@ -2150,8 +2154,23 @@ json Helper::run(const std::string& cmd, const json& args) {
         // outputs' types as connected (outputTypes), View Up to Here (viewable), Bake Node to Guides
         // (bakeable), Show Tubes (braidTubesOffered; Show Guides, an eye: braidTubesAsGuides), Show on
         // Scalp (scalpViewOffered).
+        // Also what its own params make of its panel (param_conditions.h, every host's): its actions'
+        // states (nodeParamStates: scales.placed, mesh.udim, mesh.udimFull), a list label's text
+        // (labels: paramListLabel, Scales' share of each prototype by its name), To Mesh's next UDIM
+        // attribute (udimNext: addedUdimAttributes) and the attributes upstream to order them by
+        // (meshAttributes: meshUvAttributesJson, [{key, label}]).
         Session& s = session(args);
-        const GraphEdit edit(viewGraphText(s));
+        const std::string graphText = viewGraphText(s);
+        const GraphEdit edit(graphText);
+        std::map<std::string, json> paramsOf;
+        {
+            const json graph = json::parse(graphText, nullptr, false);
+            if (graph.is_object()) {
+                for (const json& n : graph.value("nodes", json::array())) {
+                    if (n.is_object() && n.contains("name")) paramsOf[n.value("name", std::string())] = n.value("params", json::object());
+                }
+            }
+        }
         json nodes = json::object();
         for (const std::string& name : edit.nodeNames()) {
             json outputs = json::array();
@@ -2160,9 +2179,36 @@ json Helper::run(const std::string& cmd, const json& args) {
             } catch (const std::exception&) {
                 // (a node no operator makes: no outputs said)
             }
-            nodes[name] = {{"outputs", outputs}, {"viewable", edit.viewable(name)}, {"bakeable", edit.bakeable(name)},
-                           {"tubes", edit.braidTubesOffered(name)}, {"tubesAsGuides", edit.braidTubesAsGuides(name)},
-                           {"scalpView", edit.scalpViewOffered(name)}};
+            json facts = {{"outputs", outputs}, {"viewable", edit.viewable(name)}, {"bakeable", edit.bakeable(name)},
+                          {"tubes", edit.braidTubesOffered(name)}, {"tubesAsGuides", edit.braidTubesAsGuides(name)},
+                          {"scalpView", edit.scalpViewOffered(name)}};
+            try {
+                const std::string type = edit.nodeType(name);
+                const json& params = paramsOf[name];
+                facts["states"] = nodeParamStates(type, params);
+                json labels = json::object();
+                const json spec = json::parse(edit.nodeSpecJson(name), nullptr, false);
+                for (const json& p : spec.is_object() ? spec.value("params", json::array()) : json::array()) {
+                    if (!p.is_object() || !p.contains("labelFrom") || !p["labelFrom"].is_object()) continue;
+                    const std::string source = p["labelFrom"].value("param", std::string());
+                    json value = params.is_object() && params.contains(source) ? params[source] : json();
+                    if (value.is_null()) {
+                        for (const json& q : spec.value("params", json::array())) {
+                            if (q.is_object() && q.value("name", std::string()) == source) value = q.value("default", json());
+                        }
+                    }
+                    const std::string label = paramListLabel(p, value);
+                    if (!label.empty()) labels[p.value("name", std::string())] = label;
+                }
+                if (!labels.empty()) facts["labels"] = std::move(labels);
+                if (type == "ToMesh") {
+                    facts["udimNext"] = addedUdimAttributes(params);
+                    facts["meshAttributes"] = json::parse(meshUvAttributesJson(graphText, name), nullptr, false);
+                }
+            } catch (const std::exception&) {
+                // (a node no operator makes: nothing more said)
+            }
+            nodes[name] = std::move(facts);
         }
         return {{"nodes", nodes}};
     }

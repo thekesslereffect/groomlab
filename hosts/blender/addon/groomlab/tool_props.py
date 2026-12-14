@@ -985,6 +985,10 @@ class GroomLabGroomDisplay(bpy.types.PropertyGroup):
     # viewport draws, their names one a line (the core's rules, through the helper's braid_tubes).
     braid_tubes: StringProperty(name="Show Tubes", update=_display,
                                 description="The Braid nodes whose section tubes the viewport draws")
+    # Shaded (the Maps header's toggle, issue #179): the map on the scalp lit by a light from its
+    # normals, as Maya and the app draw it; saved with the groom ("scalpMapShaded").
+    scalp_map_shaded: BoolProperty(name=defs.label("map.shaded"), default=False, update=_display,
+                                   description=defs.get("map.shaded")["tip"])
     # Show on Scalp (the Graph Editor's eye on a Layers or ColorLayers node, issue #124): the node
     # whose maps combined the scalp shows, locked there while other maps are picked and painted.
     scalp_view_node: StringProperty(name="Show on Scalp", update=_display,

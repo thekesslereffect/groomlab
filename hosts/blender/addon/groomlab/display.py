@@ -187,13 +187,15 @@ def map_for(scene, scalp=None):
     from . import tools
     t = scene.groomlab_tools
     node = getattr(scalp.groomlab_tools, "scalp_view_node", "") if scalp is not None else ""
+    # Shaded (issue #179): lit (a vertex map's colors by its normals; a texture's image stays unlit here).
+    shaded = bool(getattr(scalp.groomlab_tools, "scalp_map_shaded", False)) if scalp is not None else False
     if node:  # a Layers node's eye: its maps combined, locked there (a texture's composite as an image)
-        return {"name": NODE_MAP_PREFIX + node, "channel": t.scalp_channel, "textured": True}
+        return {"name": NODE_MAP_PREFIX + node, "channel": t.scalp_channel, "textured": True, "shaded": shaded}
     m = tools.current_map(scene)
     if m is None or not t.show_on_scalp or not (t.tool == "paint" or t.tab == "PAINT"):
         return None
     # A texture map comes as its image at the scalp's uvs (scalpMapImage), drawn as Maya draws it.
-    return {"name": m.name, "channel": t.scalp_channel, "textured": True}
+    return {"name": m.name, "channel": t.scalp_channel, "textured": True, "shaded": shaded}
 
 
 def strand_colors_for(scalp, scene=None):
@@ -493,6 +495,8 @@ def draw_list(scalp):
         colors = it.colors
         if it.primitive == "triangles" and colors is None:
             colors = lit_colors(it)
+        elif name == "scalpMap" and colors is not None and it.normals is not None:
+            colors = lit_vertex_colors(it)  # Shaded (issue #179): the map's colors lit by its normals
         elif name == "braidTubes" and colors is not None:
             colors = lit_vertex_colors(it)  # solid, lit, each section in its own color
         out.append((name, it.primitive, it.positions, it.indices, colors, it.color, it.width, name in PULLED, True))

@@ -1194,20 +1194,34 @@ IMAGE_GLOB = "*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.psd;*.gif;*.hdr;*.tif;*.tiff;*.ex
 
 
 class GROOMLAB_OT_map_import(GroomToolOperator, ImportHelper):
-    """A new texture map from an image (named after the file; a JPEG, TGA, PSD... is copied into the masks folder
-    as a PNG; color or gray as the image is)"""
+    """New texture maps from images, a map each, several at once with Ctrl or Shift (named after the file; a JPEG,
+    TGA, PSD... is copied into the masks folder as a PNG; color or gray as the image is)"""
     bl_idname = "groomlab.map_import"
-    bl_label = "Import Image as Map"
+    bl_label = "Import Images as Maps"
     bl_options = {"REGISTER", "UNDO"}
     filter_glob: StringProperty(default=IMAGE_GLOB, options={"HIDDEN"})
+    # Several picked in the file browser (issue #175): their names in the folder `directory`.
+    files: CollectionProperty(type=bpy.types.OperatorFileListElement, options={"HIDDEN", "SKIP_SAVE"})
+    directory: StringProperty(subtype="DIR_PATH", options={"HIDDEN", "SKIP_SAVE"})
 
     def execute(self, context):
-        try:
-            r = tools.map_import(active(context), self.filepath)
-        except HelperError as e:
-            return _fail(self, e)
+        paths = [os.path.join(self.directory, f.name) for f in self.files if f.name] if self.directory else []
+        if not paths:
+            paths = [self.filepath]
+        names = []
+        for path in paths:
+            try:
+                names.append(tools.map_import(active(context), path)["name"])
+            except HelperError as e:
+                if not names and len(paths) == 1:
+                    return _fail(self, e)
+                self.report({"WARNING"}, "%s: %s" % (os.path.basename(path), sentence(e)))
+        if not names:
+            return {"CANCELLED"}
         with props.quiet():
-            context.scene.groomlab_tools.paint_map = r["name"]
+            context.scene.groomlab_tools.paint_map = names[-1]  # the last one picked, as Maya does
+        if len(names) > 1:
+            self.report({"INFO"}, "Imported %d maps: %s" % (len(names), ", ".join(names)))
         tools.refresh_info(active(context), context.scene)
         return {"FINISHED"}
 

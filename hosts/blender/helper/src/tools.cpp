@@ -2660,6 +2660,7 @@ json display(ToolState& t, const json& args) {
         const std::string name = optString(m, "name", "");
         textured = optBool(m, "textured", false);
         if (!name.empty()) in.scalpMap = mapView(s, name, optString(m, "channel", "rgb"), textured);
+        in.scalpMap.shaded = optBool(m, "shaded", false);  // lit (issue #179): normals come with it
     } else if (args.contains("map") && args["map"].is_string() && !args["map"].get<std::string>().empty()) {
         in.scalpMap = mapView(s, args["map"].get<std::string>(), "rgb", false);
     }

@@ -152,6 +152,7 @@ BINDINGS = {
 
     # Maps (the Paint tab's list).
     "map.paint": ("groomlab.map_paint", {}),  # the Maps header's Paint toggle (issue #145)
+    "map.shaded": ("prop:groom.groomlab_tools.scalp_map_shaded", {}),  # the map lit (issue #179)
     "map.new": ("groomlab.map_new", {}),
     "map.import": ("groomlab.map_import", {}),
     "map.rename": ("groomlab.map_rename", {}),

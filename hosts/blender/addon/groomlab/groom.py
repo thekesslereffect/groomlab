@@ -1309,6 +1309,7 @@ def load_groom(context, path, scalp=None, index=0):
     from . import props
     with props.quiet():
         scalp.groomlab_tools.braid_tubes = info.get("braidTubes") or ""  # Show Tubes' nodes, as saved
+        scalp.groomlab_tools.scalp_map_shaded = bool(info.get("scalpMapShaded"))  # the map lit (issue #179)
     # A groom of flat guides (Maya's guide curves) keeps them as a Blender Curves object (B2); every
     # other groom's guides live in the helper's hierarchy, edited with GroomLab's own tools.
     hierarchy = info.get("flatGuides", 0) == 0
@@ -1440,6 +1441,7 @@ def save_groom(scalp, path, up_axis="Y", merge=True):
     from . import graph_authoring
     r = _call("save_groom", session=rt.session, path=path, upAxis=up_axis, name=groom_entry_name(scalp), merge=bool(merge),
               braidTubes=scalp.groomlab_tools.braid_tubes or "",  # (Show Tubes' nodes: every host's .groom)
+              scalpMapShaded=bool(scalp.groomlab_tools.scalp_map_shaded),  # (the map lit, issue #179)
               controlKeys=graph_authoring.control_keys(scalp))  # (keyed controls: every host animates them)
     for w in r.get("warnings") or []:
         print("GroomLab: %s" % w)
