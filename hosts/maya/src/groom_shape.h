@@ -583,6 +583,7 @@ public:
     // stand in for the stored map `name` in evaluation and drawing (the tool mutates a copy and
     // calls this per stamp); null clears.
     void setPreviewVertexMap(const std::string& name, std::shared_ptr<const std::vector<float>> values, int channels = 1);
+    void setPreviewCoverMaps(std::map<std::string, std::shared_ptr<const std::vector<float>>> maps);
     // Brush preview of a texture map's image (the brush keeps it up to date, texels it changed
     // only: TexturePreview, scalp_paint.h), for drawing only; the brush calls this again after
     // each update (the drawing uploads what changed since it last did); null clears.

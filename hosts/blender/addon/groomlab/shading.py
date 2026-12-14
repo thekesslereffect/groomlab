@@ -13,8 +13,9 @@ What Maya builds, and what this builds from the same evaluation (the helper's `l
 - HairColor's highlight per strand where it writes it: the roughness (its roughness channel).
   (Its specular per strand is Arnold's alone: the material takes the node's own.) A RenderData
   node's opacity per point mixes the hair toward transparent.
-- Iridescence: the base color mixed toward the structural color off a ramp of the angle between
-  the view and each strand's root normal, by the per-point iridescence channel.
+- Iridescence: a highlight in the structural color off a ramp of the angle between the view and
+  each strand's root normal, by the per-point iridescence channel; the base color stays its own
+  (the color lives in the sheen, over dark barbules, as real iridescent feathers have it).
 - FeatherColor's underside: where the view sees a vane from below (the side its root normal faces
   away from), the base color mixed toward the under color by the per-point underMix, across a
   narrow smoothstep of the angle (core's undersideWeight).
@@ -242,8 +243,9 @@ def wiring_key(present, look):
              "%.4f" % cuticle_tilt(look), "%.4f" % float(look.get("coat", 0.0)),
              "%.4f,%.4f,%.4f" % tuple(look.get("dye") or (1.0, 1.0, 1.0))]
     if look.get("iridescent"):
-        parts.append("ir %s %.4f" % (",".join("%.4f" % c for c in look.get("iridescenceColor") or ()),
-                                     float(look.get("iridescenceShift", 0.3))))
+        # ("sheen": the highlight alone, so a material made when it tinted the base color is rebuilt.)
+        parts.append("sheen %s %.4f" % (",".join("%.4f" % c for c in look.get("iridescenceColor") or ()),
+                                        float(look.get("iridescenceShift", 0.3))))
     if look.get("underside"):
         parts.append("under %.4f" % float(look.get("undersideBand", UNDERSIDE_BAND)))
     return "|".join(parts)
@@ -299,6 +301,7 @@ def build(mat, present, look):
         return n
 
     looks = []  # the group node: the pigment's or the RGB's
+    sheen = None  # FeatherColor's structural color: (its tint, its share) for the highlight
     if not rgb:
         pig = color_node((-300, 300))
         pig.label = "Pigment"
@@ -319,7 +322,7 @@ def build(mat, present, look):
         if look.get("underside") and UNDER_COLOR in present and UNDER_MIX in present:
             base = _underside(nodes, links, look, base, present)
         if look.get("iridescent") and "iridescence" in present:
-            base = _iridescence(nodes, links, look, base, present)
+            sheen = _iridescence(nodes, links, look, present)
         if base is not None:
             gamma = nodes.new("ShaderNodeGamma")  # create_hair_shader's aiColorCorrect: c^(1 / gamma)
             gamma.location = (-500, -150)
@@ -367,6 +370,29 @@ def build(mat, present, look):
             add.location = (850, y)
             links.new(shader, add.inputs[0])
             links.new(scaled.outputs[0], add.inputs[1])
+            shader = add.outputs[0]
+        if engine == "CYCLES" and sheen is not None:
+            # The structural color's highlight (Arnold's specular tint toward it): Principled Hair's
+            # own highlight cannot be tinted, so a reflection-only Hair BSDF in the ramp's color goes
+            # over it by the iridescence share times the specular tint (up to 1).
+            tint, share = sheen
+            gloss = nodes.new("ShaderNodeBsdfHair")
+            gloss.label = "Iridescence"
+            gloss.component = "Reflection"
+            gloss.location = (300, y - 1050)
+            links.new(tint, gloss.inputs["Color"])
+            gloss.inputs["Offset"].default_value = math.radians(tilt)
+            gloss.inputs["RoughnessU"].default_value = rc
+            gloss.inputs["RoughnessV"].default_value = rc
+            amount = _math(nodes, links, "MULTIPLY", share, min(1.0, specular_tint(look)), x=450, y=y - 900)
+            by = nodes.new("ShaderNodeMixShader")  # the share x the highlight (the other input: nothing)
+            by.location = (600, y - 950)
+            links.new(amount, by.inputs[0])
+            links.new(gloss.outputs[0], by.inputs[2])
+            add = nodes.new("ShaderNodeAddShader")
+            add.location = (850, y - 150)
+            links.new(shader, add.inputs[0])
+            links.new(by.outputs[0], add.inputs[1])
             shader = add.outputs[0]
         if "opacity" in present:  # RenderData: the hair mixed toward transparent by its opacity per point
             clear = nodes.new("ShaderNodeBsdfTransparent")
@@ -444,10 +470,10 @@ def _underside(nodes, links, look, base, present):
     return _socket(m.outputs, "Result", "RGBA")
 
 
-def _iridescence(nodes, links, look, base, present):
+def _iridescence(nodes, links, look, present):
     """create_hair_shader's iridescence network: a ramp of the structural color by |cos| of the
-    angle between the view and the strand's root normal, mixed over the base color by the
-    iridescence channel."""
+    angle between the view and the strand's root normal, and the iridescence channel (its share):
+    (the ramp's color, the share), for the highlight alone (build)."""
     color = look.get("iridescenceColor") or (0.05, 0.55, 0.2)
     facing = _facing(nodes, links, present, -1500, -500)
     ramp = nodes.new("ShaderNodeValToRGB")
@@ -469,20 +495,7 @@ def _iridescence(nodes, links, look, base, present):
         links.new(absolute.outputs[0], ramp.inputs["Fac"])
     else:
         ramp.inputs["Fac"].default_value = 1.0
-    m = nodes.new("ShaderNodeMix")
-    m.data_type = "RGBA"
-    m.location = (-550, -250)
-
-    def socket(sockets, name, kind):
-        return next(x for x in sockets if x.name == name and x.type == kind)
-
-    links.new(_attribute(nodes, "iridescence", (-850, -150)).outputs["Fac"], socket(m.inputs, "Factor", "VALUE"))
-    if base is not None:
-        links.new(base, socket(m.inputs, "A", "RGBA"))
-    else:
-        socket(m.inputs, "A", "RGBA").default_value = (0.3, 0.2, 0.12, 1.0)
-    links.new(ramp.outputs["Color"], socket(m.inputs, "B", "RGBA"))
-    return socket(m.outputs, "Result", "RGBA")
+    return ramp.outputs["Color"], _attribute(nodes, "iridescence", (-850, -150)).outputs["Fac"]
 
 
 def ensure_material(scalp, hair, present, look):

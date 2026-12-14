@@ -2324,9 +2324,10 @@ TEST(AppLook, PointColorsRideAlongWhereTheStrandsHaveThem) {
     EXPECT_FLOAT_EQ(colors[1 * 4], 0.9f);
 }
 
-TEST(AppRender, IridescenceTurnsTheHairToItsStructuralColor) {
+TEST(AppRender, IridescenceTintsTheHighlightToItsStructuralColor) {
     // The sample groom with every point iridescent toward blue, on both shading paths (the
-    // interactive frame's per-point shading, the refined frames' per fragment): bluer than without.
+    // interactive frame's per-point shading, the refined frames' per fragment): its highlight goes
+    // blue (the fiber's own color stays), so the hair is bluer than without, if less than a dye would make it.
     std::unique_ptr<QRhi> rhi = createOffscreenRhi();
     ASSERT_TRUE(rhi);
     auto doc = GroomDocument::open(kSampleGroom);
@@ -2348,7 +2349,7 @@ TEST(AppRender, IridescenceTurnsTheHairToItsStructuralColor) {
         renderer.setHairLook(doc->session().hairLook());
         renderer.setHairStrands(strands, version);
         renderer.setLookdev(true);
-        HairMaterial material = hairPreset("brown");
+        HairMaterial material = hairPreset("black");  // (dark, as an iridescent feather's barbules are)
         material.iridescenceColor = {0.05f, 0.1f, 0.9f};
         material.iridescenceShift = 0.0f;
         renderer.setMaterial(material);
@@ -2360,25 +2361,24 @@ TEST(AppRender, IridescenceTurnsTheHairToItsStructuralColor) {
         return r.image;
     };
     if (rhi->backend() == QRhi::Null) GTEST_SKIP() << "no GPU device: the pixels are not checked";
-    // The share of blue in the lit pixels.
+    // The pixels the blue sheen shows on: blue well over red and green (the dark hair's highlight;
+    // the backdrop and the scalp are grey).
     auto blueness = [](const QImage& image) {
-        double blue = 0.0, all = 0.0;
+        int blue = 0;
         for (int y = 0; y < image.height(); ++y) {
             for (int x = 0; x < image.width(); ++x) {
                 const QColor c = image.pixelColor(x, y);
-                if (c.value() < 64) continue;  // (the backdrop, a mid-dark grey, left out)
-                blue += c.blueF();
-                all += c.redF() + c.greenF() + c.blueF();
+                if (c.blue() > c.red() + 12 && c.blue() > c.green() + 12) ++blue;
             }
         }
-        return all > 0.0 ? blue / all : 0.0;
+        return static_cast<double>(blue) / static_cast<double>(image.width() * image.height());
     };
     for (const Quality quality : {Quality::Interactive, Quality::Refine}) {
         const QImage plainImage = render(view.strands, quality, view.versions.strands);
         const QImage blueImage = render(iridescent, quality, view.versions.strands + 1000);
         ASSERT_FALSE(plainImage.isNull());
         ASSERT_FALSE(blueImage.isNull());
-        EXPECT_GT(blueness(blueImage), blueness(plainImage) + 0.1) << (quality == Quality::Refine ? "refined" : "interactive");
+        EXPECT_GT(blueness(blueImage), blueness(plainImage) + 0.01) << (quality == Quality::Refine ? "refined" : "interactive");
         EXPECT_TRUE(blueImage.save(QDir::temp().filePath(quality == Quality::Refine ? QStringLiteral("groomlab_app_iridescent_refined.png")
                                                                                    : QStringLiteral("groomlab_app_iridescent.png"))));
     }

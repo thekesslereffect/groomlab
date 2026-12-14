@@ -1042,11 +1042,12 @@ void GroomSession::bindScalp(std::vector<std::string>& errors) {
     MeshPtr levelled;
     const int levels = scalpLevelsOn(raw, &levelled);
     const std::uint64_t levelsKey = levelled && levelled != raw ? levelled->piecesHash() : 0;
+    const bool previewing = previewMapValues_ || !previewCoverMaps_.empty();
     const std::uint64_t key = hashCombine(hashCombine(hashCombine(raw ? raw->contentHash() : 0, scalpMapsHash_),
-                                                      previewMapValues_ ? previewMapVersion_ : 0),
+                                                      previewing ? previewMapVersion_ : 0),
                                           levelsKey);
     if (key != mappedKey_ || !cageScalp_) {
-        const std::uint64_t mapsKey = hashCombine(hashCombine(scalpMapsHash_, previewMapValues_ ? previewMapVersion_ : 0), levelsKey);
+        const std::uint64_t mapsKey = hashCombine(hashCombine(scalpMapsHash_, previewing ? previewMapVersion_ : 0), levelsKey);
         if (raw && cageScalp_ && mappedFrom_ && cageScalp_ != mappedFrom_ && mapsKey == mappedMapsKey_ &&
             raw->samePointsLayout(*mappedFrom_)) {
             // The same maps on the scalp's next frame (only its points moved): the mapped scalp's
@@ -1056,7 +1057,7 @@ void GroomSession::bindScalp(std::vector<std::string>& errors) {
         } else {
             mapErrors_.clear();
             cageScalp_ = withVertexMaps(levelled, scalpMaps_, previewMapName_, previewMapValues_.get(), &mapErrors_,
-                                        previewMapChannels_);
+                                        previewMapChannels_, &previewCoverMaps_);
         }
         mappedKey_ = key;
         mappedMapsKey_ = mapsKey;
@@ -1260,6 +1261,11 @@ void GroomSession::setPreviewVertexMap(const std::string& name, std::shared_ptr<
     previewMapName_ = name;
     previewMapValues_ = std::move(values);
     previewMapChannels_ = channels == 4 ? 4 : 1;
+    ++previewMapVersion_;
+}
+
+void GroomSession::setPreviewCoverMaps(std::map<std::string, std::shared_ptr<const std::vector<float>>> maps) {
+    previewCoverMaps_ = std::move(maps);
     ++previewMapVersion_;
 }
 
@@ -2702,7 +2708,7 @@ bool GroomSession::adoptWarm(DetachedEvaluation& run) {
 std::shared_ptr<DetachedEvaluation> GroomSession::detachStroke(const ViewRequest& request) {
     // (What only the session's own evaluation does: map, part and flow previews (the tool's objects
     // the scalp's binding reads), the Simulate nodes' stepping, cards, a host's stopAt.)
-    if (!doc_ || !sculptDoc_ || strokeLent_ || !previewHierarchy_ || liveStroke_ || previewParts_ || previewFlow_ || previewMapValues_ ||
+    if (!doc_ || !sculptDoc_ || strokeLent_ || !previewHierarchy_ || liveStroke_ || previewParts_ || previewFlow_ || previewMapValues_ || !previewCoverMaps_.empty() ||
         previewMapImage_ || !sims_.empty() || request.wantCards || request.wantStrandMeshes || !request.stopAt.empty()) {
         return nullptr;
     }

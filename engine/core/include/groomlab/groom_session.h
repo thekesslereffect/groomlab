@@ -648,6 +648,9 @@ public:
     bool hasPreviewOverlays() const { return previewParts_ || previewFlow_; }
     // `values` (`channels` per vertex: 1 gray, 4 color) stand in for the stored map `name`; null clears.
     void setPreviewVertexMap(const std::string& name, std::shared_ptr<const std::vector<float>> values, int channels = 1);
+    // Gray vertex maps a stroke changes beside it (a feather design's: the maps of the designs over
+    // it, stroke.h), standing in for the stored ones of their names; empty clears.
+    void setPreviewCoverMaps(std::map<std::string, std::shared_ptr<const std::vector<float>>> maps);
     // A texture map's live image, for scalpMapView only; null clears.
     void setPreviewTextureMap(const std::string& name, std::shared_ptr<const TexturePreview> image);
     // A stroke that previews no guides is live (a scalp map stroke). Off: true when an evaluation
@@ -1175,6 +1178,7 @@ private:
     std::string previewMapName_;
     std::shared_ptr<const std::vector<float>> previewMapValues_;
     int previewMapChannels_ = 1;
+    std::map<std::string, std::shared_ptr<const std::vector<float>>> previewCoverMaps_;
     std::shared_ptr<const TexturePreview> previewMapImage_;
     std::uint64_t previewMapVersion_ = 0;
     std::uint64_t mapViewKey_ = 0;

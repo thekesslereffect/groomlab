@@ -781,6 +781,29 @@ ParamMapRef paramMapOf(const std::string& graphJson, const ScalpMaps& maps, cons
     return {source.map, source.kind};
 }
 
+std::optional<double> paramNumberOf(const std::string& graphJson, const std::string& node, const std::string& param) {
+    try {
+        const nlohmann::json complete = nlohmann::json::parse(completeGraphJson(graphJson), nullptr, false);
+        if (!complete.is_object()) return std::nullopt;
+        for (const nlohmann::json& c : complete.value("nodes", nlohmann::json::array())) {
+            if (!c.is_object() || c.value("name", std::string()) != node) continue;
+            const nlohmann::json params = c.value("params", nlohmann::json::object());
+            if (params.is_object() && params.contains(param)) {
+                if (params[param].is_number()) return params[param].get<double>();
+                return std::nullopt;
+            }
+            // Not written: a param the node makes of its own (a compound's exposed one), its default.
+            const std::unique_ptr<Operator> op = operatorFromJson(c.value("type", std::string()), params.dump());
+            for (const ParamSpec& spec : nodeParamSpecs(*op)) {
+                if (spec.name == param && std::holds_alternative<double>(spec.defaultValue)) return std::get<double>(spec.defaultValue);
+            }
+        }
+    } catch (const std::exception&) {
+        // A graph or node that cannot be read: no number.
+    }
+    return std::nullopt;
+}
+
 namespace {
 
 // wireParamMap with mapNode: the map's Map node wired into the param.
@@ -885,6 +908,13 @@ std::string wireParamMap(const std::string& graphJson, const ScalpMaps& maps, co
     } catch (const std::exception&) {
         // An incomplete graph: the map's white is 1.
     }
+    // Not written (a compound's exposed param): its default. A param at 0 (a feather design's map,
+    // painted nowhere yet): white 1, the map starting black (bindParamMap), so painting raises it
+    // from nothing.
+    if (!names) {
+        if (const std::optional<double> number = paramNumberOf(g.dump(), node, param)) top = *number;
+    }
+    if (top == 0.0) top = 1.0;
     nlohmann::json value;
     if (names) {
         value = map;
@@ -966,9 +996,12 @@ ParamMapBinding bindParamMap(const std::string& graphJson, const ScalpMaps& maps
         return out;
     }
     if (vertexCount == 0) throw std::runtime_error("no scalp to paint the " + param + " map on");
-    // A new map, white: 1 x the param's value, as it was.
+    // A new map, white: 1 x the param's value, as it was; black for a param at 0 (wireParamMap's
+    // white then 1).
+    const std::optional<double> number = paramNumberOf(graphJson, node, param);
+    const float start = number && *number == 0.0 ? 0.0f : 1.0f;
     out.kind = "vertices";
-    out.maps = withVertexMap(maps, out.map, std::vector<float>(vertexCount, 1.0f), kGrayMap);
+    out.maps = withVertexMap(maps, out.map, std::vector<float>(vertexCount, start), kGrayMap);
     out.graphJson = wireParamMap(graphJson, out.maps, node, param, out.map, out.kind);
     return out;
 }

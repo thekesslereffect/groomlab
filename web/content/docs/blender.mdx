@@ -445,8 +445,8 @@ driven by the same HairColor, Bands, FeatherColor and RenderData nodes:
   per point along them.
 - **Both**, mixed strand by strand by its share, when the Hair Color node sets a Color Source; the
   pigment's look then varies in hue, saturation and value per strand as the RGB does.
-- **Iridescence**: the structural color shifting with the viewing angle, mixed in where the
-  Feather Color node puts it.
+- **Iridescence**: the structural color shifting with the viewing angle, a highlight added in
+  that color where the Feather Color node puts it (the hair's own color stays as it is).
 - **Underside**: a Feather Color node's under color, where the camera sees a vane from below.
 - **Highlight**: HairColor's specular and roughness (roughness per strand where it
   varies), and its opacity.
@@ -480,7 +480,8 @@ What's approximate:
   color that matches Cycles' average, which is close for a full head of hair and slightly bright
   for light, sparse fur. Use Cycles to compare with Arnold.
 - A HairColor **specular** below 0.2 renders a little shinier than in Arnold, and **iridescence**
-  doesn't tint the highlight as Arnold's does.
+  adds its colored highlight over Principled Hair's white one, where Arnold tints the one
+  highlight: the sheen is a little brighter.
 - Compare colors with **Color Management > View Transform: Standard** (Blender's default, AgX,
   tones the image differently from Arnold's sRGB output).
 

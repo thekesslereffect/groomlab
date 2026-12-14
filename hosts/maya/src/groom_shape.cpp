@@ -2991,6 +2991,13 @@ void GroomShape::setPreviewVertexMap(const std::string& name, std::shared_ptr<co
     tick.setInt(tick.asInt() + 1);
 }
 
+void GroomShape::setPreviewCoverMaps(std::map<std::string, std::shared_ptr<const std::vector<float>>> maps) {
+    if (!maps.empty()) unchain("setPreviewCoverMaps");
+    session_.setPreviewCoverMaps(std::move(maps));
+    MPlug tick(thisMObject(), aBrushTick);
+    tick.setInt(tick.asInt() + 1);
+}
+
 void GroomShape::setPreviewTextureMap(const std::string& name, std::shared_ptr<const TexturePreview> image) {
     if (image) unchain("setPreviewTextureMap");
     session_.setPreviewTextureMap(name, std::move(image));

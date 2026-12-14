@@ -76,7 +76,8 @@ def feather_groups(groom):
 @undoable("feathers")
 def add_feathers(groom, design="contour", source="scatter", weights=None, density=None, curves=None,
                  group="feathers", keep_hair=True, cards=False, cards_lod=None):
-    """Grow feathers; returns {"shafts", "split", "designs", "merge", "cards"}: the node names made.
+    """Grow feathers; returns {"shafts", "split", "designs", "merge", "cards"}: the node names made
+    ("designs": [the Grow Feathers node]; "split": None, kept for callers of before).
 
     Every shaft grows barbs (a Propagate node inside the design, a Compound from the preset
     feathers_<design>: "contour", "down", "flight", "afterfeather" or "barred", fitted to the scalp's size). `source` says
@@ -87,7 +88,8 @@ def add_feathers(groom, design="contour", source="scatter", weights=None, densit
                  feather. `curves` become guides of that group first; the group is left out of
                  the Guides nodes that grow the hair;
       "node" or "node.output": what an existing node gives (a Split's "b", say).
-    Several designs (a list) share the shafts through a Split node, `weights` their shares
+    The designs (one, or a list of any length) go in one Grow Feathers node (feather_designs.h:
+    each shaft grows the design whose ID it carries), `weights` their shares of the shafts
     (default: equal). The feathers are merged with the hair before the output (`keep_hair`
     False: they replace it). With `cards`, the feathers get game cards of their own
     (create_feather_cards: a Cards node on the feather branch, `cards_lod` its preset).
@@ -96,8 +98,8 @@ def add_feathers(groom, design="contour", source="scatter", weights=None, densit
     designs = [design] if isinstance(design, str) else list(design)
     parts = [_feather_design(groom, d) for d in designs]
     model = gm.GraphModel.from_groom(groom)
-    # Every host's (graph_inserts.h insertFeathers): the shafts, the split, the designs (each a
-    # groom group of its own: Unreal gives it its own material, LODs and physics), their merges.
+    # Every host's (graph_inserts.h insertFeathers): the shafts and one Grow Feathers node with
+    # the designs (each a groom group of its own: Unreal gives it its own material, LODs and physics).
     edit = model._edit()
     with gm._core_errors():
         made = edit.insert_feathers(parts, [] if weights is None else [float(w) for w in weights], str(source), group,
@@ -113,6 +115,130 @@ def add_feathers(groom, design="contour", source="scatter", weights=None, densit
     made_cards = create_feather_cards(groom, feathers=feathers, lod=cards_lod) if cards else None
     return {"shafts": made["shafts"], "split": made["split"], "designs": list(made["designs"]), "merge": made["merge"],
             "cards": made_cards}
+
+
+# A Grow Feathers node's designs (feather_designs.h), every host's edits (graph_inserts.h):
+# the Feather Designer window (groomlab.ui.feather_designer_window) and scripts.
+
+
+def feather_designs_nodes(groom):
+    """The groom's Grow Feathers nodes (add_feathers makes one), in the graph's order."""
+    from groomlab import graph as gm
+    return list(gm.GraphModel.from_groom(groom)._edit().feather_designs_nodes())
+
+
+def feather_design_grower(groom, design):
+    """The Grow Feathers node Feather Design node `design` is wired into ("" none)."""
+    from groomlab import graph as gm
+    return gm.GraphModel.from_groom(groom)._edit().feather_design_grower(design)
+
+
+def feather_designs_in(groom, node):
+    """Grow Feathers node `node`'s designs: [{"name", "id", "weight", "params", "map_param"}] in their
+    order (name: its Feather Design node; params: that node's params as JSON text; map_param: the
+    node's param saying where it grows); [] when it is not one."""
+    from groomlab import graph as gm
+    edit = gm.GraphModel.from_groom(groom)._edit()
+    if node not in edit.feather_designs_nodes():
+        return []
+    return [dict(d) for d in edit.feather_designs(node)["designs"]]
+
+
+def _edit_designs(groom, run):
+    """`run(edit)` on the groom's graph as the core edits it, saved back; returns what it returned."""
+    from groomlab import graph as gm
+    model = gm.GraphModel.from_groom(groom)
+    edit = model._edit()
+    with gm._core_errors():
+        result = run(edit)
+    model._take(edit)
+    model.save(groom)
+    return result
+
+
+@undoable("feather shape")
+def set_feather_design_shape(groom, node, design, shape):
+    """Design `design`'s drawn feather (feather_shape.h text, as the Feather Designer writes it;
+    '' or None: none, its params shape its barbs)."""
+    _edit_designs(groom, lambda e: e.set_feather_design_shape(node, design, shape or ""))
+
+
+def feather_designs_pick_by(groom, node):
+    """How Grow Feathers node `node` shares its shafts out: "random", "map", "maps" or "channel"
+    ("" when it is not one)."""
+    from groomlab import graph as gm
+    edit = gm.GraphModel.from_groom(groom)._edit()
+    if node not in edit.feather_designs_nodes():
+        return ""
+    return edit.feather_designs(node)["pick_by"]
+
+
+def feather_shaft_length(groom, node):
+    """How long node `node`'s shafts are (the Feather Designer grows its preview on a shaft this
+    long: graph_inserts.h featherShaftLength)."""
+    from groomlab import graph as gm, presets
+    return gm.GraphModel.from_groom(groom)._edit().feather_shaft_length(node, presets.scalp_size(groom) or 0.0)
+
+
+def feather_design_shape(groom, node, design):
+    """Design `design`'s drawn feather (its text), '' none."""
+    from groomlab import graph as gm
+    return gm.GraphModel.from_groom(groom)._edit().feather_design_shape(node, design)
+
+
+@undoable("add feather design")
+def add_feather_design(groom, node, preset=None, weight=1.0, name=None):
+    """A design from the preset feathers_<preset> (fitted to the scalp; None: a plain feather, named
+    "feather") added to Grow Feathers node `node` with the next ID and share `weight`; returns its
+    name in the node."""
+    _, text = _feather_design(groom, preset or "plain")
+    return _edit_designs(groom, lambda e: e.add_feather_design(node, name or preset or "feather", text, float(weight)))
+
+
+@undoable("feather design part")
+def set_feather_design_value(groom, node, design, control, value):
+    """A part's control of a design (feather_design_controls' name: "count", "pattern", "dye"...) set
+    to `value` (a number, True/False, a choice's name, [r, g, b] 0-1)."""
+    _edit_designs(groom, lambda e: e.set_feather_design_value(node, design, control, value))
+
+
+@undoable("start feather design")
+def start_feather_design_from(groom, node, design, preset):
+    """Every part of design `design` set from the preset feathers_<preset> (fitted to the scalp): its
+    drawing and groom groups kept."""
+    _, text = _feather_design(groom, preset)
+    _edit_designs(groom, lambda e: e.start_feather_design_from(node, design, preset, text))
+
+
+def feather_design_controls(groom, node, design):
+    """The design's controls, part by part (Shaft, Vane, Down, Afterfeather, Color, Pattern,
+    Iridescence): dicts of group, name, label, description, kind, unit, value, choices, min, max,
+    soft_min, soft_max. [] for a design that is a graph of its own."""
+    import groomlab_core
+    for d in feather_designs_in(groom, node):
+        if d["name"] == design:
+            if not groomlab_core.is_standard_feather_design(d["params"]):
+                return []
+            return groomlab_core.feather_design_controls(d["params"], feather_shaft_length(groom, node))
+    raise ValueError("no feather design %s in %s" % (design, node))
+
+
+@undoable("remove feather design")
+def remove_feather_design(groom, node, design):
+    """Takes design `design` out of the node (not its last)."""
+    _edit_designs(groom, lambda e: e.remove_feather_design(node, design))
+
+
+@undoable("rename feather design")
+def rename_feather_design(groom, node, design, new_name):
+    """Renames a design; returns the name it got (made unique, a node name)."""
+    return _edit_designs(groom, lambda e: e.rename_feather_design(node, design, new_name))
+
+
+@undoable("feather design share")
+def set_feather_design_weight(groom, node, design, weight):
+    """A design's share of the node's shafts, against the others'."""
+    _edit_designs(groom, lambda e: e.set_feather_design_weight(node, design, float(weight)))
 
 
 def _feather_branch_end(model):

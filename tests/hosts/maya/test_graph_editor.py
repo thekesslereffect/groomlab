@@ -903,7 +903,8 @@ class GraphApiTest(unittest.TestCase):
 
     def test_value_nodes_drive_any_param(self):
         # Every param of every node can be an input, but the few that set a node's own ports.
-        ports = {"Compound.definition", "Script.definition", "Expression.output", "Input.name", "Input.type", "Value.kind"}
+        ports = {"Compound.definition", "Script.definition", "Expression.output", "Input.name", "Input.type", "Value.kind",
+                 "GrowFeathers.designs"}
         for op_type in self.catalog.types():
             for spec in self.catalog.spec(op_type)["params"]:
                 self.assertEqual(gm.linkable(spec), "%s.%s" % (op_type, spec["name"]) not in ports,
@@ -1062,14 +1063,17 @@ class GraphApiTest(unittest.TestCase):
         fitted = presets.fitted(design, 20.0, catalog)
         node = next(n for n in fitted["nodes"] if n["type"] == "Compound")
         original = next(n for n in design["nodes"] if n["type"] == "Compound")
-        self.assertAlmostEqual(node["params"]["vaneWidth"], original["params"]["vaneWidth"] * 10.0)
-        self.assertAlmostEqual(node["params"]["barbWidth"], original["params"]["barbWidth"] * 10.0)
-        self.assertEqual(node["params"]["count"], original["params"]["count"])  # no unit
         inner = {n["name"]: n for n in node["params"]["definition"]["graph"]["nodes"]}
         was = {n["name"]: n for n in original["params"]["definition"]["graph"]["nodes"]}
-        self.assertAlmostEqual(inner["propagate"]["params"]["length"], was["propagate"]["params"]["length"] * 10.0)
+        self.assertAlmostEqual(inner["width"]["params"]["width"], was["width"]["params"]["width"] * 10.0)
+        self.assertEqual(inner["vane"]["params"]["count"], was["vane"]["params"]["count"])  # no unit
+        self.assertAlmostEqual(inner["vane"]["params"]["length"], was["vane"]["params"]["length"] * 10.0)
         self.assertAlmostEqual(inner["ruffle"]["params"]["amplitude"], was["ruffle"]["params"]["amplitude"] * 10.0)
-        self.assertEqual(inner["propagate"]["params"]["angle"], was["propagate"]["params"]["angle"])
+        self.assertEqual(inner["vane"]["params"]["angle"], was["vane"]["params"]["angle"])
+        # Its exposed values too (a design's own, set in the Feather Designer).
+        design["nodes"][[n["type"] for n in design["nodes"]].index("Compound")]["params"]["barbWidth"] = 0.004
+        own = next(n for n in presets.fitted(design, 20.0, catalog)["nodes"] if n["type"] == "Compound")
+        self.assertAlmostEqual(own["params"]["barbWidth"], 0.04)
         shafts = next(n for n in fitted["nodes"] if n["type"] == "Scatter")
         self.assertAlmostEqual(shafts["params"]["density"], 14.0 / 100.0)
 

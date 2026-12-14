@@ -2243,6 +2243,12 @@ def open_card_atlas():
     return card_atlas_window.show()
 
 
+def open_feather_designer():
+    """GroomLab > Utilities > Feather Designer...: the Grow Feathers nodes' designs drawn (never modal)."""
+    from groomlab.ui import feather_designer_window
+    return feather_designer_window.show()
+
+
 def open_palette():
     from groomlab.ui import palette
     palette.show()
@@ -2281,6 +2287,7 @@ VALUES = {"donateUrl": DONATE_URL}
 ACTIONS = {
     "tools.open": open_palette,
     "cardAtlas.open": open_card_atlas,
+    "featherDesigner.open": open_feather_designer,
     "graph.open": open_graph_editor,
     "groom.create": create_groom_from_selection,
     "sample.nika": lambda: add_sample_action("nika"),

@@ -6,7 +6,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <limits>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <set>
 
 #if GROOMLAB_HAS_TBB
@@ -15,6 +18,9 @@
 
 #include "groomlab/cards.h"
 #include "groomlab/curve.h"
+#include "groomlab/feather_designs.h"
+#include "groomlab/feather_designer.h"
+#include "groomlab/feather_shape.h"
 #include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
 #include "groomlab/operators.h"
@@ -307,6 +313,38 @@ TEST(Propagate, SplitsGatherNeighbouringBarbs) {
     };
     EXPECT_LT(tipSpread(*b), tipSpread(*a));
     EXPECT_TRUE(allFinite(*b));
+}
+
+TEST(Propagate, SplitsKeepTheirBarbsWayAwayFromTheCuts) {
+    // Few splits on many barbs (random cuts: long splits): a barb's tip gathers no farther than
+    // toward the barb half a usual split in from its cut, so the barbs of a long split keep their
+    // way instead of turning toward its far middle barb.
+    OneShaft f;
+    auto plain = f.propagate();
+    plain->params().set("count", std::int64_t{60});
+    auto split = f.propagate();
+    split->params().set("count", std::int64_t{60});
+    split->params().set("splits", 2.0);
+    split->params().set("splitAmount", 1.0);
+    const std::size_t reach = 15;  // half of 60 barbs / 2 splits
+    for (const std::int64_t seed : {0, 1, 2, 3, 4, 5, 6, 7}) {
+        plain->params().set("seed", seed);
+        split->params().set("seed", seed);
+        const StrandsPtr a = f.run(*plain);
+        const StrandsPtr b = f.run(*split);
+        ASSERT_EQ(a->strandCount(), b->strandCount());
+        auto tip = [](const StrandSet& s, std::size_t i) { return s.strandPoints(i)[s.strandPointCount(i) - 1]; };
+        for (std::size_t i = 1; i < a->strandCount(); ++i) {
+            float farthest = 0.0f;
+            for (const std::size_t k : {i >= reach ? i - reach : 0, i + reach}) {
+                if (k < 1 || k >= a->strandCount() || channel(*a, "side", k) != channel(*a, "side", i)) continue;
+                farthest = std::max(farthest, (tip(*a, k) - tip(*a, i)).length());
+            }
+            const float moved = (tip(*b, i) - tip(*a, i)).length();
+            EXPECT_LE(moved, farthest + 1e-5f) << seed << " " << i;
+        }
+        EXPECT_TRUE(allFinite(*b));
+    }
 }
 
 TEST(Propagate, WorksFromGuidesAndFreeCurves) {
@@ -630,6 +668,480 @@ TEST(Propagate, WindAfterTheFeatherBlowsTheBarbsAndHoldsTheShaft) {
     }
     EXPECT_EQ(shafts, 1u);
     EXPECT_GT(barbsMoved, 10u);
+}
+
+// ---- A drawn shape (issue 178: the Feather Designer) ---------------------------------------------
+
+// The distance from (a, b) to a polyline.
+float distanceToCurve(const std::vector<FeatherPoint>& curve, float a, float b) {
+    float best = std::numeric_limits<float>::infinity();
+    for (std::size_t i = 1; i < curve.size(); ++i) {
+        const float ex = curve[i][0] - curve[i - 1][0], ey = curve[i][1] - curve[i - 1][1];
+        const float len2 = ex * ex + ey * ey;
+        float t = len2 > 0.0f ? ((a - curve[i - 1][0]) * ex + (b - curve[i - 1][1]) * ey) / len2 : 0.0f;
+        t = std::clamp(t, 0.0f, 1.0f);
+        const float dx = curve[i - 1][0] + t * ex - a, dy = curve[i - 1][1] + t * ey - b;
+        best = std::min(best, std::sqrt(dx * dx + dy * dy));
+    }
+    return best;
+}
+
+// A rounded right vane and a narrower left one.
+FeatherShape twoVanes() {
+    FeatherShape shape;
+    shape.right = {{0.1f, 0.0f}, {0.3f, 0.25f}, {0.7f, 0.3f}, {1.05f, 0.0f}};
+    shape.left = {{0.1f, 0.0f}, {0.4f, 0.12f}, {1.0f, 0.0f}};
+    return shape;
+}
+
+TEST(FeatherShape, TextRoundTrips) {
+    FeatherShape shape = twoVanes();
+    shape.flow.push_back({-1, {{0.3f, 0.0f}, {0.45f, 0.1f}}});
+    shape.notches.push_back({1, 0.4f, 0.06f});
+    shape.down = 0.2f;
+    const std::string text = featherShapeToJson(shape);
+    EXPECT_EQ(featherShapeFromJson(text), shape);
+    EXPECT_EQ(featherShapeToJson(FeatherShape{}), "");
+    EXPECT_TRUE(featherShapeFromJson("").empty());
+    EXPECT_TRUE(featherShapeFromJson("  \n").empty());
+    // Clamped: out and down never below 0, a notch on its outline, a side's sign.
+    const FeatherShape clamped =
+        featherShapeFromJson(R"({"right": [[0, -1], [1, 0.5]], "notches": [{"side": -3, "at": 2}], "down": -1})");
+    EXPECT_EQ(clamped.right[0][1], 0.0f);
+    EXPECT_EQ(clamped.notches[0].side, -1);
+    EXPECT_EQ(clamped.notches[0].at, 1.0f);
+    EXPECT_EQ(clamped.down, 0.0f);
+    // A side without an outline takes the other's.
+    EXPECT_EQ(clamped.outline(-1), clamped.right);
+    EXPECT_THROW(featherShapeFromJson("{"), std::runtime_error);
+    EXPECT_THROW(featherShapeFromJson("[1, 2]"), std::runtime_error);
+    EXPECT_THROW(featherShapeFromJson(R"({"left": [[0, 1, 2]]})"), std::runtime_error);
+}
+
+TEST(FeatherShape, OutlineHitsAlongARay) {
+    const FeatherOutline line({{0.0f, 0.5f}, {1.0f, 0.5f}});
+    ASSERT_TRUE(line.valid());
+    float distance = 0.0f, at = 0.0f;
+    ASSERT_TRUE(line.hit(0.5f, 0.0f, 1.0f, &distance, &at));
+    EXPECT_NEAR(distance, 0.5f, 1e-5f);
+    EXPECT_NEAR(at, 0.5f, 1e-5f);
+    ASSERT_TRUE(line.hit(0.2f, 1.0f, 1.0f, &distance, &at));  // (in the direction's lengths)
+    EXPECT_NEAR(distance, 0.5f, 1e-5f);
+    EXPECT_NEAR(at, 0.7f, 1e-5f);
+    EXPECT_FALSE(line.hit(0.5f, 1.0f, 0.0f, &distance, &at));  // along the shaft: never out to it
+    // Drawn tip first: turned round.
+    const FeatherOutline reversed({{1.0f, 0.0f}, {0.5f, 0.3f}, {0.2f, 0.0f}});
+    EXPECT_NEAR(reversed.from(), 0.2f, 1e-6f);
+    EXPECT_NEAR(reversed.to(), 1.0f, 1e-6f);
+}
+
+TEST(Propagate, ShapeBarbsEndOnTheOutline) {
+    // Curled, drooping barbs, each as long as puts its tip on its vane's outline (laid flat), the
+    // right vane wider than the left, from where each outline leaves the shaft.
+    OneShaft f;
+    auto op = f.propagate();
+    const FeatherShape shape = twoVanes();
+    op->params().set("shape", featherShapeToJson(shape));
+    op->params().set("curl", 25.0);
+    op->params().set("droop", 15.0);
+    op->params().set("length", 5.0);  // (not read: the outline sets every length)
+    const StrandsPtr out = f.run(*op);
+    std::string error;
+    ASSERT_TRUE(out->validate(&error)) << error;
+    ASSERT_EQ(out->strandCount(), 1u + 20u);
+    const FeatherOutline left(shape.left), right(shape.right);
+    float widest[2] = {0.0f, 0.0f};
+    for (std::size_t s = 1; s < out->strandCount(); ++s) {
+        const Vec3f* pts = out->strandPoints(s);
+        const std::size_t n = out->strandPointCount(s);
+        const float side = channel(*out, "side", s);
+        const float u = channel(*out, "shaftU", s);
+        EXPECT_GT(u, 0.1f);
+        EXPECT_LT(u, 1.0f);
+        const Vec3f tip = pts[n - 1];
+        EXPECT_GT(std::abs(tip.y), 1e-3f) << "droop bends it out of the vane";
+        const float along = tip.x - 0.5f, outward = (tip.z - 1.0f) * side;
+        EXPECT_GT(outward, 0.0f);
+        const FeatherOutline& outline = side > 0 ? right : left;
+        EXPECT_LT(distanceToCurve(outline.curve(), along, outward), 1e-4f) << "barb " << s << " at " << u;
+        float& w = widest[side > 0 ? 1 : 0];
+        w = std::max(w, outward);
+    }
+    EXPECT_GT(widest[1], 0.25f);
+    EXPECT_LT(widest[0], 0.13f);
+}
+
+TEST(Propagate, ShapeScalesWithTheShaft) {
+    OneShaft f;
+    auto op = f.propagate();
+    op->params().set("shape", featherShapeToJson(twoVanes()));
+    const StrandsPtr full = f.run(*op);
+    auto half = std::make_shared<StrandSet>();
+    std::vector<Vec3f> pts;
+    for (int i = 0; i <= 10; ++i) pts.push_back({0.5f + 0.05f * static_cast<float>(i), 0.0f, 1.0f});
+    half->addStrand(77, pts, std::vector<float>(pts.size(), 0.02f), f.scalp->closestPoint(pts[0]).root);
+    const StrandsPtr small = f.run(*op, StrandsPtr(half));
+    ASSERT_EQ(small->strandCount(), full->strandCount());
+    for (std::size_t s = 1; s < full->strandCount(); ++s) {
+        ASSERT_EQ(small->ids()[s], full->ids()[s]);
+        const float a = arcLength(full->strandPoints(s), full->strandPointCount(s));
+        const float b = arcLength(small->strandPoints(s), small->strandPointCount(s));
+        EXPECT_NEAR(b, 0.5f * a, 1e-4f * a);
+    }
+}
+
+TEST(Propagate, ShapeFlowLinesSetTheAngle) {
+    // Two straight flow lines on the right vane, 30 degrees at 0.3 along, 60 at 0.7: the barbs
+    // leave the shaft at 30 before the first, 60 past the last and in between linearly; the left
+    // vane has none and takes the right's.
+    OneShaft f;
+    auto op = f.propagate();
+    FeatherShape shape;
+    shape.right = {{0.0f, 0.0f}, {0.2f, 0.4f}, {0.8f, 0.4f}, {1.2f, 0.0f}};
+    const float a30 = 30.0f * kPi / 180.0f, a60 = 60.0f * kPi / 180.0f;
+    shape.flow.push_back({1, {{0.7f, 0.0f}, {0.7f + 0.2f * std::cos(a60), 0.2f * std::sin(a60)}}});
+    shape.flow.push_back({1, {{0.3f, 0.0f}, {0.3f + 0.2f * std::cos(a30), 0.2f * std::sin(a30)}}});
+    op->params().set("shape", featherShapeToJson(shape));
+    op->params().set("angle", 80.0);  // (not read: the flow lines set it)
+    const StrandsPtr out = f.run(*op);
+    ASSERT_EQ(out->strandCount(), 1u + 20u);
+    for (std::size_t s = 1; s < out->strandCount(); ++s) {
+        const Vec3f* pts = out->strandPoints(s);
+        const float u = channel(*out, "shaftU", s);
+        const float side = channel(*out, "side", s);
+        const Vec3f d = (pts[1] - pts[0]).normalized();
+        const float angle = std::atan2((d.z) * side, d.x);
+        const float expected = u <= 0.3f ? a30 : u >= 0.7f ? a60 : a30 + (a60 - a30) * (u - 0.3f) / 0.4f;
+        EXPECT_NEAR(angle, expected, 1e-3f) << "at " << u;
+        const Vec3f e = (pts[out->strandPointCount(s) - 1] - pts[out->strandPointCount(s) - 2]).normalized();
+        EXPECT_NEAR(std::atan2(e.z * side, e.x), expected, 1e-3f) << "straight lines: no curl";
+    }
+    // A line bending toward the shaft's tip curls the barbs that way.
+    shape.flow = {{1, {{0.5f, 0.0f}, {0.55f, 0.1f}, {0.7f, 0.18f}}}};
+    op->params().set("shape", featherShapeToJson(shape));
+    const StrandsPtr curled = f.run(*op);
+    for (std::size_t s = 1; s < curled->strandCount(); ++s) {
+        const Vec3f* pts = curled->strandPoints(s);
+        const std::size_t n = curled->strandPointCount(s);
+        const float side = channel(*curled, "side", s);
+        const Vec3f d0 = pts[1] - pts[0], d1 = pts[n - 1] - pts[n - 2];
+        EXPECT_GT(std::atan2(d0.z * side, d0.x), std::atan2(d1.z * side, d1.x) + 0.2f);
+    }
+}
+
+TEST(Propagate, ShapeFlowLinesBendTheParamsAngle) {
+    // The params turn the barbs from 60 degrees at the root to 20 at the tip. One straight line at
+    // 0.5 along, at 25 degrees (the params give 40 there): every barb turns 15 degrees toward the
+    // tip, still changing root to tip as the params have it. Two more lines, at 0.2 and 0.8, set
+    // the barbs there and blend what they move between.
+    OneShaft f;
+    auto op = f.propagate();
+    FeatherShape shape;
+    shape.right = {{0.0f, 0.0f}, {0.2f, 0.4f}, {0.8f, 0.4f}, {1.2f, 0.0f}};
+    const float deg = kPi / 180.0f;
+    auto straight = [&](float along, float degrees) {
+        return FeatherFlow{1, {{along, 0.0f}, {along + 0.2f * std::cos(degrees * deg), 0.2f * std::sin(degrees * deg)}}};
+    };
+    shape.flow = {straight(0.5f, 25.0f)};
+    op->params().set("shape", featherShapeToJson(shape));
+    op->params().set("angle", 60.0);
+    op->params().set("angleProfile", Ramp::linear(1.0f, 1.0f / 3.0f));
+    op->params().set("curl", 0.0);
+    auto angles = [&](const StrandSet& out, const std::function<float(float)>& expected) {
+        for (std::size_t s = 1; s < out.strandCount(); ++s) {
+            const Vec3f* pts = out.strandPoints(s);
+            const float u = channel(out, "shaftU", s);
+            const float side = channel(out, "side", s);
+            const Vec3f d = (pts[1] - pts[0]).normalized();
+            EXPECT_NEAR(std::atan2(d.z * side, d.x), expected(u), 2e-3f) << "at " << u;
+        }
+    };
+    auto params = [&](float u) { return (60.0f - 40.0f * u) * deg; };
+    angles(*f.run(*op), [&](float u) { return params(u) - 15.0f * deg; });
+    // Three lines: 0.2 at 60 (the params' 52: +8), 0.5 at 25 (-15), 0.8 at 28 (the params' 28: 0).
+    shape.flow = {straight(0.8f, 28.0f), straight(0.2f, 60.0f), straight(0.5f, 25.0f)};
+    op->params().set("shape", featherShapeToJson(shape));
+    angles(*f.run(*op), [&](float u) {
+        const float by = u <= 0.2f ? 8.0f : u <= 0.5f ? 8.0f - 23.0f * (u - 0.2f) / 0.3f : u <= 0.8f ? -15.0f + 15.0f * (u - 0.5f) / 0.3f : 0.0f;
+        return params(u) + by * deg;
+    });
+}
+
+TEST(Propagate, ShapeBarbsRunAlongAFlowLine) {
+    // A line that leaves the shaft steeply and sweeps toward the tip: the barb leaving the shaft
+    // where it does runs along it (the params' own even curl none here, so every barb does), and
+    // on straight past its end to the outline.
+    OneShaft f;
+    auto op = f.propagate();
+    op->params().set("count", std::int64_t{40});
+    op->params().set("segments", std::int64_t{24});
+    op->params().set("lift", 0.0);
+    FeatherShape shape;
+    shape.right = {{0.0f, 0.0f}, {0.2f, 0.5f}, {0.9f, 0.5f}, {1.2f, 0.0f}};
+    const FeatherFlow drawn{1, {{0.4f, 0.0f}, {0.42f, 0.1f}, {0.5f, 0.2f}, {0.65f, 0.26f}}};
+    shape.flow = {drawn};
+    op->params().set("shape", featherShapeToJson(shape));
+    const StrandsPtr out = f.run(*op);
+    const FeatherOutline curve(drawn.points);  // (the smooth curve through its points)
+    const std::vector<FeatherPoint>& line = curve.curve();
+    float lineLength = 0.0f;
+    for (std::size_t i = 1; i < line.size(); ++i) lineLength += std::hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+    std::size_t near = 0;
+    for (std::size_t s = 1; s < out->strandCount(); ++s) {
+        if (channel(*out, "side", s) < 0) continue;
+        if (near == 0 || std::abs(channel(*out, "shaftU", s) - 0.4f) < std::abs(channel(*out, "shaftU", near) - 0.4f)) near = s;
+    }
+    ASSERT_GT(near, 0u);
+    const Vec3f* pts = out->strandPoints(near);
+    float walked = 0.0f;
+    for (std::size_t i = 1; i < out->strandPointCount(near) && walked < lineLength; ++i) {
+        walked += (pts[i] - pts[i - 1]).length();
+        const FeatherPoint p{0.4f + (pts[i].x - pts[0].x), pts[i].z - pts[0].z};
+        float closest = std::numeric_limits<float>::infinity();
+        for (const FeatherPoint& q : line) closest = std::min(closest, std::hypot(p[0] - q[0], p[1] - q[1]));
+        EXPECT_LT(closest, 0.012f) << "point " << i << " of the barb";
+    }
+    const Vec3f& tip = pts[out->strandPointCount(near) - 1];
+    EXPECT_GT(tip.z - pts[0].z, 0.3f) << "on past the line's end, to the outline";
+}
+
+TEST(Propagate, ShapeMorphsTowardAnotherDesign) {
+    // A shaft on a transition (featherMorphTo 2, featherMorphShape 0.5) grows its shape halfway to
+    // design 2's (morphDesigns): the vane's width between the two.
+    FeatherShape wide;
+    wide.right = {{0.1f, 0.0f}, {0.4f, 0.4f}, {0.8f, 0.3f}, {1.0f, 0.0f}};
+    FeatherShape slim;
+    slim.right = {{0.1f, 0.0f}, {0.5f, 0.1f}, {1.0f, 0.0f}};
+    slim.notches = {{1, 0.5f, 0.1f}};
+    slim.down = 0.3f;
+    const FeatherShape half = featherShapeBlend(wide, slim, 0.5f);
+    EXPECT_EQ(featherShapeBlend(wide, slim, 0.0f), wide);
+    EXPECT_EQ(featherShapeBlend(wide, slim, 1.0f), slim);
+    EXPECT_TRUE(half.left.empty()) << "both mirrored: so is the blend";
+    ASSERT_EQ(half.notches.size(), 1u);
+    EXPECT_NEAR(half.notches[0].width, 0.05f, 1e-6f);
+    EXPECT_NEAR(half.down, 0.15f, 1e-6f);
+    auto widest = [](const StrandSet& out) {
+        float most = 0.0f;
+        for (std::size_t s = 0; s < out.strandCount(); ++s) {
+            const Vec3f* pts = out.strandPoints(s);
+            for (std::size_t i = 0; i < out.strandPointCount(s); ++i) most = std::max(most, std::abs(pts[i].z - pts[0].z));
+        }
+        return most;
+    };
+    OneShaft f;
+    auto op = f.propagate();
+    op->params().set("count", std::int64_t{30});
+    op->params().set("shape", featherShapeToJson(wide));
+    op->params().set("morphDesigns", nlohmann::json{{"2", {{"shape", featherShapeToJson(slim)}}}}.dump());
+    const float wideWidth = widest(*f.run(*op));
+    auto morphed = [&](float by) {
+        auto shaft = std::make_shared<StrandSet>(*f.shaft);
+        shaft->addStrandChannel(kFeatherMorphToChannel, 2.0f);
+        shaft->addStrandChannel(kFeatherMorphShapeChannel, by);
+        return widest(*f.run(*op, StrandsPtr(shaft)));
+    };
+    EXPECT_NEAR(morphed(0.0f), wideWidth, 1e-6f);
+    const float halfWidth = morphed(0.5f), slimWidth = morphed(1.0f);
+    EXPECT_LT(slimWidth, 0.6f * wideWidth);
+    EXPECT_GT(halfWidth, slimWidth + 0.2f * (wideWidth - slimWidth));
+    EXPECT_LT(halfWidth, wideWidth - 0.2f * (wideWidth - slimWidth));
+}
+
+TEST(Propagate, PlumageMorphsTowardAnotherDesign) {
+    // A shaft on a transition (featherMorphTo 2, featherMorphPlumage) grows barbs part way to
+    // design 2's: as many as between the two counts, as long as between the two lengths.
+    OneShaft f;
+    auto op = f.propagate();
+    op->params().set("count", std::int64_t{10});
+    op->params().set("length", 0.2);
+    op->params().set("morphDesigns", nlohmann::json{{"2", {{"count", 30}, {"length", 0.6}}}}.dump());
+    auto grown = [&](float by, int* barbs, float* longest) {
+        auto shaft = std::make_shared<StrandSet>(*f.shaft);
+        shaft->addStrandChannel(kFeatherMorphToChannel, 2.0f);
+        shaft->addStrandChannel(kFeatherMorphPlumageChannel, by);
+        const StrandsPtr out = f.run(*op, StrandsPtr(shaft));
+        *barbs = 0;
+        *longest = 0.0f;
+        for (std::size_t s = 0; s < out->strandCount(); ++s) {
+            if (channel(*out, "isShaft", s) > 0.5f) continue;
+            ++*barbs;
+            *longest = std::max(*longest, arcLength(out->strandPoints(s), out->strandPointCount(s)));
+        }
+    };
+    int none = 0, half = 0, all = 0;
+    float shortest = 0.0f, middle = 0.0f, longest = 0.0f;
+    grown(0.0f, &none, &shortest);
+    grown(0.5f, &half, &middle);
+    grown(1.0f, &all, &longest);
+    EXPECT_EQ(none, 2 * 10);
+    EXPECT_EQ(half, 2 * 20);
+    EXPECT_EQ(all, 2 * 30);
+    EXPECT_NEAR(middle / shortest, 2.0f, 0.15f);
+    EXPECT_NEAR(longest / shortest, 3.0f, 0.4f);  // (more barbs: one nearer the profile's peak)
+    // The shape channel alone leaves the plumage be.
+    auto shaft = std::make_shared<StrandSet>(*f.shaft);
+    shaft->addStrandChannel(kFeatherMorphToChannel, 2.0f);
+    shaft->addStrandChannel(kFeatherMorphShapeChannel, 1.0f);
+    EXPECT_EQ(f.run(*op, StrandsPtr(shaft))->strandCount(), f.run(*op)->strandCount());
+}
+
+TEST(BlendShading, MixesAnotherDesignsShadingIn) {
+    // Three strands on a transition toward design 2 (none, half, all the way), blue; their
+    // shading as design 2 gives it, red: mixed that far. Design 2's side without a look (no color
+    // channels): the default look's.
+    auto strands = std::make_shared<StrandSet>();
+    for (StrandId id = 1; id <= 3; ++id) {
+        const Vec3f root{static_cast<float>(id), 0.0f, 0.0f};
+        strands->addStrand(id, {root, root + Vec3f{0, 1, 0}}, {0.01f, 0.01f}, StrandRoot{});
+    }
+    strands->addStrandChannel(kFeatherMorphToChannel, 2.0f);
+    strands->addStrandChannel(kFeatherMorphShadingChannel, 0.0f) = {0.0f, 0.5f, 1.0f};
+    for (const char* c : {"colorR", "colorG"}) strands->addStrandChannel(c, 0.0f);
+    strands->addStrandChannel("colorB", 1.0f);
+    auto red = std::make_shared<StrandSet>(*strands);
+    *red->mutableStrandChannel("colorR") = {1.0f, 1.0f, 1.0f};
+    *red->mutableStrandChannel("colorB") = {0.0f, 0.0f, 0.0f};
+    auto op = OperatorRegistry::instance().create(op::kBlendShading);
+    op->params().set("id", std::int64_t{2});
+    EvalContext ctx;
+    StrandsPtr out = valueAs<StrandsPtr>(op->evaluate(ctx, {Value(StrandsPtr(strands)), Value(StrandsPtr(red))}));
+    ASSERT_EQ(out->strandCount(), 3u);
+    for (std::size_t s = 0; s < 3; ++s) {
+        const float w = static_cast<float>(s) * 0.5f;
+        EXPECT_NEAR(channel(*out, "colorR", s), w, 1e-6f);
+        EXPECT_NEAR(channel(*out, "colorB", s), 1.0f - w, 1e-6f);
+    }
+    // Toward another design: as it was.
+    op->params().set("id", std::int64_t{3});
+    out = valueAs<StrandsPtr>(op->evaluate(ctx, {Value(StrandsPtr(strands)), Value(StrandsPtr(red))}));
+    EXPECT_EQ(channel(*out, "colorR", 2), 0.0f);
+    // Design 2 without a look: toward the default one (not black).
+    op->params().set("id", std::int64_t{2});
+    auto plain = std::make_shared<StrandSet>(*strands);
+    for (const char* c : {"colorR", "colorG", "colorB"}) plain->removeStrandChannel(c);
+    out = valueAs<StrandsPtr>(op->evaluate(ctx, {Value(StrandsPtr(strands)), Value(StrandsPtr(plain))}));
+    EXPECT_GT(channel(*out, "colorR", 2) + channel(*out, "colorG", 2), 0.05f);
+    EXPECT_LT(channel(*out, "colorB", 2), 0.9f);
+}
+
+TEST(Propagate, ShapeNotchesPartTheVane) {
+    // A notch halfway along the right outline: a gap of its width opens there, the tips on the
+    // outline but for the notch's own gather (its barbs drawn a little in, away from it), and the
+    // vane is two splits (clumpId); no splits asked for, so nothing else gathers.
+    OneShaft f;
+    auto op = f.propagate();
+    op->params().set("count", std::int64_t{40});
+    FeatherShape shape = twoVanes();
+    shape.notches.push_back({1, 0.5f, 0.1f});
+    op->params().set("shape", featherShapeToJson(shape));
+    const FeatherOutline right(shape.right);
+    const FeatherPoint notch = right.pointAt(0.5f);
+    float outlineLength = 0.0f;
+    for (std::size_t i = 1; i < right.curve().size(); ++i) {
+        outlineLength += std::hypot(right.curve()[i][0] - right.curve()[i - 1][0], right.curve()[i][1] - right.curve()[i - 1][1]);
+    }
+    auto nearest = [&](const StrandSet& out, std::set<float>* rightClumps, std::set<float>* leftClumps, float offOutline = 1e-4f) {
+        float closest = std::numeric_limits<float>::infinity();
+        for (std::size_t s = 1; s < out.strandCount(); ++s) {
+            const bool onRight = channel(out, "side", s) > 0;
+            (onRight ? rightClumps : leftClumps)->insert(channel(out, "clumpId", s));
+            if (!onRight) continue;
+            const Vec3f tip = out.strandPoints(s)[out.strandPointCount(s) - 1];
+            EXPECT_LT(distanceToCurve(right.curve(), tip.x - 0.5f, tip.z - 1.0f), offOutline) << "tips stay on the outline";
+            closest = std::min(closest, std::hypot(tip.x - 0.5f - notch[0], tip.z - 1.0f - notch[1]));
+        }
+        return closest;
+    };
+    std::set<float> leftClumps, rightClumps;
+    const float gap = nearest(*f.run(*op), &rightClumps, &leftClumps, 0.01f);
+    EXPECT_GT(gap, 0.9f * 0.5f * 0.1f * outlineLength);
+    EXPECT_EQ(leftClumps.size(), 1u);
+    EXPECT_EQ(rightClumps.size(), 2u);
+    // Without the notch: a tip near where it was, one split a vane.
+    op->params().set("shape", featherShapeToJson(twoVanes()));
+    std::set<float> plainLeft, plainRight;
+    EXPECT_LT(nearest(*f.run(*op), &plainRight, &plainLeft), 0.5f * 0.5f * 0.1f * outlineLength);
+    EXPECT_EQ(plainRight.size(), 1u);
+    // Closed (width 0, as the designer's slider or wheel steps down to it): no gap, no split, the
+    // vane as without it.
+    FeatherShape closed = twoVanes();
+    closed.notches.push_back({1, 0.5f, 0.1f});
+    setFeatherNotchWidth(closed, 0, 0.0004f);
+    EXPECT_EQ(closed.notches[0].width, 0.0f) << "a hair's width snaps closed";
+    op->params().set("shape", featherShapeToJson(closed));
+    std::set<float> closedLeft, closedRight;
+    EXPECT_LT(nearest(*f.run(*op), &closedRight, &closedLeft), 0.5f * 0.5f * 0.1f * outlineLength);
+    EXPECT_EQ(closedRight.size(), 1u);
+}
+
+TEST(Propagate, ShapeNotchesOpenWithTheirWidth) {
+    // A notch's V opens as its width grows from 0, never all at once: with random splits too (whose
+    // gathering once jumped as the notch cut the vane) and without.
+    OneShaft f;
+    auto op = f.propagate();
+    op->params().set("count", std::int64_t{40});
+    for (const double splits : {0.0, 2.0}) {
+        op->params().set("splits", splits);
+        op->params().set("splitAmount", 0.5);
+        op->params().set("shape", featherShapeToJson(twoVanes()));
+        const StrandSet plain = *f.run(*op);
+        auto moved = [&](float width) {
+            FeatherShape shape = twoVanes();
+            shape.notches.push_back({1, 0.5f, width});
+            op->params().set("shape", featherShapeToJson(shape));
+            const StrandSet out = *f.run(*op);
+            EXPECT_EQ(out.strandCount(), plain.strandCount());
+            float most = 0.0f;
+            for (std::size_t s = 0; s < std::min(out.strandCount(), plain.strandCount()); ++s) {
+                const std::size_t n = out.strandPointCount(s);
+                most = std::max(most, (out.strandPoints(s)[n - 1] - plain.strandPoints(s)[n - 1]).length());
+            }
+            return most;
+        };
+        const float hair = moved(0.001f), some = moved(0.01f), open = moved(0.05f);
+        EXPECT_GT(open, 0.01f) << "splits " << splits << ": a V opens";
+        EXPECT_LT(hair, 0.06f * open) << "splits " << splits << ": a hair's width barely opens it";
+        EXPECT_GT(some, hair) << "splits " << splits;
+        EXPECT_LT(some, open) << "splits " << splits;
+    }
+}
+
+TEST(Propagate, ShapeDownZone) {
+    OneShaft f;
+    auto op = f.propagate();
+    FeatherShape shape = twoVanes();
+    shape.down = 0.4f;
+    op->params().set("shape", featherShapeToJson(shape));
+    op->params().set("downCount", std::int64_t{6});
+    op->params().set("down", 0.0);  // (not read: the shape's)
+    const StrandsPtr out = f.run(*op);
+    const std::vector<float>* isDown = out->strandChannel("isDown");
+    ASSERT_NE(isDown, nullptr);
+    int down = 0, vane = 0;
+    for (std::size_t s = 1; s < out->strandCount(); ++s) {
+        const float u = channel(*out, "shaftU", s);
+        if ((*isDown)[s] > 0.5f) {
+            ++down;
+            EXPECT_GT(u, 0.1f);
+            EXPECT_LT(u, 0.4f);
+        } else {
+            ++vane;
+            EXPECT_GT(u, 0.4f);
+        }
+    }
+    EXPECT_EQ(down, 12);
+    EXPECT_EQ(vane, 20);
+    bool declared = false;
+    for (const ChannelWrite& w : op->channelWrites()) declared = declared || w.name == "isDown";
+    EXPECT_TRUE(declared);
+}
+
+TEST(Propagate, ShapeThatIsNotAShapeIsAnError) {
+    OneShaft f;
+    auto op = f.propagate();
+    op->params().set("shape", std::string(R"({"left": 3})"));
+    EXPECT_THROW(f.run(*op), GraphError);
 }
 
 }  // namespace

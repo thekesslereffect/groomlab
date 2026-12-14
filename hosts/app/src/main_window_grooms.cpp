@@ -3,6 +3,7 @@
 // each on its own scalp, one active; the others drawn as plain strands and their scalps; the
 // Groom Tools' Outliner tab; Save writing them all into one file.
 #include "card_atlas_window.h"
+#include "feather_designer_window.h"
 #include "main_window_internal.h"
 
 #include <filesystem>
@@ -324,6 +325,7 @@ void MainWindow::refreshOutliner() {
     for (const OutlinerPanel::Entry& e : entries) names << e.name;
     groomTools_->setGrooms(names, activeGroom_);
     if (cardAtlasWindow_ && cardAtlasWindow_->isVisible()) cardAtlasWindow_->refresh();  // its blocks are the grooms
+    if (featherDesignerWindow_ && featherDesignerWindow_->isVisible()) featherDesignerWindow_->refresh();  // the open groom's nodes
 }
 
 void MainWindow::writeDocument(const std::string& path) {

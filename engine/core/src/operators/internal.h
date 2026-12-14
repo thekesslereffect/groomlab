@@ -399,4 +399,8 @@ ScatteredSpots scatterSpots(const ScalpMesh& rest, double density, std::uint64_t
 void relaxSpots(std::vector<StrandRoot>& roots, const ScalpMesh& rest, float spacing,
                 const std::function<bool(const StrandRoot&)>& allowed);
 
+// What a Merge gives the side of `out` (a then b, a.append(b)) that lacks the other's look: the
+// pigment channels' defaults and its own color (as HairColor's default look), not a black zero.
+void fillMissingLook(const StrandSet& a, const StrandSet& b, StrandSet& out);
+
 }  // namespace groomlab

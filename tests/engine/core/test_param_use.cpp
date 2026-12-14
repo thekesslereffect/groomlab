@@ -117,6 +117,8 @@ bool fits(PortType port, const Value& v) {
     case PortType::Field: return valueAs<FieldPtr>(v) != nullptr;
     case PortType::Curve: return valueAs<CurvePtr>(v) != nullptr;
     case PortType::Curves: return valueAs<StrandsPtr>(v) != nullptr || valueAs<GuidesPtr>(v) != nullptr;
+    case PortType::FeatherDesign: return valueAs<FeatherDesignPtr>(v) != nullptr;
+    default: break;
     }
     return false;
 }
@@ -358,11 +360,14 @@ TEST(ParamUse, EveryDeclaredParamIsReadWhereItShows) {
         std::vector<std::pair<State, std::set<std::string>>> runs;  // each state and what it read
         std::size_t ran = 0;
         for (const Instance& inst : instances) {
-            // The input states: as the preset links them, then each optional input flipped.
-            std::vector<std::vector<Value>> inputStates = {inst.inputs};
+            // The input states: as the preset links them, then each optional input flipped. (A node
+            // whose inputs its params set, Grow Feathers': as many as the prototype's.)
+            std::vector<Value> linked = inst.inputs;
+            linked.resize(ports.size());
+            std::vector<std::vector<Value>> inputStates = {linked};
             for (std::size_t slot = 0; slot < ports.size(); ++slot) {
                 if (!ports[slot].optional) continue;
-                std::vector<Value> flipped = inst.inputs;
+                std::vector<Value> flipped = linked;
                 if (flipped[slot].index() != 0) {
                     flipped[slot] = Value{};
                 } else {

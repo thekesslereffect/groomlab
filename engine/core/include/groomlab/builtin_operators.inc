@@ -84,8 +84,12 @@ GROOMLAB_OPERATOR_ELSEWHERE(GuideCache)  // Guides -> Guides, posed from an Alem
 GROOMLAB_OPERATOR(DriveGuides)           // Curves -> Curves (posed by rigged driver curves: externals "drivers", "driverBind": drive_guides.h)
 GROOMLAB_OPERATOR(SkinResponse)          // Curves -> Curves (risen, laid down and parted by the skin's squash and stretch: external "scalpPose")
 // [feathers]
+GROOMLAB_OPERATOR(GrowFeathers)          // Curves (shafts) + FeatherDesign (each design) -> Strands (each shaft grows its design)
 GROOMLAB_OPERATOR(Propagate)             // Curves (shafts) -> Strands (barbs grown off each shaft: feathers)
 GROOMLAB_OPERATOR(Plume)                 // Strands (feathers) (+ Mesh collider) -> Strands (laid over one another and off the body)
+GROOMLAB_OPERATOR(PickDesign)            // Curves (shafts) -> Strands (each shaft's featherDesign: the design it grows)
+GROOMLAB_OPERATOR(KeepDesign)            // Curves (shafts) -> Strands (the shafts of one feather design)
+GROOMLAB_OPERATOR(BlendShading)          // Strands + Strands (their shading as another design's) -> Strands (mixed on a transition)
 // [color]
 GROOMLAB_OPERATOR(HairColor)             // Strands -> Strands (melanin, linear RGB and highlight channels)
 GROOMLAB_OPERATOR(Bands)                 // Strands -> Strands (bands of another pigment along each hair: fur)

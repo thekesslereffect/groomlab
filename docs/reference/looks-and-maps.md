@@ -87,7 +87,10 @@ so the viewport, the app, Arnold (`hair_color`, varying), the cards' Color bake 
   `vaneTipU`, `vaneTipV`: the feather laid flat, see [Feathers](feathers-braids-scales.md#feathers)), so a bar crosses many barbs, each
   at its own place along the barb. Across the vane, `side x v` is divided by 3 (`kVaneAspect`, a
   typical feather's length over its half-width) before a shape is drawn, so shapes keep their
-  proportions on such a feather. `bars` (straight across, tilted by `angle` degrees) and
+  proportions on such a feather. `bars` (along the lines the feather grew along: a feather grows
+  tip first, each barb from its tip in to the shaft, so a bar laid down while it grew is a chevron
+  along the barbs, its point to the tip, whatever the outline, angle or curl; `angle` degrees tilts
+  it more, mirrored on the two vanes, as real bars are) and
   `chevrons` (a V mirrored across the shaft, its arms at `angle`): `count` per feather length,
   `width` the share of each period; `spots`: one in every cell of a grid `count` cells a feather
   length, moved within its cell, `width` across; `fringe`: the vane's edge, the last `width` of
@@ -110,18 +113,24 @@ so the viewport, the app, Arnold (`hair_color`, varying), the cards' Color bake 
 - **Iridescence** (structural color, angle-dependent). FeatherColor's `iridescence` (0-1; mappable, per point;
   where: `iridescenceOn` `all`, `leftVane`, `rightVane`, or where the feather pattern is,
   `pattern`, or is not, `notPattern`) writes the per-point `iridescence` channel; the shading
-  mixes the fiber's color and its highlight's tint toward `iridescenceColor` with its hue turned
+  mixes the highlight's tint (the R lobe's) toward `iridescenceColor` with its hue turned
   by `iridescenceShift` turns times `1 - |V . N|` (N: the strand's normal, its vane's on a
   feather, Propagate's `vaneNormalX/Y/Z`, else the scalp's at the root, leaned along the strand as
-  the viewport's strand frames are), `iridescentTint`. The viewport's strand
-  and card fragments (`groomLabHairColor`, `groomLabCardColor`: the amount in the colors' alpha
-  past 1, the view and normal routed through pass-throughs, both APIs), the app's hair shader
-  (both shading paths: the per-point colors texture's alpha) and Arnold all shade it; the node's
-  color and shift are the first iridescent FeatherColor's making the output
-  (`GroomSession::hairLook`). Arnold: `create_hair_shader` builds the approximation the
+  the viewport's strand frames are), `iridescentTint`. The highlight only: the fiber keeps its
+  own color, as a real iridescent feather's dark melanin barbules do (the color lives in the
+  sheen and is gone off the highlight's angle), so put it over a dark, high-melanin base. The
+  viewport's GroomLab hair, the app's hair shader (both shading paths: the per-point colors
+  texture's alpha), Arnold and Blender tint the highlight alone. Maya's hair tube graph
+  (displayHairShading off, and the scales) has one color for its diffuse and its highlight both,
+  so its strand and card fragments (`groomLabHairColor`, `groomLabCardColor`: the amount in the
+  colors' alpha past 1, the view and normal routed through pass-throughs, both APIs) still mix
+  that color toward the tint. The node's color and shift are the first iridescent
+  FeatherColor's making the output (`GroomSession::hairLook`). Arnold: `create_hair_shader` builds the approximation the
   translator can drive, a ramp of five keys of the tint on `|Rd . root_normal|` (`aiStateVector`
-  Rd, the `root_normal` user data, `aiDot`, `aiAbs`, `aiRampRgb`), mixed into `baseColor` and
-  `specularTint` by the `iridescence` user data (`blendColors`); it takes the normal unleaned
+  Rd, the `root_normal` user data, `aiDot`, `aiAbs`, `aiRampRgb`), mixed into `specularTint`
+  (not `baseColor`) by the `iridescence` user data (`blendColors`). Blender's material adds a
+  reflection-only Hair BSDF in the ramp's color by the `iridescence` attribute over Principled
+  Hair (whose own highlight cannot be tinted). Arnold's network takes the normal unleaned
   and a linear ramp between the keys (`Rd` is each ray's own direction, reflections' too), so it
   lands within a few hue degrees of the viewport face-on and edge-on and drifts a little between.
   Colors given as RGB (bands, patterns, tips) render lighter and less saturated in Arnold than
@@ -134,7 +143,7 @@ so the viewport, the app, Arnold (`hair_color`, varying), the cards' Color bake 
   `kUnderMixChannel`; all four or none; 0 off a feather). The shading mixes the fiber's color
   toward the under color by `underMix` x `undersideWeight(V . N)` (`hair_color.h`: 1 below the
   vane, 0 above, a smoothstep across `kUndersideBand` 0.1 of V . N; N the root normal as the
-  iridescence takes it), before the iridescence. The app's hair shader (both paths: the
+  iridescence takes it). The app's hair shader (both paths: the
   per-point `underTexture`), the Maya viewport's GroomLab hair (technique `HairColoredUnder`: the
   underside packed into a bitangent stream), Arnold (`create_hair_shader`: `aiStateVector` Rd .
   `root_normal` through an `aiRange` smoothstep, times the `under_mix` user data, a `blendColors`

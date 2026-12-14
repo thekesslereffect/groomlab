@@ -295,8 +295,12 @@ def _draw():
 
 
 def over(context, event):
-    """Whether the event's pointer is over the GroomLab window, or a press in it is still going on:
-    the GroomLab brush (a modal operator, ahead of the gizmo) passes such events on to it."""
+    """Whether the event's pointer is over the GroomLab window (or the Feather Designer:
+    feather_window.over), or a press in it is still going on: the GroomLab brush (a modal operator,
+    ahead of the gizmo) passes such events on to it."""
+    from . import feather_window
+    if feather_window.over(context, event):
+        return True
     if not state.shown:
         return False
     if state.interaction is not None:

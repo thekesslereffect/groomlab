@@ -102,6 +102,7 @@ BINDINGS = {
     "cards.bakeMaps": ("groomlab.cards_bake", {}),
     "cards.bakeScalp": ("groomlab.cards_bake_scalp", {}),
     "node.bakeToGuides": ("groomlab.bake_to_guides", {}),
+    "featherDesigner.open": ("groomlab.feather_designer", {}),  # (feather_window.py)
     "import.alembicCurves": ("groomlab.import_alembic_curves", {}),
     "help.docs": ("wm.url_open", {"url": DOCS_URL}),
     # GroomLab > Theme (themes.py): the themes listed by menus.json's "themes" generator.

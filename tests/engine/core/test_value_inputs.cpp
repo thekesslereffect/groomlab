@@ -102,7 +102,7 @@ TEST(ValueInputs, EveryParamTakesAPort) {
     std::cout << "\n";
     for (const std::string& n : none) {
         EXPECT_TRUE(n == "Compound.definition" || n == "Script.definition" || n == "Input.name" || n == "Input.type" || n == "Value.kind" ||
-                    n == "Expression.output" || n == "Map.map")
+                    n == "Expression.output" || n == "Map.map" || n == "GrowFeathers.designs")  // (how many design inputs it has)
             << n << " cannot be an input";
     }
     // And a graph exposes them all (but a param named as one of the node's own inputs).

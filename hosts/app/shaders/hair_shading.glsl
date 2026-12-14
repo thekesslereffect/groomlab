@@ -114,39 +114,38 @@ struct HairPoint {
 // The fiber's color: the pigment's absorption (eumelanin and pheomelanin at 6.6 x melanin^2 as
 // aiStandardHair renders them: hair_bsdf.glsl's hairMelaninSigma, core's hairMelaninAbsorption)
 // times the dye, or the groom's RGB channels as Arnold's base color over no melanin (absorbed as
-// Arnold absorbs it, hairColorSigma: the hair looks the color picked); the structural color mixed
-// in (setting the R lobe's tint, specularTint).
+// Arnold absorbs it, hairColorSigma: the hair looks the color picked); the structural color sets
+// the R lobe's tint only (specularTint), the fiber keeping its own color.
 vec3 fiberColor(HairPoint h) {
     float pigment = mat0.w;
-    // Structural color (FeatherColor's iridescence, the point's share of it): the fiber's color and its
-    // highlight's tint go toward it, its hue turned as the view leaves the strand's normal (the
-    // root's, leaned along the strand as the viewport's strand frames lean it: a feather's vane),
-    // face-on its own, edge-on turned by the whole shift.
+    // Structural color (FeatherColor's iridescence, the point's share of it): the highlight's tint
+    // goes toward it, its hue turned as the view leaves the strand's normal (the root's, leaned
+    // along the strand as the viewport's strand frames lean it: a feather's vane), face-on its own,
+    // edge-on turned by the whole shift. The fiber's color stays its own, as a real iridescent
+    // feather's dark barbules do: the color lives in the sheen.
     float iridescent = clamp(h.pigment.z, 0.0, 1.0);
-    vec3 tint = vec3(1.0);
     specularTint = vec3(1.0);
     if (iridescent > 0.0) {
         vec3 up = normalize(h.rootNormal);
         vec3 leaned = up - h.T * (0.5 * dot(up, h.T));
         vec3 normal = dot(leaned, leaned) > 1e-8 ? normalize(leaned) : up;
-        tint = hairHue(iridescence.rgb, iridescence.w * (1.0 - abs(dot(h.V, normal))));
+        vec3 tint = hairHue(iridescence.rgb, iridescence.w * (1.0 - abs(dot(h.V, normal))));
         specularTint = mix(vec3(1.0), tint, iridescent);
     }
     // FeatherColor's underside: the vane seen from below (the view against the root normal) shows
-    // the under color, by the point's mix (Arnold's underside network, before the iridescence's).
+    // the under color, by the point's mix (Arnold's underside network).
     float under = h.under.a > 0.0 ? h.under.a * hairUndersideWeight(dot(h.V, normalize(h.rootNormal))) : 0.0;
     vec3 color;
     if (pigment > 0.5 && pigment < 1.5) {
-        // The RGB (the underside's mixed in) with the structural color mixed in (Arnold's base
-        // color: the iridescence network's mix), absorbed as aiStandardHair absorbs its base color.
+        // The RGB (the underside's mixed in: Arnold's base color), absorbed as aiStandardHair
+        // absorbs its base color.
         vec3 rgb = mix(h.rgb, h.under.rgb, under);
-        color = hairFiberColor(hairColorSigma(mix(rgb, tint, iridescent), rgbLook.x), vec3(1.0));
+        color = hairFiberColor(hairColorSigma(rgb, rgbLook.x), vec3(1.0));
     } else {
         float melanin = pigment < 0.5 ? h.pigment.x : clamp(mat0.x + mat0.z * (h.random * 2.0 - 1.0), 0.0, 1.0);
         float redness = pigment < 0.5 ? h.pigment.y : mat0.y;
         color = hairFiberColor(hairMelaninSigma(melanin, redness), dye.rgb);
         if (under > 0.0) color = mix(color, hairFiberColor(hairColorSigma(h.under.rgb, rgbLook.x), vec3(1.0)), under);
-        if (iridescent > 0.0) color = mix(color, hairFiberColor(hairColorSigma(tint, rgbLook.x), vec3(1.0)), iridescent);
     }
     return clamp(color, vec3(1e-4), vec3(1.0));
 }

@@ -162,9 +162,9 @@ own shading group, run `groomlab.assign_shading_group(groom, sg)`.
 - **Opacity:** a **RenderData** node sets `opacity` times `opacityProfile` (root to tip), with
   `opacityRandom` per strand. When any point is below 1, the curves are exported with
   `opaque` off so Arnold evaluates the shader's opacity.
-- **Iridescence** (FeatherColor): Create Hair Shader adds a small network that mixes in the
-  iridescent color by the angle between the camera and each strand's root normal, close to the
-  viewport result.
+- **Iridescence** (FeatherColor): Create Hair Shader adds a small network that tints the
+  highlight (the specular tint, not the base color) toward the iridescent color by the angle
+  between the camera and each strand's root normal, close to the viewport result.
 - **Underside** (FeatherColor): Create Hair Shader adds a network that switches to the
   `under_color` user data where the camera sees a vane from below (the camera ray against
   `root_normal`), by `under_mix`. See [Color patterns](/docs/color-patterns#underside).

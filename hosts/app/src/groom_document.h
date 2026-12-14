@@ -837,8 +837,8 @@ public:
     // ColliderMesh of that name: the graph left alone (*made its name).
     std::string addCollider(const std::string& meshName, std::string* made = nullptr);
     // Feathers, every host's (graph_inserts.h insertFeathers): each design a preset's feather
-    // Compound ((name, the preset's JSON): feathers_<design>), several sharing the shafts through a
-    // Split (`weights` their shares, empty: equal), merged with the hair before the output.
+    // Compound ((name, the preset's JSON): feathers_<design>), a Feather Design node each wired into one Grow Feathers node
+    // (`weights` their shares, empty: equal), merged with the hair before the output.
     // `source` "scatter": a new Scatter shaped by the guides; "guides": guide group `group` (made
     // when missing), each of its guides a hand-placed feather; "node" or "node.output": what a node
     // gives. *made the first design's node.
@@ -848,6 +848,31 @@ public:
     // feather design), in the graph's order; a "feathers" group the graph does not read yet too
     // (Maya's feather_guide_groups).
     std::vector<std::string> featherGuideGroups();
+    // The Feather Designer (feather_designer_window.h): the graph's Grow Feathers nodes, a node's
+    // designs (none: not one), and their edits (graph_inserts.h), each one undo step; "" or why
+    // it was refused. A design added is a preset's feather ((name, the preset's JSON), fitted to
+    // the scalp as Add > Feathers fits it); *made / *given the name it got in the node.
+    std::vector<std::string> featherDesignsNodes() const;
+    // The Grow Feathers node Feather Design node `design` is wired into ("" none).
+    std::string featherDesignGrower(const std::string& design) const;
+    // (`settings`: the node's pickBy, channel, seed.)
+    std::vector<FeatherDesignSlot> featherDesignsIn(const std::string& node, FeatherDesignsSettings* settings = nullptr) const;
+    // How long node `node`'s shafts are: the Feather Designer's preview grows on a shaft this long
+    // (graph_inserts.h featherShaftLength).
+    double featherShaftLength(const std::string& node) const;
+    std::string setFeatherDesignShape(const std::string& node, const std::string& design, const std::string& shapeJson);
+    std::string addFeatherDesign(const std::string& node, const std::string& design, const std::string& presetJson, double weight = 1.0,
+                                 std::string* made = nullptr);
+    std::string removeFeatherDesign(const std::string& node, const std::string& design);
+    std::string renameFeatherDesign(const std::string& node, const std::string& design, const std::string& newName,
+                                    std::string* given = nullptr);
+    std::string setFeatherDesignWeight(const std::string& node, const std::string& design, double weight);
+    // A part's control of a design (feather_designs.h featherDesignControls) set to `valueJson`;
+    // the design started from preset `preset` (its JSON), its drawing and groups kept.
+    std::string setFeatherDesignValue(const std::string& node, const std::string& design, const std::string& control,
+                                      const std::string& valueJson);
+    std::string startFeatherDesignFrom(const std::string& node, const std::string& design, const std::string& preset,
+                                       const std::string& presetJson);
     // A Braid node after the Interpolate, its paths guide group `group` (made when missing; draw the
     // paths in it with the Draw tool): every host's (graph_inserts.h insertBraid). `style` one of
     // braidStyles().
