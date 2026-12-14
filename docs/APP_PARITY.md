@@ -195,7 +195,7 @@ labels, search words and number decimals come from the core (`node_catalog.h`, t
 | Show a map on guides / strands / scalp, the scalp channel | Show on | present: on the scalp, and as strand colors (color set mode); on the guides: partial |
 | The map on the scalp shaded (lit, issue #179) | Shaded | present: a vertex map lit; a texture map's image unlit |
 | A param named by a list's item (Scales' share of each prototype: its row labelled by the prototype's name, paramListLabel) | the prototype's name | present |
-| Place scales by hand (issue #181) | Place Scales | missing: the placed scales draw, save and clear (Clear Placed Scales); no tool to place them yet |
+| Place scales by hand (issue #181) | Place Scales | done: the brush mode's mouse places them (the core's ScalePlacingTool, the editor's placingOverlay); Clear Placed Scales |
 | "Read by" (the params reading a map) | the line | missing |
 | Map view while painting, restored after | automatic | partial: the painted map stays shown on the scalp |
 

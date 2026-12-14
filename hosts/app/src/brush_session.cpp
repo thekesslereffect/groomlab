@@ -55,6 +55,7 @@ constexpr const char* kFreezeTool = "freeze";
 }  // namespace
 
 void BrushSession::setTool(const std::string& id) {
+    stopPlacingScales();  // (a brush picked: Place Scales ends)
     // Every host's pick of a tool (the editor's pickTool, tool_settings.h): Freeze sets Paint's
     // settings aside and gives them back.
     if (tool_.settings.tool == BrushToolSettings::Tool::Roots && id != "roots" && id != kFreezeTool) {
@@ -155,12 +156,40 @@ void BrushSession::guard(const char* what, const std::function<void()>& fn) {
     }
 }
 
+void BrushSession::startPlacingScales(const std::string& node) {
+    if (tool_.stroking()) tool_.cancel(host_.get());
+    placer_.cancel();
+    placing_ = node;
+    clearHover();
+}
+
+void BrushSession::stopPlacingScales() {
+    if (placing_.empty()) return;
+    placer_.cancel();
+    placing_.clear();
+    clearHover();
+}
+
 bool BrushSession::press(const QPointF& at, float pressure, unsigned modifiers) {
     if (!host_ || !view_.projection.valid()) {
         error_ = host_ ? "no view to brush in" : "no groom open to brush";
         return false;
     }
     const std::array<float, 2> p = port(at);
+    if (!placing_.empty()) {
+        // Place Scales: its press on the skin under the cursor (Ctrl: removing); off the skin, none.
+        std::string placed;
+        const MeshPtr scalp = host_->scalp();
+        error_.clear();
+        if (!document_ || !placingSettingsOf(document_->graph().dump(), placing_, &placed, &placingSettings_)) {
+            error_ = "Place Scales: its Scales node " + placing_ + " is gone";
+            stopPlacingScales();
+            return false;
+        }
+        if (scalp) guard("place scales", [&] { placer_.press(view_, *scalp, p[0], p[1], (modifiers & kStrokeCtrl) != 0); });
+        showPlacing(at);
+        return error_.empty();
+    }
     pressIndex_ = document_ ? document_->undoIndex() : 0;
     pressText_ = document_ ? document_->undoText() : std::string();
     guard("press", [&] { tool_.press(*host_, view_, p[0], p[1], pressure, modifiers); });
@@ -171,12 +200,39 @@ bool BrushSession::press(const QPointF& at, float pressure, unsigned modifiers) 
 void BrushSession::move(const QPointF& at, float pressure) {
     if (!host_) return;
     const std::array<float, 2> p = port(at);
+    if (!placing_.empty()) {
+        const MeshPtr scalp = host_->scalp();
+        if (scalp && placer_.active()) guard("place scales", [&] { placer_.drag(view_, *scalp, p[0], p[1]); });
+        showPlacing(at);
+        return;
+    }
     guard("drag", [&] { tool_.drag(*host_, view_, p[0], p[1], pressure); });
     rebuildOverlay(at, false);
 }
 
 StrokeRelease BrushSession::release() {
     if (!host_) return StrokeRelease::None;
+    if (!placing_.empty()) {
+        // The node's `placed` param after the stroke, set as one undo step (nothing changed: none).
+        if (!placer_.active()) return StrokeRelease::None;
+        const MeshPtr scalp = host_->scalp();
+        std::string placed;
+        PlacingSettings settings;
+        if (!scalp || !document_ || !placingSettingsOf(document_->graph().dump(), placing_, &placed, &settings)) {
+            placer_.cancel();
+            return StrokeRelease::None;
+        }
+        const bool removing = placer_.removing();
+        std::string next;
+        guard("place scales", [&] { next = placer_.release(*scalp, placed, settings); });
+        if (next.empty()) {
+            if (removing && error_.empty()) host_->warn("Place Scales: no placed scale there to remove");
+            return StrokeRelease::None;
+        }
+        const std::string error = document_->setParam(placing_, "placed", next, true);
+        if (!error.empty()) error_ = "Place Scales: " + error;
+        return StrokeRelease::Stroke;
+    }
     StrokeRelease released = StrokeRelease::None;
     guard("release", [&] { released = tool_.release(*host_, view_); });
     return released;
@@ -206,6 +262,7 @@ bool BrushSession::committedSincePress() const {
 
 void BrushSession::cancel() {
     if (tool_.stroking()) tool_.cancel(host_.get());
+    placer_.cancel();
 }
 
 bool BrushSession::stroke(const std::vector<QPointF>& points, float pressure, unsigned modifiers) {
@@ -241,6 +298,10 @@ void BrushSession::hover(const QPointF& at) {
         clearHover();
         return;
     }
+    if (!placing_.empty()) {
+        showPlacing(at);
+        return;
+    }
     rebuildOverlay(at, !tool_.stroking());
 }
 
@@ -273,6 +334,22 @@ void BrushSession::showBox(const QPointF& a, const QPointF& b) {
     bool ok = true;
     for (std::size_t k = 0; k < 5 && ok; ++k) ok = atTargetDepth(pixels[k], corners[k]);
     if (ok) appendColoredLine(overlay_, corners, {0.9f, 0.9f, 0.9f});
+    ++overlayVersion_;
+}
+
+void BrushSession::showPlacing(const QPointF& at) {
+    // Every world-drawing host's (the editor's placingOverlay): the placed scales' bases, the
+    // footprint the stroke would place, a removing stroke's reach.
+    (void)at;
+    overlay_ = DisplayGeometry();
+    overlay_.overlay = true;
+    ringValid_ = false;
+    const MeshPtr scalp = host_ ? host_->scalp() : nullptr;
+    std::string placed;
+    PlacingSettings settings;
+    if (scalp && document_ && placingSettingsOf(document_->graph().dump(), placing_, &placed, &settings)) {
+        overlay_ = placingOverlay(placer_, *scalp, placed, placer_.active() ? placingSettings_ : settings, view_);
+    }
     ++overlayVersion_;
 }
 

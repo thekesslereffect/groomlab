@@ -35,6 +35,7 @@
 #include "param_panel.h"
 #include "theme.h"
 #include "tube_panel.h"
+#include "viewport.h"
 
 #include "groomlab/graph_controls.h"
 #include "groomlab/graph_edit.h"
@@ -88,6 +89,51 @@ void AppActions::addGraphBindings(ui::Bindings& b, MainWindow& w) {
                              },
                              [m, selected](const json&) { return m->document_ && !selected().empty() && m->document_->sculptTarget() == selected(); },
                              nodeOn};
+    // To Mesh's UVs (issue #182): one more attribute to order the UDIMs by (the core's
+    // addedUdimAttributes: 0 at the most), one undo step.
+    b["mesh.addUdimAttribute"] = {run([m, selected] {
+                                      const std::string node = selected();
+                                      if (!m->document_ || node.empty()) return;
+                                      const json params = {{"uvMode", m->document_->paramOrDefault(node, "uvMode")},
+                                                           {"udimAttributes", m->document_->paramOrDefault(node, "udimAttributes")}};
+                                      const int next = addedUdimAttributes(params);
+                                      if (next <= 0) return;
+                                      const std::string error = m->document_->setParam(node, "udimAttributes", next, true);
+                                      if (!error.empty()) m->report(qs(error));
+                                      else m->graphEdited();
+                                  }),
+                                  {}, nodeOn};
+    // Scales placed by hand (issue #181): Place Scales, the brush mode's mouse placing them on the
+    // selected Scales node (BrushSession::startPlacingScales, the core's ScalePlacingTool), on until
+    // clicked again, a brush picked or the brush mode left; Clear Placed Scales (one undo step).
+    b["scales.place"] = {[m, selected](const json&, bool on) {
+                             const std::string node = selected();
+                             if (!m->document_ || node.empty()) return;
+                             if (on) {
+                                 m->viewport_->setToolMode(Viewport::ToolMode::Brush);
+                                 m->brush_.startPlacingScales(node);
+                                 m->notify(QObject::tr("Place Scales on %1: drag on the skin (its length and turn), click for "
+                                                       "another like it, Ctrl+click or Ctrl+drag removes; Esc ends it")
+                                               .arg(qs(node)));
+                             } else {
+                                 m->brush_.stopPlacingScales();
+                                 m->viewport_->setToolMode(Viewport::ToolMode::Camera);
+                             }
+                             m->viewport_->refreshOverlay();
+                         },
+                         [m, selected](const json&) {
+                             return m->viewport_->toolMode() == Viewport::ToolMode::Brush && !selected().empty() &&
+                                    m->brush_.placingScales() == selected();
+                         },
+                         nodeOn};
+    b["scales.clearPlaced"] = {run([m, selected] {
+                                   const std::string node = selected();
+                                   if (!m->document_ || node.empty()) return;
+                                   const std::string error = m->document_->setParam(node, "placed", "[]", true);
+                                   if (!error.empty()) m->report(qs(error));
+                                   else m->graphEdited();
+                               }),
+                               {}, nodeOn};
     // A Sculpt node's strokes dropped (one undo step); a value names the node (a list's row).
     b["sculpt.clearEdits"] = {[m, selected, str](const json& value, bool) {
                                   const std::string node = value.is_string() ? str(value) : selected();

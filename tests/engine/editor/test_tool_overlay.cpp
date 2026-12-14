@@ -68,3 +68,38 @@ TEST(ToolOverlay, APickOfNothingSoloesOnlyAPlainOne) {
     EXPECT_FALSE(pickSoloes({}, SelectMode::Add));
     EXPECT_TRUE(pickSoloes({3}, SelectMode::Toggle));
 }
+
+// Place Scales' overlay (every world-drawing host's): a cross at each placed base, the footprint
+// while placing, the removing stroke's circle with the bases it takes in red.
+TEST(ToolOverlay, PlacingScalesDrawsTheBasesTheFootprintAndTheRemovingReach) {
+    const MeshPtr plane = test::makePlane(8, 4.0f);
+    ToolView view;  // (seen from above, a pixel a hundredth of a unit: no projection, the crosses' fallback size)
+    view.hostRay = [](float x, float y, Vec3f& origin, Vec3f& direction) {
+        origin = {x / 100.0f, 10.0f, 4.0f - y / 100.0f};
+        direction = {0, -1, 0};
+        return true;
+    };
+    view.hostCamera = [](Vec3f& eye, Vec3f& look, bool& ortho) {
+        eye = {2, 10, 2};
+        look = {0, -1, 0};
+        ortho = true;
+        return true;
+    };
+    PlacingSettings settings;
+    ScalePlacingTool tool;
+    EXPECT_TRUE(placingOverlay(tool, *plane, "[]", settings, view).positions.empty()) << "idle, nothing placed";
+    ASSERT_TRUE(tool.press(view, *plane, 200, 300, false));
+    tool.drag(view, *plane, 300, 300);
+    const DisplayGeometry footprint = placingOverlay(tool, *plane, "[]", settings, view);
+    EXPECT_EQ(footprint.positions.size(), (5u + 2u) * 3u) << "the outline (closed) and the spine";
+    EXPECT_TRUE(footprint.overlay);
+    const std::string placed = tool.release(*plane, "[]", settings);
+    ASSERT_FALSE(placed.empty());
+    EXPECT_EQ(placingOverlay(tool, *plane, placed, settings, view).positions.size(), 4u * 3u) << "a cross at the base";
+    ASSERT_TRUE(tool.press(view, *plane, 202, 301, true));
+    const DisplayGeometry removing = placingOverlay(tool, *plane, placed, settings, view);
+    EXPECT_EQ(removing.positions.size(), (4u + 33u) * 3u) << "the cross and the reach";
+    ASSERT_FALSE(removing.colors.empty());
+    EXPECT_FLOAT_EQ(removing.colors[0], 1.0f);
+    EXPECT_LT(removing.colors[1], 0.3f) << "the base it takes in red";
+}

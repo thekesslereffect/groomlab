@@ -1526,6 +1526,130 @@ class GROOMLAB_OT_graph_scales_clear_placed(_NodeOp):
         return {"FINISHED"}
 
 
+# Place Scales (issue #181): the Scales node each groom places on (scalp object name -> node name),
+# while its modal tool runs; a name in _PLACING_STOP ends it at its next event.
+PLACING = {}
+_PLACING_STOP = set()
+
+
+def placing_on(scalp, node_name):
+    """Whether Place Scales runs on Scales node `node_name` of `scalp` (its button shows checked)."""
+    return scalp is not None and PLACING.get(scalp.name) == node_name
+
+
+class GROOMLAB_OT_graph_scales_place(_NodeOp):
+    """Place scales one at a time on the skin with a crosshair: drag right or left to draw one (its length, the way it points), up or down to turn it about its base; a click places another like the last drag; Ctrl+click removes the nearest placed scale, Ctrl+drag the ones along it. Kept on the Scales node (one undo step each). Esc, right-click or the button again ends it"""
+    bl_idname = "groomlab.graph_scales_place"
+    bl_label = "Place Scales"
+    action_id = "scales.place"
+
+    def invoke(self, context, event):
+        # The core's ScalePlacingTool through the helper (place_scales_*): every press, drag and
+        # release of the left button over a 3D view places (or with Ctrl removes); the overlay
+        # (the placed bases, the footprint, a removing stroke's reach) is the editor's placingOverlay.
+        scalp = _ge().context_groom(context)
+        node = _node(context, self.node)
+        if scalp is None or node is None or node.gl_type != "Scales":
+            self.report({"WARNING"}, "Pick a Scales node of a groom")
+            return {"CANCELLED"}
+        if PLACING.get(scalp.name) == node.gl_name:  # (the button again: off)
+            _PLACING_STOP.add(scalp.name)
+            from . import display
+            display.redraw()
+            return {"FINISHED"}
+        try:
+            from . import tool_ops
+            if context.scene.groomlab_tools.tool:
+                tool_ops.stop_tool(context)  # (the brushes' tool and this one never run together)
+        except Exception:  # noqa: BLE001 - a tool already gone
+            pass
+        _PLACING_STOP.discard(scalp.name)
+        PLACING[scalp.name] = node.gl_name
+        self.scalp_name, self.node_name, self.stroking = scalp.name, node.gl_name, False
+        context.window_manager.modal_handler_add(self)
+        context.window.cursor_modal_set("CROSSHAIR")
+        from . import tools
+        tools.status(context.scene, "Place Scales on %s: drag on the skin (its length and turn), click for another "
+                                    "like it, Ctrl+click or Ctrl+drag removes; Esc ends it" % node.gl_name)
+        return {"RUNNING_MODAL"}
+
+    def finish(self, context, scalp):
+        from . import display, tools
+        PLACING.pop(self.scalp_name, None)
+        _PLACING_STOP.discard(self.scalp_name)
+        if scalp is not None:
+            try:
+                r = tools.call(scalp, "place_scales_cancel")
+                display.take_overlay(scalp, r.get("overlay"), None)
+            except HelperError:
+                pass
+        try:
+            context.window.cursor_modal_restore()
+        except Exception:  # noqa: BLE001 - the window already gone
+            pass
+        tools.status(context.scene, "")
+        display.redraw()
+        return {"FINISHED"}
+
+    def call(self, context, scalp, cmd, **args):
+        from . import display, tools
+        try:
+            r = tools.call(scalp, cmd, node=self.node_name, **args) if cmd in ("place_scales_begin", "place_scales_hover") \
+                else tools.call(scalp, cmd, **args)
+        except HelperError as e:
+            tools.status(context.scene, e.message)
+            return None
+        display.take_overlay(scalp, r.get("overlay"), None)
+        display.redraw(viewport_only=True)
+        return r
+
+    def modal(self, context, event):
+        from . import tool_ops, tools
+        scalp = bpy.data.objects.get(self.scalp_name)
+        if scalp is None or self.scalp_name in _PLACING_STOP or PLACING.get(self.scalp_name) != self.node_name \
+                or context.mode != "OBJECT" or context.scene.groomlab_tools.tool:  # (a brush picked: it ends)
+            return self.finish(context, scalp)
+        kind, value = event.type, event.value
+        if kind in ("ESC", "RIGHTMOUSE") and value == "PRESS":
+            if self.stroking:
+                self.stroking = False
+                self.call(context, scalp, "place_scales_cancel")
+                PLACING[self.scalp_name] = self.node_name  # (cancel cleared the helper's: placing goes on)
+                return {"RUNNING_MODAL"}
+            return self.finish(context, scalp)
+        where = tool_ops.locate(context, event)
+        if kind in ("MOUSEMOVE", "INBETWEEN_MOUSEMOVE"):
+            if where is None:
+                return {"PASS_THROUGH"}
+            region, rv3d, x, y = where
+            if self.stroking:
+                self.call(context, scalp, "place_scales_drag", view=tools.view_of(region, rv3d, scalp), x=float(x), y=float(y))
+                return {"RUNNING_MODAL"}
+            if kind == "MOUSEMOVE":
+                self.call(context, scalp, "place_scales_hover", view=tools.view_of(region, rv3d, scalp))
+            return {"PASS_THROUGH"}
+        if kind == "LEFTMOUSE" and value == "PRESS" and where is not None and not event.alt:
+            region, rv3d, x, y = where
+            r = self.call(context, scalp, "place_scales_begin", view=tools.view_of(region, rv3d, scalp), x=float(x),
+                          y=float(y), ctrl=bool(event.ctrl))
+            self.stroking = bool(r and r.get("pressed"))
+            return {"RUNNING_MODAL"}
+        if kind == "LEFTMOUSE" and value == "RELEASE" and self.stroking:
+            self.stroking = False
+            r = self.call(context, scalp, "place_scales_end") or {}
+            placed = r.get("placed") or ""
+            if not placed:
+                if r.get("removing"):
+                    tools.status(context.scene, "No placed scale there to remove")
+                return {"RUNNING_MODAL"}
+            node = graph_tree.node_named(_ge().context_tree(context), self.node_name)
+            if node is None or not graph_tree.set_param_value(scalp, node, "placed", placed):
+                return {"RUNNING_MODAL"}
+            tools.push_undo_step("Remove Placed Scales" if r.get("removing") else "Place Scale")
+            return {"RUNNING_MODAL"}
+        return {"RUNNING_MODAL"} if self.stroking else {"PASS_THROUGH"}
+
+
 class GROOMLAB_OT_graph_sculpt_brush(_NodeOp):
     """Brush this node: the brushes shape the guides it hands on (a SculptStrands node's: its strands), each stroke kept in the node"""
     bl_idname = "groomlab.graph_sculpt_brush"
@@ -1672,6 +1796,8 @@ def _bind_all():
     bind("sculpt.clearEdits", "groomlab.graph_sculpt_clear", _n)
     bind("mesh.addUdimAttribute", "groomlab.graph_udim_attribute_add", _n)  # (To Mesh's UVs, issue #182)
     bind("scales.clearPlaced", "groomlab.graph_scales_clear_placed", _n)  # (issue #181)
+    bind("scales.place", "groomlab.graph_scales_place", _n,  # (issue #181: on while its tool runs)
+         lambda ctx, item: placing_on(getattr(ctx, "scalp", None), ctx.node or ""))
     bind("sculpt.brush", "groomlab.graph_sculpt_brush", _n)
     bind("sculpt.done", "groomlab.graph_sculpt_done", _n)
     bind("braid.sculptSections", "groomlab.graph_sculpt_sections", _n)
@@ -1689,7 +1815,7 @@ classes = (GROOMLAB_OT_graph_group, GROOMLAB_OT_graph_ungroup, GROOMLAB_OT_graph
            GROOMLAB_OT_graph_paste, GROOMLAB_OT_graph_backdrop_add, GROOMLAB_OT_graph_backdrop_rename,
            GROOMLAB_OT_graph_backdrop_color, GROOMLAB_OT_graph_backdrop_delete, GROOMLAB_OT_graph_rename,
            GROOMLAB_OT_graph_delete, GROOMLAB_OT_graph_brush_sculpt, GROOMLAB_OT_graph_sculpt_clear,
-           GROOMLAB_OT_graph_udim_attribute_add, GROOMLAB_OT_graph_scales_clear_placed,
+           GROOMLAB_OT_graph_udim_attribute_add, GROOMLAB_OT_graph_scales_clear_placed, GROOMLAB_OT_graph_scales_place,
            GROOMLAB_OT_graph_sculpt_brush, GROOMLAB_OT_graph_sculpt_done, GROOMLAB_OT_graph_sculpt_sections,
            GROOMLAB_OT_graph_sculpt_sections_done, GROOMLAB_OT_graph_paint_param)
 

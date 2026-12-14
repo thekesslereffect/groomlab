@@ -24,6 +24,7 @@
 #include "groomlab/display.h"
 #include "groomlab/groom_session.h"
 #include "groomlab/guide_selection.h"
+#include "groomlab/scale_placement.h"
 #include "groomlab/stroke.h"
 #include "tool_view.h"
 
@@ -126,6 +127,16 @@ public:
     // The core's warnings since the last clear (a stroke that touched nothing says why).
     std::vector<std::string> takeWarnings();
 
+    // ---- Place Scales (the Scales node's Manual Placement, issue #181) ---------------------------
+    // While on, the mouse places scales on Scales node `node` instead of brushing: the core's
+    // ScalePlacingTool (every host's) through press, move and release (Ctrl removes), each stroke
+    // one undo step on the node's `placed` param; the overlay draws the placed scales' bases (red:
+    // a removing stroke's), the footprint a drag would place, a removing stroke's reach. Picking
+    // a brush (setTool) or leaving the brush mode ends it.
+    void startPlacingScales(const std::string& node);
+    void stopPlacingScales();
+    const std::string& placingScales() const { return placing_; }
+
     // ---- Hover and the overlay -----------------------------------------------------------------
     // Whether the hover outlines the guides a press would touch: the guides shown (their eye) and
     // their Highlight on (the guides display's).
@@ -174,6 +185,10 @@ private:
     // The world point under a port pixel at the camera target's depth; false off the view.
     bool atTargetDepth(const std::array<float, 2>& pixel, Vec3f& out) const;
     void guard(const char* what, const std::function<void()>& fn);
+    void showPlacing(const QPointF& at);  // Place Scales' overlay
+    std::string placing_;                    // the Scales node Place Scales is on ("" off)
+    ScalePlacingTool placer_;
+    PlacingSettings placingSettings_;        // read at its press (the preview's footprint)
 
     GroomDocument* document_ = nullptr;
     std::unique_ptr<DocumentStrokeHost> host_;

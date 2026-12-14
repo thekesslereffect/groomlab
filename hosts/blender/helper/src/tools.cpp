@@ -168,6 +168,12 @@ struct ToolState {
     // settings' guideColorSeed, or guides_info's, as last given.
     std::string colorSeed;
 
+    // Place Scales (issue #181): the Scales node it places on ("" none), the core's tool, and the
+    // node's settings read at its press (the footprint's proportions).
+    std::string placing;
+    ScalePlacingTool placer;
+    PlacingSettings placingSettings;
+
     // The brush overlay: the ring, the guides it would touch, a Part or Flow stroke's path.
     DisplayGeometry overlay;
     std::uint64_t overlayVersion = 0;
@@ -3032,6 +3038,8 @@ std::string shotLayer(Session& s) { return s.tools ? s.tools->shotLayer : std::s
 bool isToolCommand(const std::string& cmd) {
     static const std::set<std::string> kCommands = {
         "tool_set",  "tool_get",      "tool_drag",    "stroke_begin", "stroke_drag",   "stroke_end",  "stroke_cancel", "hover",    "hover_clear",
+        // Place Scales (the core's ScalePlacingTool, issue #181).
+        "place_scales_begin", "place_scales_drag", "place_scales_end", "place_scales_hover", "place_scales_cancel",
         "select",    "selection_get", "selection_set", "pick_level",   "set_hidden_groups", "guides_info", "guides_edit", "maps_list",
         "map_create", "map_remove",   "map_for_param", "undo",        "redo",          "undo_state",  "display",
         // Groom Tools' Tubes section, Segments slider, parts and flow, map management.
@@ -3299,6 +3307,75 @@ bool runToolCommandIn(Session& s, ToolState& t, const std::string& cmd, const js
             result.update(overlayJson(t, optBool(args, "overlay", true)));
             result["roots"] = rootStateJson(t);
         }
+        return true;
+    }
+    // ---- Place Scales: scales placed by hand on a Scales node (issue #181) -------------------------
+    // place_scales_begin {node, view, x, y, ctrl}: its press on the skin (Ctrl: removing);
+    // place_scales_drag {x, y}; place_scales_end: {"placed": the node's `placed` param after the
+    // stroke ("" nothing changed: set none), "removing"}; the add-on sets it on the node (one undo
+    // step). place_scales_hover {node, view} and every one of them: the overlay (the editor's
+    // placingOverlay: the placed bases, the footprint, a removing stroke's reach).
+    if (cmd == "place_scales_begin" || cmd == "place_scales_hover") {
+        viewFromArgs(t, args);
+        requireScalp(s);
+        prepareHost(t);
+        const std::string node = needString(args, "node");
+        std::string placed;
+        PlacingSettings settings;
+        if (!placingSettingsOf(s.groom->data().graphJson, node, &placed, &settings)) fail("bad_request", "no Scales node " + node);
+        const MeshPtr scalp = t.host.scalp();
+        if (!scalp) fail("state", "the session has no scalp: set_scalp first");
+        t.placing = node;
+        bool pressed = false;
+        if (cmd == "place_scales_begin") {
+            t.placingSettings = settings;
+            const float x = static_cast<float>(optNumber(args, "x", 0.0)), y = static_cast<float>(optNumber(args, "y", 0.0));
+            pressed = t.placer.press(t.view, *scalp, x, y, optBool(args, "ctrl", false));
+        }
+        clearOverlay(t);
+        t.overlay = placingOverlay(t.placer, *scalp, placed, t.placer.active() ? t.placingSettings : settings, t.view);
+        result = overlayJson(t, true);
+        result["pressed"] = pressed;
+        return true;
+    }
+    if (cmd == "place_scales_drag") {
+        if (!t.placer.active() || t.placing.empty()) fail("state", "no placing stroke: place_scales_begin first");
+        if (args.contains("view") && !args["view"].is_null()) setView(t, args["view"]);
+        const MeshPtr scalp = t.host.scalp();
+        if (!scalp) fail("state", "the session has no scalp: set_scalp first");
+        t.placer.drag(t.view, *scalp, static_cast<float>(optNumber(args, "x", 0.0)), static_cast<float>(optNumber(args, "y", 0.0)));
+        std::string placed;
+        PlacingSettings settings;
+        placingSettingsOf(s.groom->data().graphJson, t.placing, &placed, &settings);
+        clearOverlay(t);
+        t.overlay = placingOverlay(t.placer, *scalp, placed, t.placingSettings, t.view);
+        result = overlayJson(t, true);
+        return true;
+    }
+    if (cmd == "place_scales_end") {
+        result["placed"] = "";
+        result["removing"] = false;
+        if (!t.placer.active() || t.placing.empty()) return true;
+        const MeshPtr scalp = t.host.scalp();
+        std::string placed;
+        PlacingSettings settings;
+        if (!scalp || !placingSettingsOf(s.groom->data().graphJson, t.placing, &placed, &settings)) {
+            t.placer.cancel();
+            return true;
+        }
+        result["removing"] = t.placer.removing();
+        const std::string next = t.placer.release(*scalp, placed, settings);
+        result["placed"] = next;
+        clearOverlay(t);
+        t.overlay = placingOverlay(t.placer, *scalp, next.empty() ? placed : next, settings, t.view);
+        result.update(overlayJson(t, true));
+        return true;
+    }
+    if (cmd == "place_scales_cancel") {
+        t.placer.cancel();
+        t.placing.clear();
+        clearOverlay(t);
+        result = {{"overlay", {{"version", t.overlayVersion}}}};
         return true;
     }
     if (cmd == "stroke_cancel") {

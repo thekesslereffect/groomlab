@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "groomlab/display.h"
+#include "groomlab/scale_placement.h"
 #include "groomlab/stroke.h"
 #include "groomlab/view_projection.h"
 
@@ -69,6 +70,14 @@ struct BrushOverlay {
 // root tool's outlines nor the Length Keys' keys (the host adds them). `host` and the scalp may be
 // missing: what needs them is left out.
 BrushOverlay brushOverlay(BrushTool& tool, StrokeHost* host, const ToolView& view, const OverlayRequest& request, SeamCache& seam);
+
+// Place Scales' overlay (the Scales node's Manual Placement, issue #181) as the app and Blender draw
+// it, Maya's drawn the same way with its own draw manager: a cross at each placed scale's base
+// (`placed`: the node's param; orange, red those a removing stroke takes so far), a few pixels
+// across at its depth; the footprint the stroke would place (yellow: its outline, and its spine
+// base to tip); a removing stroke's reach (a red circle on the skin). Colored lines (overlay).
+DisplayGeometry placingOverlay(const ScalePlacingTool& tool, const ScalpMesh& scalp, const std::string& placed,
+                               const PlacingSettings& settings, const ToolView& view);
 
 // Points appended to an overlay as one colored line strip (the overlay's own geometry).
 void appendColoredLine(DisplayGeometry& g, const std::vector<Vec3f>& points, const std::array<float, 3>& color);

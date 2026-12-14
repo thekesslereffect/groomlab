@@ -169,7 +169,10 @@ void Viewport::setToolMode(ToolMode mode) {
     // The hover's ring and lines follow the cursor without a button in brush mode.
     setMouseTracking(mode_ == ToolMode::Brush);
     setCursor(mode_ == ToolMode::Camera ? Qt::ArrowCursor : Qt::CrossCursor);
-    if (session_ && mode_ != ToolMode::Brush) session_->clearHover();
+    if (session_ && mode_ != ToolMode::Brush) {
+        session_->stopPlacingScales();  // (Place Scales is the brush mode's: leaving it ends it)
+        session_->clearHover();
+    }
     refreshOverlay();
     emit toolModeChanged(mode_);
 }

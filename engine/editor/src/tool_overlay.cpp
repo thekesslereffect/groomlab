@@ -144,4 +144,52 @@ BrushOverlay brushOverlay(BrushTool& tool, StrokeHost* host, const ToolView& vie
     return out;
 }
 
+DisplayGeometry placingOverlay(const ScalePlacingTool& tool, const ScalpMesh& scalp, const std::string& placed,
+                               const PlacingSettings& settings, const ToolView& view) {
+    DisplayGeometry g;
+    g.overlay = true;
+    // Two directions flat on the skin at `n` (a cross's arms, a circle's axes).
+    auto flat = [](const Vec3f& n, Vec3f& u, Vec3f& v) {
+        u = n.cross(std::abs(n.y) < 0.9f ? Vec3f{0.0f, 1.0f, 0.0f} : Vec3f{1.0f, 0.0f, 0.0f}).normalized();
+        v = n.cross(u).normalized();
+    };
+    std::uint64_t topology = 0;
+    const std::vector<PlacedScale> scales = placedScalesOn(scalp, placedScalesFromJson(placed, &topology), topology);
+    const std::vector<int> gone = tool.removing() ? tool.removing(scalp, scales) : std::vector<int>{};
+    for (std::size_t i = 0; i < scales.size(); ++i) {
+        const Vec3f p = scalp.position(scales[i].root);
+        const bool going = std::binary_search(gone.begin(), gone.end(), static_cast<int>(i));
+        // As wide as a few pixels there (Maya's dots: 5, 8 marked), else a hundredth of a unit.
+        float x = 0.0f, y = 0.0f, half = 0.01f;
+        if (view.project(p, x, y)) {
+            const float r = worldRadiusAt(view, p, x, y, going ? 4.0f : 2.5f);
+            if (r > 0.0f && std::isfinite(r)) half = r;
+        }
+        Vec3f u, v;
+        flat(scalp.normal(scales[i].root), u, v);
+        const std::array<float, 3> color = going ? std::array<float, 3>{1.0f, 0.25f, 0.25f} : std::array<float, 3>{1.0f, 0.62f, 0.15f};
+        appendColoredLine(g, {p - u * half, p + u * half}, color);
+        appendColoredLine(g, {p - v * half, p + v * half}, color);
+    }
+    if (tool.removing()) {
+        const Vec3f c = tool.currentPoint();
+        Vec3f u, v;
+        flat(scalp.normal(scalp.closestPoint(c).root), u, v);
+        std::vector<Vec3f> circle;
+        for (int k = 0; k <= 32; ++k) {
+            const float a = 6.2831853f * static_cast<float>(k) / 32.0f;
+            circle.push_back(c + (u * std::cos(a) + v * std::sin(a)) * tool.removeRadius());
+        }
+        appendColoredLine(g, circle, {1.0f, 0.3f, 0.3f});
+    } else if (tool.active()) {
+        const std::vector<Vec3f> outline = tool.previewOutline(scalp, settings);
+        if (outline.size() == 4) {
+            const std::array<float, 3> yellow{1.0f, 0.9f, 0.4f};
+            appendColoredLine(g, {outline[0], outline[1], outline[2], outline[3], outline[0]}, yellow);
+            appendColoredLine(g, {(outline[0] + outline[1]) * 0.5f, (outline[2] + outline[3]) * 0.5f}, yellow);
+        }
+    }
+    return g;
+}
+
 }  // namespace groomlab
