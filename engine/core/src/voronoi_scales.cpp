@@ -68,7 +68,8 @@ struct Site {
     bool centered = false;
     bool row = false;  // one of a row along a part (kept however near its row's others)
     bool tip = false;  // ... the one past a part's end
-    std::int32_t line = -1;  // a row's part (in InstanceSet::cellWalls)
+    std::int32_t line = -1;  // a row's part (in Tiling's joined parts)
+    float reach = 0.0f;      // a part's site: how far its cell may reach where no neighbour bounds it (its strand's size)
     Vec3f across() const { return along.cross(n); }
 };
 
@@ -440,7 +441,7 @@ public:
         const float stretch = settings_.type == 1 ? std::max(settings_.stretch, 0.05f) : 1.0f;
         const float gap = gaps ? std::clamp(inst.gap, 0.0f, 0.95f) : 0.0f;
         // Bounded where no neighbour bounds it: a disc about a cell's size.
-        const float bound = kBound * s.spacing;
+        const float bound = kBound * std::max(s.spacing, s.reach);  // (a part's cell: its strand's size, though a step wide)
         Poly& poly = *out;
         poly.clear();
         for (int k = 0; k < kBoundSides; ++k) {
@@ -605,7 +606,7 @@ private:
         std::array<float, kEdges> d2{};
         const std::size_t found = borderIndex_.kNearest(s.p, std::min(kEdges, border_.size()), idx.data(), d2.data());
         const Vec3f e1 = s.across(), e2 = s.along;
-        const float reach = 1.5f * kBound * s.spacing;
+        const float reach = 1.5f * kBound * std::max(s.spacing, s.reach);  // (as far as its cell may reach)
         for (std::size_t k = 0; k < found && !poly.empty(); ++k) {
             const Edge& e = border_[idx[k]];
             // Near enough: the segment within reach.
@@ -627,7 +628,7 @@ private:
         }
     }
 
-    // The drawn parts (InstanceSet::cellWalls), segment by segment: borders no cell sees past.
+    // The parts (joined: parts_), segment by segment: which neighbours are across one.
     struct Wall {
         Vec3f a, b;
         std::size_t line = 0;
@@ -639,7 +640,50 @@ private:
     }
     std::vector<Wall> walls_;
     PointIndex wallIndex_;
-    std::vector<float> lineLength_;  // each part's length (by InstanceSet::cellWalls)
+    std::vector<float> lineLength_;  // each part's length (by parts_)
+    // The drawn parts (InstanceSet::cellWalls), those whose ends meet (nearer than kJoin of the
+    // spacing) joined end to end into one: two parts drawn to meet are one line, sampled across the
+    // meeting as anywhere along it (else each would take the other's end for a part beside it and
+    // crowd the cells there down to scraps). One drawn back to where it started is a loop.
+    std::vector<std::vector<Vec3f>> parts_;
+    static constexpr float kJoin = 0.75f;
+    void joinParts() {
+        parts_.clear();
+        const auto& drawn = set_.cellWalls;
+        const float join = kJoin * spacing_;
+        std::vector<char> used(drawn.size(), 0);
+        for (std::size_t w = 0; w < drawn.size(); ++w) {
+            if (used[w] || drawn[w].size() < 2) continue;
+            used[w] = 1;
+            std::vector<Vec3f> line = drawn[w];
+            if (!closedLine(line)) {
+                // Grown at its end, then (turned round) at its other, by the nearest open part
+                // meeting it there, till none does.
+                for (int side = 0; side < 2; ++side) {
+                    for (;;) {
+                        std::size_t best = drawn.size();
+                        bool flip = false;
+                        float nearest = join;
+                        for (std::size_t o = 0; o < drawn.size(); ++o) {
+                            if (used[o] || drawn[o].size() < 2 || closedLine(drawn[o])) continue;
+                            const float a = (drawn[o].front() - line.back()).length(), b = (drawn[o].back() - line.back()).length();
+                            if (a < nearest) { nearest = a; best = o; flip = false; }
+                            if (b < nearest) { nearest = b; best = o; flip = true; }
+                        }
+                        if (best == drawn.size()) break;
+                        used[best] = 1;
+                        std::vector<Vec3f> more = drawn[best];
+                        if (flip) std::reverse(more.begin(), more.end());
+                        const Vec3f meet = (line.back() + more.front()) * 0.5f;
+                        line.back() = meet;
+                        line.insert(line.end(), more.begin() + 1, more.end());
+                    }
+                    std::reverse(line.begin(), line.end());
+                }
+            }
+            parts_.push_back(std::move(line));
+        }
+    }
     // A part's segment on a site's plane (the site at the origin).
     struct Cut {
         P2 a, b;
@@ -658,9 +702,10 @@ private:
     void findWalls() {
         std::vector<Vec3f> middles;
         const float least = 0.15f * spacing_;  // a densely drawn line's points thinned to this apart
-        lineLength_.assign(set_.cellWalls.size(), 0.0f);
-        for (std::size_t w = 0; w < set_.cellWalls.size(); ++w) {
-            const std::vector<Vec3f>& drawn = set_.cellWalls[w];
+        joinParts();
+        lineLength_.assign(parts_.size(), 0.0f);
+        for (std::size_t w = 0; w < parts_.size(); ++w) {
+            const std::vector<Vec3f>& drawn = parts_[w];
             if (drawn.size() < 2) continue;
             std::vector<Vec3f> line{drawn.front()};
             for (std::size_t k = 1; k + 1 < drawn.size(); ++k) {
@@ -686,7 +731,7 @@ private:
         out->clear();
         if (walls_.empty()) return;
         const Vec3f e1 = s.across(), e2 = s.along;
-        const float reach = 1.5f * kBound * s.spacing;
+        const float reach = 1.5f * kBound * std::max(s.spacing, s.reach);  // (as far as its cell may reach)
         // All segments within reach: as many nearest as it takes to pass it.
         std::vector<std::size_t> idx;
         std::vector<float> d2;
@@ -801,7 +846,7 @@ private:
         // A pair's site inside another part's disc (the two parts nearer than their steps let
         // them be: a curve's bend, a step stretched to fit): both parts sampled again with shorter
         // steps (kRedoStep), a few times at most (where parts cross, sites go).
-        std::vector<float> shorter(set_.cellWalls.size(), 1.0f);
+        std::vector<float> shorter(parts_.size(), 1.0f);
         std::vector<Site> tips;  // (after all the pairs: they give way to them)
         std::vector<std::size_t> redo;
         for (int round = 0;; ++round) {
@@ -810,8 +855,8 @@ private:
             discs_.clear();
             redo.clear();
             std::vector<Sampled> lines;
-            for (std::size_t w = 0; w < set_.cellWalls.size(); ++w) {
-                std::vector<Vec3f> line = set_.cellWalls[w];
+            for (std::size_t w = 0; w < parts_.size(); ++w) {
+                std::vector<Vec3f> line = parts_[w];
                 if (line.size() < 2) continue;
                 const bool closed = closedLine(line);
                 if (closed) line.push_back(line.front());
@@ -916,6 +961,7 @@ private:
                         Site q = *root;
                         q.p = foot + side.normalized() * (static_cast<float>(sign) * std::sqrt(y2));
                         q.spacing = c;  // (its cell a chord wide: smaller than the strand's where parts are near)
+                        q.reach = sizeAt(*root);
                         q.partner = -1;
                         q.centered = false;
                         q.row = true;
@@ -944,6 +990,7 @@ private:
                     q.line = static_cast<std::int32_t>(w);
                     q.id = hashCombine(hashCombine(hash64(0x71Bull + w), end), 3u);
                     q.tip = true;
+                    q.reach = sizeAt(*root);
                     if (discHolding(q.p, 0.98f, s.base + end) != kNone) continue;  // (another part's: no site past the end)
                     if (snapInside(q)) tips.push_back(q);
                 }

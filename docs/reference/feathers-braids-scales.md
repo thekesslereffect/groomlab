@@ -411,8 +411,11 @@ random size, spin, roll, stack or color, no offset), for you to add.
   cell reaches the part (a Voronoi diagram conforming to the parts). Where parts come closer than
   a cell, the cells along them get smaller to fit between (one cell where two parts' cells would
   sit on each other); where a part bends tightly it is sampled closer. `relax` evens the rest
-  round them. A part drawn round to its start is a closed loop. Scraps the skin's edge would cut
-  a cell to get no plate.
+  round them. A cell along a part reaches as far as any cell its size where nothing else bounds
+  it (to the skin's edge, into an open space), though it is only a step wide along the part. Parts
+  drawn to meet end to end (their ends within most of a cell) are one line, the cells passing the
+  meeting as anywhere along it. A part drawn round to its start is a closed loop. Scraps the
+  skin's edge would cut a cell to get no plate.
   `partsGap` (mappable: paint it to open or close the gap along a part) is the gap at a part, a share of the distance between the cells across it as `gap` is
   between neighbours (0: the two rows meet on the part). With `partsGapUniform` (Uniform Gap, on
   by default) the gap is one width all along a part, whatever the cells' sizes there: a share of the

@@ -958,5 +958,48 @@ TEST(VoronoiScales, AHostsUnfoldOfAPlateIsLaidAsTheCoresAndKept) {
     EXPECT_TRUE(found);
 }
 
+// Two parts drawn to meet end to end are one line (issue 186): the cells along them pass the meeting
+// as anywhere, as along one part drawn through (each once took the other's end for a part beside it
+// and crowded the cells there down to scraps).
+TEST(VoronoiScales, PartsMeetingEndToEndAreOneLine) {
+    auto tiling = [](bool split, std::size_t* nearMeeting, std::size_t* crossing) {
+        CellGraph cg(3.0, test::makePlane(8, 10.0f), Vec3f{0, 0, -1});
+        cg.params().set("gap", 0.1);
+        std::vector<Vec3f> first, second;
+        for (int k = 0; k <= 20; ++k) first.push_back({5.0f, 0.0f, -0.5f + 5.5f * static_cast<float>(k) / 20.0f});
+        for (int k = 0; k <= 20; ++k) second.push_back({5.0f, 0.0f, 5.05f + 5.45f * static_cast<float>(k) / 20.0f});
+        PartSet set;
+        if (split) {
+            std::reverse(second.begin(), second.end());  // (drawn the other way)
+            set.parts.push_back(PartSet::fromPoints("a", first, *cg.skin));
+            set.parts.push_back(PartSet::fromPoints("b", second, *cg.skin));
+        } else {
+            first.insert(first.end(), second.begin(), second.end());
+            set.parts.push_back(PartSet::fromPoints("a", first, *cg.skin));
+        }
+        const auto lines = std::make_shared<const PartLines>(set, *cg.skin);
+        cg.ext.set("parts", PartsPtr(lines), lines->contentHash());
+        const auto mesh = cg.mesh();
+        ASSERT_TRUE(mesh);
+        *nearMeeting = *crossing = 0;
+        for (const ScaleMesh::Scale& sc : mesh->scales) {
+            float lo = 1e9f, hi = -1e9f;
+            for (std::uint32_t v = sc.firstVertex; v < sc.firstVertex + sc.vertexCount; ++v) {
+                lo = std::min(lo, mesh->points[v].x);
+                hi = std::max(hi, mesh->points[v].x);
+            }
+            *crossing += lo < 5.0f - 1e-3f && hi > 5.0f + 1e-3f;
+            *nearMeeting += (sc.origin - Vec3f{5.0f, 0.0f, 5.0f}).length() < 1.5f;
+        }
+    };
+    std::size_t oneNear = 0, oneCrossing = 0, twoNear = 0, twoCrossing = 0;
+    tiling(false, &oneNear, &oneCrossing);
+    tiling(true, &twoNear, &twoCrossing);
+    EXPECT_EQ(oneCrossing, 0u);
+    EXPECT_EQ(twoCrossing, 0u);
+    EXPECT_GT(oneNear, 0u);
+    EXPECT_LE(twoNear, oneNear + 1) << "scraps where the two parts meet";
+}
+
 }  // namespace
 }  // namespace groomlab
