@@ -595,6 +595,7 @@ json groomObject(FloatArrays& arrays, const GroomFile& file) {
     if (!file.guideGroupColors.empty()) root["guideGroupColors"] = file.guideGroupColors;
     if (!file.hiddenGuideGroups.empty()) root["hiddenGuideGroups"] = file.hiddenGuideGroups;
     if (const std::vector<std::string> tubes = braidTubeNames(file.braidTubes); !tubes.empty()) root["braidTubes"] = tubes;
+    if (file.scalpMapShaded) root["scalpMapShaded"] = true;
     if (!file.cardBlock.empty()) {
         json block = json::parse(file.cardBlock, nullptr, false);
         if (block.is_object()) root["cardBlock"] = std::move(block);
@@ -740,6 +741,7 @@ GroomFile groomFromObject(const json& root, const std::string& baseDir) {
             }
             file.braidTubes = braidTubesText(tubes);
         }
+        if (root.contains("scalpMapShaded") && root.at("scalpMapShaded").is_boolean()) file.scalpMapShaded = root.at("scalpMapShaded").get<bool>();
         if (root.contains("cardBlock") && root.at("cardBlock").is_object()) file.cardBlock = root.at("cardBlock").dump();
         if (root.contains("scalps") && root.at("scalps").is_array()) {
             for (const json& s : root.at("scalps")) {

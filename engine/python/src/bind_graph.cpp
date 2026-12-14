@@ -715,6 +715,17 @@ void bindGraph(py::module_& m) {
         "What UIs call a param labelled by an item of a list (its spec's labelFrom), the node's value of "
         "that param given: the item's name, '' when it names none (param_conditions.h paramListLabel).");
     m.def(
+        "node_param_states",
+        [](const std::string& type, const std::string& paramsJson) { return nodeParamStates(type, nlohmann::json::parse(paramsJson)); },
+        py::arg("type"), py::arg("params_json"),
+        "The conditions graph_ui.json's nodeActions read of a node's own params (scales.placed, mesh.udim, "
+        "mesh.udimFull: param_conditions.h nodeParamStates, every host's).");
+    m.def(
+        "added_udim_attributes",
+        [](const std::string& paramsJson) { return addedUdimAttributes(nlohmann::json::parse(paramsJson)); },
+        py::arg("params_json"),
+        "ToMesh's Add Attribute: its udimAttributes with one more, or 0 at its most (param_conditions.h).");
+    m.def(
         "node_search_rank",
         [](const std::string& text, const py::dict& words) {
             NodeSearchWords w;

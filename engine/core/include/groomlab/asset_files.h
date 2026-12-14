@@ -205,5 +205,12 @@ std::string renamedGroomFileName(const std::string& name, const std::string& old
 // <newAsset>, the file renamed when named after the groom (renamedGroomFileName), the slashes as
 // stored. "" when the path is not in such a folder.
 std::string renamedGroomPath(const std::string& path, const std::string& oldAsset, const std::string& newAsset);
+// A groom renamed `oldAsset` -> `newAsset` (every host's rename, issue #184): its own folder of each
+// kind under the scene's groomlab folder `root` (<root>/<kind>/<oldAsset>) moved to <kind>/<newAsset>,
+// the files in it named after the groom renamed with it (renamedGroomFileName). A folder whose new
+// name holds other files stays, and so does one that cannot move: `warnings` (when given) says why.
+// Returns the kinds moved (the paths into them follow: renamedGroomPath).
+std::vector<std::string> moveGroomFolders(const std::string& root, const std::string& oldAsset, const std::string& newAsset,
+                                          std::vector<std::string>* warnings = nullptr);
 
 }  // namespace groomlab

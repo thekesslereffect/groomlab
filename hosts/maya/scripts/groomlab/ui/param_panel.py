@@ -3,6 +3,7 @@
 mappable value editor, on their own beside graph_editor.py (E6). graph_editor imports them at its
 end, so these read its helpers; import groomlab.ui.graph_editor, not this module, first."""
 
+import json
 import os
 import re
 
@@ -1342,13 +1343,13 @@ class ParamPanel(QtWidgets.QScrollArea):
         from groomlab import params as _params
         editor = self.editor
         model = editor.model
-        shown = int(model.param(name, "udimAttributes") or 2)
-        most = _udim_rows(model, name)
-        if shown >= most:
-            raise ValueError("%s orders the UDIMs by %d attributes at most" % (name, most))
+        node = model.nodes.get(name) or {}
+        added = groomlab_core.added_udim_attributes(json.dumps(node.get("params") or {}))  # (the core's rule)
+        if not added:
+            raise ValueError("%s orders the UDIMs by %d attributes at most" % (name, _udim_rows(model, name)))
         # Data the node keeps (stored): onto the groom, then into the editor (its saves keep a
         # stored param as the groom holds it).
-        _params.set_param(editor.groom, name, "udimAttributes", shown + 1)
+        _params.set_param(editor.groom, name, "udimAttributes", added)
         model.top().take_stored(editor.groom)
         # (stored data: the panel is not rebuilt for it, so its rows' conditions are read again here)
         self.update_visibility()
@@ -1393,14 +1394,10 @@ class ParamPanel(QtWidgets.QScrollArea):
             state.add("node.library")
         if node_type in ("SculptGuides", "SculptStrands") and self.editor.sculpt_target() == name:
             state.add("node.sculpting")
-        if node_type == "Scales":
-            placed = model.param(name, "placed") or ""
-            if placed not in ("", "[]") and '"scales":[]' not in placed.replace(" ", ""):
-                state.add("scales.placed")
-        if node_type == "ToMesh" and model.param(name, "uvMode") == "udim":
-            state.add("mesh.udim")
-            if int(model.param(name, "udimAttributes") or 2) >= _udim_rows(model, name):
-                state.add("mesh.udimFull")
+        if node_type in ("Scales", "ToMesh"):  # (the core's, every host's: scales.placed, mesh.udim, mesh.udimFull)
+            import groomlab_core
+            node = model.nodes.get(name) or {}
+            state.update(groomlab_core.node_param_states(node_type, json.dumps(node.get("params") or {})))
         if node_type == "Braid":
             target = self.editor.sculpt_target()
             if target and model.braid_sculpt_node(name) == target:

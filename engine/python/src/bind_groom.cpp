@@ -715,6 +715,16 @@ void bindGroom(py::module_& m) {
     m.def("groom_asset_kinds", &groomAssetKinds, "The kinds of folder a groom has one of its own in (masks, cards...).");
     m.def("renamed_groom_file_name", &renamedGroomFileName, py::arg("name"), py::arg("old"), py::arg("new"),
           "A file name made for a groom renamed `old` -> `new` (<old>_Color.tga -> <new>_Color.tga), else as it is.");
+    m.def(
+        "move_groom_folders",
+        [](const std::string& root, const std::string& oldAsset, const std::string& newAsset) {
+            std::vector<std::string> warnings;
+            const std::vector<std::string> moved = moveGroomFolders(root, oldAsset, newAsset, &warnings);
+            return py::make_tuple(moved, warnings);
+        },
+        py::arg("root"), py::arg("old"), py::arg("new"),
+        "(moved kinds, warnings): a renamed groom's own folders under `root` (<kind>/<old>) moved to <kind>/<new>, the "
+        "files named after it renamed with it (asset_files.h moveGroomFolders, every host's).");
     m.def("renamed_groom_path", &renamedGroomPath, py::arg("path"), py::arg("old"), py::arg("new"),
           "A stored path into a groom's own folder (.../<kind>/<old>/...) with the groom renamed (folder and a file "
           "named after it), the slashes as stored; \"\" when not one (asset_files.h).");

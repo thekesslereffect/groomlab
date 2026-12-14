@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "groomlab/param_conditions.h"
 
+#include "groomlab/graph.h"
 #include "groomlab/instances.h"
+#include "groomlab/operators.h"
+#include "groomlab/scale_placement.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 
 namespace groomlab {
 
@@ -154,6 +158,50 @@ std::string paramListLabel(const nlohmann::json& spec, const nlohmann::json& val
     const std::string builtIn = "groomlab:";
     if (name.compare(0, builtIn.size(), builtIn) == 0) name.erase(0, builtIn.size());
     return name;
+}
+
+namespace {
+
+// A ToMesh node's UDIM settings: its mode, how many attributes it orders them by, and the most it may.
+struct UdimRows {
+    bool udim = false;
+    std::int64_t shown = 2, most = 0;
+};
+
+UdimRows udimRows(const nlohmann::json& params) {
+    UdimRows r;
+    const std::unique_ptr<Operator> defaults = OperatorRegistry::instance().create(op::kToMesh);
+    while (defaults->params().has("udimBy" + std::to_string(r.most + 1))) ++r.most;
+    const nlohmann::json p = params.is_object() ? params : nlohmann::json::object();
+    const auto mode = p.find("uvMode");
+    r.udim = (mode != p.end() && mode->is_string() ? mode->get<std::string>() : defaults->params().getString("uvMode")) == "udim";
+    const auto shown = p.find("udimAttributes");
+    r.shown = shown != p.end() && shown->is_number() ? static_cast<std::int64_t>(shown->get<double>()) : defaults->params().getInt("udimAttributes");
+    return r;
+}
+
+}  // namespace
+
+std::vector<std::string> nodeParamStates(const std::string& type, const nlohmann::json& params) {
+    std::vector<std::string> out;
+    if (type == op::kScales) {
+        const auto placed = params.is_object() ? params.find("placed") : params.end();
+        if (params.is_object() && placed != params.end() && placed->is_string() && !placedScalesFromJson(placed->get<std::string>()).empty()) {
+            out.emplace_back("scales.placed");
+        }
+    } else if (type == op::kToMesh) {
+        const UdimRows r = udimRows(params);
+        if (r.udim) {
+            out.emplace_back("mesh.udim");
+            if (r.shown >= r.most) out.emplace_back("mesh.udimFull");
+        }
+    }
+    return out;
+}
+
+int addedUdimAttributes(const nlohmann::json& params) {
+    const UdimRows r = udimRows(params);
+    return r.shown >= r.most ? 0 : static_cast<int>(std::max<std::int64_t>(r.shown, 0) + 1);
 }
 
 }  // namespace groomlab

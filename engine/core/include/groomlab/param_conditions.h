@@ -30,6 +30,15 @@ bool conditionHolds(const nlohmann::json& condition, const nlohmann::json& value
 // without its "groomlab:"), "" when it names none (then the spec's label).
 std::string paramListLabel(const nlohmann::json& spec, const nlohmann::json& value);
 
+// What a node's own params add to the conditions graph_ui.json's nodeActions read (every host's):
+// "scales.placed" for a Scales node with scales placed by hand, "mesh.udim" for a ToMesh node laying
+// its UVs out in UDIMs and "mesh.udimFull" once it orders them by all the attributes it may. `type`
+// the node's type, `params` its params as saved (missing ones: their spec defaults).
+std::vector<std::string> nodeParamStates(const std::string& type, const nlohmann::json& params);
+// ToMesh's Add Attribute: how many attributes the node orders its UDIMs by with one more, or 0 when
+// it already orders them by all it may (`params` as saved).
+int addedUdimAttributes(const nlohmann::json& params);
+
 // Whether a node at `nodeVersion` has the param of `spec` (a param's spec as JSON): not when a later
 // version of its operator added it ("addedIn", ParamSpec::added). Such a node does nothing with the
 // param until it is upgraded, so every panel leaves the param out there. Nor when its version

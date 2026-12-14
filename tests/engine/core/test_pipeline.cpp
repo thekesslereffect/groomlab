@@ -1099,6 +1099,15 @@ TEST(GroomFile, KeepsTheGuideGroupsDisplayAsMayasAttributes) {
     EXPECT_EQ(parseHiddenGuideGroups(back.hiddenGuideGroups), (std::set<std::string>{"nape", "fringe"}));
 }
 
+TEST(GroomFile, KeepsTheScalpMapShaded) {
+    // The map on the scalp lit (issue #179): every host's, saved with the groom; absent when off.
+    GroomFile file;
+    EXPECT_EQ(groomFileToJson(file).find("scalpMapShaded"), std::string::npos);
+    EXPECT_FALSE(groomFileFromJson(groomFileToJson(file)).scalpMapShaded);
+    file.scalpMapShaded = true;
+    EXPECT_TRUE(groomFileFromJson(groomFileToJson(file)).scalpMapShaded);
+}
+
 TEST(GroomFile, KeepsTheBraidNodesShowingTheirTubes) {
     // Show Tubes (braid_tubes.h): the Braid nodes shown, a list of names; absent when none is, and
     // a file from before (no "braidTubes") opens with none shown.
@@ -1375,7 +1384,7 @@ TEST(GroomFile, TurnsWorldDirectionsWithItsPoints) {
     EXPECT_EQ(flagged, (std::set<std::string>{"Displace.direction", "Gravity.direction", "Clump.flatDirection",
                                               "Mirror.axis", "Simulate.currentDirection", "Simulate.gravityDirection",
                                               "Simulate.windDirection", "Wind.direction", "Bend.direction", "Direction.direction", "Plume.direction",
-                                              "Transform.pivot", "Curl.weightDirection", "Roll.direction"}));
+                                              "Transform.pivot", "Curl.weightDirection", "Roll.direction", "Scales.uvUp"}));
 
     auto scalp = std::make_shared<ScalpMesh>(sphere()->withPoints(sphere()->points()));
     GroomFile z;

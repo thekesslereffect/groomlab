@@ -910,6 +910,7 @@ MStatus ExportGroomCmd::doIt(const MArgList& args) {
         groom.guideGroupColors = MFnDependencyNode(path.node()).findPlug("guideGroupColors", true).asString().asChar();
         groom.hiddenGuideGroups = MFnDependencyNode(path.node()).findPlug("hiddenGuideGroups", true).asString().asChar();
         groom.braidTubes = MFnDependencyNode(path.node()).findPlug("braidTubes", true).asString().asChar();
+        groom.scalpMapShaded = MFnDependencyNode(path.node()).findPlug("scalpMapShaded", true).asBool();
         // The last transfer's marker pairs (the next transfer reuses them).
         try {
             const MPlug markers = MFnDependencyNode(path.node()).findPlug("transferMarkers", true);

@@ -92,40 +92,7 @@ bool PlaceScalesContext::readNode(std::string* placed, PlacingSettings* settings
     MStatus status;
     const MPlug plug = MFnDependencyNode(path.node()).findPlug("graph", true, &status);
     if (!status) return false;
-    const nlohmann::json graph = nlohmann::json::parse(plug.asString().asChar(), nullptr, false);
-    if (!graph.is_object() || !graph.contains("nodes") || !graph["nodes"].is_array()) return false;
-    const nlohmann::json* found = nullptr;
-    for (const nlohmann::json& n : graph["nodes"]) {
-        if (n.is_object() && n.value("name", std::string()) == node && n.value("type", std::string()) == op::kScales) found = &n;
-    }
-    if (!found) return false;
-    const nlohmann::json params = found->value("params", nlohmann::json::object());
-    // A param's number as saved, else its spec default (a map: the default, the tool's preview only).
-    const std::unique_ptr<Operator> defaults = OperatorRegistry::instance().create(op::kScales);
-    auto number = [&](const char* name) {
-        const auto it = params.find(name);
-        return it != params.end() && it->is_number() ? it->get<double>() : defaults->params().getDouble(name);
-    };
-    auto text = [&](const char* name) {
-        const auto it = params.find(name);
-        return it != params.end() && it->is_string() ? it->get<std::string>() : defaults->params().getString(name);
-    };
-    *placed = text("placed");
-    std::vector<std::string> meshes = instancePrototypeNames(text("placeMeshes"));
-    meshes.erase(std::remove_if(meshes.begin(), meshes.end(), [](const std::string& m) { return m.empty(); }), meshes.end());
-    if (meshes.empty()) meshes = instancePrototypeNames(text("prototype"));
-    settings->meshes = std::max<int>(1, static_cast<int>(meshes.size()));
-    const auto order = params.find("placeOrder");
-    settings->random = (order != params.end() && order->is_string() ? order->get<std::string>() : defaults->params().getString("placeOrder")) == "random";
-    settings->shares.clear();
-    for (int i = 0; i < 8; ++i) settings->shares.push_back(static_cast<float>(number(("placeShare" + std::to_string(i + 1)).c_str())));
-    const bool byNode = text("sizeBy") == "node";
-    const double length = byNode ? number("plateLength") : 1.0;
-    settings->breadthRatio = static_cast<float>(byNode ? number("breadth") / std::max(length, 1e-6) : number("aspect"));
-    settings->firstLength = static_cast<float>(std::max(length, 1e-4));
-    const auto seed = params.find("seed");
-    settings->seed = seed != params.end() && seed->is_number_integer() ? seed->get<std::uint64_t>() : 0;
-    return true;
+    return placingSettingsOf(plug.asString().asChar(), node, placed, settings);  // (the core's, every host's)
 }
 
 bool PlaceScalesContext::begin(short x, short y, bool remove) {

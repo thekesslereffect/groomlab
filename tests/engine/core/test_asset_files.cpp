@@ -438,3 +438,30 @@ TEST(AssetFiles, ARenamedGroomsOwnFilesFollowItsName) {
     EXPECT_EQ(renamedGroomPath("groomlab/shot/masks/groomLab1", "groomLab1", "hair"), "");
     EXPECT_EQ(renamedGroomPath("groomlab/shot/masks/groomLab1/a.png", "groomLab1", "groomLab1"), "");
 }
+
+// Every host's rename moves the groom's own folders (moveGroomFolders): each kind's folder takes the
+// new name with the files named after the groom; one whose new name holds other files stays.
+TEST(AssetFiles, ARenamedGroomsFoldersMoveWithIt) {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / ("groomlab_rename_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+    fs::remove_all(root);
+    auto touch = [](const fs::path& p) {
+        fs::create_directories(p.parent_path());
+        std::ofstream(p) << "x";
+    };
+    touch(root / "masks" / "groomLab1" / "density.png");
+    touch(root / "cards" / "groomLab1" / "groomLab1_Color.tga");
+    touch(root / "caches" / "groomLab1" / "a.abc");
+    touch(root / "caches" / "hair" / "someone_else.abc");  // taken: caches stay
+    std::vector<std::string> warnings;
+    const std::vector<std::string> moved = groomlab::moveGroomFolders(root.u8string(), "groomLab1", "hair", &warnings);
+    EXPECT_EQ(moved, (std::vector<std::string>{"masks", "cards"}));
+    EXPECT_TRUE(fs::exists(root / "masks" / "hair" / "density.png"));
+    EXPECT_TRUE(fs::exists(root / "cards" / "hair" / "hair_Color.tga"));
+    EXPECT_FALSE(fs::exists(root / "cards" / "groomLab1"));
+    EXPECT_TRUE(fs::exists(root / "caches" / "groomLab1" / "a.abc"));
+    ASSERT_EQ(warnings.size(), 1u);
+    EXPECT_NE(warnings[0].find("caches/hair"), std::string::npos);
+    EXPECT_TRUE(groomlab::moveGroomFolders(root.u8string(), "groomLab1", "groomLab1").empty());
+    fs::remove_all(root);
+}

@@ -3,10 +3,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 #include <nlohmann/json.hpp>
 
 #include "groomlab/frames.h"
+#include "groomlab/graph.h"
+#include "groomlab/instances.h"
+#include "groomlab/operators.h"
 #include "groomlab/portable_math.h"
 #include "groomlab/random.h"
 #include "groomlab/scalp_mesh.h"
@@ -332,6 +336,42 @@ std::string ScalePlacingTool::release(const ScalpMesh& scalp, const std::string&
     s.mesh = pickPlacingMesh(count, settings.random, settings.shares, draw, next);
     scales.push_back(s);
     return placedScalesJson(scales, scalp.topologyHash());
+}
+
+bool placingSettingsOf(const std::string& graphJson, const std::string& node, std::string* placed, PlacingSettings* settings) {
+    const nlohmann::json graph = nlohmann::json::parse(graphJson, nullptr, false);
+    if (!graph.is_object() || !graph.contains("nodes") || !graph["nodes"].is_array()) return false;
+    const nlohmann::json* found = nullptr;
+    for (const nlohmann::json& n : graph["nodes"]) {
+        if (n.is_object() && n.value("name", std::string()) == node && n.value("type", std::string()) == op::kScales) found = &n;
+    }
+    if (!found) return false;
+    const nlohmann::json params = found->value("params", nlohmann::json::object());
+    const std::unique_ptr<Operator> defaults = OperatorRegistry::instance().create(op::kScales);
+    auto number = [&](const std::string& name) {
+        const auto it = params.find(name);
+        return it != params.end() && it->is_number() ? it->get<double>() : defaults->params().getDouble(name);
+    };
+    auto text = [&](const std::string& name) {
+        const auto it = params.find(name);
+        return it != params.end() && it->is_string() ? it->get<std::string>() : defaults->params().getString(name);
+    };
+    if (placed) *placed = text("placed");
+    if (!settings) return true;
+    std::vector<std::string> meshes = instancePrototypeNames(text("placeMeshes"));
+    meshes.erase(std::remove_if(meshes.begin(), meshes.end(), [](const std::string& m) { return m.empty(); }), meshes.end());
+    if (meshes.empty()) meshes = instancePrototypeNames(text("prototype"));
+    settings->meshes = std::max<int>(1, static_cast<int>(meshes.size()));
+    settings->random = text("placeOrder") == "random";
+    settings->shares.clear();
+    for (int i = 0; i < 8; ++i) settings->shares.push_back(static_cast<float>(number("placeShare" + std::to_string(i + 1))));
+    const bool byNode = text("sizeBy") == "node";
+    const double length = byNode ? number("plateLength") : 1.0;
+    settings->breadthRatio = static_cast<float>(byNode ? number("breadth") / std::max(length, 1e-6) : number("aspect"));
+    settings->firstLength = static_cast<float>(std::max(length, 1e-4));
+    const auto seed = params.find("seed");
+    settings->seed = seed != params.end() && seed->is_number_integer() ? seed->get<std::uint64_t>() : 0;
+    return true;
 }
 
 }  // namespace groomlab

@@ -70,30 +70,9 @@ def rename_groom_files(groom, old, new):
     so do the paths into it. Returns the folders moved."""
     from groomlab import paths
     root = paths.asset_folder(create=False)
-    moved = []
-    for kind in groomlab_core.groom_asset_kinds():
-        source, target = os.path.join(root, kind, old), os.path.join(root, kind, new)
-        if not os.path.isdir(source):
-            continue
-        if os.path.isdir(target) and os.listdir(target):
-            cmds.warning("GroomLab: %s/%s is already there with other files: %s's %s stay in %s/%s"
-                         % (kind, new, new, kind, kind, old))
-            continue
-        try:
-            if os.path.isdir(target):
-                os.rmdir(target)
-            os.rename(source, target)
-        except OSError as e:
-            cmds.warning("GroomLab: %s/%s not renamed (%s): its files stay where they are" % (kind, old, e))
-            continue
-        for name in os.listdir(target):
-            renamed = groomlab_core.renamed_groom_file_name(name, old, new)
-            if renamed != name and not os.path.exists(os.path.join(target, renamed)):
-                try:
-                    os.rename(os.path.join(target, name), os.path.join(target, renamed))
-                except OSError as e:
-                    cmds.warning("GroomLab: %s not renamed (%s)" % (name, e))
-        moved.append(kind)
+    moved, warnings = groomlab_core.move_groom_folders(root, old, new)  # (the core's, every host's)
+    for warning in warnings:
+        cmds.warning("GroomLab: %s" % warning)
     if not moved:
         return moved
     moved_roots = [os.path.normcase(os.path.normpath(os.path.join(root, k, new))) for k in moved]

@@ -639,4 +639,45 @@ std::string renamedGroomPath(const std::string& path, const std::string& oldAsse
     return {};
 }
 
+std::vector<std::string> moveGroomFolders(const std::string& root, const std::string& oldAsset, const std::string& newAsset,
+                                          std::vector<std::string>* warnings) {
+    namespace fs = std::filesystem;
+    std::vector<std::string> moved;
+    if (root.empty() || oldAsset.empty() || newAsset.empty() || oldAsset == newAsset) return moved;
+    auto warn = [&](const std::string& text) {
+        if (warnings) warnings->push_back(text);
+    };
+    for (const std::string& kind : groomAssetKinds()) {
+        std::error_code ec;
+        const fs::path source = fs::u8path(root) / fs::u8path(kind) / fs::u8path(oldAsset);
+        const fs::path target = fs::u8path(root) / fs::u8path(kind) / fs::u8path(newAsset);
+        if (!fs::is_directory(source, ec)) continue;
+        if (fs::is_directory(target, ec)) {
+            if (!fs::is_empty(target, ec)) {
+                warn(kind + "/" + newAsset + " is already there with other files: " + newAsset + "'s " + kind + " stay in " + kind + "/" +
+                     oldAsset);
+                continue;
+            }
+            fs::remove(target, ec);
+        }
+        fs::rename(source, target, ec);
+        if (ec) {
+            warn(kind + "/" + oldAsset + " not renamed (" + ec.message() + "): its files stay where they are");
+            continue;
+        }
+        for (const fs::directory_entry& e : fs::directory_iterator(target, ec)) {
+            const std::string name = e.path().filename().u8string();
+            const std::string renamed = renamedGroomFileName(name, oldAsset, newAsset);
+            if (renamed == name) continue;
+            std::error_code taken;
+            if (fs::exists(target / fs::u8path(renamed), taken)) continue;
+            std::error_code err;
+            fs::rename(e.path(), target / fs::u8path(renamed), err);
+            if (err) warn(name + " not renamed (" + err.message() + ")");
+        }
+        moved.push_back(kind);
+    }
+    return moved;
+}
+
 }  // namespace groomlab

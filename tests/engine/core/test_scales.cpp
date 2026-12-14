@@ -803,6 +803,49 @@ TEST(Scales, PlacingCyclesTheMeshes) {
     EXPECT_EQ(scales[3].mesh, 0);
 }
 
+// The nodeActions conditions a node's own params give (every host's): Clear Placed Scales once scales
+// are placed, ToMesh's Add Attribute while it lays out UDIMs and has an attribute row left.
+TEST(Scales, NodeParamStatesGateTheNodesActions) {
+    using nlohmann::json;
+    EXPECT_TRUE(nodeParamStates(op::kScales, json::object()).empty());
+    EXPECT_TRUE(nodeParamStates(op::kScales, json{{"placed", "[]"}}).empty());
+    EXPECT_EQ(nodeParamStates(op::kScales, json{{"placed", "[[0, 0.2, 0.3, 0.5, 2.0, 0, 1, 0, 0, 0]]"}}),
+              (std::vector<std::string>{"scales.placed"}));
+    EXPECT_TRUE(nodeParamStates(op::kToMesh, json::object()).empty());  // (keep: no UDIMs)
+    EXPECT_EQ(nodeParamStates(op::kToMesh, json{{"uvMode", "udim"}}), (std::vector<std::string>{"mesh.udim"}));
+    EXPECT_EQ(addedUdimAttributes(json{{"uvMode", "udim"}}), 3);
+    EXPECT_EQ(addedUdimAttributes(json{{"uvMode", "udim"}, {"udimAttributes", 8}}), 0);
+    EXPECT_EQ(nodeParamStates(op::kToMesh, json{{"uvMode", "udim"}, {"udimAttributes", 8}}),
+              (std::vector<std::string>{"mesh.udim", "mesh.udimFull"}));
+}
+
+// What every host's placing tool reads of its Scales node (placingSettingsOf): saved params, else
+// the spec defaults; the placing meshes, else the prototypes; none for a node not there.
+TEST(Scales, PlacingSettingsReadTheNodeAsSaved) {
+    const std::string graph = R"({"nodes": [
+        {"name": "scales1", "type": "Scales", "params": {"placed": "[[0, 0.2, 0.3, 0.5, 2.0, 0, 1, 0, 0, 0]]",
+            "placeMeshes": "a.obj, b.obj, c.obj", "placeOrder": "random", "placeShare2": 3.0,
+            "sizeBy": "node", "plateLength": 2.0, "breadth": 1.0, "seed": 7}},
+        {"name": "other", "type": "Scales", "params": {}}]})";
+    std::string placed;
+    PlacingSettings s;
+    ASSERT_TRUE(placingSettingsOf(graph, "scales1", &placed, &s));
+    EXPECT_EQ(placedScalesFromJson(placed).size(), 1u);
+    EXPECT_EQ(s.meshes, 3);
+    EXPECT_TRUE(s.random);
+    ASSERT_EQ(s.shares.size(), 8u);
+    EXPECT_FLOAT_EQ(s.shares[1], 3.0f);
+    EXPECT_FLOAT_EQ(s.breadthRatio, 0.5f);
+    EXPECT_FLOAT_EQ(s.firstLength, 2.0f);
+    EXPECT_EQ(s.seed, 7u);
+    PlacingSettings d;
+    ASSERT_TRUE(placingSettingsOf(graph, "other", &placed, &d));
+    EXPECT_FALSE(d.random);  // (the spec's default order: cycle)
+    EXPECT_GE(d.meshes, 1);
+    EXPECT_FALSE(placingSettingsOf(graph, "missing", &placed, &d));
+    EXPECT_FALSE(placingSettingsOf("not json", "scales1", &placed, &d));
+}
+
 // A placing mesh's share shows only while the order is random (two conditions: "and").
 TEST(Scales, PlacingSharesShowWhenRandom) {
     auto op = OperatorRegistry::instance().create(op::kScales);

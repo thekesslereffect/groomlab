@@ -86,6 +86,12 @@ struct PlacingSettings {
     std::uint64_t seed = 0;      // the node's seed (the random mesh of each id)
 };
 
+// What the placing tool reads of Scales node `node` in a graph (its JSON: a host's stored graph, the
+// groom file's), every param as saved else its spec default (a map: the default; the preview only):
+// `placed`, its `placed` param, and the settings. False when the graph has no Scales node of that
+// name. Every host's tool reads its node through this.
+bool placingSettingsOf(const std::string& graphJson, const std::string& node, std::string* placed, PlacingSettings* settings);
+
 // The placing tool (every host's): press on the skin, drag, release. In view coordinates (pixels, x
 // right, y up from the bottom: ToolView's). A scale points down the screen from where it was
 // pressed; the drag's run across the screen (either way) is its length, its rise turns it about its
