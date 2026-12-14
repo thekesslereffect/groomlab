@@ -226,23 +226,22 @@ float3 hairShade(float3 P, float3 T, float3 N, float4 strand, float4 under, floa
     m.multiple = hairLobes.w;
     // The strand's own pigment: its absorption a share more or less.
     float pigment = 1.0 + vary.w * (2.0 * rnd2.y - 1.0);
-    // Structural color (FeatherColor's iridescence): the fiber's color and its highlight's tint go
-    // toward it, its hue turned as the view leaves the strand's normal.
+    // Structural color (FeatherColor's iridescence): the highlight's tint goes toward it, its hue
+    // turned as the view leaves the strand's normal. The fiber's color stays its own, as a real
+    // iridescent feather's dark barbules do: the color lives in the sheen.
     float3 tintR = float3(1.0, 1.0, 1.0);
-    float3 tint = float3(1.0, 1.0, 1.0);
     float iridescent = clamp(strand.a - 1.0, 0.0, 1.0);
     if (iridescent > 0.0) {
-        tint = hairHue(iridescenceColor, iridescenceShift * (1.0 - abs(dot(V, normalize(N)))));
+        float3 tint = hairHue(iridescenceColor, iridescenceShift * (1.0 - abs(dot(V, normalize(N)))));
         tintR = mix(tintR, tint, iridescent);
     }
-    // The hair color (HairColor's RGB, the structural color mixed in: Arnold's base color, the
-    // iridescence network's mix), absorbed as aiStandardHair absorbs its base color.
-    // FeatherColor's underside: its color where the view comes from below the vane (N: the strand's
-    // root normal, the vane's up), a hard step with a narrow soft band (hairUndersideWeight).
+    // The hair color (HairColor's RGB: Arnold's base color), absorbed as aiStandardHair absorbs its
+    // base color. FeatherColor's underside: its color where the view comes from below the vane (N:
+    // the strand's root normal, the vane's up), a hard step with a narrow soft band
+    // (hairUndersideWeight).
     float3 top = strand.rgb;
     if (under.a > 0.0) top = mix(top, under.rgb, under.a * hairUndersideWeight(dot(V, normalize(N))));
-    float3 look = mix(top, tint, iridescent);
-    float3 color = hairFiberColor(hairColorSigma(look, hairAzimuthalRoughness) * pigment, float3(1.0, 1.0, 1.0));
+    float3 color = hairFiberColor(hairColorSigma(top, hairAzimuthalRoughness) * pigment, float3(1.0, 1.0, 1.0));
     m.weightR = specular * tintR;
     hairWet(wetness, hairWetLook, color, m);
     float3 af;

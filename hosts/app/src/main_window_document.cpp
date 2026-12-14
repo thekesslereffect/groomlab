@@ -3,6 +3,7 @@
 
 #include "reference_window.h"
 #include "card_atlas_window.h"
+#include "feather_designer_window.h"
 #include "groomlab/presets.h"
 #include "groomlab/asset_files.h"
 #include "transfer_window.h"
@@ -955,6 +956,7 @@ void MainWindow::graphEdited() {
     refreshDisplayChoices();
     shell_->cardsPanel()->refresh();
     refreshCards();
+    if (featherDesignerWindow_ && featherDesignerWindow_->isVisible()) featherDesignerWindow_->refresh();  // (its designs, an undo)
 }
 
 void MainWindow::refreshStarter() {
@@ -1218,6 +1220,19 @@ CardAtlasWindow* MainWindow::openCardAtlas() {
     cardAtlasWindow_->show();
     cardAtlasWindow_->raise();
     return cardAtlasWindow_;
+}
+
+FeatherDesignerWindow* MainWindow::openFeatherDesigner(const QString& node) {
+    if (!featherDesignerWindow_) {
+        featherDesignerWindow_ = new FeatherDesignerWindow(this, this);  // a window of its own (Qt::Window), owned here
+        fitWindowToScreen(featherDesignerWindow_, featherDesignerWindow_->size());
+    } else {
+        featherDesignerWindow_->refresh();
+    }
+    if (!node.isEmpty()) featherDesignerWindow_->pickNode(node);
+    featherDesignerWindow_->show();
+    featherDesignerWindow_->raise();
+    return featherDesignerWindow_;
 }
 
 bool MainWindow::newCardAtlas(const groomlab::CardBlock& block, const CardAtlasSettings& settings) {

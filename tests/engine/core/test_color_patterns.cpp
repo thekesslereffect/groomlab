@@ -512,6 +512,37 @@ TEST(ColorPatterns, BarsCrossTheVaneEveryPeriod) {
     EXPECT_LT(edge, 1.0f);
 }
 
+TEST(ColorPatterns, BarsFollowTheLinesTheFeatherGrewAlong) {
+    // A bar is pigment laid down while the feather grew: it lies where the points grew at once, a
+    // chevron along the barbs pointing to the tip, mirrored on the two vanes; never one slant
+    // across both (a pattern no feather has).
+    VanePatternParams p;
+    p.kind = VanePattern::Bars;
+    p.count = 4.0f;
+    p.width = 0.5f;
+    p.offset = 0.0f;
+    p.sharpness = 1.0f;
+    const FeatherJitter none;
+    auto grown = [](float u, float v, int side, float growth) {
+        VanePoint q = at(u, v, side, v);
+        q.growth = growth;
+        return q;
+    };
+    // Points that grew at once share the bar, wherever they sit: out on a barb from lower down the
+    // shaft as on the shaft above.
+    EXPECT_EQ(vanePatternMask(p, grown(0.25f, 0.0f, 1, 0.25f), none, 1), 1.0f);
+    EXPECT_EQ(vanePatternMask(p, grown(0.18f, 0.9f, 1, 0.25f), none, 1), 1.0f);
+    EXPECT_EQ(vanePatternMask(p, grown(0.18f, 0.9f, 1, 0.375f), none, 1), 0.0f);
+    // Mirrored, with an angle too.
+    for (const float angle : {0.0f, 0.4f}) {
+        p.angle = angle;
+        for (const float g : {0.1f, 0.3f, 0.62f}) {
+            EXPECT_EQ(vanePatternMask(p, grown(0.2f, 0.6f, -1, g), none, 1), vanePatternMask(p, grown(0.2f, 0.6f, 1, g), none, 1))
+                << angle << " " << g;
+        }
+    }
+}
+
 TEST(ColorPatterns, ChevronsMirrorAcrossTheShaft) {
     VanePatternParams p;
     p.kind = VanePattern::Chevrons;

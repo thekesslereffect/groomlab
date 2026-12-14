@@ -636,8 +636,10 @@ them lighter and softer (light scatters through many hairs), in the same places.
 - **FeatherColor** draws a `pattern` in each feather's flat space: `bars`, `chevrons`, `spots`,
   `fringe`, `eye`, or `texture` (paint the feather as an image). `offsetRandom`, `scaleRandom` and
   `angleRandom` keep feathers from matching.
-- **Iridescence:** raise FeatherColor's `iridescence` and strands shimmer toward
-  `iridescenceColor` as they face you. **Create Hair Shader** builds an approximation in Arnold;
+- **Iridescence:** raise FeatherColor's `iridescence` and the strands' highlight shimmers toward
+  `iridescenceColor` as they face you; the body keeps its own color, so give the feathers a dark
+  (high-melanin) base, as real iridescent feathers have. **Create Hair Shader** builds an
+  approximation in Arnold;
   game cards carry it in the Color map's alpha and Unreal strands as `groom_iridescence`
   ([docs/UNREAL_HAIR_MATERIAL.md](UNREAL_HAIR_MATERIAL.md) shows the material).
 - More: https://getgroomlab.com/docs/color-patterns.

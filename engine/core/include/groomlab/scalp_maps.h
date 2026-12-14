@@ -15,6 +15,7 @@
 #include <functional>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,10 +52,11 @@ struct ScalpMaps {
 // under `previewName`, replacing the stored one) set as a color set of the map's name, so the
 // graph's Map nodes read it (a gray map r = g = b, a color map its r g b a). The same mesh when
 // there is nothing to add. A map whose count does not fit the scalp is skipped with a message
-// in `errors`.
+// in `errors`. `covers`: more gray maps previewed by name (a stroke's covers; may be null).
 MeshPtr withVertexMaps(const MeshPtr& scalp, const ScalpMaps& maps, const std::string& previewName,
                        const std::vector<float>* previewValues, std::vector<std::string>* errors,
-                       int previewChannels = 1);
+                       int previewChannels = 1,
+                       const std::map<std::string, std::shared_ptr<const std::vector<float>>>* covers = nullptr);
 
 // A vertex map's values back from the color set withVertexMaps lays (every corner of a vertex
 // the same color): one value per vertex when the set is gray (every corner r = g = b, a = 1),

@@ -699,12 +699,14 @@ bool MainWindow::paintParam(const QString& node, const QString& param, const QSt
     request.mapNode = mapNode;
     request.name = name.toStdString();
     request.typed = typed;
+    const nlohmann::json graphBefore = document_->graph();
     const std::string error = document_->paintParam(node.toStdString(), param.toStdString(), request, &map, &made);
     if (!error.empty()) {
         report(tr("Cannot paint %1.%2: %3").arg(node, param, QString::fromStdString(error)));
         return false;
     }
-    if (made) graphEdited();
+    // (A map made, or the graph rewired: a feather design's node set to pick by maps.)
+    if (made || document_->graph() != graphBefore) graphEdited();
     // The Paint brush on the map (picked), toward 1: strokes paint the param back to its value,
     // Ctrl toward 0 (on a density map, no hair), as Maya's starts it.
     maps_->refresh();

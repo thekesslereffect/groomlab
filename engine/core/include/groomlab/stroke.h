@@ -359,6 +359,11 @@ std::string settingTargetsJson(const std::string& graphJson);
 // default graph).
 std::string firstNodeOfType(const std::string& graphJson, const std::string& type);
 
+// node.param's number in `graphJson`: the value set, else its default (a compound's exposed param:
+// the default of the param it exposes); none for a param that is no number now (a map, a name) or
+// no such node or param.
+std::optional<double> paramNumberOf(const std::string& graphJson, const std::string& node, const std::string& param);
+
 // The map node.param reads: a map param naming a scalp map or a guide layer (colorSet, guide; a
 // texture param a texture map by its file), or a Map node wired to the param's input (Maya's
 // Graph Editor's Paint). map "" when it reads none (a number). Throws std::runtime_error when
@@ -372,7 +377,8 @@ ParamMapRef paramMapOf(const std::string& graphJson, const ScalpMaps& maps, cons
 
 // The graph with node.param reading map `map` of kind `kind` (a vertex map by its color set, a
 // texture map of `maps` by its file, "guides" a guide layer), white the param's value now (min
-// 0, max the value; 1 when it is no number): the map listed in the param itself (a param's Paint
+// 0, max the value; 1 when it is no number or 0: a feather design's map, painted from nothing):
+// the map listed in the param itself (a param's Paint
 // and Map buttons, the brush). With `mapNode` (Groom Tools > Paint > New Map for a setting) a Map
 // node of the map (the one there, else one made beside the node) is wired into the param instead,
 // exposed as an input; the param keeps its number, which the map's 0-1 multiplies (its slider
@@ -383,7 +389,8 @@ std::string wireParamMap(const std::string& graphJson, const ScalpMaps& maps, co
 
 // The map node.param is painted on. When none drives the param yet: a vertex map named
 // <node>_<param> (made unique against the maps and the guides' layers), `vertexCount` values of
-// 1 (white: the look stays), wired to the param (wireParamMap).
+// 1 (white: the look stays; 0 for a param at 0, wireParamMap's white then 1), wired to the param
+// (wireParamMap).
 struct ParamMapBinding {
     std::string node, map;
     std::string kind;       // where the map lives: guides, vertices or texture
@@ -518,6 +525,10 @@ public:
     // Parts and flow previewed bound to scalp() (as the tools edit them), not to the cage.
     virtual void previewOverlays(std::shared_ptr<const PartSet> parts, std::shared_ptr<const FlowSet> flow) = 0;
     virtual void previewVertexMap(const std::string& name, std::shared_ptr<const std::vector<float>> values, int channels) = 0;
+    // Gray vertex maps a stroke changes beside the one it paints (a feather design's: the maps of the
+    // designs over it), standing in for the stored ones; empty clears. A host without it shows them
+    // when the stroke commits.
+    virtual void previewCoverMaps(std::map<std::string, std::shared_ptr<const std::vector<float>>> /*maps*/) {}
     virtual void previewTextureMap(const std::string& name, std::shared_ptr<const TexturePreview> image) = 0;
     virtual void liveStroke(bool on) = 0;
 
@@ -566,6 +577,7 @@ public:
     void previewHierarchy(std::shared_ptr<GuideHierarchy> preview, bool final) override;
     void previewOverlays(std::shared_ptr<const PartSet> parts, std::shared_ptr<const FlowSet> flow) override;
     void previewVertexMap(const std::string& name, std::shared_ptr<const std::vector<float>> values, int channels) override;
+    void previewCoverMaps(std::map<std::string, std::shared_ptr<const std::vector<float>>> maps) override;
     void previewTextureMap(const std::string& name, std::shared_ptr<const TexturePreview> image) override;
     void liveStroke(bool on) override;
     // Records the stored texts before the edit, applies it (texts to the session, tiles to the
@@ -798,6 +810,16 @@ private:
     std::shared_ptr<std::vector<float>> workingVertexMap_;
     std::shared_ptr<const std::vector<float>> startingVertexMap_;
     std::shared_ptr<TexturePaint> paint_;
+    // A feather design's map painted (gray, on the vertices): the maps of the designs layered over
+    // it (featherDesignCovers), lowered toward 0 by each dab's weight and strength as it raises its
+    // own, so the design shows through them (Ctrl, lowering its own, and smoothing leave them be).
+    // Their working values, and as at the stroke's start.
+    struct CoverMap {
+        std::string name;
+        std::shared_ptr<std::vector<float>> working;
+        std::shared_ptr<const std::vector<float>> start;
+    };
+    std::vector<CoverMap> covers_;
     std::shared_ptr<TexturePreview> preview_;
     int workingChannels_ = 1;
     VertexNeighbors neighbors_;

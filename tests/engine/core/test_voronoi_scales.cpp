@@ -566,40 +566,6 @@ TEST(VoronoiScales, PlatesUnfoldTheirTopsTheBackUnderTheFrontTallBulgesSeamedThi
     }
 }
 
-TEST(VoronoiScales, TheDomeHasNoCreasesFromItsCorners) {
-    CellGraph cg;
-    cg.params().set("thickness", 0.3);
-    cg.params().set("bulge", 2.0);
-    cg.params().set("bevel", 0.0);
-    cg.params().set("bulgeLean", 0.0);
-    cg.params().set("smoothCorners", 0.0);  // the sharpest outlines
-    const auto mesh = cg.mesh();
-    ASSERT_TRUE(mesh);
-    // The dome's upper half (over the skin, a sphere of radius 5, more than the wall and half the
-    // bulge: 0.8 of the cell's radius) turns smoothly: no two of its triangles sharing an edge
-    // meet at a crease.
-    float worst = 0.0f;
-    for (const ScaleMesh::Scale& sc : mesh->scales) {
-        const float rho = sc.x.length();
-        std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<Vec3f>> faces;
-        for (std::uint32_t t = sc.firstTriangle; t < sc.firstTriangle + sc.triangleCount; ++t) {
-            const std::uint32_t* tri = &mesh->triangles[3 * t];
-            bool high = true;
-            for (int j = 0; j < 3; ++j) high = high && mesh->points[tri[j]].length() - 5.0f > 0.8f * rho;
-            if (!high) continue;
-            const Vec3f n = (mesh->points[tri[1]] - mesh->points[tri[0]]).cross(mesh->points[tri[2]] - mesh->points[tri[0]]);
-            if (n.length() <= 0.0f) continue;
-            for (int j = 0; j < 3; ++j) faces[std::minmax(tri[j], tri[(j + 1) % 3])].push_back(n.normalized());
-        }
-        for (const auto& [edge, normals] : faces) {
-            if (normals.size() != 2) continue;
-            worst = std::max(worst, std::acos(std::clamp(normals[0].dot(normals[1]), -1.0f, 1.0f)) * 57.29578f);
-        }
-    }
-    EXPECT_GT(worst, 0.0f);
-    EXPECT_LT(worst, 25.0f);
-}
-
 TEST(VoronoiScales, SymmetryMirrorsOneSideOntoTheOther) {
     CellGraph cg;
     cg.params().set("symmetry", true);

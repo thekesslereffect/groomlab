@@ -43,7 +43,9 @@ namespace groomlab {
 // Value: one value for the whole evaluation (a UniformValue), not one per strand: what a Value
 // node or an Expression set to give a value hands on, plugged into an exposed param that takes no
 // field (a count, a seed, a switch, a choice, a size...). Its ValueKind says what it holds.
-enum class PortType { Strands, Guides, Mesh, Field, Curve, Curves, Value };
+// FeatherDesign: one feather design (a Feather Design node's, feather_designs.h), what a Grow
+// Feathers node grows on its shafts; it feeds only a FeatherDesign input.
+enum class PortType { Strands, Guides, Mesh, Field, Curve, Curves, Value, FeatherDesign };
 
 // What a Value port holds: a number (float), an integer, a switch, a vector (a color too), one of a
 // param's choices, or text. Any: whatever comes (a compound's Value input, an Input node's output),
@@ -182,11 +184,19 @@ using DriverAttachPtr = std::shared_ptr<const DriverAttachments>;
 struct UniformValue;  // below, after ParamValue
 using UniformPtr = std::shared_ptr<const UniformValue>;
 
+// A Feather Design node's design (feather_designs.h): its Compound's params as JSON text (its
+// definition and its exposed values), as a Grow Feathers node reads them.
+struct FeatherDesignValue {
+    std::string params;
+};
+using FeatherDesignPtr = std::shared_ptr<const FeatherDesignValue>;
+
 using Value = std::variant<std::monostate, StrandsPtr, GuidesPtr, MeshPtr, HierarchyPtr, PartsPtr,
                            FieldPtr, CurvePtr, FlowPtr, MapCatalogPtr,
                            ScalpHistoryPtr, SculptPtr,  // hierarchy, parts, flow, maps, scalp history, sculpts: external only
                            UniformPtr,
-                           DriverAttachPtr>;  // driver attachments: external only
+                           DriverAttachPtr,  // driver attachments: external only
+                           FeatherDesignPtr>;
 
 // A node's value as guides, every host's Bake Node to Guides: its guides, or its strands one guide
 // each (their IDs kept); none for any other value.

@@ -94,9 +94,10 @@ MapCatalog ScalpMaps::catalog() const {
 }
 
 MeshPtr withVertexMaps(const MeshPtr& scalp, const ScalpMaps& maps, const std::string& previewName,
-                       const std::vector<float>* previewValues, std::vector<std::string>* errors, int previewChannels) {
+                       const std::vector<float>* previewValues, std::vector<std::string>* errors, int previewChannels,
+                       const std::map<std::string, std::shared_ptr<const std::vector<float>>>* covers) {
     if (!scalp) return scalp;
-    bool any = previewValues != nullptr;
+    bool any = previewValues != nullptr || (covers && !covers->empty());
     for (const auto& [name, m] : maps.maps) any = any || m.kind == "vertices";
     if (!any) return scalp;
     auto mapped = std::make_shared<ScalpMesh>(*scalp);
@@ -132,7 +133,13 @@ MeshPtr withVertexMaps(const MeshPtr& scalp, const ScalpMaps& maps, const std::s
     };
     for (const auto& [name, m] : maps.maps) {
         if (m.kind != "vertices" || (previewValues && name == previewName)) continue;
+        if (covers && covers->count(name) && covers->at(name)) continue;
         put(name, m.values, m.channels);
+    }
+    if (covers) {
+        for (const auto& [name, values] : *covers) {
+            if (values && !(previewValues && name == previewName)) put(name, *values, 1);
+        }
     }
     if (previewValues) put(previewName, *previewValues, previewChannels);
     return mapped;

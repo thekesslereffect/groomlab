@@ -117,7 +117,7 @@ StrandsReaching strandsReaching(const json& graph, const std::string& node) {
         const json* n = findNode(graph, name);
         if (!n) continue;
         const std::string type = n->value("type", std::string());
-        if (type == "Propagate" ||
+        if (type == "Propagate" || type == "GrowFeathers" ||
             (type == "Compound" && definitionGrowsFeathers(n->value("params", json::object()).value("definition", json()), 0))) {
             out.feathers = true;
             continue;

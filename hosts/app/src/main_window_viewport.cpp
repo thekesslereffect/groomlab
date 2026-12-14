@@ -739,6 +739,10 @@ bool MainWindow::setBrushText(const QString& text) {
         else if (name == QStringLiteral("solonewguides")) flag(&s.place.soloNewGuides);
         else if (name == QStringLiteral("clonereplace")) flag(&s.cloneReplace);
         else if (name == QStringLiteral("attribute")) s.brush.attribute = value.toStdString();
+        else if (name == QStringLiteral("paintkind")) {  // where the painted map lives: guides, vertices or texture
+            ok = value == QStringLiteral("guides") || value == QStringLiteral("vertices") || value == QStringLiteral("texture");
+            if (ok) s.paintKind = value.toStdString();
+        }
         else if (name == QStringLiteral("value")) number(&s.brush.value);
         else if (name == QStringLiteral("tubechannel")) s.brush.tubeChannel = tubeChannelFromString(value.toStdString());
         else if (name == QStringLiteral("smoothmode")) s.brush.smoothMode = smoothModeFromString(value.toStdString());

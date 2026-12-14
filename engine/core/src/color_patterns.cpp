@@ -95,6 +95,10 @@ VanePoint VaneSpace::at(std::size_t s, std::size_t i, std::size_t n) const {
     p.side = side_ ? static_cast<int>(std::lround((*side_)[s])) : 0;
     p.barb = !(shaft_ && (*shaft_)[s] > 0.5f);
     p.along = p.barb ? t : 0.0f;
+    // Grown when: its barb's root on the shaft, plus its way out along the barb (feather lengths,
+    // across scaled as patterns are).
+    const float tipU = (*tipU_)[s] - u0, tipV = (*tipV_)[s] / kVaneAspect;
+    p.growth = u0 + std::sqrt(tipU * tipU + tipV * tipV) * t;
     return p;
 }
 
@@ -179,8 +183,12 @@ float vanePatternMask(const VanePatternParams& p, const VanePoint& point, const 
         case VanePattern::Bars:
         case VanePattern::Chevrons: {
             // Distance across the bar through this point, in periods; bars sit at whole periods.
-            const float across = p.kind == VanePattern::Bars ? x : std::abs(x);
-            const float phase = (y * pm::cos(angle) + across * pm::sin(angle)) * frequency;
+            // Bars lie along lines of one growth (pigment laid down for a while as the feather
+            // grew), so they follow the barbs: chevrons pointing to the tip whatever the outline,
+            // angle or curl; an angle tilts them more, mirrored on the two vanes as real bars are
+            // (never one slant across both). Chevrons are straight Vs at their angle.
+            const float along = p.kind == VanePattern::Bars && std::isfinite(point.growth) ? point.growth - (p.offset + j.offset) : y;
+            const float phase = (along * pm::cos(angle) + std::abs(x) * pm::sin(angle)) * frequency;
             const float d = std::abs(fract(phase + 0.5f) - 0.5f) / (0.5f * width);
             return shape(p, d);
         }

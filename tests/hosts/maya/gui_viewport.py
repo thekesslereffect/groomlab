@@ -2486,18 +2486,19 @@ def strand_colors_check(snapshots=None):
           "picture (%s)" % counts, 0 < stroke.get("partialStrands", 0) < count and stroke.get("megabytes", 0) > 0
           and differ(released, redrawn) < 0.001 and three(counts))
     groomlab.set_param(groom, "color", "tipStrength", 0.0)
-    # Iridescence (FeatherColor's structural color, in the colors' alpha): the strands take the
-    # iridescent color, its hue turned as the view leaves each strand's normal (a feather's vane;
+    # Iridescence (FeatherColor's structural color, in the colors' alpha): the strands' highlight
+    # takes the iridescent color (the fiber keeps its own), its hue turned as the view leaves each strand's normal (a feather's vane;
     # the scalp's here, leaned along the strand); from above, the hair at the pole faces the
     # view (blue), the hair round the sides is seen edge-on (turned to red).
     # (Strands a pixel wide or more: width as coverage leaves their colors whole, the hue reads.)
     groomlab.set_param(groom, "width", "width", 0.05)
+    _, plain = shot("not_iridescent")
     groomlab.set_param(groom, "sheen", "iridescence", 1.0)
     groomlab.set_param(groom, "sheen", "iridescenceColor", (0.1, 0.2, 0.9))
     groomlab.set_param(groom, "sheen", "iridescenceShift", 0.0)
     _, blue = shot("iridescent")
-    colored = max(1, blue["r"] + blue["g"] + blue["b"])
-    check("iridescent strands take the structural color (%s)" % blue, blue["b"] > 0.6 * colored)
+    check("iridescent strands' highlight takes the structural color (%s, %s without)" % (blue, plain),
+          blue["b"] > 1.05 * plain["b"])
     groomlab.set_param(groom, "sheen", "iridescenceShift", 0.33)
     _, turned = shot("iridescent_turned")
     colored = max(1, turned["r"] + turned["g"] + turned["b"])

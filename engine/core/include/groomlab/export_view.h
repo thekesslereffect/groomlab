@@ -41,8 +41,8 @@ constexpr const char* kColorChannels[3] = {"colorR", "colorG", "colorB"};
 constexpr const char* kSpecularChannel = "specular";
 constexpr const char* kRoughnessChannel = "roughness";
 constexpr const char* kTiltChannel = "tilt";
-// FeatherColor's iridescence: per point, 0-1, how much structural color the hair shading mixes in
-// (its color and hue shift are the node's: GroomSession::hairLook). Arnold reads it as varying
+// FeatherColor's iridescence: per point, 0-1, how much structural color the hair shading mixes into
+// the highlight (its color and hue shift are the node's: GroomSession::hairLook). Arnold reads it as varying
 // user data, Unreal as groom_iridescence (and groom_ao), the card bake into the Color map's alpha.
 constexpr const char* kIridescenceChannel = "iridescence";
 // FeatherColor's underside, per point: the color a feather's barbs show from below (linear RGB,
