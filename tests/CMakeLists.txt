@@ -531,7 +531,7 @@ if(TARGET groomlab-helper AND TARGET groomlab-cli)
         set(_addon_env
             "GROOMLAB_CLI=$<TARGET_FILE:groomlab-cli>;GROOMLAB_TEST_DATA=${CMAKE_CURRENT_SOURCE_DIR}/data;GROOMLAB_USER_PRESETS=${CMAKE_CURRENT_BINARY_DIR}/blender_no_user_presets;GROOMLAB_USER_NODES=${CMAKE_CURRENT_BINARY_DIR}/blender_no_user_nodes")
         foreach(_t addon addon_free addon_render addon_graph addon_graph_authoring addon_tools addon_ui addon_pipeline
-                   addon_photos addon_vray addon_updates addon_window addon_agent)
+                   addon_photos addon_vray addon_updates addon_window addon_agent addon_library)
             add_test(NAME blender.${_t}
                 COMMAND "${_blender_python}" -B "${CMAKE_CURRENT_SOURCE_DIR}/hosts/blender/run_blender_test.py" "${_blender_exe}"
                         "${GROOMLAB_BLENDER_EXTENSION_ZIP}" "${CMAKE_CURRENT_SOURCE_DIR}/hosts/blender/test_${_t}.py")
@@ -558,6 +558,14 @@ if(TARGET groomlab-helper AND TARGET groomlab-cli)
             COMMAND "${_blender_python}" -B "${CMAKE_CURRENT_SOURCE_DIR}/hosts/blender/run_blender_test.py" "${_blender_exe}"
                     "${GROOMLAB_BLENDER_EXTENSION_ZIP}" "${CMAKE_CURRENT_SOURCE_DIR}/hosts/blender/gui_addon_agent_undo.py")
         set_tests_properties(blender.gui_agent_undo PROPERTIES LABELS "blender;gui" RUN_SERIAL TRUE TIMEOUT 700
+                             ENVIRONMENT "${_addon_env}")
+        # The Groom Library: assets saved, found, added, placed by hand (its own library folder); then its
+        # window with simulated mouse and keys.
+        set_tests_properties(blender.addon_library PROPERTIES LABELS "blender" ENVIRONMENT "${_addon_env}")
+        add_test(NAME blender.gui_library
+            COMMAND "${_blender_python}" -B "${CMAKE_CURRENT_SOURCE_DIR}/hosts/blender/run_blender_test.py" "${_blender_exe}"
+                    "${GROOMLAB_BLENDER_EXTENSION_ZIP}" "${CMAKE_CURRENT_SOURCE_DIR}/hosts/blender/gui_addon_library.py")
+        set_tests_properties(blender.gui_library PROPERTIES LABELS "blender;gui" RUN_SERIAL TRUE TIMEOUT 700
                              ENVIRONMENT "${_addon_env}")
         # The GroomLab window's parts that need no screen (typed values, icons, theme, its operators).
         set_tests_properties(blender.addon_window PROPERTIES LABELS "blender" ENVIRONMENT "${_addon_env}")

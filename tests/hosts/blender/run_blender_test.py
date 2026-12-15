@@ -8,7 +8,8 @@ the user's own Blender settings and extensions are never touched), installs the 
 from the build's zip the way a user does (blender --command extension install-file), then runs the
 test with `blender --background --factory-startup --python-exit-code 1 --python <test.py>`.
 A test named gui_*.py runs in a Blender with its window (no --background: it drives itself from
-timers and quits with its exit code), stopped after GUI_TIMEOUT seconds.
+timers and quits with its exit code), stopped after GUI_TIMEOUT seconds; its mouse and keys are the
+test's (window.event_simulate), not the person's at the computer.
 The test enables the add-on itself (bl_ext.user_default.groomlab). Exit code: the test's.
 """
 
@@ -47,7 +48,7 @@ def main():
             print("the extension is not where Blender installs it: %s" % installed)
             return 1
         gui = os.path.basename(test).startswith("gui_")
-        command = [blender] + ([] if gui else ["--background"]) + ["--factory-startup", "--python-exit-code", "1",
+        command = [blender] + (["--enable-event-simulate"] if gui else ["--background"]) + ["--factory-startup", "--python-exit-code", "1",
                                                                   "--python", test]
         try:
             run = subprocess.run(command, env=env, creationflags=flags, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

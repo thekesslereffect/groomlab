@@ -24,6 +24,11 @@ namespace groomlab {
 TransferOptions preparedTransferOptions(TransferOptions options, bool fitSize, bool scaleWithScalp, const ScalpMesh& from,
                                         const ScalpMesh& to);
 
+// A guide hierarchy's text with every guide rooted on `scalp`, the mesh it was made on: guides drawn
+// or given as curves are bound to the scalp when they are first evaluated, and until then the text
+// keeps points alone, which stay behind when the scalp is moved. The same text when they all are.
+std::string boundHierarchyJson(const std::string& hierarchyJson, const ScalpMesh& scalp);
+
 // The groom's texts after the move (empty in, empty out).
 struct GroomTransferTexts {
     std::string hierarchyJson, partsJson, flowJson;

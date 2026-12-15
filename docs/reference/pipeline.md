@@ -262,7 +262,8 @@ reported and leaves the scalp as it is.
 
 ## Groom library
 
-**GroomLab > Groom Library...** (Maya; the library itself is the core's, `groom_library.h`) keeps
+**GroomLab > Groom Library...** (Maya and Blender, one library for both; it is the core's,
+`groom_library.h`, as is how an asset goes on a mesh, `groom_placing.h`) keeps
 grooms and scalp meshes as assets with a picture, a name and tags, to bring into any scene.
 
 - **Save Groom...** saves the selected groom, or the active one; several selected are kept together
@@ -278,7 +279,8 @@ grooms and scalp meshes as assets with a picture, a name and tags, to bring into
   - **placed by hand** on a selected mesh other than its own when it is a patch (brows, a beard, a
     piece of skin with fur): see below;
   - on its own scalp, with the **Transfer Groom** window open, for a mesh of another shape (a body for
-    a head): click the same points on both, then Transfer;
+    a head): click the same points on both, then Transfer (in Blender, pick the method in **Transfer
+    Groom**: it has no point picking);
   - on its **own scalp** with nothing selected.
 - **Right-click** a picture: favorite, rename and tags, a new picture from the viewport, save the
   selected groom in its place (**Previous Version** goes back), show it in its folder, remove it (its
@@ -328,6 +330,19 @@ library.add(asset.path, target="otherHead")   # {"grooms", "meshes", "placement"
 
 from groomlab import library_placing
 library_placing.place(asset.path, "otherHead", point=(3, 12, 8), turn=10, size=1.1, mirror=True)
+```
+
+**In Blender** a mesh object holds one groom, so a groom added to a mesh that has one already (brows on a
+head of hair) goes on a copy of the mesh parented to it: it moves, poses and deforms as the mesh does,
+doesn't render and can't be clicked in the viewport. Pick such a groom in the GroomLab sidebar's groom
+menu. The copy does not follow later edits of the mesh itself (sculpting, new topology). The picture is an
+EEVEE render in a scene of its own; the scene's render settings and last render stay. From Python:
+
+```python
+from bl_ext.user_default.groomlab import library
+asset = library.save([bpy.data.objects["Head"]], "Long Curls", tags=["curly"])     # its scalp objects
+library.add(bpy.context, asset["path"], target=bpy.data.objects["OtherHead"])
+library.place(bpy.context, asset["path"], bpy.data.objects["OtherHead"], point=(0.03, -0.1, 1.6), mirror=True)
 ```
 
 ## Linked Groom node (groom libraries)

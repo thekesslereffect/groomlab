@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """A library groom set down by hand on a mesh: eyebrows, a beard, a tail, a patch of fur. The
-gestures and where the groom goes are the core's, every host's (patch_placement.h); this is the
+gestures and where the groom goes are the core's, every host's (groom_placing.h); this is the
 scene side: the groom itself follows the pointer over the mesh, at its size, on a hidden scalp of its
 own, and Done puts it on the mesh as a groom of its own (one undo step).
 
@@ -12,7 +12,6 @@ own, and Done puts it on the mesh as a groom of its own (one undo step).
 """
 
 import os
-import re
 import shutil
 import tempfile
 import time
@@ -21,8 +20,8 @@ from maya import cmds
 
 import groomlab_core
 
-from groomlab.base import ensure_plugin, no_undo, undo_chunk, _original_shape, _scalp_shape, _shape_of
-from groomlab.library import _box, _own_files, _transform
+from groomlab.base import ensure_plugin, no_undo, undo_chunk, _scalp_shape, _shape_of
+from groomlab.library import _own_files, _transform, target_surface
 
 CONTEXT = "groomLabPlaceGroomContext"
 SLOW = 0.12  # seconds a move may take before the groom is shown thinner while it moves
@@ -39,55 +38,22 @@ def _up_axis():
     return cmds.upAxis(query=True, axis=True).upper()
 
 
-def target_surface(mesh):
-    """The mesh now, as the core's ScalpMesh (with its undeformed pose when it has one: the other side
-    of a posed face is found on that)."""
-    from groomlab.from_reference import _mesh
-    from maya.api import OpenMaya as om
-    shape = _shape_of(mesh, "mesh")
-    surface = _mesh(shape)
-    original = _original_shape(shape)
-    if original:
-        sel = om.MSelectionList()
-        sel.add(original)
-        surface.set_rest_points([(p.x, p.y, p.z) for p in om.MFnMesh(sel.getDependNode(0)).getPoints()])
-    return surface
-
-
-def by_hand(path, target):
-    """The PatchAnchor of the asset at `path` when Add to Scene sets it down by hand on `target`: it is
-    a patch (brows, a beard, a piece of skin), not a head of hair, and `target` is not the mesh it
-    was made on. None otherwise."""
-    from groomlab.files import groom_file_info
-    target = cmds.ls(_shape_of(target, "mesh"), long=True)[0]
-    count = len(groom_file_info(path).get("grooms") or [""])
-    if all(not cmds.groomLabImportGroom(file=path, index=i, checkScalp=target) for i in range(count)):
-        return None
-    anchor = groomlab_core.library_anchor(path, _up_axis())
-    return anchor if anchor.patch else None
-
-
 # ---- The grooms of a file on their own scalps ---------------------------------------------------
 
-def _names(path, fallback):
-    from groomlab.files import groom_file_info
-    return [re.sub(r"\W", "_", n or "") or fallback for n in groom_file_info(path).get("grooms") or [""]]
-
-
-def _bring(path, names, in_place):
+def _bring(path, fallback, in_place, suffix=""):
     """Every groom of the file on a mesh made from its own scalp (one for those that share it), at the
-    origin as saved. Returns (grooms, those meshes' transforms). `in_place`: images read where they are."""
+    origin as saved, named as the core's plan names them (`fallback`: one without a name) and
+    `suffix`. Returns (grooms, those meshes' transforms). `in_place`: images read where they are."""
     from groomlab.files import import_groom
     from groomlab.groom import clear_rest_mesh
-    shared = groomlab_core.shared_groom_scalps(path)
     scalps, grooms = {}, []
-    for index, name in enumerate(names):
-        groom = import_groom(path, scalp=scalps.get(shared[index]), name=name, caches=False, use_selection=False, index=index,
-                             in_place=in_place)
+    for part in groomlab_core.plan_library_asset(path, fallback=fallback).grooms:
+        groom = import_groom(path, scalp=scalps.get(part.scalp), name=part.name + suffix, caches=False, use_selection=False,
+                             index=part.index, in_place=in_place)
         cmds.setAttr(groom + ".groomFile", "", type="string")  # (Save to Groom File would write over the asset)
         # Its size is read off the scalp as it lies: the rest pose stays behind when the scalp is moved.
         clear_rest_mesh(groom)
-        scalps.setdefault(shared[index], cmds.ls(_scalp_shape(groom), long=True)[0])
+        scalps.setdefault(part.scalp, cmds.ls(_scalp_shape(groom), long=True)[0])
         grooms.append(groom)
     return grooms, [_transform(s) for s in dict.fromkeys(scalps.values())]
 
@@ -98,7 +64,7 @@ class _Side(object):
     def __init__(self, path, name):
         before = set(cmds.ls(long=True))
         self.path = path
-        self.grooms, self.scalps = _bring(path, [n + "_placing" for n in _names(path, name)], in_place=True)
+        self.grooms, self.scalps = _bring(path, name, in_place=True, suffix="_placing")
         self.nodes = [n for n in cmds.ls(long=True) if n not in before]
         self.density = dict((g, cmds.getAttr(g + ".previewDensity")) for g in self.grooms)
         from maya.api import OpenMaya as om
@@ -138,15 +104,13 @@ class Placing(object):
     """The asset at `path` being placed on mesh `target`. `changed` is called after it moved, `ended`
     with what was made (add()'s dict) or None when it was canceled."""
 
-    def __init__(self, path, target, anchor=None, changed=None, ended=None):
+    def __init__(self, path, target, changed=None, ended=None):
         ensure_plugin()
         self.path = os.path.abspath(path)
         self.asset = groomlab_core.library_asset(self.path)
         self.target = cmds.ls(_shape_of(target, "mesh"), long=True)[0]
         self.changed, self.ended = changed, ended
-        self.surface = target_surface(self.target)
-        self.placer = groomlab_core.PatchPlacer(anchor or groomlab_core.library_anchor(self.path, _up_axis()))
-        self.mirror = False
+        self.core = groomlab_core.GroomPlacing(self.path, target_surface(self.target), _up_axis())
         self.tool_on = False
         self._folder = None
         self._share = 1.0
@@ -155,8 +119,11 @@ class Placing(object):
             self.sides = [_Side(self.path, self._name())]
             cmds.select(clear=True)
 
+    placer = property(lambda self: self.core.placer, doc="The gestures' state: turn, size, down, on_mesh, anchor.")
+    mirror = property(lambda self: self.core.mirror, doc="Whether its mirrored copy goes on the other side too.")
+
     def _name(self):
-        return re.sub(r"\W", "_", self.asset.name) or "groom"
+        return self.asset.name
 
     def alive(self):
         return cmds.objExists(self.target) and all(s.alive() for s in self.sides)
@@ -164,31 +131,15 @@ class Placing(object):
     def fit(self):
         """Set down where the asset's own place is on a mesh of about the same proportions (brows of one
         head on another), to adjust from there; left to follow the pointer on any other."""
-        lo, hi = _box(self.sides[0].scalps)
-        to_lo, to_hi = _box(_transform(self.target))
-        if groomlab_core.library_placement(False, lo, hi, to_lo, to_hi) != "bounds":
+        if not self.core.fit():
             return False
-
-        def size(a, b):
-            return sum((b[i] - a[i]) ** 2 for i in range(3)) ** 0.5
-        scale = size(to_lo, to_hi) / size(lo, hi)
-        at = self.placer.anchor.point
-        there = [(to_lo[i] + to_hi[i]) * 0.5 + (at[i] - (lo[i] + hi[i]) * 0.5) * scale for i in range(3)]
-        self.placer.size = scale
-        self.put(there)
+        self.refresh()
         return True
 
     def put(self, point, normal=None):
         """Set down on the mesh at `point` (its nearest), facing `normal` (the mesh's way out there)."""
-        at, facing = self._held(self.surface.closest_point(point))
-        self.placer.down = False
-        self.placer.hover(at, normal if normal is not None else facing)
-        self.placer.down = True
+        self.core.put(point, normal)
         self.refresh()
-
-    def _held(self, hit):
-        """(point, way out) of the mesh at SurfacePoint `hit`, as the placer takes them."""
-        return hit.position, groomlab_core.facing_over_patch(self.surface, hit, self.placer.anchor.radius * self.placer.size)
 
     def set_turn(self, degrees):
         self.placer.turn = degrees
@@ -208,7 +159,7 @@ class Placing(object):
 
     def set_mirror(self, on):
         """Its mirrored copy on the other side of the mesh too."""
-        self.mirror = bool(on)
+        self.core.mirror = bool(on)
         with no_undo(), _unmodified():
             if on and len(self.sides) == 1:
                 self.sides.append(_Side(self._mirrored_path(), self._name()))
@@ -216,18 +167,17 @@ class Placing(object):
                 cmds.select(clear=True)
         self.refresh()
 
-    def poses(self):
-        """Where the asset lies now, and its mirrored copy when there is one."""
-        pose = self.placer.pose()
-        return [pose] + ([groomlab_core.mirrored_pose(pose, self.placer.anchor, self.surface)] if self.mirror else [])
+    def spots(self):
+        """Where the asset lies now, and its mirrored copy when there is one (GroomPlacing.Spot each)."""
+        return self.core.spots()
 
     def refresh(self):
         """The grooms where they are placed now."""
         if self.placer.on_mesh:
             with no_undo(), _unmodified():
                 began = time.time()
-                for side, pose in zip(self.sides, self.poses()):
-                    side.move(pose)
+                for side, spot in zip(self.sides, self.spots()):
+                    side.move(spot.pose)
                     side.show(True)
                     for g in side.grooms:
                         cmds.getAttr(g + ".outStrandCount")  # (grown now: what a move takes)
@@ -242,48 +192,30 @@ class Placing(object):
         if self.changed:
             self.changed(self)
 
-    def spots(self):
-        """The middle of each (poses()) on the mesh and its way out, [x, y, z] each."""
-        anchor, out = self.placer.anchor, []
-        for i, pose in enumerate(self.poses()):
-            sign = -1.0 if i else 1.0
-            a, b = [pose.apply((v[0] * sign, v[1], v[2])) for v in
-                    (anchor.point, [anchor.point[k] + anchor.normal[k] for k in range(3)])]
-            out.append(([a[k] for k in range(3)], [(b[k] - a[k]) / pose.scale for k in range(3)]))
-        return out
-
     def _rings(self):
         if not self.tool_on:
             return
         numbers = []
-        for point, facing in self.spots():
-            numbers += point + facing + [self.placer.anchor.radius * self.placer.size]
+        for spot in self.spots():
+            numbers += [spot.point[k] for k in range(3)] + [spot.normal[k] for k in range(3)] + [spot.radius]
         cmds.groomLabPlaceGroomCtx(CONTEXT, edit=True, rings=" ".join("%.6g" % n for n in numbers))
 
     # ---- The mouse
 
-    def pick(self, x, y):
-        """The mesh under pixel (x, y) of the active view (y up): (point, way out), or None."""
+    def mouse(self, kind, x, y, how):
+        """The pointer at pixel (x, y) of the active view (y up)."""
         from groomlab.transfer import view_ray
         from maya.api import OpenMayaUI as omui
-        hit = self.surface.intersect_ray(*view_ray(omui.M3dView.active3dView(), x, y))
-        return self._held(hit[0]) if hit else None
-
-    def mouse(self, kind, x, y, how):
-        moved = False
-        if kind in ("hover", "press") and not self.placer.down:
-            hit = self.pick(x, y)
-            moved = bool(hit) and self.placer.hover(*hit)
-            if kind == "press" and not hit:
-                return  # (a click beside the mesh sets nothing down)
-        if kind == "press":
-            self.placer.press(how, x, y)
-            moved = True
+        ray = view_ray(omui.M3dView.active3dView(), x, y) if kind != "release" else None
+        if kind == "hover":
+            moved = self.core.hover(*ray)
+        elif kind == "press":
+            moved = self.core.press(how, x, y, *ray)
         elif kind == "drag":
-            hit = self.pick(x, y) or (None, None)
-            moved = self.placer.drag(x, y, *hit)
-        elif kind == "release":
-            self.placer.release()
+            moved = self.core.drag(x, y, *ray)
+        else:
+            self.core.release()
+            moved = False
         if moved:
             self.refresh()
 
@@ -300,13 +232,12 @@ class Placing(object):
         """Done: the groom on the mesh, with its mirrored copy. Returns library.add's dict."""
         if not self.placer.on_mesh:
             raise ValueError("click on the mesh to set the groom down first")
-        poses, radius = self.poses(), self.placer.anchor.radius
-        facings = [facing for _point, facing in self.spots()]
+        spots = self.spots()
         paths = [self.path] + ([self._mirrored_path()] if self.mirror else [])
         self._drop()
         made = None
         try:
-            made = _settle(self.asset, paths, poses, facings, radius, self.target)
+            made = _settle(self.asset, paths, spots, self.target)
         finally:
             self._clean()
             if self.ended:
@@ -351,33 +282,32 @@ class _unmodified(object):
         cmds.file(modified=self.was)
 
 
-def _settle(asset, paths, poses, facings, radius, target):
-    """Each file's grooms moved by its pose and put on `target`, one undo step."""
+def _settle(asset, paths, spots, target):
+    """Each file's grooms moved to its spot and put on `target`, one undo step."""
     from groomlab.transfer import transfer_groom
     out = {"grooms": [], "meshes": [], "placement": "hand", "target": target}
-    base = re.sub(r"\W", "_", asset.name) or "groom"
     with undo_chunk("place from library"):
-        for i, (path, pose, facing) in enumerate(zip(paths, poses, facings)):
-            grooms, scalps = _bring(path, _names(path, groomlab_core.mirrored_side_name(base) if i else base), in_place=False)
+        for i, (path, spot) in enumerate(zip(paths, spots)):
+            grooms, scalps = _bring(path, groomlab_core.mirrored_side_name(asset.name) if i else asset.name, in_place=False)
             for scalp in scalps:
-                cmds.xform(scalp, matrix=groomlab_core.similarity_matrix(pose), worldSpace=True)
+                cmds.xform(scalp, matrix=groomlab_core.similarity_matrix(spot.pose), worldSpace=True)
             for groom in grooms:
                 _own_files(groom, os.path.dirname(asset.path))
-                transfer_groom(groom, target, method="closest", patch=radius * pose.scale, facing=facing)
+                transfer_groom(groom, target, method="closest", patch=spot.radius, facing=[spot.normal[k] for k in range(3)])
             cmds.delete(scalps)
             out["grooms"] += grooms
         cmds.select([_transform(g) for g in out["grooms"]])
     return out
 
 
-def start(path, target, anchor=None, changed=None, ended=None):
+def start(path, target, changed=None, ended=None):
     """Starts placing the asset at `path` on mesh `target` with the mouse: it follows the pointer (or
     lies where it lay on its own head, on one alike), a click sets it down, then a drag moves it,
     Ctrl+drag turns it, Shift+drag sizes it, Enter is done and Esc cancels. Returns the Placing."""
     global _active
     if _active is not None:
         _active.cancel()
-    placing = Placing(path, target, anchor, changed, ended)
+    placing = Placing(path, target, changed, ended)
     _active = placing
     _watch_scene()
     placing.fit()
@@ -393,10 +323,9 @@ def place(path, target, point, normal=None, turn=0.0, size=1.0, mirror=False):
     undo step. Returns library.add's dict."""
     placing = Placing(path, target)
     try:
-        placing.mirror = bool(mirror)
+        placing.core.mirror = bool(mirror)
         placing.placer.turn, placing.placer.size = turn, size
-        at, facing = placing._held(placing.surface.closest_point(point))
-        placing.placer.hover(at, normal if normal is not None else facing)
+        placing.core.put(point, normal)
         return placing.finish()
     except Exception:
         placing._drop()

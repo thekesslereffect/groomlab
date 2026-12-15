@@ -27,6 +27,7 @@
 #include "groomlab/instances.h"
 #include "groomlab/lod.h"
 #include "groomlab/parts.h"
+#include "groomlab/groom_placing.h"
 #include "groomlab/patch_placement.h"
 #include "groomlab/paths.h"
 #include "groomlab/png.h"
@@ -440,6 +441,56 @@ void bindGroom(py::module_& m) {
         .def("pose", &PatchPlacer::pose);
     m.def("library_anchor", [](const std::string& path, const std::string& upAxis) { return groomAssetAnchor(readGroomFiles(path), upAxis); },
           py::arg("path"), py::arg("up_axis") = std::string("Y"), "Where the grooms of a file are held while they are placed by hand.");
+    // A library groom brought onto a mesh (groom_placing.h).
+    py::class_<GroomAssetPart>(m, "GroomAssetPart", "One groom of a library asset, as it is added.")
+        .def_readonly("index", &GroomAssetPart::index)
+        .def_readonly("name", &GroomAssetPart::name)
+        .def_readonly("scalp", &GroomAssetPart::scalp, "The first of the file's grooms on the same scalp.")
+        .def_readonly("way", &GroomAssetPart::way, "\"own\", \"same\", \"bounds\" or \"markers\".");
+    py::class_<GroomAssetPlan>(m, "GroomAssetPlan", "How a library asset goes on a mesh (groomlab/groom_placing.h).")
+        .def_readonly("grooms", &GroomAssetPlan::grooms)
+        .def_readonly("way", &GroomAssetPlan::way, "\"own\", \"same\", \"hand\", \"bounds\" or \"markers\".")
+        .def_readonly("anchor", &GroomAssetPlan::anchor);
+    m.def(
+        "plan_library_asset",
+        [](const std::string& path, std::shared_ptr<ScalpMesh> target, const std::string& upAxis, const std::string& fallback, bool byHand) {
+            return planGroomAsset(readGroomFiles(path), target.get(), upAxis, fallback, byHand);
+        },
+        py::arg("path"), py::arg("target") = nullptr, py::arg("up_axis") = std::string("Y"), py::arg("fallback") = std::string("groom"),
+        py::arg("by_hand") = true, "Which groom of an asset goes on which mesh, and how it goes on `target` (None: its own scalps).");
+    m.def("library_groom_names", &groomAssetNames, py::arg("names"), py::arg("fallback") = std::string("groom"),
+          "Names safe in a scene and an asset, no two alike.");
+    m.attr("LIBRARY_PICTURE_SIZE") = kGroomAssetPictureSize;
+    m.attr("LIBRARY_PICTURE_FOV") = kGroomAssetPictureFov;
+    m.def("library_lights", [] {
+        py::list out;
+        for (const GroomAssetLight& l : groomAssetLights()) out.append(py::make_tuple(l.turnX, l.turnY, l.intensity));
+        return out;
+    }, "The lights of an asset's picture: [(turn about the camera's x, about its y, intensity)].");
+    py::class_<GroomPlacing> placing(m, "GroomPlacing", "Setting a groom down by hand on a mesh (groomlab/groom_placing.h).");
+    py::class_<GroomPlacing::Spot>(placing, "Spot")
+        .def_readonly("pose", &GroomPlacing::Spot::pose)
+        .def_readonly("point", &GroomPlacing::Spot::point)
+        .def_readonly("normal", &GroomPlacing::Spot::normal)
+        .def_readonly("radius", &GroomPlacing::Spot::radius);
+    placing
+        .def(py::init([](const std::string& path, std::shared_ptr<ScalpMesh> target, const std::string& upAxis) {
+                 return std::make_unique<GroomPlacing>(readGroomFiles(path), target, upAxis);
+             }),
+             py::arg("path"), py::arg("target"), py::arg("up_axis") = std::string("Y"))
+        .def("fit", &GroomPlacing::fit)
+        .def("put", &GroomPlacing::put, py::arg("point"), py::arg("normal") = py::none())
+        .def("hover", &GroomPlacing::hover, py::arg("origin"), py::arg("direction"))
+        .def("press",
+             [](GroomPlacing& p, const std::string& how, float x, float y, const Vec3f& origin, const Vec3f& direction) {
+                 return p.press(placingDragFromName(how), x, y, origin, direction);
+             },
+             py::arg("how"), py::arg("x"), py::arg("y"), py::arg("origin"), py::arg("direction"))
+        .def("drag", &GroomPlacing::drag, py::arg("x"), py::arg("y"), py::arg("origin"), py::arg("direction"))
+        .def("release", &GroomPlacing::release)
+        .def_property("mirror", &GroomPlacing::mirror, &GroomPlacing::setMirror)
+        .def_property_readonly("placer", [](GroomPlacing& p) -> PatchPlacer& { return p.placer(); }, py::return_value_policy::reference_internal)
+        .def("spots", &GroomPlacing::spots);
     m.def("facing_over_patch", &facingOverPatch, py::arg("mesh"), py::arg("at"), py::arg("radius"),
           "The way out of the mesh over a patch of `radius` round a SurfacePoint: what PatchPlacer.hover and drag take.");
     m.def("mirrored_pose", &mirroredPose, py::arg("pose"), py::arg("anchor"), py::arg("mesh"),

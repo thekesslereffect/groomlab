@@ -19,6 +19,20 @@ _written = {}  # a groom's runtime uid -> the maps' hash last written
 _warned = set()
 
 
+def forget(mesh):
+    """A copied mesh without the color attributes a groom's maps made on the one it was copied from."""
+    try:
+        owned = json.loads(mesh.get(OWNED_KEY, "[]"))
+    except (TypeError, ValueError):
+        owned = []
+    for name in owned:
+        attribute = mesh.color_attributes.get(name)
+        if attribute is not None:
+            mesh.color_attributes.remove(attribute)
+    if OWNED_KEY in mesh:
+        del mesh[OWNED_KEY]
+
+
 def write(scalp, rt, force=False):
     """The groom's vertex maps as color attributes of its scalp mesh (only when they changed since
     the last write, unless `force`). Returns the names written, or None when nothing was."""

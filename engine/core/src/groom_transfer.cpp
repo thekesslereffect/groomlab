@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "groomlab/groom_transfer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -18,6 +19,16 @@ TransferOptions preparedTransferOptions(TransferOptions options, bool fitSize, b
     const std::string requirement = markerRequirement(options.method, options.markers.size());
     if (!requirement.empty()) throw std::invalid_argument(requirement);
     return options;
+}
+
+std::string boundHierarchyJson(const std::string& hierarchyJson, const ScalpMesh& scalp) {
+    if (hierarchyJson.empty() || scalp.triangleCount() == 0) return hierarchyJson;
+    GuideHierarchy h = GuideHierarchy::fromJson(hierarchyJson);
+    const bool bound = std::all_of(h.guides().begin(), h.guides().end(),
+                                   [](const HierarchyGuide& g) { return g.followsParent() || !g.rootLocal.empty(); });
+    if (bound) return hierarchyJson;
+    h.evaluate(&scalp);
+    return h.toJson();
 }
 
 GroomTransferTexts transferGroomTexts(const std::string& hierarchyJson, const std::string& partsJson, const std::string& flowJson,

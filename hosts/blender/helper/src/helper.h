@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "agent.h"
+#include "library.h"
 
 namespace groomlab::helper {
 
@@ -56,6 +57,7 @@ private:
 
     std::map<int, std::unique_ptr<Session>> sessions_;
     AgentLinkPtr agent_;  // the agent link while the add-on has it on (agent.h)
+    LibraryState library_;  // the library grooms being set down by hand (library.h)
     int nextSession_ = 1;
     bool done_ = false;
 };

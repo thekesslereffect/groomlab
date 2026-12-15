@@ -1285,11 +1285,12 @@ def groom_file_names(path):
     return list(_call("groom_file_names", path=path).get("grooms") or [""])
 
 
-def load_groom(context, path, scalp=None, index=0):
+def load_groom(context, path, scalp=None, index=0, prepare=None):
     """Opens a .groom (its groom `index`, of a file of several): into `scalp` (made a groom if it is
     not one), or with the file's own scalp as a new mesh object when `scalp` is None. Flat guides
     (Maya's guide curves) become the Guides Curves object; a guide hierarchy stays in the helper,
-    for GroomLab's tools."""
+    for GroomLab's tools. `prepare(scalp, rt)`: called with the file's groom in the session, still on
+    the file's own scalp, before `scalp`'s mesh is sent (library.py brings it onto that)."""
     scene = context.scene
     if scalp is None:
         scalp = _scalp_from_file(context, path, index)
@@ -1330,6 +1331,8 @@ def load_groom(context, path, scalp=None, index=0):
         g.follow_scalp = bool(info.get("followScalp"))
     rt.follow = g.follow_scalp
     _sync_settings(scalp, rt, scene)
+    if prepare is not None:
+        prepare(scalp, rt)
     sync_scalp(scalp, rt, force=True)
     if guides is not None:
         gg = _call("get_guides", session=rt.session, source=rt.target, pose="rest")
@@ -1428,10 +1431,10 @@ def _mesh_object(scene, got, name):
     return obj
 
 
-def save_groom(scalp, path, up_axis="Y", merge=True):
+def save_groom(scalp, path, up_axis="Y", merge=True, name=""):
     """The groom into the groom file at `path`, a document of named grooms (the core's
     groom_package.h, every host's): under its name (groom_entry_name), with `merge` beside the
-    file's other grooms (its own entry replaced), else alone; the files it owns copied into the
+    file's other grooms (its own entry replaced), else alone (`name`: another name for it there); the files it owns copied into the
     file's own folder (groomlab/<file>/<kind>/<groom>: the .blend's own when the file is named
     after it)."""
     rt = ensure(scalp)
@@ -1439,7 +1442,7 @@ def save_groom(scalp, path, up_axis="Y", merge=True):
     for fn in before_save:
         fn()
     from . import graph_authoring
-    r = _call("save_groom", session=rt.session, path=path, upAxis=up_axis, name=groom_entry_name(scalp), merge=bool(merge),
+    r = _call("save_groom", session=rt.session, path=path, upAxis=up_axis, name=name or groom_entry_name(scalp), merge=bool(merge),
               braidTubes=scalp.groomlab_tools.braid_tubes or "",  # (Show Tubes' nodes: every host's .groom)
               scalpMapShaded=bool(scalp.groomlab_tools.scalp_map_shaded),  # (the map lit, issue #179)
               controlKeys=graph_authoring.control_keys(scalp))  # (keyed controls: every host animates them)

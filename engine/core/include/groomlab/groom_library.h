@@ -115,6 +115,18 @@ std::vector<int> sharedGroomScalps(const std::vector<GroomFile>& grooms);
 std::string groomAssetPlacement(bool sameFaces, const Vec3f& fromLo, const Vec3f& fromHi, const Vec3f& toLo, const Vec3f& toHi);
 
 // ---- The picture ----
+// The picture's recipe, every host's: square, this many pixels wide, drawn at twice that and filtered
+// down; the camera's field of view (degrees); and its lights, turned from the camera (degrees about
+// its x, then its y), each as strong as a light of 1 from the camera lights a white wall white: a
+// key over its shoulder, a fill from the other side, one from overhead and one from behind that give
+// dark hair its shine. The scene's own lights are in no picture: every asset is lit alike.
+constexpr int kGroomAssetPictureSize = 512;
+constexpr float kGroomAssetPictureFov = 35.0f;
+struct GroomAssetLight {
+    float turnX, turnY, intensity;
+};
+std::vector<GroomAssetLight> groomAssetLights();
+
 // The camera of an asset's picture (square, `fov` degrees), so every host's look alike: the hair
 // filling it, seen from the front and a little to the side and above; a patch (brows, a tail) from
 // the side of the scalp it is on. Without hair (hairLo > hairHi): the scalp.

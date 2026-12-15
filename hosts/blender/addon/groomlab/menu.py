@@ -37,6 +37,8 @@ ROOTS = (
     ("GROOMLAB_MT_sculpt_node_context", "sculptnode", "lists/correctives/nodeContext", True),
     ("GROOMLAB_MT_photo_context", "photos", "lists/photos/context", True),
     ("GROOMLAB_MT_pair_context", "pairs", "lists/photos/pairsContext", True),
+    ("GROOMLAB_MT_library_context", "library", "lists/library/context", True),
+    ("GROOMLAB_MT_library_more", "librarymore", "lists/library/more", True),
 )
 # Containers drawn inline in a panel whose submenus still need classes.
 INLINE = (("output", "palette/output"), ("empty", "palette/empty"), ("mapsbar", "lists/maps/bar"))
@@ -51,10 +53,10 @@ def tab_items():
 
 def state(context):
     """The conditions that hold now: groom, catalog, group, group.color, map, map.texture,
-    map.color, map.scalp, photo."""
-    from . import photos, tools
+    map.color, map.scalp, photo, and the Groom Library's (asset.*)."""
+    from . import library_window, photos, tools
     from .ops import active_groom
-    s = set()
+    s = library_window.conditions()
     scene = getattr(context, "scene", None)
     if scene is None:
         return s
@@ -147,6 +149,9 @@ def draw_action(layout, item, context, text=None, icon=None, emboss=True):
     if (item.get("entry") or {}).get("checked"):  # (the active theme: picked in the menu)
         kwargs["depress"] = True
     stem = item.get("icon")
+    if item["id"] == "library.newest":  # (a switch of the library window's)
+        from . import library_window
+        icon = "CHECKBOX_HLT" if library_window.model.newest else "CHECKBOX_DEHLT"
     if icon is not None:
         kwargs["icon"] = icon
     elif stem:
@@ -233,7 +238,13 @@ def _more_extras(layout, context):
     layout.operator("groomlab.window_toggle")
 
 
-EXTRAS = {"GROOMLAB_MT_guide_edits": _guide_edit_extras, "GROOMLAB_MT_tools_more": _more_extras}
+def _library_extras(layout, context):
+    from . import library_window
+    library_window.draw_more(layout, context)
+
+
+EXTRAS = {"GROOMLAB_MT_guide_edits": _guide_edit_extras, "GROOMLAB_MT_tools_more": _more_extras,
+          "GROOMLAB_MT_library_more": _library_extras}
 
 
 def _menu_class(idname, key, entries, label, tip="", conditions=True):
@@ -275,6 +286,8 @@ def definition_menus():
             label, tip = "GroomLab", "GroomLab: grooming tools, the node graph, grooms and exports"
         elif idname == "GROOMLAB_MT_tools_more":
             label, tip = "More", definitions.get("palette/header/more").get("tip", "")
+        elif idname.startswith("GROOMLAB_MT_library"):
+            label = definitions.get("lists/library/title")
         out[idname] = _menu_class(idname, key, entries, label or idname.split("_MT_")[1].replace("_", " ").title(), tip,
                                   conditions)
         _submenus(entries, key, conditions, out)

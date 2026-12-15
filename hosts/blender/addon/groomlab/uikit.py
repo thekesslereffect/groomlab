@@ -208,6 +208,11 @@ class Theme:
         return getattr(self, fallback) if isinstance(fallback, str) else fallback
 
 
+def builtin_color(color):
+    """A linear RGBA color as Blender's own shaders take it (they take sRGB; the windows' take linear)."""
+    return tuple(c * 12.92 if c <= 0.0031308 else 1.055 * c ** (1.0 / 2.4) - 0.055 for c in color[:3]) + (color[3],)
+
+
 def with_alpha(color, alpha):
     return (color[0], color[1], color[2], alpha)
 
@@ -268,6 +273,20 @@ _ICON_FRAG = """
 void main() {
     vec4 t = texture(image, uv);
     FragColor = vec4(mix(t.rgb, tint.rgb, tint.a), t.a * alpha.x);
+}
+"""
+
+# A picture in a rounded rect.
+_PICTURE_FRAG = """
+float roundedBox(vec2 p, vec2 half_size, float r) {
+    vec2 q = abs(p) - half_size + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+void main() {
+    vec2 half_size = rect.zw * 0.5;
+    float d = roundedBox(pos - rect.xy - half_size, half_size, min(shape.x, min(half_size.x, half_size.y)));
+    vec4 t = texture(image, clamp((pos - rect.xy) / rect.zw, 0.0, 1.0));
+    FragColor = vec4(t.rgb, t.a * shape.y * clamp(0.5 - d, 0.0, 1.0));
 }
 """
 
@@ -338,6 +357,32 @@ def _icon_shader():
         quad = batch_for_shader(shader, "TRI_FAN", {"position": ((0, 0), (1, 0), (1, 1), (0, 1))})
         _shaders["icon"] = (shader, quad)
     return _shaders["icon"]
+
+
+def _picture_shader():
+    if "picture" not in _shaders:
+        iface = gpu.types.GPUStageInterfaceInfo("groomlab_ui_picture")
+        iface.smooth("VEC2", "pos")
+        info = gpu.types.GPUShaderCreateInfo()
+        info.push_constant("MAT4", "ModelViewProjectionMatrix")
+        info.push_constant("VEC4", "rect")
+        info.push_constant("VEC4", "shape")  # radius, opacity, edge softness, -
+        info.sampler(0, "FLOAT_2D", "image")
+        info.vertex_in(0, "VEC2", "position")
+        info.vertex_out(iface)
+        info.fragment_out(0, "VEC4", "FragColor")
+        info.vertex_source(_RECT_VERT)
+        info.fragment_source(_PICTURE_FRAG)
+        shader = gpu.shader.create_from_info(info)
+        quad = batch_for_shader(shader, "TRI_FAN", {"position": ((0, 0), (1, 0), (1, 1), (0, 1))})
+        _shaders["picture"] = (shader, quad)
+    return _shaders["picture"]
+
+
+def texture(pixels):
+    """A texture of linear RGBA rows, bottom up (a float32 array, h x w x 4)."""
+    buf = gpu.types.Buffer("FLOAT", pixels.size, pixels.ravel())
+    return gpu.types.GPUTexture((pixels.shape[1], pixels.shape[0]), format="RGBA16F", data=buf)
 
 
 def read_png(path):
@@ -514,6 +559,26 @@ class Painter:
         shader.uniform_sampler("image", tex)
         quad.draw(shader)
 
+    def picture(self, texture, r, radius=0.0):
+        """A texture (texture()) filling rounded rect r."""
+        shader, quad = _picture_shader()
+        gpu.state.blend_set("ALPHA")
+        shader.bind()
+        shader.uniform_float("ModelViewProjectionMatrix", self.mvp)
+        shader.uniform_float("rect", r)
+        shader.uniform_float("shape", (radius, self.fade, 0.0, 0.0))
+        shader.uniform_sampler("image", texture)
+        quad.draw(shader)
+
+    def fan(self, middle, points, color):
+        """The shape whose edge is `points`, closed, filled out from `middle`."""
+        shader = gpu.shader.from_builtin("UNIFORM_COLOR")
+        batch = batch_for_shader(shader, "TRI_FAN", {"pos": [middle] + list(points)})
+        gpu.state.blend_set("ALPHA")
+        shader.bind()
+        shader.uniform_float("color", builtin_color(self._faded(color)))
+        batch.draw(shader)
+
     def glyph(self, name, r, color, mono=False):
         """An icon: the window's mono glyphs (ui_*) in `color`, the tools' own in theirs (mono: in
         `color` too, as a solid theme's tiles draw them: one quiet tone)."""
@@ -566,6 +631,13 @@ class Painter:
         if bold:
             blf.position(fid, round(x) + extra, round(y), 0)
             blf.draw(fid, text)
+
+
+def text_width(text, pixels):
+    """How wide `text` is drawn `pixels` large (a widget laid out round its text)."""
+    fid = font()
+    blf.size(fid, pixels)
+    return blf.dimensions(fid, text)[0]
 
 
 def inset(r, dx, dy=None):
@@ -759,6 +831,35 @@ class Choice:
 
     def set(self, value):
         self._set(value)
+
+
+class Value:
+    """A number, a text or a switch the fields edit (Prop's part they use) that is not an RNA property:
+    get and set callables."""
+
+    def __init__(self, label, kind, get, set_, tooltip="", span=(0.0, 1.0)):
+        self.label, self.kind, self._get, self._set, self.tooltip, self._span = label, kind, get, set_, tooltip, span
+        self.length_unit = False
+
+    def get(self):
+        return self._get()
+
+    def set(self, value):
+        self._set(value)
+
+    def span(self):
+        return self._span
+
+    def text(self, value=None):
+        value = self.get() if value is None else value
+        return str(value) if self.kind == "STRING" else "%.2f" % value
+
+    def edit_text(self):
+        value = self.get()
+        return str(value) if self.kind == "STRING" else (("%.4f" % value).rstrip("0").rstrip(".") or "0")
+
+    def parse(self, text):
+        return text if self.kind == "STRING" else evaluate(text, self.get())
 
 
 # --- Widgets --------------------------------------------------------------------------------------
@@ -1245,6 +1346,8 @@ class TypingInteraction(Interaction):
         elif event.unicode and event.unicode.isprintable():
             self._insert(event.unicode)
         self.error = False
+        if getattr(self.widget, "live", False):
+            self.commit()
         return "RUNNING"
 
     def _insert(self, chars):
@@ -1517,13 +1620,14 @@ class Segment(Button):
 
 
 class TextField(Slider):
-    """A string as a field: its text; a click types (Enter commits, Esc puts it back)."""
+    """A string as a field: its text; a click types (Enter commits, Esc puts it back). live: set as it
+    is typed (a search)."""
 
     cursor = "TEXT"
 
-    def __init__(self, wid, rect, prop, placeholder=""):
+    def __init__(self, wid, rect, prop, placeholder="", live=False):
         super().__init__(wid, rect, prop)
-        self.placeholder = placeholder
+        self.placeholder, self.live = placeholder, live
 
     def draw(self, p, win):
         t, s = p.theme, p.scale
@@ -1853,6 +1957,33 @@ class Window:
                 draw_tooltip(p, self, text)
 
 
+# What an operator running a press returns for its interaction's result.
+RESULTS = {"RUNNING": {"RUNNING_MODAL"}, "FINISHED": {"FINISHED"}, "CANCELLED": {"CANCELLED"},
+           "FINISHED_PASS": {"FINISHED", "PASS_THROUGH"}, "CANCELLED_PASS": {"CANCELLED", "PASS_THROUGH"}}
+
+
+def pointer_over(state, window_in, context, event):
+    """Whether the event's pointer is over the window `state` keeps (laid out by window_in(context,
+    region, reuse=True)), or a press in it is still going on: a tool that takes the viewport's mouse
+    passes such events on to it."""
+    if not state.shown:
+        return False
+    if state.interaction is not None:
+        return True
+    window = context.window
+    if window is None:
+        return False
+    for area in window.screen.areas:
+        if area.as_pointer() != state.area:
+            continue
+        for region in area.regions:
+            if region.type == "WINDOW" and contains((region.x, region.y, region.width, region.height), event.mouse_x, event.mouse_y):
+                with context.temp_override(window=window, area=area, region=region):
+                    rect = window_in(bpy.context, region, reuse=True).rect
+                return contains(rect, event.mouse_x - region.x, event.mouse_y - region.y)
+    return False
+
+
 def _sidebar_width(context, region):
     """How much of the region's right side the sidebar covers (region overlap)."""
     if not context.preferences.system.use_region_overlap:
@@ -1901,6 +2032,11 @@ def set_theme_data(data):
 def forget_theme():
     """The theme read again on the next draw (another one picked, its file edited)."""
     _theme_cache[0] = None
+
+
+def current_theme():
+    """The theme every window draws in."""
+    return _theme()
 
 
 def _theme():

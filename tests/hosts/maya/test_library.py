@@ -175,11 +175,10 @@ class LibraryTest(unittest.TestCase):
         groom = self.brow()
         count, box = strands(groom), cmds.exactWorldBoundingBox(groom)
         path = library.save(groom, "Brow").path
-        self.assertIsNone(library_placing.by_hand(path, "browHead"))  # (its own mesh: as it was)
+        self.assertEqual(library.plan(path, "browHead").way, "same")  # (its own mesh: as it was)
         new_scene("patch2")
         target = cmds.polySphere(name="body", radius=30.0, subdivisionsX=60, subdivisionsY=40)[0]
-        anchor = library_placing.by_hand(path, target)
-        self.assertIsNotNone(anchor)
+        self.assertEqual(library.plan(path, target).way, "hand")
         made = library_placing.place(path, target, point=(10, 5, 27), size=1.5, mirror=True)
         self.assertEqual((made["placement"], len(made["grooms"])), ("hand", 2))
         self.assertEqual([g.split("|")[1] for g in cmds.ls(made["grooms"], long=True)], ["brow_L", "brow_R"])
@@ -237,7 +236,7 @@ class LibraryTest(unittest.TestCase):
         path = library.save(groom, "Tuft").path
         new_scene("skin2")
         target = cmds.polySphere(name="body", radius=30.0, subdivisionsX=80, subdivisionsY=60)[0]
-        self.assertIsNotNone(library_placing.by_hand(path, target))
+        self.assertEqual(library.plan(path, target).way, "hand")
         made = library_placing.place(path, target, point=(0, 30, 0.5))
         groom = made["grooms"][0]
         self.assertEqual(groomlab.errors(groom), [])

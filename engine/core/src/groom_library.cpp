@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include "groomlab/asset_files.h"
+#include "groomlab/groom_transfer.h"
 #include "groomlab/paths.h"
 
 namespace groomlab {
@@ -415,6 +416,18 @@ GroomAsset finishGroomAssetSave(const std::string& staged, const GroomAssetInfo&
             }
         }
         writeGroomFileText(file.u8string(), root.dump());
+        // Its guides follow its scalp wherever the groom is brought (groom_transfer.h).
+        const std::vector<GroomFile> grooms = readGroomFiles(file.u8string());
+        bool bound = false;
+        for (std::size_t i = 0; i < grooms.size(); ++i) {
+            const GroomData& d = grooms[i].data;
+            if (!d.scalp || d.hierarchyJson.empty()) continue;
+            const std::string text = boundHierarchyJson(d.hierarchyJson, *d.scalp);
+            if (text == d.hierarchyJson) continue;
+            (i == 0 ? root : root["grooms"][i - 1])["hierarchy"] = json::parse(text);
+            bound = true;
+        }
+        if (bound) writeGroomFileText(file.u8string(), root.dump());
         std::error_code ec;
         fs::remove_all(staging / "groomlab" / file.stem() / "caches", ec);  // (the simulation's bakes: the scene's)
 
@@ -568,6 +581,12 @@ std::string groomAssetPlacement(bool sameFaces, const Vec3f& fromLo, const Vec3f
 }
 
 // ---- The picture ----
+
+std::vector<GroomAssetLight> groomAssetLights() {
+    // (The one from behind is weak: the scalp shadows no hair, so it comes through the head, and a
+    // strong one shows as bands on short fur.)
+    return {{-35.0f, -35.0f, 1.4f}, {-5.0f, 50.0f, 0.6f}, {-100.0f, 0.0f, 1.0f}, {-150.0f, 25.0f, 0.6f}};
+}
 
 GroomAssetView groomAssetView(const Vec3f& hairLo, const Vec3f& hairHi, const Vec3f& scalpLo, const Vec3f& scalpHi, const std::string& upAxis,
                               float fov) {

@@ -264,7 +264,8 @@ class ToolsTest(unittest.TestCase):
         # The menu in Maya's order (menus.json; test_addon_ui checks it whole).
         log = draw_classes([bpy.types.GROOMLAB_MT_main])
         order = [e[2] for e in log if e[0] == "op_text"]
-        self.assertEqual(order, ["Groom Tools", "Graph Editor", "Find Command...", "Create Groom from Selection"])
+        self.assertEqual(order, ["Groom Tools", "Graph Editor", "Groom Library...", "Find Command...",
+                                 "Create Groom from Selection"])
         self.assertIn(("menu", "GROOMLAB_MT_main_export"), log)
         self.assertIn(("menu", "GROOMLAB_MT_main_help"), log)
         for cls in (bpy.types.GROOMLAB_MT_main_groomfiles, bpy.types.GROOMLAB_MT_main_export,

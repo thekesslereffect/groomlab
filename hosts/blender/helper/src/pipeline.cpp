@@ -40,6 +40,7 @@
 #include "groomlab/groom_session.h"
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/parts.h"
+#include "groomlab/patch_placement.h"
 #include "groomlab/png.h"
 #include "groomlab/random.h"
 #include "groomlab/scale_maps.h"
@@ -1120,7 +1121,41 @@ void putTransferState(Session& s, const TransferState& t) {
     }
 }
 
+// The groom's scalp moved by `pose` (a 4x4 in rows, for the host's points: a library groom on its own
+// scalp, set down or brought into another object's space) and its flat guides with it: what the
+// transfer then reads. Its rest pose goes, so its size is the size it lies at.
+void moveScalp(Session& s, const json& pose) {
+    std::vector<double> m;
+    flatten(pose, m, "pose");
+    if (m.size() != 16) fail("bad_request", "pose must hold 16 numbers");
+    const auto moved = [&](const Vec3f& p) {
+        float h[3];
+        s.space.toHost(p, h);
+        float out[3];
+        for (std::size_t r = 0; r < 3; ++r) out[r] = static_cast<float>(m[4 * r] * h[0] + m[4 * r + 1] * h[1] + m[4 * r + 2] * h[2] + m[4 * r + 3]);
+        return s.space.toGroom(out[0], out[1], out[2]);
+    };
+    const MeshPtr scalp = s.groom->rawScalp();
+    if (const std::string& guides = s.groom->data().hierarchyJson; s.groom->storedHierarchy() && !guides.empty()) {
+        const std::string bound = boundHierarchyJson(guides, *scalp);  // (guides never evaluated yet: they come along)
+        if (bound != guides) s.groom->setHierarchyJson(bound);
+    }
+    std::vector<Vec3f> points = scalp->points();
+    for (Vec3f& p : points) p = moved(p);
+    auto mesh = std::make_shared<ScalpMesh>(scalp->withPoints(std::move(points)));
+    mesh->setRestPoints({});
+    if (const GuidesPtr flat = s.groom->data().guides; flat && !flat->empty()) {
+        auto guides = std::make_shared<GuideSet>(*flat);
+        for (Guide& g : guides->guides()) {
+            for (Vec3f& p : g.points) p = moved(p);
+        }
+        s.groom->setGuides(guides);
+    }
+    s.groom->setScalp(mesh);
+}
+
 json transfer(Session& s, const json& args, BlockReader& blocks) {
+    if (args.contains("pose") && !args["pose"].is_null() && s.groom->rawScalp()) moveScalp(s, args["pose"]);
     const MeshPtr from = s.groom->rawScalp();
     if (!from || from->triangleCount() == 0) fail("state", "the groom has no scalp to move from");
     const MeshPtr to = hostMesh(args, s.space, blocks);
@@ -1133,6 +1168,15 @@ json transfer(Session& s, const json& args, BlockReader& blocks) {
         fail("bad_request", e.what());
     }
     options.keepLengths = optBool(args, "keepLengths", false);
+    // `patch` (the hair's reach, host units) and `facing`: a groom set down by hand, kept to its place
+    // (patch_placement.h, every host's).
+    const auto patch = static_cast<float>(optNumber(args, "patch", 0.0) * s.space.scale());
+    if (patch > 0.0f) {
+        std::vector<float> facing;
+        flatten(need(args, "facing"), facing, "facing");
+        if (facing.size() != 3) fail("bad_request", "facing must hold 3 numbers");
+        options = patchTransferOptions(patch, s.space.toGroom(facing[0], facing[1], facing[2]).normalized());
+    }
     const bool fitSize = optBool(args, "fitSize", false);
     const bool scaling = s.groom->scaleWithScalp();
     try {
@@ -1178,8 +1222,8 @@ json transfer(Session& s, const json& args, BlockReader& blocks) {
         // a texture map a new image at the new scalp's UVs (a free name in the maps folder; the
         // old file is left as it is). Not projected, vertex maps cannot fit another scalp: they go.
         ScalpMaps maps = s.groom->scalpMaps();
-        if (!maps.maps.empty()) {
-            if (optBool(args, "maps", true)) {
+        if (!maps.maps.empty() || patch > 0.0f) {
+            if (patch > 0.0f || optBool(args, "maps", true)) {
                 MapProjectionFiles files;
                 files.resolve = [&s](const std::string& stored) { return resolveMapFile(s, stored); };
                 const std::string folder = mapsFolderOf(s);
@@ -1196,6 +1240,11 @@ json transfer(Session& s, const json& args, BlockReader& blocks) {
                     return path;
                 };
                 for (const std::string& name : projectScalpMaps(maps, {}, *mapping, files, &warnings)) projected.push_back(name);
+                if (patch > 0.0f) {
+                    const std::string graph = s.groom->data().graphJson;
+                    const std::string kept = keepGroomToPatch(graph, maps, projected.get<std::set<std::string>>(), *mapping, patch, files, &warnings);
+                    if (kept != graph) texts.emplace_back(StrokeField::Graph, kept);
+                }
             } else {
                 for (const std::string& name : dropVertexMaps(maps)) missing.push_back(name);  // every host's (groom_transfer.h)
             }
@@ -1244,6 +1293,8 @@ json transfer(Session& s, const json& args, BlockReader& blocks) {
         dropSideFiles(s);
         fail("bad_request", e.what());
     }
+    // `fresh`: part of bringing the groom in, not an edit of it: nothing to undo to.
+    if (optBool(args, "fresh", false)) resetTools(s);
     return {{"method", transferMethodName(mapping->method())}, {"guides", moved}, {"projected", projected}, {"missing", missing},
             {"warnings", warnings}, {"markers", markersJson(s.file.transferMarkers, s.space)},
             {"scalp", {{"points", to->pointCount()}, {"triangles", to->triangleCount()}, {"topology", scalpFingerprintText(to->topologyFingerprint())}}},

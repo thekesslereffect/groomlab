@@ -10,6 +10,7 @@
 #include "groomlab/flow.h"
 #include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
+#include "groomlab/groom_placing.h"
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/parts.h"
 #include "groomlab/patch_placement.h"
@@ -391,6 +392,97 @@ TEST(PatchPlacement, AssetAnchorReadsTheGuides) {
     head.data.scalp = ball();
     EXPECT_FALSE(groomAssetAnchor({head}, "Y").patch);
     EXPECT_THROW(groomAssetAnchor({GroomFile()}, "Y"), std::invalid_argument);
+}
+
+// ---- Bringing an asset in (groom_placing.h) ----
+
+GroomFile headFile(const std::string& name, const MeshPtr& scalp) {
+    GroomFile file;
+    file.name = name;
+    file.data.scalp = scalp;
+    return file;
+}
+
+MeshPtr scaledBall(const Vec3f& by) {
+    std::vector<Vec3f> points = ball()->points();
+    for (Vec3f& p : points) p = {p.x * by.x, p.y * by.y, p.z * by.z};
+    return std::make_shared<ScalpMesh>(ball()->withPoints(points));
+}
+
+TEST(PatchPlacement, PlanSaysWhichGroomGoesWhere) {
+    const MeshPtr other = test::makeSphere(20, 30, 14.0f);
+    const std::vector<GroomFile> two = {headFile("hair", ball()), headFile("hair", ball()), headFile("", other)};
+    const GroomAssetPlan own = planGroomAsset(two, nullptr, "Y", "Long Curls");
+    ASSERT_EQ(own.grooms.size(), 3u);
+    EXPECT_EQ(own.way, "own");
+    EXPECT_EQ(own.grooms[0].name, "hair");
+    EXPECT_EQ(own.grooms[1].name, "hair_2");
+    EXPECT_EQ(own.grooms[2].name, "Long_Curls");
+    EXPECT_EQ(own.grooms[1].scalp, 0);
+    EXPECT_EQ(own.grooms[2].scalp, 2);
+
+    const std::vector<GroomFile> head = {headFile("hair", ball())};
+    EXPECT_EQ(planGroomAsset(head, ball().get(), "Y", "").way, "same");
+    EXPECT_EQ(planGroomAsset(head, other.get(), "Y", "").way, "bounds");
+    const MeshPtr body = scaledBall({1, 6, 1});
+    auto longer = std::make_shared<ScalpMesh>(other->points(), other->triangles());
+    std::vector<Vec3f> stretched = other->points();
+    for (Vec3f& p : stretched) p.y *= 6.0f;
+    EXPECT_EQ(planGroomAsset(head, std::make_shared<ScalpMesh>(longer->withPoints(stretched)).get(), "Y", "").way, "markers");
+    EXPECT_EQ(planGroomAsset(head, body.get(), "Y", "").way, "same");  // the same mesh, posed
+
+    // A patch is set down by hand, but not on the mesh it was made on, nor where there is no pointer.
+    const std::vector<GroomFile> brow = {browFile()};
+    const GroomAssetPlan hand = planGroomAsset(brow, other.get(), "Y", "brow");
+    EXPECT_EQ(hand.way, "hand");
+    EXPECT_TRUE(hand.anchor.patch);
+    EXPECT_EQ(planGroomAsset(brow, other.get(), "Y", "brow", false).way, "bounds");
+    EXPECT_EQ(planGroomAsset(brow, brow[0].data.scalp.get(), "Y", "brow").way, "same");
+}
+
+TEST(PatchPlacement, PlacingFollowsTheRay) {
+    const MeshPtr target = test::makeSphere(40, 60, 20.0f);
+    GroomPlacing placing({browFile()}, target, "Y");
+    EXPECT_TRUE(placing.spots().empty());
+    const Vec3f in{0, 0, -1};
+    EXPECT_FALSE(placing.hover({50, 0, 100}, in));  // beside it
+    EXPECT_FALSE(placing.press(PatchPlacer::Drag::Move, 0, 0, {50, 0, 100}, in));
+    EXPECT_FALSE(placing.placer().down());
+    EXPECT_TRUE(placing.hover({6, 4, 100}, in));
+    ASSERT_EQ(placing.spots().size(), 1u);
+    GroomPlacing::Spot spot = placing.spots()[0];
+    EXPECT_NEAR(spot.point.x, 6.0f, 1e-3f);
+    EXPECT_NEAR(spot.point.y, 4.0f, 1e-3f);
+    EXPECT_GT(spot.normal.dot(spot.point.normalized()), 0.99f);
+    EXPECT_FLOAT_EQ(spot.radius, placing.placer().anchor().radius);
+
+    EXPECT_TRUE(placing.press(PatchPlacer::Drag::Move, 0, 0, {6, 4, 100}, in));
+    placing.release();
+    EXPECT_FALSE(placing.hover({0, 0, 100}, in));  // set down: the pointer lets it be
+    EXPECT_TRUE(placing.press(placingDrag(false, true), 0, 0, {50, 0, 100}, in));  // sized from anywhere
+    EXPECT_TRUE(placing.drag(50, 0, {50, 0, 100}, in));
+    EXPECT_GT(placing.placer().size(), 1.0f);
+    EXPECT_FLOAT_EQ(placing.spots()[0].radius, placing.placer().anchor().radius * placing.placer().size());
+    placing.release();
+
+    placing.setMirror(true);
+    ASSERT_EQ(placing.spots().size(), 2u);
+    spot = placing.spots()[1];
+    expectNear(spot.point, mirrorPoint(placing.spots()[0].point, 0, 0.0f), 0.05f);
+    expectNear(spot.normal, mirrorVector(placing.spots()[0].normal, 0), 0.02f);
+    EXPECT_THROW(GroomPlacing({browFile()}, nullptr, "Y"), std::invalid_argument);
+    EXPECT_THROW(placingDragFromName("lift"), std::invalid_argument);
+}
+
+TEST(PatchPlacement, PlacingStartsWhereItLayOnAMeshAlike) {
+    GroomPlacing onHead({browFile()}, test::makeSphere(40, 60, 20.0f), "Y");
+    ASSERT_TRUE(onHead.fit());
+    EXPECT_TRUE(onHead.placer().down());
+    EXPECT_NEAR(onHead.placer().size(), 2.0f, 0.02f);
+    expectNear(onHead.spots()[0].point, onHead.placer().anchor().point * 2.0f, 0.2f);
+    GroomPlacing onFloor({browFile()}, test::makePlane(4, 100.0f), "Y");
+    EXPECT_FALSE(onFloor.fit());
+    EXPECT_TRUE(onFloor.spots().empty());
 }
 
 TEST(PatchPlacement, OtherSidesNames) {

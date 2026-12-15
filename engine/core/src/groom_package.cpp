@@ -16,6 +16,7 @@
 #include "groomlab/card_files.h"
 #include "groomlab/display.h"
 #include "groomlab/paths.h"
+#include "groomlab/retriangulate.h"
 #include "groomlab/texture.h"
 #include "groomlab/udim.h"
 
@@ -270,6 +271,22 @@ GroomWriteReport writeGroomsToFile(const std::string& path, std::vector<GroomFil
     }
     writeGroomFileText(path, text);
     return report;
+}
+
+std::string scalpMismatch(const ScalpMesh* mesh, const ScalpMesh* fileScalp) {
+    if (!fileScalp) return {};
+    if (!mesh) return "there is no mesh";
+    if (mesh->pointCount() != fileScalp->pointCount()) {
+        return "it has " + std::to_string(mesh->pointCount()) + " vertices and the file's scalp " +
+               std::to_string(fileScalp->pointCount());
+    }
+    // (The host moves the groom's roots onto its own triangles: retriangulateGroomData.)
+    if (isRetriangulation(*fileScalp, *mesh)) return {};
+    if (mesh->triangles() != fileScalp->triangles()) {
+        return "its faces are not the file's scalp's (another topology or vertex order, " + std::to_string(mesh->triangleCount()) +
+               " triangles against " + std::to_string(fileScalp->triangleCount()) + ")";
+    }
+    return {};
 }
 
 }  // namespace groomlab

@@ -277,7 +277,7 @@ def main():
     # The UI definitions every host shares (engine/ui): every action id a Maya menu, bar or list shows
     # has a binding here, each binding names an action of the files and a method the owner has.
     def every_id_bound():
-        from groomlab.ui import definitions as d, hotkeys, menu, tool_tabs
+        from groomlab.ui import definitions as d, hotkeys, library_window, menu, tool_tabs
         tools = palette.ToolPalette()
         editor = graph_editor.GraphEditor()
         try:
@@ -334,6 +334,11 @@ def main():
                  ids("graph/portMenu", "graph/outputPortMenu")),
                 ("GraphEditor.ACTIONS", graph_editor.GraphEditor.ACTIONS, editor,
                  ids("graph/editMenu", "graph/addMenu", "graph/presetMenu", "graph/presetItem")),
+                ("LibraryWindow.ACTIONS", library_window.LibraryWindow.ACTIONS, library_window.LibraryWindow,
+                 ids("lists/library/bar", "lists/library/context", "lists/library/more")),
+                # A folder's menu binds in LibraryWindow._fill_more (the folder it acts on).
+                ("LibraryWindow folder menu", {a: None for a in ("library.openFolder", "library.dropFolder")}, None,
+                 ids("lists/library/folder")),
                 ("ParamPanel.param_actions", editor.params.param_actions("node", "param"), None,
                  ids("graph/paramMenu")),
                 ("ParamPanel.node_action_table", editor.params.node_action_table("node"), None,

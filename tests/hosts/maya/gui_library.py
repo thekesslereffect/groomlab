@@ -250,7 +250,7 @@ def place():
     cmds.file(new=True, force=True)
     persp_panel()
     w = library_window.window()
-    surface = library_placing.target_surface(groomlab.add_sample("manny"))
+    surface = library.target_surface(groomlab.add_sample("manny"))
     head = cmds.ls(selection=True, long=True)[0]
     box = cmds.exactWorldBoundingBox(head)
     tall, middle = box[4] - box[1], (box[0] + box[3]) / 2
@@ -299,7 +299,7 @@ def place():
     check("it can't be added twice", not w.add_button.isEnabled())
     _view("place_0_start")
 
-    surface = placing.surface
+    surface = library.target_surface(other)
     tall, middle = box[4] - box[1], center[0]
 
     def on_face(x, y):
@@ -342,7 +342,7 @@ def place():
     check("on the other side (%s, %s)" % (a, b), abs((a[0] - middle) + (b[0] - middle)) < 0.02 * tall and a[0] * b[0] < 0)
     _view("place_1_mirrored")
     _keep("library_place", w)
-    roots = [[[p[i] for i in range(3)] for p in map(pose.apply, _roots(s.grooms[0]))] for s, pose in zip(placing.sides, placing.poses())]
+    roots = [[[p[i] for i in range(3)] for p in map(pose.apply, _roots(s.grooms[0]))] for s, pose in zip(placing.sides, [spot.pose for spot in placing.spots()])]
     w.place_card.done.click()
     process_events(100)
     grooms = cmds.ls(type="groomLabShape", long=True)

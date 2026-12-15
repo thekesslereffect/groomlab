@@ -54,8 +54,8 @@ ALLOWED_MISSING_GRAPH = {
 NOT_IN_BLENDER = set()
 
 
-MAIN = ["Groom Tools", "Graph Editor", "Find Command...", "Create Groom from Selection", "Start From", "Add", "Groom File",
-        "Export", "Render", "Simulate", "Utilities", "Display", "Settings", "Help"]
+MAIN = ["Groom Tools", "Graph Editor", "Groom Library...", "Find Command...", "Create Groom from Selection", "Start From", "Add",
+        "Groom File", "Export", "Render", "Simulate", "Utilities", "Display", "Settings", "Help"]
 
 
 def blender_ids():

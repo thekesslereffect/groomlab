@@ -58,11 +58,11 @@ bad request never ends the helper.
 
 **Handshake.** `hello {"protocol": 1}` answers `{"protocol": 1, "version": "0.1.0", "versionNumbers",
 "platform", "sharedMemory": "windows"|"posix", "alembic", "groomSpace": {"upAxis": "Y", "units":
-"cm"}, "features": {"tools": 1, "state": 1, "cardMaps": 1, "authoring": 1, "pipeline": 1, "photos": 1}}`; another protocol number is a
+"cm"}, "features": {"tools": 1, "state": 1, "cardMaps": 1, "authoring": 1, "pipeline": 1, "photos": 1, "library": 1}}`; another protocol number is a
 `protocol` error (the add-on and helper ship together; the add-on refuses a helper of another
 protocol). `kProtocolVersion` (helper.h) rises only for a change an older add-on would misread; new
 commands and fields keep it. `features` versions what came after protocol 1's first commands
-(`kToolsVersion`: GroomLab's own tools, section "Tools"; `state`: get_state/set_state; `authoring`: section "Authoring"; `pipeline`: section "Pipeline"; `photos`: section "Photos"): an add-on
+(`kToolsVersion`: GroomLab's own tools, section "Tools"; `state`: get_state/set_state; `authoring`: section "Authoring"; `pipeline`: section "Pipeline"; `photos`: section "Photos"; `library`: section "Groom library"): an add-on
 checks the one it draws.
 
 ### Arrays
@@ -580,7 +580,7 @@ renderOnly nodes on, as Maya's exports do.
 | `set_meshes` | `kind` (collider, prototype), `meshes` {name: mesh or null}, `replace` | colliders: the meshes ColliderMesh nodes read by name (GroomSession::setMeshes; a mesh as set_scalp takes it, with `restPoints`; an entry with `points` alone poses the one there), saved in the .groom's `colliders`; prototypes: the Instance nodes' meshes (InstancePrototype per face corner, `normals` and `uvs` per corner, turned into groom space: the host's up is the prototype's +Y), saved as `prototypes`. Answers meshes_info. Not an undo step (the host's inputs) |
 | `set_scalps` | `scalps` [{name, mesh}] in the order they join | the groom's other scalps (GroomSession::setScalps; names letters, digits and _, not "scalp"), saved as `scalps`; answers meshes_info |
 | `meshes_info` | | `colliders`, `prototypes`, `scalps`: [{name, points, triangles, rest}] |
-| `transfer` | the new scalp as set_scalp takes it, `method` (closest, bounds, markersAlign, markersWarp, uv; `fit`: bounds), `markers` ([{old, new}] or [[old, new]], a side a host point or {point, face, u, v}; none: the stored ones), `keepLengths`, `fitSize`, `maps` (true), `snapMarkers` | Transfer Groom to Scalp (transfer.h, Maya's groomLabTransfer): guides, parts and flow re-rooted, painted maps projected (texture maps into new images in the maps folder; without `maps` vertex maps go, `missing`), the new scalp the session's with its topology, the groom's scale kept (or fitted: `fitSize`), the caches and bakes made on the old scalp dropped, flat guides rooted on it by position, the markers snapped and stored. One undo step: undo and redo answer `scalpChanged`. `{"method" (the one used), "guides", "projected", "missing", "warnings", "markers", "scalp", "undo"}`; `snapMarkers` answers the snapped `markers` alone, nothing changed |
+| `transfer` | the new scalp as set_scalp takes it, `method` (closest, bounds, markersAlign, markersWarp, uv; `fit`: bounds), `markers` ([{old, new}] or [[old, new]], a side a host point or {point, face, u, v}; none: the stored ones), `keepLengths`, `fitSize`, `maps` (true), `snapMarkers`; `pose` (4 x 4 rows, host space: the old scalp and its guides moved by it first), `patch` (a reach, host units) with `facing` (a direction): only the skin that near and facing so is taken and the hair kept to it (patch_placement.h), `fresh` (true: no undo step, the groom just loaded) | Transfer Groom to Scalp (transfer.h, Maya's groomLabTransfer): guides, parts and flow re-rooted, painted maps projected (texture maps into new images in the maps folder; without `maps` vertex maps go, `missing`), the new scalp the session's with its topology, the groom's scale kept (or fitted: `fitSize`), the caches and bakes made on the old scalp dropped, flat guides rooted on it by position, the markers snapped and stored. One undo step: undo and redo answer `scalpChanged`. `{"method" (the one used), "guides", "projected", "missing", "warnings", "markers", "scalp", "undo"}`; `snapMarkers` answers the snapped `markers` alone, nothing changed |
 | `transfer_markers` | `markers` | the stored pairs (points in the host's space); given, they are replaced (one undo step) |
 | `sample_meshes` | | `{"dir", "samples": [{id, label, file, extentCm, name, part, license "CC BY 4.0", author, units "cm", upAxis "Y", facing "+Z"}]}`: Nika, Manny and the wolf (bin/meshes), the add-on imports them with Blender's OBJ importer |
 
@@ -700,6 +700,30 @@ on an image plane) and Select Camera are Maya's. A landmark pair with a side cle
 is written with a null there; the app reads each side's points in order, so such a pair's partners
 shift there until it is picked again.
 
+### Groom library
+
+The library (docs/reference/pipeline.md, "Groom library") is the core's `groom_library.h` and
+`groom_placing.h`, asked through `hosts/blender/helper/src/library.cpp`; no session needed. An asset
+answers as `{path, name, kind (groom, scalp), tags, grooms, picture, folder, ownFolder, previous,
+favorite, modified}`. Points and directions are in Blender's world (`space`, as set_space's); a
+matrix is 4 rows for column vectors (Blender's).
+
+| Command | Args | Result |
+|---|---|---|
+| `library_list` | `text`, `kind`, `tag`, `favorites`, `newest` (what to show) | `{assets, count` (all), `tags, dirs, folders` (those added)`}` |
+| `library_asset`, `library_picture_path` | `path` | the asset; `{picture}` |
+| `library_folders` | `folders` | the added folders replaced: `{folders, dirs}` |
+| `library_tags` | `text` | `{tags}`: typed tags as they are kept |
+| `library_save_begin` | `name`, `folder`, `over` (an asset's path), `grooms` (their names) | `{staged` (the file save_groom writes), `picture` (where its PNG goes), `names` (each one's own)`}` |
+| `library_save_finish`, `library_save_cancel` | `staged`, `name`, `kind`, `tags`, `over` | the asset with `warnings` (what could not be saved with it); nothing left |
+| `library_edit`, `library_favorite`, `library_previous`, `library_remove` | `path` and `name`, `tags`; `favorite` | the asset; remove: `{folder}` its files are kept in |
+| `library_view` | `space`, `hairLo`, `hairHi`, `scalpLo`, `scalpHi` | `{eye, target, up, fov, size, lights` [{turnX, turnY, intensity}]`}`: every host's picture |
+| `library_plan` | `path`, `byHand`, the target mesh as set_scalp takes it (none: its own scalps) | `{way` (own, same, hand, bounds, markers), `grooms` [{index, name, mirroredName, scalp, way}]`}` |
+| `library_mirrored` | `path`, `to` | the mirrored copy written: `{warnings}` |
+| `place_begin` | `path`, `fit` (start where it lay, on a mesh alike), the target mesh | `{placing, down, turn, size, mirror, spots` [{matrix, point, normal, radius}]`}`: the second spot is the mirrored copy's |
+| `place_event` | `placing`, `kind` (hover, press, drag, release), `x`, `y` (pixels), `origin`, `direction` (the pointer's ray), `ctrl`, `shift` | the same, with `moved` |
+| `place_set`, `place_end` | `placing`; `turn`, `size`, `mirror`, `point`, `normal` | the same; gone |
+
 ### Agent link (an AI agent's tools on the scene's grooms)
 
 The agent link (engine/editor `agent_link.h`, `agent_tools.h`; `hosts/blender/helper/src/agent.cpp`):
@@ -802,6 +826,9 @@ extension zip installed by `blender --command extension install-file` into a thr
 `tests/hosts/blender/run_blender_test.py`), never the user's own Blender:
 
 - `blender.extension` (quick): Blender's validator accepts the zip.
+- `blender.addon_library`: the Groom Library with no window: save, find, add (same mesh, a second
+  groom, another head Y up), a brow placed and mirrored, the pictures. `blender.gui_library` drives
+  its window in a real Blender with simulated mouse and keys.
 - `blender.addon_agent`: the agent link. Turned on by its setting: the discovery file (host
   blender, Blender's pid, the port); a socket client with the file's token (the timer's callback
   run by the test: a background Blender runs no timers) lists the tools, is refused with a wrong
@@ -926,6 +953,7 @@ LTS), platforms windows-x64 for now, permissions files and network (the updates;
 | `props.py`, `ops.py`, `ui.py` | properties (a groom's settings and its graph JSON on the scalp object, saved in the .blend), operators, the sidebar tab "GroomLab" (groom, presets, graph) |
 | `handlers.py` | `depsgraph_update_post` (guides or scalp edited: debounced, evaluated 0.04 s after the last change, or while changes keep coming (a slider drag, a stroke) every 1.5 x the last evaluation's own time, 0.06-0.3 s, from a timer; a Mesh update reads the scalp's faces and UVs again, the scalp object's geometry (a pose) its points alone), `frame_change_post`, `render_pre`/`render_complete`/`render_cancel`, `save_pre` (each groom kept as a `.groom` text in its scalp object), `load_post`, `undo_post`/`redo_post`, `exit_pre` |
 | `agent_link.py` | the agent link (section 3, "Agent link"): Groom Tools' More > Agent Link (`groomlab_tools.agent_link`, the link's state, not saved), a non-blocking socket on 127.0.0.1 polled from a `bpy.app.timers` timer on the main thread, each line answered by the helper (`agent_request`, the scene's grooms by scalp name, the active one), then each groom it changed shown (`follow_graph`, the photos' cameras, `after_edit`: its undo depth noted) with one Blender undo step `Agent: <tool>`; the helper started again gets the same token. The header's Agent badge and its Stop (`groomlab.agent_link_stop`) while an agent is connected; stopped when Blender quits |
+| `library.py`, `library_window.py` | the Groom Library (section 3, "Groom library"). `library.py`: saving (the picture an EEVEE render of a temporary scene), adding (`groom.load_groom`'s `prepare` brings the groom from its own scalp onto the mesh with `transfer` before the mesh is sent; a mesh with a groom gets a copy to hold the next one, `groomlab_tools.library_holder`), `Placing` (the asset shown on its own hidden scalps, moved by the helper's matrices, then added for real). `library_window.py`: the window (uikit), the placing operator (`groomlab.library_place`, a modal that passes the camera's events on) and what the menus run (`groomlab.library_do`) |
 | `starter.py` | starter guides for a new groom: farthest-point picks among area-weighted samples (seeded), each along the normal bending toward the ground, as long as the preset's Scatter length |
 | `pipeline.py` | the pipeline's client (section 3, "Pipeline"): exports (FBX written from the meshes the helper answers), the scales, strands to mesh, Simulate Range and bakes with the scalp's frames, colliders, prototypes and other scalps from Blender objects, transfer and its markers, the sample meshes |
 | `tools.py`, `tool_props.py`, `tool_ops.py`, `display.py`, `palette.py`, `menu.py`, `icons.py`, `icons/` | the Groom Tools (B3b, section 8): settings, the modal tool and pie menu, Maya's viewport display, the palette, the top bar menu, Maya's icons |

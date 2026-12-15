@@ -1456,7 +1456,7 @@ json Helper::run(const std::string& cmd, const json& args) {
         // (raised when its commands change in a way an add-on must know): GroomLab's own tools
         // (new_groom, tool_*, stroke_*, select, guides_edit, maps, undo, display), the state, card
         // maps, authoring and the pipeline (game exports, simulation, meshes, transfer: pipeline.cpp).
-        r["features"] = {{"tools", kToolsVersion}, {"state", 1}, {"cardMaps", 1}, {"authoring", 1}, {"pipeline", 1}, {"photos", 1}};
+        r["features"] = {{"tools", kToolsVersion}, {"state", 1}, {"cardMaps", 1}, {"authoring", 1}, {"pipeline", 1}, {"photos", 1}, {"library", 1}};
         return r;
     }
     if (cmd == "ping") return {{"pong", true}};
@@ -2991,6 +2991,7 @@ json Helper::run(const std::string& cmd, const json& args) {
     if (cmd == "set_state") return setState(session(args), args);
     if (cmd == "tool_catalog") return toolCatalogJson();
     if (isAgentCommand(cmd)) return runAgentCommand(cmd, args, sessions_, agent_);
+    if (isLibraryCommand(cmd)) return runLibraryCommand(cmd, args, blocks, library_);
     if (isPipelineCommand(cmd)) return runPipelineCommand(cmd, args, blocks, [&]() -> Session& { return session(args); });
     if (isReferenceCommand(cmd)) return runReferenceCommand(cmd, args, [&]() -> Session& { return session(args); });
     if (isArrangeCommand(cmd)) return runArrangeCommand(cmd, args, [&]() -> Session& { return session(args); });

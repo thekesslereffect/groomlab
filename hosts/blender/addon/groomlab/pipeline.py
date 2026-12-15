@@ -1640,6 +1640,7 @@ def move_groom(old, new):
                 pass
         _copy_props(g_old, g_new)
         _copy_props(old.groomlab_tools, new.groomlab_tools)
+        new.groomlab_tools.library_holder = False
         layer = groom.uv_layer(new.data)
         g_new.uv_map = layer.name if layer is not None else ""
         g_new.snapshot = ""

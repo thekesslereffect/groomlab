@@ -1,6 +1,6 @@
 # Groom library and grafting
 
-Research note, 2026-10-29. Design study. Since 2026-12-15 the library, its window in Maya and adding a
+Research note, 2026-10-29. Design study. Since 2026-12-15 the library, its window in Maya and in Blender and adding a
 groom by the same mesh, by bounds or through the Transfer Groom window are built, and placing patches by
 hand with a mirrored copy (docs/reference/pipeline.md, "Groom library"); saved landmarks and linked
 assets are not.

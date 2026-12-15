@@ -81,25 +81,6 @@ std::string resolveFromFile(const GroomFile& file, const std::string& stored) {
     return generic(resolveGroomPath(file, stored));
 }
 
-// Why `mesh` is not the file's scalp as the file's guides, parts and flow are rooted on it ("" when
-// it is): as many vertices and the same triangles (faces triangulated as Maya does).
-std::string scalpMismatch(const ScalpMesh* mesh, const ScalpMesh* fileScalp) {
-    if (!fileScalp) return {};
-    if (!mesh) return "there is no mesh";
-    if (mesh->pointCount() != fileScalp->pointCount()) {
-        return "it has " + std::to_string(mesh->pointCount()) + " vertices and the file's scalp " +
-               std::to_string(fileScalp->pointCount());
-    }
-    // The same polygons split along other diagonals (another host's split of its quads): the
-    // groom's roots move onto Maya's triangles (retriangulateGroomData).
-    if (isRetriangulation(*fileScalp, *mesh)) return {};
-    if (mesh->triangles() != fileScalp->triangles()) {
-        return "its faces are not the file's scalp's (another topology or vertex order, " + std::to_string(mesh->triangleCount()) +
-               " triangles against " + std::to_string(fileScalp->triangleCount()) + ")";
-    }
-    return {};
-}
-
 std::string mismatchMessage(const std::string& what, const std::string& path, const std::string& reason) {
     return what + " is not the scalp of " + path + ": " + reason +
            ". Import onto the mesh the groom was made on, or import with no mesh selected (the file's scalp is made) "

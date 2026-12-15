@@ -295,29 +295,12 @@ def _draw():
 
 
 def over(context, event):
-    """Whether the event's pointer is over the GroomLab window (or the Feather Designer:
-    feather_window.over), or a press in it is still going on: the GroomLab brush (a modal operator,
-    ahead of the gizmo) passes such events on to it."""
-    from . import feather_window
-    if feather_window.over(context, event):
-        return True
-    if not state.shown:
-        return False
-    if state.interaction is not None:
-        return True
-    window = context.window
-    if window is None:
-        return False
-    for area in window.screen.areas:
-        if area.as_pointer() != state.area:
-            continue
-        for region in area.regions:
-            if region.type == "WINDOW" and uikit.contains((region.x, region.y, region.width, region.height),
-                                                          event.mouse_x, event.mouse_y):
-                with context.temp_override(window=window, area=area, region=region):
-                    rect = _window(bpy.context, region, reuse=True).rect
-                return uikit.contains(rect, event.mouse_x - region.x, event.mouse_y - region.y)
-    return False
+    """Whether the event's pointer is over the GroomLab window, the Feather Designer or the Groom
+    Library, or a press in one is still going on: the GroomLab brush (a modal operator, ahead of the
+    gizmos) passes such events on to it."""
+    from . import feather_window, library_window
+    return feather_window.over(context, event) or library_window.over(context, event) or \
+        uikit.pointer_over(state, _window, context, event)
 
 
 def _redraw():
@@ -417,10 +400,6 @@ class GROOMLAB_OT_window_toggle(bpy.types.Operator):
         return {"FINISHED"}
 
 
-_RESULTS = {"RUNNING": {"RUNNING_MODAL"}, "FINISHED": {"FINISHED"}, "CANCELLED": {"CANCELLED"},
-            "FINISHED_PASS": {"FINISHED", "PASS_THROUGH"}, "CANCELLED_PASS": {"CANCELLED", "PASS_THROUGH"}}
-
-
 def _push_undo():
     """One undo step for the settings a press changed (the operators a press runs push their own)."""
     if uikit.changed:
@@ -455,7 +434,7 @@ class _PressModal(object):
             if isinstance(interaction, uikit.MoveInteraction) or not state.shown:
                 save_settings()  # where it was moved to, or closed by its ✕
         _redraw()
-        return _RESULTS[result]
+        return uikit.RESULTS[result]
 
     def cancel(self, context):
         state.interaction = None

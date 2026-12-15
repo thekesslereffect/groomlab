@@ -476,35 +476,6 @@ def settle():
 
 # ---- The side column's values as the widgets take them --------------------------------------------
 
-class _Value(object):
-    """A number or a text the uikit fields edit (uikit.Prop's part they use) that is not an RNA
-    property: get and set callables."""
-
-    def __init__(self, label, kind, get, set_, tooltip="", span=(0.0, 1.0)):
-        self.label, self.kind, self._get, self._set, self.tooltip, self._span = label, kind, get, set_, tooltip, span
-        self.length_unit = False
-
-    def get(self):
-        return self._get()
-
-    def set(self, value):
-        self._set(value)
-
-    def span(self):
-        return self._span
-
-    def text(self, value=None):
-        value = self.get() if value is None else value
-        return str(value) if self.kind == "STRING" else "%.2f" % value
-
-    def edit_text(self):
-        value = self.get()
-        return str(value) if self.kind == "STRING" else (("%.4f" % value).rstrip("0").rstrip(".") or "0")
-
-    def parse(self, text):
-        return text if self.kind == "STRING" else uikit.evaluate(text, self.get())
-
-
 def _share_value():
     def get():
         if model.share is not None:
@@ -513,8 +484,8 @@ def _share_value():
 
     def set_(v):
         model.share = max(0.0, float(v))
-    return _Value("Share", "FLOAT", get, set_, "How many of the shafts the node picks for this design grow it, against "
-                  "the others' shares", (0.0, 5.0))
+    return uikit.Value("Share", "FLOAT", get, set_, "How many of the shafts the node picks for this design grow it, against "
+                       "the others' shares", (0.0, 5.0))
 
 
 def _part_value(c):
@@ -533,8 +504,8 @@ def _part_value(c):
             grow()
     lo = c["soft_min"] if c["soft_min"] is not None else (c["min"] if c["min"] is not None else 0.0)
     hi = c["soft_max"] if c["soft_max"] is not None else (c["max"] if c["max"] is not None else 1.0)
-    value = _Value(c["label"], "INT" if integer else "FLOAT", lambda: float(part_value(c["name"])), set_,
-                   c["description"], (lo, hi if hi > lo else lo + 1.0))
+    value = uikit.Value(c["label"], "INT" if integer else "FLOAT", lambda: float(part_value(c["name"])), set_,
+                        c["description"], (lo, hi if hi > lo else lo + 1.0))
     decimals = 0 if integer else 4 if c["unit"] == "length" else 1 if c["unit"] in ("degrees", "angle") else 2
     value.text = lambda v=None, d=decimals: "%.*f" % (d, value.get() if v is None else v)
     return value
@@ -640,8 +611,8 @@ def _watch_curves():
 
 
 def _name_value():
-    return _Value("Name", "STRING", lambda: (model.design() or {}).get("name", ""), rename_design,
-                  "The design's name: its Feather Design node's")
+    return uikit.Value("Name", "STRING", lambda: (model.design() or {}).get("name", ""), rename_design,
+                       "The design's name: its Feather Design node's")
 
 
 # ---- The canvas -----------------------------------------------------------------------------------
@@ -1018,11 +989,11 @@ def content(layout, context):
     hint_y = canvas_top - ch - gap
     if model.tool == "Notch" and picked_notch_width() is not None:
         # The picked notch's width: drag to widen it, 0 closes it.
-        width = _Value("Notch width", "FLOAT",
-                       lambda: model.notch_scrub if model.notch_scrub is not None else picked_notch_width(),
-                       lambda v: set_notch_width(min(max(float(v), 0.0), 0.5), done=False),
-                       "The picked notch's gap, a share of the outline's length: 0 closes it (click a notch to pick it)",
-                       (0.0, 0.2))
+        width = uikit.Value("Notch width", "FLOAT",
+                            lambda: model.notch_scrub if model.notch_scrub is not None else picked_notch_width(),
+                            lambda v: set_notch_width(min(max(float(v), 0.0), 0.5), done=False),
+                            "The picked notch's gap, a share of the outline's length: 0 closes it (click a notch to pick it)",
+                            (0.0, 0.2))
         width.text = lambda v=None: "%.3f" % (width.get() if v is None else v)
         layout.add(uikit.Slider("featherNotchWidth", (x0, hint_y - row, min(cw, 260 * s), row), width))
         hint_y -= row + gap
@@ -1110,7 +1081,7 @@ def content(layout, context):
                 if c["kind"] in ("float", "int"):
                     layout.add(uikit.Slider(wid, take(row), _part_value(c)))
                 elif c["kind"] == "bool":
-                    layout.add(uikit.Check(wid, take(row), _Value(c["label"], "BOOLEAN", lambda n=c["name"]: bool(part_value(n)),
+                    layout.add(uikit.Check(wid, take(row), uikit.Value(c["label"], "BOOLEAN", lambda n=c["name"]: bool(part_value(n)),
                                                                    lambda v, n=c["name"]: set_part(n, bool(v)), c["description"])))
                 elif c["kind"] == "choice":
                     layout.add(uikit.Dropdown(wid, take(row), uikit.Choice(
@@ -1179,23 +1150,7 @@ def _draw():
 def over(context, event):
     """Whether the event's pointer is over the Feather Designer, or a press in it still goes on (the
     GroomLab brush passes such events on: window.over)."""
-    if not state.shown:
-        return False
-    if state.interaction is not None:
-        return True
-    window = context.window
-    if window is None:
-        return False
-    for area in window.screen.areas:
-        if area.as_pointer() != state.area:
-            continue
-        for region in area.regions:
-            if region.type == "WINDOW" and uikit.contains((region.x, region.y, region.width, region.height),
-                                                          event.mouse_x, event.mouse_y):
-                with context.temp_override(window=window, area=area, region=region):
-                    rect = _window(bpy.context, region, reuse=True).rect
-                return uikit.contains(rect, event.mouse_x - region.x, event.mouse_y - region.y)
-    return False
+    return uikit.pointer_over(state, _window, context, event)
 
 
 def _redraw():
@@ -1288,10 +1243,6 @@ class GROOMLAB_GGT_feather_designer(bpy.types.GizmoGroup):
         gz.use_tooltip = False
 
 
-_RESULTS = {"RUNNING": {"RUNNING_MODAL"}, "FINISHED": {"FINISHED"}, "CANCELLED": {"CANCELLED"},
-            "FINISHED_PASS": {"FINISHED", "PASS_THROUGH"}, "CANCELLED_PASS": {"CANCELLED", "PASS_THROUGH"}}
-
-
 class GROOMLAB_OT_feather_designer_interact(bpy.types.Operator):
     """A press in the Feather Designer: the canvas's edits, a button, a field, a menu, the title's drag"""
     bl_idname = "groomlab.feather_designer_interact"
@@ -1336,7 +1287,7 @@ class GROOMLAB_OT_feather_designer_interact(bpy.types.Operator):
                 model.share = None
             settle()
         _redraw()
-        return _RESULTS[result]
+        return uikit.RESULTS[result]
 
     def cancel(self, context):
         state.interaction = None

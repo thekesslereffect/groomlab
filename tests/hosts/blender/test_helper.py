@@ -139,6 +139,8 @@ def env_for(**extra):
     env.pop("GROOMLAB_CARD_PRESET_PATH", None)
     env["GROOMLAB_USER_CARD_PRESETS"] = extra.pop("user_card_presets",
                                                   os.path.join(tempfile.gettempdir(), "groomlab_helper_card_presets"))
+    env.pop("GROOMLAB_LIBRARY_PATH", None)
+    env["GROOMLAB_USER_GROOMS"] = extra.pop("user_grooms", os.path.join(tempfile.gettempdir(), "groomlab_no_user_grooms"))
     env.update(extra)
     return env
 
@@ -205,7 +207,7 @@ class ProtocolTest(HelperTestCase):
         r = self.h.call("hello", protocol=1)
         self.assertEqual(r["protocol"], 1)
         self.assertEqual(r["groomSpace"], {"upAxis": "Y", "units": "cm"})
-        self.assertEqual(r["features"], {"tools": 1, "state": 1, "cardMaps": 1, "authoring": 1, "pipeline": 1, "photos": 1})
+        self.assertEqual(r["features"], {"tools": 1, "state": 1, "cardMaps": 1, "authoring": 1, "pipeline": 1, "photos": 1, "library": 1})
         if CLI:
             out = subprocess.run([CLI, "--version"], capture_output=True, text=True).stdout
             self.assertIn(r["version"], out)
@@ -1011,6 +1013,152 @@ class UdimTest(HelperTestCase):
             self.assertEqual(f.read(), right_after)
         self.h.call("close_session", session=u)
         self.h.call("close_session", session=s)
+
+
+class LibraryTest(HelperTestCase):
+    """The groom library (the core's groom_library.h and groom_placing.h) over the protocol."""
+
+    SPACE = {"upAxis": "Z", "metersPerUnit": 1.0}
+
+    def setUp(self):
+        HelperTestCase.setUp(self)
+        self.assertEqual(self.h.close(), 0)
+        self.library = os.path.join(self.tmp, "grooms")
+        self.h = HelperClient(HELPER, env=env_for(user_grooms=self.library))
+
+    def save(self, s, name, tags=(), over="", kind="groom"):
+        begun = self.h.call("library_save_begin", name=name, over=over, grooms=["my groom", "my groom"])
+        self.assertEqual(begun["names"], ["my_groom", "my_groom_2"])
+        self.h.call("save_groom", session=s, path=begun["staged"], name="my_groom", merge=False)
+        with open(begun["picture"], "wb") as f:
+            f.write(b"a picture")
+        return self.h.call("library_save_finish", staged=begun["staged"], name=name, kind=kind, tags=list(tags), over=over)
+
+    def mesh(self, scale=1.0, offset=(0, 0, 0), stretch=(1, 1, 1)):
+        points, counts, indices, uvs = HEAD
+        p = to_blender(points) * scale * np.array(stretch) + np.array(offset)
+        return self.h.put(points=p.astype(np.float32), faceCounts=counts, faceIndices=indices, uvs=uvs)
+
+    def skin(self, x, z):
+        """A point of the head's front in Blender's space: the vertex nearest (x, z) from before it."""
+        p = to_blender(HEAD[0])
+        front = p[p[:, 1] < np.median(p[:, 1])]
+        return front[np.argmin((front[:, 0] - x) ** 2 + (front[:, 2] - z) ** 2)]
+
+    def brow(self):
+        """A session with a few guides close together: a patch."""
+        s = self.head_session(preset=None)
+        self.h.call("new_groom", session=s)
+        at = self.skin(0.03, np.mean(to_blender(HEAD[0])[:, 2]))
+        curves = [at + np.array([0.004 * i, 0, 0.003 * j]) + np.array([0.004, -0.004, 0.0]) * k
+                  for i in range(5) for j in range(2) for k in range(4)]
+        self.h.call("set_guides", session=s, target="hierarchy", **self.h.put(
+            points=np.array(curves, np.float32), counts=np.full(10, 4, np.int32), ids=np.arange(1, 11, dtype=np.int64)))
+        graph = self.h.call("get_graph", session=s)["graph"]  # hair round its guides alone
+        next(n for n in graph["nodes"] if n["name"] == "scatter")["params"]["guideRadius"] = 0.5
+        graph["connections"].append({"from": "guides", "to": "scatter", "input": "guides"})
+        self.h.call("set_graph", session=s, graph=graph)
+        return s, at
+
+    @unittest.skipIf(HEAD is None, "no test head")
+    def test_save_find_and_change(self):
+        self.assertEqual(self.h.call("library_list")["assets"], [])
+        s = self.head_session()
+        hair = self.save(s, "Long Curls", ["Curly", "long"])
+        self.assertEqual((hair["name"], hair["tags"], hair["grooms"]), ("Long Curls", ["curly", "long"], ["my_groom"]))
+        self.assertTrue(hair["path"].startswith(self.library.replace("\\", "/")))
+        self.save(s, "Head", kind="scalp")
+        listed = self.h.call("library_list")
+        self.assertEqual([a["name"] for a in listed["assets"]], ["Head", "Long Curls"])
+        self.assertEqual((listed["tags"], listed["count"]), (["curly", "long"], 2))
+        self.assertEqual([a["name"] for a in self.h.call("library_list", text="curl")["assets"]], ["Long Curls"])
+        self.assertEqual([a["name"] for a in self.h.call("library_list", kind="scalp")["assets"]], ["Head"])
+        path = hair["path"]
+        self.assertTrue(self.h.call("library_favorite", path=path, favorite=True)["favorite"])
+        self.assertEqual(len(self.h.call("library_list", favorites=True)["assets"]), 1)
+        self.assertEqual(self.h.call("library_tags", text="Short; bob, short")["tags"], ["bob", "short"])
+        self.assertEqual(self.h.call("library_edit", path=path, name="Curls", tags=["a"])["tags"], ["a"])
+        again = self.save(s, "", over=path)
+        self.assertEqual((again["name"], again["previous"]), ("Curls", True))
+        self.h.call("library_previous", path=path)
+        more = os.path.join(self.tmp, "share").replace("\\", "/")
+        os.makedirs(more)
+        self.assertIn(more, self.h.call("library_folders", folders=[more])["dirs"])
+        self.assertTrue(os.path.isdir(self.h.call("library_remove", path=path)["folder"]))
+        self.assertEqual(self.h.request("library_asset", path=path)["error"]["code"], "io")
+        begun = self.h.call("library_save_begin", name="Never")
+        self.h.call("library_save_cancel", staged=begun["staged"])
+        self.assertEqual([a["name"] for a in self.h.call("library_list")["assets"]], ["Head"])
+
+    @unittest.skipIf(HEAD is None, "no test head")
+    def test_the_picture_is_seen_from_the_front(self):
+        v = self.h.call("library_view", space=self.SPACE, hairLo=[-0.1, -0.1, 0.1], hairHi=[0.1, 0.1, 0.3],
+                        scalpLo=[-0.1, -0.1, 0.0], scalpHi=[0.1, 0.1, 0.25])
+        self.assertLess(v["eye"][1], -0.2)  # before it (Blender's front: -Y), a little above
+        self.assertGreater(v["eye"][2], v["target"][2])
+        self.assertEqual((v["fov"], v["size"], len(v["lights"])), (35, 512, 4))
+
+    @unittest.skipIf(HEAD is None, "no test head")
+    def test_a_patch_is_set_down_by_hand(self):
+        s, at = self.brow()
+        path = self.save(s, "Brow_L")["path"]
+        plan = self.h.call("library_plan", path=path, space=self.SPACE)
+        self.assertEqual(plan["way"], "own")
+        self.assertEqual(self.h.call("library_plan", path=path, space=self.SPACE, **self.mesh())["way"], "same")
+        # Another mesh: twice the head, stood aside, its faces turned round so it is not the same one.
+        points, counts, indices, uvs = HEAD
+        offset = np.array([1.0, 0.5, 0.2])
+        turned = np.concatenate([np.roll(f, 1) for f in np.split(np.asarray(indices), np.cumsum(counts)[:-1])]).astype(np.int32)
+        order = np.arange(len(points))[::-1]
+        other = dict(points=(to_blender(points) * 2.0 + offset)[order].astype(np.float32), faceCounts=counts,
+                     faceIndices=(len(points) - 1 - turned).astype(np.int32))
+        plan = self.h.call("library_plan", path=path, space=self.SPACE, **self.h.put(**other))
+        self.assertEqual((plan["way"], plan["grooms"][0]["mirroredName"]), ("hand", "my_groom_mirrored"))
+        self.assertEqual(self.h.call("library_plan", path=path, space=self.SPACE, byHand=False, **self.h.put(**other))["way"], "bounds")
+
+        p = self.h.call("place_begin", path=path, space=self.SPACE, **self.h.put(**other))
+        self.assertTrue(p["down"])  # (a head alike: where it lay on its own)
+        self.assertAlmostEqual(p["size"], 2.0, places=1)
+        spot = p["spots"][0]
+        self.assertTrue(np.allclose(spot["point"], at * 2.0 + offset, atol=0.02), (spot["point"], at * 2.0 + offset))
+        self.assertLess(spot["normal"][1], -0.5)
+        m = np.array(spot["matrix"])
+        self.assertTrue(np.allclose(m[:3, :3] @ at + m[:3, 3], spot["point"], atol=0.02))
+        down = [0.0, 1.0, 0.0]
+        want = at * 2.0 + offset + np.array([0.02, 0.0, 0.05])
+        event = dict(placing=p["placing"], origin=[want[0], -3.0, want[2]], direction=down, x=10, y=10)
+        self.assertFalse(self.h.call("place_event", kind="hover", **event)["moved"])  # (it is down)
+        self.h.call("place_event", kind="press", **event)
+        self.assertTrue(self.h.call("place_event", kind="drag", **event)["moved"])
+        moved = self.h.call("place_event", kind="release", placing=p["placing"])["spots"][0]
+        self.assertTrue(np.allclose(np.array(moved["point"])[[0, 2]], want[[0, 2]], atol=1e-3), (moved["point"], want))
+        both = self.h.call("place_set", placing=p["placing"], mirror=True, turn=0.0)["spots"]
+        self.assertAlmostEqual(both[1]["point"][0] - 1.0, 1.0 - both[0]["point"][0], places=2)
+
+        # Put there: a session with the groom as saved, its scalp moved and the hair transferred.
+        t = self.h.call("new_session", space=self.SPACE)["session"]
+        self.h.call("load_groom", session=t, path=path)
+        r = self.h.call("transfer", session=t, pose=moved["matrix"], patch=moved["radius"], facing=moved["normal"], fresh=True,
+                        **self.h.put(**other))
+        self.assertEqual(r["guides"], 10)
+        self.assertEqual(self.h.call("undo_state", session=t)["undoDepth"], 0)
+        roots = self.h.array(self.h.call("get_guides", session=t, source="hierarchy")["arrays"]["points"])[::4]
+        self.assertTrue(np.allclose(roots.mean(axis=0), moved["point"], atol=0.02), (roots.mean(axis=0), moved["point"]))
+        was = self.h.array(self.h.call("get_guides", session=s, source="hierarchy")["arrays"]["points"])[::4]
+        wide = [float(np.linalg.norm(np.ptp(x, axis=0))) for x in (roots, was)]
+        self.assertTrue(1.5 < wide[0] / wide[1] < 2.5, wide)  # (at twice its size)
+        e = self.h.call("evaluate", session=t, density=1.0, space="host")
+        self.assertEqual(e["errors"], [])
+        hair = self.h.array(e["arrays"]["positions"])
+        self.assertGreater(len(hair), 100)
+        rooted = hair[self.h.array(e["arrays"]["offsets"])[:-1].astype(int)]
+        far = np.linalg.norm(rooted - moved["point"], axis=1)
+        self.assertLess(float(far.max()), 1.6 * moved["radius"])  # (hair on the patch alone)
+        mirrored = os.path.join(self.tmp, "mirrored.groom")
+        self.h.call("library_mirrored", path=path, to=mirrored)
+        self.assertEqual(self.h.call("groom_file_names", path=mirrored)["grooms"], ["my_groom_mirrored"])
+        self.h.call("place_end", placing=p["placing"])
+        self.assertEqual(self.h.request("place_set", placing=p["placing"], turn=1.0)["error"]["code"], "not_found")
 
 
 class FreeTest(HelperTestCase):

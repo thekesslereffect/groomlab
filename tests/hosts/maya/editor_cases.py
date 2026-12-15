@@ -4654,7 +4654,7 @@ class DockableWindowsTest(unittest.TestCase):
         try:
             labels = [cmds.menuItem(i, query=True, label=True) for i in cmds.menu(menu.MENU, query=True, itemArray=True)
                       if not cmds.menuItem(i, query=True, divider=True)]
-            self.assertEqual(labels, ["Groom Tools", "Graph Editor", "Find Command...", "Create Groom from Selection",
+            self.assertEqual(labels, ["Groom Tools", "Graph Editor", "Groom Library...", "Find Command...", "Create Groom from Selection",
                                       "Start From", "Add", "Groom File", "Export", "Render", "Simulate", "Utilities",
                                       "Display", "Settings", "Help"])
 

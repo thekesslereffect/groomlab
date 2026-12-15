@@ -20,7 +20,7 @@ import tempfile
 import groomlab_core
 
 from groomlab import library
-from groomlab.ui import theme, widgets
+from groomlab.ui import definitions, theme, widgets
 from groomlab.ui.qt import QtCore, QtGui, QtWidgets, exec_
 
 _window = None
@@ -36,6 +36,11 @@ def _backdrop(rect):
     glow.setColorAt(0.0, QtGui.QColor("#8A8E96"))
     glow.setColorAt(1.0, QtGui.QColor("#3C3F46"))
     return glow
+
+
+def _t(text, **values):
+    """The window's wording, shared by every host (engine/ui/lists.json's "library"), {names} filled."""
+    return definitions.fill(definitions.get("lists/library/" + text), values)
 
 
 def _leaf(node):
@@ -135,13 +140,13 @@ class _SaveCard(QtWidgets.QFrame):
         fields.setSpacing(theme.px(6))
         self.name = QtWidgets.QLineEdit()
         self.name.setObjectName("libraryName")
-        self.name.setPlaceholderText("Name")
+        self.name.setPlaceholderText(_t("name"))
         self.tags = QtWidgets.QLineEdit()
         self.tags.setObjectName("libraryTags")
-        self.tags.setPlaceholderText("Tags, with commas: short, curly, beard")
+        self.tags.setPlaceholderText(_t("tags"))
         self.folder = QtWidgets.QComboBox()
         self.folder.setObjectName("libraryFolder")
-        self.folder.setToolTip("The library folder it is saved in")
+        self.folder.setToolTip(_t("folderTip"))
         fields.addWidget(self.name)
         fields.addWidget(self.tags)
         fields.addWidget(self.folder)
@@ -152,9 +157,9 @@ class _SaveCard(QtWidgets.QFrame):
         outer.addWidget(self.about)
         buttons = QtWidgets.QHBoxLayout()
         buttons.addStretch(1)
-        self.cancel = QtWidgets.QPushButton("Cancel")
+        self.cancel = QtWidgets.QPushButton(_t("cancel"))
         self.cancel.clicked.connect(lambda _=False: self.close_card())
-        self.ok = QtWidgets.QPushButton("Save")
+        self.ok = QtWidgets.QPushButton(_t("save"))
         self.ok.setObjectName("librarySave")
         self.ok.setProperty("role", "primary")
         self.ok.clicked.connect(lambda _=False: self.run())
@@ -233,31 +238,31 @@ class _PlaceCard(QtWidgets.QFrame):
         self.hint = widgets.small_label("", wrap=True)
         outer.addWidget(self.hint)
         self.turn = widgets.SoftSlider(0.0, -180.0, 180.0, minimum=-180.0, maximum=180.0, default=0.0, shown_decimals=0,
-                                       label="Turn", suffix=u"°")
+                                       label=_t("turn"), suffix=u"°")
         self.turn.setObjectName("libraryPlaceTurn")
-        self.turn.setToolTip("Turned about the skin, counter-clockwise (Ctrl+drag in the viewport)")
-        self.size = widgets.SoftSlider(1.0, 0.1, 3.0, minimum=0.1, maximum=10.0, default=1.0, shown_decimals=2, label="Size", suffix=u"×")
+        self.turn.setToolTip(_t("turnTip"))
+        self.size = widgets.SoftSlider(1.0, 0.1, 3.0, minimum=0.1, maximum=10.0, default=1.0, shown_decimals=2, label=_t("size"), suffix=u"×")
         self.size.setObjectName("libraryPlaceSize")
-        self.size.setToolTip("Times the size it was saved at (Shift+drag in the viewport)")
+        self.size.setToolTip(_t("placeSizeTip"))
         for slider, setter in ((self.turn, "set_turn"), (self.size, "set_size")):
             slider.dragged.connect(lambda v, s=setter: self._set(s, v))
             slider.committed.connect(lambda v, s=setter: self._set(s, v))
             outer.addWidget(slider)
-        self.mirror = QtWidgets.QCheckBox("Mirror: the other side too")
+        self.mirror = QtWidgets.QCheckBox(_t("mirror"))
         self.mirror.setObjectName("libraryPlaceMirror")
-        self.mirror.setToolTip("A mirrored copy across the mesh, a groom of its own: the other eyebrow")
+        self.mirror.setToolTip(_t("mirrorTip"))
         self.mirror.toggled.connect(lambda on: self._set("set_mirror", on))
         outer.addWidget(self.mirror)
         buttons = QtWidgets.QHBoxLayout()
-        self.again = QtWidgets.QPushButton("Move in Viewport")
+        self.again = QtWidgets.QPushButton(_t("again"))
         self.again.setObjectName("libraryPlaceAgain")
-        self.again.setToolTip("The Place tool again: another tool took over the viewport")
+        self.again.setToolTip(_t("againTip"))
         self.again.clicked.connect(lambda _=False: self.placing and self.placing.start_tool())
         buttons.addWidget(self.again)
         buttons.addStretch(1)
-        self.cancel = QtWidgets.QPushButton("Cancel")
+        self.cancel = QtWidgets.QPushButton(_t("cancel"))
         self.cancel.clicked.connect(lambda _=False: self.placing and self.placing.cancel())
-        self.done = QtWidgets.QPushButton("Done")
+        self.done = QtWidgets.QPushButton(_t("done"))
         self.done.setObjectName("libraryPlaceDone")
         self.done.setProperty("role", "primary")
         self.done.clicked.connect(lambda _=False: self.placing and window._said(self.placing.finish))
@@ -273,7 +278,7 @@ class _PlaceCard(QtWidgets.QFrame):
     def open_card(self, placing):
         self.placing = None
         self.mirror.setChecked(False)
-        self.title.setText("Placing %s on %s" % (placing.asset.name, _leaf(library._transform(placing.target))))
+        self.title.setText(_t("placing", name=placing.asset.name, mesh=_leaf(library._transform(placing.target))))
         self.placing = placing
         self.setVisible(True)
         self.refresh()
@@ -286,8 +291,7 @@ class _PlaceCard(QtWidgets.QFrame):
         self.size.setValue(p.placer.size)
         self.done.setEnabled(p.placer.on_mesh)
         self.again.setVisible(not p.tool_on)
-        self.hint.setText("Drag on the mesh: move. Ctrl+drag: turn. Shift+drag: size." if p.placer.down
-                          else "Click on the mesh to set it down")
+        self.hint.setText(_t("placeDown" if p.placer.down else "placeFirst"))
 
     def close_card(self):
         self.placing = None
@@ -298,7 +302,7 @@ class LibraryWindow(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super(LibraryWindow, self).__init__(parent)
         self.setObjectName("groomLabLibrary")
-        self.setWindowTitle("Groom Library")
+        self.setWindowTitle(_t("title"))
         self.assets, self.by_path, self._pixmaps = [], {}, {}
         self.tag, self.newest = "", False
         self._job = None
@@ -313,19 +317,18 @@ class LibraryWindow(QtWidgets.QWidget):
         head.setSpacing(theme.px(4))
         self.search = QtWidgets.QLineEdit()
         self.search.setObjectName("librarySearch")
-        self.search.setPlaceholderText("Search names and tags")
+        self.search.setPlaceholderText(_t("search"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _: self.fill())
         head.addWidget(self.search, 1)
-        self.more = widgets.menu_button("Sorting and the library's folders", self._fill_more)
+        self.more = widgets.menu_button(_t("moreTip"), self._fill_more)
         head.addWidget(self.more)
         outer.addLayout(head)
 
         self.kinds = QtWidgets.QButtonGroup(self)
         chips = []
-        for label, value, tip in (("All", "", "Grooms and scalps"), ("Grooms", "groom", "Saved grooms"),
-                                  ("Scalps", "scalp", "Saved meshes to start a groom on"),
-                                  ("Favorites", "favorites", "The ones you starred (right-click a picture)")):
+        for label, value, tip in ((_t(key), kind, _t(key + "Tip")) for key, kind in
+                                 (("all", ""), ("grooms", "groom"), ("scalps", "scalp"), ("favorites", "favorites"))):
             chip = widgets.chip(label, tip, checked=not value, name="libraryKind_" + (value or "all"))
             chip.kind = value
             self.kinds.addButton(chip)
@@ -353,7 +356,7 @@ class LibraryWindow(QtWidgets.QWidget):
         self.list.itemDoubleClicked.connect(lambda _: self.add())
         self.list.itemSelectionChanged.connect(self.refresh_target)
         outer.addWidget(self.list, 1)
-        self.empty = widgets.EmptyState("layers", "Your library is empty", "")
+        self.empty = widgets.EmptyState("layers", _t("empty"), "")
         self.empty_holder = QtWidgets.QWidget()
         column = QtWidgets.QVBoxLayout(self.empty_holder)
         column.addStretch(1)
@@ -375,7 +378,7 @@ class LibraryWindow(QtWidgets.QWidget):
         self.size.setObjectName("librarySize")
         self.size.setRange(72, 256)
         self.size.setFixedWidth(theme.px(90))
-        self.size.setToolTip("Picture size: smaller pictures to the left, larger to the right")
+        self.size.setToolTip(_t("sizeTip"))
         self.size.setValue(self._stored_size())
         self.size.valueChanged.connect(self._resized)
         size_line.addWidget(_PictureMark(12))
@@ -385,13 +388,13 @@ class LibraryWindow(QtWidgets.QWidget):
 
         buttons = QtWidgets.QHBoxLayout()
         buttons.setSpacing(theme.px(6))
-        self.save_groom = QtWidgets.QPushButton("Save Groom...")
+        self.save_groom = QtWidgets.QPushButton(definitions.label("library.saveGroom"))
         self.save_groom.setObjectName("librarySaveGroom")
         self.save_groom.clicked.connect(lambda _=False: self._said(self.begin_save))
-        self.save_scalp = QtWidgets.QPushButton("Save Scalp...")
+        self.save_scalp = QtWidgets.QPushButton(definitions.label("library.saveScalp"))
         self.save_scalp.setObjectName("librarySaveScalp")
         self.save_scalp.clicked.connect(lambda _=False: self._said(self.begin_save_scalp))
-        self.add_button = QtWidgets.QPushButton("Add to Scene")
+        self.add_button = QtWidgets.QPushButton(definitions.label("library.add"))
         self.add_button.setObjectName("libraryAdd")
         self.add_button.setProperty("role", "primary")
         self.add_button.clicked.connect(lambda _=False: self.add())
@@ -429,7 +432,7 @@ class LibraryWindow(QtWidgets.QWidget):
             return
         pills = []
         for tag in tags:
-            pill = widgets.chip(tag, "Only the ones tagged %s" % tag, checked=tag == self.tag, name="libraryTag_" + tag)
+            pill = widgets.chip(tag, _t("tagTip", tag=tag), checked=tag == self.tag, name="libraryTag_" + tag)
             pill.clicked.connect(lambda on=False, t=tag: self.set_tag(t if on else ""))
             pills.append(pill)
         self.tag_row = widgets.pill_row(pills)
@@ -469,11 +472,11 @@ class LibraryWindow(QtWidgets.QWidget):
         self.list.setVisible(bool(shown))
         self.empty_holder.setVisible(not shown)
         if not self.assets:
-            self.empty.title.setText("Your library is empty")
-            self.empty.set_text("Save Groom... keeps the scene's groom here, to add to any other scene")
+            self.empty.title.setText(_t("empty"))
+            self.empty.set_text(_t("emptyAbout"))
         elif not shown:
-            self.empty.title.setText("Nothing found")
-            self.empty.set_text("Try other words, another tag, or All")
+            self.empty.title.setText(_t("nothing"))
+            self.empty.set_text(_t("nothingAbout"))
         self.refresh_target()
 
     @staticmethod
@@ -539,11 +542,11 @@ class LibraryWindow(QtWidgets.QWidget):
         grooms, meshes = self.scene_grooms(), selected_meshes()
         placing = self.place_card.placing is not None
         self.save_groom.setEnabled(bool(grooms) and not placing)
-        self.save_groom.setToolTip("Save %s to the library" % ", ".join(_leaf(library._transform(g)) for g in grooms) if grooms
-                                   else "There is no groom in the scene")
+        self.save_groom.setToolTip(definitions.fill(definitions.tip("library.saveGroom"), {"groom": ", ".join(
+            _leaf(library._transform(g)) for g in grooms)}) if grooms else _t("noGroom"))
         self.save_scalp.setEnabled(bool(meshes) and not placing)
-        self.save_scalp.setToolTip("Save %s to the library, to start grooms on" % _leaf(library._transform(meshes[0])) if meshes
-                                   else "Select a mesh in the scene first")
+        self.save_scalp.setToolTip(definitions.fill(definitions.tip("library.saveScalp"), {"mesh": _leaf(
+            library._transform(meshes[0]))}) if meshes else _t("noMesh"))
         self.add_button.setEnabled(asset is not None and not placing)
         target = library.target_mesh()
         if placing:
@@ -551,11 +554,11 @@ class LibraryWindow(QtWidgets.QWidget):
         elif asset is None:
             text = ""
         elif asset.kind == "scalp":
-            text = "Adds the mesh to the scene"
+            text = _t("whereScalp")
         elif target:
-            text = "Goes on %s" % _leaf(library._transform(target))
+            text = _t("whereTarget", mesh=_leaf(library._transform(target)))
         else:
-            text = "Goes on its own scalp (select a mesh to put it there)"
+            text = _t("whereOwn")
         self.where.setText(text)
         self.where.setToolTip(text)
 
@@ -633,31 +636,29 @@ class LibraryWindow(QtWidgets.QWidget):
             return None
         target = None if own_scalp or asset.kind == "scalp" else library.target_mesh()
         if target:
-            from groomlab import library_placing
-            anchor = library_placing.by_hand(asset.path, target)
-            if anchor is not None:
-                return self._place(asset, target, anchor)
-        with widgets.busy([self.add_button], self.status, "Adding %s..." % asset.name):
+            if library.plan(asset.path, target).way == "hand":
+                return self._place(asset, target)
+        with widgets.busy([self.add_button], self.status, _t("adding", name=asset.name)):
             made = library.add(asset.path, target)
         if not made["grooms"]:
-            self.say("Added %s: GroomLab > Create Groom from Selection starts a groom on it" % asset.name)
+            self.say(_t("addedScalp", name=asset.name))
             return made
         groomlab.pin_new_groom(made["grooms"][0])
         on = _leaf(library._transform(target)) if target else ""
         if made["placement"] == "markers":
-            self.say("%s has another shape than %s's scalp: click the same points on both, then Transfer" % (on, asset.name), warning=True)
+            self.say(_t("otherShape", mesh=on, name=asset.name), warning=True)
             transfer_window.show(made["grooms"][0], scalp=target)
         elif made["placement"] == "bounds":
-            self.say("Added %s, fitted to %s. Not quite right? Undo, then right-click > Match Points..." % (asset.name, on))
+            self.say(_t("addedFitted", name=asset.name, mesh=on, again=definitions.label("library.matchPoints")))
         else:
-            self.say("Added %s%s" % (asset.name, " on " + on if on else ""))
+            self.say(_t("addedOn" if on else "added", name=asset.name, mesh=on))
         return made
 
-    def _place(self, asset, target, anchor=None):
+    def _place(self, asset, target):
         from groomlab import library_placing
         self.card.close_card()
-        with widgets.busy([self.add_button], self.status, "Adding %s..." % asset.name):
-            placing = library_placing.start(asset.path, target, anchor, changed=lambda _: self._placing_moved(), ended=self._placed)
+        with widgets.busy([self.add_button], self.status, _t("adding", name=asset.name)):
+            placing = library_placing.start(asset.path, target, changed=lambda _: self._placing_moved(), ended=self._placed)
         self.say("")
         self.place_card.open_card(placing)
         self.refresh_target()
@@ -677,15 +678,15 @@ class LibraryWindow(QtWidgets.QWidget):
         self.refresh_target()
         if made and placing is not None:
             groomlab.pin_new_groom(made["grooms"][0])
-            self.say("Added %s on %s%s" % (placing.asset.name, _leaf(library._transform(made["target"])),
-                                           ", both sides" if placing.mirror else ""))
+            self.say(_t("addedBoth" if placing.mirror else "addedOn", name=placing.asset.name,
+                        mesh=_leaf(library._transform(made["target"]))))
 
     def place_by_hand(self):
         """The picked groom set down on the selected mesh with the mouse, whatever it is."""
         def run():
             asset, target = self.current(), library.target_mesh()
             if asset is None or not target:
-                raise ValueError("select the mesh to put the groom on first")
+                raise ValueError(_t("noTarget"))
             return self._place(asset, target)
         return self._said(run)
 
@@ -698,10 +699,10 @@ class LibraryWindow(QtWidgets.QWidget):
         from groomlab.ui import transfer_window
         asset, target = self.current(), library.target_mesh()
         if asset is None or not target:
-            raise ValueError("select the mesh to put the groom on first")
+            raise ValueError(_t("noTarget"))
         made = library.add(asset.path)
         groomlab.pin_new_groom(made["grooms"][0])
-        self.say("Click the same points on both meshes, then Transfer")
+        self.say(_t("matchPoints"))
         return transfer_window.show(made["grooms"][0], scalp=target)
 
     def _take(self, grooms, mesh=None):
@@ -725,11 +726,11 @@ class LibraryWindow(QtWidgets.QWidget):
         """Save Groom...: the card for the selected grooms, or the one the tools work on."""
         grooms = self.scene_grooms()
         if not grooms:
-            raise ValueError("there is no groom in the scene to save")
+            raise ValueError(_t("noGroom"))
         names = [_leaf(library._transform(g)).split(":")[-1] for g in grooms]
-        about = "Kept together: " + ", ".join(names) if len(names) > 1 else ""
-        self.card.open_card("Save Groom", "Save", names[0].replace("_", " "), [], self._take(grooms), groomlab_core.library_dirs(),
-                            (about + ". " if about else "") + "The scalp mesh is saved with it: sharing the groom shares the mesh.",
+        about = _t("together", names=", ".join(names)) if len(names) > 1 else ""
+        self.card.open_card(_t("saveGroomTitle"), _t("save"), names[0].replace("_", " "), [], self._take(grooms), groomlab_core.library_dirs(),
+                            about + _t("sharesMesh"),
                             lambda name, tags, folder: self._save(library.save, grooms, name, tags, folder))
 
     def begin_save_scalp(self):
@@ -737,21 +738,21 @@ class LibraryWindow(QtWidgets.QWidget):
         from groomlab.base import selected_meshes
         meshes = selected_meshes()
         if not meshes:
-            raise ValueError("select a mesh in the scene first")
+            raise ValueError(_t("noMesh"))
         mesh = meshes[0]
         name = _leaf(library._transform(mesh)).split(":")[-1].replace("_", " ")
-        self.card.open_card("Save Scalp", "Save", name, [], self._take([], mesh), groomlab_core.library_dirs(), "",
+        self.card.open_card(_t("saveScalpTitle"), _t("save"), name, [], self._take([], mesh), groomlab_core.library_dirs(), "",
                             lambda name, tags, folder: self._save(library.save_scalp, mesh, name, tags, folder))
 
     def _save(self, fn, what, name, tags, folder):
         def run():
             report = []
-            with widgets.busy([self.card.ok], self.status, "Saving %s..." % name):
+            with widgets.busy([self.card.ok], self.status, _t("saving", name=name)):
                 asset = fn(what, name, tags=tags, folder=folder, picture=self._pending_picture or None, report=report)
             self._drop_picture()
             self.card.close_card()
             self._show(asset)
-            self.say("Saved %s%s" % (asset.name, "" if not report else ". Not saved with it: " + "; ".join(report)), warning=bool(report))
+            self.say(_t("saved", name=asset.name) + (_t("leftOut", what="; ".join(report)) if report else ""), warning=bool(report))
             return asset
         return self._said(run)
 
@@ -782,7 +783,7 @@ class LibraryWindow(QtWidgets.QWidget):
                 self._show(changed)
                 return changed
             return self._said(run)
-        self.card.open_card("Rename and Tags", "Done", asset.name, asset.tags, asset.picture, [], "", accept)
+        self.card.open_card(_t("renameTitle"), _t("done"), asset.name, asset.tags, asset.picture, [], "", accept)
 
     def favorite(self, on=None):
         asset = self.current()
@@ -800,23 +801,22 @@ class LibraryWindow(QtWidgets.QWidget):
         asset = self.current()
         what = selected_meshes()[:1] if asset.kind == "scalp" else selected_grooms()
         if not what:
-            raise ValueError("select the %s to save in its place first" % ("mesh" if asset.kind == "scalp" else "groom"))
+            raise ValueError(_t("noMeshPicked" if asset.kind == "scalp" else "noGroomPicked"))
         report = []
-        with widgets.busy([self.add_button], self.status, "Saving %s..." % asset.name):
+        with widgets.busy([self.add_button], self.status, _t("saving", name=asset.name)):
             if asset.kind == "scalp":
                 done = library.save_scalp(what[0], over=asset.path, report=report)
             else:
                 done = library.save(what, over=asset.path, report=report)
         self.reload(done.path)
-        self.say("%s saved again; right-click > Previous Version brings the old one back%s" % (
-            done.name, "" if not report else ". Not saved with it: " + "; ".join(report)))
+        self.say(_t("savedOver", name=done.name) + (_t("leftOut", what="; ".join(report)) if report else ""))
         return done
 
     def previous_version(self):
         def run():
             asset = groomlab_core.restore_previous_library_asset(self.current_path())
             self.reload(asset.path)
-            self.say("%s is the version before; the same again goes back" % asset.name)
+            self.say(_t("previous", name=asset.name))
             return asset
         return self._said(run)
 
@@ -827,7 +827,7 @@ class LibraryWindow(QtWidgets.QWidget):
         def run():
             grooms = selected_grooms()
             if not grooms:
-                raise ValueError("select the groom to picture, and frame it in the viewport")
+                raise ValueError(_t("noPictured"))
             asset = library.new_picture(self.current_path(), grooms)
             self.reload(asset.path)
             return asset
@@ -840,7 +840,7 @@ class LibraryWindow(QtWidgets.QWidget):
         def run():
             where = groomlab_core.remove_library_asset(asset.path)
             self.reload()
-            self.say("%s is out of the library; its files are kept in %s" % (asset.name, where))
+            self.say(_t("removed", name=asset.name, folder=where))
             return where
         return self._said(run)
 
@@ -859,47 +859,44 @@ class LibraryWindow(QtWidgets.QWidget):
         self.fill_asset_menu(menu)
         exec_(menu, self.list.viewport().mapToGlobal(point))
 
+    ACTIONS = {
+        "library.saveGroom": lambda self: self._said(self.begin_save),
+        "library.saveScalp": lambda self: self._said(self.begin_save_scalp),
+        "library.add": lambda self: self.add(),
+        "library.addOwnScalp": lambda self: self.add(own_scalp=True),
+        "library.placeByHand": "place_by_hand",
+        "library.matchPoints": "match_points",
+        "library.favorite": lambda self: self.favorite(True),
+        "library.unfavorite": lambda self: self.favorite(False),
+        "library.rename": "rename",
+        "library.newPicture": "picture_from_view",
+        "library.saveOver": "save_over",
+        "library.previous": "previous_version",
+        "library.showFolder": lambda self: self.open_folder(os.path.dirname(self.current_path())),
+        "library.remove": "remove",
+        "library.newest": "set_newest",
+        "library.refresh": lambda self: self.reload(),
+        "library.addFolder": lambda self: self.add_folder(),
+    }
+
     def fill_asset_menu(self, menu):
         asset = self.current()
+        state = set(name for name, on in (("asset.groom", asset.kind == "groom"), ("asset.favorite", asset.favorite),
+                                          ("asset.ownFolder", asset.own_folder), ("asset.previous", asset.previous)) if on)
         menu.setToolTipsVisible(True)
-        menu.addAction("Add to Scene", lambda: self.add())
-        if asset.kind == "groom":
-            menu.addAction("Add on Its Own Scalp", lambda: self.add(own_scalp=True))
-            menu.addAction("Place by Hand", self.place_by_hand).setToolTip(
-                "Click it onto the selected mesh, then drag, turn and size it; Mirror does the other side")
-            menu.addAction("Match Points...", self.match_points).setToolTip(
-                "Put it on the selected mesh by clicking the same points on both (ears, temples, brows...)")
-        menu.addSeparator()
-        menu.addAction("Remove from Favorites" if asset.favorite else "Add to Favorites", lambda: self.favorite())
-        menu.addAction("Rename and Tags...", self.rename)
-        menu.addAction("New Picture from View", self.picture_from_view).setToolTip(
-            "The selected groom as the viewport shows it now")
-        menu.addSeparator()
-        over = menu.addAction("Save Selected Over It", self.save_over)
-        over.setToolTip("The selected %s in its place; the version there is kept" % ("mesh" if asset.kind == "scalp" else "groom"))
-        over.setEnabled(asset.own_folder)
-        menu.addAction("Previous Version", self.previous_version).setEnabled(asset.previous)
-        menu.addAction("Show in Folder", lambda: self.open_folder(os.path.dirname(asset.path)))
-        menu.addSeparator()
-        widgets.danger_action(menu, "Remove from Library", self.remove,
-                              "Takes it out of the library; its files are kept in the folder's .removed")
+        widgets.fill_menu(menu, definitions.get("lists/library/context"), definitions.binder(self.ACTIONS, self), state)
 
     def _fill_more(self, menu):
-        newest = menu.addAction("Newest First")
-        newest.setCheckable(True)
-        newest.setChecked(self.newest)
-        newest.toggled.connect(self.set_newest)
-        menu.addAction("Refresh", lambda: self.reload())
-        menu.addSeparator()
-        menu.addAction("Add a Library Folder...", lambda: self.add_folder()).setToolTip(
-            "A folder shared with others, or on another drive: its grooms show here too")
+        widgets.fill_menu(menu, definitions.get("lists/library/more"), definitions.binder(self.ACTIONS, self),
+                          checked=lambda _: self.newest)
         added = groomlab_core.library_folders()
         for folder in groomlab_core.library_dirs():
             sub = menu.addMenu(os.path.basename(folder.rstrip("/")) or folder)
             sub.setToolTip(folder)
-            sub.addAction("Open", lambda f=folder: self._open_library_folder(f))
-            if folder in added:
-                sub.addAction("Take Off the List", lambda f=folder: self.drop_folder(f)).setToolTip("The folder itself stays")
+            actions = {"library.openFolder": lambda f=folder: self._open_library_folder(f),
+                       "library.dropFolder": lambda f=folder: self.drop_folder(f)}
+            widgets.fill_menu(sub, definitions.get("lists/library/folder"), definitions.binder(actions),
+                              {"folder.added"} if folder in added else set())
             menu.submenus.append(sub)
 
     def set_newest(self, on):

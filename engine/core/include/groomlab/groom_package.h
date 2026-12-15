@@ -68,6 +68,11 @@ int groomIndex(const std::vector<GroomFile>& grooms, const std::string& name);
 GroomFile readGroomForHost(const std::string& path, int index, const std::string& upAxis, std::vector<std::string>* names = nullptr,
                            std::string* fileUpAxis = nullptr);
 
+// Why `mesh` is not the file's scalp as the file's guides, parts and flow are rooted on it ("" when
+// it is, or the file has none): as many vertices and the same triangles, or the same polygons split
+// along other diagonals (a host's own split of its quads).
+std::string scalpMismatch(const ScalpMesh* mesh, const ScalpMesh* fileScalp);
+
 // The groom file text `existing` with the grooms of `written` (both groom files' text) in it:
 // each replaces the groom of its name (a file of one unnamed groom: that one), new ones are added
 // at the end, the others kept as they are. Throws GroomFileError for text that is not a groom file.

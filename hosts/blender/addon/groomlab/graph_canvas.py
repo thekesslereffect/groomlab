@@ -1553,7 +1553,7 @@ def _feed_panel(context, event):
             del uikit.changed[:]
     _redraw()
     from . import window
-    return window._RESULTS[result]
+    return uikit.RESULTS[result]
 
 
 # ---- Wires -----------------------------------------------------------------------------------------

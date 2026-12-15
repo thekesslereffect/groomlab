@@ -17,11 +17,8 @@ from maya import cmds
 
 import groomlab_core
 
-from groomlab.base import ensure_plugin, no_undo, undo_chunk, _scalp_shape, _shape_of
+from groomlab.base import ensure_plugin, no_undo, undo_chunk, _original_shape, _scalp_shape, _shape_of
 from groomlab.paths import asset_folder, asset_name, portable_path, resolve_path
-
-PICTURE_SIZE = 512
-PICTURE_FOV = 35.0
 
 
 def _transform(node):
@@ -38,14 +35,7 @@ def _box(nodes):
 
 def _asset_groom_names(grooms):
     """The grooms' names in the asset: their short names (no group or namespace of this scene)."""
-    names = []
-    for groom in grooms:
-        base = re.sub(r"\W", "_", _transform(groom).split("|")[-1].split(":")[-1]) or "groom"
-        name, k = base, 2
-        while name in names:
-            name, k = "%s_%d" % (base, k), k + 1
-        names.append(name)
-    return names
+    return groomlab_core.library_groom_names([_transform(g).split("|")[-1].split(":")[-1] for g in grooms])
 
 
 def save(grooms, name="", tags=(), folder="", over="", picture=None, report=None):
@@ -134,21 +124,16 @@ def _picture_for(groom_file, picture, grooms, mesh=None):
 
 # ---- The picture --------------------------------------------------------------------------------
 
-# The pictures' lights, turned from the camera (degrees about its x and y) and their intensity: a
-# key over its shoulder, a fill from the other side, one from overhead and one from behind that
-# give dark hair its shine (a weak one: the scalp shadows no hair, so it comes through the head,
-# and a strong one shows as bands on short fur). The scene's own lights are in no picture: every asset is lit alike.
-_PICTURE_LIGHTS = (((-35.0, -35.0), 1.4), ((-5.0, 50.0), 0.6), ((-100.0, 0.0), 1.0), ((-150.0, 25.0), 0.6))
-
 _EDITOR_OFF = ("grid", "hud", "manipulators", "locators", "joints", "cameras", "lights", "nurbsCurves", "handles",
                "ikHandles", "deformers", "dimensions", "pivots", "selectionHiliteDisplay", "wireframeOnShaded", "xray",
                "jointXray", "activeComponentsXray", "imagePlane")
 
 
 def _picture_lights(camera):
-    """_PICTURE_LIGHTS as directional lights turned as `camera` (a transform) looks. Returns them."""
+    """The pictures' lights (the core's library_lights) as directional lights turned as `camera` (a
+    transform) looks. Returns them."""
     made = []
-    for (x, y), intensity in _PICTURE_LIGHTS:
+    for x, y, intensity in groomlab_core.library_lights():
         shape = cmds.directionalLight(intensity=intensity)
         light = cmds.listRelatives(shape, parent=True, fullPath=True)[0]
         made.append(light)
@@ -205,10 +190,10 @@ def take_picture(path, grooms=(), mesh=None, current_view=False):
                 hair = _box(grooms) if grooms else empty
                 scalp = _box(meshes) if meshes else hair
                 eye, target, up = groomlab_core.library_view(hair[0], hair[1], scalp[0], scalp[1],
-                                                             cmds.upAxis(query=True, axis=True).upper(), PICTURE_FOV)
+                                                             cmds.upAxis(query=True, axis=True).upper(), groomlab_core.LIBRARY_PICTURE_FOV)
                 eye, target, up = [(v[0], v[1], v[2]) for v in (eye, target, up)]
                 cmds.viewPlace(camera[0], eyePoint=eye, lookAt=target, upDirection=up)
-                cmds.camera(camera[1], edit=True, horizontalFieldOfView=PICTURE_FOV)
+                cmds.camera(camera[1], edit=True, horizontalFieldOfView=groomlab_core.LIBRARY_PICTURE_FOV)
                 distance = sum((a - b) ** 2 for a, b in zip(eye, target)) ** 0.5
                 cmds.setAttr(camera[1] + ".nearClipPlane", distance * 0.01)
                 cmds.setAttr(camera[1] + ".farClipPlane", distance * 10.0)
@@ -225,7 +210,7 @@ def take_picture(path, grooms=(), mesh=None, current_view=False):
             cmds.refresh(currentView=True, force=True)
             cmds.refresh(currentView=True, force=True)
             cmds.playblast(frame=[cmds.currentTime(query=True)], format="image", compression="png", viewer=False,
-                           showOrnaments=False, percent=100, widthHeight=(PICTURE_SIZE * 2, PICTURE_SIZE * 2), editorPanelName=panel,
+                           showOrnaments=False, percent=100, widthHeight=(groomlab_core.LIBRARY_PICTURE_SIZE * 2, groomlab_core.LIBRARY_PICTURE_SIZE * 2), editorPanelName=panel,
                            offScreen=True, forceOverwrite=True, completeFilename=path.replace("\\", "/"))
         finally:
             cmds.isolateSelect(panel, state=False)
@@ -252,7 +237,7 @@ def _halve(path):
     image = QtGui.QImage(path)
     if image.isNull():
         return False
-    return image.scaled(PICTURE_SIZE, PICTURE_SIZE, QtCore.Qt.IgnoreAspectRatio, QtCore.Qt.SmoothTransformation).save(path, "PNG")
+    return image.scaled(groomlab_core.LIBRARY_PICTURE_SIZE, groomlab_core.LIBRARY_PICTURE_SIZE, QtCore.Qt.IgnoreAspectRatio, QtCore.Qt.SmoothTransformation).save(path, "PNG")
 
 
 def new_picture(path, grooms=(), mesh=None):
@@ -279,6 +264,29 @@ def target_mesh(selection=None):
     return None
 
 
+def target_surface(mesh):
+    """The mesh now, as the core's ScalpMesh (with its undeformed pose when it has one: the other side
+    of a posed face is found on that)."""
+    from groomlab.from_reference import _mesh
+    from maya.api import OpenMaya as om
+    shape = _shape_of(mesh, "mesh")
+    surface = _mesh(shape)
+    original = _original_shape(shape)
+    if original:
+        sel = om.MSelectionList()
+        sel.add(original)
+        surface.set_rest_points([(p.x, p.y, p.z) for p in om.MFnMesh(sel.getDependNode(0)).getPoints()])
+    return surface
+
+
+def plan(path, target=None, by_hand=True):
+    """How the asset at `path` goes on mesh `target` (None: its own scalps): the core's GroomAssetPlan,
+    every host's. `by_hand`: whether a patch (brows, a beard) may be answered as "hand"."""
+    asset = groomlab_core.library_asset(os.path.abspath(path))
+    return groomlab_core.plan_library_asset(asset.path, target_surface(target) if target else None,
+                                            cmds.upAxis(query=True, axis=True).upper(), asset.name, by_hand)
+
+
 def add(path, target=None):
     """Brings the asset at `path` (its groom file) into the scene, every groom of it a new groom of its
     own, the scene's untouched. With `target`, a mesh, each goes on it: exactly when it is the
@@ -291,7 +299,7 @@ def add(path, target=None):
     nothing done here changes the library. One undo step. Returns {"grooms": [...], "meshes": the
     meshes made, "placement": "own", "same", "bounds" or "markers", "target"}. A scalp asset: its
     mesh, selected ("grooms" empty)."""
-    from groomlab.files import groom_file_info, import_groom
+    from groomlab.files import import_groom
     from groomlab.transfer import transfer_groom
     ensure_plugin()
     path = os.path.abspath(path)
@@ -306,34 +314,23 @@ def add(path, target=None):
             out["meshes"].append(mesh)
             return out
         target = cmds.ls(_shape_of(target, "mesh"), long=True)[0] if target else None
-        names = groom_file_info(path).get("grooms") or [""]
-        shared = groomlab_core.shared_groom_scalps(path)
+        planned = plan(path, target, by_hand=False)
+        out["placement"] = planned.way
         made = {}  # a groom's index -> the mesh made from its scalp
-        rank = ("own", "same", "bounds", "markers")
-        for index, entry in enumerate(names):
-            name = re.sub(r"\W", "_", entry or "") or re.sub(r"\W", "_", asset.name) or "groom"
-            same = bool(target) and not cmds.groomLabImportGroom(file=path, index=index, checkScalp=target)
-            own = target if same else made.get(shared[index])
-            groom = import_groom(path, scalp=own, name=name, caches=False, use_selection=False, index=index)
+        for part in planned.grooms:
+            own = target if part.way == "same" else made.get(part.scalp)
+            groom = import_groom(path, scalp=own, name=part.name, caches=False, use_selection=False, index=part.index)
             cmds.setAttr(groom + ".groomFile", "", type="string")  # (Save to Groom File would write over the asset)
             _own_files(groom, os.path.dirname(path))
-            placement = "same" if same else "own"
-            if not same:
-                own = cmds.ls(_scalp_shape(groom), long=True)[0]
-                made.setdefault(shared[index], own)
-                if target:
-                    lo, hi = _box(_transform(own))
-                    to_lo, to_hi = _box(_transform(target))
-                    placement = groomlab_core.library_placement(False, lo, hi, to_lo, to_hi)
-                    if placement == "bounds":
-                        try:
-                            transfer_groom(groom, target, method="bounds", fit_size=True)
-                        except (RuntimeError, ValueError) as e:
-                            cmds.warning("GroomLab: library: %s does not fit %s by itself: %s" % (name, target.split("|")[-1], e))
-                            placement = "markers"
+            if part.way != "same":
+                made.setdefault(part.scalp, cmds.ls(_scalp_shape(groom), long=True)[0])
+            if part.way == "bounds":
+                try:
+                    transfer_groom(groom, target, method="bounds", fit_size=True)
+                except (RuntimeError, ValueError) as e:
+                    cmds.warning("GroomLab: library: %s does not fit %s by itself: %s" % (part.name, target.split("|")[-1], e))
+                    out["placement"] = "markers"
             out["grooms"].append(groom)
-            if rank.index(placement) > rank.index(out["placement"]):
-                out["placement"] = placement
         out["target"] = target
         # The scalps made only to fit from: gone once no groom is on them.
         used = set(cmds.ls([s for s in (_scalp_shape(g) for g in out["grooms"]) if s], long=True))

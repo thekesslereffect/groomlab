@@ -13,6 +13,7 @@
 
 #include "groomlab/groom_library.h"
 #include "groomlab/groom_package.h"
+#include "groomlab/guide_hierarchy.h"
 #include "test_helpers.h"
 
 namespace groomlab {
@@ -230,6 +231,24 @@ TEST_F(GroomLibrary, FoldersAreAddedAndListedOnce) {
 
 TEST_F(GroomLibrary, GroomsOfOneHeadShareItsScalp) {
     EXPECT_EQ(sharedGroomScalps({groom("hair"), groom("tail", {}, 2.0f), groom("brows")}), (std::vector<int>{0, 1, 0}));
+}
+
+TEST_F(GroomLibrary, GuidesFollowTheScalpTheyWereSavedOn) {
+    // Guides given as curves and saved before anything evaluated them (Blender's set_guides).
+    GroomFile g = groom("tuft");
+    GuideHierarchy h;
+    const GuideId id = h.addGuide(h.addGroup("guides"), {{0.2f, 0, 0.2f}, {0.2f, 1, 0.2f}});
+    g.data.hierarchyJson = h.toJson();
+    const std::string staged = beginGroomAssetSave("Tuft");
+    writeGroomFile(staged, g);
+    const GroomFile saved = readGroomFiles(finishGroomAssetSave(staged, {"Tuft", "groom", {}}).path).at(0);
+    std::vector<Vec3f> moved = saved.data.scalp->points();
+    for (Vec3f& p : moved) p = p + Vec3f{10, 0, 0};
+    const ScalpMesh there = saved.data.scalp->withPoints(moved);
+    GuideHierarchy after = GuideHierarchy::fromJson(saved.data.hierarchyJson);
+    after.evaluate(&there);
+    EXPECT_NEAR(after.guide(id)->points.front().x, 10.2f, 1e-3f);
+    EXPECT_NEAR(after.guide(id)->points.back().y, 1.0f, 1e-3f);
 }
 
 TEST(GroomAssetPlacement, AsksForMarkersWhereBoundsWouldMiss) {
