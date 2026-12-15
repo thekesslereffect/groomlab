@@ -22,6 +22,7 @@
 #include "groomlab/frame_time.h"
 #include "groomlab/groom.h"
 #include "groomlab/groom_file.h"
+#include "groomlab/groom_library.h"
 #include "groomlab/groom_package.h"
 #include "groomlab/instances.h"
 #include "groomlab/lod.h"
@@ -351,6 +352,63 @@ void bindGroom(py::module_& m) {
           "Where a groom file keeps a groom's files of a kind: <folder>/groomlab/<file>/<kind>/<groom>.");
     m.def("groom_index", &groomIndex, py::arg("grooms"), py::arg("name"),
           "A groom's index among a file's grooms by name (\"\" or a file of one: 0; none: -1).");
+    // The groom library (groom_library.h).
+    py::class_<GroomAsset>(m, "GroomAsset", "An asset of the groom library: a groom file, its name, tags and picture.")
+        .def_readonly("path", &GroomAsset::path)
+        .def_readonly("name", &GroomAsset::name)
+        .def_readonly("kind", &GroomAsset::kind, "\"groom\" or \"scalp\".")
+        .def_readonly("tags", &GroomAsset::tags)
+        .def_readonly("grooms", &GroomAsset::grooms)
+        .def_readonly("picture", &GroomAsset::picture)
+        .def_readonly("folder", &GroomAsset::folder)
+        .def_readonly("own_folder", &GroomAsset::ownFolder, "Whether it can be saved over.")
+        .def_readonly("previous", &GroomAsset::previous, "Whether the version before the last save is kept.")
+        .def_readonly("favorite", &GroomAsset::favorite)
+        .def_readonly("modified", &GroomAsset::modified);
+    m.def("library_user_dir", &groomLibraryUserDir, "The user's library folder (GROOMLAB_USER_GROOMS, else Documents/GroomLab/grooms).");
+    m.def("library_folders", &groomLibraryFolders, "The folders the user added to the library.");
+    m.def("set_library_folders", &setGroomLibraryFolders, py::arg("folders"));
+    m.def("library_dirs", &groomLibraryDirs, "Every library folder: the user's, the ones added, GROOMLAB_LIBRARY_PATH's.");
+    m.def("library_assets", [] { return listGroomAssets(groomLibraryDirs()); }, "Every asset of the library, by name.");
+    m.def("library_asset", &readGroomAsset, py::arg("path"));
+    m.def(
+        "filter_library_assets",
+        [](const std::vector<GroomAsset>& assets, const std::string& text, const std::string& kind, const std::string& tag, bool favorites,
+           bool newest) { return filterGroomAssets(assets, {text, kind, tag, favorites, newest}); },
+        py::arg("assets"), py::arg("text") = std::string(), py::arg("kind") = std::string(), py::arg("tag") = std::string(),
+        py::arg("favorites") = false, py::arg("newest") = false);
+    m.def("library_tags", &groomAssetTags, py::arg("assets"), "The assets' tags, the most used first.");
+    m.def("parse_library_tags", &parseGroomAssetTags, py::arg("text"));
+    m.def("begin_library_save", &beginGroomAssetSave, py::arg("name"), py::arg("dir") = std::string(), py::arg("over") = std::string(),
+          "The path to write an asset's groom file to; finish_library_save moves it into the library.");
+    m.def(
+        "finish_library_save",
+        [](const std::string& staged, const std::string& name, const std::string& kind, const std::vector<std::string>& tags,
+           const std::string& over) {
+            std::vector<std::string> warnings;
+            GroomAsset asset = finishGroomAssetSave(staged, {name, kind, tags}, over, &warnings);
+            return py::make_tuple(std::move(asset), warnings);
+        },
+        py::arg("staged"), py::arg("name"), py::arg("kind") = std::string("groom"), py::arg("tags") = std::vector<std::string>(),
+        py::arg("over") = std::string(), "Returns (asset, warnings).");
+    m.def("cancel_library_save", &cancelGroomAssetSave, py::arg("staged"));
+    m.def("library_picture_path", &groomAssetPicturePath, py::arg("groom_file"));
+    m.def("edit_library_asset", &editGroomAsset, py::arg("path"), py::arg("name"), py::arg("tags"));
+    m.def("set_library_favorite", &setGroomAssetFavorite, py::arg("path"), py::arg("favorite"));
+    m.def("restore_previous_library_asset", &restorePreviousGroomAsset, py::arg("path"));
+    m.def("remove_library_asset", &removeGroomAsset, py::arg("path"), "Moves it to .removed beside it; returns where it is now.");
+    m.def("shared_groom_scalps", [](const std::string& path) { return sharedGroomScalps(readGroomFiles(path)); }, py::arg("path"),
+          "For each groom of the file, the first one on the same scalp.");
+    m.def("library_placement", &groomAssetPlacement, py::arg("same_faces"), py::arg("from_lo"), py::arg("from_hi"), py::arg("to_lo"),
+          py::arg("to_hi"), "\"same\", \"bounds\" or \"markers\": how a groom goes on another mesh.");
+    m.def(
+        "library_view",
+        [](const Vec3f& hairLo, const Vec3f& hairHi, const Vec3f& scalpLo, const Vec3f& scalpHi, const std::string& upAxis, float fov) {
+            const GroomAssetView v = groomAssetView(hairLo, hairHi, scalpLo, scalpHi, upAxis, fov);
+            return py::make_tuple(v.eye, v.target, v.up);
+        },
+        py::arg("hair_lo"), py::arg("hair_hi"), py::arg("scalp_lo"), py::arg("scalp_hi"), py::arg("up_axis") = std::string("Y"),
+        py::arg("fov") = 35.0f, "The camera of an asset's picture: (eye, target, up).");
     m.def("merge_groom_files_json", &mergeGroomFilesJson, py::arg("existing"), py::arg("written"));
     m.def("groom_files_from_json", &groomFilesFromJson, py::arg("text"), py::arg("base_dir") = std::string{});
     m.def("convert_up_axis", &convertUpAxis, py::arg("file"), py::arg("up_axis"),

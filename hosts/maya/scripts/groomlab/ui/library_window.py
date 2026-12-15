@@ -1,0 +1,833 @@
+# SPDX-License-Identifier: Apache-2.0
+"""GroomLab > Groom Library...: the saved grooms and scalps as a grid of pictures. Never modal.
+
+  - Find: type in the search (name, tag or groom), All / Grooms / Scalps, the favorites' star, a tag.
+  - Add: double-click a picture, or Add to Scene. The line above the buttons says where it will go:
+    the selected mesh (or the selected groom's scalp), else the asset's own scalp. On a mesh of
+    another shape the Transfer Groom window opens to match points.
+  - Save: select the groom (or several to keep together) and Save Groom...; a mesh, Save Scalp...
+    The card that opens has the picture taken, the name filled in and the tags to type.
+  - Right-click a picture for the rest: rename, favorite, save over it, its previous version...
+
+    from groomlab.ui import library_window
+    w = library_window.show()
+"""
+
+import os
+import tempfile
+
+import groomlab_core
+
+from groomlab import library
+from groomlab.ui import theme, widgets
+from groomlab.ui.qt import QtCore, QtGui, QtWidgets, exec_
+
+_window = None
+_PATH = QtCore.Qt.UserRole + 1
+_TAGS_SHOWN = 10
+_SIZE_VAR = "groomLabLibraryPictureSize"
+
+
+def _backdrop(rect):
+    """What a picture lies on (its own background is clear): a soft light behind the hair, so dark
+    hair reads on a dark theme."""
+    glow = QtGui.QRadialGradient(rect.center(), rect.width() * 0.75)
+    glow.setColorAt(0.0, QtGui.QColor("#8A8E96"))
+    glow.setColorAt(1.0, QtGui.QColor("#3C3F46"))
+    return glow
+
+
+def _leaf(node):
+    return node.split("|")[-1]
+
+
+class _PictureMark(QtWidgets.QWidget):
+    """A picture drawn `size` wide: a small and a large one at the ends of the size slider say what
+    it sets."""
+
+    def __init__(self, size):
+        super(_PictureMark, self).__init__()
+        self.setFixedSize(theme.px(size), theme.px(size))
+
+    def paintEvent(self, _event):
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        w, h = float(self.width()), float(self.height())
+        painter.setPen(QtGui.QPen(QtGui.QColor(theme.current().token("textDim")), max(1.0, w / 12.0)))
+        painter.drawRoundedRect(QtCore.QRectF(1.0, 1.0, w - 2.0, h - 2.0), w * 0.15, w * 0.15)
+        points = ((0.15, 0.78), (0.4, 0.45), (0.58, 0.66), (0.7, 0.54), (0.85, 0.78))
+        painter.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(x * w, y * h) for x, y in points]))
+        painter.end()
+
+
+class _Delegate(QtWidgets.QStyledItemDelegate):
+    """A picture on a card, the name under it, a star on a favorite."""
+
+    def __init__(self, window):
+        super(_Delegate, self).__init__(window)
+        self.window = window
+
+    def sizeHint(self, option, index):
+        side = self.window.picture_side()
+        return QtCore.QSize(side + theme.px(8), side + theme.px(30))
+
+    def paint(self, painter, option, index):
+        asset = self.window.by_path.get(index.data(_PATH))
+        if asset is None:
+            return
+        t = theme.current()
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
+        side, pad = self.window.picture_side(), theme.px(4)
+        card = QtCore.QRectF(option.rect.x() + pad, option.rect.y() + pad, side, side)
+        chosen = bool(option.state & QtWidgets.QStyle.State_Selected)
+        hover = bool(option.state & QtWidgets.QStyle.State_MouseOver)
+        shape = QtGui.QPainterPath()
+        shape.addRoundedRect(card, theme.px(6), theme.px(6))
+        picture = self.window.pixmap(asset)
+        painter.fillPath(shape, _backdrop(card) if picture is not None else QtGui.QColor(t.token("card")))
+        if picture is not None:
+            painter.setClipPath(shape)
+            painter.drawPixmap(card, picture, QtCore.QRectF(picture.rect()))
+            painter.setClipping(False)
+        else:
+            size = int(side * 0.4)
+            blank = widgets.tinted_pixmap("layers" if asset.kind == "scalp" else "logo", t.token("textMuted"), size)
+            painter.drawPixmap(QtCore.QRectF(card.center().x() - size / 2, card.center().y() - size / 2, size, size), blank,
+                               QtCore.QRectF(blank.rect()))
+        if chosen or hover:
+            painter.setPen(QtGui.QPen(QtGui.QColor(t.color("ui.accent") if chosen else t.token("textMuted")), theme.px(2 if chosen else 1)))
+            painter.drawPath(shape)
+        if asset.favorite:
+            painter.setPen(QtGui.QColor(t.color("ui.accent")))
+            painter.drawText(card.adjusted(0, theme.px(3), -theme.px(6), 0), int(QtCore.Qt.AlignRight | QtCore.Qt.AlignTop), u"★")
+        painter.setPen(QtGui.QColor(t.token("text" if chosen else "textDim")))
+        line = QtCore.QRectF(card.x(), card.bottom() + theme.px(2), side, theme.px(20))
+        name = option.fontMetrics.elidedText(asset.name, QtCore.Qt.ElideRight, int(side))
+        painter.drawText(line, int(QtCore.Qt.AlignHCenter | QtCore.Qt.AlignVCenter), name)
+        painter.restore()
+
+
+class _SaveCard(QtWidgets.QFrame):
+    """The card a save or a rename is made in: the picture, the name, the tags, the folder."""
+
+    def __init__(self, window):
+        super(_SaveCard, self).__init__(window)
+        self.setObjectName("libraryCard")
+        self.setProperty("role", "card")
+        self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        self.accept = None
+        outer = QtWidgets.QVBoxLayout(self)
+        pad = theme.px(10)
+        outer.setContentsMargins(pad, pad, pad, pad)
+        outer.setSpacing(theme.px(6))
+        self.title = widgets.small_label("", role="subheading")
+        outer.addWidget(self.title)
+        line = QtWidgets.QHBoxLayout()
+        line.setSpacing(theme.px(8))
+        self.picture = QtWidgets.QLabel()
+        self.picture.setFixedSize(theme.px(88), theme.px(88))
+        self.picture.setAlignment(QtCore.Qt.AlignCenter)
+        line.addWidget(self.picture, 0, QtCore.Qt.AlignTop)
+        fields = QtWidgets.QVBoxLayout()
+        fields.setSpacing(theme.px(6))
+        self.name = QtWidgets.QLineEdit()
+        self.name.setObjectName("libraryName")
+        self.name.setPlaceholderText("Name")
+        self.tags = QtWidgets.QLineEdit()
+        self.tags.setObjectName("libraryTags")
+        self.tags.setPlaceholderText("Tags, with commas: short, curly, beard")
+        self.folder = QtWidgets.QComboBox()
+        self.folder.setObjectName("libraryFolder")
+        self.folder.setToolTip("The library folder it is saved in")
+        fields.addWidget(self.name)
+        fields.addWidget(self.tags)
+        fields.addWidget(self.folder)
+        fields.addStretch(1)
+        line.addLayout(fields, 1)
+        outer.addLayout(line)
+        self.about = widgets.small_label("", wrap=True)
+        outer.addWidget(self.about)
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addStretch(1)
+        self.cancel = QtWidgets.QPushButton("Cancel")
+        self.cancel.clicked.connect(lambda _=False: self.close_card())
+        self.ok = QtWidgets.QPushButton("Save")
+        self.ok.setObjectName("librarySave")
+        self.ok.setProperty("role", "primary")
+        self.ok.clicked.connect(lambda _=False: self.run())
+        self.name.returnPressed.connect(self.run)
+        self.tags.returnPressed.connect(self.run)
+        self.name.textChanged.connect(lambda text: self.ok.setEnabled(bool(text.strip())))
+        buttons.addWidget(self.cancel)
+        buttons.addWidget(self.ok)
+        outer.addLayout(buttons)
+        self.setVisible(False)
+
+    def open_card(self, title, ok, name, tags, picture, folders, about, accept):
+        self.accept = accept
+        self.title.setText(title)
+        self.ok.setText(ok)
+        self.name.setText(name)
+        self.tags.setText(", ".join(tags))
+        shown = QtGui.QPixmap(picture) if picture else QtGui.QPixmap()
+        self.picture.setVisible(not shown.isNull())
+        if not shown.isNull():
+            card = QtGui.QPixmap(self.picture.size())
+            card.fill(QtCore.Qt.transparent)
+            painter = QtGui.QPainter(card)
+            painter.setRenderHint(QtGui.QPainter.Antialiasing)
+            painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
+            rect = QtCore.QRectF(card.rect())
+            shape = QtGui.QPainterPath()
+            shape.addRoundedRect(rect, theme.px(6), theme.px(6))
+            painter.fillPath(shape, _backdrop(rect))
+            painter.setClipPath(shape)
+            painter.drawPixmap(rect, shown, QtCore.QRectF(shown.rect()))
+            painter.end()
+            self.picture.setPixmap(card)
+        self.folder.clear()
+        for f in folders:
+            self.folder.addItem(os.path.basename(f.rstrip("/")) or f, f)
+            self.folder.setItemData(self.folder.count() - 1, f, QtCore.Qt.ToolTipRole)
+        self.folder.setVisible(len(folders) > 1)
+        self.about.setText(about)
+        self.about.setVisible(bool(about))
+        self.ok.setEnabled(bool(name.strip()))
+        self.setVisible(True)
+        self.name.setFocus()
+        self.name.selectAll()
+
+    def close_card(self):
+        self.accept = None
+        self.setVisible(False)
+
+    def run(self):
+        if self.accept and self.name.text().strip():
+            self.accept(self.name.text().strip(), groomlab_core.parse_library_tags(self.tags.text()), self.folder.currentData() or "")
+
+    def keyPressEvent(self, event):
+        if event.key() == QtCore.Qt.Key_Escape:
+            self.close_card()
+            return
+        super(_SaveCard, self).keyPressEvent(event)
+
+
+class LibraryWindow(QtWidgets.QWidget):
+    def __init__(self, parent=None):
+        super(LibraryWindow, self).__init__(parent)
+        self.setObjectName("groomLabLibrary")
+        self.setWindowTitle("Groom Library")
+        self.assets, self.by_path, self._pixmaps = [], {}, {}
+        self.tag, self.newest = "", False
+        self._job = None
+        self._pending_picture = ""
+
+        outer = QtWidgets.QVBoxLayout(self)
+        pad = theme.px(10)
+        outer.setContentsMargins(pad, pad, pad, pad)
+        outer.setSpacing(theme.px(8))
+
+        head = QtWidgets.QHBoxLayout()
+        head.setSpacing(theme.px(4))
+        self.search = QtWidgets.QLineEdit()
+        self.search.setObjectName("librarySearch")
+        self.search.setPlaceholderText("Search names and tags")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(lambda _: self.fill())
+        head.addWidget(self.search, 1)
+        self.more = widgets.menu_button("Sorting and the library's folders", self._fill_more)
+        head.addWidget(self.more)
+        outer.addLayout(head)
+
+        self.kinds = QtWidgets.QButtonGroup(self)
+        chips = []
+        for label, value, tip in (("All", "", "Grooms and scalps"), ("Grooms", "groom", "Saved grooms"),
+                                  ("Scalps", "scalp", "Saved meshes to start a groom on"),
+                                  ("Favorites", "favorites", "The ones you starred (right-click a picture)")):
+            chip = widgets.chip(label, tip, checked=not value, name="libraryKind_" + (value or "all"))
+            chip.kind = value
+            self.kinds.addButton(chip)
+            chips.append(chip)
+        self.kinds.setExclusive(True)
+        self.kinds.buttonClicked.connect(lambda *_: self.fill())
+        outer.addWidget(widgets.seg_row(chips))
+        self.tag_holder = QtWidgets.QVBoxLayout()
+        self.tag_holder.setContentsMargins(0, 0, 0, 0)
+        outer.addLayout(self.tag_holder)
+        self.tag_row = None
+
+        self.list = QtWidgets.QListWidget()
+        self.list.setObjectName("libraryList")
+        self.list.setProperty("role", "rows")
+        self.list.setViewMode(QtWidgets.QListView.IconMode)
+        self.list.setResizeMode(QtWidgets.QListView.Adjust)
+        self.list.setMovement(QtWidgets.QListView.Static)
+        self.list.setUniformItemSizes(True)
+        self.list.setMouseTracking(True)
+        self.list.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
+        self.list.setItemDelegate(_Delegate(self))
+        self.list.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self.list.customContextMenuRequested.connect(self._menu_at)
+        self.list.itemDoubleClicked.connect(lambda _: self.add())
+        self.list.itemSelectionChanged.connect(self.refresh_target)
+        outer.addWidget(self.list, 1)
+        self.empty = widgets.EmptyState("layers", "Your library is empty", "")
+        self.empty_holder = QtWidgets.QWidget()
+        column = QtWidgets.QVBoxLayout(self.empty_holder)
+        column.addStretch(1)
+        column.addWidget(self.empty)
+        column.addStretch(2)
+        outer.addWidget(self.empty_holder, 1)
+
+        self.card = _SaveCard(self)
+        outer.addWidget(self.card)
+
+        size_line = QtWidgets.QHBoxLayout()
+        self.where = widgets.small_label("")
+        self.where.setObjectName("libraryWhere")
+        self.where.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        size_line.addWidget(self.where, 1)
+        self.size = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.size.setObjectName("librarySize")
+        self.size.setRange(72, 256)
+        self.size.setFixedWidth(theme.px(90))
+        self.size.setToolTip("Picture size: smaller pictures to the left, larger to the right")
+        self.size.setValue(self._stored_size())
+        self.size.valueChanged.connect(self._resized)
+        size_line.addWidget(_PictureMark(12))
+        size_line.addWidget(self.size)
+        size_line.addWidget(_PictureMark(18))
+        outer.addLayout(size_line)
+
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.setSpacing(theme.px(6))
+        self.save_groom = QtWidgets.QPushButton("Save Groom...")
+        self.save_groom.setObjectName("librarySaveGroom")
+        self.save_groom.clicked.connect(lambda _=False: self._said(self.begin_save))
+        self.save_scalp = QtWidgets.QPushButton("Save Scalp...")
+        self.save_scalp.setObjectName("librarySaveScalp")
+        self.save_scalp.clicked.connect(lambda _=False: self._said(self.begin_save_scalp))
+        self.add_button = QtWidgets.QPushButton("Add to Scene")
+        self.add_button.setObjectName("libraryAdd")
+        self.add_button.setProperty("role", "primary")
+        self.add_button.clicked.connect(lambda _=False: self.add())
+        for b in (self.save_groom, self.save_scalp):
+            buttons.addWidget(b)
+        buttons.addStretch(1)
+        buttons.addWidget(self.add_button)
+        outer.addLayout(buttons)
+        self.status = widgets.StatusLabel()
+        self.status.setProperty("role", "about")
+        outer.addWidget(self.status)
+
+        theme.style(self, surface="panel")
+        self.reload()
+
+    # ---- The assets
+
+    def reload(self, select=None):
+        """The library read again (a save, another host's), `select` (a path) picked."""
+        self.assets = groomlab_core.library_assets()
+        self.by_path = dict((a.path, a) for a in self.assets)
+        tags = groomlab_core.library_tags(self.assets)
+        if self.tag not in tags:
+            self.tag = ""
+        self._fill_tags(tags[:_TAGS_SHOWN] + ([self.tag] if self.tag and self.tag not in tags[:_TAGS_SHOWN] else []))
+        self.fill(select)
+
+    def _fill_tags(self, tags):
+        if self.tag_row is not None:
+            self.tag_holder.removeWidget(self.tag_row)
+            self.tag_row.hide()
+            self.tag_row.deleteLater()
+            self.tag_row = None
+        if not tags:
+            return
+        pills = []
+        for tag in tags:
+            pill = widgets.chip(tag, "Only the ones tagged %s" % tag, checked=tag == self.tag, name="libraryTag_" + tag)
+            pill.clicked.connect(lambda on=False, t=tag: self.set_tag(t if on else ""))
+            pills.append(pill)
+        self.tag_row = widgets.pill_row(pills)
+        self.tag_row.pills = pills
+        self.tag_holder.addWidget(self.tag_row)
+
+    def set_tag(self, tag):
+        self.tag = tag
+        for pill in self.tag_row.pills if self.tag_row is not None else []:
+            pill.setChecked(pill.text() == tag)
+        self.fill()
+
+    def kind(self):
+        return self.kinds.checkedButton().kind
+
+    def set_kind(self, kind):
+        for chip in self.kinds.buttons():
+            if chip.kind == kind:
+                chip.setChecked(True)
+        self.fill()
+
+    def fill(self, select=None):
+        select = select or self.current_path()
+        kind = self.kind()
+        shown = groomlab_core.filter_library_assets(self.assets, text=self.search.text(), kind="" if kind == "favorites" else kind,
+                                                    tag=self.tag, favorites=kind == "favorites", newest=self.newest)
+        self.list.blockSignals(True)
+        self.list.clear()
+        for asset in shown:
+            item = QtWidgets.QListWidgetItem(asset.name)
+            item.setData(_PATH, asset.path)
+            item.setToolTip(self._tip(asset))
+            self.list.addItem(item)
+            if asset.path == select:
+                self.list.setCurrentItem(item)
+        self.list.blockSignals(False)
+        self.list.setVisible(bool(shown))
+        self.empty_holder.setVisible(not shown)
+        if not self.assets:
+            self.empty.title.setText("Your library is empty")
+            self.empty.set_text("Save Groom... keeps the scene's groom here, to add to any other scene")
+        elif not shown:
+            self.empty.title.setText("Nothing found")
+            self.empty.set_text("Try other words, another tag, or All")
+        self.refresh_target()
+
+    @staticmethod
+    def _tip(asset):
+        lines = [asset.name]
+        if len(asset.grooms) > 1:
+            lines.append("Grooms: " + ", ".join(asset.grooms))
+        elif asset.kind == "scalp":
+            lines.append("A scalp to start a groom on")
+        if asset.tags:
+            lines.append("Tags: " + ", ".join(asset.tags))
+        return "\n".join(lines)
+
+    def shown_paths(self):
+        return [self.list.item(i).data(_PATH) for i in range(self.list.count())]
+
+    def current_path(self):
+        items = self.list.selectedItems()
+        return items[0].data(_PATH) if items else None
+
+    def current(self):
+        return self.by_path.get(self.current_path())
+
+    def pick(self, path):
+        for i in range(self.list.count()):
+            if self.list.item(i).data(_PATH) == path:
+                self.list.setCurrentRow(i)
+
+    def pixmap(self, asset):
+        if not asset.picture:
+            return None
+        try:
+            stamp = os.stat(asset.picture).st_mtime
+        except OSError:
+            return None
+        kept = self._pixmaps.get(asset.picture)
+        if kept is None or kept[0] != stamp:
+            kept = self._pixmaps[asset.picture] = (stamp, QtGui.QPixmap(asset.picture))
+        return None if kept[1].isNull() else kept[1]
+
+    # ---- The pictures' size
+
+    def picture_side(self):
+        return theme.px(self.size.value())
+
+    @staticmethod
+    def _stored_size():
+        from maya import cmds
+        return cmds.optionVar(query=_SIZE_VAR) if cmds.optionVar(exists=_SIZE_VAR) else 120
+
+    def _resized(self, value):
+        from maya import cmds
+        cmds.optionVar(intValue=(_SIZE_VAR, int(value)))
+        self.list.scheduleDelayedItemsLayout()
+        self.list.viewport().update()
+
+    # ---- The scene's selection
+
+    def refresh_target(self, *_):
+        """The line saying where Add to Scene puts the asset, and the buttons the selection enables."""
+        from groomlab.base import selected_meshes
+        asset = self.current()
+        grooms, meshes = self.scene_grooms(), selected_meshes()
+        self.save_groom.setEnabled(bool(grooms))
+        self.save_groom.setToolTip("Save %s to the library" % ", ".join(_leaf(library._transform(g)) for g in grooms) if grooms
+                                   else "There is no groom in the scene")
+        self.save_scalp.setEnabled(bool(meshes))
+        self.save_scalp.setToolTip("Save %s to the library, to start grooms on" % _leaf(library._transform(meshes[0])) if meshes
+                                   else "Select a mesh in the scene first")
+        self.add_button.setEnabled(asset is not None)
+        target = library.target_mesh()
+        if asset is None:
+            text = ""
+        elif asset.kind == "scalp":
+            text = "Adds the mesh to the scene"
+        elif target:
+            text = "Goes on %s" % _leaf(library._transform(target))
+        else:
+            text = "Goes on its own scalp (select a mesh to put it there)"
+        self.where.setText(text)
+        self.where.setToolTip(text)
+
+    @staticmethod
+    def scene_grooms():
+        """The grooms a save takes: the selected ones (several are kept together), else the one the
+        tools work on."""
+        from groomlab.groom import active_groom, selected_grooms
+        return selected_grooms() or [g for g in [active_groom()] if g]
+
+    def _watch(self, on):
+        from maya import cmds
+        if on and self._job is None:
+            self._job = cmds.scriptJob(event=["SelectionChanged", self._selection_changed])
+        elif not on and self._job is not None:
+            job, self._job = self._job, None
+            if cmds.scriptJob(exists=job):
+                cmds.scriptJob(kill=job, force=True)
+
+    def _selection_changed(self):
+        if widgets.alive(self):
+            self.refresh_target()
+
+    def showEvent(self, event):
+        super(LibraryWindow, self).showEvent(event)
+        self._watch(True)
+        self.refresh_target()
+
+    def closeEvent(self, event):
+        self._watch(False)
+        self.card.close_card()
+        self._drop_picture()
+        super(LibraryWindow, self).closeEvent(event)
+
+    def changeEvent(self, event):
+        super(LibraryWindow, self).changeEvent(event)
+        # Back from another program or host: what it saved shows.
+        if event.type() == QtCore.QEvent.ActivationChange and hasattr(self, "status") and self.isActiveWindow() \
+                and not self.card.isVisible():
+            found = groomlab_core.library_assets()
+            if [(a.path, a.modified, a.name, a.tags) for a in found] != [(a.path, a.modified, a.name, a.tags) for a in self.assets]:
+                self.reload()
+
+    # ---- Doing
+
+    def say(self, text, warning=False):
+        """A line under the buttons; `warning`: in the theme's warning color."""
+        role = "status" if warning else "about"
+        if self.status.property("role") != role:
+            self.status.setProperty("role", role)
+            widgets.repolish(self.status)
+        self.status.setText(text)
+
+    def _said(self, fn, *args, **kwargs):
+        """fn(...), what went wrong said in the window. Returns what it returns (None: it failed)."""
+        from groomlab.ui import messages
+        self.say("")
+        try:
+            return fn(*args, **kwargs)
+        except (RuntimeError, ValueError, OSError) as e:
+            self.say(messages.plain(e), warning=True)
+            return None
+
+    def add(self, own_scalp=False):
+        """Add to Scene: the picked asset, on the selected mesh or its own scalp."""
+        return self._said(self._add, own_scalp)
+
+    def _add(self, own_scalp):
+        import groomlab
+        from groomlab.ui import transfer_window
+        asset = self.current()
+        if asset is None:
+            return None
+        target = None if own_scalp or asset.kind == "scalp" else library.target_mesh()
+        with widgets.busy([self.add_button], self.status, "Adding %s..." % asset.name):
+            made = library.add(asset.path, target)
+        if not made["grooms"]:
+            self.say("Added %s: GroomLab > Create Groom from Selection starts a groom on it" % asset.name)
+            return made
+        groomlab.pin_new_groom(made["grooms"][0])
+        on = _leaf(library._transform(target)) if target else ""
+        if made["placement"] == "markers":
+            self.say("%s has another shape than %s's scalp: click the same points on both, then Transfer" % (on, asset.name), warning=True)
+            transfer_window.show(made["grooms"][0], scalp=target)
+        elif made["placement"] == "bounds":
+            self.say("Added %s, fitted to %s. Not quite right? Undo, then right-click > Match Points..." % (asset.name, on))
+        else:
+            self.say("Added %s%s" % (asset.name, " on " + on if on else ""))
+        return made
+
+    def match_points(self):
+        """The asset on its own scalp with the Transfer Groom window open onto the selected mesh."""
+        return self._said(self._match_points)
+
+    def _match_points(self):
+        import groomlab
+        from groomlab.ui import transfer_window
+        asset, target = self.current(), library.target_mesh()
+        if asset is None or not target:
+            raise ValueError("select the mesh to put the groom on first")
+        made = library.add(asset.path)
+        groomlab.pin_new_groom(made["grooms"][0])
+        self.say("Click the same points on both meshes, then Transfer")
+        return transfer_window.show(made["grooms"][0], scalp=target)
+
+    def _take(self, grooms, mesh=None):
+        """The picture for the save card, taken as it opens ("" without a viewport)."""
+        self._drop_picture()
+        handle, path = tempfile.mkstemp(prefix="groomlab_library_", suffix=".png")
+        os.close(handle)
+        os.remove(path)
+        try:
+            self._pending_picture = library.take_picture(path, grooms, mesh) or ""
+        except RuntimeError:
+            self._pending_picture = ""
+        return self._pending_picture
+
+    def _drop_picture(self):
+        path, self._pending_picture = self._pending_picture, ""
+        if path and os.path.isfile(path):
+            os.remove(path)
+
+    def begin_save(self):
+        """Save Groom...: the card for the selected grooms, or the one the tools work on."""
+        grooms = self.scene_grooms()
+        if not grooms:
+            raise ValueError("there is no groom in the scene to save")
+        names = [_leaf(library._transform(g)).split(":")[-1] for g in grooms]
+        about = "Kept together: " + ", ".join(names) if len(names) > 1 else ""
+        self.card.open_card("Save Groom", "Save", names[0].replace("_", " "), [], self._take(grooms), groomlab_core.library_dirs(),
+                            (about + ". " if about else "") + "The scalp mesh is saved with it: sharing the groom shares the mesh.",
+                            lambda name, tags, folder: self._save(library.save, grooms, name, tags, folder))
+
+    def begin_save_scalp(self):
+        """Save Scalp...: the card for the selected mesh."""
+        from groomlab.base import selected_meshes
+        meshes = selected_meshes()
+        if not meshes:
+            raise ValueError("select a mesh in the scene first")
+        mesh = meshes[0]
+        name = _leaf(library._transform(mesh)).split(":")[-1].replace("_", " ")
+        self.card.open_card("Save Scalp", "Save", name, [], self._take([], mesh), groomlab_core.library_dirs(), "",
+                            lambda name, tags, folder: self._save(library.save_scalp, mesh, name, tags, folder))
+
+    def _save(self, fn, what, name, tags, folder):
+        def run():
+            report = []
+            with widgets.busy([self.card.ok], self.status, "Saving %s..." % name):
+                asset = fn(what, name, tags=tags, folder=folder, picture=self._pending_picture or None, report=report)
+            self._drop_picture()
+            self.card.close_card()
+            self._show(asset)
+            self.say("Saved %s%s" % (asset.name, "" if not report else ". Not saved with it: " + "; ".join(report)), warning=bool(report))
+            return asset
+        return self._said(run)
+
+    def _show(self, asset):
+        """The library with `asset` in sight, whatever was searched for."""
+        self.reload(asset.path)
+        if asset.path not in self.shown_paths():
+            self.search.blockSignals(True)
+            self.search.clear()
+            self.search.blockSignals(False)
+            self.tag = ""
+            self.kinds.buttons()[0].setChecked(True)
+            self.reload(asset.path)
+        if self.list.currentItem() is not None:
+            self.list.scrollToItem(self.list.currentItem())
+
+    def rename(self):
+        """Rename and Tags...: the card for the picked asset."""
+        asset = self.current()
+        if asset is None:
+            return
+        self._drop_picture()
+
+        def accept(name, tags, _folder):
+            def run():
+                changed = groomlab_core.edit_library_asset(asset.path, name, tags)
+                self.card.close_card()
+                self._show(changed)
+                return changed
+            return self._said(run)
+        self.card.open_card("Rename and Tags", "Done", asset.name, asset.tags, asset.picture, [], "", accept)
+
+    def favorite(self, on=None):
+        asset = self.current()
+        if asset is not None:
+            groomlab_core.set_library_favorite(asset.path, (not asset.favorite) if on is None else on)
+            self.reload(asset.path)
+
+    def save_over(self):
+        """The selected groom (a scalp asset: the selected mesh) in place of the picked asset."""
+        return self._said(self._save_over)
+
+    def _save_over(self):
+        from groomlab.base import selected_meshes
+        from groomlab.groom import selected_grooms
+        asset = self.current()
+        what = selected_meshes()[:1] if asset.kind == "scalp" else selected_grooms()
+        if not what:
+            raise ValueError("select the %s to save in its place first" % ("mesh" if asset.kind == "scalp" else "groom"))
+        report = []
+        with widgets.busy([self.add_button], self.status, "Saving %s..." % asset.name):
+            if asset.kind == "scalp":
+                done = library.save_scalp(what[0], over=asset.path, report=report)
+            else:
+                done = library.save(what, over=asset.path, report=report)
+        self.reload(done.path)
+        self.say("%s saved again; right-click > Previous Version brings the old one back%s" % (
+            done.name, "" if not report else ". Not saved with it: " + "; ".join(report)))
+        return done
+
+    def previous_version(self):
+        def run():
+            asset = groomlab_core.restore_previous_library_asset(self.current_path())
+            self.reload(asset.path)
+            self.say("%s is the version before; the same again goes back" % asset.name)
+            return asset
+        return self._said(run)
+
+    def picture_from_view(self):
+        """New Picture from View: the viewport as it is now, the selected grooms alone in it (else all it shows)."""
+        from groomlab.groom import selected_grooms
+
+        def run():
+            grooms = selected_grooms()
+            if not grooms:
+                raise ValueError("select the groom to picture, and frame it in the viewport")
+            asset = library.new_picture(self.current_path(), grooms)
+            self.reload(asset.path)
+            return asset
+        return self._said(run)
+
+    def remove(self):
+        """Out of the library, its files kept in the folder's .removed."""
+        asset = self.current()
+
+        def run():
+            where = groomlab_core.remove_library_asset(asset.path)
+            self.reload()
+            self.say("%s is out of the library; its files are kept in %s" % (asset.name, where))
+            return where
+        return self._said(run)
+
+    @staticmethod
+    def open_folder(path):
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(path))
+
+    # ---- The menus
+
+    def _menu_at(self, point):
+        item = self.list.itemAt(point)
+        if item is None:
+            return
+        self.list.setCurrentItem(item)
+        menu = QtWidgets.QMenu(self)
+        self.fill_asset_menu(menu)
+        exec_(menu, self.list.viewport().mapToGlobal(point))
+
+    def fill_asset_menu(self, menu):
+        asset = self.current()
+        menu.setToolTipsVisible(True)
+        menu.addAction("Add to Scene", lambda: self.add())
+        if asset.kind == "groom":
+            menu.addAction("Add on Its Own Scalp", lambda: self.add(own_scalp=True))
+            menu.addAction("Match Points...", self.match_points).setToolTip(
+                "Put it on the selected mesh by clicking the same points on both (ears, temples, brows...)")
+        menu.addSeparator()
+        menu.addAction("Remove from Favorites" if asset.favorite else "Add to Favorites", lambda: self.favorite())
+        menu.addAction("Rename and Tags...", self.rename)
+        menu.addAction("New Picture from View", self.picture_from_view).setToolTip(
+            "The selected groom as the viewport shows it now")
+        menu.addSeparator()
+        over = menu.addAction("Save Selected Over It", self.save_over)
+        over.setToolTip("The selected %s in its place; the version there is kept" % ("mesh" if asset.kind == "scalp" else "groom"))
+        over.setEnabled(asset.own_folder)
+        menu.addAction("Previous Version", self.previous_version).setEnabled(asset.previous)
+        menu.addAction("Show in Folder", lambda: self.open_folder(os.path.dirname(asset.path)))
+        menu.addSeparator()
+        widgets.danger_action(menu, "Remove from Library", self.remove,
+                              "Takes it out of the library; its files are kept in the folder's .removed")
+
+    def _fill_more(self, menu):
+        newest = menu.addAction("Newest First")
+        newest.setCheckable(True)
+        newest.setChecked(self.newest)
+        newest.toggled.connect(self.set_newest)
+        menu.addAction("Refresh", lambda: self.reload())
+        menu.addSeparator()
+        menu.addAction("Add a Library Folder...", lambda: self.add_folder()).setToolTip(
+            "A folder shared with others, or on another drive: its grooms show here too")
+        added = groomlab_core.library_folders()
+        for folder in groomlab_core.library_dirs():
+            sub = menu.addMenu(os.path.basename(folder.rstrip("/")) or folder)
+            sub.setToolTip(folder)
+            sub.addAction("Open", lambda f=folder: self._open_library_folder(f))
+            if folder in added:
+                sub.addAction("Take Off the List", lambda f=folder: self.drop_folder(f)).setToolTip("The folder itself stays")
+            menu.submenus.append(sub)
+
+    def set_newest(self, on):
+        self.newest = bool(on)
+        self.fill()
+
+    def _open_library_folder(self, folder):
+        if not os.path.isdir(folder):
+            os.makedirs(folder)
+        self.open_folder(folder)
+
+    def add_folder(self, folder=None):
+        if not folder:
+            from maya import cmds
+            picked = cmds.fileDialog2(fileMode=3, dialogStyle=2, caption="Add a Library Folder")
+            if not picked:
+                return
+            folder = picked[0]
+        self._said(groomlab_core.set_library_folders, groomlab_core.library_folders() + [folder])
+        self.reload()
+
+    def drop_folder(self, folder):
+        self._said(groomlab_core.set_library_folders, [f for f in groomlab_core.library_folders() if f != folder])
+        self.reload()
+
+
+def show():
+    """Open (or raise) the Groom Library."""
+    global _window
+    from maya.app.general.mayaMixin import MayaQWidgetBaseMixin
+
+    class MayaLibraryWindow(MayaQWidgetBaseMixin, LibraryWindow):
+        pass
+
+    if _window is not None and not widgets.alive(_window):
+        _window = None
+    if _window is None:
+        _window = MayaLibraryWindow()
+        _window.setWindowIcon(widgets.icon("logo"))
+        _window.setWindowFlags(_window.windowFlags() | QtCore.Qt.Window)
+        _window.resize(theme.px(460), theme.px(640))
+        widgets.remember_geometry(_window, "library")
+        widgets.at_exit(_close_at_exit)
+    else:
+        _window.reload()
+    _window.show()
+    _window.raise_()
+    return _window
+
+
+def window():
+    """The open Groom Library, or None."""
+    return _window if _window is not None and widgets.alive(_window) and _window.isVisible() else None
+
+
+def _close_at_exit():
+    global _window
+    w, _window = _window, None
+    if w is not None and widgets.alive(w):
+        w._watch(False)
+        widgets.dispose(w)

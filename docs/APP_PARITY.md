@@ -38,6 +38,7 @@ labels, search words and number decimals come from the core (`node_catalog.h`, t
 | Guides made from photos | **Guides from Photos (experimental)...** | Guides from Reference |
 | The tab or panel of corrective sculpts | **Correctives** | Sculpt (tab) |
 | The tab or panel of painted maps | Maya: **Paint** tab (it paints); app: **Maps** panel (it lists and paints them) | |
+| Saved grooms and scalps to bring into any scene | **Groom Library...** (Maya; not yet in Blender and the app, the core has it) | Asset browser |
 | Move a groom onto another mesh | **Transfer Groom to Scalp...** | Transfer Groom to Mesh |
 | Make a groom | Maya and Blender: **Create Groom from Selection** (a mesh selected); app: **New Groom on Mesh...** (opens a mesh file: there is no selection) | Add GroomLab Groom |
 | Map kinds | **guides**, **vertices**, **texture** (a "vertex map", a "texture map"); values **gray** (one value) or **color** (r g b a) | weight map, image map |

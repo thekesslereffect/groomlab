@@ -5,6 +5,7 @@
     "main": [
       "tools.open",
       "graph.open",
+      "library.open",
       "commands.find",
       "-",
       "groom.create",

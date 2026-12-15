@@ -112,6 +112,7 @@ add_executable(groomlab_tests
     engine/core/test_parts.cpp
     engine/core/test_pipeline.cpp
     engine/core/test_plume.cpp
+    engine/core/test_groom_library.cpp
     engine/core/test_presets.cpp
     engine/core/test_ptex.cpp
     engine/core/test_preview_invariance.cpp
@@ -676,6 +677,17 @@ if(GROOMLAB_BUILD_MAYA AND TARGET GroomLab)
                 "${CMAKE_CURRENT_BINARY_DIR}/maya_card_atlas")
 endif()
 
+# The groom library (groomlab.library): grooms and scalps saved as assets and brought into other
+# scenes, the library in the work folder.
+if(GROOMLAB_BUILD_MAYA AND TARGET GroomLab)
+    add_test(NAME maya.library
+        COMMAND "${GROOMLAB_MAYA_BIN}/mayapy${CMAKE_EXECUTABLE_SUFFIX}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/hosts/maya/test_library.py"
+                "$<TARGET_FILE:GroomLab>"
+                "${PROJECT_SOURCE_DIR}/hosts/maya/scripts"
+                "${CMAKE_CURRENT_BINARY_DIR}/maya_library")
+endif()
+
 # The agent link's command (groomLabAgent): its file and token, the tools on the scene's grooms, their
 # edits as Maya undo steps.
 if(GROOMLAB_BUILD_MAYA AND TARGET GroomLab)
@@ -911,7 +923,7 @@ endif()
 # The plugin's Python imports the build's groomlab_core module (as the
 # installed module's PYTHONPATH has it). COST starts the long suites first.
 set(GROOMLAB_MAYA_PYTHONPATH "$<$<TARGET_EXISTS:groomlab_core_py>:$<TARGET_FILE_DIR:groomlab_core_py>>")
-foreach(_maya_test maya.plugin maya.graph_editor maya.pipeline maya.groom_io maya.grooming maya.to_mesh maya.subdivision maya.hardening maya.updates maya.arnold maya.studio maya.studio_render maya.vray maya.prman maya.xgen_import maya.yeti_import maya.tube_mesh maya.card_atlas maya.root_tubes maya.agent_link)
+foreach(_maya_test maya.plugin maya.graph_editor maya.pipeline maya.groom_io maya.grooming maya.to_mesh maya.subdivision maya.hardening maya.updates maya.arnold maya.studio maya.studio_render maya.vray maya.prman maya.xgen_import maya.yeti_import maya.tube_mesh maya.card_atlas maya.library maya.root_tubes maya.agent_link)
     if(TEST ${_maya_test})
         set(_app_dir "${CMAKE_CURRENT_BINARY_DIR}/maya_app_dirs/${_maya_test}")
         file(MAKE_DIRECTORY "${_app_dir}")

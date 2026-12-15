@@ -31,6 +31,7 @@ add_library(groomlab_core_objects OBJECT
     src/tube_mesh.cpp
     src/root_subdivision.cpp
     src/groom_package.cpp
+    src/groom_library.cpp
     src/control_keys.cpp
     src/engine_cards.cpp
     src/engine_meshes.cpp

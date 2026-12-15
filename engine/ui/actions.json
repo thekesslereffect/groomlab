@@ -17,6 +17,7 @@
     "sample.wolf": {"label": "Wolf", "tip": "A sitting wolf (body, eyes, nails, mouth), at the origin, its body selected: then Create Groom from Selection",
                     "tips": {"app": "A new groom on a sitting wolf's body, its eyes, nails and mouth a prop beside it (asked first when the open groom has unsaved changes)"}},
     "sample.buddy": {"label": "Buddy (rig)", "tip": "Buddy, a posable character rig (skinned body, eyes, teeth, tongue; joints and controls), at the origin, its body selected: then Create Groom from Selection, and pose it", "hosts": ["maya", "blender"]},
+    "library.open": {"label": "Groom Library...", "tip": "Your saved grooms and scalps, with pictures, names and tags: save the selected groom, find one, and add it to this scene on the selected mesh", "hosts": ["maya"]},
     "featherDesigner.open": {"label": "Feather Designer...", "tip": "Draw the feathers of a Feather Designs node: each design's vane outlines, flow lines, notches and down, its barbs growing inside the drawing as you go", "hosts": ["maya", "blender", "app"]},
     "cardAtlas.open": {"label": "Card Atlas...", "tip": "Hair card textures made block by block: each block a groom of its own on a root band, all baked into one texture set and exported as maps and UV-ready card shapes", "hosts": ["maya", "app"]},
 

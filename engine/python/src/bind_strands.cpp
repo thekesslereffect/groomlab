@@ -541,6 +541,7 @@ void bindStrands(py::module_& m) {
     m.def("collect_file", [](const std::string& path, const std::string& folder) { return collectFile(path, folder); },
           py::arg("path"), py::arg("folder"),
           "Collect Files: a file copied into folder under its own name (a UDIM set: every tile); the copy's path, '' when none is there.");
+    m.def("inside_folder", &insideFolder, py::arg("path"), py::arg("folder"), "Whether a path lies inside a folder, as the file system compares them.");
     m.def("is_image_path", &isImagePath, py::arg("name"),
           "Whether a map name is an image file the core reads (its extension, or a <UDIM> pattern): every host's rule.");
 

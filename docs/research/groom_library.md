@@ -1,6 +1,8 @@
 # Groom library and grafting
 
-Research note, 2026-10-29. Design study, no prototype yet.
+Research note, 2026-10-29. Design study. Since 2026-12-15 the library, its window in Maya and adding a
+groom by the same mesh, by bounds or through the Transfer Groom window are built
+(docs/reference/pipeline.md, "Groom library"); saved landmarks, patches and linked assets are not.
 
 The prompt: Ornatrix added "grafting", an asset browser where an artist picks a groom asset and
 applies it to a mesh through an editable wrap projection. For production studios the goal is

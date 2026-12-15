@@ -260,6 +260,53 @@ the displaced surface: Scatter's roots, the guides, Interpolate, Collide and the
 several scalps, each Scalp node's map displaces the scalp it reads. A map that cannot be read is
 reported and leaves the scalp as it is.
 
+## Groom library
+
+**GroomLab > Groom Library...** (Maya; the library itself is the core's, `groom_library.h`) keeps
+grooms and scalp meshes as assets with a picture, a name and tags, to bring into any scene.
+
+- **Save Groom...** saves the selected groom, or the active one; several selected are kept together
+  (hair, brows, lashes) as one asset. **Save Scalp...** saves the selected mesh, to start grooms on.
+  The picture is taken as the card opens: the groom alone on its scalp, lit and anti-aliased, always
+  from the same side.
+- **Find** by words (names, tags, grooms), by a tag, by Grooms, Scalps or Favorites.
+  The slider sets the size of the pictures.
+- **Add to Scene** (or a double-click) makes new grooms, the scene's own left as they are:
+  - on the **selected mesh** (or the selected groom's scalp) when it is the mesh it was made on,
+    strand for strand;
+  - **fitted** to a selected mesh of about the same proportions;
+  - on its own scalp, with the **Transfer Groom** window open, for a mesh of another shape (a body for
+    a head): click the same points on both, then Transfer;
+  - on its **own scalp** with nothing selected.
+- **Right-click** a picture: favorite, rename and tags, a new picture from the viewport, save the
+  selected groom in its place (**Previous Version** goes back), show it in its folder, remove it (its
+  files are kept in the library folder's `.removed`).
+
+An asset stands alone: its scalp mesh and every map and image its graph reads are saved in it, so
+sharing an asset shares the mesh. Caches are not. Added to a scene, its maps are copied into the
+scene's folders, and the groom is not linked to the asset: nothing done in a scene changes the
+library. (For a groom that follows its file, see the Linked Groom node below.)
+
+Assets are folders in `Documents/GroomLab/grooms` (`GROOMLAB_USER_GROOMS` moves it), and in the
+folders added with the window's **...** menu or listed in `GROOMLAB_LIBRARY_PATH`:
+
+```text
+Long_Curls/
+  Long_Curls.groom         the grooms and their scalp, a groom file as any other
+  Long_Curls.asset.json    name, kind and tags
+  Long_Curls.png           the picture
+  groomlab/                its maps and images
+```
+
+A `.groom` file put in a library folder by hand is listed too. From Python:
+
+```python
+from groomlab import library
+asset = library.save(["hair", "brows"], "Long Curls", tags=["curly"])
+library.save_scalp("head", "Base Head")
+library.add(asset.path, target="otherHead")   # {"grooms", "meshes", "placement", "target"}
+```
+
 ## Linked Groom node (groom libraries)
 
 A **Linked Groom** node (type `Reference` in `.groom` files and the Python API; Graph Editor > Add

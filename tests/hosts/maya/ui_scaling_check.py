@@ -248,8 +248,8 @@ def main():
         top = [label for label, _, _ in tree]
         # The Simple layout's GroomLab menu (research/ui-redesign/SIMPLE.md): the windows and Find
         # Command, starting a groom, then one submenu per job.
-        _expect(top == ["Groom Tools", "Graph Editor", "Find Command...", "Create Groom from Selection", "Start From",
-                        "Add", "Groom File", "Export", "Render", "Simulate", "Utilities", "Display", "Settings", "Help"],
+        _expect(top == ["Groom Tools", "Graph Editor", "Groom Library...", "Find Command...",
+                        "Create Groom from Selection", "Start From", "Add", "Groom File", "Export", "Render", "Simulate", "Utilities", "Display", "Settings", "Help"],
                 "top: %r" % top)
         sub = {label: children for label, children, _ in tree}
         _expect([l for l, _, _ in sub["Help"]] == ["Docs", "Keyboard Shortcuts", "Check for Updates...",
