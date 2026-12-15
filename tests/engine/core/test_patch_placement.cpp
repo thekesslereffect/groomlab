@@ -383,6 +383,15 @@ TEST(PatchPlacement, AssetAnchorReadsTheGuides) {
     EXPECT_TRUE(a.patch);
     EXPECT_GT(a.point.x, 2.0f);
     EXPECT_GT(a.point.z, 6.0f);
+    // ... and how far round them its hair grows: all of it lies in the patch's reach.
+    GroomFile wide = browFile();
+    wide.data.graphJson = R"({"nodes":[{"name":"scatter","type":"Scatter","params":{"guideRadius":0.75}}],"connections":[],"output":"scatter"})";
+    GroomFile near = wide;
+    near.data.graphJson = R"({"nodes":[{"name":"scatter","type":"Scatter","params":{}}],"connections":[],"output":"scatter"})";
+    const PatchAnchor more = groomAssetAnchor({wide}, "Y"), less = groomAssetAnchor({near}, "Y");
+    EXPECT_NEAR(more.reach() - less.reach(), 0.75f, 1e-4f);
+    expectNear(more.normal, less.normal, 0.0f);  // it faces as its guides lie, however far the hair goes
+    EXPECT_FLOAT_EQ(more.radius, less.radius);
     GroomFile sheet;
     sheet.data.scalp = test::makePlane(4, 1.0f);
     const PatchAnchor s = groomAssetAnchor({sheet}, "Y");
@@ -454,7 +463,7 @@ TEST(PatchPlacement, PlacingFollowsTheRay) {
     EXPECT_NEAR(spot.point.x, 6.0f, 1e-3f);
     EXPECT_NEAR(spot.point.y, 4.0f, 1e-3f);
     EXPECT_GT(spot.normal.dot(spot.point.normalized()), 0.99f);
-    EXPECT_FLOAT_EQ(spot.radius, placing.placer().anchor().radius);
+    EXPECT_FLOAT_EQ(spot.radius, placing.placer().anchor().reach());
 
     EXPECT_TRUE(placing.press(PatchPlacer::Drag::Move, 0, 0, {6, 4, 100}, in));
     placing.release();
@@ -462,7 +471,7 @@ TEST(PatchPlacement, PlacingFollowsTheRay) {
     EXPECT_TRUE(placing.press(placingDrag(false, true), 0, 0, {50, 0, 100}, in));  // sized from anywhere
     EXPECT_TRUE(placing.drag(50, 0, {50, 0, 100}, in));
     EXPECT_GT(placing.placer().size(), 1.0f);
-    EXPECT_FLOAT_EQ(placing.spots()[0].radius, placing.placer().anchor().radius * placing.placer().size());
+    EXPECT_FLOAT_EQ(placing.spots()[0].radius, placing.placer().anchor().reach() * placing.placer().size());
     placing.release();
 
     placing.setMirror(true);

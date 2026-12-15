@@ -159,7 +159,7 @@ std::vector<GroomPlacing::Spot> GroomPlacing::spots() const {
     if (!placer_.onMesh()) return out;
     const PatchAnchor& anchor = placer_.anchor();
     auto spot = [&](const Similarity& pose, const Vec3f& point, const Vec3f& normal) {
-        out.push_back({pose, pose.apply(point), (pose.rotation * normal).normalized(), anchor.radius * pose.scale});
+        out.push_back({pose, pose.apply(point), (pose.rotation * normal).normalized(), anchor.reach() * pose.scale});
     };
     const Similarity pose = placer_.pose();
     spot(pose, anchor.point, anchor.normal);

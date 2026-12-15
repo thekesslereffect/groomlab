@@ -39,6 +39,7 @@
 #include "graph_presets.h"
 #include "groom_tools.h"
 #include "guides_panel.h"
+#include "library_window.h"
 #include "look_panel.h"
 #include "main_window.h"
 #include "marking_menu.h"
@@ -336,6 +337,13 @@ ui::Bindings AppActions::bindings(MainWindow& w) {
                            {}, groomOpen};
     b["groom.transfer"] = {run([m] { m->openTransferWindow(); }), {}, groomOpen, {}, {}, QStringLiteral("transfer")};
     b["cardAtlas.open"] = {run([m] { m->openCardAtlas(); })};
+    b["library.open"] = {run([m] { m->openLibrary(); })};
+    // The library window's own (its buttons and menus run them there too).
+    for (const char* list : {"lists/library/bar", "lists/library/context", "lists/library/more", "lists/library/folder"}) {
+        for (const std::string& id : ui::Definitions::shipped().listedIds(ui::Definitions::shipped().get(list))) {
+            b[id] = {[m, id](const json&, bool checked) { m->openLibrary()->run(id, checked); }};
+        }
+    }
     b["featherDesigner.open"] = {run([m] { m->openFeatherDesigner(); })};
     b["sim.range"] = {run([m] { m->simulateTo(); }), {}, groomOpen};
     b["sim.bake"] = {run([m] { m->bakeSimulation(); }), {}, groomOpen};

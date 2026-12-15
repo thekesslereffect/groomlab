@@ -57,7 +57,9 @@
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "additionalProperties": {"anyOf": [{"$ref": "#/$defs/container"}, {"type": "string"}]}
+        "additionalProperties": {"anyOf": [{"$ref": "#/$defs/container"}, {"type": "string"}]},
+        "properties": {"labels": {"type": "object", "description": "a host's own words for the list's texts", "additionalProperties": {
+          "type": "object", "additionalProperties": {"type": "string"}}}}
       }
     },
     "choices": {

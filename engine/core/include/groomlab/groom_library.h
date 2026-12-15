@@ -114,6 +114,15 @@ std::vector<int> sharedGroomScalps(const std::vector<GroomFile>& grooms);
 // fitting the bounds would miss, so matching points are asked for).
 std::string groomAssetPlacement(bool sameFaces, const Vec3f& fromLo, const Vec3f& fromHi, const Vec3f& toLo, const Vec3f& toHi);
 
+// The files a groom brought in reads, made its scene's own, so it stands without the library and
+// nothing painted there reaches the asset: its maps' and its graph's images copied into `mapsDir`,
+// any other file its graph reads into `filesDir`. They are stored as paths from `base` when it is
+// not "" and holds them, else whole. What belongs to the scene the groom came from goes, as it does
+// in a save (finishGroomAssetSave). `file` as read (readGroomFiles: its `directory` is where its own
+// paths start); `warnings`: the files that were not there.
+void takeGroomFiles(GroomFile& file, const std::string& mapsDir, const std::string& filesDir, const std::string& base,
+                    std::vector<std::string>* warnings = nullptr);
+
 // ---- The picture ----
 // The picture's recipe, every host's: square, this many pixels wide, drawn at twice that and filtered
 // down; the camera's field of view (degrees); and its lights, turned from the camera (degrees about

@@ -33,6 +33,7 @@
 
 #include "groomlab/card_blocks.h"
 #include "groomlab/async_evaluation.h"
+#include "groomlab/groom_library.h"
 #include "groomlab/lod.h"
 #include "groomlab/render_overrides.h"
 
@@ -114,6 +115,8 @@ class Viewport;
 class TransferWindow;
 class CardAtlasWindow;
 class FeatherDesignerWindow;
+class LibraryWindow;
+class LibraryPlacing;
 class ReferenceWindow;
 class RenderJob;
 class RenderWindow;
@@ -121,6 +124,20 @@ struct RenderProgress;
 struct RenderStage;
 
 struct AppActions;
+
+// What a library groom can be put on: a groom's scalp, a prop, or (Own) nothing of the document:
+// the scalp saved with it.
+struct LibraryTarget {
+    enum class On { Own, Groom, Prop };
+    On on = On::Own;
+    int index = 0;  // the groom's or the prop's
+    QString name;   // as the window says it ("hair's scalp")
+};
+// How a library groom came in: GroomAssetPlan's way ("" a scalp), and the files that were not there.
+struct LibraryAdded {
+    QString way;
+    std::vector<std::string> left;
+};
 
 class AppAgentLink;
 class MainWindow : public QMainWindow {
@@ -261,7 +278,8 @@ public:
     // the groom's stored ones (its file's "transferMarkers").
     bool transferToMesh(const QString& path, const TransferOptions& options, bool maps = true);
     // The groom onto a mesh in hand (Morph to Photos: the same topology, by its UVs); `what` names it.
-    bool transferOnto(MeshPtr mesh, const TransferOptions& options, bool maps, const QString& what);
+    // `on`: the mesh it is of the scene: the groom stands on that then, its animation followed.
+    bool transferOnto(MeshPtr mesh, const TransferOptions& options, bool maps, const QString& what, const GroomMesh* on = nullptr);
     // Morph to Photos as the Photos tab's Morph does it (its stiffness and symmetry), or its Reset
     // Morph: the groom carried onto the morphed scalp, one undo step. False and *error when not.
     bool morphScalpToPhotos(double stiffness, bool symmetric, bool reset, QString* error);
@@ -276,6 +294,35 @@ public:
     // of its own over the document whose grooms are the blocks.
     CardAtlasWindow* openCardAtlas();
     CardAtlasWindow* cardAtlasWindow() const { return cardAtlasWindow_; }
+    // ---- The Groom Library (main_window_library.cpp) ----------------------------------------------
+    // GroomLab > Groom Library...: the saved grooms and scalps, a window of its own (library_window.h).
+    LibraryWindow* openLibrary();
+    LibraryWindow* libraryWindow() const { return libraryWindow_; }
+    // The meshes of the document an asset can go on, the open groom's scalp first.
+    std::vector<LibraryTarget> libraryTargets() const;
+    // How the asset's grooms would go on `target` (planGroomAsset's way; "hand": place it by hand).
+    QString libraryWay(const QString& path, const LibraryTarget& target);
+    // The asset's grooms (a scalp: a new groom on it) as grooms of the document, or as a new one
+    // when none is open. "markers": they came in on their own scalp, for matchLibraryPoints. These
+    // throw std::runtime_error, as the saves do.
+    LibraryAdded addFromLibrary(const QString& path, const LibraryTarget& target);
+    // The Transfer window from the open groom's scalp onto `target`.
+    void matchLibraryPoints(const LibraryTarget& target);
+    // The asset set down by hand on `target` with the viewport's pointer; endLibraryPlacing brings
+    // it in (`done`) or lets it go (the window hears: LibraryWindow::placingEnded).
+    LibraryPlacing* startLibraryPlacing(const QString& path, const LibraryTarget& target);
+    LibraryPlacing* libraryPlacing() const { return libraryPlacing_.get(); }
+    bool endLibraryPlacing(bool done);
+    // Grooms of the document (by index) kept together as an asset, or in place of the one at `over`;
+    // a mesh as a scalp asset. `left`: what could not be saved with it.
+    GroomAsset saveGroomsToLibrary(const std::vector<int>& grooms, const GroomAssetInfo& info, const std::string& folder,
+                                   const std::string& over, const QImage& picture, std::vector<std::string>* left);
+    GroomAsset saveScalpToLibrary(const LibraryTarget& target, GroomAssetInfo info, const std::string& folder, const std::string& over,
+                                  const QImage& picture);
+    // Their picture (library_picture.h), `fromView`: as the viewport sees them now.
+    QImage libraryPictureOf(const std::vector<int>& grooms, bool fromView = false);
+    QImage libraryPictureOf(const LibraryTarget& target);
+
     // GroomLab > Feather Designer...: the Grow Feathers nodes' designs drawn on a canvas
     // (feather_designer_window.h), a window of its own; `node` picked when given.
     FeatherDesignerWindow* openFeatherDesigner(const QString& node = {});
@@ -690,6 +737,13 @@ private:
     std::string freeGroomName(const std::string& base) const;
     void installOutliner();  // the Groom Tools' Outliner tab and its signals
     bool adoptNewGroom(std::unique_ptr<GroomDocument> groom, const std::string& baseName);  // added, named, made active
+    // The library's: grooms named and at the document's path already, the first made active.
+    void adoptGrooms(std::vector<std::unique_ptr<GroomDocument>> grooms);
+    std::string freeLibraryName(const std::string& base, std::set<std::string>* taken) const;
+    GroomMesh libraryMesh(const LibraryTarget& target, MeshPtr* now = nullptr);  // `now`: as posed at the document's time
+    void finishLibraryPlacing(const LibraryPlacing& placing, const GroomMesh& on, const MeshPtr& now);
+    void dropProp(const MeshPtr& mesh);  // the prop of that mesh, now a groom's scalp (none: nothing)
+    void setOtherLines();  // the other grooms' lines and a library groom's being placed, to the renderers
     // The timeline's range, fps, frame and Follow chip from the document (shown when it animates).
     void refreshTimeline();
     // A frame the timeline named: the document evaluated there and shown (quiet: no stderr line).
@@ -920,6 +974,10 @@ private:
     TransferWindow* transferWindow_ = nullptr;  // Tools > Transfer Groom to Mesh (a child window)
     CardAtlasWindow* cardAtlasWindow_ = nullptr;  // GroomLab > Card Atlas... (a child window)
     FeatherDesignerWindow* featherDesignerWindow_ = nullptr;  // GroomLab > Feather Designer... (a child window)
+    LibraryWindow* libraryWindow_ = nullptr;  // GroomLab > Groom Library... (a child window)
+    std::unique_ptr<LibraryPlacing> libraryPlacing_;  // the asset being set down by hand
+    GroomMesh placingOn_;  // the mesh it goes on, and that mesh as posed
+    MeshPtr placingNow_;
     ReferenceWindow* referenceWindow_ = nullptr;  // Tools > Guides from Reference (a child window)
     // A render's shared steps (main_window_render.cpp): the checks and the viewport's stage; the
     // renderer started, its window shown (or waited for).

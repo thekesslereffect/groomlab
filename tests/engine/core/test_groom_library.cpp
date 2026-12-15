@@ -13,7 +13,9 @@
 
 #include "groomlab/groom_library.h"
 #include "groomlab/groom_package.h"
+#include "groomlab/groom_transfer.h"
 #include "groomlab/guide_hierarchy.h"
+#include "groomlab/guide_set.h"
 #include "test_helpers.h"
 
 namespace groomlab {
@@ -249,6 +251,56 @@ TEST_F(GroomLibrary, GuidesFollowTheScalpTheyWereSavedOn) {
     after.evaluate(&there);
     EXPECT_NEAR(after.guide(id)->points.front().x, 10.2f, 1e-3f);
     EXPECT_NEAR(after.guide(id)->points.back().y, 1.0f, 1e-3f);
+}
+
+TEST_F(GroomLibrary, AGroomBroughtInStandsWithoutTheLibrary) {
+    put(root / "density.png", "density");
+    const std::string staged = beginGroomAssetSave("a");
+    GroomFile g = groom("hair", (root / "density.png").generic_string());
+    g.data.maps["length"] = {"texture", (root / "density.png").generic_string(), 1};
+    writeGroomFiles(staged, {g});
+    const GroomAsset a = finishGroomAssetSave(staged, {"a"});
+    const std::string maps = (root / "shot" / "masks").generic_string(), files = (root / "shot" / "files").generic_string();
+
+    // A scene not saved yet keeps whole paths; a saved one paths from its folder.
+    for (const std::string& base : {std::string(), root.generic_string()}) {
+        GroomFile in = readGroomFiles(a.path).at(0);
+        std::vector<std::string> warnings;
+        takeGroomFiles(in, maps, files, base, &warnings);
+        EXPECT_TRUE(warnings.empty());
+        const std::string image = json::parse(in.data.graphJson)["nodes"][0]["params"]["densityMap"]["texture"];
+        for (const std::string& stored : {image, in.data.maps.at("length").texture}) {
+            EXPECT_EQ(fs::u8path(stored).is_relative(), !base.empty()) << stored;
+            EXPECT_EQ(get(base.empty() ? fs::u8path(stored) : root / fs::u8path(stored)), "density") << stored;
+            EXPECT_EQ(stored.find("user"), std::string::npos) << stored;  // (not the library's own file)
+        }
+        EXPECT_EQ(in.directory, base);
+    }
+    // A file that is gone is said, and the groom comes in all the same.
+    GroomFile gone = groom("hair", "gone.png");
+    std::vector<std::string> warnings;
+    takeGroomFiles(gone, maps, files, {}, &warnings);
+    EXPECT_EQ(warnings.size(), 1u);
+    EXPECT_TRUE(gone.source.empty() && gone.searchPaths.empty());
+}
+
+TEST_F(GroomLibrary, AScalpMovesWithWhatLiesOnIt) {
+    const GroomFile g = groom("tuft");
+    auto posed = std::make_shared<ScalpMesh>(*g.data.scalp);
+    posed->setRestPoints({{0, 0, 0}, {2, 0, 0}, {0, 0, 2}});
+    GuideHierarchy h;
+    const GuideId id = h.addGuide(h.addGroup("guides"), {{0.2f, 0, 0.2f}, {0.2f, 1, 0.2f}});
+    auto flat = std::make_shared<GuideSet>();
+    flat->guides().push_back({});
+    flat->guides().back().points = {{0.1f, 0, 0.1f}, {0.1f, 1, 0.1f}};
+    const MovedScalp out = movedScalp(*posed, h.toJson(), flat, [](const Vec3f& p) { return p * 2.0f + Vec3f{10, 0, 0}; });
+    EXPECT_FALSE(out.scalp->hasRest());
+    EXPECT_EQ(out.scalp->points()[1].x, 12.0f);
+    GuideHierarchy after = GuideHierarchy::fromJson(out.hierarchyJson);
+    after.evaluate(out.scalp.get());
+    EXPECT_NEAR(after.guide(id)->points.front().x, 10.4f, 1e-3f);
+    EXPECT_NEAR(out.guides->guides()[0].points[1].y, 2.0f, 1e-6f);
+    EXPECT_NEAR(flat->guides()[0].points[1].y, 1.0f, 1e-6f);  // (the asset's own stay)
 }
 
 TEST(GroomAssetPlacement, AsksForMarkersWhereBoundsWouldMiss) {

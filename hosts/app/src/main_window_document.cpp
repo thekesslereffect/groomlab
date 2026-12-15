@@ -463,6 +463,7 @@ void MainWindow::setDocument(std::unique_ptr<GroomDocument> document) {
 }
 
 void MainWindow::detachDocument() {
+    endLibraryPlacing(false);  // (a library groom being placed lies on this document's mesh)
     landDab(false);  // the old document's dab and commit go with it
     landCommit(false);
     lastRequest_.reset();
@@ -1309,10 +1310,14 @@ bool MainWindow::transferToMesh(const QString& path, const TransferOptions& opti
     return transferOnto(mesh, options, maps, QFileInfo(path).fileName());
 }
 
-bool MainWindow::transferOnto(MeshPtr mesh, const TransferOptions& options, bool maps, const QString& what) {
+bool MainWindow::transferOnto(MeshPtr mesh, const TransferOptions& options, bool maps, const QString& what, const GroomMesh* on) {
     if (!document_ || !mesh) return false;
     std::vector<std::string> warnings;
-    const std::string error = document_->transferToScalp(mesh, options, maps, &warnings);
+    std::string error = document_->transferToScalp(mesh, options, maps, &warnings);
+    if (error.empty() && on) {
+        error = document_->moveOnto(*on);
+        dropProp(on->scalp);  // (it is the groom's scalp now)
+    }
     if (!error.empty()) {
         report(tr("Cannot transfer the groom: %1 (%2)").arg(QString::fromStdString(error), what));
         return false;

@@ -45,6 +45,7 @@
 #include "maps_panel.h"
 #include "glass.h"
 #include "guides_panel.h"
+#include "library_placing.h"
 #include "node_graph.h"
 #include "overlay.h"
 #include "photos_panel.h"

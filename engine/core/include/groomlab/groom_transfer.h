@@ -7,10 +7,12 @@
 // maps go through projectScalpMaps (scalp_paint.h).
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "groomlab/graph.h"
 #include "groomlab/scalp_maps.h"
 #include "groomlab/scalp_mesh.h"
 #include "groomlab/transfer.h"
@@ -28,6 +30,18 @@ TransferOptions preparedTransferOptions(TransferOptions options, bool fitSize, b
 // or given as curves are bound to the scalp when they are first evaluated, and until then the text
 // keeps points alone, which stay behind when the scalp is moved. The same text when they all are.
 std::string boundHierarchyJson(const std::string& hierarchyJson, const ScalpMesh& scalp);
+
+// A groom's scalp moved by `moved` (a point to where it goes) and everything that lies on it with it:
+// where a library groom stands before its transfer (set down by hand, or from another object's
+// space). `hierarchyJson` is bound first (boundHierarchyJson) and follows the scalp; the flat
+// guides' points are moved too. The scalp's rest pose goes: its size is the size it lies at.
+struct MovedScalp {
+    MeshPtr scalp;
+    std::string hierarchyJson;
+    GuidesPtr guides;
+};
+MovedScalp movedScalp(const ScalpMesh& scalp, const std::string& hierarchyJson, const GuidesPtr& guides,
+                      const std::function<Vec3f(const Vec3f&)>& moved);
 
 // The groom's texts after the move (empty in, empty out).
 struct GroomTransferTexts {

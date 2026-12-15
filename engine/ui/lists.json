@@ -130,7 +130,25 @@
       "turn": "Turn", "turnTip": "Turned about the skin, counter-clockwise (Ctrl+drag in the viewport)",
       "size": "Size", "placeSizeTip": "Times the size it was saved at (Shift+drag in the viewport)",
       "mirror": "Mirror: the other side too", "mirrorTip": "A mirrored copy across the mesh, a groom of its own: the other eyebrow",
-      "again": "Move in Viewport", "againTip": "The Place tool again: another tool took over the viewport"
+      "again": "Move in Viewport", "againTip": "The Place tool again: another tool took over the viewport",
+      "labels": {"app": {
+        "emptyAbout": "Save Groom... keeps the open groom here, to add to any other document",
+        "whereScalp": "Starts a new groom on it",
+        "whereOwn": "Opens as a new groom, on its own scalp",
+        "goesOn": "Goes on",
+        "goesOnTip": "The mesh the picked groom is put on: a groom's scalp, a prop, or the scalp saved with it",
+        "ownScalp": "Its own scalp",
+        "noGroom": "Open a groom first: there is none to save",
+        "noMesh": "Open a groom first: its scalp is what is saved",
+        "noTarget": "Pick the mesh to put it on first, under Goes on",
+        "noPictured": "Open the groom to picture, and frame it in the viewport",
+        "noPicture": "The picture could not be taken",
+        "withOthers": "Together with {names}",
+        "withOthersTip": "Every groom of the document kept as one: they come back together",
+        "addedScalp": "Added {name}: a new groom on it",
+        "addedFitted": "Added {name}, fitted to {mesh}. Not quite right? Remove it in the Outliner, then right-click > {again}",
+        "notThere": ". These of its files were not there: {what}"
+      }}
     },
     "photos": {
       "about": "Each photo is a camera. Line it up with the mesh (<b>Align Photo</b>, or by eye looking through it), then <b>Lock</b> it and groom to it.",

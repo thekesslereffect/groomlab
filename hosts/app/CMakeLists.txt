@@ -84,6 +84,7 @@ qt_add_library(groomlab_app_lib STATIC
     src/graph_presets.h
     src/groom_document.cpp
     src/groom_document.h
+    src/groom_document_library.cpp
     src/groom_document_lists.cpp
     src/groom_document_output.cpp
     src/groom_exports.cpp
@@ -294,6 +295,13 @@ qt_add_library(groomlab_app_ui STATIC
     src/param_panel.cpp
     src/param_panel.h
     src/main_window_grooms.cpp
+    src/main_window_library.cpp
+    src/library_picture.cpp
+    src/library_picture.h
+    src/library_placing.cpp
+    src/library_placing.h
+    src/library_window.cpp
+    src/library_window.h
     src/outliner_panel.cpp
     src/outliner_panel.h
     src/photos_panel.cpp

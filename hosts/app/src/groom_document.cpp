@@ -38,6 +38,7 @@
 #include "groomlab/transfer.h"
 #include "groomlab/stroke.h"
 #include "groomlab/groom_transfer.h"
+#include "groomlab/patch_placement.h"
 #include "graph_presets.h"
 
 namespace groomlab::app {
@@ -216,17 +217,19 @@ const PaintedMap* GroomDocument::map(const std::string& name) const {
     return nullptr;
 }
 
+std::string GroomDocument::newUntitledFolder() {
+    static int untitled = 0;
+    std::error_code ec;
+    const std::filesystem::path temp = std::filesystem::temp_directory_path(ec);
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    return forwardSlashes((temp / "groomlab" / ("untitled_" + std::to_string(now) + "_" + std::to_string(++untitled))).u8string());
+}
+
 std::string GroomDocument::assetFolder(const std::string& kind) const {
     if (path_.empty()) {
         // Untitled: a folder of this groom's own in the temp folder (two untitled grooms never
         // share files), taken along by the first save.
-        if (untitledRoot_.empty()) {
-            static int untitled = 0;
-            std::error_code ec;
-            const std::filesystem::path temp = std::filesystem::temp_directory_path(ec);
-            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-            untitledRoot_ = forwardSlashes((temp / "groomlab" / ("untitled_" + std::to_string(now) + "_" + std::to_string(++untitled))).u8string());
-        }
+        if (untitledRoot_.empty()) untitledRoot_ = newUntitledFolder();
         return kind.empty() ? untitledRoot_ : untitledRoot_ + "/" + kind;
     }
     const std::filesystem::path groom = std::filesystem::u8path(path_);
@@ -1916,17 +1919,21 @@ std::string GroomDocument::transferToScalp(MeshPtr scalp, const TransferOptions&
         if (maps) {
             MapProjectionFiles files;
             files.resolve = [this](const std::string& stored) { return resolveMapPath(stored); };
-            const std::string folder = mapsDirectory();
-            if (!folder.empty()) {
-                files.write = [this, folder](const std::string& name, const TexturePaint& paint) {
-                    std::error_code ec;
-                    std::filesystem::create_directories(std::filesystem::u8path(folder), ec);
-                    const std::string target = freeFilePath(folder + "/" + name + ".png");  // (a file or a tile set: taken)
-                    paint.save(target);
-                    return pathFromGroomFolder(target, std::filesystem::u8path(path_).parent_path().u8string());
-                };
+            const std::string folder = groomFolder("masks");
+            files.write = [this, folder](const std::string& name, const TexturePaint& paint) {
+                std::error_code ec;
+                std::filesystem::create_directories(std::filesystem::u8path(folder), ec);
+                const std::string target = freeFilePath(folder + "/" + name + ".png");  // (a file or a tile set: taken)
+                paint.save(target);
+                // (Not saved yet: its whole path, in the folder the first save takes along.)
+                return path_.empty() ? target : pathFromGroomFolder(target, std::filesystem::u8path(path_).parent_path().u8string());
+            };
+            const std::vector<std::string> names = projectScalpMaps(projected, {}, *mapping, files, warnings);
+            // A groom set down by hand (a reach): its hair kept to where it lies (patch_placement.h, every host's).
+            if (options.reach > 0.0f) {
+                file.data.graphJson = keepGroomToPatch(file.data.graphJson, projected, {names.begin(), names.end()}, *mapping, options.reach,
+                                                       files, warnings);
             }
-            projectScalpMaps(projected, {}, *mapping, files, warnings);
         } else {
             // Not projected: the vertex maps cannot fit another scalp, so they go; textures stay (every host's).
             for (const std::string& name : dropVertexMaps(projected)) {
@@ -1971,6 +1978,16 @@ std::string GroomDocument::transferToScalp(MeshPtr scalp, const TransferOptions&
         file.data.scaleReference = scale->reference;
     }
     file.data.scalpFingerprint = mesh->topologyFingerprint();  // the groom is on this scalp now
+    // Flat guides (an older file's curves): where they are, rooted on the new scalp.
+    if (file.data.guides && !file.data.guides->empty()) {
+        auto guides = std::make_shared<GuideSet>(*file.data.guides);
+        guides->rootOnMesh(*mesh);
+        file.data.guides = guides;
+    }
+    return replaceScene(std::move(file));
+}
+
+std::string GroomDocument::replaceScene(GroomFile file) {
     try {
         scene_ = std::make_unique<GroomScene>(std::move(file));
     } catch (const std::exception& e) {
@@ -1994,6 +2011,7 @@ std::string GroomDocument::transferToScalp(MeshPtr scalp, const TransferOptions&
     dirty_ = true;
     return {};
 }
+
 const std::vector<TransferMarker>& GroomDocument::transferMarkers() const {
     return transferMarkers_ ? *transferMarkers_ : scene_->file().transferMarkers;
 }

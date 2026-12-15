@@ -26,9 +26,11 @@ namespace groomlab {
 struct PatchAnchor {
     Vec3f point;         // on the scalp
     Vec3f normal;        // the scalp's way out there, averaged over the patch (unit)
-    float radius = 0.0f;  // half the hair's size
+    float radius = 0.0f;  // half the guides' size (the scalp's without any): what the way it faces is averaged over
     bool patch = false;  // a patch, not a head of hair: the hair covers a part of the scalp, well
                          // short of it all, or the scalp is itself a piece of skin (a sheet)
+    float beyond = 0.0f;  // how far past them its hair grows (its Scatters' guideRadius)
+    float reach() const { return radius + beyond; }  // all its hair: what is kept when it is set down
 };
 // The way out of the mesh over a patch of `radius` round `at`: its faces' there, by their areas. Not the
 // normal at the one point, which a wrinkle or the hollow of an eye tips, and the whole patch with it.
@@ -37,7 +39,8 @@ Vec3f facingOverPatch(const ScalpMesh& mesh, const SurfacePoint& at, float radiu
 // From the hair's bounds: the scalp met from outside toward their middle; hair all round the scalp
 // (a head of hair) is held at its top. Throws std::invalid_argument for a scalp without faces.
 PatchAnchor patchAnchor(const ScalpMesh& scalp, const Vec3f& hairLo, const Vec3f& hairHi, const std::string& upAxis);
-// The grooms of one file together, by their guides (their hair is grown round them); none: the scalp.
+// The grooms of one file together, by their guides and how far round them their Scatters grow hair
+// (guideRadius); none: the scalp.
 PatchAnchor groomAssetAnchor(const std::vector<GroomFile>& grooms, const std::string& upAxis);
 
 // The placing, gesture by gesture (pixels with y up). Until it is set down the groom follows the

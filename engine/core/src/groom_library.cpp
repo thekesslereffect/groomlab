@@ -17,6 +17,7 @@
 #include "groomlab/asset_files.h"
 #include "groomlab/groom_transfer.h"
 #include "groomlab/paths.h"
+#include "groomlab/texture.h"
 
 namespace groomlab {
 
@@ -186,6 +187,21 @@ fs::path freeFolder(const fs::path& folder) {
     return out;
 }
 
+// What a stored path of a groom is once its file lies in `into` (a copy, unless it lies in `keep`
+// already), as stored from `base`; as it was, and said in `warnings`, when there is no such file.
+std::string broughtFile(const GroomFile& where, const std::string& stored, const std::string& into, const std::string& base,
+                        const std::string& keep, std::vector<std::string>* warnings) {
+    if (trimmed(stored).empty()) return stored;
+    const std::string full = resolveGroomPath(where, trimmed(stored));
+    if (!keep.empty() && insideFolder(full, keep)) return pathFromGroomFolder(full, base);
+    const std::string copy = fileThere(full) ? collectFile(full, into) : std::string();
+    if (copy.empty() || !fileThere(copy)) {
+        if (warnings) warnings->push_back(full + " is not there or could not be copied: the groom goes without it");
+        return stored;
+    }
+    return base.empty() ? copy : pathFromGroomFolder(copy, base);
+}
+
 // One groom of the staged file made to stand alone.
 void makeWhole(json& groom, const fs::path& file, std::vector<std::string>* warnings) {
     const std::string folder = file.parent_path().generic_u8string();
@@ -193,17 +209,7 @@ void makeWhole(json& groom, const fs::path& file, std::vector<std::string>* warn
     GroomFile where;  // (how the file's relative paths resolve)
     where.directory = folder;
     where.searchPaths = textList(groom, "searchPaths");
-    auto bring = [&](const std::string& stored) {
-        if (stored.empty()) return stored;
-        const std::string full = resolveGroomPath(where, stored);
-        if (insideFolder(full, folder)) return pathFromGroomFolder(full, folder);
-        const std::string copy = fileThere(full) ? collectFile(full, files) : std::string();
-        if (copy.empty() || !fileThere(copy)) {
-            if (warnings) warnings->push_back(full + " is not there or could not be copied: the asset goes without it");
-            return stored;
-        }
-        return pathFromGroomFolder(copy, folder);
-    };
+    auto bring = [&](const std::string& stored) { return broughtFile(where, stored, files, folder, folder, warnings); };
     if (const auto graph = groom.find("graph"); graph != groom.end() && graph->is_object()) {
         bool changed = false;
         const std::string text = followGraphFiles(graph->dump(), bring, &changed);
@@ -356,6 +362,35 @@ std::vector<std::string> parseGroomAssetTags(const std::string& text) {
         }
     }
     return keptTags(out);
+}
+
+// ---- Bringing in ----
+
+void takeGroomFiles(GroomFile& file, const std::string& mapsDir, const std::string& filesDir, const std::string& base,
+                    std::vector<std::string>* warnings) {
+    GroomFile where;
+    where.directory = file.directory;
+    where.searchPaths = file.searchPaths;
+    auto bring = [&](const std::string& stored) {
+        return broughtFile(where, stored, isImagePath(trimmed(stored)) ? mapsDir : filesDir, base, {}, warnings);
+    };
+    bool changed = false;
+    if (!trimmed(file.data.graphJson).empty()) {
+        const std::string graph = followGraphFiles(file.data.graphJson, bring, &changed);
+        if (changed) file.data.graphJson = graph;
+    }
+    for (auto& [name, map] : file.data.maps) {
+        if (!map.texture.empty()) map.texture = bring(map.texture);
+    }
+    file.directory = base;
+    file.source.clear();
+    file.searchPaths.clear();
+    file.referencePhotos.clear();
+    file.scalpCache = {};
+    file.guideCache = {};
+    file.driverCache = {};
+    file.simCaches.clear();
+    file.cardBake = {};
 }
 
 // ---- Saving ----

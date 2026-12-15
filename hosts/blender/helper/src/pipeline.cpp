@@ -1135,23 +1135,11 @@ void moveScalp(Session& s, const json& pose) {
         for (std::size_t r = 0; r < 3; ++r) out[r] = static_cast<float>(m[4 * r] * h[0] + m[4 * r + 1] * h[1] + m[4 * r + 2] * h[2] + m[4 * r + 3]);
         return s.space.toGroom(out[0], out[1], out[2]);
     };
-    const MeshPtr scalp = s.groom->rawScalp();
-    if (const std::string& guides = s.groom->data().hierarchyJson; s.groom->storedHierarchy() && !guides.empty()) {
-        const std::string bound = boundHierarchyJson(guides, *scalp);  // (guides never evaluated yet: they come along)
-        if (bound != guides) s.groom->setHierarchyJson(bound);
-    }
-    std::vector<Vec3f> points = scalp->points();
-    for (Vec3f& p : points) p = moved(p);
-    auto mesh = std::make_shared<ScalpMesh>(scalp->withPoints(std::move(points)));
-    mesh->setRestPoints({});
-    if (const GuidesPtr flat = s.groom->data().guides; flat && !flat->empty()) {
-        auto guides = std::make_shared<GuideSet>(*flat);
-        for (Guide& g : guides->guides()) {
-            for (Vec3f& p : g.points) p = moved(p);
-        }
-        s.groom->setGuides(guides);
-    }
-    s.groom->setScalp(mesh);
+    const std::string guides = s.groom->storedHierarchy() ? s.groom->data().hierarchyJson : std::string();
+    const MovedScalp out = movedScalp(*s.groom->rawScalp(), guides, s.groom->data().guides, moved);  // every host's
+    if (out.hierarchyJson != guides) s.groom->setHierarchyJson(out.hierarchyJson);
+    if (out.guides != s.groom->data().guides) s.groom->setGuides(out.guides);
+    s.groom->setScalp(out.scalp);
 }
 
 json transfer(Session& s, const json& args, BlockReader& blocks) {

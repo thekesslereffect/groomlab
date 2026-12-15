@@ -30,6 +30,28 @@ namespace groomlab::app {
 
 class BrushSession;
 
+// A tool that takes the viewport's pointer for a while (a library groom set down by hand), before
+// the brushes and the picking; the camera keeps Alt and the right button.
+class ViewportTool {
+public:
+    struct Pointer {
+        float x = 0.0f, y = 0.0f;  // pixels, y up
+        Vec3f origin, direction;   // its ray in the world
+        bool ctrl = false, shift = false;
+    };
+    virtual ~ViewportTool() = default;
+    virtual void hover(const Pointer& at) = 0;  // no button down
+    virtual void press(const Pointer& at) = 0;  // the left button: press, drags, release
+    virtual void drag(const Pointer& at) = 0;
+    virtual void release() = 0;
+    // Enter and Esc. Either may end the tool (Viewport::setTool(nullptr)) and be its last call.
+    virtual void finish() = 0;
+    virtual void cancel() = 0;
+    // Lines drawn over the scene; the same version keeps the upload.
+    virtual const DisplayGeometry& overlay() const = 0;
+    virtual std::uint64_t overlayVersion() const = 0;
+};
+
 class Viewport : public QRhiWidget {
     Q_OBJECT
 public:
@@ -66,6 +88,11 @@ public:
     void setBrushSession(BrushSession* session);
     void setToolMode(ToolMode mode);
     ToolMode toolMode() const { return mode_; }
+    // A tool over the modes (null: none, the mode as it was). Not owned.
+    void setTool(ViewportTool* tool);
+    ViewportTool* tool() const { return tool_; }
+    // The pointer at widget position `at` (y down) as a tool gets it; false without a view.
+    bool pointerAt(const QPointF& at, Qt::KeyboardModifiers modifiers, ViewportTool::Pointer* pointer) const;
     // The session's view is the camera over this widget (called before every event; a host
     // that moved the camera itself calls it before asking the session anything).
     void syncView();
@@ -120,7 +147,7 @@ protected:
 
 private:
     QString hoverState_;  // the held key's state shown beside the ring ("" none)
-    enum class Drag { None, Orbit, Pan, Dolly, Stroke, Radius, Strength, Box };
+    enum class Drag { None, Orbit, Pan, Dolly, Stroke, Radius, Strength, Box, Tool };
     void cameraMoved();
     QPointF ndcAt(const QPointF& pos) const;  // a widget point in normalized device coordinates (y up)
     bool cameraPress(QMouseEvent* event, bool alt);  // the camera's buttons; false: not a camera drag
@@ -129,6 +156,7 @@ private:
     OrbitCamera camera_;
     BrushSession* session_ = nullptr;
     ToolMode mode_ = ToolMode::Camera;
+    ViewportTool* tool_ = nullptr;
     Drag drag_ = Drag::None;
     QPoint last_;
     QPointF pressAt_;

@@ -185,7 +185,7 @@ def containers(doc):
         out.append(("palette/header/" + name, header.get("items", [])))
     for name, lists in doc["lists"].items():
         for key, value in lists.items():
-            if isinstance(value, (list, dict)):
+            if isinstance(value, (list, dict)) and key != "labels":  # (labels: a host's own words)
                 out.append(("lists/%s/%s" % (name, key), value["items"] if isinstance(value, dict) else value))
     for key, value in doc["graph"].items():
         if key.endswith("Menu") or key in ("presetItem", "nodeActions"):

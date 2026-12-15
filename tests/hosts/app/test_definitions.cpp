@@ -250,7 +250,7 @@ TEST(AppUi, MenuBarFromTheDefinitionsHidesWhatTheAppDoesNotRun) {
                                                      "Add Eye...", "-", "Quit"}));
     // The GroomLab menu as Maya's, without Maya's alone (or the FBX exports the app cannot write).
     const QMenu* groomlab = bar.actions()[3]->menu();
-    EXPECT_EQ(shown(groomlab), (std::vector<std::string>{"Groom Tools", "Graph Editor", "Find Command...", "-", "New Groom on Mesh...", "Start From", "Add", "-",
+    EXPECT_EQ(shown(groomlab), (std::vector<std::string>{"Groom Tools", "Graph Editor", "Groom Library...", "Find Command...", "-", "New Groom on Mesh...", "Start From", "Add", "-",
                                                          "Groom File", "Export", "Render", "Simulate", "Utilities", "-", "Display", "Settings", "Help"}));
     EXPECT_EQ(shown(submenu(groomlab, QStringLiteral("Display"))),
               (std::vector<std::string>{"Show All Hair", "Hide All Hair", "-", "Show All Guides", "Hide All Guides"}));

@@ -137,6 +137,16 @@ struct CardBakeFiles {
     std::size_t cards = 0, triangles = 0, textures = 0;
 };
 
+// A mesh of the scene as a groom stands on it: its points, its animation when it has one, and where
+// it came from (GroomFile::source).
+struct GroomMesh {
+    MeshPtr scalp;
+    CacheRef cache;
+    std::string source;
+};
+// A groom's scalp without what that groom painted on it (its vertex maps are color sets).
+MeshPtr plainScalp(const ScalpMesh& scalp);
+
 class GroomDocument : private EditorHost {
 public:
     // Reads the file, opens its caches, makes the session. Throws std::runtime_error (a
@@ -170,6 +180,21 @@ public:
     void setName(const std::string& name);
     // The name the groom goes by: its own, else the file's (untitled: "groom").
     std::string displayName() const;
+
+    // ---- The Groom Library (groom_document_library.cpp) -------------------------------------------
+    // A library asset's groom, as read (readGroomFiles), as a groom of the document at
+    // `documentPath` ("": not saved yet) called `name`: on its own scalp, or on `on`, a mesh of the
+    // same faces (its painted vertex maps stay its own). The files it reads are copied where that
+    // document keeps its own, so the asset is never written to. `warnings`: the files that were not
+    // there. Throws std::runtime_error.
+    static std::unique_ptr<GroomDocument> fromLibrary(GroomFile file, const std::string& name, const std::string& documentPath,
+                                                      const GroomMesh* on = nullptr, std::vector<std::string>* warnings = nullptr);
+    GroomMesh mesh() const;  // what it stands on (its animation's file by its whole path)
+    MeshPtr meshNow();  // the scalp at the document's time
+    // The groom on another pose of its scalp, following that mesh's animation from then on. Returns
+    // why not ("" done). Nothing to undo to.
+    std::string moveOnto(const GroomMesh& mesh);
+
     // A groom that is part of a document of several with `path` as its file (not saved yet).
     void setPathFrom(const std::string& path) { path_ = path; }
     // What the automatic guide colors start from (DisplaySettings::guideColorSeed): the file's name.
@@ -1239,6 +1264,8 @@ private:
     // A value set on node `n`'s param: a param keyed in place takes it on its control(s) (and the
     // key at this frame, if any).
     void keyedParamTakes(const nlohmann::json& n, const std::string& param, const nlohmann::json& value);
+    static std::string newUntitledFolder();  // a folder in the temp folder no other groom uses
+    std::string replaceScene(GroomFile file);  // the groom on another scalp: nothing before it comes back
     mutable std::string untitledRoot_;  // an untitled groom's asset folder (assetFolder)
     // refinedFileScalp's meshes by level, for the file's scalp they were refined from.
     mutable MeshPtr refinedFrom_;

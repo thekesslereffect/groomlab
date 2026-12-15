@@ -262,7 +262,7 @@ reported and leaves the scalp as it is.
 
 ## Groom library
 
-**GroomLab > Groom Library...** (Maya and Blender, one library for both; it is the core's,
+**GroomLab > Groom Library...** (Maya, Blender and the app, one library for all; it is the core's,
 `groom_library.h`, as is how an asset goes on a mesh, `groom_placing.h`) keeps
 grooms and scalp meshes as assets with a picture, a name and tags, to bring into any scene.
 
@@ -286,6 +286,13 @@ grooms and scalp meshes as assets with a picture, a name and tags, to bring into
   selected groom in its place (**Previous Version** goes back), show it in its folder, remove it (its
   files are kept in the library folder's `.removed`).
 
+**In the app** nothing is selected, so the window says where a groom goes: **Goes on** lists the
+document's scalps and props, the open groom's first, and **Its own scalp**. Put on a prop, the groom
+takes it as its scalp. **Save Groom...** saves the open groom, or with **Together with** ticked every groom
+of the document; **Save Scalp...** saves the mesh under Goes on. Added grooms are grooms of the document,
+in the Outliner (remove one there: adding is not an undo step). With no document open, the asset
+starts one.
+
 **Placing by hand** (`patch_placement.h`; **Place by Hand** in the right-click menu starts it for any
 groom). The groom itself is shown on the mesh, at its size, and a card in the window holds the same
 controls. On a mesh of about the same proportions it starts where it was on its own; on any other it
@@ -293,11 +300,11 @@ follows the pointer until a click sets it down.
 
 - **Drag** on the mesh moves it, **Ctrl+drag** turns it, **Shift+drag** sizes it; **Turn** and **Size**
   in the card do the same by number. The camera works as ever; **Move in Viewport** takes the tool up
-  again after another one. **Enter** or **Done** ends it, **Esc** or **Cancel** leaves nothing behind.
+  again after another one (Maya, Blender). **Enter** or **Done** ends it, **Esc** or **Cancel** leaves nothing behind.
 - **Mirror** puts a mirrored copy on the other side (`brow_L` gives `brow_R`), a groom of its own. The
   other side is read off the mesh's undeformed pose, so a posed face works. The copy has the guides,
   parts, flow and maps; correctives, sculpts, drivers and caches are not mirrored.
-- **Done** lays it straight down on the mesh, one undo step. The guides stand where they were shown, and
+- **Done** lays it straight down on the mesh, one undo step in Maya and Blender. The guides stand where they were shown, and
   hair grows under the patch only: a map named `patch`, read by the Scatter's density, keeps it there.
   It is per vertex, or an image when the mesh's faces are big beside the patch and it has UVs (with
   neither, GroomLab says so: subdivide the mesh). It is a map as any other: paint it to change the edge.

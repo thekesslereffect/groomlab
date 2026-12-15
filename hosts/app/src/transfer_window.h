@@ -41,6 +41,7 @@
 #include <QWidget>
 
 #include "camera.h"
+#include "groom_document.h"
 #include "marker_view.h"
 #include "groomlab/transfer_markers_edit.h"
 #include "groomlab/view_projection.h"
@@ -70,6 +71,9 @@ public:
     // The new scalp from a mesh file (.obj, .abc): the right view reloads, the left is kept. False
     // (and why in the status line) when it cannot be read.
     bool setNewScalpPath(const QString& path);
+    // The new scalp a mesh of the scene, called `name` (a library groom's target): the groom stands
+    // on it once transferred, following its animation.
+    void setNewScalp(const GroomMesh& mesh, const QString& name);
     std::shared_ptr<const ScalpMesh> meshOf(MarkerSide side) const;
 
     void setMethod(TransferMethod method);
@@ -127,6 +131,7 @@ private:
     TransferMarkerEditor editor_;
     std::shared_ptr<const ScalpMesh> newScalp_;
     QString newScalpPath_;
+    std::optional<GroomMesh> newMesh_;  // setNewScalp's (newScalpPath_: its name)
     std::optional<std::pair<MarkerSide, std::size_t>> hover_;
     std::unique_ptr<QRhi> rhi_;
     bool rhiTried_ = false;

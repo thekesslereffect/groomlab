@@ -19,14 +19,14 @@
 #include "groomlab/groom_file.h"
 #include "groomlab/groom_package.h"
 #include "groom_tools.h"
+#include "library_placing.h"
+#include "library_window.h"
 #include "look.h"
 #include "mesh_io.h"
 #include "outliner_panel.h"
 #include "viewport.h"
 
 namespace groomlab::app {
-
-namespace {
 
 // A groom's strands as plain lines (each strand's segments), for the renderers' other grooms.
 std::shared_ptr<const DisplayGeometry> strandLines(const StrandsPtr& strands) {
@@ -61,8 +61,6 @@ QString scalpName(const GroomDocument& g) {
     }
     return QObject::tr("scalp");
 }
-
-}  // namespace
 
 GroomDocument* MainWindow::groomAt(int index) const {
     if (!document_ || index < 0 || index >= static_cast<int>(grooms_.size())) return nullptr;
@@ -259,7 +257,6 @@ bool MainWindow::groomVisible(int index) const {
 
 void MainWindow::refreshOtherGrooms() {
     std::vector<OtherGroomView> views;
-    std::vector<GroomRenderer::OtherGroom> lines;
     if (document_ && grooms_.size() > 1) {
         // Half the active groom's preview density (fewer strands: the one worked on shows through).
         ViewRequest request = viewRequest();
@@ -294,15 +291,25 @@ void MainWindow::refreshOtherGrooms() {
                 for (float& c : surface->material.baseColor) c *= 0.35f;
                 view.surface = surface;
             }
-            // Dark gray (linear: the display brightens it to about 0.3), well under the active groom's hair.
-            if (view.lines) lines.push_back({view.lines, {0.07f, 0.07f, 0.08f, 1.0f}});
             views.push_back(std::move(view));
         }
     }
     otherViews_ = std::move(views);
+    setOtherLines();
+    setRendererProps();
+}
+
+void MainWindow::setOtherLines() {
+    std::vector<GroomRenderer::OtherGroom> lines;
+    // Dark gray (linear: the display brightens it to about 0.3), well under the active groom's hair.
+    for (const OtherGroomView& view : otherViews_) {
+        if (view.lines) lines.push_back({view.lines, {0.07f, 0.07f, 0.08f, 1.0f}});
+    }
+    if (libraryPlacing_) {
+        for (const GroomRenderer::OtherGroom& l : libraryPlacing_->lines()) lines.push_back(l);
+    }
     viewport_->renderer().setOtherGrooms(lines);
     if (headless_) headless_->renderer.setOtherGrooms(lines);
-    setRendererProps();
 }
 
 void MainWindow::refreshOutliner() {
@@ -326,6 +333,7 @@ void MainWindow::refreshOutliner() {
     groomTools_->setGrooms(names, activeGroom_);
     if (cardAtlasWindow_ && cardAtlasWindow_->isVisible()) cardAtlasWindow_->refresh();  // its blocks are the grooms
     if (featherDesignerWindow_ && featherDesignerWindow_->isVisible()) featherDesignerWindow_->refresh();  // the open groom's nodes
+    if (libraryWindow_ && libraryWindow_->isVisible()) libraryWindow_->refreshTargets();  // where its grooms can go
 }
 
 void MainWindow::writeDocument(const std::string& path) {

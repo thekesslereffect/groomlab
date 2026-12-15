@@ -247,11 +247,22 @@ bool TransferWindow::setNewScalpPath(const QString& path) {
         return false;
     }
     newScalpPath_ = path;
+    newMesh_.reset();
     right_->setMesh(newScalp_);
     rightTitle_->setText(tr("New scalp: %1").arg(QFileInfo(path).fileName()));
     message_->clear();
     edited(true);
     return true;
+}
+
+void TransferWindow::setNewScalp(const GroomMesh& mesh, const QString& name) {
+    newScalp_ = plainScalp(*mesh.scalp);
+    newScalpPath_ = name;
+    newMesh_ = mesh;
+    right_->setMesh(newScalp_);
+    rightTitle_->setText(tr("New scalp: %1").arg(name));
+    message_->clear();
+    edited(true);
 }
 
 std::shared_ptr<const ScalpMesh> TransferWindow::meshOf(MarkerSide side) const { return view(side)->mesh(); }
@@ -414,7 +425,9 @@ bool TransferWindow::transfer() {
     options.keepLengths = keepLengths_->isChecked();
     options.fitSize = fitSize_->isChecked();
     if (markerEditing()) options.markers = editor_.pairs();
-    if (!main_->transferToMesh(newScalpPath_, options, maps_->isChecked())) {
+    const bool done = newMesh_ ? main_->transferOnto(newScalp_, options, maps_->isChecked(), newScalpPath_, &*newMesh_)
+                               : main_->transferToMesh(newScalpPath_, options, maps_->isChecked());
+    if (!done) {
         message_->setText(main_->lastReport());
         return false;
     }

@@ -32,6 +32,12 @@ struct BusyCursor {
     BusyCursor& operator=(const BusyCursor&) = delete;
 };
 
+// A groom's strands as plain lines (each strand's segments), for the renderers' other grooms; null
+// without any.
+std::shared_ptr<const DisplayGeometry> strandLines(const StrandsPtr& strands);
+// A groom's scalp by name: the mesh file's, "scalp" without one.
+QString scalpName(const GroomDocument& g);
+
 // The recent files (the empty-state card's), newest first, in the user's settings.
 inline QStringList recentFiles() { return QSettings().value(QStringLiteral("recentFiles")).toStringList(); }
 

@@ -93,14 +93,20 @@ PatchAnchor patchAnchor(const ScalpMesh& scalp, const Vec3f& hairLo, const Vec3f
     return out;
 }
 
+namespace {
+float growsRoundGuides(const std::string& graphJson);  // (below, with the other readers of a graph)
+}  // namespace
+
 PatchAnchor groomAssetAnchor(const std::vector<GroomFile>& grooms, const std::string& upAxis) {
     Aabb hair;
+    float round = 0.0f;
     MeshPtr scalp;
     for (const GroomFile& given : grooms) {
         GroomFile file = given;
         convertUpAxis(file, upAxis == "Z" || upAxis == "z" ? "Z" : "Y");
         if (!file.data.scalp) continue;
         if (!scalp) scalp = file.data.scalp;
+        round = std::max(round, growsRoundGuides(file.data.graphJson));
         if (!file.data.hierarchyJson.empty()) {
             GuideHierarchy h = GuideHierarchy::fromJson(file.data.hierarchyJson);
             h.evaluate(file.data.scalp.get());
@@ -115,7 +121,9 @@ PatchAnchor groomAssetAnchor(const std::vector<GroomFile>& grooms, const std::st
         }
     }
     if (!scalp) throw std::invalid_argument("the groom has no scalp");
-    return patchAnchor(*scalp, hair.lo, hair.hi, upAxis);
+    PatchAnchor out = patchAnchor(*scalp, hair.lo, hair.hi, upAxis);
+    if (out.patch && hair.lo.x <= hair.hi.x) out.beyond = round;
+    return out;
 }
 
 // ---- The placer ----
@@ -303,6 +311,18 @@ void mirrorGraphDirections(json& graph) {
 }
 
 bool holdsSomething(const std::string& text) { return text.find_first_not_of(" \t\r\n{}[]") != std::string::npos; }
+
+// How far from its guides' roots a graph grows hair: its Scatters' largest guideRadius (0: none sets one).
+float growsRoundGuides(const std::string& graphJson) {
+    if (!holdsSomething(graphJson)) return 0.0f;
+    json graph = json::parse(graphJson, nullptr, false);
+    float out = 0.0f;
+    forEachNode(graph, [&out](json& node, const json&, const std::function<json(const std::string&)>& valueOf) {
+        if (node.value("type", std::string()) != "Scatter") return;
+        if (const json radius = valueOf("guideRadius"); radius.is_number()) out = std::max(out, radius.get<float>());
+    });
+    return out;
+}
 
 }  // namespace
 

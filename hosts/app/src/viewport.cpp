@@ -167,14 +167,35 @@ void Viewport::setToolMode(ToolMode mode) {
     mode_ = mode;
     drag_ = Drag::None;
     // The hover's ring and lines follow the cursor without a button in brush mode.
-    setMouseTracking(mode_ == ToolMode::Brush);
-    setCursor(mode_ == ToolMode::Camera ? Qt::ArrowCursor : Qt::CrossCursor);
+    setMouseTracking(mode_ == ToolMode::Brush || tool_);
+    setCursor(mode_ == ToolMode::Camera && !tool_ ? Qt::ArrowCursor : Qt::CrossCursor);
     if (session_ && mode_ != ToolMode::Brush) {
         session_->stopPlacingScales();  // (Place Scales is the brush mode's: leaving it ends it)
         session_->clearHover();
     }
     refreshOverlay();
     emit toolModeChanged(mode_);
+}
+
+void Viewport::setTool(ViewportTool* tool) {
+    if (tool == tool_) return;
+    if (session_ && session_->stroking()) session_->cancel();
+    tool_ = tool;
+    drag_ = Drag::None;
+    setMouseTracking(mode_ == ToolMode::Brush || tool_);
+    setCursor(mode_ == ToolMode::Camera && !tool_ ? Qt::ArrowCursor : Qt::CrossCursor);
+    if (session_) session_->clearHover();
+    refreshOverlay();
+}
+
+bool Viewport::pointerAt(const QPointF& at, Qt::KeyboardModifiers modifiers, ViewportTool::Pointer* pointer) const {
+    const ToolView view = toolViewFor(camera_, width(), height());
+    const std::array<float, 2> p = toPort(at, height());
+    pointer->x = p[0];
+    pointer->y = p[1];
+    pointer->ctrl = modifiers.testFlag(Qt::ControlModifier);
+    pointer->shift = modifiers.testFlag(Qt::ShiftModifier);
+    return view.projection.valid() && view.ray(p[0], p[1], pointer->origin, pointer->direction);
 }
 
 void Viewport::syncView() {
@@ -184,7 +205,10 @@ void Viewport::syncView() {
 void Viewport::refreshOverlay() {
     static const DisplayGeometry none;
     static const RootOverlayGeometry noRoots;
-    if (session_ && mode_ != ToolMode::Camera) {
+    if (tool_) {
+        renderer_.setToolOverlay(tool_->overlay(), tool_->overlayVersion());
+        renderer_.setRootOverlay(noRoots, 0);
+    } else if (session_ && mode_ != ToolMode::Camera) {
         renderer_.setToolOverlay(session_->overlay(), session_->overlayVersion());
         renderer_.setRootOverlay(session_->rootOverlay(), session_->overlayVersion());
     } else {
@@ -225,7 +249,14 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     const bool alt = event->modifiers().testFlag(Qt::AltModifier);
     syncView();
     event->accept();
-    if (alt || mode_ == ToolMode::Camera || !session_) {
+    if (tool_ && !alt && event->button() == Qt::LeftButton) {
+        ViewportTool::Pointer at;
+        if (!pointerAt(event->position(), event->modifiers(), &at)) return;
+        drag_ = Drag::Tool;
+        tool_->press(at);
+        return;
+    }
+    if (alt || tool_ || mode_ == ToolMode::Camera || !session_) {
         cameraPress(event, alt);
         return;
     }
@@ -275,6 +306,13 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
     const QPoint now = event->position().toPoint();
     const QPoint delta = now - last_;
     last_ = now;
+    if (tool_ && (drag_ == Drag::None || drag_ == Drag::Tool)) {
+        ViewportTool::Pointer at;
+        if (!pointerAt(event->position(), event->modifiers(), &at)) return;
+        if (drag_ == Drag::Tool) tool_->drag(at);
+        else if (!(event->buttons() & Qt::AllButtons)) tool_->hover(at);
+        return;
+    }
     if (drag_ == Drag::None) {
         // Hovering in brush mode: the ring and the guides under the brush follow the cursor.
         if (mode_ == ToolMode::Brush && session_ && !(event->buttons() & Qt::AllButtons)) {
@@ -360,6 +398,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
     // A camera drag's end: the full picture (a stroke's comes with its commit, redrawn by the
     // host; the brush's hover after it draws it too).
     if (drag != Drag::None) setInteracting(false);
+    if (drag == Drag::Tool && tool_) tool_->release();
     if (!session_) return;
     switch (drag) {
         case Drag::Stroke: {
@@ -444,6 +483,12 @@ QPointF Viewport::ndcAt(const QPointF& pos) const {
 void Viewport::keyPressEvent(QKeyEvent* event) {
     if (event->isAutoRepeat()) {
         event->accept();
+        return;
+    }
+    if (tool_ && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Escape)) {
+        event->accept();
+        if (event->key() == Qt::Key_Escape) tool_->cancel();
+        else tool_->finish();
         return;
     }
     switch (event->key()) {

@@ -7,6 +7,7 @@
 
 #include "groomlab/flow.h"
 #include "groomlab/guide_hierarchy.h"
+#include "groomlab/guide_set.h"
 #include "groomlab/parts.h"
 #include "groomlab/transfer_markers_edit.h"
 
@@ -29,6 +30,26 @@ std::string boundHierarchyJson(const std::string& hierarchyJson, const ScalpMesh
     if (bound) return hierarchyJson;
     h.evaluate(&scalp);
     return h.toJson();
+}
+
+MovedScalp movedScalp(const ScalpMesh& scalp, const std::string& hierarchyJson, const GuidesPtr& guides,
+                      const std::function<Vec3f(const Vec3f&)>& moved) {
+    MovedScalp out;
+    out.hierarchyJson = boundHierarchyJson(hierarchyJson, scalp);  // (guides never evaluated yet: they come along)
+    std::vector<Vec3f> points = scalp.points();
+    for (Vec3f& p : points) p = moved(p);
+    auto mesh = std::make_shared<ScalpMesh>(scalp.withPoints(std::move(points)));
+    mesh->setRestPoints({});
+    out.scalp = mesh;
+    out.guides = guides;
+    if (guides && !guides->empty()) {
+        auto there = std::make_shared<GuideSet>(*guides);
+        for (Guide& g : there->guides()) {
+            for (Vec3f& p : g.points) p = moved(p);
+        }
+        out.guides = there;
+    }
+    return out;
 }
 
 GroomTransferTexts transferGroomTexts(const std::string& hierarchyJson, const std::string& partsJson, const std::string& flowJson,
