@@ -327,8 +327,8 @@ Steps:
 4. Render a test with HairColor's **Create Hair Shader** (section 6).
 
 New nodes are fitted to your scalp's size, like presets: a Noise on a cat or on a giant starts at a
-sensible size. The **Add-ons** presets (`wet`, `frizz`, `flyaways`, `cards_mid`, `gravity`) are
-made for Insert: each adds one thing to your look. Ungroup the Compound to see inside.
+sensible size. The **Add-ons** presets (`wet`, `frizz`, `flyaways`, `cards_mid`, `gravity`,
+`lock_fuzz`) are made for Insert: each adds one thing to your look. Ungroup the Compound to see inside.
 
 If something is off, the groom says why: `groomlab.errors(groom)`, the Graph Editor's status bar,
 or the Script Editor (a missing map, a typo in an expression, bad guide data).

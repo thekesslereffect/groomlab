@@ -14,7 +14,10 @@ rest (no wind, a still scalp) they give their strands back to the bit. They keep
 segment lengths (segments turn, never stretch), and work on strands or guides. On feathers they
 move the barbs alone: the shafts (`isShaft` 1) hold where Propagate laid them, as their rachis
 tubes do (see [Feathers](feathers-braids-scales.md#feathers): to move whole feathers, put the
-motion before Propagate).
+motion before Propagate). Strands a Scatter Along grew ride on the strands they grow on: a branch
+sways and takes its twigs with it, those take their sprigs, and each also moves on its own. One
+motion node after the last Scatter Along moves them all; with its `affect` at `$grown` the branches
+stay still.
 
 | Operator | What it does | Main parameters |
 | --- | --- | --- |

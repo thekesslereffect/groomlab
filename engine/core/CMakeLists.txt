@@ -46,6 +46,8 @@ add_library(groomlab_core_objects OBJECT
     src/display.cpp
     src/drive_guides.cpp
     src/display_overlays.cpp
+    src/riding.cpp
+    src/strand_links.cpp
     src/strand_lod.cpp
     src/expression.cpp
     src/export_view.cpp
@@ -181,6 +183,7 @@ add_library(groomlab_core_objects OBJECT
     src/operators/reference_op.cpp
     src/operators/render_data_op.cpp
     src/operators/scatter.cpp
+    src/operators/scatter_along_op.cpp
     src/operators/sculpt_op.cpp
     src/operators/self_collide_op.cpp
     src/operators/shape_ops.cpp

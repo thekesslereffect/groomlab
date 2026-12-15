@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "size": 20.0,
+  "about": {"title": "Tassel", "description": "A cord with a tassel at its end: Scatter Along with tMin and tMax both 1, so every thread grows at the tip.", "category": "Techniques"},
+  "exposed": [
+    {"node": "cord", "param": "length", "name": "cordLength"},
+    {"node": "threads", "param": "count", "name": "threads"},
+    {"node": "threads", "param": "length", "name": "threadLength"},
+    {"node": "threads", "param": "angle", "name": "flare"}
+  ],
+  "nodes": [
+    {"name": "scalp", "type": "Scalp", "ui": {"x": 0, "y": 0}},
+    {"name": "guides", "type": "Guides", "ui": {"x": 0, "y": 180}},
+    {"name": "scatter", "type": "Scatter", "params": {"density": 0.25, "length": 6.0, "previewAll": true}, "ui": {"x": 240, "y": 0}},
+    {"name": "interpolate", "type": "Interpolate", "ui": {"x": 480, "y": 0}},
+    {"name": "cord", "type": "Length", "params": {"length": 6.0, "randomness": 0.1}, "ui": {"x": 720, "y": 0}},
+    {"name": "resample", "type": "Resample", "params": {"segments": 16}, "ui": {"x": 960, "y": 0}},
+    {"name": "droop", "type": "Gravity", "params": {"strength": 0.5}, "ui": {"x": 1200, "y": 0}},
+    {"name": "color", "type": "HairColor", "params": {"mode": "color", "color": [0.3, 0.02, 0.03], "tipStrength": 0.0, "valueRandom": 0.15}, "ui": {"x": 1440, "y": 0}},
+    {"name": "width", "type": "Width", "params": {"width": 0.18, "randomness": 0.0, "tipTaper": 0.0}, "ui": {"x": 1680, "y": 0}},
+    {"name": "threads", "type": "ScatterAlong", "params": {"count": 180, "length": 3.0, "segments": 10, "tMin": 1.0, "tMax": 1.0, "angle": 9.0, "angleRandom": 9.0, "bend": 8.0, "lengthRandom": 0.08, "widthScale": 0.16, "taper": 0.2}, "ui": {"x": 1920, "y": 0}},
+    {"name": "output", "type": "Output", "ui": {"x": 2160, "y": 0}}
+  ],
+  "connections": [
+    {"from": "scalp", "to": "scatter", "input": "scalp"},
+    {"from": "scatter", "to": "interpolate", "input": "strands"},
+    {"from": "guides", "to": "interpolate", "input": "guides"},
+    {"from": "scalp", "to": "interpolate", "input": "scalp"},
+    {"from": "interpolate", "to": "cord", "input": "strands"},
+    {"from": "cord", "to": "resample", "input": "strands"},
+    {"from": "resample", "to": "droop", "input": "strands"},
+    {"from": "droop", "to": "color", "input": "strands"},
+    {"from": "color", "to": "width", "input": "strands"},
+    {"from": "width", "to": "threads", "input": "strands"},
+    {"from": "threads", "to": "output", "input": "strands"}
+  ],
+  "output": "output"
+}

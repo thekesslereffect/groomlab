@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "size": 20.0,
+  "about": {"title": "Lock fuzz", "description": "Fine short hairs standing off the hair of whatever look it is added to, along its whole length: the halo real locks have. Scatter Along grows them (amount: how many, or paint where) and leaves them in a group, grown, for the nodes after it.", "category": "Add-ons"},
+  "exposed": [
+    {"node": "fuzz", "param": "amount", "name": "amount"},
+    {"node": "fuzz", "param": "length", "name": "length"},
+    {"node": "fuzz", "param": "angle", "name": "angle"},
+    {"node": "fuzz", "param": "bend", "name": "bend"}
+  ],
+  "nodes": [
+    {"name": "scalp", "type": "Scalp", "ui": {"x": 0, "y": 0}},
+    {"name": "guides", "type": "Guides", "ui": {"x": 0, "y": 180}},
+    {"name": "scatter", "type": "Scatter", "params": {"density": 80.0, "length": 15.0}, "ui": {"x": 240, "y": 0}},
+    {"name": "interpolate", "type": "Interpolate", "ui": {"x": 480, "y": 0}},
+    {"name": "fuzz", "type": "ScatterAlong", "params": {"count": 6, "amount": 0.3, "length": 1.5, "segments": 6, "angle": 42.0, "angleRandom": 20.0, "bend": 30.0, "tMin": 0.05, "widthScale": 0.6, "lengthRandom": 0.6, "seed": 3}, "ui": {"x": 720, "y": 0}},
+    {"name": "output", "type": "Output", "ui": {"x": 960, "y": 0}}
+  ],
+  "connections": [
+    {"from": "scalp", "to": "scatter", "input": "scalp"},
+    {"from": "scatter", "to": "interpolate", "input": "strands"},
+    {"from": "guides", "to": "interpolate", "input": "guides"},
+    {"from": "scalp", "to": "interpolate", "input": "scalp"},
+    {"from": "interpolate", "to": "fuzz", "input": "strands"},
+    {"from": "fuzz", "to": "output", "input": "strands"}
+  ],
+  "output": "output"
+}

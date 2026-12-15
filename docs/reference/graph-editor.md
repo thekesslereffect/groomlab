@@ -135,7 +135,7 @@ The **Graph Editor** is a dockable node editor for the selected groom:
 - **Nodes:** each is a card with a category color (Charcoal fills the header with it; a theme's
   `headerStyle`), its name and type, and ports colored by type. The categories follow the order a groom is built in (the Add Node menu, the same in the app
   and Blender, from the core's `node_catalog.h` and each node's own registration): Sources (Scalp, Guides, ColliderMesh, ImportCurves,
-  Linked Groom), Grow (Scatter, Interpolate, Cull), Shape (Length, Width, Resample, Direction, Flow,
+  Linked Groom), Grow (Scatter, Scatter Along, Interpolate, Cull), Shape (Length, Width, Resample, Direction, Flow,
   Part, Smooth, Mirror, Restore Length, Sculpt), Deform (Bend, Transform, Blend Neighbors,
   Gravity, Displace), Collide (Collide, Self Collide, Mesh Cut), Look (Clump, Twist, Braid, Noise,
   Curl, Flyaway, Static, Tangle, Wet, Instance, Scales), Motion (Wind, Jiggle, Simulate), Feathers
@@ -345,7 +345,7 @@ groom's whole graph on the clipboard as JSON text, for a chat, a forum or a file
   and adds the preset's look to it: every node between the preset's sources and its Output becomes
   one Compound (named after the preset, fitted to this scalp) placed after the selected node, or
   before the Output when nothing is selected, fed by it and feeding what it fed; one undo step.
-  The **Add-ons** presets (`wet`, `frizz`, `flyaways`, `cards_mid`, `gravity`, `two_tone_tips`) are small looks made
+  The **Add-ons** presets (`wet`, `frizz`, `flyaways`, `cards_mid`, `gravity`, `two_tone_tips`, `lock_fuzz`) are small looks made
   for inserting; any preset inserts the same way (`groomlab_core.insert_preset_json`, the core's
   `insertPresetJson`). The Compound exposes the look's key params (the preset's `"exposed"`
   list, below), each with its inner param's range, unit and group, so it is tweaked, keyed and
@@ -407,6 +407,10 @@ gets more clumps of the same size than a head, not the same number stretched ove
 | Techniques | `blend_two_looks` | A Blend of two looks of the same strands, its `mix` driven by a Control (the keyable `ctl_curls`) |
 | Techniques | `merge_layers` | Layers, compounds and switches: a sparse, longer layer grown from its own Scatter and waved by a Compound with exposed params (`wavyFrizz`), merged onto the base; a Switch (`pickLook`) picks the full look or a light one (a third of the base) |
 | Techniques | `vine_leaves` | The Instance node: leaves bent along curling vines (`deform` `alongStrand`; stylized) |
+| Techniques | `twigs` | Two Scatter Along nodes: twigs on crooked branches, sprigs on the twigs alone (the second one's `amount` reads the first one's group) |
+| Techniques | `pine_needles` | Scatter Along: needles all round drooping branches, colored apart by their group (`affect` `$grown`) |
+| Techniques | `tassel` | Scatter Along with `tMin` and `tMax` at 1: every thread grows at the cord's end |
+| Techniques | `frayed_yarn` | Scatter Along on thick yarn: loose fibers, more toward the worn end (`densityProfile`) |
 | Games | `game_cards` | A Cards node at the mid level of detail, ready to bake and export |
 | Add-ons | `wet` | For inserting: a Wet node (small clumps near the root merging into bigger ones toward the tip) and a darker color, as hair just out of the water |
 | Add-ons | `frizz` | For inserting: kinky noise on a share of the strands, growing toward the tips |
@@ -414,6 +418,7 @@ gets more clumps of the same size than a head, not the same number stretched ove
 | Add-ons | `cards_mid` | For inserting before the Output: a Cards node at the mid level of detail |
 | Add-ons | `gravity` | For inserting: strands hang under their weight, stiff at the root (a Collide after it keeps them off the scalp) |
 | Add-ons | `two_tone_tips` | For inserting: a picked root color (a skin tone) blending to white tips, each strand a little lighter or darker and its tip starting at its own place |
+| Add-ons | `lock_fuzz` | For inserting: fine short hairs standing off the strands along their length (Scatter Along; map `amount` to say where) |
 
 A preset file is a graph plus a few optional fields of its own, none of which reach the groom's
 graph:

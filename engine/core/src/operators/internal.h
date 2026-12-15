@@ -203,6 +203,11 @@ class ScalarField;
 // shared. Null when `out` does not hold the same strands as `in` (count, IDs, points per strand).
 StrandsPtr applyAffect(const StrandSet& in, const StrandsPtr& out, const ScalarField& affect);
 
+// Whether `op` runs on strands grown along others that it moves (strand_links.h ridingOf), and its
+// result then, those kept on the strands they grow on and its affect applied (`masked`) (riding.cpp).
+bool ridesOnParents(const Operator& op, const std::vector<Value>& inputs);
+StrandsPtr evaluateRiding(const Operator& op, const EvalContext& ctx, const std::vector<Value>& inputs, bool masked);
+
 // Every strand resampled by arc length to points[s] points, widths and per-point channels
 // following; IDs, roots and per-strand channels stay (shape_ops.cpp: Resample's). `smooth`: the
 // new points on the smooth curve through the strand's points (curve.h smoothPolyline: centripetal

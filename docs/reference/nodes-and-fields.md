@@ -218,6 +218,57 @@ groomlab.add_instances(groom, flake, probability=0.08, scale=0.03, orient="rando
                          fit_scale=0.16, aspect=0.45, spin_random=0.1, deform="alongStrand")
   ```
 
+## Strands along strands
+
+A **ScatterAlong** node grows new strands along the strands (or guides) on its `strands` input,
+their **parents**: fuzz on locks, twigs on a branch, needles, frayed yarn. They are hair like any
+other, so Noise, Curl, Width, HairColor and the rest work on them. (An Instance puts copies of a mesh
+along strands; a Propagate grows feathers.)
+
+- **How many.** `count` on every parent, or with `countBy` `length` `density` per unit of the
+  parent's length (mappable, per parent). Raising either only adds strands: the others keep their
+  IDs and places. `amount` (0-1) scales the number on each parent: map it to grow them on some
+  parents only (a painted map, a group, an expression). A strand count must stay the same on every
+  frame: `count` does (while nothing animated drives `amount`). With `countBy` `length`, connect the
+  parents as they are before any motion to `rest` (matched by ID), or parents that stretch gain and
+  lose strands.
+- **Where.** Between `tMin` and `tMax` along the parent (0 root, 1 tip; both at 1: a tassel), more
+  where `densityProfile` is high. `randomness` 0 spreads them evenly, 1 at random.
+- **Which way.** `angle` degrees from the parent's direction (0 along it toward its tip, 90 straight
+  out), on every side of it; `bend` turns each one on from root to tip, up toward the parent's tip
+  or (below 0) back toward its root; `rollRandom` below 1 narrows them to one side, `roll` says
+  which (0: away from the skin). `length`, times `lengthProfile` along the parent.
+- **What they carry.** Their parent's root on the scalp, channels and color, its point channels
+  where they grow, its width there times `widthScale`, thinning to the tip by `taper`, and
+  `parentId` (the parent's number) and `parentU` (the place along it; -1 on the parents; a parent
+  that itself grows on a strand has that one's in `stemId` and `stemU`). Not what
+  makes the parent part of a braid, a tube or a rachis.
+- **The parents.** Kept in the output by `keepStrands`. A node after this one that moves them
+  carries the new strands along, through any number of these nodes in a row, so every strand stays
+  on the one it grows on. Wind, Jiggle, Gravity, Collide, Bend and Lay move the branch, then the
+  twigs where it went. Noise, Curl, Length, Twist, Roll, Smooth, Displace, Flyaway, Static and the
+  like shape each strand on its own, then carry it. Direction, Flow, Part and the others that aim
+  strands from the scalp aim the branch, and its twigs come along as they stand. Transform
+  moves them all alike. Clump and Wet leave the parents still, and so does any node with its
+  `affect` at `$grown`: it works on the new strands alone. SculptStrands and script nodes move each
+  strand on its own. Without the parents in the output there is nothing to ride on: each new strand
+  moves from its own root.
+- **The group.** `group` (`grown` by default) is a strand channel, 1 on the new strands and 0 on the
+  parents: an `affect` of `$grown` (or an attribute map of that name) works on them alone. Name it
+  for each node when there are several.
+- **Twigs on twigs.** Put a second node after the first with its `amount` an expression of the first
+  one's group (`$twigs`): it grows on the twigs and not on the branches (`twigs` preset). Give each
+  its own `seed`.
+- **Width.** `widthScale` and `taper` need a Width node before this one (hair without one has no
+  width of its own yet). A Width after it sets every strand's width, the new ones' too: put it
+  before.
+- **Clump** after it gathers the new strands along each parent, never across two.
+- **Nodes that find neighbours by root** (Interpolate, BlendNeighbors, Tangle, Braid's region) see
+  every strand of a parent at the parent's root: use them before this node.
+- **Presets:** `twigs`, `pine_needles`, `tassel`, `frayed_yarn`, and the add-on `lock_fuzz`.
+- **Speed.** The strands multiply: 10 on each of 100,000 hairs are a million. The viewport's point
+  budget thins the new strands; a brush dab grows only the changed parents' strands again.
+
 ## Procedural guides
 
 Strands grown and shaped in the graph can become guide curves, Yeti-style, for anything that

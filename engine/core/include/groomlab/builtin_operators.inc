@@ -32,6 +32,7 @@ GROOMLAB_OPERATOR(Reference)             // -> Strands, Guides (another groom fi
 GROOMLAB_OPERATOR(Input)                 // a compound input inside its subgraph
 // [grow]
 GROOMLAB_OPERATOR(Scatter)               // Mesh -> Strands
+GROOMLAB_OPERATOR(ScatterAlong)          // Curves (+ Curves at rest) -> Strands (new strands grown along them)
 GROOMLAB_OPERATOR(Interpolate)           // Strands + Guides -> Strands
 GROOMLAB_OPERATOR(GuideLength)           // Strands + Guides -> Strands (each strand's own shape at its guides' length)
 GROOMLAB_OPERATOR(Cull)                  // Strands -> Strands (thinned by a map)

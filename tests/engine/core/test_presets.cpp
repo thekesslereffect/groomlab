@@ -645,7 +645,7 @@ TEST(Presets, EveryAddOnInsertsIntoEveryBasePreset) {
     const std::vector<PresetInfo> presets = listPresets({kShipped});
     std::vector<PresetInfo> addons, bases;
     for (const PresetInfo& p : presets) (p.category == "Add-ons" ? addons : bases).push_back(p);
-    ASSERT_EQ(addons.size(), 6u);
+    ASSERT_EQ(addons.size(), 7u);
     ASSERT_GT(bases.size(), 10u);
     for (const PresetInfo& addon : addons) {
         const std::string addonText = readPreset(addon.name);

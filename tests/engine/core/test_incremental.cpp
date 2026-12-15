@@ -234,6 +234,59 @@ TEST(Incremental, PerStrandOperatorsMakeOnlyTheChangedStrandsAgain) {
     }
 }
 
+TEST(Incremental, ScatterAlongGrowsTheChangedParentsStrandsAgain) {
+    const Verified verified;
+    // Its density read from each parent's mask, which some dabs change: a parent whose count
+    // changes grows them all again, any other dab its own parents' only.
+    auto make = [](const std::string& countBy, bool keep, double maxPoints) {
+        auto c = std::make_unique<Chain>();
+        auto add = [&](const std::string& name, std::unique_ptr<Operator> op) { c->ids[name] = c->graph.addNode(std::move(op)); };
+        add("held", std::make_unique<HeldStrandsOp>());
+        add("diff", std::make_unique<DiffOp>());
+        add("along", OperatorRegistry::instance().create(op::kScatterAlong));
+        add("noise", OperatorRegistry::instance().create(op::kNoise));
+        add("gravity", OperatorRegistry::instance().create(op::kGravity));
+        add("out", OperatorRegistry::instance().create(op::kOutput));
+        c->graph.connect((*c)["held"], (*c)["diff"], 0);
+        c->graph.connect((*c)["diff"], (*c)["along"], 0);
+        c->graph.connect((*c)["along"], (*c)["noise"], 0);
+        c->graph.connect((*c)["noise"], (*c)["gravity"], 0);
+        c->graph.connect((*c)["gravity"], (*c)["out"], 0);
+        ParamSet& params = c->node("along").params();
+        params.set("countBy", countBy);
+        params.set("count", std::int64_t{6});
+        params.set("keepStrands", keep);
+        MapRef mask;
+        mask.source = MapRef::Source::Attribute;
+        mask.name = "mask";
+        mask.max = 9.0f;
+        params.set("density", mask);
+        mask.max = 90.0f;
+        params.set("angle", mask);
+        c->ctx.maxPoints = maxPoints;
+        return c;
+    };
+    for (const bool keep : {true, false}) {
+        for (const std::string countBy : {"strand", "length"}) {
+            for (const double maxPoints : {0.0, 6000.0}) {
+                auto chain = make(countBy, keep, maxPoints);
+                StrandsPtr strands = someStrands(300, 1);
+                chain->run(strands);
+                Rng rng(7);
+                for (int dab = 0; dab < 5; ++dab) {
+                    const std::size_t before = chain->graph.incrementalCount();
+                    strands = dabbed(*strands, 4, rng);
+                    EXPECT_EQ(chain->run(strands)->contentHash(), make(countBy, keep, maxPoints)->run(strands)->contentHash());
+                    if (countBy == "strand") {
+                        // TestDiff and it; the nodes after it in full where they keep strands on their parents.
+                        EXPECT_EQ(chain->graph.incrementalCount() - before, keep ? 2u : 4u) << "dab " << dab;
+                    }
+                }
+            }
+        }
+    }
+}
+
 TEST(Incremental, ASerialFromAnotherDocumentNamesNothingHere) {
     // Two documents of the same graph (one parsed again): a serial held from the first is not a
     // result of the second, so its changes since that serial are unknown, never "none".

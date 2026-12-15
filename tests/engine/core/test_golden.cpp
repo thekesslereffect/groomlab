@@ -745,6 +745,20 @@ std::vector<Case> cases() {
          R"({"name": "ball", "type": "ColliderMesh", "params": {"name": "collider"}},
             {"name": "op", "type": "Lay", "params": {"reach": 0.6, "softness": 0.3, "offset": 0.02}})",
          link("interp", "op", "strands") + "," + link("ball", "op", "surface")},
+        // Strands grown along strands: so many on each, then by the parents' length (at rest, the ones
+        // before the noise) and clumped along them.
+        {"ScatterAlong", "op",
+         R"({"name": "width", "type": "Width", "params": {"width": 0.02}},
+            {"name": "op", "type": "ScatterAlong", "params": {"count": 5, "segments": 3, "length": 0.15, "tMin": 0.2,
+             "roll": 30.0, "rollRandom": 0.5, "bend": 40.0, "randomness": 0.5, "seed": 2}})",
+         link("interp", "width", "strands") + "," + link("width", "op", "strands")},
+        {"ScatterAlongLengthClump", "op",
+         R"({"name": "width", "type": "Width", "params": {"width": 0.02}},
+            {"name": "noise", "type": "Noise", "params": {"amplitude": 0.05, "frequency": 3.0}},
+            {"name": "grown", "type": "ScatterAlong", "params": {"countBy": "length", "density": 8.0, "segments": 3, "length": 0.15, "widthScale": 1.0, "taper": 0.0}},
+            {"name": "op", "type": "Clump", "params": {"count": 200, "strength": 0.8}})",
+         link("interp", "width", "strands") + "," + link("width", "noise", "strands") + "," + link("noise", "grown", "strands") + "," + link("interp", "grown", "rest") +
+             "," + link("grown", "op", "strands")},
     };
 }
 
@@ -1185,6 +1199,9 @@ TEST_P(Golden, MappedParamsAreReadPerStrand) {
         // random splits (its notch parts the vane alone).
         "PropagateShape.start", "PropagateShape.end", "PropagateShape.length", "PropagateShape.asymmetry",
         "PropagateShape.angle", "PropagateShape.down", "PropagateShape.splits", "PropagateShape.splitAmount",
+        // So many strands on each parent, not by its length; clumps along parents are their own (as a vane's).
+        "ScatterAlong.density", "ScatterAlongLengthClump.volumizeRandom", "ScatterAlongLengthClump.borderSoftness",
+        "ScatterAlongLengthClump.borderSoftnessRandom",
         // Designs by shares of shaft IDs (pickBy random), not by a map.
         "PickDesign.select", "GrowFeathers.select"};
     const Case& c = GetParam();

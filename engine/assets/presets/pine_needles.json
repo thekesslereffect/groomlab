@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "size": 20.0,
+  "about": {"title": "Pine needles", "description": "Needles all round drooping branches, leaning toward their tips: Scatter Along, its needles colored apart from the branches by their group (HairColor's affect reads grown).", "category": "Techniques"},
+  "exposed": [
+    {"node": "branch", "param": "length", "name": "branchLength"},
+    {"node": "needles", "param": "count", "name": "needlesPerBranch"},
+    {"node": "needles", "param": "length", "name": "needleLength"},
+    {"node": "needles", "param": "angle", "name": "angle"},
+    {"node": "needles", "param": "bend", "name": "bend"}
+  ],
+  "nodes": [
+    {"name": "scalp", "type": "Scalp", "ui": {"x": 0, "y": 0}},
+    {"name": "guides", "type": "Guides", "ui": {"x": 0, "y": 180}},
+    {"name": "scatter", "type": "Scatter", "params": {"density": 0.25, "length": 8.0, "previewAll": true}, "ui": {"x": 240, "y": 0}},
+    {"name": "interpolate", "type": "Interpolate", "ui": {"x": 480, "y": 0}},
+    {"name": "branch", "type": "Length", "params": {"length": 8.0, "randomness": 0.25}, "ui": {"x": 720, "y": 0}},
+    {"name": "resample", "type": "Resample", "params": {"segments": 20}, "ui": {"x": 960, "y": 0}},
+    {"name": "droop", "type": "Gravity", "params": {"strength": 0.35}, "ui": {"x": 1200, "y": 0}},
+    {"name": "bark", "type": "HairColor", "params": {"mode": "color", "color": [0.15, 0.09, 0.05], "tipStrength": 0.0}, "ui": {"x": 1440, "y": 0}},
+    {"name": "width", "type": "Width", "params": {"width": 0.16, "profile": [[0, 1], [1, 0.4]], "randomness": 0.1, "tipTaper": 0.0}, "ui": {"x": 1680, "y": 0}},
+    {"name": "needles", "type": "ScatterAlong", "params": {"count": 260, "length": 1.5, "lengthProfile": [[0, 0.8], [0.5, 1], [1, 0.6]], "segments": 5, "tMin": 0.15, "angle": 55.0, "angleRandom": 10.0, "bend": 18.0, "randomness": 0.2, "lengthRandom": 0.15, "widthScale": 0.25, "taper": 0.6}, "ui": {"x": 1920, "y": 0}},
+    {"name": "green", "type": "HairColor", "params": {"mode": "color", "color": [0.04, 0.14, 0.05], "tipColor": [0.14, 0.26, 0.07], "tipStrength": 0.6, "valueRandom": 0.2, "affect": {"expression": "$grown"}}, "ui": {"x": 2160, "y": 0}},
+    {"name": "output", "type": "Output", "ui": {"x": 2400, "y": 0}}
+  ],
+  "connections": [
+    {"from": "scalp", "to": "scatter", "input": "scalp"},
+    {"from": "scatter", "to": "interpolate", "input": "strands"},
+    {"from": "guides", "to": "interpolate", "input": "guides"},
+    {"from": "scalp", "to": "interpolate", "input": "scalp"},
+    {"from": "interpolate", "to": "branch", "input": "strands"},
+    {"from": "branch", "to": "resample", "input": "strands"},
+    {"from": "resample", "to": "droop", "input": "strands"},
+    {"from": "droop", "to": "bark", "input": "strands"},
+    {"from": "bark", "to": "width", "input": "strands"},
+    {"from": "width", "to": "needles", "input": "strands"},
+    {"from": "needles", "to": "green", "input": "strands"},
+    {"from": "green", "to": "output", "input": "strands"}
+  ],
+  "output": "output"
+}

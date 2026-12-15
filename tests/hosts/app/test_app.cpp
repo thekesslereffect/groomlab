@@ -4568,6 +4568,60 @@ TEST(AppGpuPreview, DragFrameMatchesTheCpuCommit) {
     }
 }
 
+TEST(AppGpuPreview, AClumpAlongParentsDragsAsTheCpuClumpsIt) {
+    // Strands grown along strands (Scatter Along), then clumped along each of them: the GPU takes
+    // the groups the CPU chose, so a strength drag draws what its commit does, the parents still.
+    std::unique_ptr<QRhi> rhi = createOffscreenRhi();
+    ASSERT_TRUE(rhi);
+    if (rhi->backend() == QRhi::Null || !GpuLookPreview::supported(rhi.get())) GTEST_SKIP() << "no device with a GPU preview engine";
+    auto doc = GroomDocument::open(kSampleGroom);
+    json graph = json::parse(gpuGraphJson(40.0));
+    graph["nodes"].push_back({{"name", "along"}, {"type", "ScatterAlong"}, {"params", {{"count", 60}, {"length", 0.25}}}});
+    graph["nodes"].push_back({{"name", "clump"}, {"type", "Clump"}, {"params", {{"count", 400}, {"strength", 0.0}}}});
+    for (json& link : graph["connections"]) {
+        if (link["to"] == "width") link["from"] = "clump";
+    }
+    graph["connections"].push_back({{"from", "noise"}, {"to", "along"}, {"input", "strands"}});
+    graph["connections"].push_back({{"from", "along"}, {"to", "clump"}, {"input", "strands"}});
+    ASSERT_EQ(doc->replaceGraph(graph.dump()), "");
+    ViewRequest request;
+    request.density = 1.0f;
+    ASSERT_TRUE(doc->evaluate(request).strands);
+    OrbitCamera camera;
+    camera.frame(doc->sceneBounds());
+    OffscreenView view(QSize(320, 240), rhi.get());
+    ASSERT_TRUE(view.ready());
+    DisplaySettings settings;
+    GpuLookPreview gpu;
+    gpu.setDocument(doc.get());
+    GroomRenderer renderer;
+    renderer.setGpuPreview(&gpu);
+    renderer.setLookdev(false);
+    LightingSetup lighting = lightingPreset("studio");
+    lighting.quality = Quality::Interactive;
+    lighting.interactiveQuality = InteractiveQuality::Full;
+    renderer.setLighting(lighting);
+    feed(renderer, *doc, doc->updateDisplay(settings));
+    const QImage before = view.frame(renderer, camera).image;
+    ASSERT_TRUE(framesUntilKernelsReady(gpu, renderer, view, camera));
+    std::string why;
+    ASSERT_TRUE(gpu.drag("clump", "strength", gpu::OverrideValue(1.0), &why)) << why;
+    QImage dragged = view.frame(renderer, camera).image;
+    if (!renderer.gpuRanLastFrame()) dragged = view.frame(renderer, camera).image;
+    ASSERT_TRUE(renderer.gpuRanLastFrame()) << renderer.gpuWhy();
+    gpu.endDrag();
+    ASSERT_EQ(doc->setParam("clump", "strength", 1.0), "");
+    doc->evaluate(request);
+    feed(renderer, *doc, doc->updateDisplay(settings));
+    const QImage committed = view.frame(renderer, camera).image;
+    const double changed = pixelsDiffering(before, committed), error = pixelsDiffering(dragged, committed);
+    std::printf("[ along    ] pixels differing: the drag's value vs before %.2f %%, the GPU's frame vs the CPU's %.3f %%\n", changed * 100.0,
+                error * 100.0);
+    EXPECT_GT(changed, 0.01) << "the change shows";
+    EXPECT_LT(error, 0.02) << "the GPU's strands draw as the CPU's";
+    renderer.releaseResources();
+}
+
 TEST(AppGpuPreview, AReleaseOfTheValueTheGpuDrewKeepsItsPoints) {
     // A drag the GPU drew, then the release's commit of that value handed over as held
     // (HairChanges::pointsHeld, what the window says): the point texture stays (the strands'

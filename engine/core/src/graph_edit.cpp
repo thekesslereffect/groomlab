@@ -1981,6 +1981,7 @@ std::vector<std::string> GraphEdit::seedWarnings() const {
         {"Instance", "they pick the same strands"},
         {"Scales", "their scales vary alike"},
         {"Scatter", "their strands coincide (same roots and IDs)"},
+        {"ScatterAlong", "on the same strands, theirs coincide (same places and IDs)"},
     };
     std::vector<std::string> found;
     for (const auto& [type, why] : sharing) {

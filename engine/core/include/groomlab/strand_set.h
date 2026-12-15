@@ -358,7 +358,7 @@ private:
     mutable std::atomic<bool> owned_;
 };
 
-// Group numbers (the clumpId, braidId and featherId channels, FeatherLayer::featherIds): a
+// Group numbers (the clumpId, braidId, parentId and featherId channels, FeatherLayer::featherIds): a
 // group's number comes from what names it (its center's, path's or shaft's ID), below
 // kGroupNumbers, so that an edit of the scalp in one place renumbers no group elsewhere. Sets
 // joined after another (Merge, Mirror's copy, a second Braid, the next feather layer) number
@@ -368,6 +368,16 @@ constexpr std::int64_t kGroupNumbers = std::int64_t{1} << 22;
 constexpr std::int64_t groupNumberBase(std::int64_t highest) {
     return highest < 0 ? 0 : (highest / kGroupNumbers + 1) * kGroupNumbers;
 }
+
+// Strands grown on strands (Scatter Along): the number of the parent each grows on, from the parent's
+// ID (kept parents have their own; -1: no such strand), and where along it, 0 root .. 1 tip (-1: a
+// parent itself).
+constexpr const char* kParentIdChannel = "parentId";
+constexpr const char* kParentUChannel = "parentU";
+// On a parent that itself grows on another strand (a Scatter Along after one): that one's number and
+// where along it (-1: it grows on none). strand_links.h reads all four.
+constexpr const char* kStemIdChannel = "stemId";
+constexpr const char* kStemUChannel = "stemU";
 
 // Structure-of-arrays storage for a set of strands (curves).
 //

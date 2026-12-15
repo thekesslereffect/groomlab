@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "size": 20.0,
+  "about": {"title": "Frayed yarn", "description": "Thick yarn with loose fibers along it, more toward its worn end: Scatter Along with its densityProfile rising to the tip, the fibers crinkled apart from the yarn by their group.", "category": "Techniques"},
+  "exposed": [
+    {"node": "yarn", "param": "length", "name": "yarnLength"},
+    {"node": "fibers", "param": "count", "name": "fibers"},
+    {"node": "fibers", "param": "length", "name": "fiberLength"},
+    {"node": "crinkle", "param": "amplitude", "name": "crinkle"}
+  ],
+  "nodes": [
+    {"name": "scalp", "type": "Scalp", "ui": {"x": 0, "y": 0}},
+    {"name": "guides", "type": "Guides", "ui": {"x": 0, "y": 180}},
+    {"name": "scatter", "type": "Scatter", "params": {"density": 0.4, "length": 8.0, "previewAll": true}, "ui": {"x": 240, "y": 0}},
+    {"name": "interpolate", "type": "Interpolate", "ui": {"x": 480, "y": 0}},
+    {"name": "yarn", "type": "Length", "params": {"length": 8.0, "randomness": 0.2}, "ui": {"x": 720, "y": 0}},
+    {"name": "resample", "type": "Resample", "params": {"segments": 20}, "ui": {"x": 960, "y": 0}},
+    {"name": "droop", "type": "Gravity", "params": {"strength": 0.5}, "ui": {"x": 1200, "y": 0}},
+    {"name": "color", "type": "HairColor", "params": {"mode": "color", "color": [0.3, 0.17, 0.08], "tipColor": [0.42, 0.27, 0.14], "tipStrength": 0.3, "valueRandom": 0.1}, "ui": {"x": 1440, "y": 0}},
+    {"name": "width", "type": "Width", "params": {"width": 0.3, "randomness": 0.05, "tipTaper": 0.0}, "ui": {"x": 1680, "y": 0}},
+    {"name": "fibers", "type": "ScatterAlong", "params": {"count": 150, "length": 1.5, "lengthProfile": [[0, 0.6], [0.7, 0.7], [1, 1.3]], "densityProfile": [[0, 0.25], [0.6, 0.4], [1, 1]], "segments": 8, "angle": 48.0, "angleRandom": 25.0, "bend": 20.0, "lengthRandom": 0.5, "widthScale": 0.09, "taper": 0.3}, "ui": {"x": 1920, "y": 0}},
+    {"name": "crinkle", "type": "Noise", "params": {"amplitude": 0.08, "frequency": 1.2, "affect": {"expression": "$grown"}}, "ui": {"x": 2160, "y": 0}},
+    {"name": "output", "type": "Output", "ui": {"x": 2400, "y": 0}}
+  ],
+  "connections": [
+    {"from": "scalp", "to": "scatter", "input": "scalp"},
+    {"from": "scatter", "to": "interpolate", "input": "strands"},
+    {"from": "guides", "to": "interpolate", "input": "guides"},
+    {"from": "scalp", "to": "interpolate", "input": "scalp"},
+    {"from": "interpolate", "to": "yarn", "input": "strands"},
+    {"from": "yarn", "to": "resample", "input": "strands"},
+    {"from": "resample", "to": "droop", "input": "strands"},
+    {"from": "droop", "to": "color", "input": "strands"},
+    {"from": "color", "to": "width", "input": "strands"},
+    {"from": "width", "to": "fibers", "input": "strands"},
+    {"from": "fibers", "to": "crinkle", "input": "strands"},
+    {"from": "crinkle", "to": "output", "input": "strands"}
+  ],
+  "output": "output"
+}

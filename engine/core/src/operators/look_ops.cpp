@@ -100,7 +100,45 @@ constexpr const char* kBarbIndexChannel = "barbIndex";
 
 using VaneKey = std::pair<std::int64_t, std::int64_t>;  // (featherId, side)
 
-bool hasVanes(const StrandSet& s) { return s.strandChannel(kFeatherChannel) && s.strandChannel(kSideChannel); }
+// Strands a Scatter Along grew share their parent's root the same way: each parent's are a vane of
+// their own (parentId, kAlongParent), placed along it by parentU; the parents do not clump.
+constexpr std::int64_t kAlongParent = 2;  // (a vane's side is -1, 0 or 1)
+constexpr std::int64_t kParentItself = 3;
+
+// The vane each strand is on, from its channels.
+class VaneKeys {
+public:
+    explicit VaneKeys(const StrandSet& s)
+        : feathers_(s.strandChannel(kFeatherChannel)), sides_(s.strandChannel(kSideChannel)),
+          shafts_(s.strandChannel(kIsShaftChannel)), parents_(s.strandChannel(kParentIdChannel)),
+          places_(s.strandChannel(kParentUChannel)) {
+        if (!feathers_ || !sides_) feathers_ = sides_ = nullptr;
+        if (!parents_ || !places_) parents_ = places_ = nullptr;
+    }
+    bool any() const { return feathers_ || parents_; }
+    // Whether strand s was grown on a parent, or is one (its parent's number and side then its key).
+    bool grown(std::size_t s) const { return parents_ && (*parents_)[s] >= 0.0f; }
+    VaneKey of(std::size_t s) const {
+        if (grown(s)) return {std::llround((*parents_)[s]), (*places_)[s] < 0.0f ? kParentItself : kAlongParent};
+        if (feathers_) return {std::llround((*feathers_)[s]), std::llround((*sides_)[s])};
+        return {-1, 0};  // (merged with strands that were)
+    }
+    // Whether strand s clumps: not a shaft, not a parent.
+    bool clumps(std::size_t s) const {
+        if (grown(s)) return (*places_)[s] >= 0.0f;
+        return !(shafts_ && (*shafts_)[s] > 0.5f);
+    }
+    float place(std::size_t s) const { return (*places_)[s]; }  // (grown: along its parent)
+
+private:
+    const std::vector<float>* feathers_;
+    const std::vector<float>* sides_;
+    const std::vector<float>* shafts_;
+    const std::vector<float>* parents_;
+    const std::vector<float>* places_;
+};
+
+bool hasVanes(const StrandSet& s) { return VaneKeys(s).any(); }
 
 // A center as Clump reads it: a guide, or a strand (its points read in place, never copied).
 // Its region (the regionChannel's value), feather and side: its attributes or channels of those
@@ -348,9 +386,8 @@ class FeatherVanes {
 public:
     // `starts`: per center, its first point.
     FeatherVanes(const StrandSet& strands, const std::vector<const ClumpCenter*>& centers, const std::vector<Vec3f>& starts)
-        : feathers_(strands.strandChannel(kFeatherChannel)), sides_(strands.strandChannel(kSideChannel)),
-          shafts_(strands.strandChannel(kIsShaftChannel)) {
-        if (!hasVanes(strands) || centers.empty()) return;
+        : keys_(strands) {
+        if (!keys_.any() || centers.empty()) return;
         std::vector<std::vector<Vec3f>> byVane;
         for (std::size_t c = 0; c < centers.size(); ++c) {
             const float f = centers[c]->feather, side = centers[c]->side;
@@ -371,17 +408,15 @@ public:
     // The center barb s clumps toward: the nearest start on its vane; SIZE_MAX for a shaft or a
     // vane without centers.
     std::size_t nearest(std::size_t s, const Vec3f& start) const {
-        if (shafts_ && (*shafts_)[s] > 0.5f) return SIZE_MAX;  // isShaft, its channel looked up once
-        const auto it = index_.find(VaneKey{std::llround((*feathers_)[s]), std::llround((*sides_)[s])});
+        if (!keys_.clumps(s)) return SIZE_MAX;
+        const auto it = index_.find(keys_.of(s));
         if (it == index_.end()) return SIZE_MAX;
         const std::size_t k = trees_[it->second].nearest(start);
         return k == SIZE_MAX ? SIZE_MAX : members_[it->second][k];
     }
 
 private:
-    const std::vector<float>* feathers_;  // the strands' featherId, side and isShaft (null: none)
-    const std::vector<float>* sides_;
-    const std::vector<float>* shafts_;
+    VaneKeys keys_;  // the strands' (their channels looked up once)
     bool active_ = false;
     std::map<VaneKey, std::size_t> index_;
     std::vector<std::vector<std::size_t>> members_;
@@ -419,12 +454,10 @@ GuidesPtr vaneCenters(const StrandSet& in, ClumpSizing sizing, const ScalarField
     const std::vector<float>* barbIndex = in.strandChannel(kBarbIndexChannel);
     std::size_t barbs = 0;
     const PreviewCore core(in);  // the barbs every preview holds (preview_core.h)
-    const std::vector<float>* shafts = in.strandChannel(kIsShaftChannel);
-    const std::vector<float>* feathers = in.strandChannel(kFeatherChannel);
-    const std::vector<float>* sides = in.strandChannel(kSideChannel);
+    const VaneKeys vaneOf(in);
     for (std::size_t s = 0; s < in.strandCount(); ++s) {
-        if ((shafts && (*shafts)[s] > 0.5f) || in.strandPointCount(s) < 2 || !core.core(s)) continue;  // (a shaft: no barb)
-        const VaneKey key{std::llround((*feathers)[s]), std::llround((*sides)[s])};
+        if (!vaneOf.clumps(s) || in.strandPointCount(s) < 2 || !core.core(s)) continue;  // (a shaft: no barb)
+        const VaneKey key = vaneOf.of(s);
         const auto [it, fresh] = index.emplace(key, vanes.size());
         if (fresh) {
             vanes.emplace_back();
@@ -438,9 +471,14 @@ GuidesPtr vaneCenters(const StrandSet& in, ClumpSizing sizing, const ScalarField
         std::vector<std::size_t>& members = vanes[v];
         // Each barb's place along the vane: its barbIndex (the same whether or not the preview
         // thinned its neighbours), else its order.
+        // Along a parent: its order by parentU.
+        const bool alongParent = keys[v].second == kAlongParent;
+        const bool byIndex = barbIndex && !alongParent;
         std::vector<float> places(members.size());
-        for (std::size_t m = 0; m < members.size(); ++m) places[m] = barbIndex ? (*barbIndex)[members[m]] : static_cast<float>(m);
-        if (barbIndex) {
+        for (std::size_t m = 0; m < members.size(); ++m) {
+            places[m] = alongParent ? vaneOf.place(members[m]) : byIndex ? (*barbIndex)[members[m]] : static_cast<float>(m);
+        }
+        if (byIndex || alongParent) {
             std::vector<std::size_t> order(members.size());
             for (std::size_t m = 0; m < order.size(); ++m) order[m] = m;
             std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return places[a] < places[b]; });
@@ -448,12 +486,12 @@ GuidesPtr vaneCenters(const StrandSet& in, ClumpSizing sizing, const ScalarField
             std::vector<float> sortedPlaces(members.size());
             for (std::size_t m = 0; m < order.size(); ++m) {
                 sortedMembers[m] = members[order[m]];
-                sortedPlaces[m] = places[order[m]];
+                sortedPlaces[m] = alongParent ? static_cast<float>(m) : places[order[m]];
             }
             members.swap(sortedMembers);
             places.swap(sortedPlaces);
         }
-        const float span = barbIndex ? places.back() + 1.0f : static_cast<float>(members.size());
+        const float span = byIndex ? places.back() + 1.0f : static_cast<float>(members.size());
         std::size_t wanted = 1;
         if (sizing.size > 0.0f) {
             const Vec3f first = in.strandPoints(members.front())[0], last = in.strandPoints(members.back())[0];
@@ -1771,6 +1809,13 @@ private:
                 if (!regionName.empty()) read(regionName, &c.region);
                 read(kFeatherChannel, &c.feather);
                 read(kSideChannel, &c.side);
+                float parent = -1.0f, place = -1.0f;  // (ToGuides of strands grown along strands)
+                read(kParentIdChannel, &parent);
+                read(kParentUChannel, &place);
+                if (parent >= 0.0f) {
+                    c.feather = parent;
+                    c.side = static_cast<float>(place < 0.0f ? kParentItself : kAlongParent);
+                }
             }
         };
         // Strands of `strands` as centers, by index (with these IDs, else their own).
@@ -1780,6 +1825,7 @@ private:
             const std::vector<float>* region = regionName.empty() ? nullptr : strands->strandChannel(regionName);
             const std::vector<float>* feather = strands->strandChannel(kFeatherChannel);
             const std::vector<float>* side = strands->strandChannel(kSideChannel);
+            const VaneKeys vaneOf(*strands);
             given.resize(which.size());
             parallelFor(0, which.size(), [&](std::size_t k) {
                 const std::size_t s = which[k];
@@ -1791,6 +1837,11 @@ private:
                 if (region) c.region = (*region)[s];
                 if (feather) c.feather = (*feather)[s];
                 if (side) c.side = (*side)[s];
+                if (vaneOf.grown(s)) {
+                    const VaneKey key = vaneOf.of(s);
+                    c.feather = static_cast<float>(key.first);
+                    c.side = static_cast<float>(key.second);
+                }
             }, 1024);
         };
         if (own && linked && !upstream && nodeVersion() < 4) {
@@ -3488,7 +3539,7 @@ void matchAcrossSeam(const StrandSet& own, const StrandSet& other, float blend, 
 // Channels numbering groups of strands (-1: none), which every Clump, Braid and
 // Propagate (its feathers) in parallel branches counts from 0: Merge numbers b's
 // groups on from a's, so two merged looks' clumps, braids and feathers stay apart.
-constexpr const char* kGroupIdChannels[] = {kClumpIdChannel, "braidId", kFeatherChannel};
+constexpr const char* kGroupIdChannels[] = {kClumpIdChannel, "braidId", kFeatherChannel, kParentIdChannel};
 
 // Makes b's strand IDs unique against a's (and b's own earlier ones): an ID
 // already taken is rehashed until it is new, deterministically, so two
@@ -4255,7 +4306,7 @@ private:
 // (internal.h.)
 void fillMissingLook(const StrandSet& a, const StrandSet& b, StrandSet& out) { fillMissingColor(a, b, out); }
 
-// Numbers b's groups (clumpId, braidId, featherId) after a's highest; -1 stays -1 (internal.h).
+// Numbers b's groups (clumpId, braidId, featherId, parentId) after a's highest; -1 stays -1 (internal.h).
 void offsetGroupIds(const StrandSet& a, StrandSet& b) {
     const PreviewCore core(a);  // the highest of a's core strands: the same at every preview density
     for (const char* name : kGroupIdChannels) {
@@ -4268,6 +4319,11 @@ void offsetGroupIds(const StrandSet& a, StrandSet& b) {
         if (top < 0.0f) continue;
         const auto base = static_cast<float>(groupNumberBase(static_cast<std::int64_t>(top)));
         for (float& v : *b.mutableStrandChannel(name)) {
+            if (v >= 0.0f) v += base;
+        }
+        // (A parent's stem is named by its number: stemId goes with parentId.)
+        if (std::strcmp(name, kParentIdChannel) != 0 || !b.strandChannel(kStemIdChannel)) continue;
+        for (float& v : *b.mutableStrandChannel(kStemIdChannel)) {
             if (v >= 0.0f) v += base;
         }
     }

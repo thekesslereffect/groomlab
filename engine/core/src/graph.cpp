@@ -1693,7 +1693,9 @@ std::vector<Value> Graph::evaluateWithKeys(NodeId id, const EvalContext& graphCt
                 for (std::size_t slot = 0; slot < own; ++slot) {
                     instancesChanged = instancesChanged || (changed[slot] && changed[slot]->instancesChanged);
                 }
-                if (incremental && !masked && !instancesChanged) {  // masked: in full, then mixed (its changes found below)
+                // Strands grown along others, kept on them (evaluateRiding).
+                const bool riding = !multi && ridesOnParents(*node.op, inputValues);
+                if (incremental && !masked && !riding && !instancesChanged) {  // masked: in full, then mixed (its changes found below)
                     IncrementalInputs in;
                     // The node lets go of its last result while the operator runs (it is put back
                     // after), holding it only through `in`: an operator holding it too and nobody
@@ -1786,14 +1788,18 @@ std::vector<Value> Graph::evaluateWithKeys(NodeId id, const EvalContext& graphCt
                     }
                 }
                 if (!done) {
-                    result = node.op->evaluateOutputs(ctx, inputValues);
+                    if (riding) {
+                        result = {Value(evaluateRiding(*node.op, ctx, inputValues, masked))};
+                    } else {
+                        result = node.op->evaluateOutputs(ctx, inputValues);
+                    }
                     if (result.size() != outSpecs.size()) {
                         throw GraphError(node.op->typeName() + " made " + std::to_string(result.size()) + " values for " +
                                          std::to_string(outSpecs.size()) + " outputs");
                     }
                     // Masked: its result mixed back toward its input, strand by strand (point by
                     // point), by the affect field; a result of other strands keeps all of it.
-                    if (masked) {
+                    if (masked && !riding) {
                         const StrandsPtr before = valueAs<StrandsPtr>(inputValues[0]);
                         const StrandsPtr made = valueAs<StrandsPtr>(result[0]);
                         if (before && made && made != before) {

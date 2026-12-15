@@ -8,7 +8,7 @@ import type { Category } from '@/components/home/graph-theme';
  */
 export const nodeCategories: { name: string; cat: Category; nodes: string[] }[] = [
   { name: 'Sources', cat: 'Sources', nodes: ['Scalp', 'Guides', 'ColliderMesh', 'ImportCurves', 'Reference'] },
-  { name: 'Grow', cat: 'Grow', nodes: ['Scatter', 'Interpolate', 'GuideLength', 'Cull'] },
+  { name: 'Grow', cat: 'Grow', nodes: ['Scatter', 'ScatterAlong', 'Interpolate', 'GuideLength', 'Cull'] },
   {
     name: 'Shape',
     cat: 'Shape',

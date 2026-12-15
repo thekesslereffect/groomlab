@@ -787,6 +787,28 @@
    "strands": 5073,
    "widths": "f178ffa5275d6606"
   },
+  "frayed_yarn": {
+   "channels": {
+    "point.colorB": "46f4ae71f15c42b2",
+    "point.colorG": "f316e38d0eac16d6",
+    "point.colorR": "5bc1fd6402d8cb24",
+    "strand.colorB": "8711dd274f6762ed",
+    "strand.colorG": "b5a7e20acba7152d",
+    "strand.colorR": "ddd7fca738eecd6b",
+    "strand.grown": "714676c3d6ff609a",
+    "strand.melanin": "8e8700fc2cd7f9c9",
+    "strand.melaninRedness": "8e8700fc2cd7f9c9",
+    "strand.parentId": "41dc4819469e071c",
+    "strand.parentU": "5e36aa9f8e01b0fe"
+   },
+   "everything": "a3d48c66d984aad2",
+   "ids": "d7dfc6de886c49c8",
+   "points": 675903,
+   "positions": "0b4496170b5a4498",
+   "roots": "cd067d7270070b6f",
+   "strands": 74443,
+   "widths": "a33e07e87be57bf9"
+  },
   "frizz": {
    "channels": {},
    "everything": "d8323c98e12a218f",
@@ -894,6 +916,20 @@
    "strands": 21060,
    "widths": "e5e9e3f4c0536fd1"
   },
+  "lock_fuzz": {
+   "channels": {
+    "strand.grown": "b3c15873e3aaddd9",
+    "strand.parentId": "2854ec1f5b8971ba",
+    "strand.parentU": "b3eea8233dd168f0"
+   },
+   "everything": "0a14356bd88f9c48",
+   "ids": "f015a27357423764",
+   "points": 109490,
+   "positions": "54aa74bdbd2ccc57",
+   "roots": "c5ee6607b8d7c5ee",
+   "strands": 14192,
+   "widths": "28e98124fa0d6e1b"
+  },
   "merge_layers": {
    "channels": {
     "strand.clumpId": "297c182799adaa3f",
@@ -969,6 +1005,28 @@
    "strands": 5073,
    "widths": "d9f8239e4fcba9fc"
   },
+  "pine_needles": {
+   "channels": {
+    "point.colorB": "30edfb1de045e23f",
+    "point.colorG": "18f43b563e2a028b",
+    "point.colorR": "a2e518bd8f7c4f45",
+    "strand.colorB": "8e7d470119a04e3c",
+    "strand.colorG": "6f66558a77fd40aa",
+    "strand.colorR": "7b5adbc63219a1a6",
+    "strand.grown": "31c2f921d89210a3",
+    "strand.melanin": "d2beba82c3ad9d91",
+    "strand.melaninRedness": "d2beba82c3ad9d91",
+    "strand.parentId": "25e8356639e0d9c2",
+    "strand.parentU": "18035ba7174b8d7c"
+   },
+   "everything": "4cdbc5a461829319",
+   "ids": "eecab6d36bb2ef91",
+   "points": 512244,
+   "positions": "c68c54137f267491",
+   "roots": "773ea7ef0c80b374",
+   "strands": 84564,
+   "widths": "f88a3be415783d7c"
+  },
   "scales_from_flow": {
    "channels": {
     "point.colorB": "369b7cbfbf443087",
@@ -1026,6 +1084,25 @@
    "strands": 3141,
    "widths": "b910af27237c727a"
   },
+  "tassel": {
+   "channels": {
+    "strand.colorB": "c574ec143527988b",
+    "strand.colorG": "b96ea338439758fe",
+    "strand.colorR": "28f10832ffdfa1df",
+    "strand.grown": "da62c9dca7521ca4",
+    "strand.melanin": "d4434f344c90ca02",
+    "strand.melaninRedness": "d4434f344c90ca02",
+    "strand.parentId": "9347423d01abdf20",
+    "strand.parentU": "cc6892910de19e31"
+   },
+   "everything": "0ad73f276f67b4ea",
+   "ids": "ab492dca64511bdd",
+   "points": 647028,
+   "positions": "f99a409630d32fe4",
+   "roots": "de2e906b846ba442",
+   "strands": 58644,
+   "widths": "f08e9bc5c0a5818c"
+  },
   "tube_locks": {
    "channels": {
     "strand.clumpId": "7404c12cc08a152e",
@@ -1047,6 +1124,31 @@
    "roots": "d4991a8f008280c4",
    "strands": 84,
    "widths": "ca731103ec5c78e7"
+  },
+  "twigs": {
+   "channels": {
+    "point.colorB": "75e07ca53a737614",
+    "point.colorG": "648cdd7e8de55b4c",
+    "point.colorR": "14727f08a41f8f32",
+    "strand.colorB": "8dc3ac2bd492fc4b",
+    "strand.colorG": "0a5c8f2091ea7a59",
+    "strand.colorR": "2c0219966232a248",
+    "strand.melanin": "d4bd6b5351e9b496",
+    "strand.melaninRedness": "d4bd6b5351e9b496",
+    "strand.parentId": "115a5ea272d0e581",
+    "strand.parentU": "99d8fe2b676382a9",
+    "strand.sprigs": "07cc3551c4e39a91",
+    "strand.stemId": "05172e53c878cec1",
+    "strand.stemU": "bee6beaad80404f5",
+    "strand.twigs": "7ad9d8e283f5b0de"
+   },
+   "everything": "b89d698547408d02",
+   "ids": "428ee417f377b4bb",
+   "points": 131022,
+   "positions": "a974553ba894726f",
+   "roots": "600dca9b0c9f5c14",
+   "strands": 19053,
+   "widths": "7f440d65689996bb"
   },
   "two_tone_tips": {
    "channels": {

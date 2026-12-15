@@ -2075,6 +2075,29 @@ TEST(GpuPreview, AScriptNodeRunsOnTheCpu) {
     EXPECT_NE(why.find("script node runs on the CPU"), std::string::npos) << why;
 }
 
+TEST(GpuPreview, MovingStrandsGrownOnOthersRunsOnTheCpu) {
+    // The kernels move each strand on its own: a drag of a node that keeps strands on the ones they
+    // grow on (strand_links.h) is refused, saying so. Without the parents, and on a node that moves
+    // none, it runs.
+    const auto whyNot = [](const std::string& node, bool parents) {
+        GroomSession session(groom(R"({"version": 1, "output": "out",
+          "nodes": [{"name": "scalp", "type": "Scalp"}, {"name": "scatter", "type": "Scatter", "params": {"density": 20}},
+                    {"name": "along", "type": "ScatterAlong", "params": {"keepStrands": )" + std::string(parents ? "true" : "false") + R"(}},
+                    {"name": "node", "type": ")" + node + R"("}, {"name": "out", "type": "Output"}],
+          "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "along", "input": "strands"},
+                          {"from": "along", "to": "node", "input": "strands"}, {"from": "node", "to": "out", "input": "strands"}]})"));
+        EXPECT_TRUE(session.evaluate(ViewRequest{}).strands);
+        Prepared run;
+        return prepareRun(session, {}, "node", &run) ? std::string() : run.why;
+    };
+    for (const char* node : {"Noise", "Gravity", "Wind", "Curl", "Bend"}) {
+        const std::string why = whyNot(node, true);
+        EXPECT_NE(why.find("the ones they grow on"), std::string::npos) << node << ": " << why;
+        EXPECT_EQ(whyNot(node, false), "") << node;
+    }
+    EXPECT_EQ(whyNot("Width", true), "");
+}
+
 TEST(GpuPreview, ASubdivideOfNoViewportLevelsHandsOn) {
     // A subdividing Resample at the end: of no viewport levels it hands its input on in the viewport, so the
     // nodes before it run on the GPU; of some, its smooth points are the CPU's.

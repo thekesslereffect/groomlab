@@ -78,6 +78,10 @@ std::string strandDifference(const StrandSet& x, std::size_t a, const StrandSet&
     if (x.pointChannelNames() != y.pointChannelNames()) return "point channel names";
     for (const std::string& name : x.strandChannelNames()) {
         const float u = (*x.strandChannel(name))[a], v = (*y.strandChannel(name))[b];
+        // A Scatter Along's parents are numbered by their IDs' hash, the next free number on a clash
+        // (stableGroupNumbers): among tens of thousands some clash, and a thinner preview may not
+        // hold the one that took the number first.
+        if ((name == kParentIdChannel || name == kStemIdChannel) && u >= 0.0f && v >= 0.0f && std::abs(u - v) <= 4.0f) continue;
         if (std::memcmp(&u, &v, sizeof u) != 0) return "strand channel " + name + " (" + std::to_string(u) + " vs " + std::to_string(v) + ")";
     }
     for (const std::string& name : x.pointChannelNames()) {

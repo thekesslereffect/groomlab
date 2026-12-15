@@ -32,6 +32,7 @@
 #include "groomlab/preview_core.h"
 #include "groomlab/random.h"
 #include "groomlab/sculpt.h"
+#include "groomlab/strand_links.h"
 
 namespace groomlab::gpu {
 
@@ -848,6 +849,13 @@ bool readLookParams(const GraphDocument& doc, const LookChain& chain, const Over
         if (!evaluated || evaluatedFor != id) {
             evaluated = evaluatedParams(graph, id);
             evaluatedFor = id;
+            // The kernels do not keep strands grown along others on them (strand_links.h).
+            if (ridingOf(graph.node(id).typeName()) != Riding::None) {
+                if (const StrandsPtr fed = inputStrands(graph, id); fed && hasStrandLinks(*fed)) {
+                    *why = doc.nameOf(id) + " moves strands with the ones they grow on (the CPU's)";
+                    return false;
+                }
+            }
         }
         const ParamSet& params = *evaluated;
         StageParams s;
