@@ -24,6 +24,7 @@
 #include "groomlab/groom_file.h"
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/parts.h"
+#include "groomlab/patch_placement.h"
 #include "groomlab/scalp_paint.h"
 #include "groomlab/asset_files.h"
 #include "groomlab/texture.h"
@@ -43,6 +44,8 @@ const char* kMap[] = {"-mn", "-mapName"};  // "-mp"/"-map" are refused by MSynta
 const char* kMethod[] = {"-mth", "-method"};
 const char* kMarkers[] = {"-mk", "-markers"};
 const char* kKeepLengths[] = {"-kl", "-keepLengths"};
+const char* kPatch[] = {"-pch", "-patch"};  // the hair kept to the old scalp's place: its radius (patch_placement.h)
+const char* kFacing[] = {"-fc", "-facing"};  // with -patch: the patch's way out where it lies
 const char* kSnapMarkers[] = {"-snm", "-snapMarkers"};
 
 // The mesh shape `name` names (a transform or the shape).
@@ -70,6 +73,8 @@ MSyntax TransferCmd::newSyntax() {
     s.addFlag(kMarkers[0], kMarkers[1], MSyntax::kString);
     s.addFlag(kKeepLengths[0], kKeepLengths[1]);
     s.addFlag(kSnapMarkers[0], kSnapMarkers[1]);
+    s.addFlag(kPatch[0], kPatch[1], MSyntax::kDouble);
+    s.addFlag(kFacing[0], kFacing[1], MSyntax::kDouble, MSyntax::kDouble, MSyntax::kDouble);
     s.setObjectType(MSyntax::kSelectionList, 1, 1);
     s.useSelectionAsDefault(true);
     s.enableQuery(false);
@@ -79,11 +84,19 @@ MSyntax TransferCmd::newSyntax() {
 
 std::vector<std::string> TransferCmd::projectMaps(ScalpMaps& maps, const std::set<std::string>& only, const ScalpMapping& mapping,
                                                   const MObject& sourceNode, const MDagPath& groom) {
+    const MapProjectionFiles files = projectionFiles(sourceNode, groom);
+    std::vector<std::string> warnings;
+    const std::vector<std::string> projected = projectScalpMaps(maps, only, mapping, files, &warnings);
+    for (const std::string& warning : warnings) MGlobal::displayWarning(MString(kName) + ": " + warning.c_str());
+    return projected;
+}
+
+MapProjectionFiles TransferCmd::projectionFiles(const MObject& sourceNode, const MDagPath& groom) {
     // The projection is the core's (projectScalpMaps, the app's too); this host says where a
     // texture's file is and writes a projected image beside the scene, kept for undo.
     MapProjectionFiles files;
-    files.resolve = [&sourceNode](const std::string& stored) { return resolveNodePath(sourceNode, stored); };
-    files.write = [this, &groom](const std::string& name, const TexturePaint& paint) {
+    files.resolve = [sourceNode](const std::string& stored) { return resolveNodePath(sourceNode, stored); };
+    files.write = [this, groom](const std::string& name, const TexturePaint& paint) {
         const std::string folder = assetFolder("masks") + "/" + assetName(groom);
         std::error_code ec;
         std::filesystem::create_directories(std::filesystem::u8path(folder), ec);
@@ -94,10 +107,7 @@ std::vector<std::string> TransferCmd::projectMaps(ScalpMaps& maps, const std::se
         }
         return portableMayaPath(target);
     };
-    std::vector<std::string> warnings;
-    const std::vector<std::string> projected = projectScalpMaps(maps, only, mapping, files, &warnings);
-    for (const std::string& warning : warnings) MGlobal::displayWarning(MString(kName) + ": " + warning.c_str());
-    return projected;
+    return files;
 }
 
 MStatus TransferCmd::mapsFromOtherGroom(const MDagPath& groom, const std::string& source, const std::set<std::string>& only,
@@ -194,6 +204,13 @@ MStatus TransferCmd::doIt(const MArgList& args) {
         TransferOptions options;
         options.method = db.isFlagSet(kFit[0]) ? TransferMethod::Bounds : TransferMethod::Closest;
         options.keepLengths = db.isFlagSet(kKeepLengths[0]);
+        double patch = 0.0;
+        if (db.isFlagSet(kPatch[0])) db.getFlagArgument(kPatch[0], 0, patch);
+        if (patch > 0.0) {
+            double facing[3] = {0.0, 0.0, 0.0};
+            for (unsigned i = 0; i < 3 && db.isFlagSet(kFacing[0]); ++i) db.getFlagArgument(kFacing[0], i, facing[i]);
+            options = patchTransferOptions(static_cast<float>(patch), {float(facing[0]), float(facing[1]), float(facing[2])});
+        }
         MPlug markersPlug = fn.findPlug("transferMarkers", true);
         std::string markersJson;
         try {
@@ -226,7 +243,8 @@ MStatus TransferCmd::doIt(const MArgList& args) {
         MPlug partPlug = fn.findPlug("partData", true);
         MPlug flowPlug = fn.findPlug("flowData", true);
         MPlug mapsPlug = fn.findPlug("scalpMaps", true);
-        std::string guideJson, partJson, flowJson, mapsJson;
+        MPlug graphPlug = fn.findPlug("graph", true);
+        std::string guideJson, partJson, flowJson, mapsJson, graphJson;
         bool setMaps = false;
         std::size_t moved = 0;
         try {
@@ -244,7 +262,19 @@ MStatus TransferCmd::doIt(const MArgList& args) {
             for (const std::string& warning : transferWarnings) MGlobal::displayWarning(MString(kName) + ": " + warning.c_str());
             ScalpMaps maps = ScalpMaps::fromJson(mapsPlug.asString().asChar());
             if (db.isFlagSet(kMaps[0])) {
-                if (!projectMaps(maps, {}, *mapping, groom.node(), groom).empty()) setMaps = true;
+                const std::vector<std::string> projected = projectMaps(maps, {}, *mapping, groom.node(), groom);
+                if (!projected.empty()) setMaps = true;
+                if (patch > 0.0) {
+                    // (Every host's: patch_placement.h.)
+                    const std::string graph = graphPlug.asString().asChar();
+                    const std::size_t before = maps.maps.size();
+                    std::vector<std::string> warnings;
+                    graphJson = keepGroomToPatch(graph, maps, {projected.begin(), projected.end()}, *mapping, static_cast<float>(patch),
+                                                 projectionFiles(groom.node(), groom), &warnings);
+                    if (graphJson == graph) graphJson.clear();
+                    setMaps = setMaps || maps.maps.size() != before;
+                    for (const std::string& warning : warnings) MGlobal::displayWarning(MString(kName) + ": " + warning.c_str());
+                }
             } else {
                 // Not projected: the vertex maps cannot fit another scalp, so they go; textures stay
                 // (every host's: groom_transfer.h).
@@ -277,6 +307,7 @@ MStatus TransferCmd::doIt(const MArgList& args) {
         if (partPlug.asString().length() > 0) modifier_.newPlugValueString(partPlug, partJson.c_str());
         if (flowPlug.asString().length() > 0) modifier_.newPlugValueString(flowPlug, flowJson.c_str());
         if (setMaps) modifier_.newPlugValueString(mapsPlug, mapsJson.c_str());
+        if (!graphJson.empty()) modifier_.newPlugValueString(graphPlug, graphJson.c_str());
         // What was made on the old scalp goes, as every host's transfer drops it (the app's, the
         // Blender helper's): the guide cache and the simulation's bakes.
         for (const char* stale : {"guideCache", "guideCacheObject", "simCaches"}) {

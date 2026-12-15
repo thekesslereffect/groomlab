@@ -1965,6 +1965,50 @@ std::vector<GuideId> GuideHierarchy::mirrorAll(int axis, float center, bool from
     return created;
 }
 
+void GuideHierarchy::mirrorOnto(const ScalpMesh& from, const ScalpMesh& onto, int axis) {
+    invalidateHash();
+    if (axis < 0 || axis > 2) throw std::invalid_argument("mirrorOnto: axis must be 0, 1 or 2");
+    if (from.triangleCount() != onto.triangleCount()) throw std::invalid_argument("mirrorOnto: not the scalp's mirror image");
+    evaluate(&from);
+    for (HierarchyGuide& g : guides_) {
+        g.points = mirroredPoints(g, axis, 0.0f);
+        g.frameUp = mirrorVector(g.frameUp, axis);
+        carryPinnedRoot(g);  // (its root's turn taken from that frame on its side, as mirrorAll)
+        g.anchored = false;
+        g.rootLocal.clear();
+        if (from.contains(g.root)) g.root = mirrorRoot(g.root);
+        for (StrandRoot& cv : g.rootOutline) {
+            if (from.contains(cv)) cv = mirrorRoot(cv);
+        }
+        g.acrossTurn = -g.acrossTurn;
+        for (float& roll : g.rollOffsets) roll = -roll;
+    }
+    for (RootSubdivisionRecord& r : rootSubdivisions_) {
+        for (std::vector<StrandRoot>* list : {&r.outline, &r.sites, &r.samples}) {
+            for (StrandRoot& p : *list) {
+                if (from.contains(p)) p = mirrorRoot(p);
+            }
+        }
+    }
+    // Parents first, each set on its scalp before its followers are bound to it: where their roots
+    // go is read off the parent as it stands there (rootAnchor, footprintTurn).
+    std::vector<std::size_t> all(guides_.size());
+    for (std::size_t i = 0; i < all.size(); ++i) all[i] = i;
+    for (const std::size_t i : depthOrder(all)) {
+        HierarchyGuide& g = guides_[i];
+        const HierarchyGuide* parent = g.followsParent() ? guide(g.parent) : nullptr;
+        if (parent && g.points.size() >= 2 && parent->points.size() >= 2) {
+            bindOffsets(g, *parent);
+            const std::vector<Frame> frames = parent->frames();
+            evaluateGuide(g, &onto, &frames);
+        } else {
+            evaluateGuide(g, &onto, nullptr);
+        }
+    }
+    boundTopology_ = 0;
+    evaluate(&onto);
+}
+
 GuideHierarchy::MirrorShapesResult GuideHierarchy::mirrorShapes(const Mirror& mirror, const std::vector<GuideId>& sources,
                                                                 int fromSide, GroupId group) {
     invalidateHash();
@@ -2153,7 +2197,7 @@ void GuideHierarchy::transfer(const ScalpMapping& mapping) {
             const ScalpFit& fit = mapping.fit();
             const float scale = mapping.options().keepLengths ? 1.0f : fit.scale;
             const Vec3f oldNormal = rooted ? from.normal(g.root) : from.closestPoint(oldRoot).normal;
-            const SurfacePoint target = to.closestPoint(fit.apply(oldRoot));
+            const SurfacePoint target = mapping.onto(oldRoot);
             const Vec3f n0 = oldNormal.normalized();
             const Vec3f n1 = target.normal.normalized();
             for (Vec3f& p : g.points) p = target.position + rotateBetween((p - oldRoot) * scale, n0, n1);

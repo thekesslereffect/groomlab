@@ -275,12 +275,32 @@ grooms and scalp meshes as assets with a picture, a name and tags, to bring into
   - on the **selected mesh** (or the selected groom's scalp) when it is the mesh it was made on,
     strand for strand;
   - **fitted** to a selected mesh of about the same proportions;
+  - **placed by hand** on a selected mesh other than its own when it is a patch (brows, a beard, a
+    piece of skin with fur): see below;
   - on its own scalp, with the **Transfer Groom** window open, for a mesh of another shape (a body for
     a head): click the same points on both, then Transfer;
   - on its **own scalp** with nothing selected.
 - **Right-click** a picture: favorite, rename and tags, a new picture from the viewport, save the
   selected groom in its place (**Previous Version** goes back), show it in its folder, remove it (its
   files are kept in the library folder's `.removed`).
+
+**Placing by hand** (`patch_placement.h`; **Place by Hand** in the right-click menu starts it for any
+groom). The groom itself is shown on the mesh, at its size, and a card in the window holds the same
+controls. On a mesh of about the same proportions it starts where it was on its own; on any other it
+follows the pointer until a click sets it down.
+
+- **Drag** on the mesh moves it, **Ctrl+drag** turns it, **Shift+drag** sizes it; **Turn** and **Size**
+  in the card do the same by number. The camera works as ever; **Move in Viewport** takes the tool up
+  again after another one. **Enter** or **Done** ends it, **Esc** or **Cancel** leaves nothing behind.
+- **Mirror** puts a mirrored copy on the other side (`brow_L` gives `brow_R`), a groom of its own. The
+  other side is read off the mesh's undeformed pose, so a posed face works. The copy has the guides,
+  parts, flow and maps; correctives, sculpts, drivers and caches are not mirrored.
+- **Done** lays it straight down on the mesh, one undo step. The guides stand where they were shown, and
+  hair grows under the patch only: a map named `patch`, read by the Scatter's density, keeps it there.
+  It is per vertex, or an image when the mesh's faces are big beside the patch and it has UVs (with
+  neither, GroomLab says so: subdivide the mesh). It is a map as any other: paint it to change the edge.
+- Hair density and clump sizes stay as they were on the bigger mesh: a Clump's `count` is scaled with the
+  area, and `Scatter.scalpShare` is set to the patch's share of it, which sizes the preview.
 
 An asset stands alone: its scalp mesh and every map and image its graph reads are saved in it, so
 sharing an asset shares the mesh. Caches are not. Added to a scene, its maps are copied into the
@@ -305,6 +325,9 @@ from groomlab import library
 asset = library.save(["hair", "brows"], "Long Curls", tags=["curly"])
 library.save_scalp("head", "Base Head")
 library.add(asset.path, target="otherHead")   # {"grooms", "meshes", "placement", "target"}
+
+from groomlab import library_placing
+library_placing.place(asset.path, "otherHead", point=(3, 12, 8), turn=10, size=1.1, mirror=True)
 ```
 
 ## Linked Groom node (groom libraries)

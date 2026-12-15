@@ -195,7 +195,7 @@ def _make_extra_scalps(groom, path, info, name, index):
         extra_scalps.add_scalp(groom, made, name=extra["name"], rest=rest, wire=False)
 
 
-def import_groom(path, scalp=None, name=None, caches=True, use_selection=True, index=0):
+def import_groom(path, scalp=None, name=None, caches=True, use_selection=True, index=0, in_place=False):
     """Make a groom from a groom file (.groom: export_groom's, or one the standalone app saved).
 
     The groom gets the file's graph (nodes, params, ramps, maps, bypass, inputs, controls and
@@ -226,7 +226,8 @@ def import_groom(path, scalp=None, name=None, caches=True, use_selection=True, i
     except the scalp cache's AbcImport (Maya's AbcImport does not undo; undoing the import
     leaves what it read, as File > Import does). `index` picks one groom of a file of several
     (import_grooms imports them all); such a groom is not linked to the file (saving it there would
-    drop the others). Returns the groom shape."""
+    drop the others). `in_place`: the painted maps' images are read where they are and nothing is copied
+    (a groom shown for a while: library_placing). Returns the groom shape."""
     ensure_plugin()
     path = os.path.abspath(path)
     info = groom_file_info(path, index)
@@ -281,7 +282,7 @@ def import_groom(path, scalp=None, name=None, caches=True, use_selection=True, i
             _connect_rest(groom, _shape_of(rest, "mesh"))  # still if it is parented under a moving rig
         elif not made and _original_shape(mesh):
             set_rest_mesh(groom)  # as create_groom does on a deformed scalp
-        cmds.groomLabImportGroom(groom, file=path, index=index, caches=bool(caches))
+        cmds.groomLabImportGroom(groom, file=path, index=index, caches=bool(caches), **({"inPlace": True} if in_place else {}))
         _after_groom_file(groom, info, keep_keys=False)
         if info.get("flatGuides"):
             _flat_guide_curves(groom, info["flatGuides"], name)

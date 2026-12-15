@@ -712,6 +712,46 @@ Vec3f ScalpMapping::apply(const Vec3f& p) const {
     return p;
 }
 
+namespace {
+
+// The surface point straight above or below `p` along the unit `along`, nearest to it, facing that
+// way, no farther than `reach` (face -1: none).
+SurfacePoint facingAlong(const ScalpMesh& mesh, const Vec3f& p, const Vec3f& along, float reach) {
+    SurfacePoint best;
+    float nearest = std::numeric_limits<float>::max();
+    const Vec3f top = p + along * reach;
+    float from = 0.0f;
+    for (int pass = 0; pass < 16 && from <= 2.0f * reach; ++pass) {
+        SurfacePoint hit;
+        float t = 0.0f;
+        if (!mesh.intersectRay(top - along * from, -along, &hit, &t)) break;
+        const float at = from + t, off = std::fabs(at - reach);
+        if (at > 2.0f * reach) break;
+        if (hit.normal.dot(along) > 0.0f && off < nearest) {
+            nearest = off;
+            best = hit;
+        }
+        from = at + 1e-4f * reach;  // (on past this face)
+    }
+    if (best.root.face < 0) {  // right on the mesh's rim, a ray may slip past: the rim itself
+        const SurfacePoint near = mesh.closestPoint(p, reach);
+        const Vec3f off = near.position - p;
+        if (near.root.face >= 0 && near.normal.dot(along) > 0.0f && (off - along * off.dot(along)).length() < 1e-4f * reach) best = near;
+    }
+    return best;
+}
+
+}  // namespace
+
+SurfacePoint ScalpMapping::onto(const Vec3f& oldPosition) const {
+    const Vec3f p = fit_.apply(oldPosition);
+    if (options_.reach > 0.0f && options_.along.length() > 0.0f) {
+        const SurfacePoint hit = facingAlong(*to_, p, options_.along.normalized(), options_.reach);
+        if (hit.root.face >= 0) return hit;
+    }
+    return to_->closestPoint(p);
+}
+
 Vec3f ScalpMapping::unapply(const Vec3f& p) const {
     switch (method_) {
         case TransferMethod::Closest:
@@ -738,7 +778,7 @@ MappedPoint ScalpMapping::map(const StrandRoot& oldRoot) const {
         case TransferMethod::Closest:
         case TransferMethod::Bounds:
             out.mapped = fit_.apply(p);
-            out.target = to_->closestPoint(out.mapped);
+            out.target = onto(p);
             out.rotation = rotationBetween(n0, out.target.normal.normalized());
             out.scale = fit_.scale;
             return out;  // byNormals: no further correction
@@ -794,6 +834,16 @@ SurfacePoint ScalpMapping::back(const Vec3f& newPosition, const StrandRoot& newR
         if (hit.face >= 0) return SurfacePoint{hit, from_->position(hit), from_->normal(hit)};
         impl_->uvMisses.fetch_add(1);
         return from_->closestPoint(newPosition);
+    }
+    if (options_.reach > 0.0f && byNormals() && options_.along.length() > 0.0f) {
+        const Vec3f along = options_.along.normalized();
+        if (to_->contains(newRoot) && !(to_->normal(newRoot).dot(along) > 0.0f)) return SurfacePoint{};
+        return facingAlong(*from_, unapply(newPosition), along, options_.reach);
+    }
+    if (options_.reach > 0.0f) {
+        SurfacePoint hit = from_->closestPoint(unapply(newPosition), options_.reach);
+        if (hit.root.face >= 0 && to_->contains(newRoot) && hit.normal.dot(to_->normal(newRoot)) < 0.0f) hit = SurfacePoint{};
+        return hit;
     }
     return from_->closestPoint(unapply(newPosition));
 }

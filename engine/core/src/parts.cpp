@@ -136,7 +136,7 @@ PartSet PartSet::transferred(const ScalpMapping& mapping) const {
         moved.points.reserve(part.points.size());
         for (const StrandRoot& r : part.points) {
             if (!from.contains(r)) continue;
-            const StrandRoot root = mapping.byNormals() ? to.closestPoint(mapping.fit().apply(from.position(r))).root
+            const StrandRoot root = mapping.byNormals() ? mapping.onto(from.position(r)).root
                                                         : mapping.map(r).target.root;
             if (root.face >= 0) moved.points.push_back(root);
         }

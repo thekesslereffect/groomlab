@@ -255,6 +255,9 @@ struct RootSubdivisionRecord {
     bool operator==(const RootSubdivisionRecord& o) const;
 };
 
+// A root on a mesh's mirror image, each triangle's first two corners swapped (they face out again).
+inline StrandRoot mirrorRoot(const StrandRoot& r) { return {r.face, 1.0f - r.u - r.v, r.v}; }
+
 class GuideHierarchy {
 public:
     // ---- Groups ---------------------------------------------------------
@@ -426,6 +429,10 @@ public:
     std::vector<GuideId> pasteGuidesJson(const std::string& text, GroupId target);
     // Duplicate to Group: pasteGuidesJson(copyGuidesJson(guides), target).
     std::vector<GuideId> duplicateGuidesToGroup(const std::vector<GuideId>& guides, GroupId target);
+    // The whole hierarchy mirrored across the plane through 0 square to `axis`, from scalp `from`
+    // onto its mirror image `onto` (the same triangles in order, each's first two corners swapped:
+    // mirrorRoot): every guide keeps its ID, group, parent, layers and lock. Left evaluated on `onto`.
+    void mirrorOnto(const ScalpMesh& from, const ScalpMesh& onto, int axis);
     // A symmetry, for mirrorShapes: a point's mirror image, a direction at a point mirrored, and
     // the side a guide's root is on (1 or -1; 0 on the seam).
     struct Mirror {

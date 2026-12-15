@@ -113,6 +113,7 @@ add_executable(groomlab_tests
     engine/core/test_pipeline.cpp
     engine/core/test_plume.cpp
     engine/core/test_groom_library.cpp
+    engine/core/test_patch_placement.cpp
     engine/core/test_presets.cpp
     engine/core/test_ptex.cpp
     engine/core/test_preview_invariance.cpp

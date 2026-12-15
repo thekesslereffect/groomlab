@@ -54,6 +54,7 @@ const char* kMakeScalp[] = {"-ms", "-makeScalp"};
 const char* kNameFlag[] = {"-n", "-name"};
 const char* kRest[] = {"-r", "-rest"};
 const char* kCaches[] = {"-cch", "-caches"};
+const char* kInPlace[] = {"-ip", "-inPlace"};  // the maps read where they are, nothing copied: a groom shown for a while
 const char* kIndex[] = {"-ix", "-index"};
 const char* kExtraScalp[] = {"-sc", "-scalp"};
 
@@ -243,6 +244,7 @@ MSyntax ImportGroomCmd::newSyntax() {
     s.addFlag(kNameFlag[0], kNameFlag[1], MSyntax::kString);
     s.addFlag(kRest[0], kRest[1]);
     s.addFlag(kCaches[0], kCaches[1], MSyntax::kBoolean);
+    s.addFlag(kInPlace[0], kInPlace[1]);
     s.addFlag(kIndex[0], kIndex[1], MSyntax::kLong);
     s.addFlag(kExtraScalp[0], kExtraScalp[1], MSyntax::kString);
     s.setObjectType(MSyntax::kSelectionList, 0, 1);
@@ -369,6 +371,7 @@ MStatus ImportGroomCmd::doIt(const MArgList& args) {
             // in the groom's masks folder (copied there, unless it is that folder's already).
             ScalpMaps maps = scalpMapsFromGroomData(file.data);
             const std::string masks = assetFolder("masks") + "/" + asset;
+            const bool inPlace = db.isFlagSet(kInPlace[0]);
             // (the image as the file found it, where the map reads it now): a texture param naming
             // the image (the app's and Blender's painted params read their map by its file) reads
             // the copy the groom paints, not the file's.
@@ -384,7 +387,7 @@ MStatus ImportGroomCmd::doIt(const MArgList& args) {
                     continue;
                 }
                 std::string to = masks + "/" + name + fs::u8path(from).extension().u8string();
-                if (sameFile(fs::u8path(from).parent_path().u8string(), masks)) {
+                if (inPlace || sameFile(fs::u8path(from).parent_path().u8string(), masks)) {
                     to = generic(from);  // the groom's own (the file came from this scene): read in place
                 } else if (exists(to) && !sameMapImage(from, to)) {
                     to = freeFilePath(to);
@@ -409,7 +412,7 @@ MStatus ImportGroomCmd::doIt(const MArgList& args) {
             // The card bake: its files in the groom's cards folder (a free name when another bake
             // is there), cardMaps naming them with the file's stamp.
             std::string cardMaps;
-            if (!file.cardBake.empty()) {
+            if (!file.cardBake.empty() && !inPlace) {
                 const std::string from = generic(file.cardBake.prefix);
                 if (!CardBakePaths(from).exists()) {
                     MGlobal::displayWarning(MString(kName) + ": the card bake " + from.c_str() +

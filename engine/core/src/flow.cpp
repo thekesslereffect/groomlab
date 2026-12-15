@@ -95,7 +95,7 @@ FlowSet FlowSet::transferred(const ScalpMapping& mapping) const {
         surfaceFrame(from, p.root, x, y, z);
         const Vec3f direction = x * p.local.x + y * p.local.y + z * p.local.z;
         try {
-            FlowPin moved = makePin(to, to.closestPoint(fit.apply(from.position(p.root))), direction);
+            FlowPin moved = makePin(to, mapping.onto(from.position(p.root)), direction);
             moved.line = p.line;
             moved.seq = p.seq;
             out.pins.push_back(moved);
@@ -106,7 +106,7 @@ FlowSet FlowSet::transferred(const ScalpMapping& mapping) const {
     for (const FlowSink& s : sinks) {
         if (!rooted(s.root)) continue;
         FlowSink moved = s;
-        moved.root = to.closestPoint(fit.apply(from.position(s.root))).root;
+        moved.root = mapping.onto(from.position(s.root)).root;
         moved.radius = s.radius * fit.scale;
         out.sinks.push_back(moved);
     }

@@ -106,6 +106,15 @@ struct TransferOptions {
     // strand count, guide shapes scale about their roots) and the guides turn without scaling
     // (as keepLengths). Off (the default): the groom keeps the size shown.
     bool fitSize = false;
+    // How far from the old scalp a point of the new one still belongs to it (0, the default: any
+    // point does). Farther, or where the two face away from each other (the other side of an ear),
+    // back() finds nothing, so a projected map is 0 there: a groom placed on a part of a bigger
+    // mesh (patch_placement.h). Not for the uv method.
+    float reach = 0.0f;
+    // With a reach, closest and bounds: the way (world space) the old scalp is laid onto the new one,
+    // straight down along it like a decal, instead of each point going to the closest one (which
+    // gathers a patch on the side of a nose). Zero, the default: the closest point.
+    Vec3f along;
 };
 
 // A 3x3 matrix, rows. What a mapping does to a vector standing at a point.
@@ -160,6 +169,9 @@ public:
     // A point of the new scalp (its position, and its root on `to` when known: face -1 to look it
     // up) back on the old one: where a map's value comes from.
     SurfacePoint back(const Vec3f& newPosition, const StrandRoot& newRoot = {}) const;
+    // Closest and bounds: where a point of the old scalp lands on the new one: the closest point to
+    // where the fit takes it, or straight along TransferOptions::along (the closest where that misses).
+    SurfacePoint onto(const Vec3f& oldPosition) const;
 
     // The space parts alone (no projection): old space -> new and back. uv has none (identity).
     Vec3f apply(const Vec3f& p) const;

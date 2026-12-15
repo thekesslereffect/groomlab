@@ -591,7 +591,9 @@ own paths about `region` apart: box braids with nothing drawn (the **Box braids*
 ### Reuse and share
 
 - **Groom Library...** (Maya): **Save Groom...** keeps the groom with its scalp, maps, a picture and
-  tags; in any other scene, select a mesh and double-click the picture to put it there.
+  tags; in any other scene, select a mesh and double-click the picture to put it there. A patch
+  (brows, a beard) is placed with the mouse: drag to move, Ctrl+drag to turn, Shift+drag to size,
+  **Mirror** for the other side, Enter when done.
 - **Compound:** select nodes and press **Ctrl+G**, then expose the parameters that matter.
   **Ctrl+Shift+G** ungroups.
 - **Presets:** **Presets > Save as Preset...** saves the graph with its compounds.

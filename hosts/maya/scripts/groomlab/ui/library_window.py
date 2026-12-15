@@ -3,8 +3,9 @@
 
   - Find: type in the search (name, tag or groom), All / Grooms / Scalps, the favorites' star, a tag.
   - Add: double-click a picture, or Add to Scene. The line above the buttons says where it will go:
-    the selected mesh (or the selected groom's scalp), else the asset's own scalp. On a mesh of
-    another shape the Transfer Groom window opens to match points.
+    the selected mesh (or the selected groom's scalp), else the asset's own scalp. A patch (brows,
+    a beard) is placed by hand: click it onto the mesh, drag, turn and size it, mirror it, Done. A
+    head of hair on a mesh of another shape opens the Transfer Groom window to match points.
   - Save: select the groom (or several to keep together) and Save Groom...; a mesh, Save Scalp...
     The card that opens has the picture taken, the name filled in and the tags to type.
   - Right-click a picture for the rest: rename, favorite, save over it, its previous version...
@@ -214,6 +215,85 @@ class _SaveCard(QtWidgets.QFrame):
         super(_SaveCard, self).keyPressEvent(event)
 
 
+class _PlaceCard(QtWidgets.QFrame):
+    """The card shown while a groom is placed by hand: how to, its turn and size, Mirror, Done."""
+
+    def __init__(self, window):
+        super(_PlaceCard, self).__init__(window)
+        self.setObjectName("libraryPlaceCard")
+        self.setProperty("role", "card")
+        self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        self.placing = None
+        outer = QtWidgets.QVBoxLayout(self)
+        pad = theme.px(10)
+        outer.setContentsMargins(pad, pad, pad, pad)
+        outer.setSpacing(theme.px(6))
+        self.title = widgets.small_label("", role="subheading")
+        outer.addWidget(self.title)
+        self.hint = widgets.small_label("", wrap=True)
+        outer.addWidget(self.hint)
+        self.turn = widgets.SoftSlider(0.0, -180.0, 180.0, minimum=-180.0, maximum=180.0, default=0.0, shown_decimals=0,
+                                       label="Turn", suffix=u"°")
+        self.turn.setObjectName("libraryPlaceTurn")
+        self.turn.setToolTip("Turned about the skin, counter-clockwise (Ctrl+drag in the viewport)")
+        self.size = widgets.SoftSlider(1.0, 0.1, 3.0, minimum=0.1, maximum=10.0, default=1.0, shown_decimals=2, label="Size", suffix=u"×")
+        self.size.setObjectName("libraryPlaceSize")
+        self.size.setToolTip("Times the size it was saved at (Shift+drag in the viewport)")
+        for slider, setter in ((self.turn, "set_turn"), (self.size, "set_size")):
+            slider.dragged.connect(lambda v, s=setter: self._set(s, v))
+            slider.committed.connect(lambda v, s=setter: self._set(s, v))
+            outer.addWidget(slider)
+        self.mirror = QtWidgets.QCheckBox("Mirror: the other side too")
+        self.mirror.setObjectName("libraryPlaceMirror")
+        self.mirror.setToolTip("A mirrored copy across the mesh, a groom of its own: the other eyebrow")
+        self.mirror.toggled.connect(lambda on: self._set("set_mirror", on))
+        outer.addWidget(self.mirror)
+        buttons = QtWidgets.QHBoxLayout()
+        self.again = QtWidgets.QPushButton("Move in Viewport")
+        self.again.setObjectName("libraryPlaceAgain")
+        self.again.setToolTip("The Place tool again: another tool took over the viewport")
+        self.again.clicked.connect(lambda _=False: self.placing and self.placing.start_tool())
+        buttons.addWidget(self.again)
+        buttons.addStretch(1)
+        self.cancel = QtWidgets.QPushButton("Cancel")
+        self.cancel.clicked.connect(lambda _=False: self.placing and self.placing.cancel())
+        self.done = QtWidgets.QPushButton("Done")
+        self.done.setObjectName("libraryPlaceDone")
+        self.done.setProperty("role", "primary")
+        self.done.clicked.connect(lambda _=False: self.placing and window._said(self.placing.finish))
+        buttons.addWidget(self.cancel)
+        buttons.addWidget(self.done)
+        outer.addLayout(buttons)
+        self.setVisible(False)
+
+    def _set(self, setter, value):
+        if self.placing is not None:
+            getattr(self.placing, setter)(value)
+
+    def open_card(self, placing):
+        self.placing = None
+        self.mirror.setChecked(False)
+        self.title.setText("Placing %s on %s" % (placing.asset.name, _leaf(library._transform(placing.target))))
+        self.placing = placing
+        self.setVisible(True)
+        self.refresh()
+
+    def refresh(self):
+        p = self.placing
+        if p is None:
+            return
+        self.turn.setValue(p.placer.turn)
+        self.size.setValue(p.placer.size)
+        self.done.setEnabled(p.placer.on_mesh)
+        self.again.setVisible(not p.tool_on)
+        self.hint.setText("Drag on the mesh: move. Ctrl+drag: turn. Shift+drag: size." if p.placer.down
+                          else "Click on the mesh to set it down")
+
+    def close_card(self):
+        self.placing = None
+        self.setVisible(False)
+
+
 class LibraryWindow(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super(LibraryWindow, self).__init__(parent)
@@ -283,6 +363,8 @@ class LibraryWindow(QtWidgets.QWidget):
 
         self.card = _SaveCard(self)
         outer.addWidget(self.card)
+        self.place_card = _PlaceCard(self)
+        outer.addWidget(self.place_card)
 
         size_line = QtWidgets.QHBoxLayout()
         self.where = widgets.small_label("")
@@ -455,15 +537,18 @@ class LibraryWindow(QtWidgets.QWidget):
         from groomlab.base import selected_meshes
         asset = self.current()
         grooms, meshes = self.scene_grooms(), selected_meshes()
-        self.save_groom.setEnabled(bool(grooms))
+        placing = self.place_card.placing is not None
+        self.save_groom.setEnabled(bool(grooms) and not placing)
         self.save_groom.setToolTip("Save %s to the library" % ", ".join(_leaf(library._transform(g)) for g in grooms) if grooms
                                    else "There is no groom in the scene")
-        self.save_scalp.setEnabled(bool(meshes))
+        self.save_scalp.setEnabled(bool(meshes) and not placing)
         self.save_scalp.setToolTip("Save %s to the library, to start grooms on" % _leaf(library._transform(meshes[0])) if meshes
                                    else "Select a mesh in the scene first")
-        self.add_button.setEnabled(asset is not None)
+        self.add_button.setEnabled(asset is not None and not placing)
         target = library.target_mesh()
-        if asset is None:
+        if placing:
+            text = ""  # (its card says it)
+        elif asset is None:
             text = ""
         elif asset.kind == "scalp":
             text = "Adds the mesh to the scene"
@@ -501,6 +586,8 @@ class LibraryWindow(QtWidgets.QWidget):
 
     def closeEvent(self, event):
         self._watch(False)
+        if self.place_card.placing is not None:
+            self.place_card.placing.cancel()
         self.card.close_card()
         self._drop_picture()
         super(LibraryWindow, self).closeEvent(event)
@@ -545,6 +632,11 @@ class LibraryWindow(QtWidgets.QWidget):
         if asset is None:
             return None
         target = None if own_scalp or asset.kind == "scalp" else library.target_mesh()
+        if target:
+            from groomlab import library_placing
+            anchor = library_placing.by_hand(asset.path, target)
+            if anchor is not None:
+                return self._place(asset, target, anchor)
         with widgets.busy([self.add_button], self.status, "Adding %s..." % asset.name):
             made = library.add(asset.path, target)
         if not made["grooms"]:
@@ -560,6 +652,42 @@ class LibraryWindow(QtWidgets.QWidget):
         else:
             self.say("Added %s%s" % (asset.name, " on " + on if on else ""))
         return made
+
+    def _place(self, asset, target, anchor=None):
+        from groomlab import library_placing
+        self.card.close_card()
+        with widgets.busy([self.add_button], self.status, "Adding %s..." % asset.name):
+            placing = library_placing.start(asset.path, target, anchor, changed=lambda _: self._placing_moved(), ended=self._placed)
+        self.say("")
+        self.place_card.open_card(placing)
+        self.refresh_target()
+        return placing
+
+    def _placing_moved(self):
+        if widgets.alive(self):
+            self.place_card.refresh()
+
+    def _placed(self, made):
+        """The placing ended: `made`, or None when it was canceled."""
+        import groomlab
+        if not widgets.alive(self):
+            return
+        placing = self.place_card.placing
+        self.place_card.close_card()
+        self.refresh_target()
+        if made and placing is not None:
+            groomlab.pin_new_groom(made["grooms"][0])
+            self.say("Added %s on %s%s" % (placing.asset.name, _leaf(library._transform(made["target"])),
+                                           ", both sides" if placing.mirror else ""))
+
+    def place_by_hand(self):
+        """The picked groom set down on the selected mesh with the mouse, whatever it is."""
+        def run():
+            asset, target = self.current(), library.target_mesh()
+            if asset is None or not target:
+                raise ValueError("select the mesh to put the groom on first")
+            return self._place(asset, target)
+        return self._said(run)
 
     def match_points(self):
         """The asset on its own scalp with the Transfer Groom window open onto the selected mesh."""
@@ -737,6 +865,8 @@ class LibraryWindow(QtWidgets.QWidget):
         menu.addAction("Add to Scene", lambda: self.add())
         if asset.kind == "groom":
             menu.addAction("Add on Its Own Scalp", lambda: self.add(own_scalp=True))
+            menu.addAction("Place by Hand", self.place_by_hand).setToolTip(
+                "Click it onto the selected mesh, then drag, turn and size it; Mirror does the other side")
             menu.addAction("Match Points...", self.match_points).setToolTip(
                 "Put it on the selected mesh by clicking the same points on both (ears, temples, brows...)")
         menu.addSeparator()

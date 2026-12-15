@@ -26,7 +26,7 @@ METHOD_LABELS = _method_labels()
 
 
 def transfer_groom(groom, scalp, fit=False, maps=True, color_sets=False, report=None, method=None, markers=None,
-                   keep_lengths=False, fit_size=False):
+                   keep_lengths=False, fit_size=False, patch=0.0, facing=None):
     """Move a groom to another scalp mesh: a new sculpt, a retopologized head, another character.
 
     Guides, parts and flow arrows are re-rooted on the new scalp at the current frame (do it at
@@ -54,6 +54,11 @@ def transfer_groom(groom, scalp, fit=False, maps=True, color_sets=False, report=
     their roots (they turn with the mapping without scaling, as with `keep_lengths`). Off (the
     default): the groom keeps the size shown (its reference set again for the new scalp).
 
+    `patch`, the radius of its hair, keeps a groom set down on a part of a bigger mesh to that part
+    (library_placing; the engine's patch_placement.h), laid on the mesh straight down along `facing`,
+    the patch's way out where it lies: hair grows only where the old scalp lies, by
+    the maps projected, or by a new map "patch" its Scatters read.
+
     `maps` (on by default) projects the painted scalp maps onto the new scalp by position: a
     vertex map gets values for the new vertices, a texture map a new image at the new scalp's
     UVs, written under the groom's masks folder with a free name (the old file is left as it
@@ -80,6 +85,10 @@ def transfer_groom(groom, scalp, fit=False, maps=True, color_sets=False, report=
     flags = {"scalp": mesh, "method": method, "maps": bool(maps)}
     if keep_lengths:
         flags["keepLengths"] = True
+    if patch:
+        flags["patch"] = float(patch)
+        if facing is not None:
+            flags["facing"] = [float(facing[i]) for i in range(3)]
     if markers is not None:
         flags["markers"] = markers_json(markers)
     scaling = cmds.getAttr(groom + ".scaleSource") != 2

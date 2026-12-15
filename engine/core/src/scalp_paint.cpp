@@ -2288,7 +2288,8 @@ struct ProjectionPose {
     ScalpMesh restFrom, restTo;  // the meshes at their rest poses (when rest), with their UVs
     std::unique_ptr<ScalpMapping> restMapping;
 
-    explicit ProjectionPose(const ScalpMapping& mapping) : rest(mapping.from().hasRest() && mapping.to().hasRest()) {
+    explicit ProjectionPose(const ScalpMapping& mapping)
+        : rest(mapping.from().hasRest() && mapping.to().hasRest() && !(mapping.options().reach > 0.0f)) {  // (set down by hand: where it lies now)
         if (!rest) return;
         restFrom = ScalpMesh(mapping.from().restPoints(), mapping.from().triangles());
         restTo = ScalpMesh(mapping.to().restPoints(), mapping.to().triangles());
@@ -2299,7 +2300,7 @@ struct ProjectionPose {
     const ScalpMapping& mapping(const ScalpMapping& given) const { return rest ? *restMapping : given; }
 };
 
-// Each vertex of a mesh as a root (its first corner), for the uv method's lookups.
+// Each vertex of a mesh as a root (its first corner), for the uv method's lookups and a reach's facing.
 std::vector<StrandRoot> vertexRoots(const ScalpMesh& mesh) {
     std::vector<StrandRoot> roots(mesh.pointCount());
     for (std::size_t f = 0; f < mesh.triangleCount(); ++f) {
@@ -2333,7 +2334,7 @@ std::vector<float> projectVertexMap(const std::vector<float>& values, int channe
     const ProjectionPose pose(given);
     const ScalpMapping& mapping = pose.mapping(given);
     const std::vector<Vec3f>& points = pose.rest ? to.restPoints() : to.points();
-    const std::vector<StrandRoot> roots = mapping.method() == TransferMethod::UV ? vertexRoots(to) : std::vector<StrandRoot>();
+    const std::vector<StrandRoot> roots = mapping.method() == TransferMethod::UV || mapping.options().reach > 0.0f ? vertexRoots(to) : std::vector<StrandRoot>();
     std::vector<float> out(points.size() * n, 0.0f);
     parallelFor(0, points.size(), [&](std::size_t i) {
         const SurfacePoint sp = mapping.back(points[i], roots.empty() ? StrandRoot{} : roots[i]);

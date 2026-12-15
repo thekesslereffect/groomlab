@@ -519,6 +519,12 @@ public:
                                                 "big pieces (instances, scales) that a thinned preview would leave bald. "
                                                 "A scatter making 250 strands or fewer is never thinned anyway"})
                 .adv(),
+            notAnimatable({"scalpShare", 1.0, "The share of the scalp the density map leaves for hair, when the hair is "
+                                              "a patch of a much bigger mesh (a groom placed by hand sets it): the "
+                                              "preview and the nodes reading its strands (Clump) are then sized by the "
+                                              "patch, not by the whole mesh. No hair moves", "fraction"})
+                .range(0, 1)
+                .adv(),
             notAnimatable({"guideRadius", 0.0, "Only within this distance of a guide's root (the guides input, every level of "
                                                "its groups: primaries and their children): fur along drawn guides, a "
                                                "patch, a stripe. 0, or nothing connected to guides: the whole scalp", "length"})
@@ -634,7 +640,8 @@ public:
         const auto columns = static_cast<std::size_t>(params().getInt("gridColumns"));
         if (grid && !surface.hasUVs()) throw GraphError("Scatter: the uvGrid layout needs the scalp's UVs");
         // How many strands the scatter makes at most: the grid's cells, else the area's.
-        const double strandsMade = grid ? static_cast<double>(rows) * static_cast<double>(columns) : surface.restTotalArea() * density;
+        const double share = std::clamp(params().getDouble("scalpShare"), 0.0, 1.0);
+        const double strandsMade = (grid ? static_cast<double>(rows) * static_cast<double>(columns) : surface.restTotalArea() * density) * share;
         // Around the guides only: roots farther than guideRadius from every guide root (on the rest
         // scalp) drop, like a density map that is 1 near the guides and 0 elsewhere.
         const float guideRadius = static_cast<float>(params().getDouble("guideRadius"));
@@ -824,45 +831,45 @@ public:
                 std::int32_t face;
             };
             ProfilePhases placing("scatter.place.sample");
-            std::vector<Sample> samples;
-            samples.reserve(static_cast<std::size_t>(surface.restTotalArea() * density * (needEven ? 1.0f : emitted) * 1.1) + 16);
-
+            // Run by run of faces, side by side, each root tried as it is drawn: a patch of a big mesh
+            // holds its own roots alone, not every one the mesh would have.
+            constexpr std::size_t kRuns = 512;
+            const std::size_t faces = surface.triangleCount(), runs = std::min(faces, kRuns);
+            std::vector<std::vector<Sample>> samplesOf(runs);
+            std::vector<std::vector<StrandRoot>> rootsIn(runs);
             const std::uint64_t seedHash = hash64(seed);
-            for (std::size_t f = 0; f < surface.triangleCount(); ++f) {
-                const std::uint64_t faceHash = hashCombine(seedHash, f);
-                const double expected = surface.restTriangleArea(f) * density;  // rest: same strands every frame
-                if (!(expected > 0.0)) continue;  // none (or not a number)
-                const std::uint64_t count = faceSampleCount(expected, faceHash);
-                for (std::uint64_t k = 0; k < count; ++k) {
-                    const std::uint64_t id = hashCombine(faceHash, k);
-                    // Relaxed, every root (the preview's are taken after); else those it holds.
-                    if (needEven || keepAtDensity(id, emitted)) samples.push_back({id, static_cast<std::int32_t>(f)});
+            parallelFor(0, runs, [&](std::size_t run) {
+                for (std::size_t f = faces * run / runs; f < faces * (run + 1) / runs; ++f) {
+                    const std::uint64_t faceHash = hashCombine(seedHash, f);
+                    const double expected = surface.restTriangleArea(f) * density;  // rest: same strands every frame
+                    if (!(expected > 0.0)) continue;  // none (or not a number)
+                    const std::uint64_t count = faceSampleCount(expected, faceHash);
+                    for (std::uint64_t k = 0; k < count; ++k) {
+                        const Sample s{hashCombine(faceHash, k), static_cast<std::int32_t>(f)};
+                        // Relaxed, every root (the preview's are taken after); else those it holds.
+                        if (!needEven && !keepAtDensity(s.id, emitted)) continue;
+                        const StrandRoot root = sampleRoot(s.id, s.face);
+                        if (!densityField.isConstant() && density > 0.0) {
+                            const float p = densityField.atCageRoot(root) / static_cast<float>(density);
+                            if (!(unitFloat(hashCombine(s.id, 0xD3A5)) < p)) continue;
+                        }
+                        if (aroundGuides && !nearGuides(surface.restPositionOr(root, surface.position(root)))) continue;
+                        samplesOf[run].push_back(s);
+                        rootsIn[run].push_back(root);
+                    }
                 }
-            }
-
+            }, 1);
             placing.next("scatter.place.keep");
-            std::vector<StrandRoot> roots(samples.size());
-            std::vector<char> keep(samples.size(), 1);
-            parallelFor(0, samples.size(), [&](std::size_t i) {
-                const Sample& s = samples[i];
-                roots[i] = sampleRoot(s.id, s.face);
-                if (!densityField.isConstant() && density > 0.0) {
-                    const float p = densityField.atCageRoot(roots[i]) / static_cast<float>(density);
-                    keep[i] = unitFloat(hashCombine(s.id, 0xD3A5)) < p ? 1 : 0;
-                }
-                if (keep[i] && aroundGuides && !nearGuides(surface.restPositionOr(roots[i], surface.position(roots[i])))) {
-                    keep[i] = 0;
-                }
-            });
-            std::size_t kept = 0;
-            for (std::size_t i = 0; i < samples.size(); ++i) {
-                if (!keep[i]) continue;
-                samples[kept] = samples[i];
-                roots[kept] = roots[i];
-                ++kept;
+            std::size_t total = 0;
+            for (const auto& run : samplesOf) total += run.size();
+            std::vector<Sample> samples;
+            std::vector<StrandRoot> roots;
+            samples.reserve(total);
+            roots.reserve(total);
+            for (std::size_t run = 0; run < runs; ++run) {  // (in the faces' order)
+                samples.insert(samples.end(), samplesOf[run].begin(), samplesOf[run].end());
+                roots.insert(roots.end(), rootsIn[run].begin(), rootsIn[run].end());
             }
-            samples.resize(kept);
-            roots.resize(kept);
 
             placing.next("scatter.place.relax");
             auto placed = std::make_shared<Placed>();

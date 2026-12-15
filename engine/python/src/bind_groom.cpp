@@ -27,6 +27,7 @@
 #include "groomlab/instances.h"
 #include "groomlab/lod.h"
 #include "groomlab/parts.h"
+#include "groomlab/patch_placement.h"
 #include "groomlab/paths.h"
 #include "groomlab/png.h"
 #include "groomlab/ptex.h"
@@ -409,6 +410,47 @@ void bindGroom(py::module_& m) {
         },
         py::arg("hair_lo"), py::arg("hair_hi"), py::arg("scalp_lo"), py::arg("scalp_hi"), py::arg("up_axis") = std::string("Y"),
         py::arg("fov") = 35.0f, "The camera of an asset's picture: (eye, target, up).");
+    py::class_<PatchAnchor>(m, "PatchAnchor", "Where a groom is held while it is placed by hand (groomlab/patch_placement.h).")
+        .def(py::init([](const Vec3f& point, const Vec3f& normal, float radius, bool patch) { return PatchAnchor{point, normal, radius, patch}; }),
+             py::arg("point"), py::arg("normal"), py::arg("radius"), py::arg("patch") = true)
+        .def_readonly("point", &PatchAnchor::point)
+        .def_readonly("normal", &PatchAnchor::normal)
+        .def_readonly("radius", &PatchAnchor::radius)
+        .def_readonly("patch", &PatchAnchor::patch);
+    py::class_<PatchPlacer>(m, "PatchPlacer", "The placing of a groom by hand, gesture by gesture (groomlab/patch_placement.h).")
+        .def(py::init<const PatchAnchor&>(), py::arg("anchor"))
+        .def("hover", &PatchPlacer::hover, py::arg("point"), py::arg("normal"))
+        .def("press",
+             [](PatchPlacer& p, const std::string& how, float x, float y) {
+                 if (how != "move" && how != "turn" && how != "size") throw py::value_error("press: move, turn or size");
+                 p.press(how == "turn" ? PatchPlacer::Drag::Turn : how == "size" ? PatchPlacer::Drag::Size : PatchPlacer::Drag::Move, x, y);
+             },
+             py::arg("how"), py::arg("x"), py::arg("y"))
+        .def("drag",
+             [](PatchPlacer& p, float x, float y, const std::optional<Vec3f>& point, const std::optional<Vec3f>& normal) {
+                 return p.drag(x, y, point ? &*point : nullptr, normal ? &*normal : nullptr);
+             },
+             py::arg("x"), py::arg("y"), py::arg("point") = py::none(), py::arg("normal") = py::none())
+        .def("release", &PatchPlacer::release)
+        .def_property_readonly("on_mesh", &PatchPlacer::onMesh)
+        .def_property("down", &PatchPlacer::down, &PatchPlacer::setDown)
+        .def_property("turn", &PatchPlacer::turn, &PatchPlacer::setTurn)
+        .def_property("size", &PatchPlacer::size, &PatchPlacer::setSize)
+        .def_property_readonly("anchor", &PatchPlacer::anchor)
+        .def("pose", &PatchPlacer::pose);
+    m.def("library_anchor", [](const std::string& path, const std::string& upAxis) { return groomAssetAnchor(readGroomFiles(path), upAxis); },
+          py::arg("path"), py::arg("up_axis") = std::string("Y"), "Where the grooms of a file are held while they are placed by hand.");
+    m.def("facing_over_patch", &facingOverPatch, py::arg("mesh"), py::arg("at"), py::arg("radius"),
+          "The way out of the mesh over a patch of `radius` round a SurfacePoint: what PatchPlacer.hover and drag take.");
+    m.def("mirrored_pose", &mirroredPose, py::arg("pose"), py::arg("anchor"), py::arg("mesh"),
+          "The pose of a groom's mirrored copy on the other side of the mesh.");
+    m.def("similarity_matrix", [](const Similarity& s) {
+        const std::array<double, 16> a = similarityMatrix(s);
+        return std::vector<double>(a.begin(), a.end());
+    }, py::arg("similarity"), "A 4x4 matrix for row vectors, row by row (Maya's).");
+    m.def("write_mirrored_groom_file", &writeMirroredGroomFile, py::arg("path"), py::arg("mirrored"),
+          "Every groom of the file mirrored across x = 0 into another file. Returns the warnings.");
+    m.def("mirrored_side_name", &mirroredSideName, py::arg("name"), "brow_L -> brow_R, brow -> brow_mirrored.");
     m.def("merge_groom_files_json", &mergeGroomFilesJson, py::arg("existing"), py::arg("written"));
     m.def("groom_files_from_json", &groomFilesFromJson, py::arg("text"), py::arg("base_dir") = std::string{});
     m.def("convert_up_axis", &convertUpAxis, py::arg("file"), py::arg("up_axis"),

@@ -36,6 +36,7 @@
 #include "scalp_maps_cmd.h"
 #include "pen_pressure.h"
 #include "maya_inputs.h"
+#include "place_groom_tool.h"
 #include "place_scales_tool.h"
 #include "reference_tool.h"
 #include "select_tool.h"
@@ -220,6 +221,8 @@ PLUGIN_EXPORT MStatus initializePlugin(MObject obj) {
     CHECK_MSTATUS_AND_RETURN_IT(status);
     status = plugin.registerContextCommand(groomlab::maya::PlaceScalesContextCmd::kName,
                                            groomlab::maya::PlaceScalesContextCmd::creator);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    status = plugin.registerContextCommand(groomlab::maya::PlaceGroomContextCmd::kName, groomlab::maya::PlaceGroomContextCmd::creator);
     CHECK_MSTATUS_AND_RETURN_IT(status);
     status = plugin.registerCommand(groomlab::maya::CameraSolveCmd::kName, groomlab::maya::CameraSolveCmd::creator,
                                     groomlab::maya::CameraSolveCmd::newSyntax);
@@ -414,6 +417,7 @@ PLUGIN_EXPORT MStatus uninitializePlugin(MObject obj) {
     CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterCommand(groomlab::maya::CameraSolveCmd::kName));
     CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterContextCommand(groomlab::maya::ReferenceFlowContextCmd::kName));
     CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterContextCommand(groomlab::maya::PlaceScalesContextCmd::kName));
+    CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterContextCommand(groomlab::maya::PlaceGroomContextCmd::kName));
     CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterContextCommand(GuideSelectContextCmd::kName));
     CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterContextCommand(BrushContextCmd::kName, BrushStrokeCmd::kName));
     CHECK_MSTATUS_AND_RETURN_IT(plugin.deregisterCommand(PartsCmd::kName));

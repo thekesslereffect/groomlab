@@ -12,6 +12,7 @@
 #include <maya/MPxCommand.h>
 #include <maya/MSyntax.h>
 
+#include "groomlab/scalp_paint.h"
 #include "groomlab/transfer.h"
 
 namespace groomlab {
@@ -75,6 +76,7 @@ private:
     // `to`: vertex maps' values replaced, texture maps' images written for `groom` (files in
     // written_) and repointed. Texture files resolve against `sourceNode`. Returns the names
     // projected; each map that could not be is warned about and left as it was.
+    MapProjectionFiles projectionFiles(const MObject& sourceNode, const MDagPath& groom);
     std::vector<std::string> projectMaps(ScalpMaps& maps, const std::set<std::string>& only, const ScalpMapping& mapping,
                                          const MObject& sourceNode, const MDagPath& groom);
     MStatus mapsFromOtherGroom(const MDagPath& groom, const std::string& source, const std::set<std::string>& only,

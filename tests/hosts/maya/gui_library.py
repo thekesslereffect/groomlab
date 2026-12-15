@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """GUI test of the Groom Library (needs a Maya UI session): a groom and a scalp saved from the window
 with pictures of them alone, the viewport back as it was; found by words, tags and kind; added on the
-selected mesh, and on one of another shape through the Transfer Groom window. The library is a folder
+selected mesh, and on one of another shape through the Transfer Groom window; an eyebrow placed by hand with the mouse, mirrored. The library is a folder
 of the test's own. With GROOMLAB_PICTURES_OUT set, the window and the assets' pictures are kept there
 to look at. A suite of the GUI session (gui_runner.py, ctest maya.gui; harness: gui_support.py).
 """
@@ -12,7 +12,7 @@ import tempfile
 
 from maya import cmds
 
-from gui_support import check, finish, persp_panel, process_events, soon
+from gui_support import check, finish, guarded, persp_panel, process_events, soon
 
 state = {}
 
@@ -203,6 +203,189 @@ def add():
     if t is not None:
         t.close()
     w.pick(next(p for p in w.shown_paths() if w.by_path[p].name == "Long Hair"))
+    w.remove()
+    soon(place)
+
+
+def _view(name):
+    """The viewport, its hair as it renders, kept to look at."""
+    from groomlab import hardware2_render
+    out = os.environ.get("GROOMLAB_PICTURES_OUT")
+    if out:
+        for g in cmds.ls(type="groomLabShape"):
+            for attr, value in hardware2_render.GROOM_DISPLAY:
+                cmds.setAttr(g + "." + attr, value, **({"type": "string"} if isinstance(value, str) else {}))
+        cmds.refresh(force=True)
+        cmds.playblast(frame=[1], format="image", compression="png", viewer=False, showOrnaments=False, percent=100,
+                       widthHeight=(900, 700), offScreen=True, forceOverwrite=True,
+                       completeFilename=os.path.join(out, name + ".png").replace("\\", "/"))
+
+
+def _pixel(point):
+    from maya.api import OpenMaya as om
+    from maya.api import OpenMayaUI as omui
+    x, y, _clipped = omui.M3dView.active3dView().worldToView(om.MPoint(*point))
+    return int(x), int(y)
+
+
+def _middle(groom):
+    b = cmds.exactWorldBoundingBox(groom)
+    return [(b[i] + b[i + 3]) / 2 for i in range(3)]
+
+
+def _roots(groom):
+    """The guides' roots, as stored."""
+    from groomlab.guides import get_hierarchy
+    return [g["points"][:3] for g in get_hierarchy(groom)["guides"]]
+
+
+def place():
+    """An eyebrow groomed on one head set down on another with the mouse, mirrored."""
+    import time
+
+    import groomlab
+    import groomlab_core
+    from groomlab import library, library_placing
+    from groomlab.ui import library_window
+    cmds.file(new=True, force=True)
+    persp_panel()
+    w = library_window.window()
+    surface = library_placing.target_surface(groomlab.add_sample("manny"))
+    head = cmds.ls(selection=True, long=True)[0]
+    box = cmds.exactWorldBoundingBox(head)
+    tall, middle = box[4] - box[1], (box[0] + box[3]) / 2
+
+    def skin(x, y):  # (the front of the face, from before it)
+        hit = surface.intersect_ray((middle + x * tall, box[1] + y * tall, box[5] + tall), (0, 0, -1))
+        return hit[0]
+    groom = groomlab.create_groom(head, name="brow_L", fit=True)
+    guides = []
+    for i in range(9):
+        for j in range(3):
+            t = i / 8.0
+            at = skin(0.045 + 0.1 * t, 0.625 + 0.02 * t + 0.008 * j)
+            p, n = at.position, at.normal
+            way = (0.8, 0.5 - 0.7 * t, 0.0)
+            guides.append([[p[k] + (n[k] * 0.12 * (s / 4.0) ** 0.5 + way[k] * 0.25 * s / 4.0) * tall * 0.12 for k in range(3)] for s in range(5)])
+    groomlab.guides_from_points(groom, guides)
+    groomlab.set_param(groom, "scatter", "guideRadius", tall * 0.012)
+    model_graph = groomlab.get_graph(groom, expand_default=True)
+    if not any(c["to"] == "scatter" and c.get("input") == "guides" for c in model_graph["connections"]):
+        model_graph["connections"].append({"from": "guides", "to": "scatter", "input": "guides"})
+        groomlab.set_graph(groom, model_graph)
+    cmds.setAttr(groom + ".previewDensity", 1.0)
+    count = cmds.getAttr(groom + ".outStrandCount")
+    check("an eyebrow of %d hairs (%s)" % (count, groomlab.errors(groom)), count > 100)
+    path = library.save(groom, "Eyebrow").path
+    cmds.file(new=True, force=True)
+    panel = persp_panel()
+    other = cmds.ls(groomlab.add_sample("nika"), long=True)[0]
+    box = cmds.exactWorldBoundingBox(other)
+    camera = cmds.modelEditor(panel, query=True, camera=True)
+    center = [(box[i] + box[i + 3]) / 2 for i in range(3)]
+    cmds.viewPlace(camera, eyePoint=(center[0], box[1] + (box[4] - box[1]) * 0.65, box[5] + 22), lookAt=(center[0], box[1] + (box[4] - box[1]) * 0.65, center[2]))
+    cmds.modelEditor(panel, edit=True, displayAppearance="smoothShaded")
+    w.reload(path)
+    cmds.select(other)
+    process_events(50)
+    w.add()
+    process_events(100)
+    placing = library_placing.active()
+    check("a patch is placed by hand (%s)" % w.status.text(), placing is not None and w.place_card.isVisible())
+    if placing is None:
+        _done()
+        return
+    check("its tool is on", cmds.currentCtx() == library_placing.CONTEXT)
+    check("it can't be added twice", not w.add_button.isEnabled())
+    _view("place_0_start")
+
+    surface = placing.surface
+    tall, middle = box[4] - box[1], center[0]
+
+    def on_face(x, y):
+        return surface.intersect_ray((middle + x * tall, box[1] + y * tall, box[5] + tall), (0, 0, -1))[0].position
+
+    def send(kind, x, y, how=""):
+        cmds.groomLabPlaceGroomCtx(library_placing.CONTEXT, edit=True, debugEvent=("%s %d %d %s" % (kind, x, y, how)).strip())
+    placing.placer.down = False  # (as on a mesh of another shape: it follows the pointer)
+    x, y = _pixel(on_face(0.1, 0.715))
+    began = time.time()
+    for k in range(10):
+        send("hover", x - 20 + 2 * k, y)
+    took = (time.time() - began) * 100.0
+    check("a move takes %.0f ms, shown at %.2f" % (took, placing._share), took < 500.0)
+    send("hover", x, y)
+    shown = placing.sides[0].grooms[0]
+    near = _middle(shown)
+    want = on_face(0.1, 0.715)
+    check("it follows the pointer (%s, the pointer's %s)" % (near, [want[i] for i in range(3)]),
+          sum((near[i] - want[i]) ** 2 for i in range(3)) ** 0.5 < 0.06 * tall)
+    send("press", x, y)
+    send("release", x, y)
+    check("a click sets it down", placing.placer.down)
+    send("press", x, y, "turn")
+    send("drag", x - 20, y, "turn")
+    send("release", x - 20, y, "turn")
+    check("Ctrl+drag turns it, the card follows (%.1f)" % w.place_card.turn.value(), abs(w.place_card.turn.value() - 10.0) < 0.1)
+    size = placing.placer.size
+    send("press", x, y, "size")
+    send("drag", x + 20, y, "size")
+    send("release", x + 20, y, "size")
+    check("Shift+drag sizes it", placing.placer.size > size * 1.05)
+    w.place_card._set("set_turn", 0.0)
+    w.place_card._set("set_size", size)
+    w.place_card.mirror.setChecked(True)
+    process_events(50)
+    check("the tool is still on", placing.tool_on and not w.place_card.again.isVisible())
+    check("its mirrored copy shows", len(placing.sides) == 2)
+    a, b = [_middle(s.grooms[0]) for s in placing.sides]
+    check("on the other side (%s, %s)" % (a, b), abs((a[0] - middle) + (b[0] - middle)) < 0.02 * tall and a[0] * b[0] < 0)
+    _view("place_1_mirrored")
+    _keep("library_place", w)
+    roots = [[[p[i] for i in range(3)] for p in map(pose.apply, _roots(s.grooms[0]))] for s, pose in zip(placing.sides, placing.poses())]
+    w.place_card.done.click()
+    process_events(100)
+    grooms = cmds.ls(type="groomLabShape", long=True)
+    check("done: both brows (%s; %s)" % (grooms, w.status.text()), [g.split("|")[1] for g in grooms] == ["brow_L", "brow_R"])
+    check("the card is closed, the tool away", not w.place_card.isVisible() and cmds.currentCtx() != library_placing.CONTEXT)
+    for g in grooms:
+        cmds.setAttr(g + ".previewDensity", 1.0)
+        n = cmds.getAttr(g + ".outStrandCount")
+        check("%s grows about as many hairs (%d, %d saved; %s)" % (g.split("|")[1], n, count, groomlab.errors(g)),
+              abs(n - count) < 0.4 * count and not groomlab.errors(g))
+    for g, shown in zip(grooms, roots):
+        off = [sum((a[i] - b[i]) ** 2 for i in range(2)) ** 0.5 for a, b in zip(_roots(g), shown)]
+        check("%s: every guide seen from before it stands where it was shown (%.3f at most)" % (g.split("|")[1], max(off)),
+              len(off) == 27 and max(off) < 0.015 * tall)
+    for g, was in zip(grooms, (a, b)):
+        now = _middle(g)
+        check("it lies where it was shown (%s, %s)" % (now, was), sum((now[i] - was[i]) ** 2 for i in range(3)) ** 0.5 < 0.04 * tall)
+    cmds.select(clear=True)
+    _view("place_2_done")
+    cmds.select(other)
+    w.pick(path)
+    w.add()
+    process_events(50)
+    placing = library_placing.active()
+    check("placing again", placing is not None)
+    library_placing.event("cancel")
+    cmds.evalDeferred(guarded(canceled), lowestPriority=True)  # (after the cancel, itself deferred: the tool's callback ends first)
+
+
+def canceled():
+    from groomlab import library_placing
+    from groomlab.ui import library_window
+    w = library_window.window()
+    shown = cmds.ls(type="groomLabShape")
+    check("Esc cancels: nothing left (%s)" % shown, library_placing.active() is None and not w.place_card.isVisible()
+          and len(shown) == 2)
+    soon(end)
+
+
+def end():
+    from groomlab.ui import library_window
+    w = library_window.window()
+    w.pick(next(p for p in w.shown_paths() if w.by_path[p].name == "Eyebrow"))
     w.remove()
     check("removed from the library", [w.by_path[p].name for p in w.shown_paths()] == ["Base Head"])
     job = w._job

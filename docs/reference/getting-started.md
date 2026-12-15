@@ -79,6 +79,9 @@ cmds.setAttr(groom + ".previewDensity", 1.0)
   roots in the viewport whatever the groom's `previewDensity`: for a few big pieces each strand
   carries (feather shafts, scales, leaves) that a 10% preview would leave bald. The shipped
   feather, scale and instance presets set it.
+- **A patch on a big mesh:** `Scatter.scalpShare` (1) is the share of the scalp its density map leaves
+  for hair. The preview's thinning and the heavy-groom note count the whole mesh's strands times it. No
+  hair moves. A groom placed by hand from the Groom Library sets it.
 - **One seed per Scatter:** a strand's ID and root come from the Scatter's `seed`, the scalp
   face and its number on the face, so two Scatters with the same seed grow the same strands.
   The Graph Editor (and `GraphModel.add_node`) gives a new Scatter, Instance, Flyaway or any

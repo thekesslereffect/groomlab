@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: Apache-2.0
+// A groom set down by hand on another mesh (patch_placement.h): where it is held, the placer's
+// gestures and pose, the mirrored copy of a groom, and its hair kept to the patch.
+
+#include <cmath>
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+
+#include "groomlab/flow.h"
+#include "groomlab/graph_io.h"
+#include "groomlab/groom.h"
+#include "groomlab/guide_hierarchy.h"
+#include "groomlab/parts.h"
+#include "groomlab/patch_placement.h"
+#include "groomlab/scalp_paint.h"
+#include "test_helpers.h"
+
+namespace groomlab {
+namespace {
+
+using json = nlohmann::json;
+
+void expectNear(const Vec3f& a, const Vec3f& b, float tolerance) {
+    EXPECT_NEAR(a.x, b.x, tolerance);
+    EXPECT_NEAR(a.y, b.y, tolerance);
+    EXPECT_NEAR(a.z, b.z, tolerance);
+}
+
+// A ball of radius 10 and a brow's hair on its front (+Z), a little up and to +X.
+const MeshPtr& ball() {
+    static const MeshPtr mesh = test::makeSphere(32, 64, 10.0f);
+    return mesh;
+}
+PatchAnchor browAnchor() { return patchAnchor(*ball(), {2, 2, 8.8f}, {5, 3.5f, 10}, "Y"); }
+
+// ---- The anchor ----
+
+TEST(PatchPlacement, AnchorIsHeldOnTheSkinUnderTheHair) {
+    const PatchAnchor a = browAnchor();
+    EXPECT_TRUE(a.patch);
+    EXPECT_NEAR(a.point.length(), 10.0f, 0.1f);
+    EXPECT_NEAR(a.normal.length(), 1.0f, 1e-4f);
+    EXPECT_GT(a.normal.dot(a.point.normalized()), 0.99f);
+    EXPECT_GT(a.point.z, 8.0f);
+    EXPECT_GT(a.point.x, 2.0f);
+}
+
+TEST(PatchPlacement, HairAllRoundIsHeldAtTheTop) {
+    const PatchAnchor y = patchAnchor(*ball(), {-11, -5, -11}, {11, 12, 11}, "Y");
+    EXPECT_FALSE(y.patch);
+    EXPECT_GT(y.normal.y, 0.95f);
+    const PatchAnchor z = patchAnchor(*ball(), {-11, -11, -5}, {11, 11, 12}, "Z");
+    EXPECT_GT(z.normal.z, 0.95f);
+    EXPECT_THROW(patchAnchor(ScalpMesh(), {0, 0, 0}, {1, 1, 1}, "Y"), std::invalid_argument);
+}
+
+// ---- The placer ----
+
+TEST(PatchPlacement, FollowsThePointerUntilItIsSetDown) {
+    PatchPlacer p(browAnchor());
+    EXPECT_FALSE(p.onMesh());
+    p.press(PatchPlacer::Drag::Move, 0, 0);  // off the mesh still: nothing to set down
+    EXPECT_FALSE(p.down());
+    EXPECT_TRUE(p.hover({0, 0, 20}, {0, 0, 1}));
+    expectNear(p.pose().apply(p.anchor().point), {0, 0, 20}, 1e-4f);
+    p.press(PatchPlacer::Drag::Turn, 0, 0);  // the first press only sets it down
+    EXPECT_TRUE(p.down());
+    EXPECT_FALSE(p.drag(50, 0, nullptr, nullptr));
+    EXPECT_EQ(p.turn(), 0.0f);
+    p.release();
+    EXPECT_FALSE(p.hover({5, 0, 20}, {0, 0, 1}));
+    expectNear(p.pose().apply(p.anchor().point), {0, 0, 20}, 1e-4f);
+}
+
+TEST(PatchPlacement, DragsMoveTurnAndSize) {
+    PatchPlacer p(browAnchor());
+    p.hover({0, 0, 20}, {0, 0, 1});
+    p.press(PatchPlacer::Drag::Move, 0, 0);
+    const Vec3f point{20, 0, 0}, normal{2, 0, 0};
+    EXPECT_TRUE(p.drag(10, 0, &point, &normal));
+    p.release();
+    expectNear(p.pose().apply(p.anchor().point), point, 1e-4f);
+    expectNear(p.pose().rotation * p.anchor().normal, {1, 0, 0}, 1e-4f);
+    p.press(PatchPlacer::Drag::Turn, 0, 0);
+    p.drag(-40, 0, nullptr, nullptr);
+    p.release();
+    EXPECT_NEAR(p.turn(), 20.0f, 1e-3f);
+    expectNear(p.pose().rotation * p.anchor().normal, {1, 0, 0}, 1e-4f);  // about the skin's normal
+    p.press(PatchPlacer::Drag::Size, 0, 0);
+    p.drag(100, 0, nullptr, nullptr);
+    EXPECT_GT(p.size(), 1.5f);
+    p.drag(1e6f, 0, nullptr, nullptr);
+    EXPECT_EQ(p.size(), PatchPlacer::kMaxSize);
+    p.release();
+    expectNear(p.pose().apply(p.anchor().point), point, 1e-3f);
+    p.setTurn(270.0f);
+    EXPECT_NEAR(p.turn(), -90.0f, 1e-3f);
+}
+
+TEST(PatchPlacement, MatrixIsThePose) {
+    PatchPlacer p(browAnchor());
+    p.hover({3, 4, 5}, {1, 2, 3});
+    p.setTurn(35.0f);
+    p.setSize(1.7f);
+    const Similarity s = p.pose();
+    const std::array<double, 16> m = similarityMatrix(s);
+    const Vec3f v{1, -2, 0.5f};
+    Vec3f out;
+    for (std::size_t c = 0; c < 3; ++c) {
+        const double value = v.x * m[c] + v.y * m[4 + c] + v.z * m[8 + c] + m[12 + c];
+        (c == 0 ? out.x : c == 1 ? out.y : out.z) = static_cast<float>(value);
+    }
+    expectNear(out, s.apply(v), 1e-3f);
+}
+
+TEST(PatchPlacement, MirroredPoseIsTheMirrorImage) {
+    PatchPlacer p(browAnchor());
+    const Vec3f at = Vec3f{4, 2, 8}.normalized() * 10.0f;
+    p.hover(at, at);
+    p.setTurn(25.0f);
+    p.setSize(1.3f);
+    const Similarity pose = p.pose(), other = mirroredPose(pose, p.anchor(), *ball());
+    EXPECT_EQ(other.scale, pose.scale);
+    // Every point of the mirrored copy lands where the groom's own point does, mirrored.
+    for (const Vec3f& v : {p.anchor().point, p.anchor().point + Vec3f{1, 0, 0}, p.anchor().point + Vec3f{0, 1, 1}}) {
+        expectNear(other.apply(mirrorPoint(v, 0, 0.0f)), mirrorPoint(pose.apply(v), 0, 0.0f), 0.1f);
+    }
+    // A turn, not a reflection.
+    const Mat3f& r = other.rotation;
+    EXPECT_NEAR(r.rows[0].cross(r.rows[1]).dot(r.rows[2]), 1.0f, 1e-3f);
+}
+
+// ---- The mirrored copy ----
+
+GroomFile browFile() {
+    GroomFile file;
+    file.data.scalp = ball();
+    GuideHierarchy h;
+    const GroupId root = h.addGroup("brow");
+    const GroupId locks = h.addGroup("locks", root);
+    for (int i = 0; i < 4; ++i) {
+        const Vec3f base = Vec3f{2.0f + i, 3.0f, 8.0f}.normalized() * 10.0f;
+        std::vector<Vec3f> points;
+        for (int k = 0; k < 5; ++k) points.push_back(base + base.normalized() * (0.2f * k) + Vec3f{0.15f * k * k, 0.05f * k, 0});
+        const GuideId id = h.addGuide(root, points);
+        std::vector<Vec3f> child = points;
+        for (Vec3f& q : child) q = q + Vec3f{0.1f, 0.1f, 0.0f};
+        h.addChildGuide(locks, id, child);
+    }
+    h.evaluate(ball().get());
+    file.data.hierarchyJson = h.toJson();
+    FlowSet flow;
+    FlowPin pin;
+    pin.root = ball()->closestPoint({3, 3, 9}).root;
+    pin.local = Vec3f{0.6f, 0.8f, 0.0f};
+    flow.pins.push_back(pin);
+    FlowSink sink;
+    sink.root = pin.root;
+    sink.angle = 70.0f;
+    flow.sinks.push_back(sink);
+    file.data.flowJson = flow.toJson();
+    file.data.graphJson = R"({"version": 1, "nodes": [
+        {"name": "scalp", "type": "Scalp"}, {"name": "scatter", "type": "Scatter"},
+        {"name": "bend", "type": "Gravity", "params": {"direction": [0.5, -1.0, 0.25]}}, {"name": "output", "type": "Output"}],
+        "connections": [{"from": "scalp", "to": "scatter", "input": "scalp"}, {"from": "scatter", "to": "bend", "input": "strands"},
+        {"from": "bend", "to": "output", "input": "strands"}]})";
+    return file;
+}
+
+Vec3f pinDirection(const ScalpMesh& mesh, const FlowPin& pin) {
+    const auto& t = mesh.triangles()[static_cast<std::size_t>(pin.root.face)];
+    const Vec3f &a = mesh.points()[t[0]], &b = mesh.points()[t[1]], &c = mesh.points()[t[2]];
+    const Vec3f x = (b - a).normalized(), n = (b - a).cross(c - a).normalized();
+    return x * pin.local.x + n.cross(x) * pin.local.y + n * pin.local.z;
+}
+
+TEST(PatchPlacement, MirroredCopyIsTheMirrorImage) {
+    const GroomFile from = browFile();
+    GroomFile to = from;
+    mirrorGroomFile(to);
+    ASSERT_EQ(to.data.scalp->triangleCount(), ball()->triangleCount());
+    const SurfacePoint front = to.data.scalp->closestPoint({-3, 3, 9});
+    EXPECT_GT(front.normal.dot(front.position), 0.0f);  // it faces out still
+
+    GuideHierarchy a = GuideHierarchy::fromJson(from.data.hierarchyJson), b = GuideHierarchy::fromJson(to.data.hierarchyJson);
+    a.evaluate(from.data.scalp.get());
+    b.evaluate(to.data.scalp.get());
+    ASSERT_EQ(a.guides().size(), b.guides().size());
+    for (const HierarchyGuide& g : a.guides()) {
+        const HierarchyGuide* m = b.guide(g.id);
+        ASSERT_NE(m, nullptr);
+        EXPECT_EQ(m->group, g.group);
+        EXPECT_EQ(m->parent, g.parent);
+        ASSERT_EQ(m->points.size(), g.points.size());
+        for (std::size_t i = 0; i < g.points.size(); ++i) expectNear(m->points[i], mirrorPoint(g.points[i], 0, 0.0f), 2e-3f);
+    }
+    const FlowSet fa = FlowSet::fromJson(from.data.flowJson), fb = FlowSet::fromJson(to.data.flowJson);
+    expectNear(to.data.scalp->position(fb.pins[0].root), mirrorPoint(ball()->position(fa.pins[0].root), 0, 0.0f), 1e-4f);
+    expectNear(pinDirection(*to.data.scalp, fb.pins[0]), mirrorVector(pinDirection(*ball(), fa.pins[0]), 0), 1e-4f);
+    EXPECT_EQ(fb.sinks[0].angle, -fa.sinks[0].angle);
+    const json graph = json::parse(to.data.graphJson);
+    EXPECT_FLOAT_EQ(graph["nodes"][2]["params"]["direction"][0].get<float>(), -0.5f);
+    EXPECT_FLOAT_EQ(graph["nodes"][2]["params"]["direction"][1].get<float>(), -1.0f);
+}
+
+TEST(PatchPlacement, MirroredTwiceIsTheGroom) {
+    const GroomFile from = browFile();
+    GroomFile to = from;
+    mirrorGroomFile(to);
+    mirrorGroomFile(to);
+    EXPECT_EQ(to.data.scalp->triangles(), ball()->triangles());
+    GuideHierarchy a = GuideHierarchy::fromJson(from.data.hierarchyJson), b = GuideHierarchy::fromJson(to.data.hierarchyJson);
+    a.evaluate(from.data.scalp.get());
+    b.evaluate(to.data.scalp.get());
+    for (const HierarchyGuide& g : a.guides()) {
+        const HierarchyGuide* m = b.guide(g.id);
+        ASSERT_NE(m, nullptr);
+        for (std::size_t i = 0; i < g.points.size(); ++i) expectNear(m->points[i], g.points[i], 4e-3f);
+    }
+}
+
+TEST(PatchPlacement, MirrorSaysWhatItLeavesOut) {
+    GroomFile file = browFile();
+    file.data.correctivesJson = R"({"frames": [1]})";
+    std::vector<std::string> warnings;
+    mirrorGroomFile(file, &warnings);
+    EXPECT_EQ(warnings.size(), 1u);
+    EXPECT_TRUE(file.data.correctivesJson.empty());
+    GroomFile none;
+    EXPECT_THROW(mirrorGroomFile(none), GroomFileError);
+}
+
+// ---- Hair kept to the patch ----
+
+TEST(PatchPlacement, ReachKeepsMapsToThePatch) {
+    // A small plane set down on a bigger one, its map 1 all over: 1 under it, 0 far from it.
+    const MeshPtr small = test::makePlane(4, 1.0f), big = test::makePlane(40, 10.0f);
+    TransferOptions options;
+    options.method = TransferMethod::Closest;
+    options.reach = 0.3f;
+    const ScalpMapping mapping(*small, *big, options);
+    const std::vector<float> ones(small->pointCount(), 1.0f);
+    const std::vector<float> out = projectVertexMap(ones, 1, mapping);
+    ASSERT_EQ(out.size(), big->pointCount());
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const Vec3f& p = big->points()[i];
+        const float dx = std::max(0.0f, p.x - 1.0f), dz = std::max(0.0f, p.z - 1.0f);
+        const float d = std::sqrt(dx * dx + dz * dz);
+        if (d < 0.29f) EXPECT_FLOAT_EQ(out[i], 1.0f) << p.x << " " << p.z;
+        if (d > 0.31f) EXPECT_FLOAT_EQ(out[i], 0.0f) << p.x << " " << p.z;
+    }
+}
+
+TEST(PatchPlacement, GraphKeptToAMap) {
+    // A free density takes the map; one something drives already is thinned after its Scatter.
+    const json free = json::parse(graphKeptToMap("", kPatchMap));
+    bool fed = false;
+    for (const json& c : free["connections"]) fed = fed || (c["to"] == "scatter" && c["input"] == "density" && c["from"] == "patch");
+    EXPECT_TRUE(fed);
+    const json driven = json::parse(graphKeptToMap(free.dump(), "other"));
+    int culls = 0, fromCull = 0;
+    for (const json& n : driven["nodes"]) culls += n["type"] == "Cull";
+    for (const json& c : driven["connections"]) fromCull += c["from"] == "otherEdge";
+    EXPECT_EQ(culls, 1);
+    EXPECT_EQ(fromCull, 1);
+    EXPECT_NO_THROW(loadGraphJson(driven.dump()));
+    // One that reads a projected map is kept by it.
+    EXPECT_EQ(graphKeptToMap(free.dump(), "other", {kPatchMap}), free.dump());
+    const std::string none = R"({"version":1,"nodes":[{"name":"output","type":"Output"}],"connections":[]})";
+    EXPECT_EQ(graphKeptToMap(none, kPatchMap), none);
+}
+
+TEST(PatchPlacement, ClumpsKeepTheirSizeOnABiggerScalp) {
+    const std::string graph = R"({"version":1,"nodes":[{"name":"a","type":"Clump","params":{"count":100}},
+        {"name":"b","type":"Clump","params":{"clumpBy":"size","count":100}}],"connections":[]})";
+    const json out = json::parse(graphForScalpArea(graph, 4.0));
+    EXPECT_EQ(out["nodes"][0]["params"]["count"], 400);
+    EXPECT_EQ(out["nodes"][1]["params"]["count"], 100);
+    EXPECT_EQ(graphForScalpArea(graph, 1.0), graph);
+    const json scattered = json::parse(graphForScalpArea("", 4.0));
+    for (const json& n : scattered["nodes"]) {
+        if (n["type"] == "Scatter") EXPECT_DOUBLE_EQ(n["params"]["scalpShare"].get<double>(), 0.25);
+    }
+}
+
+TEST(PatchPlacement, PlacedGroomIsKeptToThePatch) {
+    const MeshPtr small = test::makePlane(4, 1.0f), fine = test::makePlane(40, 10.0f);
+    const TransferOptions options = patchTransferOptions(0.5f, {0, 1, 0});
+    ScalpMaps maps;
+    const json graph = json::parse(keepGroomToPatch("", maps, {}, ScalpMapping(*small, *fine, options), 0.5f, {}));
+    ASSERT_EQ(maps.maps.count(kPatchMap), 1u);
+    EXPECT_EQ(maps.maps[kPatchMap].kind, "vertices");
+    EXPECT_EQ(maps.maps[kPatchMap].values.size(), fine->pointCount());
+    EXPECT_EQ(graph["nodes"].back()["type"], "Map");
+    for (const json& n : graph["nodes"]) {
+        if (n["type"] == "Scatter") EXPECT_NEAR(n["params"]["scalpShare"].get<double>(), 0.01, 1e-6);
+    }
+
+    // Faces bigger than the patch: an image, where there are UVs; said where there are none.
+    const MeshPtr coarse = test::makePlane(2, 10.0f);
+    auto unwrapped = std::make_shared<ScalpMesh>(coarse->points(), coarse->triangles());
+    std::vector<ScalpMesh::UV> uvs;
+    for (const auto& t : coarse->triangles()) {
+        for (const std::int32_t v : t) uvs.push_back({coarse->points()[static_cast<std::size_t>(v)].x / 10.0f, coarse->points()[static_cast<std::size_t>(v)].z / 10.0f});
+    }
+    unwrapped->setCornerUVs(uvs);
+    std::vector<Vec3f> moved = small->points();
+    for (Vec3f& p : moved) p = p + Vec3f{2, 0, 2};
+    const ScalpMesh patch = small->withPoints(moved);
+    MapProjectionFiles files;
+    int written = 0;
+    files.write = [&](const std::string&, const TexturePaint&) { return ++written, std::string("patch.png"); };
+    maps = {};
+    std::vector<std::string> warnings;
+    keepGroomToPatch("", maps, {}, ScalpMapping(patch, *unwrapped, options), 0.5f, files, &warnings);
+    EXPECT_EQ(written, 1);
+    EXPECT_EQ(maps.maps[kPatchMap].kind, "texture");
+    EXPECT_TRUE(warnings.empty());
+    maps = {};
+    keepGroomToPatch("", maps, {}, ScalpMapping(patch, *coarse, options), 0.5f, files, &warnings);
+    EXPECT_EQ(warnings.size(), 1u);
+
+    // The same mesh all over: nothing to keep it from.
+    maps = {};
+    EXPECT_EQ(keepGroomToPatch("", maps, {}, ScalpMapping(*small, *small, options), 0.5f, files), "");
+    EXPECT_TRUE(maps.maps.empty());
+}
+
+TEST(PatchPlacement, ReachStopsAtTheOtherSide) {
+    const MeshPtr top = test::makePlane(4, 1.0f);
+    std::vector<ScalpMesh::Triangle> turned = top->triangles();
+    for (ScalpMesh::Triangle& t : turned) std::swap(t[0], t[1]);
+    std::vector<Vec3f> lower = top->points();
+    for (Vec3f& p : lower) p.y = -0.05f;
+    const ScalpMesh under(lower, turned);
+    TransferOptions options;
+    options.reach = 0.2f;
+    for (const float v : projectVertexMap(std::vector<float>(top->pointCount(), 1.0f), 1, ScalpMapping(*top, under, options))) EXPECT_EQ(v, 0.0f);
+}
+
+TEST(PatchPlacement, AHollowDoesNotTipThePatch) {
+    // A small dent beside the middle of a flat sheet: steep at the one point, the patch faces up still.
+    const MeshPtr flat = test::makePlane(40, 10.0f);
+    std::vector<Vec3f> points = flat->points();
+    for (Vec3f& p : points) {
+        const float d = (p - Vec3f{5.5f, 0, 5}).length();
+        if (d < 1.0f) p.y -= 1.0f - d;
+    }
+    const ScalpMesh dented = flat->withPoints(points);
+    const SurfacePoint at = dented.closestPoint({5, -0.5f, 5});
+    ASSERT_LT(at.normal.normalized().y, 0.85f);
+    EXPECT_GT(facingOverPatch(dented, at, 3.0f).y, 0.99f);
+}
+
+TEST(PatchPlacement, LaidStraightDown) {
+    // A patch above a steep slope: each point lands under itself, not at the closest point beside it.
+    const MeshPtr flat = test::makePlane(4, 1.0f);
+    const MeshPtr base = test::makePlane(8, 4.0f);
+    std::vector<Vec3f> slope = base->points();
+    for (Vec3f& p : slope) p = Vec3f{p.x - 1.5f, (p.x - 2.0f) * 1.5f, p.z - 1.5f};
+    const ScalpMesh hill = base->withPoints(slope);
+    const TransferOptions options = patchTransferOptions(1.5f, {0, 1, 0});
+    const ScalpMapping mapping(*flat, hill, options);
+    for (const Vec3f& p : flat->points()) {
+        const SurfacePoint at = mapping.onto(p);
+        EXPECT_NEAR(at.position.x, p.x, 1e-3f);
+        EXPECT_NEAR(at.position.z, p.z, 1e-3f);
+        EXPECT_NEAR(at.position.y, (p.x - 0.5f) * 1.5f, 1e-3f);
+    }
+    // ... and the maps come down the same way: 1 right under the patch, 0 beside it.
+    const std::vector<float> under = projectVertexMap(std::vector<float>(flat->pointCount(), 1.0f), 1, mapping);
+    for (std::size_t i = 0; i < under.size(); ++i) {
+        const Vec3f& p = hill.points()[i];
+        if (p.x > 0.01f && p.x < 0.99f && p.z > 0.01f && p.z < 0.99f) EXPECT_FLOAT_EQ(under[i], 1.0f);
+        if (p.x < -0.01f || p.x > 1.01f || p.z < -0.01f || p.z > 1.01f) EXPECT_FLOAT_EQ(under[i], 0.0f);
+    }
+}
+
+TEST(PatchPlacement, AssetAnchorReadsTheGuides) {
+    const PatchAnchor a = groomAssetAnchor({browFile()}, "Y");
+    EXPECT_TRUE(a.patch);
+    EXPECT_GT(a.point.x, 2.0f);
+    EXPECT_GT(a.point.z, 6.0f);
+    GroomFile sheet;
+    sheet.data.scalp = test::makePlane(4, 1.0f);
+    const PatchAnchor s = groomAssetAnchor({sheet}, "Y");
+    EXPECT_TRUE(s.patch);  // a piece of skin, whatever grows on it
+    EXPECT_GT(s.normal.y, 0.99f);
+    GroomFile head;
+    head.data.scalp = ball();
+    EXPECT_FALSE(groomAssetAnchor({head}, "Y").patch);
+    EXPECT_THROW(groomAssetAnchor({GroomFile()}, "Y"), std::invalid_argument);
+}
+
+TEST(PatchPlacement, OtherSidesNames) {
+    EXPECT_EQ(mirroredSideName("brow_L"), "brow_R");
+    EXPECT_EQ(mirroredSideName("R_brow"), "L_brow");
+    EXPECT_EQ(mirroredSideName("leftBrow"), "rightBrow");
+    EXPECT_EQ(mirroredSideName("browRight"), "browLeft");
+    EXPECT_EQ(mirroredSideName("brow"), "brow_mirrored");
+}
+
+}  // namespace
+}  // namespace groomlab

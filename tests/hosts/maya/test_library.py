@@ -144,6 +144,108 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(made["placement"], "markers")
         self.assertEqual(len(made["meshes"]), 1)  # on its own scalp, for the Transfer Groom window
 
+    # ---- Placed by hand
+
+    def brow(self, name="brow_L"):
+        """A brow on the front of a ball, to its +x: guides on a patch, the density painted there alone."""
+        head = ball("browHead")
+        groom = groomlab.create_groom(head, name=name, fit=True)
+        guides = []
+        for i in range(5):
+            for j in range(2):
+                p = [2.0 + i * 0.8, 2.5 + j * 0.6, 9.0]
+                n = sum(c * c for c in p) ** 0.5
+                base = [c / n * 9.75 for c in p]
+                guides.append([[base[k] + p[k] / n * 0.15 * t + (0.25 * t if k == 0 else 0.0) for k in range(3)] for t in range(5)])
+        groomlab.guides_from_points(groom, guides)
+        groomlab.add_map(groom, "area", 0.0, kind="vertices")
+        maps = json.loads(cmds.getAttr(groom + ".scalpMaps"))
+        points = cmds.xform(head + ".vtx[*]", query=True, translation=True, worldSpace=True)
+        entry = maps["area"]
+        entry["values"] = [1.0 if points[i * 3] > 0.5 and points[i * 3 + 2] > 4.0 and 0.0 < points[i * 3 + 1] < 6.0 else 0.0
+                           for i in range(len(points) // 3)]
+        cmds.setAttr(groom + ".scalpMaps", json.dumps(maps), type="string")
+        groomlab.use_map(groom, "scatter", "density", "area", kind="vertices")
+        self.assertGreater(strands(groom), 50)
+        return groom
+
+    def test_a_patch_is_placed_by_hand(self):
+        from groomlab import library_placing
+        new_scene("patch")
+        groom = self.brow()
+        count, box = strands(groom), cmds.exactWorldBoundingBox(groom)
+        path = library.save(groom, "Brow").path
+        self.assertIsNone(library_placing.by_hand(path, "browHead"))  # (its own mesh: as it was)
+        new_scene("patch2")
+        target = cmds.polySphere(name="body", radius=30.0, subdivisionsX=60, subdivisionsY=40)[0]
+        anchor = library_placing.by_hand(path, target)
+        self.assertIsNotNone(anchor)
+        made = library_placing.place(path, target, point=(10, 5, 27), size=1.5, mirror=True)
+        self.assertEqual((made["placement"], len(made["grooms"])), ("hand", 2))
+        self.assertEqual([g.split("|")[1] for g in cmds.ls(made["grooms"], long=True)], ["brow_L", "brow_R"])
+        self.assertEqual(len(cmds.ls(type="mesh", noIntermediate=True)), 1)  # (their own scalps are gone)
+        left, right = [cmds.exactWorldBoundingBox(g) for g in made["grooms"]]
+        for g in made["grooms"]:
+            self.assertEqual(groomlab.errors(g), [])
+            self.assertLess(abs(strands(g) - count), 0.35 * count, "%d strands, %d saved" % (strands(g), count))
+        # At the point, half as big again, and the other the mirror image of it.
+        self.assertLess(abs((left[0] + left[3]) / 2 - 10), 4.0)
+        self.assertLess(abs((left[3] - left[0]) / (box[3] - box[0]) - 1.5), 0.5)
+        self.assertLess(abs(left[0] + right[3]), 1.0)
+        self.assertLess(abs(left[4] - right[4]), 1.0)
+        new_scene("patch3")
+        target = ball("body2", 30.0)
+        nodes = set(cmds.ls(long=True))
+        library_placing.place(path, target, point=(10, 5, 27), mirror=True)
+        cmds.undo()  # one step
+        self.assertEqual(set(cmds.ls(long=True)), nodes)
+
+    def test_placing_shows_the_groom_and_leaves_nothing(self):
+        from groomlab import library_placing
+        new_scene("placing")
+        path = library.save(self.brow(), "Brow").path
+        new_scene("placing2")
+        target = ball("other", 12.0)
+        cmds.select(target)
+        cmds.file(modified=False)
+        nodes = set(cmds.ls(long=True))
+        ended = []
+        placing = library_placing.start(path, target, ended=ended.append)
+        self.assertTrue(placing.placer.down)  # (a head alike: where it lay on its own)
+        self.assertAlmostEqual(placing.placer.size, 1.2, places=2)
+        shown = placing.sides[0].grooms[0]
+        before = cmds.exactWorldBoundingBox(shown)
+        placing.put((-6, 8, 6))
+        after = cmds.exactWorldBoundingBox(shown)
+        self.assertLess(after[0], before[0] - 3.0)
+        placing.set_turn(90)
+        placing.set_mirror(True)
+        self.assertEqual(len(placing.sides), 2)
+        placing.cancel()
+        self.assertEqual(ended, [None])
+        self.assertIsNone(library_placing.active())
+        self.assertEqual(set(cmds.ls(long=True)), nodes)
+        self.assertEqual(cmds.ls(selection=True), [target])
+        self.assertFalse(cmds.file(query=True, modified=True))
+
+    def test_a_piece_of_skin_grows_hair_there_alone(self):
+        from groomlab import library_placing
+        new_scene("skin")
+        skin = cmds.polyPlane(name="skin", width=4, height=2, subdivisionsX=8, subdivisionsY=4)[0]
+        groom = groom_on(skin, "tuft")
+        count = strands(groom)
+        path = library.save(groom, "Tuft").path
+        new_scene("skin2")
+        target = cmds.polySphere(name="body", radius=30.0, subdivisionsX=80, subdivisionsY=60)[0]
+        self.assertIsNotNone(library_placing.by_hand(path, target))
+        made = library_placing.place(path, target, point=(0, 30, 0.5))
+        groom = made["grooms"][0]
+        self.assertEqual(groomlab.errors(groom), [])
+        self.assertIn("patch", groomlab.list_maps(groom))
+        box = cmds.exactWorldBoundingBox(groom)
+        self.assertLess(box[3] - box[0], 14.0)  # (not all over the ball)
+        self.assertGreater(strands(groom), 0.5 * count)
+
     def test_several_grooms_share_their_scalp(self):
         new_scene("several")
         head = ball()
