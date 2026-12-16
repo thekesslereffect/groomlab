@@ -108,7 +108,6 @@ BINDINGS = {
     "library.saveScalp": ("groomlab.library_do", {"what": "saveScalp"}),
     "library.add": ("groomlab.library_do", {"what": "add"}),
     "library.addOwnScalp": ("groomlab.library_do", {"what": "addOwnScalp"}),
-    "library.placeByHand": ("groomlab.library_do", {"what": "placeByHand"}),
     "library.linked": ("groomlab.library_do", {"what": "linked"}),
     "library.update": ("groomlab.library_do", {"what": "update"}),
     "library.updateAll": ("groomlab.library_do", {"what": "updateAll"}),

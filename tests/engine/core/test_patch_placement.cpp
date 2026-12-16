@@ -11,10 +11,12 @@
 #include "groomlab/graph_io.h"
 #include "groomlab/groom.h"
 #include "groomlab/groom_placing.h"
+#include "groomlab/groom_transfer.h"
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/parts.h"
 #include "groomlab/patch_placement.h"
 #include "groomlab/scalp_paint.h"
+#include "groomlab/subdivision.h"
 #include "test_helpers.h"
 
 namespace groomlab {
@@ -203,6 +205,57 @@ TEST(PatchPlacement, MirroredCopyIsTheMirrorImage) {
     const json graph = json::parse(to.data.graphJson);
     EXPECT_FLOAT_EQ(graph["nodes"][2]["params"]["direction"][0].get<float>(), -0.5f);
     EXPECT_FLOAT_EQ(graph["nodes"][2]["params"]["direction"][1].get<float>(), -1.0f);
+}
+
+// A scalp drawn smooth: the guides are rooted on it refined, whose faces are not the file's scalp's.
+// Wherever the groom is set down they come along, read on the scalp refined or as it is.
+TEST(PatchPlacement, GuidesOnASmoothedScalpComeAlong) {
+    GroomFile file = browFile();
+    GuideHierarchy smooth = GuideHierarchy::fromJson(file.data.hierarchyJson);
+    smooth.evaluate(subdivideScalp(ball(), 2).get());
+    file.data.hierarchyJson = smooth.toJson();
+    EXPECT_EQ(rootedSubdivision(smooth, *ball()), 2);
+
+    Similarity pose;
+    pose.scale = 1.5f;
+    pose.translation = {3, 60, -4};
+    GroomFile there = file;
+    poseGroomFile(there, pose);
+    for (const int levels : {0, 2}) {
+        GuideHierarchy h = GuideHierarchy::fromJson(there.data.hierarchyJson);
+        h.setScale(static_cast<float>(groomFileScale(there.data)));
+        h.evaluate(subdivideScalp(there.data.scalp, levels).get());
+        for (const HierarchyGuide& g : smooth.guides()) {
+            const HierarchyGuide* m = h.guide(g.id);
+            ASSERT_NE(m, nullptr);
+            expectNear(m->points.front(), pose.apply(g.points.front()), 0.1f);
+            expectNear(m->points.back(), pose.apply(g.points.back()), 0.1f);
+        }
+    }
+
+    // The scalp alone moved (Maya's transform on it), the text as it was: the move starts where they are now.
+    std::vector<Vec3f> points = ball()->points();
+    for (Vec3f& p : points) p = p + Vec3f{0, 60, 0};
+    const ScalpMesh lifted = ball()->withPoints(points);
+    const GroomTransferTexts moved = transferGroomTexts(file.data.hierarchyJson, {}, {}, ScalpMapping(lifted, lifted, TransferOptions{}), 1.0);
+    GuideHierarchy h = GuideHierarchy::fromJson(moved.hierarchyJson);
+    h.evaluate(&lifted);
+    for (const HierarchyGuide& g : smooth.guides()) expectNear(h.guide(g.id)->points.front(), g.points.front() + Vec3f{0, 60, 0}, 0.1f);
+
+    GroomFile mirrored = file;
+    auto drawn = std::make_shared<ScalpMesh>(*ball());
+    drawn->setRenderSubdivision(2, "smooth mesh preview");
+    drawn->setPolygons(std::vector<std::int32_t>(ball()->triangleCount(), 1));
+    mirrored.data.scalp = drawn;
+    mirrorGroomFile(mirrored);
+    EXPECT_EQ(mirrored.data.scalp->renderSubdivision(), 2);  // (drawn smooth as well, or they would be left behind)
+    EXPECT_EQ(mirrored.data.scalp->polygons(), drawn->polygons());
+    h = GuideHierarchy::fromJson(mirrored.data.hierarchyJson);
+    EXPECT_EQ(rootedSubdivision(h, *mirrored.data.scalp), 2);
+    h.evaluate(subdivideScalp(mirrored.data.scalp, 2).get());
+    for (const HierarchyGuide& g : smooth.guides()) {
+        expectNear(h.guide(g.id)->points.back(), mirrorPoint(g.points.back(), 0, 0.0f), 0.02f);
+    }
 }
 
 TEST(PatchPlacement, MirroredTwiceIsTheGroom) {

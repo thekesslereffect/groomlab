@@ -169,6 +169,36 @@ class LibraryTest(unittest.TestCase):
         self.assertGreater(strands(groom), 50)
         return groom
 
+    def test_guides_on_a_smoothed_scalp_are_placed_with_the_hair(self):
+        """A scalp drawn smooth (the 3 key): the guides are rooted on it refined, and were left where the
+        groom was made when it was set down somewhere else."""
+        from groomlab import library_placing
+        from groomlab.guides import get_hierarchy
+        new_scene("smooth")
+        groom = self.brow()
+        cmds.setAttr("browHeadShape.displaySmoothMesh", 2)
+        strands(groom)
+        groomlab.resample_guides(groom, 6)  # (any edit of them)
+        faces = cmds.polyEvaluate("browHead", triangle=True)
+        self.assertGreater(max(g["root"][0] for g in get_hierarchy(groom)["guides"]), faces)  # (the refined one's)
+        path = library.save(groom, "Smooth Brow").path
+        new_scene("smooth2")
+        target = cmds.polySphere(name="body", radius=30.0, subdivisionsX=60, subdivisionsY=40)[0]
+        cmds.move(0, 200, 0, target)
+        cmds.makeIdentity(target, apply=True, translate=True)
+        made = library_placing.place(path, target, point=(10, 205, 27))["grooms"][0]
+        for guide in get_hierarchy(made)["guides"]:
+            self.assertLess(max(abs(a - b) for a, b in zip(guide["points"][:3], (10, 205, 27))), 6.0)
+        # Both sides are shown where they are then put: Maya splits the mirrored scalp's quads its own way.
+        placing = library_placing.start(path, target)
+        placing.put((10, 205, 27))
+        placing.set_mirror(True)
+        middle = lambda g: [sum(cmds.exactWorldBoundingBox(g)[k::3]) / 2 for k in range(3)]
+        shown = [middle(side.grooms[0]) for side in placing.sides]
+        self.assertEqual(len(shown), 2)
+        for was, groom in zip(shown, placing.finish()["grooms"]):
+            self.assertLess(max(abs(a - b) for a, b in zip(was, middle(groom))), 3.0)
+
     def test_a_patch_is_placed_by_hand(self):
         from groomlab import library_placing
         new_scene("patch")

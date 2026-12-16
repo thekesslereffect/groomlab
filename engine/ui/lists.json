@@ -73,7 +73,6 @@
       "context": [
         "library.add",
         {"id": "library.addOwnScalp", "needs": ["asset.groom"]},
-        {"id": "library.placeByHand", "needs": ["asset.groom"]},
         {"id": "library.matchPoints", "needs": ["asset.groom"]},
         "-",
         {"id": "library.update", "needs": ["asset.update"]},
@@ -123,6 +122,7 @@
       "added": "Added {name}", "addedOn": "Added {name} on {mesh}", "addedBoth": "Added {name} on {mesh}, both sides",
       "addedScalp": "Added {name}: GroomLab > Create Groom from Selection starts a groom on it",
       "addedFitted": "Added {name}, fitted to {mesh}. Not quite right? Undo, then right-click > {again}",
+      "addedFittedPick": "Added {name}, fitted to {mesh}. Not quite right? Undo, {own}, then Transfer Groom",
       "otherShape": "{mesh} has another shape than {name}'s scalp: click the same points on both, then Transfer",
       "otherShapePick": "{mesh} has another shape than {name}'s scalp: pick how the hair moves over",
       "matchPoints": "Click the same points on both meshes, then Transfer",

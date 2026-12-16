@@ -445,7 +445,25 @@ public:
         rows_ = cardRows(this, "libraryLinkCard");
         hide();
     }
+    // Rows of the same buttons keep them: a click on this window from another one fills the card between
+    // its press and its release (the window is activated), and a button made anew never gets that click.
     void fill(const std::vector<Row>& rows) {
+        const auto same = [](const Row& a, const Row& b) {
+            return a.bar == b.bar && a.main == b.main &&
+                   std::equal(a.does.begin(), a.does.end(), b.does.begin(), b.does.end(), [](const auto& x, const auto& y) { return x.first == y.first; });
+        };
+        const bool keep = content_ && std::equal(filled_.begin(), filled_.end(), rows.begin(), rows.end(), same);
+        filled_ = rows;
+        if (keep) {
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                texts_[i]->setText(rows[i].text);
+                for (const auto& [id, b] : buttons_[i]) b->setEnabled(rows[i].off.count(id) == 0);
+            }
+            setVisible(!rows.empty());
+            return;
+        }
+        texts_.clear();
+        buttons_.assign(rows.size(), {});
         if (content_) {
             rows_->removeWidget(content_);
             content_->hide();
@@ -457,8 +475,10 @@ public:
         auto* column = new QVBoxLayout(content_);
         column->setContentsMargins(0, 0, 0, 0);
         column->setSpacing(6);
-        for (const Row& row : rows) {
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const Row& row = rows[i];
             QLabel* text = textLine("subheading", true, content_);
+            texts_.push_back(text);
             text->setStyleSheet(QStringLiteral("padding-top: 0px;"));
             text->setText(row.text);
             column->addWidget(text);
@@ -467,13 +487,16 @@ public:
             line->addStretch(1);
             for (const ui::json& entry : ui::Definitions::shipped().get("lists/library/" + row.bar)) {
                 const std::string id = entry.get<std::string>();
-                const auto it = row.does.find(id);
-                if (it == row.does.end()) continue;
+                if (row.does.count(id) == 0) continue;
                 QPushButton* b = button(actionText("label", id), qPrintable(QString::fromStdString(id).replace(QLatin1Char('.'), QLatin1Char('_'))),
                                         content_, id == row.main);
                 b->setToolTip(actionText("tip", id));
                 b->setEnabled(row.off.count(id) == 0);
-                connect(b, &QPushButton::clicked, this, it->second);
+                connect(b, &QPushButton::clicked, this, [this, i, id] {
+                    const std::function<void()> run = filled_[i].does.at(id);  // (a copy: it may fill the card)
+                    run();
+                });
+                buttons_[i][id] = b;
                 line->addWidget(b);
             }
             column->addLayout(line);
@@ -486,6 +509,9 @@ public:
 private:
     QVBoxLayout* rows_ = nullptr;
     QWidget* content_ = nullptr;
+    std::vector<Row> filled_;  // what it shows, and its parts by row
+    std::vector<QLabel*> texts_;
+    std::vector<std::map<std::string, QPushButton*>> buttons_;
 };
 
 // ---- The window ----------------------------------------------------------------------------------
@@ -934,8 +960,8 @@ void LibraryWindow::run(const std::string& id, bool checked, const std::string& 
     using Do = void (LibraryWindow::*)();
     static const std::map<std::string, Do> kDo = {
         {"library.saveGroom", &LibraryWindow::beginSave},     {"library.saveScalp", &LibraryWindow::beginSaveScalp},
-        {"library.placeByHand", &LibraryWindow::place},       {"library.matchPoints", &LibraryWindow::matchPoints},
-        {"library.rename", &LibraryWindow::rename},           {"library.newPicture", &LibraryWindow::newPicture},
+        {"library.matchPoints", &LibraryWindow::matchPoints}, {"library.rename", &LibraryWindow::rename},
+        {"library.newPicture", &LibraryWindow::newPicture},
         {"library.saveOver", &LibraryWindow::saveOver},       {"library.previous", &LibraryWindow::previousVersion},
         {"library.remove", &LibraryWindow::remove},           {"library.addFolder", &LibraryWindow::addFolder},
         {"library.saveOriginal", &LibraryWindow::saveOriginal},

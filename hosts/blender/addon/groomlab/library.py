@@ -215,6 +215,7 @@ def take_picture(path, scalps=(), mesh=None, view=None):
     its render settings and its last render are as they were. Returns the path."""
     scalps = list(scalps)
     source = groom.scene_of(scalps[0] if scalps else mesh)
+    groom.flush()  # (an edit made a moment ago: the view is set by the hair as it is now)
     for s in scalps:
         groom.sync(s)
     meshes = [mesh] if mesh is not None else scalps

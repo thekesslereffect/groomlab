@@ -14,9 +14,11 @@
 #include "groomlab/frames.h"
 #include "groomlab/graph_edit.h"
 #include "groomlab/graph_io.h"
+#include "groomlab/groom_transfer.h"
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/parts.h"
 #include "groomlab/scalp_mirror.h"
+#include "groomlab/subdivision.h"
 
 namespace groomlab {
 
@@ -228,7 +230,7 @@ std::vector<Vec3f> mirroredAll(std::vector<Vec3f> points) {
 }
 
 // A mesh's mirror image, each triangle's first two corners swapped so it faces out (mirrorRoot).
-// Its triangles are its polygons: a polygon's would no longer fan from one corner.
+// Its polygons and render subdivision with it, so it is refined to the mirror image of the same surface.
 std::shared_ptr<ScalpMesh> mirroredMesh(const ScalpMesh& mesh) {
     std::vector<ScalpMesh::Triangle> triangles = mesh.triangles();
     for (ScalpMesh::Triangle& t : triangles) std::swap(t[0], t[1]);
@@ -237,6 +239,8 @@ std::shared_ptr<ScalpMesh> mirroredMesh(const ScalpMesh& mesh) {
         return corners;
     };
     auto out = std::make_shared<ScalpMesh>(mirroredAll(mesh.points()), std::move(triangles));
+    out->setPolygons(mesh.polygons());
+    out->setRenderSubdivision(mesh.renderSubdivision(), mesh.renderSubdivisionFrom());
     if (mesh.hasUVs()) out->setCornerUVs(swapped(mesh.cornerUVs()));
     for (const std::string& name : mesh.colorSetNames()) out->setCornerColors(name, swapped(*mesh.cornerColors(name)));
     if (mesh.hasRest()) out->setRestPoints(mirroredAll(mesh.restPoints()));
@@ -334,7 +338,15 @@ void mirrorGroomFile(GroomFile& file, std::vector<std::string>* warnings) {
         const MeshPtr onto = mirroredMesh(*from);
         if (!d.hierarchyJson.empty()) {
             GuideHierarchy h = GuideHierarchy::fromJson(d.hierarchyJson);
-            h.mirrorOnto(*from, *onto, 0);
+            if (const int levels = rootedSubdivision(h, *from)) {
+                // Rooted on the scalp refined: mirrored there, then rooted on the mirrored scalp refined
+                // the same (the same surface, its faces in another order).
+                const MeshPtr refined = subdivideScalp(from, levels);
+                h.mirrorOnto(*refined, *mirroredMesh(*refined), 0);
+                h.evaluate(subdivideScalp(onto, levels).get());
+            } else {
+                h.mirrorOnto(*from, *onto, 0);
+            }
             d.hierarchyJson = h.toJson();
         }
         if (!d.partsJson.empty()) {

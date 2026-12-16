@@ -216,9 +216,10 @@ TEST_F(AppLibrary, GroomsAndScalpsSavedFoundAndAdded) {
         library->setKind(QStringLiteral("scalp"));
         EXPECT_EQ(library->shownNames(), QStringList{QStringLiteral("Base Head")});
         library->setKind({});
-        library->setTag(QStringLiteral("soft"));
+        part<QToolButton>(library, "libraryTag_soft")->click();
         EXPECT_EQ(library->shownNames(), QStringList{QStringLiteral("Long Curls")});
-        library->setTag({});
+        part<QToolButton>(library, "libraryTag_soft")->click();
+        EXPECT_EQ(library->shownNames().size(), 2);
         ASSERT_TRUE(library->pick(QStringLiteral("Long Curls")));
         library->run("library.favorite");
         library->setKind(QStringLiteral("favorites"));
@@ -378,7 +379,19 @@ TEST_F(AppLibrary, LinkedGroomFollowsItsOriginal) {
     EXPECT_FALSE(library->current()->previous);
     ASSERT_EQ(window.document()->setParam(node, "strength", 0.123), "");
     grab(library, "library_editing");
-    press(library, "library_saveOriginal");
+    // Clicked from another window: this one is activated, and its card filled, between press and release.
+    {
+        QPushButton* save = part<QPushButton>(library, "library_saveOriginal");
+        const QPoint at = save->rect().center();
+        const auto mouse = [&](QEvent::Type type, Qt::MouseButtons held) {
+            QMouseEvent event(type, at, save->mapToGlobal(at), Qt::LeftButton, held, Qt::NoModifier);
+            QCoreApplication::sendEvent(save, &event);
+        };
+        mouse(QEvent::MouseButtonPress, Qt::LeftButton);
+        library->refreshTargets();
+        ASSERT_EQ(part<QPushButton>(library, "library_saveOriginal"), save);
+        mouse(QEvent::MouseButtonRelease, Qt::NoButton);
+    }
     EXPECT_TRUE(library->current()->previous) << library->status().toStdString();
     EXPECT_EQ(library->current()->tags, std::vector<std::string>{"curly"});
     EXPECT_FALSE(window.document()->dirty());
@@ -470,7 +483,7 @@ TEST_F(AppLibrary, EyebrowPlacedByHandAndMirrored) {
     LibraryWindow* library = window.openLibrary();
     ASSERT_TRUE(library->pick(QStringLiteral("Brow")));
     part<QCheckBox>(library, "libraryLinked")->setChecked(true);
-    library->run("library.placeByHand");
+    library->place();
     LibraryPlacing* placing = window.libraryPlacing();
     ASSERT_TRUE(placing) << library->status().toStdString();
     EXPECT_EQ(window.viewport()->tool(), placing);
@@ -536,14 +549,14 @@ TEST_F(AppLibrary, EyebrowPlacedByHandAndMirrored) {
 
     // Cancelled: nothing is added, the tool let go.
     ASSERT_TRUE(library->pick(QStringLiteral("Brow")));
-    library->run("library.placeByHand");
+    library->place();
     ASSERT_TRUE(window.libraryPlacing());
     window.libraryPlacing()->put(at);
     press(library, "libraryPlaceCancel");
     EXPECT_FALSE(window.libraryPlacing());
     EXPECT_EQ(window.groomCount(), 3);
     // With the pointer alone: over the head, pressed, turned with Ctrl, Enter. Alt stays the camera's.
-    library->run("library.placeByHand");
+    library->place();
     ASSERT_TRUE(window.libraryPlacing());
     Viewport* view = window.viewport();
     const auto mouse = [view](QEvent::Type type, const QPointF& to, Qt::MouseButton button, Qt::KeyboardModifiers keys = Qt::NoModifier) {
@@ -574,7 +587,7 @@ TEST_F(AppLibrary, EyebrowPlacedByHandAndMirrored) {
     EXPECT_EQ(window.groomCount(), 4) << window.lastReport().toStdString();
     ASSERT_TRUE(library->pick(QStringLiteral("Brow")));
     // And by closing the library.
-    library->run("library.placeByHand");
+    library->place();
     ASSERT_TRUE(window.libraryPlacing());
     library->close();
     EXPECT_FALSE(window.libraryPlacing());

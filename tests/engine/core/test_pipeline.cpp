@@ -29,12 +29,14 @@
 #include "groomlab/groom.h"
 #include "groomlab/groom_file.h"
 #include "groomlab/groom_session.h"
+#include "groomlab/groom_transfer.h"
 #include "groomlab/hair_color.h"
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/lod.h"
 #include "groomlab/paths.h"
 #include "groomlab/retriangulate.h"
 #include "groomlab/scalp_maps.h"
+#include "groomlab/subdivision.h"
 #include "groomlab/texture.h"
 #include "groomlab/usd_writer.h"
 #include "test_helpers.h"
@@ -332,6 +334,20 @@ TEST(Retriangulate, MayasQuadSplitAndRootsMovedInPlace) {
         EXPECT_LT(std::sqrt((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y) + (p.z - q.z) * (p.z - q.z)), 0.03f) << g;
     }
     EXPECT_GT(changedFaces, 0) << "roots on the other triangles";
+
+    // Guides rooted on the scalp refined (drawn smooth) stay on the refined one of the new split, so
+    // they follow it wherever it is moved.
+    GuideHierarchy smooth;
+    const GuideId guide = smooth.addGuide(smooth.addGroup("guides"), {{0.5f, 0, 0.5f}, {0.5f, 0.3f, 0.5f}});
+    smooth.evaluate(subdivideScalp(meshA, 2).get());
+    moved.hierarchyJson = smooth.toJson();
+    retriangulateGroomData(moved, *meshA, *meshB);
+    GuideHierarchy after = GuideHierarchy::fromJson(moved.hierarchyJson);
+    EXPECT_EQ(rootedSubdivision(after, *meshB), 2);
+    std::vector<Vec3f> lifted = points;
+    for (Vec3f& p : lifted) p.y += 60.0f;
+    after.evaluate(subdivideScalp(std::make_shared<ScalpMesh>(meshB->withPoints(lifted)), 2).get());
+    EXPECT_NEAR(after.guide(guide)->points.back().y, smooth.guide(guide)->points.back().y + 60.0f, 0.03f);
 
     // The polygons again from either split (a host building its mesh: Maya's import, Blender's),
     // each started where Maya's split gives the triangles back.

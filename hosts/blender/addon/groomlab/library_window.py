@@ -316,7 +316,7 @@ def _add(context, own_scalp):
         if not bpy.app.background:
             bpy.ops.groomlab.transfer_groom("INVOKE_DEFAULT", target=target.name)
     elif made["placement"] == "bounds":
-        say(_t("addedFitted", name=name, mesh=target.name, again=definitions.label("library.placeByHand")))
+        say(_t("addedFittedPick", name=name, mesh=target.name, own=definitions.label("library.addOwnScalp")))
     elif target is not None:
         say(_t("addedOn", name=name, mesh=target.name) + (_t("addedLinked") if model.linked else ""))
     else:
@@ -351,17 +351,6 @@ def finish_placing(context):
     placing = library.active()
     if placing is not None and _said(placing.finish, context):
         _push_undo("place from library")
-
-
-def place_by_hand(context):
-    """The picked groom set down on the selected mesh with the mouse, whatever it is."""
-    def run():
-        target = library.target_mesh(context)
-        if target is None:
-            raise ValueError(_t("noTarget"))
-        _object_mode(context)
-        return _place(context, model.asset(), target)
-    return _said(run)
 
 
 def _close_card():
@@ -594,7 +583,6 @@ ACTIONS = {
     "saveScalp": begin_save_scalp,
     "add": add,
     "addOwnScalp": lambda context: add(context, own_scalp=True),
-    "placeByHand": place_by_hand,
     "linked": lambda context: set_linked(not model.linked),
     "update": lambda context: update_links(context, model.behind().get(model.path, [])),
     "updateAll": lambda context: update_links(context),

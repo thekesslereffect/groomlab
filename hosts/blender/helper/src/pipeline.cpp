@@ -1136,7 +1136,8 @@ void moveScalp(Session& s, const json& pose) {
         return s.space.toGroom(out[0], out[1], out[2]);
     };
     const std::string guides = s.groom->storedHierarchy() ? s.groom->data().hierarchyJson : std::string();
-    const MovedScalp out = movedScalp(*s.groom->rawScalp(), guides, s.groom->data().guides, moved);  // every host's
+    const MovedScalp out = movedScalp(*s.groom->rawScalp(), guides, s.groom->data().guides, moved, s.groom->groomScale(),
+                                      s.groom->scaleWithScalp());  // every host's
     if (out.hierarchyJson != guides) s.groom->setHierarchyJson(out.hierarchyJson);
     if (out.guides != s.groom->data().guides) s.groom->setGuides(out.guides);
     s.groom->setScalp(out.scalp);

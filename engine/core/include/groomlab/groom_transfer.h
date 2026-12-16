@@ -21,12 +21,19 @@
 
 namespace groomlab {
 
+class GuideHierarchy;
+
 // The options as every host prepares them: fitting the size while the groom scales with its scalp
 // keeps the guides' lengths (the groom's scale grows them; the mapping only turns them); the
 // markers snapped onto both scalps; the method's need of markers checked (markerRequirement).
 // Throws std::invalid_argument with the reason.
 TransferOptions preparedTransferOptions(TransferOptions options, bool fitSize, bool scaleWithScalp, const ScalpMesh& from,
                                         const ScalpMesh& to);
+
+// The Catmull-Clark levels the guides' roots are on: they may be rooted on `scalp` refined (a Scalp
+// node's subdivision, subdivision.h), whose faces are not the scalp's. 0: the scalp itself, or a mesh
+// that is neither.
+int rootedSubdivision(const GuideHierarchy& hierarchy, const ScalpMesh& scalp);
 
 // A guide hierarchy's text with every guide rooted on `scalp`, the mesh it was made on: guides drawn
 // or given as curves are bound to the scalp when they are first evaluated, and until then the text
@@ -35,15 +42,17 @@ std::string boundHierarchyJson(const std::string& hierarchyJson, const ScalpMesh
 
 // A groom's scalp moved by `moved` (a point to where it goes) and everything that lies on it with it:
 // where a library groom stands before its transfer (set down by hand, or from another object's
-// space). `hierarchyJson` is bound first (boundHierarchyJson) and follows the scalp; the flat
-// guides' points are moved too. The scalp's rest pose goes: its size is the size it lies at.
+// space). The guides of `hierarchyJson` are bound where they were made, on the scalp as they are
+// rooted on it (rootedSubdivision), and follow it, their points too; the flat guides' points are
+// moved as well. The scalp's rest pose goes: its size is the size it lies at. `groomScale`: the scale
+// the groom is shown at before; `scaling`: it grows with the scalp.
 struct MovedScalp {
     MeshPtr scalp;
     std::string hierarchyJson;
     GuidesPtr guides;
 };
 MovedScalp movedScalp(const ScalpMesh& scalp, const std::string& hierarchyJson, const GuidesPtr& guides,
-                      const std::function<Vec3f(const Vec3f&)>& moved);
+                      const std::function<Vec3f(const Vec3f&)>& moved, double groomScale = 1.0, bool scaling = false);
 
 // The groom's texts after the move (empty in, empty out).
 struct GroomTransferTexts {

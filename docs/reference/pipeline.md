@@ -293,8 +293,7 @@ of the document; **Save Scalp...** saves the mesh under Goes on. Added grooms ar
 in the Outliner (remove one there: adding is not an undo step). With no document open, the asset
 starts one.
 
-**Placing by hand** (`patch_placement.h`; **Place by Hand** in the right-click menu starts it for any
-groom). The groom itself is shown on the mesh, at its size, and a card in the window holds the same
+**Placing by hand** (`patch_placement.h`): what **Add to Scene** does with a patch. The groom itself is shown on the mesh, at its size, and a card in the window holds the same
 controls. On a mesh of about the same proportions it starts where it was on its own; on any other it
 follows the pointer until a click sets it down.
 

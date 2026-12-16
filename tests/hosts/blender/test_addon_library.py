@@ -223,6 +223,14 @@ class LibraryTest(unittest.TestCase):
     def param(self, scalp, kind, name):
         return next(n for n in self.graph(scalp)["nodes"] if n["type"] == kind).get("params", {}).get(name)
 
+    @staticmethod
+    def pixels(path):
+        import numpy
+        image = bpy.data.images.load(path, check_existing=False)
+        out = numpy.array(image.pixels[:])
+        bpy.data.images.remove(image)
+        return out
+
     def changed(self, path):
         """The asset's hair clumped less through Edit Original and Save to Library."""
         context = new_scene()
@@ -234,8 +242,17 @@ class LibraryTest(unittest.TestCase):
             self.assertEqual(links.info(s)["state"], "editing")
             node = next(n["name"] for n in self.graph(s)["nodes"] if n["type"] == "Clump")
             process.call("set_param", session=groom.runtime(s).session, node=node, param="strength", value=0.25)
+            groom.mark(s, "eval")  # (as every edit in the add-on does)
+        before = self.pixels(process.call("library_asset", path=path)["picture"])
         done = links.save_original(path)
         self.assertEqual((done["path"], done["previous"]), (path, True))
+        # Its picture is of the hair as it is now, at once; saved again as it is, it stays.
+        after = self.pixels(done["picture"])
+        again = self.pixels(links.save_original(path)["picture"])
+        moved, still = [int((abs(a - b) > 0.15).sum()) for a, b in ((before, after), (after, again))]
+        print("picture: %d values changed, %d when saved again" % (moved, still))
+        self.assertGreater(moved, 2000)
+        self.assertLess(still, 0.2 * moved)
         links.close_original(path)
         self.assertEqual(names(), ["Shown"])
         return done

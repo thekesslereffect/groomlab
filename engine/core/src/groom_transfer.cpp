@@ -10,6 +10,7 @@
 #include "groomlab/guide_set.h"
 #include "groomlab/parts.h"
 #include "groomlab/patch_placement.h"
+#include "groomlab/subdivision.h"
 #include "groomlab/transfer_markers_edit.h"
 
 namespace groomlab {
@@ -23,6 +24,30 @@ TransferOptions preparedTransferOptions(TransferOptions options, bool fitSize, b
     return options;
 }
 
+int rootedSubdivision(const GuideHierarchy& hierarchy, const ScalpMesh& scalp) {
+    const std::uint64_t bound = hierarchy.boundTopology();
+    if (bound == 0 || scalp.triangleCount() == 0 || bound == scalp.topologyHash()) return 0;
+    const MeshPtr cage(MeshPtr(), &scalp);  // (not owned: read here alone)
+    std::size_t triangles = scalp.triangleCount();
+    for (int levels = 1; levels <= kMaxSubdivisionLevels; ++levels) {
+        triangles *= 4;
+        if (triangles > 8000000) break;  // (no scalp is refined so far)
+        if (subdivideScalp(cage, levels)->topologyHash() == bound) return levels;
+    }
+    return 0;
+}
+
+namespace {
+// The guides where they stand on `scalp`, refined as they are rooted (`levels`, rootedSubdivision).
+void evaluateAsRooted(GuideHierarchy& hierarchy, const ScalpMesh& scalp, int levels) {
+    if (levels > 0) {
+        hierarchy.evaluate(subdivideScalp(MeshPtr(MeshPtr(), &scalp), levels).get());
+    } else {
+        hierarchy.evaluate(&scalp);
+    }
+}
+}  // namespace
+
 std::string boundHierarchyJson(const std::string& hierarchyJson, const ScalpMesh& scalp) {
     if (hierarchyJson.empty() || scalp.triangleCount() == 0) return hierarchyJson;
     GuideHierarchy h = GuideHierarchy::fromJson(hierarchyJson);
@@ -34,14 +59,28 @@ std::string boundHierarchyJson(const std::string& hierarchyJson, const ScalpMesh
 }
 
 MovedScalp movedScalp(const ScalpMesh& scalp, const std::string& hierarchyJson, const GuidesPtr& guides,
-                      const std::function<Vec3f(const Vec3f&)>& moved) {
+                      const std::function<Vec3f(const Vec3f&)>& moved, double groomScale, bool scaling) {
     MovedScalp out;
-    out.hierarchyJson = boundHierarchyJson(hierarchyJson, scalp);  // (guides never evaluated yet: they come along)
     std::vector<Vec3f> points = scalp.points();
     for (Vec3f& p : points) p = moved(p);
     auto mesh = std::make_shared<ScalpMesh>(scalp.withPoints(std::move(points)));
     mesh->setRestPoints({});
     out.scalp = mesh;
+    if (!hierarchyJson.empty() && scalp.triangleCount() > 0) {
+        // The guides bound where they were made, then read again where the scalp lies now: their points
+        // come along too, for a host that reads the scalp at another subdivision than they are rooted
+        // on (it keeps the points and roots them anew).
+        GuideHierarchy h = GuideHierarchy::fromJson(hierarchyJson);
+        const int levels = rootedSubdivision(h, scalp);
+        h.setScale(static_cast<float>(groomScale));
+        evaluateAsRooted(h, scalp, levels);
+        const double was = restSurfaceArea(scalp), is = restSurfaceArea(*mesh);
+        if (scaling && was > 0.0 && is > 0.0) h.setScale(static_cast<float>(groomScale * std::sqrt(is / was)));
+        evaluateAsRooted(h, *mesh, levels);
+        out.hierarchyJson = h.toJson();
+    } else {
+        out.hierarchyJson = hierarchyJson;
+    }
     out.guides = guides;
     if (guides && !guides->empty()) {
         auto there = std::make_shared<GuideSet>(*guides);
@@ -59,6 +98,8 @@ GroomTransferTexts transferGroomTexts(const std::string& hierarchyJson, const st
     if (!hierarchyJson.empty()) {
         GuideHierarchy h = GuideHierarchy::fromJson(hierarchyJson);
         h.setScale(static_cast<float>(groomScale));  // moved as shown: the groom keeps its scale
+        // Rooted on the scalp refined: read there first, so they leave from where they stand on it now.
+        if (const int levels = rootedSubdivision(h, mapping.from())) evaluateAsRooted(h, mapping.from(), levels);
         h.transfer(mapping);
         out.guidesMoved = h.guides().size();
         out.hierarchyJson = h.toJson();
@@ -108,7 +149,8 @@ std::vector<std::string> dropVertexMaps(ScalpMaps& maps) {
 void poseGroomFile(GroomFile& file, const Similarity& pose) {
     // 1x on the scalp as it was: a file that names no area is read so, and the pose's size is then its scale.
     if (!(file.data.scaleReference > 0.0)) file.data.scaleReference = restSurfaceArea(*file.data.scalp);
-    const MovedScalp there = movedScalp(*file.data.scalp, file.data.hierarchyJson, file.data.guides, [&pose](const Vec3f& p) { return pose.apply(p); });
+    const MovedScalp there = movedScalp(*file.data.scalp, file.data.hierarchyJson, file.data.guides, [&pose](const Vec3f& p) { return pose.apply(p); },
+                                        groomFileScale(file.data), file.data.scaleSource != ScaleSource::Off);
     file.data.scalp = there.scalp;
     file.data.hierarchyJson = there.hierarchyJson;
     file.data.guides = there.guides;

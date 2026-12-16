@@ -326,21 +326,36 @@ class _LinkCard(QtWidgets.QFrame):
         self.column.setContentsMargins(pad, pad, pad, pad)
         self.column.setSpacing(theme.px(6))
         self.rows, self.buttons = [], {}
+        self._shape, self._texts, self._row_buttons, self._actions = [], [], [], {}
         self.setVisible(False)
 
     def fill(self, rows):
-        """`rows`: [(text, bar, state, actions, the main action's id)]."""
+        """`rows`: [(text, bar, state, actions, the main action's id)]. Rows of the same buttons keep
+        them: a click on this window from another one fills the card between its press and its release (the
+        window is activated), and a button made anew never gets that click."""
+        self._actions = dict(((i, name), fn) for i, row in enumerate(rows) for name, fn in row[3].items())
+        shape = [(bar, sorted(actions), main) for _, bar, _, actions, main in rows]
+        if shape == self._shape:
+            for label, buttons, (text, _, state, _, _) in zip(self._texts, self._row_buttons, rows):
+                label.setText(text)
+                for name, button in buttons.items():
+                    button.setEnabled(name in state)
+            self.setVisible(bool(rows))
+            return
+        self._shape, self._texts, self._row_buttons = shape, [], []
         for row in self.rows:
             self.column.removeWidget(row)
             row.hide()
             row.deleteLater()
         self.rows, self.buttons = [], {}
-        for text, bar, state, actions, main in rows:
+        for i, (text, bar, state, actions, main) in enumerate(rows):
             row = QtWidgets.QWidget()
             lines = QtWidgets.QVBoxLayout(row)
             lines.setContentsMargins(0, 0, 0, 0)
             lines.setSpacing(theme.px(6))
-            lines.addWidget(widgets.small_label(text, role="subheading", wrap=True))
+            self._texts.append(widgets.small_label(text, role="subheading", wrap=True))
+            self._row_buttons.append({})
+            lines.addWidget(self._texts[-1])
             line = QtWidgets.QHBoxLayout()
             line.setSpacing(theme.px(6))
             line.addStretch(1)
@@ -353,9 +368,9 @@ class _LinkCard(QtWidgets.QFrame):
                 button.setEnabled(name in state)
                 if name == main:
                     button.setProperty("role", "primary")
-                button.clicked.connect(lambda _=False, f=actions[name]: f())
+                button.clicked.connect(lambda _=False, key=(i, name): self._actions[key]())
                 line.addWidget(button)
-                self.buttons[name] = button
+                self.buttons[name] = self._row_buttons[-1][name] = button
             lines.addLayout(line)
             self.column.addWidget(row)
             self.rows.append(row)
@@ -507,7 +522,8 @@ class LibraryWindow(QtWidgets.QWidget):
         pills = []
         for tag in tags:
             pill = widgets.chip(tag, _t("tagTip", tag=tag), checked=tag == self.tag, name="libraryTag_" + tag)
-            pill.clicked.connect(lambda on=False, t=tag: self.set_tag(t if on else ""))
+            # (Read off the pill: PySide2 leaves `clicked`'s value out for a callable of defaults alone.)
+            pill.clicked.connect(lambda _=False, p=pill, t=tag: self.set_tag(t if p.isChecked() else ""))
             pills.append(pill)
         self.tag_row = widgets.pill_row(pills)
         self.tag_row.pills = pills
@@ -810,15 +826,6 @@ class LibraryWindow(QtWidgets.QWidget):
             self.say(_t("addedBoth" if placing.mirror else "addedOn", name=placing.asset.name,
                         mesh=_leaf(library._transform(made["target"]))) + (_t("addedLinked") if placing.linked else ""))
 
-    def place_by_hand(self):
-        """The picked groom set down on the selected mesh with the mouse, whatever it is."""
-        def run():
-            asset, target = self.current(), library.target_mesh()
-            if asset is None or not target:
-                raise ValueError(_t("noTarget"))
-            return self._place(asset, target)
-        return self._said(run)
-
     def match_points(self):
         """The asset on its own scalp with the Transfer Groom window open onto the selected mesh."""
         return self._said(self._match_points)
@@ -1041,7 +1048,6 @@ class LibraryWindow(QtWidgets.QWidget):
         "library.saveScalp": lambda self: self._said(self.begin_save_scalp),
         "library.add": lambda self: self.add(),
         "library.addOwnScalp": lambda self: self.add(own_scalp=True),
-        "library.placeByHand": "place_by_hand",
         "library.matchPoints": "match_points",
         "library.linked": lambda self, on=True: self.linked.setChecked(bool(on)),
         "library.update": lambda self: self.update_links(self.behind.get(self.current_path(), [])),

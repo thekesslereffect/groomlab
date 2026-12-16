@@ -558,6 +558,13 @@ MStatus ImportGroomCmd::makeScalp() {
     }
     status = MFnDagNode(shape).findPlug("outMesh", true).setMObject(data);
     if (!status) return status;
+    // Refined as the file's scalp was (smooth mesh preview): the hair and the guides' roots are on
+    // the refined faces, so they lie and follow the mesh as they did.
+    if (m.renderSubdivision() > 0) {
+        MFnDagNode shapeFn(shape);
+        shapeFn.findPlug("smoothLevel", true).setInt(m.renderSubdivision());
+        shapeFn.findPlug("displaySmoothMesh", true).setInt(2);
+    }
     // The default shader, by the modifier too (undone and redone with the nodes).
     MDagPath shapePath;
     MDagPath::getAPathTo(shape, shapePath);

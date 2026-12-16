@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// A groom set down by hand on another mesh (the Groom Library's Place by Hand, every host's):
+// A groom set down by hand on another mesh (what the Groom Library does with a patch, every host's):
 // eyebrows, a beard, a tail, a patch of fur. The host moves the groom's own scalp, hair on it, by
 // the placer's pose() while the pointer moves, so what is seen is the groom itself; setting it down
 // is then a transfer by the closest point from that scalp where it lies (transfer.h), its hair kept

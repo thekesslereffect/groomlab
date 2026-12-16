@@ -69,6 +69,7 @@ public:
     QStringList shownNames() const;
     const GroomAsset* current() const;  // the picked one, null without
     bool pick(const QString& name);
+    void place();  // the picked groom set down with the mouse on target() (what Add does with a patch)
     void setKind(const QString& kind);  // "", "groom", "scalp" or "favorites"
     void setTag(const QString& tag);
     bool setTarget(const QString& name);  // "Goes on"'s choice by its words; false: not one
@@ -99,7 +100,6 @@ private:
     // `what` done, its error said in the window; false when it failed.
     bool tried(const std::function<void()>& what);
     void add(bool ownScalp);
-    void place();
     void matchPoints();
     void beginSave();
     void beginSaveScalp();

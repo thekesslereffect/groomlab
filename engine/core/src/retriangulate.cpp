@@ -7,9 +7,11 @@
 #include <stdexcept>
 
 #include "groomlab/flow.h"
+#include "groomlab/groom_transfer.h"
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/guide_set.h"
 #include "groomlab/parts.h"
+#include "groomlab/subdivision.h"
 #include "groomlab/transfer.h"
 
 namespace groomlab {
@@ -174,7 +176,13 @@ void retriangulateGroomData(GroomData& data, const ScalpMesh& from, const ScalpM
     }
     if (!data.hierarchyJson.empty()) {
         GuideHierarchy h = GuideHierarchy::fromJson(data.hierarchyJson);
-        h.transfer(mapping);
+        if (const int levels = rootedSubdivision(h, from)) {
+            // Rooted on the scalp refined: they stay so, on the new split's refined faces.
+            const MeshPtr was = subdivideScalp(MeshPtr(MeshPtr(), &from), levels), is = subdivideScalp(MeshPtr(MeshPtr(), &to), levels);
+            if (was->topologyHash() != is->topologyHash()) h.transfer(ScalpMapping(*was, *is, options));
+        } else {
+            h.transfer(mapping);
+        }
         data.hierarchyJson = h.toJson();
     }
     if (!data.partsJson.empty()) {

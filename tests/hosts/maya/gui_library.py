@@ -60,6 +60,13 @@ def _colors(path):
     return len(seen), (image.width(), image.height())
 
 
+def _changed(a, b):
+    """How many pixels (every other one each way) differ clearly between two QImages."""
+    channels = (24, 16, 8, 0)
+    return sum(1 for x in range(0, a.width(), 2) for y in range(0, a.height(), 2)
+               if max(abs(((a.pixel(x, y) >> c) & 0xff) - ((b.pixel(x, y) >> c) & 0xff)) for c in channels) > 40)
+
+
 def _brown(path):
     """How many of a picture's pixels are the hair's brown (the meshes are grey)."""
     from groomlab.ui.qt import QtGui
@@ -169,9 +176,13 @@ def find():
     w.set_kind("scalp")
     check("the scalps alone", names() == ["Base Head"])
     w.set_kind("")
-    w.set_tag("long")
-    check("a tag", names() == ["Long Hair"])
-    w.set_tag("")
+    pills = dict((p.text(), p) for p in w.tag_row.pills)
+    pills["long"].click()
+    check("a tag pressed", names() == ["Long Hair"] and pills["long"].isChecked())
+    pills["female"].click()
+    check("another tag instead", len(names()) == 2 and w.tag == "female" and not pills["long"].isChecked())
+    pills["female"].click()
+    check("the tag pressed again shows everything", len(names()) == 2 and not w.tag)
     w.pick(w.shown_paths()[1])
     w.favorite()
     w.set_kind("favorites")
@@ -448,8 +459,33 @@ def link():
     process_events(50)
     check("its original is open: %s" % sorted(w.link_card.buttons), "library.saveOriginal" in w.link_card.buttons and len(library_links.original_grooms(path)) == 1)
     _keep("library_editing", w)
+    import groomlab
+    from groomlab.ui.qt import QtCore, QtGui, QtTest, QtWidgets
+    original = library_links.original_grooms(path)[0]
+    node = next(n["name"] for n in groomlab.get_graph(original, expand_default=True)["nodes"] if n["type"] == "Length")
+    _keep("original_1_before", path=w.by_path[path].picture)
+    before = QtGui.QImage(w.by_path[path].picture)
+    groomlab.set_param(original, node, "keep", 0.35)
+    # Clicked from the viewport: the window is activated, and its card filled, between press and release.
+    button = w.link_card.buttons["library.saveOriginal"]
+    test = QtTest().QTest
+    test.mousePress(button, QtCore.Qt.LeftButton)
+    QtWidgets.QApplication.sendEvent(w, QtCore.QEvent(QtCore.QEvent.ActivationChange))
+    w.refresh_links()
+    check("the button pressed is still there", w.link_card.buttons["library.saveOriginal"] is button)
+    test.mouseRelease(button, QtCore.Qt.LeftButton)
+    process_events(100)
+    check("one click saves", w.by_path[path].previous)
+    _keep("original_2_after", path=w.by_path[path].picture)
+    after = QtGui.QImage(w.by_path[path].picture)
     w.link_card.buttons["library.saveOriginal"].click()
     process_events(100)
+    again = QtGui.QImage(w.by_path[path].picture)
+    moved, still = _changed(before, after), _changed(after, again)
+    check("its picture is of the hair as it is now, at once (%d pixels changed, %d when saved again)" % (moved, still), moved > 1500 and still < 0.2 * moved)
+    shown = w.pixmap(w.by_path[path]).toImage()
+    off, old = [_changed(shown, image.convertToFormat(shown.format())) for image in (again, before)]
+    check("the window shows it (%d pixels off it, %d off the old one)" % (off, old), off < 0.02 * old)
     check("saved back (%s)" % w.status.text(), w.by_path[path].previous and path in w.behind)
     w.link_card.buttons["library.closeOriginal"].click()
     process_events(50)
