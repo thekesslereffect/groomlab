@@ -438,6 +438,7 @@ MStatus ImportGroomCmd::doIt(const MArgList& args) {
             modifier_.newPlugValueString(fn.findPlug("hiddenGuideGroups", true), file.hiddenGuideGroups.c_str());
             modifier_.newPlugValueString(fn.findPlug("braidTubes", true), file.braidTubes.c_str());
             modifier_.newPlugValueBool(fn.findPlug("scalpMapShaded", true), file.scalpMapShaded);  // (issue #179)
+            modifier_.newPlugValueString(fn.findPlug("libraryLink", true), file.link.c_str());  // (groom_link.h)
             // The last transfer's markers, for the next transfer.
             modifier_.newPlugValueString(fn.findPlug("transferMarkers", true),
                                          file.transferMarkers.empty() ? "" : transferMarkersToJson(file.transferMarkers).c_str());

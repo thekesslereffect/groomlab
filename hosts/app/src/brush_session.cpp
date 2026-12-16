@@ -33,7 +33,10 @@ public:
     }
     std::set<std::string> hiddenGroups() override { return document_.hiddenGroups(); }
     std::string mixedView() override { return document_.mixedView(); }
-    void commit(StrokeEdit edit) override { document_.commitStroke(std::move(edit)); }
+    void commit(StrokeEdit edit) override {
+        if (document_.linkRefusal().empty()) document_.commitStroke(std::move(edit));
+        else warn(document_.linkRefusal());
+    }
     // Texture maps paint the document's paints (opened from the files beside the groom, written
     // back after each stroke): the session host's own list stays empty.
     std::shared_ptr<TexturePaint> texturePaint(const std::string& name, int channels, int resolution) override {
@@ -53,6 +56,12 @@ BrushSession::~BrushSession() = default;
 namespace {
 constexpr const char* kFreezeTool = "freeze";
 }  // namespace
+
+bool BrushSession::linked() {
+    if (!document_ || document_->linkRefusal().empty()) return false;
+    error_ = document_->linkRefusal();
+    return true;
+}
 
 void BrushSession::setTool(const std::string& id) {
     stopPlacingScales();  // (a brush picked: Place Scales ends)
@@ -74,6 +83,7 @@ bool BrushSession::startRoots(RootTubeTool::Mode mode) {
         error_ = "no groom open";
         return false;
     }
+    if (linked()) return false;
     if (tool_.stroking()) tool_.cancel(host_.get());
     guard("roots", [&] {
         tool_.settings.setMode("roots");
@@ -93,6 +103,7 @@ bool BrushSession::editRoots(const char* what, const std::function<void(RootTube
         error_ = "no groom open";
         return false;
     }
+    if (linked()) return false;
     guard(what, [&] { fn(tool_.roots(), *host_); });
     refreshRoots();
     return error_.empty();
@@ -175,6 +186,7 @@ bool BrushSession::press(const QPointF& at, float pressure, unsigned modifiers) 
         error_ = host_ ? "no view to brush in" : "no groom open to brush";
         return false;
     }
+    if (linked()) return false;
     const std::array<float, 2> p = port(at);
     if (!placing_.empty()) {
         // Place Scales: its press on the skin under the cursor (Ctrl: removing); off the skin, none.
@@ -244,6 +256,7 @@ bool BrushSession::editLengths(const char* what,
         error_ = "no groom open";
         return false;
     }
+    if (linked()) return false;
     guard(what, [&] { fn(tool_.lengths(), *host_, tool_.settings); });
     return error_.empty();
 }

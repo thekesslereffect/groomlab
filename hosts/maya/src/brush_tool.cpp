@@ -838,6 +838,10 @@ public:
             MGlobal::displayWarning("GroomLab brush: " + c_.groom_.partialPathName() + " is locked (unlock it in the Groom Manager)");
             return false;
         }
+        if (const std::string why = linkRefusal(c_.groom_); !why.empty()) {
+            MGlobal::displayWarning(("GroomLab brush: " + why).c_str());
+            return false;
+        }
         if (!referenceEditAllowed(c_.groom_)) {
             const std::string name = c_.groom_.fullPathName().asChar();
             if (name != c_.warnedReference_) {  // once per groom, not per click

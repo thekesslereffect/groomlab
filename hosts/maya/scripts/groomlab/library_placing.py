@@ -41,9 +41,9 @@ def _up_axis():
 # ---- The grooms of a file on their own scalps ---------------------------------------------------
 
 def _bring(path, fallback, in_place, suffix=""):
-    """Every groom of the file on a mesh made from its own scalp (one for those that share it), at the
+    """Every groom of the file, by its number in it, on a mesh made from its own scalp (one for those that share it), at the
     origin as saved, named as the core's plan names them (`fallback`: one without a name) and
-    `suffix`. Returns (grooms, those meshes' transforms). `in_place`: images read where they are."""
+    `suffix`. Returns ([(number, groom)], those meshes' transforms). `in_place`: images read where they are."""
     from groomlab.files import import_groom
     from groomlab.groom import clear_rest_mesh
     scalps, grooms = {}, []
@@ -54,7 +54,7 @@ def _bring(path, fallback, in_place, suffix=""):
         # Its size is read off the scalp as it lies: the rest pose stays behind when the scalp is moved.
         clear_rest_mesh(groom)
         scalps.setdefault(part.scalp, cmds.ls(_scalp_shape(groom), long=True)[0])
-        grooms.append(groom)
+        grooms.append((part.index, groom))
     return grooms, [_transform(s) for s in dict.fromkeys(scalps.values())]
 
 
@@ -64,7 +64,8 @@ class _Side(object):
     def __init__(self, path, name):
         before = set(cmds.ls(long=True))
         self.path = path
-        self.grooms, self.scalps = _bring(path, name, in_place=True, suffix="_placing")
+        grooms, self.scalps = _bring(path, name, in_place=True, suffix="_placing")
+        self.grooms = [g for _, g in grooms]
         self.nodes = [n for n in cmds.ls(long=True) if n not in before]
         self.density = dict((g, cmds.getAttr(g + ".previewDensity")) for g in self.grooms)
         from maya.api import OpenMaya as om
@@ -102,10 +103,12 @@ class _Side(object):
 
 class Placing(object):
     """The asset at `path` being placed on mesh `target`. `changed` is called after it moved, `ended`
-    with what was made (add()'s dict) or None when it was canceled."""
+    with what was made (add()'s dict) or None when it was canceled. `linked`: the grooms it makes follow
+    the asset (library_links)."""
 
-    def __init__(self, path, target, changed=None, ended=None):
+    def __init__(self, path, target, changed=None, ended=None, linked=False):
         ensure_plugin()
+        self.linked = linked
         self.path = os.path.abspath(path)
         self.asset = groomlab_core.library_asset(self.path)
         self.target = cmds.ls(_shape_of(target, "mesh"), long=True)[0]
@@ -237,7 +240,7 @@ class Placing(object):
         self._drop()
         made = None
         try:
-            made = _settle(self.asset, paths, spots, self.target)
+            made = _settle(self.asset, paths, spots, self.target, self.linked)
         finally:
             self._clean()
             if self.ended:
@@ -282,32 +285,36 @@ class _unmodified(object):
         cmds.file(modified=self.was)
 
 
-def _settle(asset, paths, spots, target):
+def _settle(asset, paths, spots, target, linked=False):
     """Each file's grooms moved to its spot and put on `target`, one undo step."""
+    from groomlab import library_links
     from groomlab.transfer import transfer_groom
     out = {"grooms": [], "meshes": [], "placement": "hand", "target": target}
+    surface = target_surface(target) if linked else None
     with undo_chunk("place from library"):
         for i, (path, spot) in enumerate(zip(paths, spots)):
             grooms, scalps = _bring(path, groomlab_core.mirrored_side_name(asset.name) if i else asset.name, in_place=False)
             for scalp in scalps:
                 cmds.xform(scalp, matrix=groomlab_core.similarity_matrix(spot.pose), worldSpace=True)
-            for groom in grooms:
+            for index, groom in grooms:
                 _own_files(groom, os.path.dirname(asset.path))
                 transfer_groom(groom, target, method="closest", patch=spot.radius, facing=[spot.normal[k] for k in range(3)])
+                if linked:
+                    library_links.set_link(groom, groomlab_core.library_link_by_hand(asset.path, index, spot, surface, i > 0, _up_axis()))
             cmds.delete(scalps)
-            out["grooms"] += grooms
+            out["grooms"] += [g for _, g in grooms]
         cmds.select([_transform(g) for g in out["grooms"]])
     return out
 
 
-def start(path, target, changed=None, ended=None):
+def start(path, target, changed=None, ended=None, linked=False):
     """Starts placing the asset at `path` on mesh `target` with the mouse: it follows the pointer (or
     lies where it lay on its own head, on one alike), a click sets it down, then a drag moves it,
     Ctrl+drag turns it, Shift+drag sizes it, Enter is done and Esc cancels. Returns the Placing."""
     global _active
     if _active is not None:
         _active.cancel()
-    placing = Placing(path, target, changed, ended)
+    placing = Placing(path, target, changed, ended, linked)
     _active = placing
     _watch_scene()
     placing.fit()
@@ -316,12 +323,12 @@ def start(path, target, changed=None, ended=None):
     return placing
 
 
-def place(path, target, point, normal=None, turn=0.0, size=1.0, mirror=False):
+def place(path, target, point, normal=None, turn=0.0, size=1.0, mirror=False, linked=False):
     """The asset at `path` set down on mesh `target` at `point` (world space; the mesh's nearest),
     turned `turn` degrees about the mesh's way out there (counter-clockwise seen from outside), `size` times
-    its own size, with a mirrored copy on the other side with `mirror`: a groom of its own each. One
-    undo step. Returns library.add's dict."""
-    placing = Placing(path, target)
+    its own size, with a mirrored copy on the other side with `mirror`: a groom of its own each, or
+    with `linked` one that follows the asset (library_links). One undo step. Returns library.add's dict."""
+    placing = Placing(path, target, linked=linked)
     try:
         placing.core.mirror = bool(mirror)
         placing.placer.turn, placing.placer.size = turn, size

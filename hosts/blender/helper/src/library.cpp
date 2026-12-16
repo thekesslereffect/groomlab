@@ -8,11 +8,13 @@
 #include <vector>
 
 #include "groomlab/groom_library.h"
+#include "groomlab/groom_link.h"
 #include "groomlab/groom_package.h"
 #include "groomlab/groom_placing.h"
 #include "groomlab/patch_placement.h"
 #include "pipeline.h"
 #include "request.h"
+#include "session.h"
 
 namespace groomlab::helper {
 
@@ -33,7 +35,7 @@ HostSpace spaceFrom(const json& args) {
 
 json assetJson(const GroomAsset& a) {
     return {{"path", a.path}, {"name", a.name}, {"kind", a.kind}, {"tags", a.tags}, {"grooms", a.grooms}, {"picture", a.picture},
-            {"folder", a.folder}, {"ownFolder", a.ownFolder}, {"previous", a.previous}, {"favorite", a.favorite}, {"modified", a.modified}};
+            {"folder", a.folder}, {"ownFolder", a.ownFolder}, {"previous", a.previous}, {"favorite", a.favorite}, {"modified", a.modified}, {"version", a.version}};
 }
 
 std::vector<std::string> strings(const json& args, const char* key) {
@@ -109,6 +111,31 @@ json placingJson(const Placing& p) {
     }
     const PatchPlacer& placer = p.core.placer();
     return {{"down", placer.down()}, {"turn", placer.turn()}, {"size", placer.size()}, {"mirror", p.core.mirror()}, {"spots", spots}};
+}
+
+// The host's matrix (a similarity: 16 numbers in rows) as what it does to the groom's points.
+Similarity poseIn(const json& args, const char* key, const HostSpace& space) {
+    std::vector<double> m;
+    flatten(need(args, key), m, key);
+    if (m.size() != 16) fail("bad_request", std::string("\"") + key + "\" must hold 16 numbers");
+    const auto image = [&](const Vec3f& p) {
+        float h[3];
+        space.toHost(p, h);
+        float out[3];
+        for (std::size_t r = 0; r < 3; ++r) out[r] = static_cast<float>(m[4 * r] * h[0] + m[4 * r + 1] * h[1] + m[4 * r + 2] * h[2] + m[4 * r + 3]);
+        return space.toGroom(out[0], out[1], out[2]);
+    };
+    // (Far apart: the points are float.)
+    const float far = 100.0f;
+    return fitSimilarity({{0, 0, 0}, {far, 0, 0}, {0, far, 0}, {0, 0, far}}, {image({0, 0, 0}), image({far, 0, 0}), image({0, far, 0}), image({0, 0, far})});
+}
+
+json linkJson(const std::string& text, const std::vector<std::string>& dirs) {
+    const GroomLink link = groomLinkFromJson(text);
+    const std::optional<GroomAsset> asset = findLinkedAsset(link, dirs);
+    return {{"state", groomLinkStateName(groomLinkState(link, asset))}, {"name", asset ? asset->name : link.name},
+            {"asset", asset ? asset->path : std::string()}, {"groom", link.groom},
+            {"refusal", link.linked() ? linkedGroomRefusal(link) : std::string()}};
 }
 
 Placing& placingOf(const json& args, LibraryState& state) {
@@ -202,6 +229,63 @@ json run(const std::string& cmd, const json& args, BlockReader& blocks, LibraryS
     if (cmd == "library_mirrored") {  // the asset's mirrored copy, written to `to`
         return {{"warnings", writeMirroredGroomFile(needString(args, "path"), needString(args, "to"))}};
     }
+    // ---- Linked grooms (groom_link.h): the link is its text, kept by the host with the groom ----
+    if (cmd == "library_link") {
+        // {path, index, way, editing}; with `pose` (the asset's points into the mesh's own space) a groom
+        // set down by hand on the mesh given (points, triangles...), `mirrored`: its mirrored copy.
+        const GroomAsset asset = readGroomAsset(needString(args, "path"));
+        const std::vector<GroomFile> grooms = readGroomFiles(asset.path);
+        const int index = static_cast<int>(optNumber(args, "index", 0.0));
+        GroomLink link;
+        if (args.contains("pose") && !args["pose"].is_null()) {
+            const HostSpace space = spaceFrom(args);
+            const bool mirrored = optBool(args, "mirrored", false);
+            Vec3f middle = groomAssetAnchor(grooms, "Y").point;
+            if (mirrored) middle.x = -middle.x;
+            GroomPlacing::Spot spot;
+            spot.pose = poseIn(args, "pose", space);
+            spot.point = spot.pose.apply(middle);
+            link = groomLinkTo(asset, grooms, index, spot, *hostMesh(args, space, blocks), mirrored, "Y");
+        } else {
+            // (The mesh a "bounds" one was fitted to, as it lay: its points given.)
+            const MeshPtr target = args.contains("points") ? hostMesh(args, spaceFrom(args), blocks) : nullptr;
+            link = groomLinkTo(asset, grooms, index, optString(args, "way", "own"), target.get(), "Y");
+            link.editing = optBool(args, "editing", false);
+        }
+        return {{"link", groomLinkToJson(link)}};
+    }
+    if (cmd == "library_link_info") {  // {links: [text...]} -> {links: [{state, name, asset, groom, refusal}...]}
+        const std::vector<std::string> dirs = groomLibraryDirs();
+        json links = json::array();
+        for (const std::string& text : strings(args, "links")) links.push_back(linkJson(text, dirs));
+        return {{"links", links}};
+    }
+    if (cmd == "library_link_update" || cmd == "library_link_moved") {  // the linked groom saved at `path`
+        const std::vector<GroomFile> now = readGroomFiles(needString(args, "path"));
+        const GroomLink link = groomLinkFromJson(now.at(0).link);
+        const std::optional<GroomAsset> asset = findLinkedAsset(link, groomLibraryDirs());
+        if (!asset) fail("not_found", link.name + " is not in the library");
+        if (cmd == "library_link_moved") {
+            // ... once it is moved to the mesh given by `method` (markers: the groom's last transfer's).
+            TransferOptions options;
+            options.method = transferMethodFromName(needString(args, "method"));
+            const HostSpace space = spaceFrom(args);
+            if (args.contains("markers") && !args["markers"].is_null()) {
+                options.markers = transferMarkersIn(args["markers"], space);
+            } else if (usesMarkers(options.method)) {
+                options.markers = now.at(0).transferMarkers;
+            }
+            const MeshPtr to = args.contains("points") ? hostMesh(args, space, blocks) : nullptr;
+            options.keepLengths = optBool(args, "keepLengths", false);
+            options.fitSize = optBool(args, "fitSize", false);
+            return {{"link", groomLinkToJson(movedGroomLink(link, options, *now.at(0).data.scalp, readGroomFiles(asset->path), now.at(0).upAxis, to.get()))}};
+        }
+        // ... as its asset has it now, written to `to`, its images into `masks`, other files into `files`.
+        std::vector<std::string> warnings;
+        const GroomFile updated = updatedLinkedGroom(now.at(0), *asset, needString(args, "masks"), needString(args, "files"), {}, &warnings);
+        writeGroomFiles(needString(args, "to"), {updated});
+        return {{"link", updated.link}, {"warnings", warnings}};
+    }
     if (cmd == "place_begin") {
         const HostSpace space = spaceFrom(args);
         auto placing = std::unique_ptr<Placing>(
@@ -254,11 +338,22 @@ json run(const std::string& cmd, const json& args, BlockReader& blocks, LibraryS
 
 }  // namespace
 
+std::string linkRefusal(const Session& s) {
+    if (s.file.link.empty()) return {};
+    try {
+        const GroomLink link = groomLinkFromJson(s.file.link);
+        return link.linked() ? linkedGroomRefusal(link) : std::string();
+    } catch (const std::invalid_argument&) {  // (no link this GroomLab reads)
+        return {};
+    }
+}
+
 bool isLibraryCommand(const std::string& cmd) {
     static const std::set<std::string> kCommands = {
         "library_list", "library_asset", "library_folders", "library_tags", "library_save_begin", "library_save_finish",
         "library_save_cancel", "library_edit", "library_favorite", "library_previous", "library_remove", "library_picture_path",
-        "library_view", "library_plan", "library_mirrored", "place_begin", "place_event", "place_set", "place_end"};
+        "library_view", "library_plan", "library_mirrored", "library_link", "library_link_info", "library_link_update",
+        "library_link_moved", "place_begin", "place_event", "place_set", "place_end"};
     return kCommands.count(cmd) > 0;
 }
 

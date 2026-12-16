@@ -53,6 +53,7 @@
 #include "param_panel.h"
 #include "viewport.h"
 
+#include "library_window.h"
 #include "groomlab/graph_io.h"
 
 namespace groomlab::app {
@@ -1026,7 +1027,9 @@ void MainWindow::confirmDiscard(const QString& doing, std::function<void()> proc
         if (proceed) proceed();
         return;
     }
-    const QString name = document_->path().empty() ? tr("The new groom") : QFileInfo(QString::fromStdString(document_->path())).fileName();
+    const QString original = libraryOriginal();
+    const QString name = !original.isEmpty() ? libraryWords("original", {{"name", readGroomAsset(original.toStdString()).name}})
+                         : document_->path().empty() ? tr("The new groom") : QFileInfo(QString::fromStdString(document_->path())).fileName();
     host_->showPrompt(tr("Unsaved Changes"), tr("%1 has changes that are not saved. Save them before %2?").arg(name, doing),
                       {{tr("Save"), true,
                         [this, proceed] {
@@ -1360,6 +1363,18 @@ void MainWindow::chooseMesh() {
 
 void MainWindow::save() {
     if (!document_) return;
+    if (!libraryOriginal().isEmpty()) {  // the library's own groom: back where it came from
+        std::vector<std::string> left;
+        try {
+            const GroomAsset saved = saveLibraryOriginal(&left);
+            notify(libraryWords("savedOriginal", {{"name", saved.name}}));
+            for (const std::string& what : left) report(QString::fromStdString(what), false);
+            if (libraryWindow_) libraryWindow_->reload(QString::fromStdString(saved.path));
+        } catch (const std::exception& e) {
+            report(tr("Cannot save to the library: %1").arg(QString::fromUtf8(e.what())));
+        }
+        return;
+    }
     if (document_->path().empty()) {
         saveAs();
         return;

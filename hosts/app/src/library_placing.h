@@ -30,6 +30,7 @@ public:
     std::function<void(bool done)> ended;    // Done or Enter (true), Cancel or Esc; it may delete this
 
     const groomlab::GroomPlacing& placing() const { return placing_; }
+    const std::string& path() const { return path_; }  // the asset's
     bool ready() const { return placing_.placer().onMesh(); }  // it lies somewhere: Done can be pressed
     void setTurn(float degrees);
     void setSize(float size);

@@ -6,7 +6,7 @@
 // other, in a folder of its own, with a small file of what the library shows beside it:
 //
 //   <library folder>/<stem>/<stem>.groom        the groom, or several (hair, brows, lashes)
-//   <library folder>/<stem>/<stem>.asset.json   {"groomlabAsset": 1, "name", "kind", "tags", "grooms"}
+//   <library folder>/<stem>/<stem>.asset.json   {"groomlabAsset": 1, "name", "kind", "tags", "grooms", "version"}
 //   <library folder>/<stem>/<stem>.png          its picture
 //   <library folder>/<stem>/groomlab/<stem>/    the files it reads (groom_package.h), all of them
 //
@@ -42,6 +42,9 @@ struct GroomAsset {
     bool previous = false;            // a version before the last save is kept
     bool favorite = false;
     std::int64_t modified = 0;        // when the groom file was written: a number that grows with time
+    // Another one after every save, the same wherever the library is copied: what a linked groom
+    // compares (groom_link.h). Its name, tags and picture are not in it.
+    std::string version;
 };
 
 // ---- Where assets are ----
@@ -87,7 +90,7 @@ std::string beginGroomAssetSave(const std::string& name, const std::string& dir 
 std::string groomAssetPicturePath(const std::string& groomFile);
 // The groom file written at `staged` made whole (every file its graph reads copied into its folder;
 // what belongs to the scene it came from taken out: the scene's path, search paths, reference
-// photos, and the animation caches) and moved into the library. `over` as it was begun: the asset
+// photos, link to the library, and the animation caches) and moved into the library. `over` as it was begun: the asset
 // there becomes the previous version; its name, tags and picture stay where `info` and `staged`
 // have none. `warnings`: the files that were not there. Throws std::runtime_error, the library
 // left as it was.

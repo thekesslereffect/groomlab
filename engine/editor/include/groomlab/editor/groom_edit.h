@@ -27,6 +27,8 @@
 
 namespace groomlab {
 
+struct GroomFile;
+
 struct GroomEdit {
     // A param's edit: node.name from `before` to `after` (null: the param left out, its
     // default); with `bypass`, the node's bypass (booleans) instead.
@@ -59,6 +61,10 @@ struct GroomEdit {
     // The scalp before and after (the agent tools' Morph to Photos where the groom keeps its own
     // scalp: groomlab-cli's), with `side`.
     std::optional<std::pair<std::shared_ptr<const ScalpMesh>, std::shared_ptr<const ScalpMesh>>> scalp;
+    // What the groom follows in the library before and after (groom_link.h's text: Make Local), with
+    // `side`; the whole groom before and after (a linked groom's update), alone.
+    std::optional<std::pair<std::string, std::string>> link;
+    std::optional<std::pair<std::shared_ptr<const GroomFile>, std::shared_ptr<const GroomFile>>> file;
     // A whole-graph step that only moved things (`whole` too): undone and redone without
     // evaluating.
     bool layout = false;

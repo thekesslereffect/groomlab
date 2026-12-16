@@ -13,8 +13,10 @@
 #include <vector>
 
 #include "groomlab/graph.h"
+#include "groomlab/groom_file.h"
 #include "groomlab/scalp_maps.h"
 #include "groomlab/scalp_mesh.h"
+#include "groomlab/scalp_paint.h"
 #include "groomlab/transfer.h"
 
 namespace groomlab {
@@ -67,5 +69,19 @@ std::optional<TransferredScale> transferredScale(bool scaling, double groomScale
 // A transfer that does not project the maps, every host's: vertex maps cannot fit another scalp,
 // so they go (their names back, sorted); texture maps keep their image on the new scalp's UVs.
 std::vector<std::string> dropVertexMaps(ScalpMaps& maps);
+
+// ---- A whole groom file ----
+// A library groom set down by hand, with its own scalp (the hair on it as it is, as big as the
+// pose makes it): movedScalp's.
+void poseGroomFile(GroomFile& file, const Similarity& pose);
+// The scale a groom of a file is shown at on the scalp it has (GroomSession::groomScale).
+double groomFileScale(const GroomData& data);
+// The groom of `file` moved to `scalp`, shown at `groomScale` before: guides, parts, flow, maps
+// (`maps`: projected through `files`, else the vertex maps go), its hair kept to the patch when the
+// options have a reach, its scale. What cannot follow to other faces goes: the animation caches and
+// the simulation's bakes. The app's transfer and a linked groom's update (groom_link.h). Throws
+// std::exception with the reason, `file` then unchanged.
+void moveGroomFile(GroomFile& file, const ScalpMesh& scalp, const TransferOptions& options, double groomScale, bool maps,
+                   const MapProjectionFiles& files, std::vector<std::string>* warnings = nullptr);
 
 }  // namespace groomlab

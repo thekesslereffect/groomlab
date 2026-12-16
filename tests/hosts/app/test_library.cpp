@@ -24,6 +24,7 @@
 
 #include <gtest/gtest.h>
 
+#include "app_actions.h"
 #include "glass.h"
 #include "groom_document.h"
 #include "groomlab/groom_library.h"
@@ -318,6 +319,136 @@ TEST_F(AppLibrary, FittedToAnotherHead) {
     grab(library, "library_fitted");
 }
 
+// A linked groom: its hair is the library's; its original changed as a document of its own and saved
+// back, the groom updated, that undone, the link cut.
+TEST_F(AppLibrary, LinkedGroomFollowsItsOriginal) {
+    const auto strength = [](GroomDocument& g) {
+        for (const nlohmann::json& n : g.graph()["nodes"]) {
+            if (n["type"] == "Clump") return n["params"]["strength"].get<double>();
+        }
+        return -1.0;
+    };
+    const auto clump = [](GroomDocument& g) {
+        for (const nlohmann::json& n : g.graph()["nodes"]) {
+            if (n["type"] == "Clump") return n["name"].get<std::string>();
+        }
+        return std::string();
+    };
+    {
+        MainWindow window;
+        ASSERT_TRUE(window.addSampleMesh(QStringLiteral("nika")));
+        ASSERT_TRUE(window.applyPreset(QStringLiteral("hair_basics")));
+        save(window.openLibrary(), "Long Curls", "curly");
+    }
+    const QString scene = qs((folder_ / "shot" / "shot.groom").u8string());
+    fs::create_directories(folder_ / "shot");
+    MainWindow window;
+    ASSERT_TRUE(window.addSampleMesh(QStringLiteral("nika")));
+    ASSERT_TRUE(window.saveTo(scene));
+    LibraryWindow* library = window.openLibrary();
+    ASSERT_TRUE(library->pick(QStringLiteral("Long Curls")));
+    EXPECT_FALSE(part<QFrame>(library, "libraryLinkCard")->isVisibleTo(library));
+    part<QCheckBox>(library, "libraryLinked")->setChecked(true);
+    library->run("library.add");
+    ASSERT_EQ(window.groomCount(), 2) << library->status().toStdString();
+    EXPECT_TRUE(library->status().contains(QStringLiteral("linked"))) << library->status().toStdString();
+    ASSERT_EQ(window.libraryLinks().size(), 1u);
+    EXPECT_EQ(window.libraryLinks()[0].state, GroomLinkState::Current);
+    EXPECT_TRUE(part<QFrame>(library, "libraryLinkCard")->isVisibleTo(library));
+    EXPECT_FALSE(part<QPushButton>(library, "library_update")->isEnabled());
+
+    // Its hair is not edited here: not by a param, the graph, a brush or a map.
+    GroomDocument* linked = window.document();
+    const double was = strength(*linked);
+    const std::string node = clump(*linked);
+    EXPECT_NE(linked->setParam(node, "strength", 0.5), "");
+    EXPECT_NE(linked->editGraph("nothing", [](nlohmann::json&) {}), "");
+    EXPECT_NE(linked->editGuides("nothing", [](GuideHierarchy&) {}), "");
+    EXPECT_NE(linked->createMap("density", "vertices", false, 1.0f, 64, {}), "");
+    EXPECT_FALSE(linked->canUndo());
+    EXPECT_EQ(strength(*linked), was);
+    ASSERT_TRUE(window.saveTo(scene));
+
+    // Its original: a document of its own, saved back by Save.
+    press(library, "library_editOriginal");
+    ASSERT_FALSE(window.libraryOriginal().isEmpty()) << window.lastReport().toStdString();
+    EXPECT_EQ(window.groomCount(), 1);
+    EXPECT_TRUE(window.windowTitle().contains(QStringLiteral("Editing Long Curls (library)"))) << window.windowTitle().toStdString();
+    EXPECT_FALSE(window.windowTitle().contains(QLatin1Char('*')));
+    EXPECT_FALSE(library->current()->previous);
+    ASSERT_EQ(window.document()->setParam(node, "strength", 0.123), "");
+    grab(library, "library_editing");
+    press(library, "library_saveOriginal");
+    EXPECT_TRUE(library->current()->previous) << library->status().toStdString();
+    EXPECT_EQ(library->current()->tags, std::vector<std::string>{"curly"});
+    EXPECT_FALSE(window.document()->dirty());
+    EXPECT_FALSE(window.libraryOriginal().isEmpty());  // (to go on with)
+    press(library, "library_closeOriginal");
+    EXPECT_EQ(window.document()->path(), scene.toStdString());  // the document it was opened from
+    ASSERT_EQ(window.groomCount(), 2);
+
+    // The scene has what it had until it is updated.
+    ASSERT_TRUE(window.activateGroom(1));
+    linked = window.document();
+    EXPECT_EQ(strength(*linked), was);
+    EXPECT_EQ(window.libraryLinks().at(0).state, GroomLinkState::Update);
+    ASSERT_TRUE(library->pick(QStringLiteral("Long Curls")));
+    EXPECT_EQ(library->behind(library->current()->path).size(), 1u);
+    grab(library, "library_update");
+    const Vec3f at = middle(roots(*linked));
+    const ui::Bindings edit = AppActions::bindings(window);
+    press(library, "library_update");
+    EXPECT_EQ(window.document(), linked);
+    EXPECT_EQ(strength(*linked), 0.123) << library->status().toStdString();
+    EXPECT_EQ(window.libraryLinks().at(0).state, GroomLinkState::Current);
+    EXPECT_LT((middle(roots(*linked)) - at).length(), 0.01f * size(*linked->file().data.scalp));
+    edit.at("edit.undo").trigger(nlohmann::json(), false);
+    EXPECT_EQ(strength(*linked), was);
+    EXPECT_EQ(window.libraryLinks().at(0).state, GroomLinkState::Update);
+    edit.at("edit.redo").trigger(nlohmann::json(), false);
+    EXPECT_EQ(strength(*linked), 0.123);
+    EXPECT_EQ(window.libraryLinks().at(0).state, GroomLinkState::Current);
+
+    // A groom of its own again, until that is undone.
+    press(library, "library_makeLocal");
+    EXPECT_TRUE(window.libraryLinks().empty());
+    EXPECT_FALSE(part<QFrame>(library, "libraryLinkCard")->isVisibleTo(library));
+    EXPECT_EQ(linked->setParam(node, "strength", 0.4), "");
+    edit.at("edit.undo").trigger(nlohmann::json(), false);
+    edit.at("edit.undo").trigger(nlohmann::json(), false);
+    EXPECT_EQ(window.libraryLinks().size(), 1u);
+    EXPECT_NE(linked->setParam(node, "strength", 0.4), "");
+}
+
+// Fitted to another head and transferred by hand, the link goes along: an update puts it there again.
+TEST_F(AppLibrary, LinkedGroomMovedToAnotherHeadIsUpdatedThere) {
+    MainWindow window;
+    ASSERT_TRUE(window.addSampleMesh(QStringLiteral("nika")));
+    ASSERT_TRUE(window.applyPreset(QStringLiteral("hair_basics")));
+    LibraryWindow* library = window.openLibrary();
+    save(library, "Hair");
+    ASSERT_TRUE(library->current());
+    const QString path = qs(library->current()->path);
+    window.addFromLibrary(path, {}, true);
+    GroomDocument* groom = window.document();
+    MeshPtr head = groom->file().data.scalp;
+    std::vector<Vec3f> points = head->points();
+    for (Vec3f& p : points) p = p * 1.5f + Vec3f{60, 5, 0};
+    TransferOptions options;
+    options.method = TransferMethod::Bounds;
+    options.fitSize = true;
+    const auto bigger = std::make_shared<ScalpMesh>(plainScalp(*head)->withPoints(points));
+    ASSERT_EQ(groom->transferToScalp(bigger, options, true), "");
+    EXPECT_NE(groom->linkRefusal(), "");
+    const std::vector<Vec3f> before = roots(*groom);
+    window.saveGroomsToLibrary({0}, {"Hair", "groom", {}}, {}, path.toStdString(), {}, nullptr);
+    std::vector<std::string> left;
+    EXPECT_EQ(window.updateFromLibrary({}, &left).size(), 1);
+    const std::vector<Vec3f> after = roots(*groom);
+    EXPECT_NEAR(static_cast<double>(after.size()), static_cast<double>(before.size()), 0.02 * static_cast<double>(before.size()));
+    EXPECT_LT((middle(after) - middle(before)).length(), 0.01f * size(*bigger));
+}
+
 TEST_F(AppLibrary, EyebrowPlacedByHandAndMirrored) {
     Vec3f at{0, 0, 0};
     std::size_t hairs = 0;
@@ -338,6 +469,7 @@ TEST_F(AppLibrary, EyebrowPlacedByHandAndMirrored) {
     const float unit = size(*head) / 100.0f;
     LibraryWindow* library = window.openLibrary();
     ASSERT_TRUE(library->pick(QStringLiteral("Brow")));
+    part<QCheckBox>(library, "libraryLinked")->setChecked(true);
     library->run("library.placeByHand");
     LibraryPlacing* placing = window.libraryPlacing();
     ASSERT_TRUE(placing) << library->status().toStdString();
@@ -384,6 +516,23 @@ TEST_F(AppLibrary, EyebrowPlacedByHandAndMirrored) {
     EXPECT_LT(reach(one), 40.0f * unit);
     EXPECT_LT(reach(other), 40.0f * unit);
     for (int g : {1, 2}) EXPECT_EQ(window.groomAt(g)->file().data.scalp->topologyFingerprint(), head->topologyFingerprint());
+
+    // Linked: the brow saved again, both are updated where they were put, each on its side.
+    part<QCheckBox>(library, "libraryLinked")->setChecked(false);
+    ASSERT_EQ(window.libraryLinks().size(), 2u);
+    {
+        MainWindow own;
+        own.addFromLibrary(qs(library->current()->path), {});
+        own.saveGroomsToLibrary({0}, {"Brow", "groom", {}}, {}, library->current()->path, {}, nullptr);
+    }
+    library->run("library.updateAll");
+    for (const auto& [g, was] : {std::make_pair(1, one), std::make_pair(2, other)}) {
+        const std::vector<Vec3f> now = roots(*window.groomAt(g));
+        EXPECT_NEAR(static_cast<double>(now.size()), static_cast<double>(was.size()), 0.05 * static_cast<double>(was.size()));
+        EXPECT_LT((middle(now) - middle(was)).length(), 1.0f * unit) << library->status().toStdString();
+        EXPECT_NEAR(reach(now), reach(was), 2.0f * unit);
+    }
+    for (const LibraryLink& l : window.libraryLinks()) EXPECT_EQ(l.state, GroomLinkState::Current);
 
     // Cancelled: nothing is added, the tool let go.
     ASSERT_TRUE(library->pick(QStringLiteral("Brow")));

@@ -388,6 +388,58 @@ def end():
     w.pick(next(p for p in w.shown_paths() if w.by_path[p].name == "Eyebrow"))
     w.remove()
     check("removed from the library", [w.by_path[p].name for p in w.shown_paths()] == ["Base Head"])
+    soon(link)
+
+
+def link():
+    """A linked groom: added so, its original changed and saved back, updated, made local."""
+    from groomlab import library, library_links
+    from groomlab.ui import library_window
+    from groomlab.groom import create_groom
+    w = library_window.window()
+    cmds.file(new=True, force=True)
+    process_events(50)
+    head = cmds.polySphere(name="linkHead", radius=10)[0]
+    path = library.save(create_groom(head, name="curls", fit=True), "Long Curls").path
+    cmds.delete(cmds.ls(type="groomLabShape"))
+    w.reload(path)
+    cmds.select(head)
+    check("no card without links", not w.link_card.isVisible() and not w.linked.isChecked())
+    w.linked.setChecked(True)
+    made = w.add()
+    process_events(50)
+    groom = cmds.ls(made["grooms"], long=True)[0]
+    check("added linked (%s)" % w.status.text(), library_links.info(groom)["state"] == "current" and w.link_card.isVisible())
+    check("its buttons", w.link_card.buttons["library.makeLocal"].isEnabled() and not w.link_card.buttons["library.update"].isEnabled())
+    w.link_card.buttons["library.editOriginal"].click()
+    process_events(50)
+    check("its original is open: %s" % sorted(w.link_card.buttons), "library.saveOriginal" in w.link_card.buttons and len(library_links.original_grooms(path)) == 1)
+    _keep("library_editing", w)
+    w.link_card.buttons["library.saveOriginal"].click()
+    process_events(100)
+    check("saved back (%s)" % w.status.text(), w.by_path[path].previous and path in w.behind)
+    w.link_card.buttons["library.closeOriginal"].click()
+    process_events(50)
+    check("closed again", cmds.ls(type="groomLabShape", long=True) == [groom])
+    check("with nothing picked it says how many are behind", "library.updateAll" in w.link_card.buttons)
+    _keep("library_behind", w)
+    cmds.select(cmds.listRelatives(groom, parent=True, fullPath=True))
+    w.refresh_target()  # (the selection's script job runs once Maya is idle)
+    process_events(50)
+    check("the groom can be updated", w.link_card.buttons["library.update"].isEnabled())
+    _keep("library_update", w)
+    w.link_card.buttons["library.update"].click()
+    process_events(50)
+    check("updated (%s)" % w.status.text(), library_links.info(groom)["state"] == "current" and not w.behind)
+    w.link_card.buttons["library.makeLocal"].click()
+    process_events(50)
+    check("its own again", library_links.info(groom)["state"] == "" and not w.link_card.isVisible())
+    soon(close)
+
+
+def close():
+    from groomlab.ui import library_window
+    w = library_window.window()
     job = w._job
     w.close()
     process_events(50)

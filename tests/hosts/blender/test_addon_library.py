@@ -23,6 +23,9 @@ import blender_util as bu  # noqa: E402
 pkg, mods = bu.enable()
 groom, process = mods["groom"], mods["process"]
 library = importlib.import_module(bu.MODULE + ".library")
+links = importlib.import_module(bu.MODULE + ".library_links")
+pipeline = importlib.import_module(bu.MODULE + ".pipeline")
+HelperError = importlib.import_module(bu.MODULE + ".helper_client").HelperError
 
 
 def new_scene():
@@ -210,6 +213,130 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(len(placing.sides), 2)
         placing.cancel()
         self.assertEqual((ended, library.active(), names()), ([None], None, before))
+
+
+    # ---- Linked grooms (library_links.py)
+
+    def graph(self, scalp):
+        return process.call("get_graph", session=groom.runtime(scalp).session)["graph"]
+
+    def param(self, scalp, kind, name):
+        return next(n for n in self.graph(scalp)["nodes"] if n["type"] == kind).get("params", {}).get(name)
+
+    def changed(self, path):
+        """The asset's hair clumped less through Edit Original and Save to Library."""
+        context = new_scene()
+        shown = bu.head_object("Shown")
+        scalps = links.edit_original(context, path)
+        self.assertGreater(links._world_box(scalps)[0][0], links._world_box([shown])[1][0])  # (beside it)
+        self.assertEqual(links.edit_original(context, path), scalps)  # (once)
+        for s in scalps:
+            self.assertEqual(links.info(s)["state"], "editing")
+            node = next(n["name"] for n in self.graph(s)["nodes"] if n["type"] == "Clump")
+            process.call("set_param", session=groom.runtime(s).session, node=node, param="strength", value=0.25)
+        done = links.save_original(path)
+        self.assertEqual((done["path"], done["previous"]), (path, True))
+        links.close_original(path)
+        self.assertEqual(names(), ["Shown"])
+        return done
+
+    def test_a_linked_groom_is_updated(self):
+        new_scene()
+        path = library.save([self.hair()], "Long Curls")["path"]
+        context = new_scene()
+        other = bu.head_object("Other")
+        # Another mesh, lying in its own space as an importer leaves a Y up one: fitted upright.
+        turn = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], np.float32)
+        p = np.array([v.co for v in other.data.vertices]) @ turn.T * 1.5
+        mesh = bpy.data.meshes.new("Other")
+        n = len(p)
+        mesh.from_pydata(p[::-1].tolist(), [], [[n - 1 - i for i in f.vertices] for f in other.data.polygons])
+        other.data = mesh
+        other.rotation_euler.x = np.pi / 2
+        context.view_layer.update()
+        made = library.add(context, path, other, linked=True)
+        self.assertEqual((made["placement"], made["grooms"]), ("bounds", [other]))
+        found = links.info(other)
+        self.assertEqual((found["state"], found["name"], found["asset"]), ("current", "Long Curls", path))
+        was = roots(other)
+        blend = os.path.join(tempfile.mkdtemp(prefix="groomlab_links_"), "shot.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=blend)
+
+        self.changed(path)
+        bpy.ops.wm.open_mainfile(filepath=blend)
+        context, other = bpy.context, bpy.data.objects["Other"]
+        groom.ensure(other)
+        self.assertEqual([s for s, _ in links.linked_grooms("update")], [other])
+        self.assertNotEqual(self.param(other, "Clump", "strength"), 0.25)  # (nothing changes until it is asked for)
+        old = links.link_text(other)
+        other.rotation_euler.z = 0.5  # (turned since)
+        context.view_layer.update()
+        report = []
+        self.assertEqual((links.update(context, report=report), report), ([other], []))
+        self.assertEqual(links.info(other)["state"], "current")
+        self.assertEqual(self.param(other, "Clump", "strength"), 0.25)
+        other.rotation_euler.z = 0.0
+        context.view_layer.update()
+        now = roots(other)
+        self.assertLess(abs(len(now) - len(was)), 0.02 * len(was))
+        self.assertLess(np.linalg.norm(now.mean(axis=0) - was.mean(axis=0)), 0.003)  # in the same place
+        # Blender's undo and redo put the link back: the groom goes with it.
+        new = links.link_text(other)
+        for link, state, fraction in ((old, "update", None), (new, "current", 0.25)):
+            other.groomlab_tools.library_link = link
+            links._after_undo()
+            self.assertEqual(links.info(other)["state"], state)
+            (self.assertEqual if fraction else self.assertNotEqual)(self.param(other, "Clump", "strength"), 0.25)
+
+    def test_a_linked_grooms_hair_is_not_edited_here(self):
+        new_scene()
+        path = library.save([self.hair()], "Hair")["path"]
+        scalp = library.add(new_scene(), path, linked=True)["grooms"][0]
+        node = next(n["name"] for n in self.graph(scalp)["nodes"] if n["type"] == "Clump")
+
+        def edit():
+            process.call("set_param", session=groom.ensure(scalp).session, node=node, param="strength", value=0.5)
+        with self.assertRaisesRegex(HelperError, "follows Hair in the library"):
+            edit()
+        links.make_local(scalp)
+        edit()
+        self.assertEqual((links.info(scalp)["state"], self.param(scalp, "Clump", "strength")), ("", 0.5))
+
+    def test_a_patch_set_down_by_hand_is_updated_there(self):
+        new_scene()
+        path = library.save([self.brow()[0]], "Brow_L")["path"]
+        context = new_scene()
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=48, radius=0.15, location=(1.0, 0.0, 0.3))
+        ball = context.active_object
+        made = library.place(context, path, ball, point=(1.05, -0.13, 0.33), size=1.5, mirror=True, linked=True)["grooms"]
+        self.assertEqual([links.info(s)["state"] for s in made], ["current", "current"])
+        was = [roots(s) for s in made]
+        library.save(library.add(context, path)["grooms"], over=path)
+        self.assertEqual(len(links.update(context)), 2)
+        for s, before in zip(made, was):
+            now = roots(s)
+            self.assertLess(np.linalg.norm(now.mean(axis=0) - before.mean(axis=0)), 0.003)
+            self.assertLess(abs(spread(now) / spread(before) - 1.0), 0.05)
+            self.assertLess(abs(len(now) - len(before)), 0.05 * len(before))
+
+    def test_a_transfer_moves_the_link_along(self):
+        new_scene()
+        path = library.save([self.hair()], "Hair")["path"]
+        context = new_scene()
+        scalp = library.add(context, path, linked=True)["grooms"][0]
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=32, radius=0.2)
+        ball = context.active_object
+        pipeline.transfer(scalp, ball, method="bounds", fit_size=True, own=True)
+        self.assertEqual(links.info(ball)["state"], "current")
+        groom.evaluate(ball, groom.ensure(ball))
+        was = roots(ball)
+        library.save(library.add(context, path)["grooms"], over=path)
+        self.assertEqual(links.update(context), [ball])
+        now = roots(ball)
+        self.assertLess(np.linalg.norm(now.mean(axis=0) - was.mean(axis=0)), 0.005)
+        with self.assertRaisesRegex(HelperError, "local"):
+            pipeline.transfer(ball, bu.head_object("Third"), method="bounds", own=True)
+        self.assertEqual(links.info(ball)["state"], "current")
 
 
 if __name__ == "__main__":

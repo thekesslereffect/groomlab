@@ -156,16 +156,22 @@ GroomDocument::GroomDocument(GroomFile file, std::string path) : path_(std::move
     // (The document keys its controls itself, applyControlKeys, a drag between keys showing until the
     // frame changes: the session applies none of its own, as it does for the CLI and Python.)
     session().setControlKeys({});
-    // The groups' own colors and the hidden groups as the file keeps them (Maya's attributes' text).
-    for (const auto& [group, color] : guideGroupColorWords(scene_->file().guideGroupColors)) groupColors_[group] = color;  // (display.h)
-    hiddenGroups_ = parseHiddenGuideGroups(scene_->file().hiddenGuideGroups);
-    braidTubes_ = scene_->file().braidTubes;  // Show Tubes' nodes
-    scalpMapShaded_ = scene_->file().scalpMapShaded;  // the scalp's map lit (issue #179)
+    readMarks();
     // The caches' first frame is where an animated groom opens (Maya opens at the range's start).
     double first = 0.0;
     if (scene_->timeRange(&first, nullptr)) time_ = first;
     adoptBake();
     simBakes_ = scene_->file().simCaches;  // the scene's session reads them already
+    setLink(scene_->file().link);
+}
+
+void GroomDocument::readMarks() {
+    // The groups' own colors and the hidden groups as the file keeps them (Maya's attributes' text).
+    groupColors_.clear();
+    for (const auto& [group, color] : guideGroupColorWords(scene_->file().guideGroupColors)) groupColors_[group] = color;  // (display.h)
+    hiddenGroups_ = parseHiddenGuideGroups(scene_->file().hiddenGuideGroups);
+    braidTubes_ = scene_->file().braidTubes;  // Show Tubes' nodes
+    scalpMapShaded_ = scene_->file().scalpMapShaded;  // the scalp's map lit (issue #179)
 }
 
 // ---- Painted maps -----------------------------------------------------------------------------
@@ -265,6 +271,7 @@ void GroomDocument::commitMaps(const std::string& label, const ScalpMaps& maps) 
 
 std::string GroomDocument::createMap(const std::string& name, const std::string& kind, bool color, float value, int resolution,
                                      const PaintColor& fill) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     // Every host's New Map (the editor's createMap, map_edits.h): a guide layer, a vertex map, or a
     // texture map whose image is written now in the groom's maps folder (a free name), stored
     // relative to the groom; the image's files kept in the step so an undo takes it away.
@@ -295,6 +302,7 @@ std::string GroomDocument::createMap(const std::string& name, const std::string&
 }
 
 std::string GroomDocument::renameMap(const std::string& from, const std::string& to) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     // Every host's rename (the editor's renameMap, map_edits.h): the readers retargeted, a texture
     // map's image following the name (moved, or copied when another map reads it; all or nothing),
     // its file's states kept in the step so an undo puts the image back too.
@@ -657,6 +665,7 @@ std::string GroomDocument::editLayout(const std::string& label, const std::funct
 std::string GroomDocument::editGraph(const std::string& label, const std::function<void(json&)>& edit,
                                      const std::vector<std::pair<std::string, std::string>>& moved,
                                      const std::map<std::string, std::string>& copied) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     commitPreview();
     const json before = graph_;
     try {
@@ -729,6 +738,7 @@ void GroomDocument::setSculptTarget(const std::string& node) { session().setScul
 const std::string& GroomDocument::sculptTarget() const { return session().sculptTarget(); }
 
 std::string GroomDocument::clearSculptEdits(const std::string& node) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     return editStoredText("clear sculpt edits", StrokeField::Sculpts,
                           [&](std::string& text) { text = clearSculptNode(text, node); });
 }
@@ -745,6 +755,7 @@ std::size_t GroomDocument::sculptedGuides(const std::string& node) const {
 
 std::string GroomDocument::paintParam(const std::string& node, const std::string& name, std::string* mapName, const std::string& kind,
                                       bool* made, bool mapNode) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     ParamPaintRequest paint;
     paint.kind = kind;
     paint.mapNode = mapNode;
@@ -753,6 +764,7 @@ std::string GroomDocument::paintParam(const std::string& node, const std::string
 
 std::string GroomDocument::paintParam(const std::string& node, const std::string& name, const ParamPaintRequest& paint,
                                       std::string* mapName, bool* made, std::string* channel) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     if (made) *made = false;
     if (channel) channel->clear();
     // Every host's Paint on a setting (the editor's paintParam, map_edits.h): the map the param
@@ -1866,6 +1878,7 @@ std::string GroomDocument::storedText(StrokeField field) const {
 }
 
 std::string GroomDocument::editStoredText(const std::string& label, StrokeField field, const std::function<void(std::string&)>& edit) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     std::string text = storedText(field);
     const std::string before = text;
     try {
@@ -1896,98 +1909,36 @@ std::string GroomDocument::transferToScalp(MeshPtr scalp, const TransferOptions&
     if (!from || from->triangleCount() == 0) return "the groom has no scalp to move from";
     TransferOptions options = given;
     if (usesMarkers(options.method) && options.markers.empty()) options.markers = transferMarkers();
-    std::unique_ptr<ScalpMapping> mapping;
-    try {
-        // (Every host's: groom_transfer.h; the size fitted keeps the lengths, the markers snapped.)
-        options = preparedTransferOptions(options, options.fitSize, session().scaleWithScalp(), *from, *scalp);
-        mapping = std::make_unique<ScalpMapping>(*from, *scalp, options, warnings);
-    } catch (const std::exception& e) {
-        return e.what();
-    }
     commitPreview();
     GroomFile file = currentFile();
-    if (!options.markers.empty()) file.transferMarkers = options.markers;
-    ScalpMaps projected = session().scalpMaps();
     try {
-        // The guides, parts and flow re-rooted (every host's: groom_transfer.h).
-        const GroomTransferTexts moved = transferGroomTexts(file.data.hierarchyJson, file.data.partsJson, file.data.flowJson, *mapping,
-                                                            session().groomScale(), warnings);
-        file.data.hierarchyJson = moved.hierarchyJson;
-        file.data.partsJson = moved.partsJson;
-        file.data.flowJson = moved.flowJson;
-        // The maps through the same mapping: a texture map's new image beside the groom (the groom saved).
-        if (maps) {
-            MapProjectionFiles files;
-            files.resolve = [this](const std::string& stored) { return resolveMapPath(stored); };
-            const std::string folder = groomFolder("masks");
-            files.write = [this, folder](const std::string& name, const TexturePaint& paint) {
-                std::error_code ec;
-                std::filesystem::create_directories(std::filesystem::u8path(folder), ec);
-                const std::string target = freeFilePath(folder + "/" + name + ".png");  // (a file or a tile set: taken)
-                paint.save(target);
-                // (Not saved yet: its whole path, in the folder the first save takes along.)
-                return path_.empty() ? target : pathFromGroomFolder(target, std::filesystem::u8path(path_).parent_path().u8string());
-            };
-            const std::vector<std::string> names = projectScalpMaps(projected, {}, *mapping, files, warnings);
-            // A groom set down by hand (a reach): its hair kept to where it lies (patch_placement.h, every host's).
-            if (options.reach > 0.0f) {
-                file.data.graphJson = keepGroomToPatch(file.data.graphJson, projected, {names.begin(), names.end()}, *mapping, options.reach,
-                                                       files, warnings);
-            }
-        } else {
-            // Not projected: the vertex maps cannot fit another scalp, so they go; textures stay (every host's).
-            for (const std::string& name : dropVertexMaps(projected)) {
-                if (warnings) warnings->push_back("the vertex map " + name + " was dropped (not projected)");
-            }
-        }
+        // A linked groom: each update moves it so again (or why it can't be moved).
+        if (!linkRefusal_.empty()) file.link = movedLink(options, *from, *scalp);
+        MapProjectionFiles files;
+        files.resolve = [this](const std::string& stored) { return resolveMapPath(stored); };
+        const std::string folder = groomFolder("masks");
+        files.write = [this, folder](const std::string& name, const TexturePaint& paint) {
+            std::error_code ec;
+            std::filesystem::create_directories(std::filesystem::u8path(folder), ec);
+            const std::string target = freeFilePath(folder + "/" + name + ".png");  // (a file or a tile set: taken)
+            paint.save(target);
+            // (Not saved yet: its whole path, in the folder the first save takes along.)
+            return path_.empty() ? target : pathFromGroomFolder(target, std::filesystem::u8path(path_).parent_path().u8string());
+        };
+        moveGroomFile(file, *scalp, options, session().groomScale(), maps, files, warnings);
     } catch (const std::exception& e) {
         return e.what();
-    }
-    // The new scalp with the projected vertex maps as its color sets, as the file keeps them.
-    auto mesh = std::make_shared<ScalpMesh>(scalp->points(), scalp->triangles());
-    if (scalp->hasUVs()) mesh->setCornerUVs(scalp->cornerUVs());
-    mesh->setPolygons(scalp->polygons());  // what Catmull-Clark refines
-    // Scalp Subdivision as it was (the new scalp's own level when the old one had none).
-    if (from->renderSubdivision() > 0) mesh->setRenderSubdivision(from->renderSubdivision(), from->renderSubdivisionFrom());
-    else mesh->setRenderSubdivision(scalp->renderSubdivision(), scalp->renderSubdivisionFrom());
-    for (const std::string& set : scalp->colorSetNames()) {
-        if (const auto* colors = scalp->cornerColors(set)) mesh->setCornerColors(set, *colors);
-    }
-    for (const auto& [name, entry] : projected.maps) {
-        if (entry.kind != "vertices") continue;
-        const std::size_t per = entry.channels == kColorMap ? 4 : 1;
-        if (entry.values.size() != mesh->pointCount() * per) continue;
-        mesh->setCornerColors(name, cornerColorsFromVertexMap(entry.values, *mesh, static_cast<int>(per)));
-    }
-    MapCatalog catalog;
-    for (const auto& [name, info] : file.data.maps) {
-        if (info.kind == "guides") catalog[name] = info;
-    }
-    for (const auto& [name, info] : projected.catalog()) catalog[name] = info;
-    file.data.maps = catalog;
-    file.data.scalp = mesh;
-    file.scalpCache = {};  // another topology: the caches cannot follow
-    file.guideCache = {};
-    file.simCaches.clear();  // nor the simulation's bakes (made on the other scalp)
-    file.data.followScalp = false;
-    // The groom keeps the scale it had (the guides moved as shown): the new scalp is k times its 1x.
-    // Fitting the size: k grows with the area (the new scalp the old one resized). Not scaled with
-    // its scalp: its reference stays (every host's: groom_transfer.h).
-    if (const auto scale = transferredScale(session().scaleWithScalp(), session().groomScale(), restSurfaceArea(*from),
-                                            restSurfaceArea(*mesh), options.fitSize)) {
-        file.data.scaleReference = scale->reference;
-    }
-    file.data.scalpFingerprint = mesh->topologyFingerprint();  // the groom is on this scalp now
-    // Flat guides (an older file's curves): where they are, rooted on the new scalp.
-    if (file.data.guides && !file.data.guides->empty()) {
-        auto guides = std::make_shared<GuideSet>(*file.data.guides);
-        guides->rootOnMesh(*mesh);
-        file.data.guides = guides;
     }
     return replaceScene(std::move(file));
 }
 
 std::string GroomDocument::replaceScene(GroomFile file) {
+    const std::string error = setScene(std::move(file));
+    if (error.empty()) history_.clear();  // the scalp itself changed: nothing before it can come back
+    return error;
+}
+
+std::string GroomDocument::setScene(GroomFile file) {
     try {
         scene_ = std::make_unique<GroomScene>(std::move(file));
     } catch (const std::exception& e) {
@@ -2007,7 +1958,9 @@ std::string GroomDocument::replaceScene(GroomFile file) {
     mapViewKey_ = 0;
     selection_.clear();
     ++selectionVersion_;
-    history_.clear();  // the scalp itself changed: nothing before it can come back
+    readMarks();
+    simBakes_ = scene_->file().simCaches;
+    setLink(scene_->file().link);
     dirty_ = true;
     return {};
 }
@@ -2191,6 +2144,7 @@ std::string GroomDocument::applyGraph() {
 }
 
 std::string GroomDocument::replaceGraph(const std::string& graphJson) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     commitPreview();
     const json before = graph_;
     try {
@@ -2211,6 +2165,7 @@ std::string GroomDocument::replaceGraph(const std::string& graphJson) {
 }
 
 std::string GroomDocument::setParam(const std::string& node, const std::string& name, const json& value, bool record) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     json* n = nodeJson(node);
     if (!n) return "no node '" + node + "'";
     // The value's kind against the spec's: the graph's loader takes a text where a number is
@@ -2365,6 +2320,7 @@ void GroomDocument::commitStroke(StrokeEdit edit) {
 }
 
 std::string GroomDocument::commitAgentEdit(GroomEdit edit) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     commitPreview();
     // The graph's text: the document's graph takes it (a whole-graph step), as commitStroke does.
     if (edit.stroke && edit.stroke->text(StrokeField::Graph).set) {
@@ -2389,6 +2345,7 @@ std::string GroomDocument::commitAgentEdit(GroomEdit edit) {
 }
 
 std::string GroomDocument::editGuides(const std::string& label, const std::function<void(GuideHierarchy&)>& edit) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     const HierarchyPtr authored = session().authoredHierarchy();
     GuideHierarchy h = authored ? *authored : GuideHierarchy{};
     try {
@@ -2453,6 +2410,7 @@ std::string GroomDocument::hiddenGroupsText() const {
 }
 
 std::string GroomDocument::setBypass(const std::string& node, bool bypass) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     commitPreview();
     json* n = nodeJson(node);
     if (!n) return "no node '" + node + "'";
@@ -2504,6 +2462,8 @@ std::string GroomDocument::undoText() const { return history_.undoText(); }
 std::string GroomDocument::redoText() const { return history_.redoText(); }
 
 std::string GroomDocument::apply(const GroomEdit& edit, bool after) {
+    if (edit.file) return setScene(*(after ? edit.file->second : edit.file->first));
+    if (edit.link) setLink(after ? edit.link->second : edit.link->first);
     // A param's or bypass's node is named in the compound open when it was made.
     const std::string openScope = scope_;
     if (!edit.whole) scope_ = edit.scope;
@@ -2656,6 +2616,7 @@ Bounds GroomDocument::sceneBounds() const {
 
 GroomFile GroomDocument::currentFile() const {
     GroomFile file = scene_->file();
+    file.link = link_;
     if (transferMarkers_) file.transferMarkers = *transferMarkers_;
     if (referencePhotos_) file.referencePhotos = *referencePhotos_;
     if (cardBlock_) file.cardBlock = *cardBlock_;

@@ -2,8 +2,8 @@
 
 Research note, 2026-10-29. Design study. Since 2026-12-15 the library, its window in every host and adding a
 groom by the same mesh, by bounds or through the Transfer Groom window are built, and placing patches by
-hand with a mirrored copy (docs/reference/pipeline.md, "Groom library"); saved landmarks and linked
-assets are not.
+hand with a mirrored copy, and linked grooms that are updated from the library
+(docs/reference/pipeline.md, "Groom library"); saved landmarks are not.
 
 The prompt: Ornatrix added "grafting", an asset browser where an artist picks a groom asset and
 applies it to a mesh through an editable wrap projection. For production studios the goal is

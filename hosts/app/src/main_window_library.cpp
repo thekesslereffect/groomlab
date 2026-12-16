@@ -10,6 +10,7 @@
 #include <set>
 #include <stdexcept>
 
+#include "groomlab/groom_link.h"
 #include "groomlab/groom_package.h"
 #include "groomlab/groom_placing.h"
 #include "groomlab/groom_transfer.h"
@@ -25,15 +26,6 @@ namespace {
 
 // Whether a groom has a name of its own, or its file's ("groom" stands for neither).
 bool named(const GroomDocument& g) { return !g.name().empty() || !g.path().empty(); }
-
-// A groom moved by `pose` with its own scalp (the hair on it as it is).
-void movePosed(GroomFile& file, const Similarity& pose) {
-    const MovedScalp there = movedScalp(*file.data.scalp, file.data.hierarchyJson, file.data.guides,
-                                        [&pose](const Vec3f& p) { return pose.apply(p); });
-    file.data.scalp = there.scalp;
-    file.data.hierarchyJson = there.hierarchyJson;
-    file.data.guides = there.guides;
-}
 
 }  // namespace
 
@@ -130,7 +122,7 @@ void MainWindow::adoptGrooms(std::vector<std::unique_ptr<GroomDocument>> grooms)
     viewport_->update();
 }
 
-LibraryAdded MainWindow::addFromLibrary(const QString& path, const LibraryTarget& target) {
+LibraryAdded MainWindow::addFromLibrary(const QString& path, const LibraryTarget& target, bool linked) {
     if (refuseWhileBusy(tr("adding a groom"))) throw std::runtime_error(lastReport_.toStdString());
     settleCommit();
     const BusyCursor wait;
@@ -174,6 +166,10 @@ LibraryAdded MainWindow::addFromLibrary(const QString& path, const LibraryTarget
             }
             for (const std::string& w : warnings) report(QString::fromStdString(w), false);
         }
+        if (linked) {  // (on its own scalp for its points to be matched: Transfer moves the link along)
+            const std::string way = there ? part.way : "own";
+            groom->setLink(groomLinkToJson(groomLinkTo(asset, files, part.index, way, way == "bounds" ? on.scalp.get() : nullptr)));
+        }
         stood = stood || there;
         made.push_back(std::move(groom));
     }
@@ -198,7 +194,7 @@ QString MainWindow::libraryWay(const QString& path, const LibraryTarget& target)
     return QString::fromStdString(planGroomAsset(readGroomFiles(path.toStdString()), on.scalp.get(), "Y", "groom").way);
 }
 
-LibraryPlacing* MainWindow::startLibraryPlacing(const QString& path, const LibraryTarget& target) {
+LibraryPlacing* MainWindow::startLibraryPlacing(const QString& path, const LibraryTarget& target, bool linked) {
     if (refuseWhileBusy(tr("placing a groom"))) throw std::runtime_error(lastReport_.toStdString());
     endLibraryPlacing(false);
     const BusyCursor wait;
@@ -209,6 +205,7 @@ LibraryPlacing* MainWindow::startLibraryPlacing(const QString& path, const Libra
     libraryPlacing_ = std::move(placing);
     placingOn_ = on;
     placingNow_ = now;
+    placingLinked_ = linked;
     libraryPlacing_->changed = [this] {
         setOtherLines();
         viewport_->refreshOverlay();
@@ -233,7 +230,7 @@ bool MainWindow::endLibraryPlacing(bool done) {
     bool made = false;
     QString failed;
     try {
-        if (done) finishLibraryPlacing(*placing, on, now);
+        if (done) finishLibraryPlacing(*placing, on, now, placingLinked_);
         made = done;
     } catch (const std::exception& e) {
         failed = tr("Cannot place the groom: %1").arg(QString::fromUtf8(e.what()));
@@ -243,13 +240,15 @@ bool MainWindow::endLibraryPlacing(bool done) {
     return made;
 }
 
-void MainWindow::finishLibraryPlacing(const LibraryPlacing& placing, const GroomMesh& on, const MeshPtr& now) {
+void MainWindow::finishLibraryPlacing(const LibraryPlacing& placing, const GroomMesh& on, const MeshPtr& now, bool linked) {
     settleCommit();
     const BusyCursor wait;
     const std::string document = document_ ? document_->path() : std::string();
     std::set<std::string> taken;
     std::vector<std::unique_ptr<GroomDocument>> made;
     const std::vector<groomlab::GroomPlacing::Spot> spots = placing.placing().spots();
+    const GroomAsset asset = readGroomAsset(placing.path());
+    const std::vector<GroomFile> library = placing.grooms(0);
     for (std::size_t side = 0; side < spots.size(); ++side) {
         std::vector<GroomFile> files = placing.grooms(side);
         std::vector<std::string> names;
@@ -257,13 +256,14 @@ void MainWindow::finishLibraryPlacing(const LibraryPlacing& placing, const Groom
         names = groomAssetNames(names);
         for (std::size_t i = 0; i < files.size(); ++i) {
             // Its own scalp, the hair on it, where the artist left it; then the closest point from there.
-            movePosed(files[i], spots[side].pose);
+            poseGroomFile(files[i], spots[side].pose);
             auto groom = GroomDocument::fromLibrary(std::move(files[i]), freeLibraryName(names[i], &taken), document);
             std::vector<std::string> warnings;
             std::string error = groom->transferToScalp(now, patchTransferOptions(spots[side].radius, spots[side].normal), true, &warnings);
             if (error.empty()) error = groom->moveOnto(on);
             if (!error.empty()) throw std::runtime_error(error);
             for (const std::string& w : warnings) report(QString::fromStdString(w), false);
+            if (linked) groom->setLink(groomLinkToJson(groomLinkTo(asset, library, static_cast<int>(i), spots[side], *now, side > 0, "Y")));
             made.push_back(std::move(groom));
         }
     }
@@ -306,7 +306,9 @@ GroomAsset MainWindow::saveGroomsToLibrary(const std::vector<int>& grooms, const
         if (!g->file().directory.empty()) from.push_back(g->file().directory);
         if (!g->path().empty()) from.push_back(std::filesystem::absolute(std::filesystem::u8path(g->path())).parent_path().generic_u8string());
         file.searchPaths.insert(file.searchPaths.begin(), from.begin(), from.end());
-        names.push_back(named(*g) ? g->displayName() : std::string());
+        // (An original goes back under the name the linked grooms know it by.)
+        const GroomLink link = groomLinkFromJson(file.link);
+        names.push_back(link.editing && !link.groom.empty() ? link.groom : named(*g) ? g->displayName() : std::string());
         files.push_back(std::move(file));
     }
     if (files.empty()) throw std::runtime_error("there is no groom to save");
@@ -328,6 +330,154 @@ GroomAsset MainWindow::saveScalpToLibrary(const LibraryTarget& target, GroomAsse
     std::vector<GroomFile> files;
     files.push_back(std::move(file));
     return keepInLibrary(std::move(files), info, folder, over, picture, nullptr);
+}
+
+// ---- Linked grooms --------------------------------------------------------------------------------
+
+std::vector<LibraryLink> MainWindow::libraryLinks() const {
+    std::vector<LibraryLink> out;
+    const std::vector<std::string> dirs = groomLibraryDirs();
+    auto groom = [&](int i) {
+        const GroomDocument* g = groomAt(i);
+        if (!g || g->link().empty()) return;
+        try {
+            const GroomLink link = groomLinkFromJson(g->link());
+            const std::optional<GroomAsset> asset = findLinkedAsset(link, dirs);
+            out.push_back({i, QString::fromStdString(g->displayName()), QString::fromStdString(asset ? asset->name : link.name),
+                           QString::fromStdString(asset ? asset->path : std::string()), groomLinkState(link, asset)});
+        } catch (const std::exception&) {  // (no link this GroomLab reads)
+        }
+    };
+    groom(activeGroom_);
+    for (int i = 0; i < groomCount(); ++i) {
+        if (i != activeGroom_) groom(i);
+    }
+    return out;
+}
+
+void MainWindow::changeScene(const std::function<void()>& change) {
+    const OrbitCamera view = viewport_->camera();
+    detachDocument();
+    change();
+    attachDocument();
+    framed_ = true;
+    viewport_->camera() = view;
+    viewport_->syncView();
+}
+
+QStringList MainWindow::updateFromLibrary(std::vector<int> grooms, std::vector<std::string>* left) {
+    if (refuseWhileBusy(tr("updating a groom"))) throw std::runtime_error(lastReport_.toStdString());
+    settleCommit();
+    const BusyCursor wait;
+    QStringList done;
+    bool others = false;
+    std::string error;
+    for (const LibraryLink& link : libraryLinks()) {
+        const bool asked = grooms.empty() ? link.state == GroomLinkState::Update : std::count(grooms.begin(), grooms.end(), link.groom) > 0;
+        GroomDocument* g = groomAt(link.groom);
+        if (!asked || link.path.isEmpty() || !g) continue;
+        const GroomAsset asset = readGroomAsset(link.path.toStdString());
+        if (link.groom == activeGroom_) changeScene([&] { error = g->updateFromLibrary(asset, left); });
+        else error = g->updateFromLibrary(asset, left), others = true;
+        if (!error.empty()) break;
+        done << link.name;
+    }
+    if (others) refreshOtherGrooms();
+    refreshOutliner();
+    refreshUndoActions();
+    refreshTitle();
+    viewport_->update();
+    if (!error.empty()) throw std::runtime_error(error);
+    return done;
+}
+
+void MainWindow::makeGroomLocal(int index) {
+    GroomDocument* g = groomAt(index);
+    if (!g) return;
+    g->makeLocal();
+    refreshUndoActions();
+    refreshOutliner();
+}
+
+QString MainWindow::libraryOriginal() const {
+    if (!document_ || !document_->path().empty()) return {};  // (saved as a file of its own: a document as any other)
+    for (const LibraryLink& link : libraryLinks()) {
+        if (link.state == GroomLinkState::Editing) return link.path;
+    }
+    return {};
+}
+
+void MainWindow::editLibraryOriginal(const QString& path, const std::function<void()>& opened) {
+    const GroomAsset asset = readGroomAsset(path.toStdString());
+    if (asset.kind == "scalp") throw std::runtime_error(asset.name + " is a scalp: add it, change its mesh in your 3D program, then Save Scalp...");
+    if (libraryOriginal().toStdString() == asset.path) {
+        if (opened) opened();
+        return;
+    }
+    if (refuseWhileBusy(tr("opening a groom"))) throw std::runtime_error(lastReport_.toStdString());
+    confirmDiscard(tr("opening the library's original"), [this, asset, opened] {
+        try {
+            const BusyCursor wait;
+            const std::vector<GroomFile> files = readGroomFiles(asset.path);
+            std::vector<std::unique_ptr<GroomDocument>> made;
+            for (std::size_t i = 0; i < files.size(); ++i) {
+                auto groom = GroomDocument::fromLibrary(files[i], files[i].name, {});
+                GroomLink link = groomLinkTo(asset, files, static_cast<int>(i), "own");
+                link.editing = true;
+                groom->setLink(groomLinkToJson(link));
+                groom->setSaved();
+                made.push_back(std::move(groom));
+            }
+            if (made.empty()) throw std::runtime_error("the library's file has no groom");
+            if (libraryOriginal().isEmpty()) originalReturn_ = document_ ? QString::fromStdString(document_->path()) : QString();
+            setDocument(std::move(made.front()));
+            for (std::size_t i = 1; i < made.size(); ++i) grooms_.push_back(std::move(made[i]));
+            if (grooms_.size() > 1) {
+                refreshOtherGrooms();
+                refreshOutliner();
+                frameAll();
+            }
+            refreshTitle();
+            if (opened) opened();
+        } catch (const std::exception& e) {
+            report(tr("Cannot open the original: %1").arg(QString::fromUtf8(e.what())));
+        }
+    });
+}
+
+GroomAsset MainWindow::saveLibraryOriginal(std::vector<std::string>* left) {
+    const QString path = libraryOriginal();
+    if (path.isEmpty()) throw std::runtime_error("this document is not an original of the library");
+    const GroomAsset asset = readGroomAsset(path.toStdString());
+    std::vector<int> every;
+    for (int i = 0; i < groomCount(); ++i) every.push_back(i);
+    GroomAssetInfo info;
+    info.name = asset.name;
+    info.kind = asset.kind;
+    info.tags = asset.tags;
+    const GroomAsset saved = saveGroomsToLibrary(every, info, {}, asset.path, libraryPictureOf(every), left);
+    const std::vector<GroomFile> files = readGroomFiles(saved.path);
+    for (int i = 0; i < groomCount() && i < static_cast<int>(files.size()); ++i) {
+        GroomLink link = groomLinkTo(saved, files, i, "own");
+        link.editing = true;
+        groomAt(i)->setLink(groomLinkToJson(link));
+        groomAt(i)->setSaved();
+    }
+    groomsChanged_ = false;
+    dropAutosave();
+    refreshOutliner();
+    refreshTitle();
+    return saved;
+}
+
+void MainWindow::closeLibraryOriginal() {
+    if (libraryOriginal().isEmpty()) return;
+    confirmDiscard(tr("closing it"), [this] {
+        const QString back = originalReturn_;
+        originalReturn_.clear();
+        setDocument(nullptr);
+        if (!back.isEmpty()) openGroom(back);
+    });
 }
 
 QImage MainWindow::libraryPictureOf(const std::vector<int>& grooms, bool fromView) {

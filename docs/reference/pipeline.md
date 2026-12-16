@@ -313,8 +313,36 @@ follows the pointer until a click sets it down.
 
 An asset stands alone: its scalp mesh and every map and image its graph reads are saved in it, so
 sharing an asset shares the mesh. Caches are not. Added to a scene, its maps are copied into the
-scene's folders, and the groom is not linked to the asset: nothing done in a scene changes the
-library. (For a groom that follows its file, see the Linked Groom node below.)
+scene's folders, and the groom is a copy of its own: nothing done in a scene changes the library,
+and nothing done in the library changes the scene. With **Linked** on it follows the library instead.
+
+**Linked grooms** (`groom_link.h`): one original, kept up to date in every scene that uses it. Turn on
+**Linked** beside **Add to Scene** before adding. The window's card says what the selected groom (in the
+app, the open one) is linked to, with these buttons:
+
+- **Edit Original** (also on a picture's right-click menu) opens the library's own groom to change it.
+  In Maya and Blender it comes in beside the scene's grooms, on its own scalp; in the app it is a
+  document of its own, titled "Editing Long Curls (library)", and **Close** opens the document you came
+  from again. **Save to Library** (in the app also Ctrl+S) saves it back with a new picture;
+  **Previous Version** brings the old one back.
+- **Update** brings the original as it is now. Its picture is marked **Update** in every scene that has
+  an older version; nothing changes there until you press it. **Update All** does every groom that is behind.
+  The groom stays where and as it was put: on the same mesh, in its fitted, transferred or hand-placed
+  spot, also when the mesh was moved, turned or posed since.
+- **Make Local** cuts the link: the groom stays as it is and is yours to edit in that scene only.
+
+| In the scene | What an update does |
+|---|---|
+| The hair of a linked groom: graph, guides, maps | Not edited there: GroomLab refuses and says so. **Edit Original** changes it everywhere, **Make Local** lets you change it here |
+| Its **Controls** sliders, their keys too | Kept, when you set them there; the ones you left follow the original |
+| Its name, materials, mesh, colliders, Follow Scalp | Kept |
+| A groom made local, or added without **Linked** | Nothing: it never changes by itself |
+
+Your own edits and the original's are not merged. To vary a linked groom from scene to scene, put what
+varies on a Control in the original and set it in each scene. An update is one undo step, as is Make
+Local. A groom whose asset is not in your library keeps working as it is and says so. Adding an asset
+again makes another groom; it never replaces one. (The **Linked Groom** node, below, is another thing:
+a node that reads a `.groom` file's hair into a graph.)
 
 Assets are folders in `Documents/GroomLab/grooms` (`GROOMLAB_USER_GROOMS` moves it), and in the
 folders added with the window's **...** menu or listed in `GROOMLAB_LIBRARY_PATH`:
@@ -337,6 +365,11 @@ library.add(asset.path, target="otherHead")   # {"grooms", "meshes", "placement"
 
 from groomlab import library_placing
 library_placing.place(asset.path, "otherHead", point=(3, 12, 8), turn=10, size=1.1, mirror=True)
+
+from groomlab import library_links
+library.add(asset.path, target="otherHead", linked=True)
+library_links.update()                        # every linked groom that is behind
+library_links.edit_original(asset.path)       # then library_links.save_original(asset.path)
 ```
 
 **In Blender** a mesh object holds one groom, so a groom added to a mesh that has one already (brows on a

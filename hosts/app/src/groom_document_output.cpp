@@ -413,6 +413,7 @@ std::string GroomDocument::tubeBraidSculpt() const {
 // ---- Import and Utilities ---------------------------------------------------------------------------
 
 std::string GroomDocument::importAlembicCurves(const std::string& path, const std::string& object, int samples, std::size_t* curves) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     if (samples < 0 || samples > 1024) return "samples is 0 (as read) to 1024";
     std::error_code ec;
     if (!fs::is_regular_file(fs::u8path(path), ec)) return "no file at " + path;

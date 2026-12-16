@@ -8,6 +8,7 @@
 
 #include "groomlab/asset_files.h"
 #include "groomlab/groom_library.h"
+#include "groomlab/groom_link.h"
 #include "groomlab/groom_package.h"
 
 namespace groomlab::app {
@@ -78,6 +79,54 @@ std::string GroomDocument::moveOnto(const GroomMesh& mesh) {
     if (file.data.scaleReference > 0.0 && was > 0.0 && now > 0.0) file.data.scaleReference *= now / was;
     standOn(file, mesh);
     return replaceScene(std::move(file));
+}
+
+// ---- Linked ---------------------------------------------------------------------------------------
+
+void GroomDocument::setLink(const std::string& link) {
+    link_ = link;
+    linkRefusal_.clear();
+    try {
+        const GroomLink to = groomLinkFromJson(link);
+        if (to.linked()) linkRefusal_ = linkedGroomRefusal(to);
+    } catch (const std::invalid_argument&) {  // (no link this GroomLab reads: the groom is edited as any other)
+    }
+}
+
+std::string GroomDocument::movedLink(const TransferOptions& options, const ScalpMesh& from, const ScalpMesh& to) const {
+    const GroomLink link = groomLinkFromJson(link_);
+    const std::optional<GroomAsset> asset = findLinkedAsset(link, groomLibraryDirs());
+    if (!asset) throw std::runtime_error(link.name + " is not in the library: make the groom local first");
+    return groomLinkToJson(movedGroomLink(link, options, from, readGroomFiles(asset->path), "Y", &to));
+}
+
+std::string GroomDocument::updateFromLibrary(const GroomAsset& asset, std::vector<std::string>* warnings) {
+    commitPreview();
+    const auto before = std::make_shared<const GroomFile>(currentFile());
+    std::shared_ptr<const GroomFile> after;
+    try {
+        const std::string base = path_.empty() ? std::string() : std::filesystem::absolute(std::filesystem::u8path(path_)).parent_path().generic_u8string();
+        after = std::make_shared<const GroomFile>(updatedLinkedGroom(*before, asset, groomFolder("masks"), groomFolder("files"), base, warnings));
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    if (const std::string error = setScene(*after); !error.empty()) return error;
+    Edit edit;
+    edit.label = "update from library";
+    edit.file = std::make_pair(before, after);
+    record(std::move(edit));
+    return {};
+}
+
+void GroomDocument::makeLocal() {
+    if (link_.empty()) return;
+    Edit edit;
+    edit.label = "make local";
+    edit.side = true;
+    edit.link = std::make_pair(link_, std::string());
+    setLink({});
+    record(std::move(edit));
+    dirty_ = true;
 }
 
 }  // namespace groomlab::app

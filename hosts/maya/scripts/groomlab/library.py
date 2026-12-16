@@ -38,12 +38,13 @@ def _asset_groom_names(grooms):
     return groomlab_core.library_groom_names([_transform(g).split("|")[-1].split(":")[-1] for g in grooms])
 
 
-def save(grooms, name="", tags=(), folder="", over="", picture=None, report=None):
+def save(grooms, name="", tags=(), folder="", over="", picture=None, report=None, names=None):
     """Saves the scene's `grooms` (one, or several to keep together: hair, brows, lashes) as one asset
     named `name`, in the library folder `folder` (the user's), or in place of the asset `over` (its
     groom file), which is kept as the previous version. `picture`: an image file to show it by; None
-    takes one (none without a viewport). The scene is left as it is, the grooms not linked to the
-    asset. `report`, a list, gets what could not come along. Returns the GroomAsset."""
+    takes one (none without a viewport). `names`: the grooms' names in the asset (None: the scene's).
+    The scene is left as it is, the grooms not linked to the asset. `report`, a list, gets what could
+    not come along. Returns the GroomAsset."""
     from groomlab.files import export_groom
     ensure_plugin()
     grooms = [_shape_of(g, "groomLabShape") for g in ([grooms] if isinstance(grooms, str) else grooms)]
@@ -54,7 +55,7 @@ def save(grooms, name="", tags=(), folder="", over="", picture=None, report=None
             raise ValueError("%s has no scalp: connect one first" % _transform(g).split("|")[-1])
     staged = groomlab_core.begin_library_save(name, folder, over)
     try:
-        for i, (groom, entry) in enumerate(zip(grooms, _asset_groom_names(grooms))):
+        for i, (groom, entry) in enumerate(zip(grooms, names or _asset_groom_names(grooms))):
             export_groom(groom, staged, guide_cache=False, driver_cache=False, merge=i > 0, name=entry)
         _picture_for(staged, picture, grooms)
         asset, warnings = groomlab_core.finish_library_save(staged, name, "groom", list(tags), over)
@@ -287,7 +288,7 @@ def plan(path, target=None, by_hand=True):
                                             cmds.upAxis(query=True, axis=True).upper(), asset.name, by_hand)
 
 
-def add(path, target=None):
+def add(path, target=None, linked=False):
     """Brings the asset at `path` (its groom file) into the scene, every groom of it a new groom of its
     own, the scene's untouched. With `target`, a mesh, each goes on it: exactly when it is the
     mesh the groom was made on, fitted when it is another of about the same proportions
@@ -295,11 +296,13 @@ def add(path, target=None):
     a head) needs matching points: the groom comes in on its own scalp for the Transfer Groom
     window. Without `target`, on the asset's own scalp, one mesh for the grooms that share it.
 
-    The maps and images are copied into the scene's folders and no groom is linked to the asset, so
-    nothing done here changes the library. One undo step. Returns {"grooms": [...], "meshes": the
+    The maps and images are copied into the scene's folders: nothing done here changes the library.
+    `linked`: the grooms follow the asset (library_links): once it is saved again, Update brings what
+    it is then; their hair is not edited here. One undo step. Returns {"grooms": [...], "meshes": the
     meshes made, "placement": "own", "same", "bounds" or "markers", "target"}. A scalp asset: its
     mesh, selected ("grooms" empty)."""
     from groomlab.files import import_groom
+    from groomlab import library_links
     from groomlab.transfer import transfer_groom
     ensure_plugin()
     path = os.path.abspath(path)
@@ -324,12 +327,16 @@ def add(path, target=None):
             _own_files(groom, os.path.dirname(path))
             if part.way != "same":
                 made.setdefault(part.scalp, cmds.ls(_scalp_shape(groom), long=True)[0])
-            if part.way == "bounds":
+            way = part.way
+            if way == "bounds":
                 try:
                     transfer_groom(groom, target, method="bounds", fit_size=True)
                 except (RuntimeError, ValueError) as e:
                     cmds.warning("GroomLab: library: %s does not fit %s by itself: %s" % (part.name, target.split("|")[-1], e))
-                    out["placement"] = "markers"
+                    out["placement"] = way = "markers"
+            if linked:
+                library_links.set_link(groom, groomlab_core.library_link(asset.path, part.index, way, target=target_surface(target) if way == "bounds" else None,
+                                                                         up_axis=cmds.upAxis(query=True, axis=True).upper()))
             out["grooms"].append(groom)
         out["target"] = target
         # The scalps made only to fit from: gone once no groom is on them.

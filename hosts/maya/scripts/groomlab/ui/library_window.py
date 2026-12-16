@@ -8,6 +8,8 @@
     head of hair on a mesh of another shape opens the Transfer Groom window to match points.
   - Save: select the groom (or several to keep together) and Save Groom...; a mesh, Save Scalp...
     The card that opens has the picture taken, the name filled in and the tags to type.
+  - Linked, beside Add to Scene: the groom follows the library. A picture saved again since is marked
+    Update; the card over the buttons updates the selected groom, opens its original, cuts the link.
   - Right-click a picture for the rest: rename, favorite, save over it, its previous version...
 
     from groomlab.ui import library_window
@@ -19,7 +21,7 @@ import tempfile
 
 import groomlab_core
 
-from groomlab import library
+from groomlab import library, library_links
 from groomlab.ui import definitions, theme, widgets
 from groomlab.ui.qt import QtCore, QtGui, QtWidgets, exec_
 
@@ -108,6 +110,17 @@ class _Delegate(QtWidgets.QStyledItemDelegate):
         if asset.favorite:
             painter.setPen(QtGui.QColor(t.color("ui.accent")))
             painter.drawText(card.adjusted(0, theme.px(3), -theme.px(6), 0), int(QtCore.Qt.AlignRight | QtCore.Qt.AlignTop), u"★")
+        if asset.path in self.window.behind:
+            text = _t("badge")
+            metrics = option.fontMetrics
+            badge = QtCore.QRectF(card.x() + theme.px(5), card.y() + theme.px(5), metrics.boundingRect(text).width() + theme.px(12), metrics.height() + theme.px(4))
+            fill = QtGui.QColor(t.color("ui.accent"))
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(fill)
+            painter.drawRoundedRect(badge, badge.height() / 2, badge.height() / 2)
+            painter.setBrush(QtCore.Qt.NoBrush)
+            painter.setPen(QtGui.QColor("#16181C" if fill.lightnessF() > 0.7 else "#FFFFFF"))
+            painter.drawText(badge, int(QtCore.Qt.AlignCenter), text)
         painter.setPen(QtGui.QColor(t.token("text" if chosen else "textDim")))
         line = QtCore.QRectF(card.x(), card.bottom() + theme.px(2), side, theme.px(20))
         name = option.fontMetrics.elidedText(asset.name, QtCore.Qt.ElideRight, int(side))
@@ -298,6 +311,57 @@ class _PlaceCard(QtWidgets.QFrame):
         self.setVisible(False)
 
 
+class _LinkCard(QtWidgets.QFrame):
+    """The scene's links: the originals open to edit, and the selected linked groom, or how many have a
+    newer version. Hidden when there is nothing to say."""
+
+    def __init__(self, window):
+        super(_LinkCard, self).__init__(window)
+        self.setObjectName("libraryLinkCard")
+        self.setProperty("role", "card")
+        self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        self.window_ = window
+        self.column = QtWidgets.QVBoxLayout(self)
+        pad = theme.px(10)
+        self.column.setContentsMargins(pad, pad, pad, pad)
+        self.column.setSpacing(theme.px(6))
+        self.rows, self.buttons = [], {}
+        self.setVisible(False)
+
+    def fill(self, rows):
+        """`rows`: [(text, bar, state, actions, the main action's id)]."""
+        for row in self.rows:
+            self.column.removeWidget(row)
+            row.hide()
+            row.deleteLater()
+        self.rows, self.buttons = [], {}
+        for text, bar, state, actions, main in rows:
+            row = QtWidgets.QWidget()
+            lines = QtWidgets.QVBoxLayout(row)
+            lines.setContentsMargins(0, 0, 0, 0)
+            lines.setSpacing(theme.px(6))
+            lines.addWidget(widgets.small_label(text, role="subheading", wrap=True))
+            line = QtWidgets.QHBoxLayout()
+            line.setSpacing(theme.px(6))
+            line.addStretch(1)
+            for name in definitions.get("lists/library/" + bar):
+                if name not in actions:
+                    continue
+                button = QtWidgets.QPushButton(definitions.label(name))
+                button.setObjectName(name.replace(".", "_"))
+                button.setToolTip(definitions.tip(name))
+                button.setEnabled(name in state)
+                if name == main:
+                    button.setProperty("role", "primary")
+                button.clicked.connect(lambda _=False, f=actions[name]: f())
+                line.addWidget(button)
+                self.buttons[name] = button
+            lines.addLayout(line)
+            self.column.addWidget(row)
+            self.rows.append(row)
+        self.setVisible(bool(rows))
+
+
 class LibraryWindow(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super(LibraryWindow, self).__init__(parent)
@@ -306,7 +370,9 @@ class LibraryWindow(QtWidgets.QWidget):
         self.assets, self.by_path, self._pixmaps = [], {}, {}
         self.tag, self.newest = "", False
         self._job = None
+        self._scene_jobs = []
         self._pending_picture = ""
+        self.behind = {}  # an asset's path -> the scene's grooms linked to an older version of it
 
         outer = QtWidgets.QVBoxLayout(self)
         pad = theme.px(10)
@@ -369,6 +435,9 @@ class LibraryWindow(QtWidgets.QWidget):
         self.place_card = _PlaceCard(self)
         outer.addWidget(self.place_card)
 
+        self.link_card = _LinkCard(self)
+        outer.addWidget(self.link_card)
+
         size_line = QtWidgets.QHBoxLayout()
         self.where = widgets.small_label("")
         self.where.setObjectName("libraryWhere")
@@ -401,6 +470,10 @@ class LibraryWindow(QtWidgets.QWidget):
         for b in (self.save_groom, self.save_scalp):
             buttons.addWidget(b)
         buttons.addStretch(1)
+        self.linked = QtWidgets.QCheckBox(definitions.label("library.linked"))
+        self.linked.setObjectName("libraryLinked")
+        self.linked.setToolTip(definitions.tip("library.linked"))
+        buttons.addWidget(self.linked)
         buttons.addWidget(self.add_button)
         outer.addLayout(buttons)
         self.status = widgets.StatusLabel()
@@ -420,6 +493,7 @@ class LibraryWindow(QtWidgets.QWidget):
         if self.tag not in tags:
             self.tag = ""
         self._fill_tags(tags[:_TAGS_SHOWN] + ([self.tag] if self.tag and self.tag not in tags[:_TAGS_SHOWN] else []))
+        self._read_links()
         self.fill(select)
 
     def _fill_tags(self, tags):
@@ -479,9 +553,10 @@ class LibraryWindow(QtWidgets.QWidget):
             self.empty.set_text(_t("nothingAbout"))
         self.refresh_target()
 
-    @staticmethod
-    def _tip(asset):
+    def _tip(self, asset):
         lines = [asset.name]
+        if asset.path in self.behind:
+            lines.append(_t("badgeTip", grooms=", ".join(_leaf(library._transform(g)) for g in self.behind[asset.path])))
         if len(asset.grooms) > 1:
             lines.append("Grooms: " + ", ".join(asset.grooms))
         elif asset.kind == "scalp":
@@ -548,6 +623,8 @@ class LibraryWindow(QtWidgets.QWidget):
         self.save_scalp.setToolTip(definitions.fill(definitions.tip("library.saveScalp"), {"mesh": _leaf(
             library._transform(meshes[0]))}) if meshes else _t("noMesh"))
         self.add_button.setEnabled(asset is not None and not placing)
+        self.linked.setEnabled(asset is not None and asset.kind == "groom" and not placing)
+        self.refresh_links()
         target = library.target_mesh()
         if placing:
             text = ""  # (its card says it)
@@ -562,6 +639,52 @@ class LibraryWindow(QtWidgets.QWidget):
         self.where.setText(text)
         self.where.setToolTip(text)
 
+    def _read_links(self):
+        """What the scene's linked grooms are behind on, for the pictures' badges. Returns every link's info."""
+        links = library_links.linked_grooms()
+        self.behind = {}
+        for groom, info in links:
+            if info["state"] == "update":
+                self.behind.setdefault(info["asset"], []).append(groom)
+        return links
+
+    def refresh_links(self):
+        """The link card for the scene and its selection now, and the badges."""
+        from groomlab.groom import selected_grooms
+        before = self.behind
+        links = self._read_links()
+        if before != self.behind:
+            for i in range(self.list.count()):
+                item = self.list.item(i)
+                if item.data(_PATH) in self.by_path:
+                    item.setToolTip(self._tip(self.by_path[item.data(_PATH)]))
+            self.list.viewport().update()
+        if self.place_card.placing is not None:
+            self.link_card.fill([])
+            return
+        rows = []
+        originals = dict((info["asset"], info["name"]) for _, info in links if info["state"] == "editing" and info["asset"])
+        for path, name in sorted(originals.items()):
+            both = {"library.saveOriginal": lambda p=path: self.save_original(p), "library.closeOriginal": lambda p=path: self.close_original(p)}
+            rows.append((_t("editing", name=name), "editBar", set(both), both, "library.saveOriginal"))
+        from maya import cmds
+        picked = cmds.ls(selected_grooms(), long=True)
+        groom, info = next(((g, i) for g, i in links if g in picked and i["state"] != "editing"), (None, None))
+        behind = sum(len(grooms) for grooms in self.behind.values())
+        if groom:
+            state = set(["library.makeLocal"])
+            if info["state"] != "missing":
+                state.add("library.editOriginal")
+            if info["state"] == "update":
+                state.add("library.update")
+            rows.append((_t({"update": "linkUpdate", "missing": "linkMissing"}.get(info["state"], "linkCurrent"), groom=_leaf(library._transform(groom)),
+                            name=info["name"]), "linkBar", state,
+                         {"library.update": lambda: self.update_links([groom]), "library.editOriginal": lambda: self.edit_original(info["asset"]),
+                          "library.makeLocal": lambda: self.make_local(groom)}, "library.update"))
+        if behind > (1 if groom and info["state"] == "update" else 0):
+            rows.append((_t("linksBehind", count=behind), "linksBar", {"library.updateAll"}, {"library.updateAll": self.update_links}, "library.updateAll"))
+        self.link_card.fill(rows)
+
     @staticmethod
     def scene_grooms():
         """The grooms a save takes: the selected ones (several are kept together), else the one the
@@ -573,10 +696,13 @@ class LibraryWindow(QtWidgets.QWidget):
         from maya import cmds
         if on and self._job is None:
             self._job = cmds.scriptJob(event=["SelectionChanged", self._selection_changed])
+            self._scene_jobs = [cmds.scriptJob(event=[event, self._selection_changed])
+                                for event in ("Undo", "Redo", "SceneOpened", "NewSceneOpened", "SceneImported")]
         elif not on and self._job is not None:
-            job, self._job = self._job, None
-            if cmds.scriptJob(exists=job):
-                cmds.scriptJob(kill=job, force=True)
+            jobs, self._job, self._scene_jobs = [self._job] + self._scene_jobs, None, []
+            for job in jobs:
+                if cmds.scriptJob(exists=job):
+                    cmds.scriptJob(kill=job, force=True)
 
     def _selection_changed(self):
         if widgets.alive(self):
@@ -601,6 +727,7 @@ class LibraryWindow(QtWidgets.QWidget):
         if event.type() == QtCore.QEvent.ActivationChange and hasattr(self, "status") and self.isActiveWindow() \
                 and not self.card.isVisible():
             found = groomlab_core.library_assets()
+            self.refresh_links()
             if [(a.path, a.modified, a.name, a.tags) for a in found] != [(a.path, a.modified, a.name, a.tags) for a in self.assets]:
                 self.reload()
 
@@ -639,7 +766,7 @@ class LibraryWindow(QtWidgets.QWidget):
             if library.plan(asset.path, target).way == "hand":
                 return self._place(asset, target)
         with widgets.busy([self.add_button], self.status, _t("adding", name=asset.name)):
-            made = library.add(asset.path, target)
+            made = library.add(asset.path, target, linked=self.linked.isChecked())
         if not made["grooms"]:
             self.say(_t("addedScalp", name=asset.name))
             return made
@@ -651,14 +778,16 @@ class LibraryWindow(QtWidgets.QWidget):
         elif made["placement"] == "bounds":
             self.say(_t("addedFitted", name=asset.name, mesh=on, again=definitions.label("library.matchPoints")))
         else:
-            self.say(_t("addedOn" if on else "added", name=asset.name, mesh=on))
+            self.say(_t("addedOn" if on else "added", name=asset.name, mesh=on) + (_t("addedLinked") if self.linked.isChecked() else ""))
+        self.refresh_links()
         return made
 
     def _place(self, asset, target):
         from groomlab import library_placing
         self.card.close_card()
         with widgets.busy([self.add_button], self.status, _t("adding", name=asset.name)):
-            placing = library_placing.start(asset.path, target, changed=lambda _: self._placing_moved(), ended=self._placed)
+            placing = library_placing.start(asset.path, target, changed=lambda _: self._placing_moved(), ended=self._placed,
+                                            linked=self.linked.isChecked())
         self.say("")
         self.place_card.open_card(placing)
         self.refresh_target()
@@ -679,7 +808,7 @@ class LibraryWindow(QtWidgets.QWidget):
         if made and placing is not None:
             groomlab.pin_new_groom(made["grooms"][0])
             self.say(_t("addedBoth" if placing.mirror else "addedOn", name=placing.asset.name,
-                        mesh=_leaf(library._transform(made["target"]))))
+                        mesh=_leaf(library._transform(made["target"]))) + (_t("addedLinked") if placing.linked else ""))
 
     def place_by_hand(self):
         """The picked groom set down on the selected mesh with the mouse, whatever it is."""
@@ -700,10 +829,58 @@ class LibraryWindow(QtWidgets.QWidget):
         asset, target = self.current(), library.target_mesh()
         if asset is None or not target:
             raise ValueError(_t("noTarget"))
-        made = library.add(asset.path)
+        made = library.add(asset.path, linked=self.linked.isChecked())
         groomlab.pin_new_groom(made["grooms"][0])
         self.say(_t("matchPoints"))
         return transfer_window.show(made["grooms"][0], scalp=target)
+
+    # ---- Linked grooms
+
+    def update_links(self, grooms=None):
+        """Update: `grooms` (None: every one that is behind) as their assets are in the library now."""
+        def run():
+            report = []
+            with widgets.busy([self.add_button], self.status, definitions.label("library.update")):
+                done = library_links.update(grooms, report)
+            self.refresh_links()
+            self.say((_t("updated", names=", ".join(_leaf(library._transform(g)) for g in done)) if done else _t("upToDate"))
+                     + (". " + "; ".join(report) if report else ""), warning=bool(report))
+            return done
+        return self._said(run)
+
+    def make_local(self, groom):
+        def run():
+            library_links.make_local(groom)
+            self.refresh_links()
+            self.say(_t("madeLocal", groom=_leaf(library._transform(groom))))
+        return self._said(run)
+
+    def edit_original(self, path=None):
+        """Edit Original: the asset's own grooms beside the scene's, to change and save back."""
+        def run():
+            import groomlab
+            grooms = library_links.edit_original(path or self.current_path())
+            groomlab.pin_new_groom(grooms[0])
+            self.refresh_links()
+            self.say(_t("editOriginal"))
+            return grooms
+        return self._said(run)
+
+    def save_original(self, path):
+        def run():
+            report = []
+            with widgets.busy([self.add_button], self.status, _t("saving", name=self.by_path[path].name if path in self.by_path else "")):
+                done = library_links.save_original(path, report)
+            self.reload(done.path)
+            self.say(_t("savedOriginal", name=done.name) + (_t("leftOut", what="; ".join(report)) if report else ""), warning=bool(report))
+            return done
+        return self._said(run)
+
+    def close_original(self, path):
+        def run():
+            library_links.close_original(path)
+            self.refresh_links()
+        return self._said(run)
 
     def _take(self, grooms, mesh=None):
         """The picture for the save card, taken as it opens ("" without a viewport)."""
@@ -866,6 +1043,9 @@ class LibraryWindow(QtWidgets.QWidget):
         "library.addOwnScalp": lambda self: self.add(own_scalp=True),
         "library.placeByHand": "place_by_hand",
         "library.matchPoints": "match_points",
+        "library.linked": lambda self, on=True: self.linked.setChecked(bool(on)),
+        "library.update": lambda self: self.update_links(self.behind.get(self.current_path(), [])),
+        "library.editOriginal": lambda self: self.edit_original(),
         "library.favorite": lambda self: self.favorite(True),
         "library.unfavorite": lambda self: self.favorite(False),
         "library.rename": "rename",
@@ -882,7 +1062,8 @@ class LibraryWindow(QtWidgets.QWidget):
     def fill_asset_menu(self, menu):
         asset = self.current()
         state = set(name for name, on in (("asset.groom", asset.kind == "groom"), ("asset.favorite", asset.favorite),
-                                          ("asset.ownFolder", asset.own_folder), ("asset.previous", asset.previous)) if on)
+                                          ("asset.ownFolder", asset.own_folder), ("asset.previous", asset.previous),
+                                          ("asset.update", asset.path in self.behind)) if on)
         menu.setToolTipsVisible(True)
         widgets.fill_menu(menu, definitions.get("lists/library/context"), definitions.binder(self.ACTIONS, self), state)
 

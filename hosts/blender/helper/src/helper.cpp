@@ -1430,7 +1430,23 @@ Session& Helper::session(const json& args) {
     return s;
 }
 
+// What changes a groom's hair: refused while it follows its asset in the library (groom_link.h).
+// (Not what brings it there: load_groom, set_state, set_graph, a transfer that is part of it.)
+bool changesHair(const std::string& cmd, const json& args) {
+    static const std::set<std::string> kEdits = {
+        "set_param", "edit_graph", "apply_preset", "insert_preset", "set_script", "import_alembic_curves", "bake_to_guides", "stroke_begin",
+        "place_scales_begin", "guides_edit", "guides_preview", "guide_segments", "tube_set", "tube_scale", "tube_smooth", "tube_fill", "tube_braid",
+        "tube_level_add", "tube_level_remove", "root_edit", "root_subdivide", "density_map", "length_edit", "part_add", "part_remove",
+        "parts_clear", "parts_mirror", "flow_clear", "flow_mirror", "map_create", "map_remove", "map_for_param", "map_rename", "map_convert",
+        "map_set_channels", "map_fill", "map_import", "map_relink", "corrective_new", "corrective_set", "corrective_rename", "corrective_move",
+        "corrective_delete", "corrective_clear_keys", "sculpt_clear"};
+    return kEdits.count(cmd) > 0 || (cmd == "transfer" && !optBool(args, "fresh", false) && !optBool(args, "snapMarkers", false));
+}
+
 json Helper::run(const std::string& cmd, const json& args) {
+    if (args.contains("session") && changesHair(cmd, args)) {
+        if (const std::string why = linkRefusal(session(args)); !why.empty()) fail("linked", why);
+    }
     BlockReader blocks;
 
     // ---- The process ----
@@ -1494,6 +1510,7 @@ json Helper::run(const std::string& cmd, const json& args) {
             s.groom->setFollowScalp(args["followScalp"].get<bool>());
         }
         if (args.contains("mapsDir") && !args["mapsDir"].is_null()) s.mapsDir = optString(args, "mapsDir", "");
+        if (args.contains("link")) s.file.link = optString(args, "link", "");  // the library asset it follows (groom_link.h)
         return {{"followScalp", s.groom->followScalp()}, {"mapsDir", mapsFolderOf(s)}};
     }
     // Find Missing Files and the File Path Editor's checks, every host's (asset_files.h): the
@@ -1685,6 +1702,7 @@ json Helper::run(const std::string& cmd, const json& args) {
         }
         const json names = grooms;
         const std::string name = file.name;
+        const std::string link = file.link;
         const std::string braidTubes = file.braidTubes;
         const bool scalpMapShaded = file.scalpMapShaded;
         // Keyed controls ({name: [[frame, value], ...]}): the add-on keys its ctl_ properties from
@@ -1703,6 +1721,7 @@ json Helper::run(const std::string& cmd, const json& args) {
         info["name"] = name;
         info["grooms"] = names;  // every groom's name, in the file's order
         info["braidTubes"] = braidTubes;  // Show Tubes' nodes, as saved (the add-on keeps them)
+        info["link"] = link;  // the library asset it follows (groom_link.h)
         info["scalpMapShaded"] = scalpMapShaded;  // the scalp's map lit (issue #179), as saved
         info["controlKeys"] = std::move(controlKeys);
         return info;
@@ -1724,6 +1743,7 @@ json Helper::run(const std::string& cmd, const json& args) {
         file.directory = oldDir;
         file.name = optString(args, "name", "");
         if (args.contains("braidTubes")) file.braidTubes = optString(args, "braidTubes", "");  // Show Tubes' nodes (the add-on's)
+        if (args.contains("link")) file.link = optString(args, "link", "");  // the library asset it follows (the add-on's)
         if (args.contains("scalpMapShaded")) file.scalpMapShaded = optBool(args, "scalpMapShaded", false);  // (issue #179)
         // Keyed controls, as the add-on's ctl_ properties' keys have them ({name: [[frame, value], ...]}).
         if (args.contains("controlKeys")) {

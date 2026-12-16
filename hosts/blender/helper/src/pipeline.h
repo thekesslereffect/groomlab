@@ -19,6 +19,7 @@
 #include "groomlab/groom_file.h"
 #include "groomlab/scales.h"
 #include "groomlab/scalp_mesh.h"
+#include "groomlab/transfer.h"
 
 #include "host_space.h"
 
@@ -47,6 +48,8 @@ void applyCardBake(Session& s);
 // the file; the file's instance prototypes; flat guides kept at rest handed on; the sample meshes'
 // folder.
 MeshPtr hostMesh(const nlohmann::json& args, const HostSpace& space, BlockReader& blocks);
+// Marker pairs as the host gives them (transfer's "markers"), in groom space.
+std::vector<TransferMarker> transferMarkersIn(const nlohmann::json& given, const HostSpace& space);
 void feedSessionTime(Session& s);
 PrototypeLookup sessionPrototypes(const Session& s);
 void handSessionRestGuides(Session& s);

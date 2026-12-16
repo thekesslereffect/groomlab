@@ -73,6 +73,7 @@ class Runtime(object):
         self.fps = None
         self.space = None
         self.follow = None
+        self.link = None  # the library link the session has (ensure)
         self.maps_dir = None  # the maps folder sent (maps_dir)
         self.last = {}
         self.notes = {}
@@ -201,6 +202,10 @@ def ensure(scalp, scene=None):
     process.client()
     if rt.session is None or rt.generation != process.generation():
         _build(scalp, rt, scene)
+    link = scalp.groomlab_tools.library_link
+    if rt.link != link:  # (a linked groom's hair is not edited: the helper refuses, library_links.py)
+        _call("set_options", session=rt.session, link=link)
+        rt.link = link
     return rt
 
 
@@ -1311,6 +1316,7 @@ def load_groom(context, path, scalp=None, index=0, prepare=None):
     with props.quiet():
         scalp.groomlab_tools.braid_tubes = info.get("braidTubes") or ""  # Show Tubes' nodes, as saved
         scalp.groomlab_tools.scalp_map_shaded = bool(info.get("scalpMapShaded"))  # the map lit (issue #179)
+        scalp.groomlab_tools.library_link = rt.link = info.get("link") or ""  # the library asset it follows
     # A groom of flat guides (Maya's guide curves) keeps them as a Blender Curves object (B2); every
     # other groom's guides live in the helper's hierarchy, edited with GroomLab's own tools.
     hierarchy = info.get("flatGuides", 0) == 0
@@ -1445,6 +1451,7 @@ def save_groom(scalp, path, up_axis="Y", merge=True, name=""):
     r = _call("save_groom", session=rt.session, path=path, upAxis=up_axis, name=name or groom_entry_name(scalp), merge=bool(merge),
               braidTubes=scalp.groomlab_tools.braid_tubes or "",  # (Show Tubes' nodes: every host's .groom)
               scalpMapShaded=bool(scalp.groomlab_tools.scalp_map_shaded),  # (the map lit, issue #179)
+              link=scalp.groomlab_tools.library_link or "",
               controlKeys=graph_authoring.control_keys(scalp))  # (keyed controls: every host animates them)
     for w in r.get("warnings") or []:
         print("GroomLab: %s" % w)

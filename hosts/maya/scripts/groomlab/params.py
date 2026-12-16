@@ -60,6 +60,11 @@ def set_graph(groom, graph):
     names its nodes follows, as after every host's graph edits (the editor's follow_graph_edit):
     a node no longer there loses its Sculpt edits, and the brushes' Sculpt node, the viewNode and
     Show Tubes let it go."""
+    if cmds.getAttr(groom + ".graph", lock=True):
+        from groomlab import library_links
+        why = library_links.info(groom)["refusal"]
+        if why:
+            raise RuntimeError(why)
     sync_controls(groom, graph)
     text = json.dumps(graph, separators=(",", ":"))
     cmds.setAttr(groom + ".graph", text, type="string")

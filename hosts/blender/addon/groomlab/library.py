@@ -88,11 +88,13 @@ def _finish(staged, name, kind, tags, over, report):
     return done
 
 
-def save(scalps, name="", tags=(), folder="", over="", picture=None, report=None):
+def save(scalps, name="", tags=(), folder="", over="", picture=None, report=None, names=None):
     """Saves the grooms of `scalps` (one, or several kept together: hair, brows, lashes) as an asset,
     or over the one at `over` (the version there is kept). `picture`: a PNG for it (None: one is
-    taken now). `report`: a list that gets what could not be saved with it. Returns the asset."""
-    begun = _call("library_save_begin", name=name, folder=folder, over=over, grooms=[groom.groom_entry_name(s) for s in scalps])
+    taken now). `names`: the grooms' in the asset (None: the scene's). `report`: a list that gets what
+    could not be saved with it. Returns the asset."""
+    begun = _call("library_save_begin", name=name, folder=folder, over=over,
+                  grooms=names or [groom.groom_entry_name(s) for s in scalps])
     staged = begun["staged"]
     try:
         for i, (scalp, entry) in enumerate(zip(scalps, begun["names"])):
@@ -462,12 +464,14 @@ def _done(context, out):
     return out
 
 
-def add(context, path, target=None):
+def add(context, path, target=None, linked=False):
     """Brings the asset at `path` into the scene, every groom of it a groom of its own (Maya's
     library.add). With `target`, a mesh object, each goes on it: exactly when it is the mesh it was
     made on, fitted when it is another of about the same proportions; a mesh of another shape needs
     matching points: it comes in on its own scalp for Transfer Groom. Without, on its own scalp.
+    `linked`: the grooms follow the asset (library_links.py).
     Returns {"grooms": scalp objects, "meshes": mesh objects made, "placement", "target"}."""
+    from . import library_links
     found = asset(path)
     path, name = found["path"], found["name"]
     if found["kind"] == "scalp":
@@ -483,7 +487,11 @@ def add(context, path, target=None):
             holder = _holder(target, part["name"])
             place = {"method": "bounds", "fitSize": True, "pose": _upright(target)} if way == "bounds" else None
             try:
-                out["grooms"].append(_load(context, path, holder, part, part["name"], found["folder"], place))
+                scalp = _load(context, path, holder, part, part["name"], found["folder"], place)
+                if linked:
+                    lay = _target_args(target, context.scene) if way == "bounds" else {}
+                    library_links.set_link(scalp, _call("library_link", path=path, index=part["index"], way=way, **lay)["link"])
+                out["grooms"].append(scalp)
                 continue
             except HelperError as e:
                 _drop(holder, keep=holder == target)
@@ -493,6 +501,8 @@ def add(context, path, target=None):
                 out["placement"] = "markers"
         shared = own.get(part["scalp"])
         scalp = _load(context, path, _holder(shared, part["name"]) if shared is not None else None, part, part["name"], found["folder"])
+        if linked:
+            library_links.set_link(scalp, _call("library_link", path=path, index=part["index"], way="own")["link"])
         if shared is None:
             own[part["scalp"]] = scalp
             out["meshes"].append(scalp)
@@ -580,9 +590,10 @@ class _Side(object):
 class Placing(object):
     """The asset at `path` being placed on mesh object `target`. The core says where it lies
     (place_event, place_set: the answer, `state`); `changed` is called after it moved, `ended` with
-    what was made (add()'s dict) or None when it was canceled."""
+    what was made (add()'s dict) or None when it was canceled. `linked`: what it makes follows the asset."""
 
-    def __init__(self, context, path, target, fit=True, changed=None, ended=None):
+    def __init__(self, context, path, target, fit=True, changed=None, ended=None, linked=False):
+        self.linked = linked
         self.asset = asset(path)
         self.path = self.asset["path"]
         self.target_name = target.name
@@ -661,6 +672,7 @@ class Placing(object):
         if not spots:
             raise HelperError("state", "click on the mesh to set the groom down first")
         out = None
+        from . import library_links
         paths = [self.path] + ([self.mirrored_path()] if len(spots) > 1 else [])
         self._end()
         try:
@@ -675,7 +687,12 @@ class Placing(object):
                          "facing": list((world.to_3x3().transposed() @ Vector(spot["normal"])).normalized())}
                 for part in self.parts:
                     name = part["mirroredName"] if k else part["name"]
-                    made["grooms"].append(_load(context, path, _holder(target, name), part, name, self.asset["folder"], place))
+                    scalp = _load(context, path, _holder(target, name), part, name, self.asset["folder"], place)
+                    made["grooms"].append(scalp)
+                    if self.linked:
+                        library_links.set_link(scalp, _call(
+                            "library_link", path=self.path, index=part["index"], pose=place["pose"], mirrored=k > 0,
+                            space=groom.space_of(context.scene), **process.client().put(**_scalp_arrays(target)))["link"])
             out = _done(context, made)
         finally:
             self._clean()
@@ -690,19 +707,19 @@ class Placing(object):
             self.ended(None)
 
 
-def start(context, path, target, changed=None, ended=None):
+def start(context, path, target, changed=None, ended=None, linked=False):
     """Starts placing the asset at `path` on `target`: it lies where it lay on its own head on one
     alike, else waits for the pointer (library_window.py's operator feeds it). Returns the Placing."""
     if active() is not None:
         active().cancel()
-    _active[0] = Placing(context, path, target, changed=changed, ended=ended)
+    _active[0] = Placing(context, path, target, changed=changed, ended=ended, linked=linked)
     return _active[0]
 
 
-def place(context, path, target, point, normal=None, turn=0.0, size=1.0, mirror=False):
+def place(context, path, target, point, normal=None, turn=0.0, size=1.0, mirror=False, linked=False):
     """The asset at `path` set down on `target` at `point` (the world's; the mesh's nearest), turned
     `turn` degrees, `size` times its own size, `mirror` for the other side too. add()'s dict."""
-    placing = Placing(context, path, target, fit=False)
+    placing = Placing(context, path, target, fit=False, linked=linked)
     try:
         values = {"turn": float(turn), "size": float(size), "point": list(point)}
         if normal is not None:

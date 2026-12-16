@@ -588,6 +588,10 @@ json groomObject(FloatArrays& arrays, const GroomFile& file) {
     }
     if (!sceneCurves.empty()) root["sceneCurves"] = std::move(sceneCurves);
     if (!file.transferMarkers.empty()) root["transferMarkers"] = json::parse(transferMarkersToJson(file.transferMarkers));
+    if (!file.link.empty()) {
+        json link = json::parse(file.link, nullptr, false);
+        if (link.is_object() && !link.empty()) root["link"] = std::move(link);
+    }
     if (!file.referencePhotos.empty()) {
         json photos = json::parse(file.referencePhotos, nullptr, false);
         if (photos.is_array() && !photos.empty()) root["referencePhotos"] = std::move(photos);
@@ -725,6 +729,7 @@ GroomFile groomFromObject(const json& root, const std::string& baseDir) {
         if (root.contains("transferMarkers") && root.at("transferMarkers").is_array()) {
             file.transferMarkers = transferMarkersFromJson(root.at("transferMarkers").dump());
         }
+        if (root.contains("link") && root.at("link").is_object()) file.link = root.at("link").dump();
         if (root.contains("referencePhotos") && root.at("referencePhotos").is_array()) {
             file.referencePhotos = root.at("referencePhotos").dump();
         }

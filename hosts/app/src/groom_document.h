@@ -38,6 +38,7 @@
 #include "groomlab/frame_time.h"
 #include "groomlab/graph_inserts.h"
 #include "groomlab/groom_file.h"
+#include "groomlab/groom_library.h"
 #include "groomlab/groom_scene.h"
 #include "groomlab/groom_session.h"
 #include "groomlab/lod.h"
@@ -194,6 +195,17 @@ public:
     // The groom on another pose of its scalp, following that mesh's animation from then on. Returns
     // why not ("" done). Nothing to undo to.
     std::string moveOnto(const GroomMesh& mesh);
+    // ---- Linked to its asset in the library (groom_link.h): its hair is the asset's, changed there
+    // and brought here by an update; every edit of it here is refused with linkRefusal's words ("":
+    // it is edited as any other). Its Controls stay the document's to set.
+    const std::string& link() const { return link_; }
+    void setLink(const std::string& link);  // no undo step (what brings the groom in)
+    const std::string& linkRefusal() const { return linkRefusal_; }
+    // The asset as it is now, on the mesh this groom is on; its own groom again. One undo step each;
+    // "" or why not.
+    std::string updateFromLibrary(const GroomAsset& asset, std::vector<std::string>* warnings = nullptr);
+    void makeLocal();
+    void setSaved() { dirty_ = false; }  // as it is in the library: nothing to save
 
     // A groom that is part of a document of several with `path` as its file (not saved yet).
     void setPathFrom(const std::string& path) { path_ = path; }
@@ -597,6 +609,10 @@ public:
     // each node and from which node, what it writes and overwrites, whether its reads reach it.
     nlohmann::json channels() const;
     bool canUndo() const { return history_.canUndo(); }
+    // Whether undo or redo puts another scene in this one's place (an update's): who holds its scalp
+    // or session lets go first.
+    bool undoChangesScene() const { return history_.canUndo() && history_.toUndo().file; }
+    bool redoChangesScene() const { return history_.canRedo() && history_.toRedo().file; }
     // Where the history stands (its undo steps done) and the step to undo: together they change
     // with every edit, undo and redo (a tool asks whether its press or release committed one).
     std::size_t undoIndex() const { return history_.undoIndex(); }
@@ -1265,7 +1281,11 @@ private:
     // key at this frame, if any).
     void keyedParamTakes(const nlohmann::json& n, const std::string& param, const nlohmann::json& value);
     static std::string newUntitledFolder();  // a folder in the temp folder no other groom uses
+    void readMarks();  // the group colors, hidden groups, Show Tubes and the lit map of the scene's file
+    std::string movedLink(const TransferOptions& options, const ScalpMesh& from, const ScalpMesh& to) const;  // throws why not
+    std::string setScene(GroomFile file);      // the groom as `file` has it, the history as it is
     std::string replaceScene(GroomFile file);  // the groom on another scalp: nothing before it comes back
+    std::string link_, linkRefusal_;  // what it follows in the library (setLink)
     mutable std::string untitledRoot_;  // an untitled groom's asset folder (assetFolder)
     // refinedFileScalp's meshes by level, for the file's scalp they were refined from.
     mutable MeshPtr refinedFrom_;

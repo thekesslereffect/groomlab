@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -104,10 +105,27 @@ std::vector<std::string> keptTags(const std::vector<std::string>& tags) {
     return {out.begin(), out.end()};
 }
 
-void writeInfo(const fs::path& groomFile, const GroomAssetInfo& info, const std::vector<std::string>& grooms) {
-    const json out = {{"groomlabAsset", 1}, {"name", info.name}, {"kind", info.kind == "scalp" ? "scalp" : "groom"},
-                      {"tags", keptTags(info.tags)}, {"grooms", grooms}};
+void writeInfo(const fs::path& groomFile, const GroomAssetInfo& info, const std::vector<std::string>& grooms, const std::string& version) {
+    json out = {{"groomlabAsset", 1}, {"name", info.name}, {"kind", info.kind == "scalp" ? "scalp" : "groom"},
+                {"tags", keptTags(info.tags)}, {"grooms", grooms}};
+    if (!version.empty()) out["version"] = version;
     writeGroomFileText(infoPath(groomFile).u8string(), out.dump(2) + "\n");
+}
+
+// A name for a save no other save has.
+std::string newVersion() {
+    std::random_device random;
+    char text[17];
+    std::snprintf(text, sizeof(text), "%08x%08x", static_cast<unsigned>(random()), static_cast<unsigned>(random()));
+    return text;
+}
+
+// The asset's version: its last save's name with the file's size, so a file written over by another
+// way than a save is newer too; for a file no save made, when it was written with its size.
+std::string versionOf(const std::string& saved, const fs::path& file, std::int64_t written) {
+    std::error_code ec;
+    const auto size = fs::file_size(file, ec);
+    return (saved.empty() ? "t" + std::to_string(written) : saved) + "-" + std::to_string(ec ? 0 : size);
 }
 
 // The user folder's library.json: {"folders": [...], "favorites": [...]}.
@@ -148,6 +166,7 @@ GroomAsset assetAt(const fs::path& file, const std::string& dir, const std::vect
     std::error_code ec;
     const auto written = fs::last_write_time(file, ec);
     if (!ec) a.modified = static_cast<std::int64_t>(written.time_since_epoch().count());
+    a.version = versionOf(textField(info, "version"), file, a.modified);
     return a;
 }
 
@@ -221,7 +240,7 @@ void makeWhole(json& groom, const fs::path& file, std::vector<std::string>* warn
         }
     }
     // The scene it came from: where it is, its photos, its animation.
-    for (const char* key : {"source", "searchPaths", "referencePhotos", "scalpCache", "guideCache", "driverCache", "simCaches"}) groom.erase(key);
+    for (const char* key : {"source", "searchPaths", "referencePhotos", "scalpCache", "guideCache", "driverCache", "simCaches", "link"}) groom.erase(key);
 }
 
 }  // namespace
@@ -384,6 +403,7 @@ void takeGroomFiles(GroomFile& file, const std::string& mapsDir, const std::stri
     }
     file.directory = base;
     file.source.clear();
+    file.link.clear();
     file.searchPaths.clear();
     file.referencePhotos.clear();
     file.scalpCache = {};
@@ -478,7 +498,7 @@ GroomAsset finishGroomAssetSave(const std::string& staged, const GroomAssetInfo&
             if (!isFile(picturePath(file)) && !was.picture.empty()) fs::copy_file(picturePath(homeFile), picturePath(file), ec);
         }
         if (kept.name.empty()) throw std::runtime_error("give the asset a name");
-        writeInfo(file, kept, names);
+        writeInfo(file, kept, names, newVersion());
 
         if (over.empty()) {
             if (fs::exists(home, ec)) throw std::runtime_error("an asset named " + file.stem().u8string() + " was just saved there: save again");
@@ -512,7 +532,8 @@ GroomAsset finishGroomAssetSave(const std::string& staged, const GroomAssetInfo&
 GroomAsset editGroomAsset(const std::string& path, const std::string& name, const std::vector<std::string>& tags) {
     const GroomAsset was = readGroomAsset(path);
     if (trimmed(name).empty()) throw std::runtime_error("give the asset a name");
-    writeInfo(fs::u8path(was.path), {trimmed(name), was.kind, tags}, was.grooms);
+    const fs::path file = fs::u8path(was.path);
+    writeInfo(file, {trimmed(name), was.kind, tags}, was.grooms, textField(readObject(infoPath(file)), "version"));
     return readGroomAsset(path);
 }
 

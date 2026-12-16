@@ -99,6 +99,7 @@ std::string GroomDocument::setGroupColor(const std::string& group, const std::st
 }
 
 std::string GroomDocument::renameGroup(const std::string& from, const std::string& typed) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     const std::string to = guideGroupName(typed);  // one word: spaces as '_'
     if (from.empty() || to.empty()) return "a group needs a name";
     if (from == to) return {};
@@ -160,6 +161,7 @@ std::string GroomDocument::missingMapFile(const std::string& name) const {
 // ---- Maps: edits ----------------------------------------------------------------------------------
 
 std::string GroomDocument::removeMap(const std::string& name, bool deleteFile, bool* fileDeleted) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     if (fileDeleted) *fileDeleted = false;
     // Every host's remove (the editor's removeMap, map_edits.h): what reads it lets go of it, and
     // with `deleteFile` the image GroomLab made (nothing else reading it) goes, its files kept in
@@ -203,6 +205,7 @@ std::string GroomDocument::removeMap(const std::string& name, bool deleteFile, b
 }
 
 std::string GroomDocument::importMap(const std::string& path, std::string* made, const std::string& wanted) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     const MeshPtr scalp = session().cageScalp();
     if (!scalp || !scalp->hasUVs()) return "the scalp has no UVs for a texture map";
     // Every host's Import (the editor's importMap, map_edits.h): a PNG in place, another format
@@ -228,6 +231,7 @@ std::string GroomDocument::importMap(const std::string& path, std::string* made,
 }
 
 std::string GroomDocument::relinkMap(const std::string& name, const std::string& path) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     // Every host's Relink Image (the editor's relinkMap, map_edits.h): the map reads the image as a
     // texture map, its channels kept (a guide layer's removed), texture params reading its old image
     // reading the new one.
@@ -281,6 +285,7 @@ std::string GroomDocument::reloadMap(const std::string& name) {
 }
 
 std::string GroomDocument::convertMap(const std::string& name, const std::string& to, int resolution) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     const PaintedMap* source = map(name);
     if (!source) return "no map named '" + name + "'";
     if (source->kind == to) return {};
@@ -318,6 +323,7 @@ std::string GroomDocument::convertMap(const std::string& name, const std::string
 }
 
 std::string GroomDocument::setMapChannels(const std::string& name, int wanted) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     // Every host's Channels (the editor's setMapChannels, map_edits.h): a vertex map's values, a
     // texture map's image rewritten (its bytes before and after kept in the step).
     MapFiles files;
@@ -346,6 +352,7 @@ std::string GroomDocument::setMapChannels(const std::string& name, int wanted) {
 
 std::string GroomDocument::fillMap(const std::string& name, float value, bool selectedOnly, const PaintColor* color, unsigned mask,
                                    PaintMode mode, const std::vector<std::int32_t>& faces) {
+    if (!linkRefusal_.empty()) return linkRefusal_;
     // Every host's Fill (the editor's fillMap, map_edits.h): a guide layer's values, a vertex
     // map's, or a texture map's image rewritten (its bytes before and after kept in the step).
     MapFillRequest fill;

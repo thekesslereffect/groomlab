@@ -34,6 +34,7 @@
 #include "groomlab/card_blocks.h"
 #include "groomlab/async_evaluation.h"
 #include "groomlab/groom_library.h"
+#include "groomlab/groom_link.h"
 #include "groomlab/lod.h"
 #include "groomlab/render_overrides.h"
 
@@ -137,6 +138,13 @@ struct LibraryTarget {
 struct LibraryAdded {
     QString way;
     std::vector<std::string> left;
+};
+
+// A groom of the document that follows the library (groom_link.h), and what its link says now.
+struct LibraryLink {
+    int groom = 0;
+    QString name, assetName, path;  // the groom, its asset and the asset's file ("" missing)
+    GroomLinkState state = GroomLinkState::None;
 };
 
 class AppAgentLink;
@@ -305,12 +313,13 @@ public:
     // The asset's grooms (a scalp: a new groom on it) as grooms of the document, or as a new one
     // when none is open. "markers": they came in on their own scalp, for matchLibraryPoints. These
     // throw std::runtime_error, as the saves do.
-    LibraryAdded addFromLibrary(const QString& path, const LibraryTarget& target);
+    // `linked`: they follow the asset.
+    LibraryAdded addFromLibrary(const QString& path, const LibraryTarget& target, bool linked = false);
     // The Transfer window from the open groom's scalp onto `target`.
     void matchLibraryPoints(const LibraryTarget& target);
     // The asset set down by hand on `target` with the viewport's pointer; endLibraryPlacing brings
     // it in (`done`) or lets it go (the window hears: LibraryWindow::placingEnded).
-    LibraryPlacing* startLibraryPlacing(const QString& path, const LibraryTarget& target);
+    LibraryPlacing* startLibraryPlacing(const QString& path, const LibraryTarget& target, bool linked = false);
     LibraryPlacing* libraryPlacing() const { return libraryPlacing_.get(); }
     bool endLibraryPlacing(bool done);
     // Grooms of the document (by index) kept together as an asset, or in place of the one at `over`;
@@ -319,6 +328,18 @@ public:
                                    const std::string& over, const QImage& picture, std::vector<std::string>* left);
     GroomAsset saveScalpToLibrary(const LibraryTarget& target, GroomAssetInfo info, const std::string& folder, const std::string& over,
                                   const QImage& picture);
+    // ---- Linked grooms: every one of the document, the open one first.
+    std::vector<LibraryLink> libraryLinks() const;
+    // Those grooms (none given: every one that is behind) as their assets are now, each an undo step
+    // of its own. Returns the ones updated, by name; `left`: what could not come along.
+    QStringList updateFromLibrary(std::vector<int> grooms, std::vector<std::string>* left);
+    void makeGroomLocal(int index);
+    // Edit Original: the asset's grooms as the document, on their own scalp; Save (Ctrl+S) then saves
+    // them back into the library. `opened`: once it is (unsaved changes are asked about first).
+    void editLibraryOriginal(const QString& path, const std::function<void()>& opened = {});
+    QString libraryOriginal() const;  // the asset the document is the original of ("": a document of its own)
+    GroomAsset saveLibraryOriginal(std::vector<std::string>* left);
+    void closeLibraryOriginal();  // the document it was opened from again
     // Their picture (library_picture.h), `fromView`: as the viewport sees them now.
     QImage libraryPictureOf(const std::vector<int>& grooms, bool fromView = false);
     QImage libraryPictureOf(const LibraryTarget& target);
@@ -741,7 +762,10 @@ private:
     void adoptGrooms(std::vector<std::unique_ptr<GroomDocument>> grooms);
     std::string freeLibraryName(const std::string& base, std::set<std::string>* taken) const;
     GroomMesh libraryMesh(const LibraryTarget& target, MeshPtr* now = nullptr);  // `now`: as posed at the document's time
-    void finishLibraryPlacing(const LibraryPlacing& placing, const GroomMesh& on, const MeshPtr& now);
+    void finishLibraryPlacing(const LibraryPlacing& placing, const GroomMesh& on, const MeshPtr& now, bool linked);
+    // The open groom made another by `change` (an update, its undo): everything that holds its scene
+    // lets go and takes it up again, the view as it was.
+    void changeScene(const std::function<void()>& change);
     void dropProp(const MeshPtr& mesh);  // the prop of that mesh, now a groom's scalp (none: nothing)
     void setOtherLines();  // the other grooms' lines and a library groom's being placed, to the renderers
     // The timeline's range, fps, frame and Follow chip from the document (shown when it animates).
@@ -978,6 +1002,8 @@ private:
     std::unique_ptr<LibraryPlacing> libraryPlacing_;  // the asset being set down by hand
     GroomMesh placingOn_;  // the mesh it goes on, and that mesh as posed
     MeshPtr placingNow_;
+    bool placingLinked_ = false;
+    QString originalReturn_;  // the file of the document an original was opened from
     ReferenceWindow* referenceWindow_ = nullptr;  // Tools > Guides from Reference (a child window)
     // A render's shared steps (main_window_render.cpp): the checks and the viewport's stage; the
     // renderer started, its window shown (or waited for).

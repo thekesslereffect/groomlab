@@ -29,6 +29,7 @@
 //    "colliders": {"<name>": {"points": [...], "triangles": [...], "polygons": [...]?, "subdivision": 2?,
 //                             "restPoints": [...]?}}?,
 //    "transferMarkers": [{"old": {"face", "u", "v", "point"}, "new": {...}}]?,
+//    "link": {"asset", "name", "groom", "version", ...}?,
 //    "name": "hair"?, "grooms": [{"name": "beard", ... every field above but format and version}]?}
 //
 // A file of several grooms (the app's document holds several, each on its own scalp) keeps the
@@ -74,6 +75,8 @@
 // "transferMarkers": the marker pairs of the groom's last transfer by markers (transfer.h
 // transferMarkersToJson: each side's root and world point), so a transfer again reuses them; read
 // by no evaluation. Absent when there are none.
+// "link": the library asset the groom follows and how it was put on its scalp (groom_link.h), absent
+// for a groom of its own; read by no evaluation.
 // "referencePhotos": the standalone app's Reference window (reference_edit.h): each photo's file,
 // size, mask, solved camera and edits ([{"name", "image", "width", "height", "mask", "camera":
 // {"rotation", "position", "focal_px"} or null, "state": referencePhotoStateToJson's object, and the
@@ -147,6 +150,8 @@ struct GroomFile {
     std::vector<std::string> searchPaths;
     // The marker pairs of the last transfer by markers (transfer.h), reused by the next one.
     std::vector<TransferMarker> transferMarkers;
+    // The groom's link to the library ("link": groom_link.h's text; "" none).
+    std::string link;
     // The controls' keys ("controlKeys": the app's param keys, a control's value over the frames;
     // Maya and Blender key their own attributes instead): applied by the host as its frame changes.
     std::map<std::string, ControlKeys> controlKeys;

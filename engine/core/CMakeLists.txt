@@ -32,6 +32,7 @@ add_library(groomlab_core_objects OBJECT
     src/root_subdivision.cpp
     src/groom_package.cpp
     src/groom_library.cpp
+    src/groom_link.cpp
     src/patch_placement.cpp
     src/groom_placing.cpp
     src/control_keys.cpp

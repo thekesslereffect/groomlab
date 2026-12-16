@@ -28,7 +28,7 @@ from maya import cmds  # noqa: E402
 
 import groomlab  # noqa: E402
 import groomlab_core  # noqa: E402
-from groomlab import library  # noqa: E402
+from groomlab import library, library_links  # noqa: E402
 
 
 def new_scene(name):
@@ -305,6 +305,145 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(cmds.ls(type="groomLabShape"), [])
         self.assertEqual(cmds.polyEvaluate(made["meshes"][0], face=True), 16 * 12)  # its quads
         self.assertEqual(cmds.ls(selection=True, long=True), made["meshes"])
+
+    # ---- Linked grooms (library_links)
+
+    def shorter(self, path, by=0.1):
+        """The asset's grooms `by` times as long, saved over it as Edit Original and Save to Library do."""
+        new_scene("original")
+        grooms = library_links.edit_original(path)
+        for groom in grooms:
+            self.assertEqual(library_links.info(groom)["state"], "editing")
+            graph = groomlab.get_graph(groom) or json.loads(cmds.groomLabDefaultGraph())
+            length = next(n for n in graph["nodes"] if n["type"] == "Length")
+            length.setdefault("params", {})["fraction"] = by * length["params"].get("fraction", 1.0)
+            groomlab.set_graph(groom, graph)
+        return library_links.save_original(path)
+
+    def fraction(self, groom):
+        graph = groomlab.get_graph(groom) or json.loads(cmds.groomLabDefaultGraph())
+        return next(n for n in graph["nodes"] if n["type"] == "Length").get("params", {}).get("fraction", 1.0)
+
+    def size(self, groom):
+        box = cmds.exactWorldBoundingBox(groom)
+        return max(box[k + 3] - box[k] for k in range(3))
+
+    def test_a_linked_groom_is_updated(self):
+        new_scene("link")
+        head = ball()
+        path = library.save(groom_on(head), "Long Curls").path
+        folder = new_scene("link2")
+        copy = library.add(path)["grooms"][0]
+        self.assertEqual(library_links.info(copy)["state"], "")
+        target = cmds.polySphere(name="otherHead", radius=15.0, subdivisionsX=24, subdivisionsY=18)[0]
+        cmds.move(40, 3, 0, target)
+        linked = library.add(path, target, linked=True)
+        groom = linked["grooms"][0]
+        self.assertEqual(linked["placement"], "bounds")
+        self.assertEqual([library_links.info(groom)[k] for k in ("state", "name", "asset")], ["current", "Long Curls", path])
+        was, copied = self.size(groom), self.size(copy)
+        cmds.file(save=True, type="mayaAscii")
+        scene = cmds.file(query=True, sceneName=True)
+
+        self.shorter(path)
+        cmds.file(scene, open=True, force=True)
+        groom, copy = cmds.ls(groom, long=True)[0], cmds.ls(copy, long=True)[0]
+        self.assertEqual([g for g, _ in library_links.linked_grooms("update")], [groom])
+        self.assertEqual(self.fraction(groom), 1.0)  # (nothing changes until it is asked for)
+        self.assertEqual(library_links.update(), [groom])
+        self.assertEqual(library_links.info(groom)["state"], "current")
+        self.assertEqual(groomlab.errors(groom), [])
+        self.assertAlmostEqual(self.fraction(groom), 0.1)
+        self.assertEqual(self.fraction(copy), 1.0)
+        self.assertAlmostEqual(self.size(groom), was, delta=0.02 * was)
+        self.assertAlmostEqual(self.size(copy), copied, places=2)
+        box = cmds.exactWorldBoundingBox(groom)
+        self.assertAlmostEqual((box[0] + box[3]) / 2, 40.0, delta=1.5)  # on its own mesh
+        cmds.undo()  # one step
+        self.assertEqual(library_links.info(groom)["state"], "update")
+        self.assertEqual(self.fraction(groom), 1.0)
+        self.assertTrue(os.path.isdir(folder))
+
+    def test_a_linked_grooms_hair_is_not_edited_here(self):
+        new_scene("locked")
+        path = library.save(groom_on(ball()), "Hair").path
+        new_scene("locked2")
+        groom = library.add(path, linked=True)["grooms"][0]
+        graph = groomlab.get_graph(groom) or json.loads(cmds.groomLabDefaultGraph())
+        with self.assertRaisesRegex(RuntimeError, "follows Hair in the library"):
+            groomlab.set_graph(groom, graph)
+        with self.assertRaises(RuntimeError):
+            cmds.setAttr(groom + ".guideData", "", type="string")
+        library_links.make_local(groom)
+        self.assertEqual(library_links.info(groom)["state"], "")
+        groomlab.set_graph(groom, graph)
+        cmds.undo()
+        cmds.undo()
+        self.assertEqual(library_links.info(groom)["state"], "current")
+        with self.assertRaises(RuntimeError):
+            groomlab.set_graph(groom, graph)
+
+    def test_a_patch_set_down_by_hand_is_updated_there(self):
+        from groomlab import library_placing
+        new_scene("linkPatch")
+        path = library.save(self.brow(), "Brow").path
+        new_scene("linkPatch2")
+        target = cmds.polySphere(name="body", radius=30.0, subdivisionsX=60, subdivisionsY=40)[0]
+        made = library_placing.place(path, target, point=(10, 5, 27), size=1.5, mirror=True, linked=True)["grooms"]
+        self.assertEqual([library_links.info(g)["state"] for g in made], ["current", "current"])
+        before = [cmds.exactWorldBoundingBox(g) for g in made]
+        counts = [strands(g) for g in made]
+        library.save(next(iter(self.saved_again(path))), over=path)
+        cmds.move(0, 50, 0, target)  # (the mesh moved since: the brows stay on it)
+        self.assertEqual(len(library_links.update()), 2)
+        for g, was, count in zip(made, before, counts):
+            self.assertEqual(groomlab.errors(g), [])
+            now = cmds.exactWorldBoundingBox(g)
+            for k in range(3):
+                self.assertAlmostEqual((now[k] + now[k + 3]) / 2, (was[k] + was[k + 3]) / 2 + (50 if k == 1 else 0), delta=0.5)
+            self.assertLess(abs(strands(g) - count), 0.05 * count)
+
+    def saved_again(self, path):
+        """The asset's grooms, in the scene beside what is there."""
+        return library.add(path)["grooms"]
+
+    def test_a_transfer_moves_the_link_along(self):
+        new_scene("linkMove")
+        path = library.save(groom_on(ball()), "Hair").path
+        new_scene("linkMove2")
+        groom = library.add(path, linked=True)["grooms"][0]
+        other = ball("other", 14.0)
+        groomlab.transfer_groom(groom, other, method="bounds", fit_size=True)
+        groom = cmds.ls(groom, long=True)[0]
+        self.assertEqual(library_links.info(groom)["state"], "current")
+        size = self.size(groom)
+        library.save(library.add(path)["grooms"], over=path)
+        self.assertEqual(library_links.update(), cmds.ls(groom, long=True))
+        self.assertEqual(groomlab.errors(groom), [])
+        self.assertAlmostEqual(self.size(groom), size, delta=0.02 * size)
+        with self.assertRaisesRegex(ValueError, "Make Local|library"):
+            groomlab.transfer_groom(groom, ball("third", 9.0), method="closest")
+        self.assertEqual(library_links.info(groom)["state"], "current")
+
+    def test_the_original_is_edited_beside_the_scene(self):
+        new_scene("edit")
+        head = ball()
+        asset = library.save([groom_on(head, "hair"), groom_on(head, "brows")], "Set")
+        new_scene("edit2")
+        shown = ball("scene", 20.0)
+        nodes = set(cmds.ls(long=True))
+        grooms = library_links.edit_original(asset.path)
+        self.assertGreater(cmds.exactWorldBoundingBox(grooms)[0], cmds.exactWorldBoundingBox(shown)[3] - 0.01)
+        self.assertEqual(set(library_links.edit_original(asset.path)), set(cmds.ls(grooms, long=True)))  # (once)
+        done = library_links.save_original(asset.path)
+        self.assertEqual((done.path, sorted(done.grooms), done.previous), (asset.path, ["brows", "hair"], True))
+        self.assertEqual(set(library_links.original_grooms(asset.path)), set(cmds.ls(grooms, long=True)))
+        library_links.close_original(asset.path)
+        self.assertEqual(set(n for n in cmds.ls(long=True) if cmds.nodeType(n) in ("mesh", "groomLabShape", "transform")),
+                         set(n for n in nodes if cmds.nodeType(n) in ("mesh", "groomLabShape", "transform")))
+        new_scene("edit3")
+        box = cmds.exactWorldBoundingBox(library.add(asset.path)["meshes"])
+        self.assertAlmostEqual(box[0], -10.0, places=1)  # (saved where its scalp was, not where the scene had it)
 
     def test_a_groom_without_a_scalp_is_refused(self):
         new_scene("bare")

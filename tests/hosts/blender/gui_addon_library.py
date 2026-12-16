@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """The Groom Library in a Blender with its window, driven by simulated mouse and keys: a groom saved
 with Save Groom..., found, added by a double-click on another mesh; an eyebrow placed by hand
-(hover, click, drag, Ctrl+drag, Mirror, Enter) and canceled with Esc; undo taking each back. Run by
+(hover, click, drag, Ctrl+drag, Mirror, Enter) and canceled with Esc; undo taking each back;
+a linked groom, its original changed and saved back, updated (undone, redone), made local. Run by
 run_blender_test.py (a gui_ test). The library is a folder of the test's own; with
 GROOMLAB_PICTURES_OUT set, pictures of the window are kept there.
 
@@ -318,6 +319,71 @@ def steps():
     send("ESC", "RELEASE", spot)
     yield 0.5
     check(library.active() is None and [o.name for o in bpy.data.objects] == ["Ball"], "Esc cancels, nothing left")
+
+    # Linked: added so, its original saved again, updated, undone and redone, made local.
+    links = importlib.import_module(bu.MODULE + ".library_links")
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+    groom.forget_cache()
+    bare = bu.head_object("Bare")
+    look((0.12, 0, 0.0), 0.75)
+    yield 0.5
+
+    def graph_param(scalp):
+        graph = process.call("get_graph", session=groom.ensure(scalp).session)["graph"]
+        return next(n for n in graph["nodes"] if n["type"] == "Clump").get("params", {}).get("strength")
+    yield from click(tile("Long Hair"))
+    check(widget("library:link") is None and not lw.model.linked, "no card without links")
+    yield from click(middle("library:linked"))
+    check(lw.model.linked, "Linked is on")
+    yield from click(middle("library:add"))
+    yield 1.5
+    bare = bpy.data.objects["Bare"]
+    path = lw.model.path
+    check(links.info(bare)["state"] == "current" and widget("library:link") is not None, "added linked (%s)" % lw.model.status)
+    check(widget("library:link:library.update").disabled and not widget("library:link:library.makeLocal").disabled, "its buttons")
+    shot("link_0_current")
+    was = graph_param(bare)
+    yield from click(middle("library:link:library.editOriginal"))
+    yield 1.0
+    originals = links.original_grooms(path)
+    check(len(originals) == 1 and widget("library:editing0") is not None, "its original is open (%s)" % lw.model.status)
+    graph = process.call("get_graph", session=groom.ensure(originals[0]).session)["graph"]
+    clump = next(n["name"] for n in graph["nodes"] if n["type"] == "Clump")
+    process.call("set_param", session=groom.ensure(originals[0]).session, node=clump, param="strength", value=0.123)
+    groom.mark(originals[0], "eval")
+    yield 0.5
+    shot("link_1_editing")
+    yield from click(middle("library:editing0:library.saveOriginal"))
+    yield 1.5
+    check(lw.model.asset()["previous"] and path in lw.model.behind(), "saved back (%s)" % lw.model.status)
+    yield from click(middle("library:editing0:library.closeOriginal"))
+    yield 0.8
+    check([o.name for o in bpy.data.objects if o.type == "MESH"] == ["Bare"], "closed again: %s" % [o.name for o in bpy.data.objects])
+    check(widget("library:links") is not None, "with nothing picked it says how many are behind")
+    shot("link_2_behind")
+    bpy.data.objects["Bare"].select_set(True)
+    bpy.context.view_layer.objects.active = bpy.data.objects["Bare"]
+    with in_view():
+        bpy.ops.ed.undo_push(message="select")
+    yield 0.3
+    check(graph_param(bpy.data.objects["Bare"]) == was, "nothing changes until Update")
+    shot("link_3_update")
+    yield from click(middle("library:link:library.update"))
+    yield 1.5
+    bare = bpy.data.objects["Bare"]
+    check(links.info(bare)["state"] == "current" and graph_param(bare) == 0.123 and not lw.model.behind(), "updated (%s)" % lw.model.status)
+    for op, state, strength in (("undo", "update", was), ("redo", "current", 0.123)):
+        with in_view():
+            getattr(bpy.ops.ed, op)()
+        yield 1.0
+        bare = bpy.data.objects["Bare"]
+        check(links.info(bare)["state"] == state and graph_param(bare) == strength,
+              "%s: %s, %s" % (op, links.info(bare)["state"], graph_param(bare)))
+    yield from click(middle("library:link:library.makeLocal"))
+    yield 0.5
+    check(links.link_text(bpy.data.objects["Bare"]) == "" and widget("library:link") is None, "its own again (%s)" % lw.model.status)
+    yield from click(middle("library:linked"))
 
     # The size slider; the window's close button.
     was = lw.model.tile

@@ -95,6 +95,7 @@ public:
     static MObject aGuideCache;      // Alembic curves posing hierarchy guides by strandId (external simulation)
     static MObject aGuideCacheObject;
     static MObject aSimCaches;       // the Simulate nodes' bakes (JSON: node -> file, object, stamp; groom_file.h simCachesToJson)
+    static MObject aLibraryLink;      // the library asset it follows (JSON, groom_link.h); read by no evaluation
     static MObject aTransferMarkers;  // the last transfer's marker pairs (JSON, transfer.h); read by no evaluation
     static MObject aRestMesh;        // optional undeformed scalp (same vertices): stable strands on a deforming scalp
     // Follow the scalp (follow_scalp.h): evaluate on the rest mesh, carry each strand to the scalp

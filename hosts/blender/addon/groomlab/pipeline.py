@@ -1581,7 +1581,12 @@ def transfer(scalp, target, method=None, fit=False, maps=True, markers=None, kee
     rt = _session(scalp)
     arrays = mesh_arrays(target, None if own else scalp)
     arrays.pop("restPoints", None)
-    r = process.call("transfer", session=rt.session, **args, **process.client().put(**arrays))
+    from . import library_links
+    link = library_links.transferred(scalp, arrays, args)  # a linked groom: each update moves it so again
+    with library_links.editable(scalp):
+        r = process.call("transfer", session=rt.session, **args, **process.client().put(**arrays))
+    if link:
+        library_links.set_link(scalp, link)
     if not own:
         return _after_edit(scalp, r)
     move_groom(scalp, target)
@@ -1782,12 +1787,14 @@ def copy_graph(source, targets):
     targets = [t for t in targets if t != source and groom.is_groom(t)]
     if not targets:
         raise HelperError("bad_request", "select the grooms to copy %s's graph to" % source.name)
+    from . import library_links
     graph = process.call("get_graph", session=_session(source).session)["graph"]
     wanted = graph_maps(graph)
     source_maps = _map_kinds(source)
     report = {}
     for target in targets:
         rt = _session(target)
+        library_links.refuse(target)
         process.call("set_graph", session=rt.session, graph=json.loads(json.dumps(graph)))
         for k in [k for k in source.keys() if k.startswith(CONTROL_PREFIX)]:
             target[k] = source[k]

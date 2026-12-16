@@ -11,6 +11,9 @@
 //     hand in the viewport; a head of another shape opens the Transfer window to match points.
 //   - Save: Save Groom... keeps the open groom (or every groom of the document together), Save
 //     Scalp... its mesh. The card that opens has the picture taken and the name filled in.
+//   - Linked, beside Add to Document: the groom follows the library. A picture saved again since is
+//     marked Update; the card under the pictures updates the open groom, opens its original (as a
+//     document: Save puts it back in the library) and cuts the link.
 //   - Right-click a picture for the rest: rename, favorite, save over it, its previous version...
 
 #include <functional>
@@ -31,6 +34,7 @@
 #include "groomlab/groom_library.h"
 #include "main_window.h"
 
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -41,6 +45,10 @@ class QToolButton;
 class QVBoxLayout;
 
 namespace groomlab::app {
+
+// The library's wording, shared by every host (engine/ui/lists.json "library", the app's own words where
+// its "labels" have them), {names} filled.
+QString libraryWords(const std::string& key, const ui::json& values = ui::json::object());
 
 class LibraryWindow : public QWidget {
     Q_OBJECT
@@ -65,6 +73,7 @@ public:
     void setTag(const QString& tag);
     bool setTarget(const QString& name);  // "Goes on"'s choice by its words; false: not one
     LibraryTarget target() const;
+    std::vector<std::string> behind(const std::string& path) const;  // the grooms linked to an older version of the asset
     QString status() const;
     QMenu* assetMenu();  // the picked asset's, as a right click opens it (it deletes itself when it closes)
     QSize pictureSize() const;
@@ -78,6 +87,11 @@ protected:
 private:
     class SaveCard;
     class PlaceCard;
+    class LinkCard;
+    void refreshLinks();
+    void updateLinks(std::vector<int> grooms);
+    void editOriginal(const QString& path);
+    void saveOriginal();
     void fill(const QString& select = {});
     void fillTags(const std::vector<std::string>& tags);
     void fillMore(QMenu* menu);
@@ -119,6 +133,9 @@ private:
     QLabel* emptyText_ = nullptr;
     SaveCard* card_ = nullptr;
     PlaceCard* placeCard_ = nullptr;
+    LinkCard* linkCard_ = nullptr;
+    QCheckBox* linked_ = nullptr;
+    std::vector<LibraryLink> links_;  // the document's, as the window last read them
     QComboBox* goesOn_ = nullptr;
     QFrame* goesOnRow_ = nullptr;
     QLabel* where_ = nullptr;  // in Goes on's place when there is nothing to choose

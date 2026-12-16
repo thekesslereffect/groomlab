@@ -56,6 +56,7 @@
 #include "groomlab/node_catalog.h"
 #include "groomlab/shortcuts.h"
 #include "graph_presets.h"  // appResourceDir
+#include "library_window.h"
 #include "groomlab/color.h"
 
 namespace groomlab::app {
@@ -622,7 +623,9 @@ void MainWindow::refreshTitle() {
     QString name;
     bool dirty = false;
     if (document_) {
-        name = document_->path().empty() ? tr("untitled.groom") : QFileInfo(QString::fromStdString(document_->path())).fileName();
+        const QString original = libraryOriginal();
+        name = !original.isEmpty()         ? libraryWords("editing", {{"name", readGroomAsset(original.toStdString()).name}})
+               : document_->path().empty() ? tr("untitled.groom") : QFileInfo(QString::fromStdString(document_->path())).fileName();
         dirty = anyGroomDirty();
         title = name + (dirty ? QStringLiteral(" *") : QString()) + QStringLiteral(" — GroomLab");
     }
@@ -640,7 +643,9 @@ void MainWindow::frameAll() {
 
 void MainWindow::undo() {
     if (!document_ || !document_->canUndo() || refuseWhileBusy(tr("undoing"))) return;
-    const std::string error = document_->undo();
+    std::string error;
+    if (document_->undoChangesScene()) changeScene([&] { error = document_->undo(); });
+    else error = document_->undo();
     if (!error.empty()) report(QString::fromStdString(error));
     graphEdited();
     refreshGroups();
@@ -692,7 +697,9 @@ void MainWindow::rootsFollowHistory() {
 
 void MainWindow::redo() {
     if (!document_ || !document_->canRedo() || refuseWhileBusy(tr("redoing"))) return;
-    const std::string error = document_->redo();
+    std::string error;
+    if (document_->redoChangesScene()) changeScene([&] { error = document_->redo(); });
+    else error = document_->redo();
     if (!error.empty()) report(QString::fromStdString(error));
     graphEdited();
     refreshGroups();

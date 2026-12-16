@@ -25,6 +25,7 @@
 #include <maya/MStringArray.h>
 
 #include "groom_shape.h"
+#include "groomlab/groom_link.h"
 
 namespace groomlab::maya {
 
@@ -120,10 +121,24 @@ constexpr const char* kReferenceRefused =
     ": the groom is from a referenced file; an edit would record its whole data (guides, parts) as a "
     "reference edit. Edit it in its own scene, or add a boolean attribute allowReferenceEdits (on) to allow it";
 
+// Why the hair of a groom that follows its asset in the library is not edited here ("": it may be).
+inline std::string linkRefusal(const MDagPath& groom) {
+    const std::string text = MFnDagNode(groom).findPlug("libraryLink", true).asString().asChar();
+    if (text.empty()) return {};
+    try {
+        const GroomLink link = groomLinkFromJson(text);
+        return link.linked() ? linkedGroomRefusal(link) : std::string();
+    } catch (const std::exception&) {  // (no link this GroomLab reads)
+        return {};
+    }
+}
+
 // Whether brushes and part edits may change the groom: not when it is locked (lock_groom:
-// finished work stays finished), nor from a referenced file (referenceEditAllowed). Reports why.
+// finished work stays finished), nor while it follows its asset in the library (groom_link.h), nor
+// from a referenced file (referenceEditAllowed). Reports why.
 inline MStatus editableGroom(const char* command, const MDagPath& groom) {
     if (MFnDagNode(groom).findPlug("locked", true).asBool()) return fail(command, groom.partialPathName() + " is locked");
+    if (const std::string why = linkRefusal(groom); !why.empty()) return fail(command, why.c_str());
     if (!referenceEditAllowed(groom)) return fail(command, groom.partialPathName() + kReferenceRefused);
     return MS::kSuccess;
 }

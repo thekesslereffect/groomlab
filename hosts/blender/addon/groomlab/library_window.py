@@ -9,6 +9,8 @@ in the app's look (uikit.py), as Maya's (groomlab/ui/library_window.py).
     (Enter; Esc cancels). A head of hair on a mesh of another shape opens Transfer Groom.
   - Save: select the groom (or several to keep together) and Save Groom...; a mesh, Save Scalp...
     The card that opens has the picture taken, the name filled in and the tags to type.
+  - Linked, over Add to Scene: the groom follows the library. A picture saved again since is marked
+    Update; the card over the buttons updates the selected groom, opens its original, cuts the link.
   - Right-click a picture for the rest.
 
 Its words are the shared ones (engine/ui/lists.json's "library"), its work library.py's. Input as
@@ -30,10 +32,11 @@ from bpy_extras import view3d_utils
 from gpu_extras.batch import batch_for_shader
 from mathutils import Vector
 
-from . import definitions, groom, library, uikit
+from . import definitions, groom, library, library_links, uikit
 from .helper_client import HelperError, sentence
 
 CACHE_SECONDS = 0.1
+LINKS_SECONDS = 2.0
 TILE = (72, 256)     # a picture's side, unscaled pixels: the size slider's range
 TAGS_SHOWN = 10
 GRID_MIN, GRID_MAX = 200, 460  # the grid's height, unscaled pixels
@@ -63,6 +66,29 @@ class Model(object):
         self.status, self.warning = "", False
         self.card = None     # a save or a rename: {title, ok, name, tags, folder, folders, picture, about, accept}
         self.clicked = ("", 0.0)  # the picture pressed last, and when (a double-click)
+        self.linked = False  # Linked: what is added follows the library
+        self._links = (None, 0.0, [])  # the grooms' link texts, when they were asked about, what they say
+
+    def links(self, fresh=False):
+        """The scene's linked grooms, each with what its link says: [(scalp, info)]. Asked again when a
+        link changed, and now and then (another host saves into the library too)."""
+        texts = tuple((s.name, library_links.link_text(s)) for s in groom.scalps() if library_links.link_text(s))
+        if fresh or texts != self._links[0] or time.time() - self._links[1] > LINKS_SECONDS:
+            try:
+                found = [(s.name, i) for s, i in library_links.linked_grooms()] if texts else []
+            except HelperError:
+                found = []
+            self._links = (texts, time.time(), found)
+        here = ((bpy.data.objects.get(name), i) for name, i in self._links[2])
+        return [(s, i) for s, i in here if s is not None]
+
+    def behind(self):
+        """An asset's path -> the grooms linked to an older version of it."""
+        out = {}
+        for scalp, found in self.links():
+            if found["state"] == "update":
+                out.setdefault(found["asset"], []).append(scalp)
+        return out
 
     def asset(self):
         return next((a for a in self.assets if a["path"] == self.path), None)
@@ -281,7 +307,7 @@ def _add(context, own_scalp):
     target = None if own_scalp or found["kind"] == "scalp" else library.target_mesh(context)
     if target is not None and library.plan(found["path"], target)["way"] == "hand":
         return _place(context, found, target)
-    made = library.add(context, found["path"], target)
+    made = library.add(context, found["path"], target, linked=model.linked)
     _push_undo("add from library")
     if not made["grooms"]:
         say(_t("addedScalp", name=name))
@@ -292,15 +318,16 @@ def _add(context, own_scalp):
     elif made["placement"] == "bounds":
         say(_t("addedFitted", name=name, mesh=target.name, again=definitions.label("library.placeByHand")))
     elif target is not None:
-        say(_t("addedOn", name=name, mesh=target.name))
+        say(_t("addedOn", name=name, mesh=target.name) + (_t("addedLinked") if model.linked else ""))
     else:
-        say(_t("added", name=name))
+        say(_t("added", name=name) + (_t("addedLinked") if model.linked else ""))
     return made
 
 
 def _place(context, found, target):
     _close_card()
-    placing = library.start(context, found["path"], target, changed=_redraw, ended=lambda made: _placed(found, made))
+    placing = library.start(context, found["path"], target, changed=_redraw, ended=lambda made: _placed(found, made),
+                            linked=model.linked)
     start_tool(context)
     return placing
 
@@ -315,7 +342,8 @@ def _placed(found, made):
     """The placing ended: `made`, or None when it was canceled."""
     if made:
         both = len(made["grooms"]) > len(found["grooms"])
-        say(_t("addedBoth" if both else "addedOn", name=found["name"], mesh=made["target"].name))
+        say(_t("addedBoth" if both else "addedOn", name=found["name"], mesh=made["target"].name) +
+            (_t("addedLinked") if library_links.link_text(made["grooms"][0]) else ""))
     _redraw()
 
 
@@ -489,6 +517,77 @@ def set_folders(folders):
     _said(run)
 
 
+# ---- Linked grooms --------------------------------------------------------------------------------
+
+def update_links(context, scalps=None):
+    """Update: `scalps` (None: every one that is behind) as their assets are in the library now."""
+    def run():
+        _object_mode(context)
+        report = []
+        done = library_links.update(context, scalps, report)
+        if done:
+            _push_undo("update from library")
+        model.links(fresh=True)
+        say((_t("updated", names=", ".join(s.name for s in done)) if done else _t("upToDate")) + (". " + "; ".join(report) if report else ""),
+            warning=bool(report))
+        return done
+    return _said(run)
+
+
+def linked_pick(context):
+    """The selected groom that follows the library, with what its link says; (None, None)."""
+    picked = picked_grooms(context)
+    return next(((s, i) for s, i in model.links() if s in picked and i["state"] != "editing"), (None, None))
+
+
+def make_local(context):
+    def run():
+        scalp, _ = linked_pick(context)
+        if scalp is None:
+            return
+        library_links.make_local(scalp)
+        _push_undo("make local")
+        say(_t("madeLocal", groom=scalp.name))
+    _said(run)
+
+
+def edit_original(context, path=None):
+    """Edit Original: the asset's own grooms beside the scene's, to change and save back."""
+    def run():
+        _object_mode(context)
+        made = library_links.edit_original(context, path or model.path)
+        _push_undo("edit original")
+        say(_t("editOriginal"))
+        return made
+    return _said(run)
+
+
+def save_original(context, path=None):
+    def run():
+        _object_mode(context)
+        report = []
+        done = library_links.save_original(path or model.path, report)
+        _push_undo("save to library")
+        model.links(fresh=True)
+        reload(done["path"])
+        say(_t("savedOriginal", name=done["name"]) + _left_out(report), warning=bool(report))
+        return done
+    return _said(run)
+
+
+def close_original(context, path=None):
+    def run():
+        _object_mode(context)
+        library_links.close_original(path or model.path)
+        _push_undo("close original")
+    _said(run)
+
+
+def set_linked(on):
+    model.linked = bool(on)
+    _redraw()
+
+
 # What groomlab.library_do runs, by the action's id past "library." (the bindings: actions.py).
 ACTIONS = {
     "saveGroom": begin_save,
@@ -496,6 +595,13 @@ ACTIONS = {
     "add": add,
     "addOwnScalp": lambda context: add(context, own_scalp=True),
     "placeByHand": place_by_hand,
+    "linked": lambda context: set_linked(not model.linked),
+    "update": lambda context: update_links(context, model.behind().get(model.path, [])),
+    "updateAll": lambda context: update_links(context),
+    "editOriginal": edit_original,
+    "makeLocal": make_local,
+    "saveOriginal": save_original,
+    "closeOriginal": close_original,
     "favorite": lambda context: favorite(True),
     "unfavorite": lambda context: favorite(False),
     "rename": lambda context: rename(),
@@ -507,7 +613,7 @@ ACTIONS = {
     "newest": lambda context: set_newest(not model.newest),
     "refresh": lambda context: _said(reload),
 }
-_OF_THE_LIBRARY = {"saveGroom", "saveScalp", "newest", "refresh"}  # (the others work on the picked asset)
+_OF_THE_LIBRARY = {"saveGroom", "saveScalp", "newest", "refresh", "linked", "updateAll", "makeLocal"}  # (the others work on the picked asset)
 
 
 def conditions():
@@ -516,7 +622,8 @@ def conditions():
     if found is None:
         return set()
     return set(name for name, on in (("asset.groom", found["kind"] == "groom"), ("asset.favorite", found["favorite"]),
-                                     ("asset.ownFolder", found["ownFolder"]), ("asset.previous", found["previous"])) if on)
+                                     ("asset.ownFolder", found["ownFolder"]), ("asset.previous", found["previous"]),
+                                     ("asset.update", found["path"] in model.behind())) if on)
 
 
 def draw_more(layout, _context):
@@ -584,13 +691,15 @@ class _Grid(uikit.Widget):
         if i < 0:
             return ""
         a = model.assets[i]
-        lines = [a["name"], ", ".join(a["tags"]), ", ".join(a["grooms"]) if len(a["grooms"]) > 1 else ""]
+        old = model.behind().get(a["path"], [])
+        lines = [a["name"], _t("badgeTip", grooms=", ".join(s.name for s in old)) if old else "", ", ".join(a["tags"]), ", ".join(a["grooms"]) if len(a["grooms"]) > 1 else ""]
         return "\n".join(line for line in lines if line)
 
     def draw(self, p, win):
         t, s = p.theme, p.scale
         x, y, w, h = self.rect
         under = self.index_at(*win.mouse) if win.hover == self.id else -1
+        behind = model.behind()
         gpu.state.scissor_set(int(x - 2 * s), int(max(y, win.content[1])), int(w + 4 * s), int(h + 2 * s))
         for i, a in enumerate(model.assets):
             r = self.tile(i)
@@ -610,6 +719,11 @@ class _Grid(uikit.Widget):
             if picked or i == under:
                 edge = t.accent if picked else t.textMuted
                 p.rect(r, uikit.with_alpha(edge, 0.0), radius, edge, (2 if picked else 1) * s)
+            if a["path"] in behind:
+                wide = uikit.text_width(_t("badge"), t.small_size * s) + 12 * s
+                badge = (r[0] + 5 * s, r[1] + r[3] - 5 * s - 16 * s, wide, 16 * s)
+                p.rect(badge, t.accentFill, 8 * s)
+                p.text(_t("badge"), badge, t.accentText, t.small_size, "center")
             if a["favorite"]:
                 _star(p, r[0] + r[2] - 13 * s, r[1] + r[3] - 13 * s, 7 * s, t.accent)
             p.text(a["name"], (r[0], r[1] - self.name_h, r[2], self.name_h), t.text if picked else t.textSoft, t.small_size,
@@ -756,7 +870,10 @@ def content(layout, context):
     elif model.card is not None:
         _save_card(layout, model.card)
 
-    # Where it goes, how large the pictures are.
+    else:
+        _link_cards(layout, context)
+
+    # How large the pictures are.
     r = _take(layout, 18 * s)
     right, bar = r[0] + r[2], 84 * s
     small = right - 18 * s - 8 * s - bar - 8 * s - 12 * s
@@ -764,12 +881,19 @@ def content(layout, context):
     layout.add(_SizeBar("library:size", (small + 20 * s, r[1], bar, r[3])))
     layout.add(_PictureMark("library:large", (right - 18 * s, r[1], 18 * s, 18 * s)))
     found = model.asset()
+
+    # Where it goes, and whether it stays linked.
+    words = definitions.label("library.linked")
+    wide = uikit.text_width(words, t.font_size * s) + (t.size("switch", "width", 28) + 36) * s
     if found is not None and placing is None:
         target = library.target_mesh(context) if found["kind"] == "groom" else None
         where = _t("whereScalp") if found["kind"] == "scalp" else _t("whereTarget", mesh=target.name) if target else _t("whereOwn")
-        label = uikit.Label("library:where", (x0, r[1], small - x0 - 8 * s, r[3]), where, size=t.small_size, style="about")
+        r = _take(layout, 18 * s)
+        label = uikit.Label("library:where", (x0, r[1], w - wide - 8 * s, r[3]), where, size=t.small_size, style="about")
         label.passive, label.tooltip = False, where  # (cut short by a narrow window: whole in its tooltip)
         layout.add(label)
+        linked = uikit.Value(words, "BOOLEAN", lambda: model.linked, set_linked, definitions.plain(definitions.tip("library.linked")))
+        layout.add(uikit.Check("library:linked", (right - wide, r[1], wide, r[3]), linked)).disabled = found["kind"] != "groom"
 
     # Saving and adding.
     r = _take(layout, row)
@@ -830,20 +954,22 @@ def _tags(layout):
 
 
 def _card(layout, wid, title, fill, buttons, left=None):
-    """A card: its title, what `fill(x, width)` lays out, its buttons [(id, text, action, primary,
-    disabled)] at the right and `left` (id, text, action, tip) at the left."""
+    """A card: its title (None: none), what `fill(x, width)` lays out, its buttons [(id, text, action,
+    primary, disabled[, tip])] at the right and `left` (id, text, action, tip) at the left."""
     s, size = layout.s, layout.win.theme.font_size * layout.s
     top, first, pad = layout.y, len(layout.widgets), 8 * layout.s
     layout.y -= pad
-    r = _take(layout, 18 * s)
-    layout.add(uikit.Label(wid + ":title", (r[0] + pad, r[1], r[2] - 2 * pad, r[3]), title, style="title"))
+    if title is not None:
+        r = _take(layout, 18 * s)
+        layout.add(uikit.Label(wid + ":title", (r[0] + pad, r[1], r[2] - 2 * pad, r[3]), title, style="title"))
     fill(layout.x + pad, layout.w - 2 * pad)
     r = _take(layout, layout.row, pad)
     x = r[0] + r[2] - pad
-    for name, text, action, primary, disabled in reversed(buttons):
+    for name, text, action, primary, disabled, *tip in reversed(buttons):
         wide = max(60 * s, uikit.text_width(text, size) + 22 * s)
         x -= wide
-        layout.add(uikit.Button("%s:%s" % (wid, name), (x, r[1], wide, r[3]), text, action, primary=primary)).disabled = disabled
+        layout.add(uikit.Button("%s:%s" % (wid, name), (x, r[1], wide, r[3]), text, action, primary=primary,
+                                tooltip=tip[0] if tip else "")).disabled = disabled
         x -= layout.gap
     if left is not None:
         name, text, action, tip = left
@@ -851,6 +977,32 @@ def _card(layout, wid, title, fill, buttons, left=None):
                                 action, tooltip=tip))
     layout.widgets.insert(first, uikit.Backdrop(wid, (layout.x, layout.y, layout.w, top - layout.y), "card"))
     layout.y -= 8 * s
+
+
+def _link_cards(layout, context):
+    """The scene's links: the originals open to edit, and the selected linked groom, or how many have a
+    newer version (Maya's _LinkCard)."""
+    def card(wid, text, bar, runs, primary, off=()):
+        buttons = [(name, definitions.label(name), runs[name], name == primary, name in off, definitions.plain(definitions.tip(name)))
+                   for name in definitions.get("lists/library/" + bar) if name in runs]
+        _card(layout, wid, None, lambda x, w: _wrapped(layout, wid + ":text", text, "title", x, w), buttons)
+    links = model.links()
+    originals = dict((i["asset"], i["name"]) for _, i in links if i["state"] == "editing" and i["asset"])
+    for k, (path, name) in enumerate(sorted(originals.items())):
+        card("library:editing%d" % k, _t("editing", name=name), "editBar", {
+            "library.saveOriginal": lambda ctx, p=path: save_original(ctx, p),
+            "library.closeOriginal": lambda ctx, p=path: close_original(ctx, p)}, "library.saveOriginal")
+    scalp, found = linked_pick(context)
+    if scalp is not None:
+        now = found["state"]
+        off = (() if now == "update" else ("library.update",)) + (("library.editOriginal",) if now == "missing" else ())
+        card("library:link", _t({"update": "linkUpdate", "missing": "linkMissing"}.get(now, "linkCurrent"), groom=scalp.name, name=found["name"]),
+             "linkBar", {"library.update": lambda ctx, s=scalp: update_links(ctx, [s]),
+                         "library.editOriginal": lambda ctx, p=found["asset"]: edit_original(ctx, p),
+                         "library.makeLocal": make_local}, "library.update", off)
+    behind = sum(1 for _, i in links if i["state"] == "update")
+    if behind > (1 if scalp is not None and found["state"] == "update" else 0):
+        card("library:links", _t("linksBehind", count=behind), "linksBar", {"library.updateAll": update_links}, "library.updateAll")
 
 
 def _save_card(layout, card):

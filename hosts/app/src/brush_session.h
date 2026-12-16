@@ -184,6 +184,7 @@ private:
     void rebuildOverlay(const QPointF& at, bool withLines);
     // The world point under a port pixel at the camera target's depth; false off the view.
     bool atTargetDepth(const std::array<float, 2>& pixel, Vec3f& out) const;
+    bool linked();  // the groom follows the library (GroomDocument::linkRefusal, its words the error): not brushed here
     void guard(const char* what, const std::function<void()>& fn);
     void showPlacing(const QPointF& at);  // Place Scales' overlay
     std::string placing_;                    // the Scales node Place Scales is on ("" off)

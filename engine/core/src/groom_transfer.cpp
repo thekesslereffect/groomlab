@@ -9,6 +9,7 @@
 #include "groomlab/guide_hierarchy.h"
 #include "groomlab/guide_set.h"
 #include "groomlab/parts.h"
+#include "groomlab/patch_placement.h"
 #include "groomlab/transfer_markers_edit.h"
 
 namespace groomlab {
@@ -102,6 +103,91 @@ std::vector<std::string> dropVertexMaps(ScalpMaps& maps) {
         }
     }
     return dropped;  // (the maps' order: by name)
+}
+
+void poseGroomFile(GroomFile& file, const Similarity& pose) {
+    // 1x on the scalp as it was: a file that names no area is read so, and the pose's size is then its scale.
+    if (!(file.data.scaleReference > 0.0)) file.data.scaleReference = restSurfaceArea(*file.data.scalp);
+    const MovedScalp there = movedScalp(*file.data.scalp, file.data.hierarchyJson, file.data.guides, [&pose](const Vec3f& p) { return pose.apply(p); });
+    file.data.scalp = there.scalp;
+    file.data.hierarchyJson = there.hierarchyJson;
+    file.data.guides = there.guides;
+}
+
+double groomFileScale(const GroomData& data) {
+    const double area = data.scalp ? restSurfaceArea(*data.scalp) : 0.0;
+    if (data.scaleSource == ScaleSource::Off || !(area > 0.0) || !(data.scaleReference > 0.0)) return 1.0;
+    const double k = std::sqrt(area / data.scaleReference);
+    return std::abs(k - 1.0) < 1e-4 ? 1.0 : k;  // (as the session measures it)
+}
+
+void moveGroomFile(GroomFile& given, const ScalpMesh& scalp, const TransferOptions& asked, double groomScale, bool maps,
+                   const MapProjectionFiles& files, std::vector<std::string>* warnings) {
+    GroomFile file = given;
+    const MeshPtr from = file.data.scalp;
+    if (!from || from->triangleCount() == 0) throw std::invalid_argument("the groom has no scalp to move from");
+    if (scalp.triangleCount() == 0) throw std::invalid_argument("the new scalp has no triangles");
+    const bool scaling = file.data.scaleSource != ScaleSource::Off;
+    const TransferOptions options = preparedTransferOptions(asked, asked.fitSize, scaling, *from, scalp);
+    const ScalpMapping mapping(*from, scalp, options, warnings);
+    if (!options.markers.empty()) file.transferMarkers = options.markers;
+    const GroomTransferTexts moved = transferGroomTexts(file.data.hierarchyJson, file.data.partsJson, file.data.flowJson, mapping, groomScale, warnings);
+    file.data.hierarchyJson = moved.hierarchyJson;
+    file.data.partsJson = moved.partsJson;
+    file.data.flowJson = moved.flowJson;
+
+    // The maps through the same mapping.
+    ScalpMaps projected = scalpMapsFromGroomData(file.data);
+    if (maps) {
+        const std::vector<std::string> names = projectScalpMaps(projected, {}, mapping, files, warnings);
+        // A groom set down by hand (a reach): its hair kept to where it lies (patch_placement.h).
+        if (options.reach > 0.0f) {
+            file.data.graphJson = keepGroomToPatch(file.data.graphJson, projected, {names.begin(), names.end()}, mapping, options.reach, files, warnings);
+        }
+    } else {
+        for (const std::string& name : dropVertexMaps(projected)) {
+            if (warnings) warnings->push_back("the vertex map " + name + " was dropped (not projected)");
+        }
+    }
+
+    // The new scalp with the projected vertex maps as its color sets, as a file keeps them.
+    auto mesh = std::make_shared<ScalpMesh>(scalp.points(), scalp.triangles());
+    if (scalp.hasUVs()) mesh->setCornerUVs(scalp.cornerUVs());
+    mesh->setPolygons(scalp.polygons());  // what Catmull-Clark refines
+    // Scalp Subdivision as it was (the new scalp's own level when the old one had none).
+    const ScalpMesh& smooth = from->renderSubdivision() > 0 ? *from : scalp;
+    mesh->setRenderSubdivision(smooth.renderSubdivision(), smooth.renderSubdivisionFrom());
+    for (const std::string& set : scalp.colorSetNames()) {
+        if (const auto* colors = scalp.cornerColors(set)) mesh->setCornerColors(set, *colors);
+    }
+    for (const auto& [name, entry] : projected.maps) {
+        if (entry.kind != "vertices") continue;
+        const std::size_t per = entry.channels == kColorMap ? 4 : 1;
+        if (entry.values.size() != mesh->pointCount() * per) continue;
+        mesh->setCornerColors(name, cornerColorsFromVertexMap(entry.values, *mesh, static_cast<int>(per)));
+    }
+    MapCatalog catalog;
+    for (const auto& [name, info] : file.data.maps) {
+        if (info.kind == "guides") catalog[name] = info;
+    }
+    for (const auto& [name, info] : projected.catalog()) catalog[name] = info;
+    file.data.maps = catalog;
+    file.data.scalp = mesh;
+    file.data.scalpFingerprint = mesh->topologyFingerprint();
+    file.scalpCache = {};
+    file.guideCache = {};
+    file.simCaches.clear();
+    file.data.followScalp = false;
+    if (const auto scale = transferredScale(scaling, groomScale, restSurfaceArea(*from), restSurfaceArea(*mesh), options.fitSize)) {
+        file.data.scaleReference = scale->reference;
+    }
+    // Flat guides (an older file's curves): where they are, rooted on the new scalp.
+    if (file.data.guides && !file.data.guides->empty()) {
+        auto guides = std::make_shared<GuideSet>(*file.data.guides);
+        guides->rootOnMesh(*mesh);
+        file.data.guides = guides;
+    }
+    given = std::move(file);
 }
 
 }  // namespace groomlab

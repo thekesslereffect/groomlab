@@ -15,7 +15,7 @@ from . import (actions, agent_link, alphas, blender_theme, cards_view, definitio
                graph_authoring, graph_canvas,
                graph_editor,
                graph_tree, graph_ui,
-               handlers, icons, library_window, menu, ops, palette, photos, pipeline_ops, process, props, themes, tool_ops, tool_props, tools,
+               handlers, icons, library_links, library_window, menu, ops, palette, photos, pipeline_ops, process, props, themes, tool_ops, tool_props, tools,
                ui,
                updates, window)
 
@@ -47,6 +47,7 @@ def register():
     window.register()
     feather_window.register()
     library_window.register()
+    library_links.register()
     agent_link.register()
     themes.register()
     updates.register()
@@ -57,6 +58,7 @@ def unregister():
     updates.unregister()
     themes.unregister()
     agent_link.unregister()
+    library_links.unregister()
     library_window.unregister()
     feather_window.unregister()
     window.unregister()

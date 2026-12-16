@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 #include <stdexcept>
 
@@ -40,6 +41,13 @@
 
 namespace groomlab::app {
 
+QString libraryWords(const std::string& key, const ui::json& values) {
+    const ui::json& library = ui::Definitions::shipped().get("lists/library");
+    const ui::json& own = library.at("labels").at(ui::kHost);
+    const ui::json& text = own.contains(key) ? own.at(key) : library.at(key);
+    return QString::fromStdString(ui::fill(text.get<std::string>(), values));
+}
+
 namespace {
 
 constexpr int kPathRole = Qt::UserRole + 1;
@@ -49,22 +57,15 @@ const QString kSizeKey = QStringLiteral("library/pictureSize");
 
 QString qs(const std::string& s) { return QString::fromStdString(s); }
 
-// The window's wording, shared by every host (engine/ui/lists.json "library", the app's own words
-// where its "labels" have them), {names} filled.
-QString words(const std::string& key, const ui::json& values = ui::json::object()) {
-    const ui::json& library = ui::Definitions::shipped().get("lists/library");
-    const ui::json& own = library.at("labels").at(ui::kHost);
-    const ui::json& text = own.contains(key) ? own.at(key) : library.at(key);
-    return qs(ui::fill(text.get<std::string>(), values));
-}
+QString words(const std::string& key, const ui::json& values = ui::json::object()) { return libraryWords(key, values); }
 
 QString actionText(const char* key, const std::string& id, const ui::json& values = ui::json::object()) {
     return qs(ui::fill(ui::hostText(key, ui::kHost, {&ui::Definitions::shipped().action(id)}), values));
 }
 
-std::string joined(const std::vector<std::string>& lines) {
+std::string joined(const std::vector<std::string>& lines, const char* between = "; ") {
     std::string out;
-    for (const std::string& l : lines) out += (out.empty() ? "" : "; ") + l;
+    for (const std::string& l : lines) out += (out.empty() ? "" : between) + l;
     return out;
 }
 
@@ -137,6 +138,16 @@ public:
         if (chosen || hover) {
             painter->setPen(QPen(chosen ? theme::blue() : theme::textMuted(), chosen ? 2 : 1));
             painter->drawPath(shape);
+        }
+        if (!window_->behind(asset->path).empty()) {  // saved again since a groom here took it
+            const QString text = words("badge");
+            const QRectF badge(card.x() + 5, card.y() + 5, option.fontMetrics.horizontalAdvance(text) + 14, option.fontMetrics.height() + 4);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(theme::uiColor("accentFill"));
+            painter->drawRoundedRect(badge, badge.height() / 2, badge.height() / 2);
+            painter->setPen(theme::uiColor("accentText"));
+            painter->drawText(badge, Qt::AlignCenter, text);
+            painter->setBrush(Qt::NoBrush);
         }
         if (asset->favorite) {
             painter->setPen(theme::blue());
@@ -417,6 +428,66 @@ private:
     QPushButton* done_ = nullptr;
 };
 
+// ---- The link card --------------------------------------------------------------------------------
+// The document's links: the original it is of the library, the open groom's link, or how many have a
+// newer version (Maya's _LinkCard). Hidden when there is nothing to say.
+
+class LibraryWindow::LinkCard : public QFrame {
+public:
+    struct Row {
+        QString text;
+        std::string bar;   // the buttons' list in lists/library
+        std::string main;  // the button that stands out
+        std::map<std::string, std::function<void()>> does;
+        std::set<std::string> off;
+    };
+    explicit LinkCard(QWidget* parent) : QFrame(parent) {
+        rows_ = cardRows(this, "libraryLinkCard");
+        hide();
+    }
+    void fill(const std::vector<Row>& rows) {
+        if (content_) {
+            rows_->removeWidget(content_);
+            content_->hide();
+            content_->setObjectName({});
+            for (QPushButton* b : content_->findChildren<QPushButton*>()) b->setObjectName({});
+            content_->deleteLater();  // (one of its buttons may be what was clicked)
+        }
+        content_ = new QWidget(this);
+        auto* column = new QVBoxLayout(content_);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(6);
+        for (const Row& row : rows) {
+            QLabel* text = textLine("subheading", true, content_);
+            text->setStyleSheet(QStringLiteral("padding-top: 0px;"));
+            text->setText(row.text);
+            column->addWidget(text);
+            auto* line = new QHBoxLayout();
+            line->setSpacing(6);
+            line->addStretch(1);
+            for (const ui::json& entry : ui::Definitions::shipped().get("lists/library/" + row.bar)) {
+                const std::string id = entry.get<std::string>();
+                const auto it = row.does.find(id);
+                if (it == row.does.end()) continue;
+                QPushButton* b = button(actionText("label", id), qPrintable(QString::fromStdString(id).replace(QLatin1Char('.'), QLatin1Char('_'))),
+                                        content_, id == row.main);
+                b->setToolTip(actionText("tip", id));
+                b->setEnabled(row.off.count(id) == 0);
+                connect(b, &QPushButton::clicked, this, it->second);
+                line->addWidget(b);
+            }
+            column->addLayout(line);
+        }
+        rows_->addWidget(content_);
+        content_->show();
+        setVisible(!rows.empty());
+    }
+
+private:
+    QVBoxLayout* rows_ = nullptr;
+    QWidget* content_ = nullptr;
+};
+
 // ---- The window ----------------------------------------------------------------------------------
 
 LibraryWindow::LibraryWindow(MainWindow* main, QWidget* parent) : QWidget(parent, Qt::Window), main_(main) {
@@ -501,6 +572,8 @@ LibraryWindow::LibraryWindow(MainWindow* main, QWidget* parent) : QWidget(parent
     outer->addWidget(card_);
     placeCard_ = new PlaceCard(this, main_);
     outer->addWidget(placeCard_);
+    linkCard_ = new LinkCard(this);
+    outer->addWidget(linkCard_);
 
     auto* where = new QHBoxLayout();
     where->setSpacing(6);
@@ -545,6 +618,10 @@ LibraryWindow::LibraryWindow(MainWindow* main, QWidget* parent) : QWidget(parent
     buttons->addWidget(saveGroom_);
     buttons->addWidget(saveScalp_);
     buttons->addStretch(1);
+    linked_ = new QCheckBox(actionText("label", "library.linked"), this);
+    linked_->setObjectName(QStringLiteral("libraryLinked"));
+    linked_->setToolTip(actionText("tip", "library.linked"));
+    buttons->addWidget(linked_);
     buttons->addWidget(add_);
     outer->addLayout(buttons);
     status_ = textLine("about", true, this);
@@ -619,6 +696,7 @@ void LibraryWindow::fill(const QString& select) {
         if (!filter.favorites) filter.kind = kind.toStdString();
     }
     const std::vector<GroomAsset> shown = filterGroomAssets(assets_, filter);
+    links_ = main_->libraryLinks();
     {
         const QSignalBlocker quiet(list_);
         list_->clear();
@@ -626,6 +704,7 @@ void LibraryWindow::fill(const QString& select) {
             auto* item = new QListWidgetItem(qs(a.name), list_);
             item->setData(kPathRole, qs(a.path));
             QStringList tip{qs(a.name)}, grooms, tags;
+            if (const std::vector<std::string> old = behind(a.path); !old.empty()) tip << words("badgeTip", {{"grooms", joined(old, ", ")}});
             for (const std::string& g : a.grooms) grooms << qs(g);
             for (const std::string& t : a.tags) tags << qs(t);
             if (a.kind == "scalp") tip << tr("A scalp to start a groom on");
@@ -727,7 +806,77 @@ void LibraryWindow::refreshTargets() {
     saveScalp_->setEnabled(open && !placing);
     saveScalp_->setToolTip(open ? actionText("tip", "library.saveScalp", {{"mesh", meshToSave().name.toStdString()}}) : words("noMesh"));
     add_->setEnabled(asset && !placing);
+    linked_->setEnabled(!placing && asset && asset->kind == "groom");
     list_->setEnabled(!placing);
+    refreshLinks();
+}
+
+// ---- Linked grooms -------------------------------------------------------------------------------
+
+std::vector<std::string> LibraryWindow::behind(const std::string& path) const {
+    std::vector<std::string> out;
+    for (const LibraryLink& l : links_) {
+        if (l.state == GroomLinkState::Update && l.path.toStdString() == path) out.push_back(l.name.toStdString());
+    }
+    return out;
+}
+
+void LibraryWindow::refreshLinks() {
+    links_ = main_->libraryLinks();
+    std::vector<LinkCard::Row> rows;
+    if (const QString path = main_->libraryOriginal(); !path.isEmpty()) {
+        const auto link = std::find_if(links_.begin(), links_.end(), [](const LibraryLink& l) { return l.state == GroomLinkState::Editing; });
+        rows.push_back({words("editing", {{"name", link->assetName.toStdString()}}), "editBar", "library.saveOriginal",
+                        {{"library.saveOriginal", [this] { run("library.saveOriginal"); }}, {"library.closeOriginal", [this] { run("library.closeOriginal"); }}}, {}});
+    }
+    bool openBehind = false;
+    for (const LibraryLink& l : links_) {
+        if (l.groom != main_->activeGroom() || l.state == GroomLinkState::Editing) continue;
+        openBehind = l.state == GroomLinkState::Update;
+        const bool missing = l.state == GroomLinkState::Missing;
+        LinkCard::Row row;
+        row.text = words(openBehind ? "linkUpdate" : missing ? "linkMissing" : "linkCurrent",
+                         {{"groom", l.name.toStdString()}, {"name", l.assetName.toStdString()}});
+        row.bar = "linkBar";
+        row.main = "library.update";
+        row.does = {{"library.update", [this, i = l.groom] { tried([&] { updateLinks({i}); }); }},
+                    {"library.editOriginal", [this, path = l.path] { tried([&] { editOriginal(path); }); }},
+                    {"library.makeLocal", [this] { run("library.makeLocal"); }}};
+        if (!openBehind) row.off.insert("library.update");
+        if (missing) row.off.insert("library.editOriginal");
+        rows.push_back(std::move(row));
+    }
+    const auto count = std::count_if(links_.begin(), links_.end(), [](const LibraryLink& l) { return l.state == GroomLinkState::Update; });
+    if (count > (openBehind ? 1 : 0)) {
+        rows.push_back({words("linksBehind", {{"count", static_cast<int>(count)}}), "linksBar", "library.updateAll",
+                        {{"library.updateAll", [this] { run("library.updateAll"); }}}, {}});
+    }
+    if (main_->libraryPlacing()) rows.clear();
+    linkCard_->fill(rows);
+    list_->viewport()->update();  // (the badges)
+}
+
+void LibraryWindow::updateLinks(std::vector<int> grooms) {
+    std::vector<std::string> left;
+    const QStringList done = main_->updateFromLibrary(std::move(grooms), &left);
+    fill();
+    say((done.isEmpty() ? words("upToDate") : words("updated", {{"names", done.join(QStringLiteral(", ")).toStdString()}})) +
+            (left.empty() ? QString() : words("leftOut", {{"what", joined(left)}})),
+        !left.empty());
+}
+
+void LibraryWindow::editOriginal(const QString& path) {
+    main_->editLibraryOriginal(path, [this] {
+        fill();
+        say(words("editOriginal"));
+    });
+}
+
+void LibraryWindow::saveOriginal() {
+    std::vector<std::string> left;
+    const GroomAsset saved = main_->saveLibraryOriginal(&left);
+    reload(qs(saved.path));
+    say(words("savedOriginal", {{"name", saved.name}}) + (left.empty() ? QString() : words("leftOut", {{"what", joined(left)}})), !left.empty());
 }
 
 LibraryTarget LibraryWindow::target() const {
@@ -789,6 +938,7 @@ void LibraryWindow::run(const std::string& id, bool checked, const std::string& 
         {"library.rename", &LibraryWindow::rename},           {"library.newPicture", &LibraryWindow::newPicture},
         {"library.saveOver", &LibraryWindow::saveOver},       {"library.previous", &LibraryWindow::previousVersion},
         {"library.remove", &LibraryWindow::remove},           {"library.addFolder", &LibraryWindow::addFolder},
+        {"library.saveOriginal", &LibraryWindow::saveOriginal},
     };
     tried([&] {
         if (const auto it = kDo.find(id); it != kDo.end()) {
@@ -797,6 +947,25 @@ void LibraryWindow::run(const std::string& id, bool checked, const std::string& 
             add(id == "library.addOwnScalp");
         } else if (id == "library.favorite" || id == "library.unfavorite") {
             favorite(id == "library.favorite");
+        } else if (id == "library.linked") {
+            linked_->setChecked(checked);
+        } else if (id == "library.update") {  // (the picked asset's)
+            std::vector<int> grooms;
+            for (const LibraryLink& l : links_) {
+                if (l.state == GroomLinkState::Update && current() && l.path == qs(current()->path)) grooms.push_back(l.groom);
+            }
+            if (!grooms.empty()) updateLinks(grooms);
+        } else if (id == "library.updateAll") {
+            updateLinks({});
+        } else if (id == "library.editOriginal") {
+            if (current()) editOriginal(qs(current()->path));
+        } else if (id == "library.closeOriginal") {
+            main_->closeLibraryOriginal();
+            fill();
+        } else if (id == "library.makeLocal") {
+            const std::string name = main_->document() ? main_->document()->displayName() : std::string();
+            main_->makeGroomLocal(main_->activeGroom());
+            say(words("madeLocal", {{"groom", name}}));
         } else if (id == "library.showFolder") {
             if (current()) openInFiles(QFileInfo(qs(current()->path)).absolutePath());
         } else if (id == "library.openFolder") {
@@ -823,7 +992,8 @@ void LibraryWindow::add(bool ownScalp) {
         return;
     }
     say(words("adding", {{"name", asset.name}}));
-    const LibraryAdded made = main_->addFromLibrary(qs(asset.path), on);
+    const bool linked = linked_->isChecked() && asset.kind == "groom";
+    const LibraryAdded made = main_->addFromLibrary(qs(asset.path), on, linked);
     const bool match = made.way == QStringLiteral("markers");
     const char* said = asset.kind == "scalp"                     ? "addedScalp"
                        : on.on == LibraryTarget::On::Own         ? "added"
@@ -833,6 +1003,7 @@ void LibraryWindow::add(bool ownScalp) {
     QString text = words(said, {{"name", asset.name},
                                 {"mesh", on.name.toStdString()},
                                 {"again", actionText("label", "library.matchPoints").toStdString()}});
+    if (linked && !match) text += words("addedLinked");
     if (!made.left.empty()) text += words("notThere", {{"what", joined(made.left)}});
     if (match) main_->matchLibraryPoints(on);
     say(text, match || !made.left.empty());
@@ -846,7 +1017,7 @@ void LibraryWindow::place() {
     adding_ = qs(current()->name);
     addingOn_ = on.name;
     say(words("adding", {{"name", current()->name}}));
-    main_->startLibraryPlacing(qs(current()->path), on);
+    main_->startLibraryPlacing(qs(current()->path), on, linked_->isChecked());
     say({});
     placeCard_->open(adding_, addingOn_);
     refreshTargets();
@@ -859,7 +1030,8 @@ void LibraryWindow::placingEnded(bool added, bool bothSides, const QString& fail
     placeCard_->hide();
     refreshTargets();
     if (added) {
-        say(words(bothSides ? "addedBoth" : "addedOn", {{"name", adding_.toStdString()}, {"mesh", addingOn_.toStdString()}}));
+        say(words(bothSides ? "addedBoth" : "addedOn", {{"name", adding_.toStdString()}, {"mesh", addingOn_.toStdString()}}) +
+            (linked_->isChecked() ? words("addedLinked") : QString()));
     } else {
         say(failed, true);
     }
@@ -869,7 +1041,7 @@ void LibraryWindow::matchPoints() {
     if (!current()) return;
     const LibraryTarget on = target();
     if (on.on == LibraryTarget::On::Own) throw std::runtime_error(words("noTarget").toStdString());
-    main_->addFromLibrary(qs(current()->path), {});
+    main_->addFromLibrary(qs(current()->path), {}, linked_->isChecked());
     main_->matchLibraryPoints(on);
     say(words("matchPoints"));
 }
@@ -1043,6 +1215,7 @@ QMenu* LibraryWindow::assetMenu() {
         if (a->favorite) state.insert("asset.favorite");
         if (a->ownFolder) state.insert("asset.ownFolder");
         if (a->previous) state.insert("asset.previous");
+        if (!behind(a->path).empty()) state.insert("asset.update");
     }
     ui::FillOptions options;
     options.liveShortcuts = false;

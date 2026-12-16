@@ -705,7 +705,7 @@ shift there until it is picked again.
 The library (docs/reference/pipeline.md, "Groom library") is the core's `groom_library.h` and
 `groom_placing.h`, asked through `hosts/blender/helper/src/library.cpp`; no session needed. An asset
 answers as `{path, name, kind (groom, scalp), tags, grooms, picture, folder, ownFolder, previous,
-favorite, modified}`. Points and directions are in Blender's world (`space`, as set_space's); a
+favorite, modified, version}`. Points and directions are in Blender's world (`space`, as set_space's); a
 matrix is 4 rows for column vectors (Blender's).
 
 | Command | Args | Result |
@@ -723,6 +723,17 @@ matrix is 4 rows for column vectors (Blender's).
 | `place_begin` | `path`, `fit` (start where it lay, on a mesh alike), the target mesh | `{placing, down, turn, size, mirror, spots` [{matrix, point, normal, radius}]`}`: the second spot is the mirrored copy's |
 | `place_event` | `placing`, `kind` (hover, press, drag, release), `x`, `y` (pixels), `origin`, `direction` (the pointer's ray), `ctrl`, `shift` | the same, with `moved` |
 | `place_set`, `place_end` | `placing`; `turn`, `size`, `mirror`, `point`, `normal` | the same; gone |
+
+A groom that follows its asset carries a link (`groom_link.h`'s text: `set_options`, `load_groom` and
+`save_groom` take or answer it as `link`). While it has one, the commands that change its hair fail with
+`linked` and the words to show.
+
+| Command | Args | Result |
+|---|---|---|
+| `library_link` | `path`, `index` (the asset's groom), `way` (as library_plan's; for `bounds` the mesh it was fitted to), `editing` (it is the original); or by hand: `pose` (its 4x4 matrix), `mirrored`, the mesh | `{link}` |
+| `library_link_info` | `links` | `{links` [{`state` (current, update, missing, editing, "" none), `name`, `asset`, `groom`, `refusal`}]`}` |
+| `library_link_update` | `path` (the groom as save_groom wrote it), `to`, `masks`, `files` (its folders) | the asset's groom as it is now, on that groom's mesh, written to `to`: `{link, warnings}` |
+| `library_link_moved` | `path`, `method`, `markers`, `keepLengths`, `fitSize`, the mesh it goes to | `{link}` once transferred so |
 
 ### Agent link (an AI agent's tools on the scene's grooms)
 
@@ -827,7 +838,7 @@ extension zip installed by `blender --command extension install-file` into a thr
 
 - `blender.extension` (quick): Blender's validator accepts the zip.
 - `blender.addon_library`: the Groom Library with no window: save, find, add (same mesh, a second
-  groom, another head Y up), a brow placed and mirrored, the pictures. `blender.gui_library` drives
+  groom, another head Y up), a brow placed and mirrored, the pictures, linked grooms. `blender.gui_library` drives
   its window in a real Blender with simulated mouse and keys.
 - `blender.addon_agent`: the agent link. Turned on by its setting: the discovery file (host
   blender, Blender's pid, the port); a socket client with the file's token (the timer's callback
@@ -953,7 +964,7 @@ LTS), platforms windows-x64 for now, permissions files and network (the updates;
 | `props.py`, `ops.py`, `ui.py` | properties (a groom's settings and its graph JSON on the scalp object, saved in the .blend), operators, the sidebar tab "GroomLab" (groom, presets, graph) |
 | `handlers.py` | `depsgraph_update_post` (guides or scalp edited: debounced, evaluated 0.04 s after the last change, or while changes keep coming (a slider drag, a stroke) every 1.5 x the last evaluation's own time, 0.06-0.3 s, from a timer; a Mesh update reads the scalp's faces and UVs again, the scalp object's geometry (a pose) its points alone), `frame_change_post`, `render_pre`/`render_complete`/`render_cancel`, `save_pre` (each groom kept as a `.groom` text in its scalp object), `load_post`, `undo_post`/`redo_post`, `exit_pre` |
 | `agent_link.py` | the agent link (section 3, "Agent link"): Groom Tools' More > Agent Link (`groomlab_tools.agent_link`, the link's state, not saved), a non-blocking socket on 127.0.0.1 polled from a `bpy.app.timers` timer on the main thread, each line answered by the helper (`agent_request`, the scene's grooms by scalp name, the active one), then each groom it changed shown (`follow_graph`, the photos' cameras, `after_edit`: its undo depth noted) with one Blender undo step `Agent: <tool>`; the helper started again gets the same token. The header's Agent badge and its Stop (`groomlab.agent_link_stop`) while an agent is connected; stopped when Blender quits |
-| `library.py`, `library_window.py` | the Groom Library (section 3, "Groom library"). `library.py`: saving (the picture an EEVEE render of a temporary scene), adding (`groom.load_groom`'s `prepare` brings the groom from its own scalp onto the mesh with `transfer` before the mesh is sent; a mesh with a groom gets a copy to hold the next one, `groomlab_tools.library_holder`), `Placing` (the asset shown on its own hidden scalps, moved by the helper's matrices, then added for real). `library_window.py`: the window (uikit), the placing operator (`groomlab.library_place`, a modal that passes the camera's events on) and what the menus run (`groomlab.library_do`) |
+| `library.py`, `library_window.py` | the Groom Library (section 3, "Groom library"). `library.py`: saving (the picture an EEVEE render of a temporary scene), adding (`groom.load_groom`'s `prepare` brings the groom from its own scalp onto the mesh with `transfer` before the mesh is sent; a mesh with a groom gets a copy to hold the next one, `groomlab_tools.library_holder`), `Placing` (the asset shown on its own hidden scalps, moved by the helper's matrices, then added for real). `library_window.py`: the window (uikit), the placing operator (`groomlab.library_place`, a modal that passes the camera's events on) and what the menus run (`groomlab.library_do`). `library_links.py`: linked grooms; the link is the scalp object's `groomlab_tools.library_link`, and Blender's undo of an update puts the groom back from the state kept at that link |
 | `starter.py` | starter guides for a new groom: farthest-point picks among area-weighted samples (seeded), each along the normal bending toward the ground, as long as the preset's Scatter length |
 | `pipeline.py` | the pipeline's client (section 3, "Pipeline"): exports (FBX written from the meshes the helper answers), the scales, strands to mesh, Simulate Range and bakes with the scalp's frames, colliders, prototypes and other scalps from Blender objects, transfer and its markers, the sample meshes |
 | `tools.py`, `tool_props.py`, `tool_ops.py`, `display.py`, `palette.py`, `menu.py`, `icons.py`, `icons/` | the Groom Tools (B3b, section 8): settings, the modal tool and pie menu, Maya's viewport display, the palette, the top bar menu, Maya's icons |

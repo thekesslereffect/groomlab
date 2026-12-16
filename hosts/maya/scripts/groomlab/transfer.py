@@ -96,7 +96,11 @@ def transfer_groom(groom, scalp, fit=False, maps=True, color_sets=False, report=
     old_area = cmds.getAttr(groom + ".scaleArea") if scaling else 0.0
     if fit_size and scaling:
         flags["keepLengths"] = True  # (the groom's scale grows them: the mapping only turns them)
-    with undo_chunk("transfer"):
+    from groomlab import library_links
+    link = ""
+    if library_links.info(groom)["refusal"]:  # a linked groom: each update moves it so again
+        link = library_links.transferred_link(groom, mesh, method, flags.get("markers") or cmds.getAttr(groom + ".transferMarkers"), keep_lengths, fit_size)
+    with undo_chunk("transfer"), library_links.moving(groom, link):
         clear_rest_mesh(groom)  # the old scalp's (its placement node too)
         cmds.groomLabTransfer(groom, **flags)
         if _original_shape(mesh):

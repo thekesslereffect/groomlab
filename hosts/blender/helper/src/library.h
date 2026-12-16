@@ -18,6 +18,7 @@
 namespace groomlab::helper {
 
 class BlockReader;
+struct Session;
 struct Placing;  // library.cpp
 
 struct LibraryState {
@@ -26,6 +27,9 @@ struct LibraryState {
     std::map<int, std::unique_ptr<Placing>> placings;
     int next = 1;
 };
+
+// Why the hair of a groom that follows its asset in the library is not edited here ("": it may be).
+std::string linkRefusal(const Session& s);
 
 // library_list, library_save_begin..., place_begin, place_event, place_set, place_end (docs/BLENDER.md).
 bool isLibraryCommand(const std::string& cmd);

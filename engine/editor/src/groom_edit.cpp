@@ -3,7 +3,7 @@
 
 namespace groomlab {
 
-std::string GroomEdit::title() const { return stroke || whole || side ? label : node + "." + name; }
+std::string GroomEdit::title() const { return stroke || whole || side || file ? label : node + "." + name; }
 
 void EditHistory::record(GroomEdit edit) {
     steps_.resize(index_);  // what could be redone is gone

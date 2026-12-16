@@ -2231,11 +2231,17 @@ def restore(scalp, rt, scene):
         return False  # a hierarchy groom an older GroomLab kept by B2's snapshot alone (saved before any edit)
     groom.sync_scalp(scalp, rt, force=True)
     if state is not None:
-        process.call("set_state", session=rt.session, groom=state["groom"], textures=state.get("textures") or [],
-                     tools=state.get("tools") or {}, keepScalp=True)
+        put_state(scalp, rt, state)
     else:
         process.call("new_groom", session=rt.session, followScalp=bool(scalp.groomlab.follow_scalp))
     return True
+
+
+def put_state(scalp, rt, state):
+    """The session's groom as keep_state had it, on the scalp it has now."""
+    process.call("set_state", session=rt.session, groom=state["groom"], textures=state.get("textures") or [],
+                 tools=state.get("tools") or {}, keepScalp=True)
+    _states[rt.uid] = state
 
 
 def restore_tools(scalp, rt):

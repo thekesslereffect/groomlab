@@ -23,6 +23,7 @@
 #include "groomlab/groom.h"
 #include "groomlab/groom_file.h"
 #include "groomlab/groom_library.h"
+#include "groomlab/groom_link.h"
 #include "groomlab/groom_package.h"
 #include "groomlab/instances.h"
 #include "groomlab/lod.h"
@@ -366,7 +367,8 @@ void bindGroom(py::module_& m) {
         .def_readonly("own_folder", &GroomAsset::ownFolder, "Whether it can be saved over.")
         .def_readonly("previous", &GroomAsset::previous, "Whether the version before the last save is kept.")
         .def_readonly("favorite", &GroomAsset::favorite)
-        .def_readonly("modified", &GroomAsset::modified);
+        .def_readonly("modified", &GroomAsset::modified)
+        .def_readonly("version", &GroomAsset::version, "Another one after every save.");
     m.def("library_user_dir", &groomLibraryUserDir, "The user's library folder (GROOMLAB_USER_GROOMS, else Documents/GroomLab/grooms).");
     m.def("library_folders", &groomLibraryFolders, "The folders the user added to the library.");
     m.def("set_library_folders", &setGroomLibraryFolders, py::arg("folders"));
@@ -491,6 +493,73 @@ void bindGroom(py::module_& m) {
         .def_property("mirror", &GroomPlacing::mirror, &GroomPlacing::setMirror)
         .def_property_readonly("placer", [](GroomPlacing& p) -> PatchPlacer& { return p.placer(); }, py::return_value_policy::reference_internal)
         .def("spots", &GroomPlacing::spots);
+    // Linked grooms (groom_link.h): the link is its text, kept with the groom.
+    m.def(
+        "library_link",
+        [](const std::string& path, int index, const std::string& way, bool editing, const ScalpMesh* target, const std::string& upAxis) {
+            GroomLink link = groomLinkTo(readGroomAsset(path), readGroomFiles(path), index, way, target, upAxis);
+            link.editing = editing;
+            return groomLinkToJson(link);
+        },
+        py::arg("path"), py::arg("index") = 0, py::arg("way") = std::string("own"), py::arg("editing") = false,
+        py::arg("target") = nullptr, py::arg("up_axis") = std::string("Y"),
+        "The link of a groom brought in from groom `index` of an asset as `way` (plan_library_asset's); `editing`: brought in to change "
+        "the asset; `target`: the mesh a \"bounds\" one was fitted to, as it lay.");
+    m.def(
+        "library_link_by_hand",
+        [](const std::string& path, int index, const GroomPlacing::Spot& spot, const ScalpMesh& target, bool mirrored, const std::string& upAxis) {
+            return groomLinkToJson(groomLinkTo(readGroomAsset(path), readGroomFiles(path), index, spot, target, mirrored, upAxis));
+        },
+        py::arg("path"), py::arg("index"), py::arg("spot"), py::arg("target"), py::arg("mirrored") = false,
+        py::arg("up_axis") = std::string("Y"),
+        "The link of a groom set down by hand at `spot` of mesh `target`.");
+    m.def(
+        "library_link_info",
+        [](const std::string& text) {
+            const GroomLink link = groomLinkFromJson(text);
+            const std::optional<GroomAsset> asset = findLinkedAsset(link, groomLibraryDirs());
+            py::dict out;
+            out["state"] = std::string(groomLinkStateName(groomLinkState(link, asset)));
+            out["name"] = asset ? asset->name : link.name;
+            out["asset"] = asset ? asset->path : std::string();
+            out["groom"] = link.groom;
+            out["refusal"] = link.linked() ? linkedGroomRefusal(link) : std::string();
+            return out;
+        },
+        py::arg("link"),
+        "{\"state\": \"\" (none), \"current\", \"update\", \"missing\" or \"editing\", \"name\" (the asset's), \"asset\" (its groom file), "
+        "\"groom\", \"refusal\" (what to say when its hair is edited)}.");
+    m.def(
+        "update_linked_groom",
+        [](const std::string& groomFile, const std::string& out, const std::string& mapsDir, const std::string& filesDir, const std::string& base) {
+            const std::vector<GroomFile> now = readGroomFiles(groomFile);
+            const GroomLink link = groomLinkFromJson(now.at(0).link);
+            const std::optional<GroomAsset> asset = findLinkedAsset(link, groomLibraryDirs());
+            if (!asset) throw std::runtime_error(link.name + " is not in the library");
+            std::vector<std::string> warnings;
+            const GroomFile updated = updatedLinkedGroom(now.at(0), *asset, mapsDir, filesDir, base, &warnings);
+            writeGroomFiles(out, {updated});
+            return py::make_tuple(updated.link, warnings);
+        },
+        py::arg("groom_file"), py::arg("out"), py::arg("maps_dir"), py::arg("files_dir"), py::arg("base") = std::string(),
+        "The linked groom saved at `groom_file` as its asset has it now, on the same mesh, written to `out` to load into it. Its images go into "
+        "`maps_dir`, other files into `files_dir`. Returns (its link, warnings).");
+    m.def(
+        "moved_library_link",
+        [](const std::string& groomFile, const std::string& method, const std::string& markers, bool keepLengths, bool fitSize, const ScalpMesh* to) {
+            const std::vector<GroomFile> now = readGroomFiles(groomFile);
+            const GroomLink link = groomLinkFromJson(now.at(0).link);
+            const std::optional<GroomAsset> asset = findLinkedAsset(link, groomLibraryDirs());
+            if (!asset) throw std::runtime_error(link.name + " is not in the library");
+            TransferOptions options;
+            options.method = transferMethodFromName(method);
+            if (!markers.empty()) options.markers = transferMarkersFromJson(markers);
+            options.keepLengths = keepLengths;
+            options.fitSize = fitSize;
+            return groomLinkToJson(movedGroomLink(link, options, *now.at(0).data.scalp, readGroomFiles(asset->path), now.at(0).upAxis, to));
+        },
+        py::arg("groom_file"), py::arg("method"), py::arg("markers") = std::string(), py::arg("keep_lengths") = false, py::arg("fit_size") = false, py::arg("to") = nullptr,
+        "The link of the linked groom saved at `groom_file` once it is moved to mesh `to` (transfer_groom).");
     m.def("facing_over_patch", &facingOverPatch, py::arg("mesh"), py::arg("at"), py::arg("radius"),
           "The way out of the mesh over a patch of `radius` round a SurfacePoint: what PatchPlacer.hover and drag take.");
     m.def("mirrored_pose", &mirroredPose, py::arg("pose"), py::arg("anchor"), py::arg("mesh"),

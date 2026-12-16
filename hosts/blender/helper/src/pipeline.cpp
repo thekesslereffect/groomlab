@@ -1347,6 +1347,8 @@ json sampleMeshes() {
 
 }  // namespace
 
+std::vector<TransferMarker> transferMarkersIn(const json& given, const HostSpace& space) { return markersFrom(given, space); }
+
 // ---- Commands -----------------------------------------------------------------------------------------
 
 void applyScalpFrames(Session& s) {

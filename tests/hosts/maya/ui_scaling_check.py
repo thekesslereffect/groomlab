@@ -339,6 +339,10 @@ def main():
                 # A folder's menu binds in LibraryWindow._fill_more (the folder it acts on).
                 ("LibraryWindow folder menu", {a: None for a in ("library.openFolder", "library.dropFolder")}, None,
                  ids("lists/library/folder")),
+                # The link cards' buttons bind in LibraryWindow's rows (the groom or original they act on).
+                ("LibraryWindow link cards", {a: None for a in ("library.saveOriginal", "library.closeOriginal", "library.update",
+                                                                "library.updateAll", "library.editOriginal", "library.makeLocal")},
+                 None, ids("lists/library/editBar", "lists/library/linkBar", "lists/library/linksBar")),
                 ("ParamPanel.param_actions", editor.params.param_actions("node", "param"), None,
                  ids("graph/paramMenu")),
                 ("ParamPanel.node_action_table", editor.params.node_action_table("node"), None,
