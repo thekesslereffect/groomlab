@@ -27,6 +27,7 @@ CONTEXT = "groomLabPlaceGroomContext"
 SLOW = 0.12  # seconds a move may take before the groom is shown thinner while it moves
 
 _active = None
+_in_event = False  # the viewport tool is calling (event)
 
 
 def active():
@@ -276,13 +277,16 @@ class Placing(object):
 
 
 class _unmodified(object):
-    """The scene's modified mark left as it was: what is shown while placing is no change of it."""
+    """The scene's modified mark left as it was: what is shown while placing is no change of it. Not from
+    inside the tool's own events: setting the mark makes Maya put the tool away and take it up again, and
+    the drag under way is lost. Moved with the mouse, a saved scene counts as changed."""
 
     def __enter__(self):
         self.was = cmds.file(query=True, modified=True)
 
     def __exit__(self, *_):
-        cmds.file(modified=self.was)
+        if not self.was and not _in_event:
+            cmds.file(modified=False)
 
 
 def _settle(asset, paths, spots, target, linked=False):
@@ -342,6 +346,15 @@ def place(path, target, point, normal=None, turn=0.0, size=1.0, mirror=False, li
 
 def event(kind, x=0, y=0, how="move"):
     """What the viewport tool sends (groomLabPlaceGroomCtx)."""
+    global _in_event
+    was, _in_event = _in_event, True
+    try:
+        _event(kind, x, y, how)
+    finally:
+        _in_event = was
+
+
+def _event(kind, x, y, how):
     placing = _active
     if placing is None:
         return

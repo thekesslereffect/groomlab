@@ -112,8 +112,24 @@ GroomPlacing::Held GroomPlacing::held(const SurfacePoint& at) const {
 }
 
 std::optional<GroomPlacing::Held> GroomPlacing::under(const Vec3f& origin, const Vec3f& direction) const {
+    if (!(direction.length() > 0.0f)) return {};
+    const Vec3f way = direction.normalized();
     SurfacePoint at;
-    if (!(direction.length() > 0.0f) || !target_->intersectRay(origin, direction.normalized(), &at)) return {};
+    float t = 0.0f;
+    bool hit = target_->intersectRay(origin, way, &at, &t);
+    if (!hit || at.normal.dot(way) > 0.0f) {
+        // Nothing, or the mesh's far side from within: the ray may have gone between two faces, right
+        // along their edge (the middle of a symmetric face). A hair beside it, what is nearer is meant.
+        const Vec3f side = way.cross(std::abs(way.x) < 0.5f ? Vec3f{1, 0, 0} : Vec3f{0, 1, 0}).normalized();
+        const Vec3f up = way.cross(side);
+        for (const Vec3f& off : {side + up, side - up, up - side, -side - up}) {
+            SurfacePoint near;
+            float s = 0.0f;
+            if (!target_->intersectRay(origin, (way + off * 1e-4f).normalized(), &near, &s) || (hit && s >= t)) continue;
+            at = near, t = s, hit = true;
+        }
+    }
+    if (!hit) return {};
     return held(at);
 }
 

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """GUI test of the Groom Library (needs a Maya UI session): a groom and a scalp saved from the window
 with pictures of them alone, the viewport back as it was; found by words, tags and kind; added on the
-selected mesh, and on one of another shape through the Transfer Groom window; an eyebrow placed by hand with the mouse, mirrored. The library is a folder
+selected mesh, and on one of another shape through the Transfer Groom window; an eyebrow placed by hand with the mouse
+(its events through Maya's own tool handling), mirrored. The library is a folder
 of the test's own. With GROOMLAB_PICTURES_OUT set, the window and the assets' pictures are kept there
 to look at. A suite of the GUI session (gui_runner.py, ctest maya.gui; harness: gui_support.py).
 """
@@ -239,6 +240,24 @@ def _roots(groom):
     return [g["points"][:3] for g in get_hierarchy(groom)["guides"]]
 
 
+def _mouse(kind, x, y, held=False, keys=None):
+    """The mouse itself over the viewport (pixels, y up), as Qt hands it to Maya: "move", "press" or
+    "release", the left button `held` on a move. Maya then calls the tool as for a hand."""
+    from maya import OpenMayaUI as omui1
+    from maya.api import OpenMayaUI as omui
+    from groomlab.ui.qt import QtCore, QtGui, QtWidgets, wrap_instance
+    widget = wrap_instance(int(omui1.M3dView.active3dView().widget()), QtWidgets.QWidget)
+    ratio = widget.devicePixelRatioF()
+    at = QtCore.QPointF(x / ratio, (omui.M3dView.active3dView().portHeight() - 1 - y) / ratio)
+    types = {"move": QtCore.QEvent.MouseMove, "press": QtCore.QEvent.MouseButtonPress, "release": QtCore.QEvent.MouseButtonRelease}
+    left, none = QtCore.Qt.LeftButton, QtCore.Qt.NoButton
+    keys = QtCore.Qt.NoModifier if keys is None else keys
+    event = QtGui.QMouseEvent(types[kind], at, widget.mapToGlobal(at.toPoint()), none if kind == "move" else left,
+                              left if kind == "press" or held else none, keys)
+    QtWidgets.QApplication.sendEvent(widget, event)
+    process_events(5)
+
+
 def place():
     """An eyebrow groomed on one head set down on another with the mouse, mirrored."""
     import time
@@ -247,6 +266,7 @@ def place():
     import groomlab_core
     from groomlab import library, library_placing
     from groomlab.ui import library_window
+    from groomlab.ui.qt import QtCore
     cmds.file(new=True, force=True)
     persp_panel()
     w = library_window.window()
@@ -306,7 +326,9 @@ def place():
         return surface.intersect_ray((middle + x * tall, box[1] + y * tall, box[5] + tall), (0, 0, -1))[0].position
 
     def send(kind, x, y, how=""):
-        cmds.groomLabPlaceGroomCtx(library_placing.CONTEXT, edit=True, debugEvent=("%s %d %d %s" % (kind, x, y, how)).strip())
+        """By the mouse, through Maya's own tool handling: what a hand does."""
+        keys = {"turn": QtCore.Qt.ControlModifier, "size": QtCore.Qt.ShiftModifier}.get(how, QtCore.Qt.NoModifier)
+        _mouse({"hover": "move", "drag": "move"}.get(kind, kind), x, y, held=kind == "drag", keys=keys)
     placing.placer.down = False  # (as on a mesh of another shape: it follows the pointer)
     x, y = _pixel(on_face(0.1, 0.715))
     began = time.time()
@@ -323,6 +345,17 @@ def place():
     send("press", x, y)
     send("release", x, y)
     check("a click sets it down", placing.placer.down)
+    for step, (dx, dy) in enumerate(((0.02, -0.04), (-0.1, -0.1), (0.0, 0.0))):  # (a drag, and the one after it)
+        was = _pixel([placing.spots()[0].point[k] for k in range(3)])
+        to = _pixel(on_face(0.1 + dx, 0.715 + dy))
+        send("press", *was)
+        for k in range(1, 6):
+            send("drag", was[0] + (to[0] - was[0]) * k // 5, was[1] + (to[1] - was[1]) * k // 5)
+        want, now = on_face(0.1 + dx, 0.715 + dy), [placing.spots()[0].point[k] for k in range(3)]
+        check("drag %d moves it with the pointer (%s, the pointer's %s)" % (step + 1, now, [want[i] for i in range(3)]),
+              sum((now[i] - want[i]) ** 2 for i in range(3)) ** 0.5 < 0.03 * tall)
+        send("release", *to)
+        check("the tool stays on through it", cmds.currentCtx() == library_placing.CONTEXT and placing.tool_on)
     send("press", x, y, "turn")
     send("drag", x - 20, y, "turn")
     send("release", x - 20, y, "turn")

@@ -483,6 +483,31 @@ TEST(PatchPlacement, PlacingFollowsTheRay) {
     EXPECT_THROW(placingDragFromName("lift"), std::invalid_argument);
 }
 
+// The pointer right along an edge (the middle of a symmetric face): a ray slips between its two faces
+// now and then. The groom stays on the side seen, not on the back.
+TEST(PatchPlacement, PlacingDoesNotSlipThroughAnEdge) {
+    const MeshPtr target = test::makeSphere(40, 60, 20.0f);
+    GroomPlacing placing({browFile()}, target, "Y");
+    const std::vector<Vec3f>& points = target->points();
+    int slipped = 0, tried = 0;
+    for (const Vec3f& eye : {Vec3f{0, 0, 70}, Vec3f{0, 7.3f, 64.1f}, Vec3f{13.7f, 3.1f, 58.9f}}) {
+        for (std::size_t i = 1; i < points.size(); ++i) {
+            const Vec3f at = (points[i - 1] + points[i]) * 0.5f;
+            if (!((eye - at).normalized().dot(at.normalized()) > 0.3f) || (points[i - 1] - points[i]).length() > 3.0f) continue;
+            for (const Vec3f& aim : {at, points[i]}) {
+                SurfacePoint raw;
+                slipped += !target->intersectRay(eye, (aim - eye).normalized(), &raw) || (raw.position - aim).length() > 1.0f;
+                ASSERT_TRUE(placing.hover(eye, aim - eye));
+                ASSERT_LT((placing.spots()[0].point - aim).length(), 0.1f) << aim.x << " " << aim.y << " " << aim.z;
+                ++tried;
+            }
+        }
+    }
+    EXPECT_GT(tried, 1000);
+    RecordProperty("slipped", slipped);
+    std::printf("%d of %d rays slip through alone\n", slipped, tried);
+}
+
 TEST(PatchPlacement, PlacingStartsWhereItLayOnAMeshAlike) {
     GroomPlacing onHead({browFile()}, test::makeSphere(40, 60, 20.0f), "Y");
     ASSERT_TRUE(onHead.fit());
