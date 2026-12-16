@@ -474,13 +474,15 @@ void bindGroom(py::module_& m) {
         .def_readonly("pose", &GroomPlacing::Spot::pose)
         .def_readonly("point", &GroomPlacing::Spot::point)
         .def_readonly("normal", &GroomPlacing::Spot::normal)
-        .def_readonly("radius", &GroomPlacing::Spot::radius);
+        .def_readonly("radius", &GroomPlacing::Spot::radius)
+        .def_readonly("facing", &GroomPlacing::Spot::facing, "transfer_groom's facing: the normal of a patch, zero for a head of hair.");
     placing
         .def(py::init([](const std::string& path, std::shared_ptr<ScalpMesh> target, const std::string& upAxis) {
                  return std::make_unique<GroomPlacing>(readGroomFiles(path), target, upAxis);
              }),
              py::arg("path"), py::arg("target"), py::arg("up_axis") = std::string("Y"))
         .def("fit", &GroomPlacing::fit)
+        .def("way", &GroomPlacing::way, "\"same\" or \"bounds\" while it lies where fit() put it (added as the plan says), \"hand\" once it was moved.")
         .def("put", &GroomPlacing::put, py::arg("point"), py::arg("normal") = py::none())
         .def("hover", &GroomPlacing::hover, py::arg("origin"), py::arg("direction"))
         .def("press",

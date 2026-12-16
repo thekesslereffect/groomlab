@@ -133,6 +133,7 @@
       "placing": "Placing {name} on {mesh}",
       "placeFirst": "Click on the mesh to set it down",
       "placeDown": "Drag on the mesh: move. Ctrl+drag: turn. Shift+drag: size.",
+      "placeThere": "It is in its place: Done keeps it there. Or drag on the mesh: move. Ctrl+drag: turn. Shift+drag: size.",
       "turn": "Turn", "turnTip": "Turned about the skin, counter-clockwise (Ctrl+drag in the viewport)",
       "size": "Size", "placeSizeTip": "Times the size it was saved at (Shift+drag in the viewport)",
       "mirror": "Mirror: the other side too", "mirrorTip": "A mirrored copy across the mesh, a groom of its own: the other eyebrow",

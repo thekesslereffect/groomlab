@@ -720,7 +720,7 @@ matrix is 4 rows for column vectors (Blender's).
 | `library_view` | `space`, `hairLo`, `hairHi`, `scalpLo`, `scalpHi` | `{eye, target, up, fov, size, lights` [{turnX, turnY, intensity}]`}`: every host's picture |
 | `library_plan` | `path`, `byHand`, the target mesh as set_scalp takes it (none: its own scalps) | `{way` (own, same, hand, bounds, markers), `grooms` [{index, name, mirroredName, scalp, way}]`}` |
 | `library_mirrored` | `path`, `to` | the mirrored copy written: `{warnings}` |
-| `place_begin` | `path`, `fit` (start where it lay, on a mesh alike), the target mesh | `{placing, down, turn, size, mirror, spots` [{matrix, point, normal, radius}]`}`: the second spot is the mirrored copy's |
+| `place_begin` | `path`, `fit` (start where it lay, on its own mesh or one alike), the target mesh | `{placing, down, turn, size, mirror, patch, way, spots` [{matrix, point, normal, facing, radius}]`}`: `way` is same or bounds while it lies where it started (add it as library_plan says), hand once moved; the second spot is the mirrored copy's |
 | `place_event` | `placing`, `kind` (hover, press, drag, release), `x`, `y` (pixels), `origin`, `direction` (the pointer's ray), `ctrl`, `shift` | the same, with `moved` |
 | `place_set`, `place_end` | `placing`; `turn`, `size`, `mirror`, `point`, `normal` | the same; gone |
 

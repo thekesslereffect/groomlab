@@ -59,7 +59,8 @@ public:
     void reload(const QString& select = {});
     void refreshTargets();  // "Goes on" and the buttons, from the document
     void refreshPlacing();  // the place card, from the groom being placed
-    void placingEnded(bool added, bool bothSides, const QString& failed);  // `failed`: why it was not added
+    // `added`: null when it was let go, or not added (`failed`: why).
+    void placingEnded(const LibraryAdded* added, bool bothSides, const QString& failed);
 
     // What an id of the library's menus and buttons does ("library.add"...). `folder`: the one a
     // folder's submenu is for ("": the user's own library).
@@ -100,6 +101,8 @@ private:
     // `what` done, its error said in the window; false when it failed.
     bool tried(const std::function<void()>& what);
     void add(bool ownScalp);
+    // What was added as `made` on `on`, said; a mesh of another shape: its points to be matched.
+    void sayAdded(const std::string& name, const LibraryAdded& made, const LibraryTarget& on, bool linked, bool both);
     void matchPoints();
     void beginSave();
     void beginSaveScalp();
@@ -121,7 +124,8 @@ private:
     std::string tag_;
     bool newest_ = false;
     bool filling_ = false;
-    QString adding_, addingOn_;  // the asset being placed by hand and the mesh, by name
+    QString adding_;  // the asset being placed by hand, by name, and the mesh
+    LibraryTarget addingOn_;
     QLineEdit* search_ = nullptr;
     std::vector<std::pair<QString, QToolButton*>> kinds_;
     QVBoxLayout* tagHolder_ = nullptr;

@@ -591,9 +591,9 @@ own paths about `region` apart: box braids with nothing drawn (the **Box braids*
 ### Reuse and share
 
 - **Groom Library...**: **Save Groom...** keeps the groom with its scalp, maps, a picture and
-  tags; in any other scene, select a mesh and double-click the picture to put it there (in the app, pick the mesh under **Goes on**). A patch
-  (brows, a beard) is placed with the mouse: drag to move, Ctrl+drag to turn, Shift+drag to size,
-  **Mirror** for the other side, Enter when done. Added with **Linked** on, a groom follows the
+  tags; in any other scene, select a mesh and double-click the picture to put it there (in the app, pick the mesh under **Goes on**). It
+  starts in its place, and you adjust it with the mouse: drag to move, Ctrl+drag to turn, Shift+drag to
+  size, **Mirror** for a patch's other side (brows), Enter when done. Added with **Linked** on, a groom follows the
   library: **Edit Original** changes it for every scene, and **Update** brings the change in where you
   want it. Its hair is not edited in the scene until **Make Local** cuts the link.
 - **Compound:** select nodes and press **Ctrl+G**, then expose the parameters that matter.

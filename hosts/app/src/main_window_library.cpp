@@ -203,6 +203,7 @@ LibraryPlacing* MainWindow::startLibraryPlacing(const QString& path, const Libra
     if (!now) throw std::runtime_error("there is no mesh to place it on");
     auto placing = std::make_unique<LibraryPlacing>(path.toStdString(), now);
     libraryPlacing_ = std::move(placing);
+    placingTarget_ = target;
     placingOn_ = on;
     placingNow_ = now;
     placingLinked_ = linked;
@@ -221,35 +222,43 @@ LibraryPlacing* MainWindow::startLibraryPlacing(const QString& path, const Libra
 bool MainWindow::endLibraryPlacing(bool done) {
     if (!libraryPlacing_) return false;
     const std::unique_ptr<LibraryPlacing> placing = std::move(libraryPlacing_);  // (first: adding its grooms changes the document)
+    const LibraryTarget target = placingTarget_;
     const GroomMesh on = std::move(placingOn_);
     const MeshPtr now = std::move(placingNow_);
     placingOn_ = {};
     placingNow_.reset();
     viewport_->setTool(nullptr);
     setOtherLines();
-    bool made = false;
+    std::optional<LibraryAdded> made;
     QString failed;
     try {
-        if (done) finishLibraryPlacing(*placing, on, now, placingLinked_);
-        made = done;
+        if (done) made = finishLibraryPlacing(*placing, target, on, now, placingLinked_);
     } catch (const std::exception& e) {
         failed = tr("Cannot place the groom: %1").arg(QString::fromUtf8(e.what()));
         report(failed);
     }
-    if (libraryWindow_) libraryWindow_->placingEnded(made, placing->placing().mirror(), failed);
-    return made;
+    if (libraryWindow_) libraryWindow_->placingEnded(made ? &*made : nullptr, placing->placing().mirror(), failed);
+    return made.has_value();
 }
 
-void MainWindow::finishLibraryPlacing(const LibraryPlacing& placing, const GroomMesh& on, const MeshPtr& now, bool linked) {
+LibraryAdded MainWindow::finishLibraryPlacing(const LibraryPlacing& placing, const LibraryTarget& target, const GroomMesh& on, const MeshPtr& now,
+                                              bool linked) {
     settleCommit();
     const BusyCursor wait;
+    LibraryAdded out;
+    out.way = QStringLiteral("hand");
+    std::size_t side = 0;
+    if (placing.placing().way() != "hand") {  // (never moved: as it goes there by itself)
+        out = addFromLibrary(QString::fromStdString(placing.path()), target, linked);
+        side = 1;
+    }
     const std::string document = document_ ? document_->path() : std::string();
     std::set<std::string> taken;
     std::vector<std::unique_ptr<GroomDocument>> made;
     const std::vector<groomlab::GroomPlacing::Spot> spots = placing.placing().spots();
     const GroomAsset asset = readGroomAsset(placing.path());
     const std::vector<GroomFile> library = placing.grooms(0);
-    for (std::size_t side = 0; side < spots.size(); ++side) {
+    for (; side < spots.size(); ++side) {
         std::vector<GroomFile> files = placing.grooms(side);
         std::vector<std::string> names;
         for (const GroomFile& f : files) names.push_back(f.name);
@@ -259,7 +268,7 @@ void MainWindow::finishLibraryPlacing(const LibraryPlacing& placing, const Groom
             poseGroomFile(files[i], spots[side].pose);
             auto groom = GroomDocument::fromLibrary(std::move(files[i]), freeLibraryName(names[i], &taken), document);
             std::vector<std::string> warnings;
-            std::string error = groom->transferToScalp(now, patchTransferOptions(spots[side].radius, spots[side].normal), true, &warnings);
+            std::string error = groom->transferToScalp(now, patchTransferOptions(spots[side].radius, spots[side].facing), true, &warnings);
             if (error.empty()) error = groom->moveOnto(on);
             if (!error.empty()) throw std::runtime_error(error);
             for (const std::string& w : warnings) report(QString::fromStdString(w), false);
@@ -269,6 +278,7 @@ void MainWindow::finishLibraryPlacing(const LibraryPlacing& placing, const Groom
     }
     dropProp(on.scalp);  // (a prop it stands on is its scalp now)
     adoptGrooms(std::move(made));
+    return out;
 }
 
 // ---- Saving --------------------------------------------------------------------------------------

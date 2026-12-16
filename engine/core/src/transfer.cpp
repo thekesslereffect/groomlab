@@ -840,7 +840,7 @@ SurfacePoint ScalpMapping::back(const Vec3f& newPosition, const StrandRoot& newR
         if (to_->contains(newRoot) && !(to_->normal(newRoot).dot(along) > 0.0f)) return SurfacePoint{};
         return facingAlong(*from_, unapply(newPosition), along, options_.reach);
     }
-    if (options_.reach > 0.0f) {
+    if (options_.reach > 0.0f && !options_.whole) {
         SurfacePoint hit = from_->closestPoint(unapply(newPosition), options_.reach);
         if (hit.root.face >= 0 && to_->contains(newRoot) && hit.normal.dot(to_->normal(newRoot)) < 0.0f) hit = SurfacePoint{};
         return hit;

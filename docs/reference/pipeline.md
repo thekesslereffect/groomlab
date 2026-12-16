@@ -273,14 +273,12 @@ grooms and scalp meshes as assets with a picture, a name and tags, to bring into
 - **Find** by words (names, tags, grooms), by a tag, by Grooms, Scalps or Favorites.
   The slider sets the size of the pictures.
 - **Add to Scene** (or a double-click) makes new grooms, the scene's own left as they are:
-  - on the **selected mesh** (or the selected groom's scalp) when it is the mesh it was made on,
-    strand for strand;
-  - **fitted** to a selected mesh of about the same proportions;
-  - **placed by hand** on a selected mesh other than its own when it is a patch (brows, a beard, a
-    piece of skin with fur): see below;
-  - on its own scalp, with the **Transfer Groom** window open, for a mesh of another shape (a body for
-    a head): click the same points on both, then Transfer (in Blender, pick the method in **Transfer
-    Groom**: it has no point picking);
+  - on the **selected mesh** (or the selected groom's scalp), shown there first to be **placed by hand**
+    (below). On the mesh it was made on, and on one of about the same proportions, it starts in its
+    place. **Done** without moving it puts it back strand for strand, or fitted;
+  - a head of hair on a mesh of another shape (a body for a head): on its own scalp, with the **Transfer
+    Groom** window open. Click the same points on both, then Transfer (in Blender, pick the method in
+    **Transfer Groom**: it has no point picking);
   - on its **own scalp** with nothing selected.
 - **Right-click** a picture: favorite, rename and tags, a new picture from the viewport, save the
   selected groom in its place (**Previous Version** goes back), show it in its folder, remove it (its
@@ -293,17 +291,21 @@ of the document; **Save Scalp...** saves the mesh under Goes on. Added grooms ar
 in the Outliner (remove one there: adding is not an undo step). With no document open, the asset
 starts one.
 
-**Placing by hand** (`patch_placement.h`): what **Add to Scene** does with a patch. The groom itself is shown on the mesh, at its size, and a card in the window holds the same
-controls. On a mesh of about the same proportions it starts where it was on its own; on any other it
-follows the pointer until a click sets it down.
+**Placing by hand** (`patch_placement.h`): what **Add to Scene** does on a mesh. The groom itself is shown
+there, at its size, and a card in the window holds the same controls. On the mesh it was made on (moved or
+posed since, too) and on one of about the same proportions it starts in its place; a patch (brows, a
+beard, a piece of skin with fur) on any other follows the pointer until a click sets it down.
 
-- **Drag** on the mesh moves it, **Ctrl+drag** turns it, **Shift+drag** sizes it; **Turn** and **Size**
+- **Drag** on the mesh moves it by where you take hold of it (pressed well beside a patch, the patch comes
+  to the pointer); a whole head of hair slides round the head. **Ctrl+drag** turns it, **Shift+drag** sizes it; **Turn** and **Size**
   in the card do the same by number. The camera works as ever; **Move in Viewport** takes the tool up
   again after another one (Maya, Blender). **Enter** or **Done** ends it, **Esc** or **Cancel** leaves nothing behind.
 - **Mirror** puts a mirrored copy on the other side (`brow_L` gives `brow_R`), a groom of its own. The
   other side is read off the mesh's undeformed pose, so a posed face works. The copy has the guides,
   parts, flow and maps; correctives, sculpts, drivers and caches are not mirrored.
-- **Done** lays it straight down on the mesh, one undo step in Maya and Blender. The guides stand where they were shown, and
+  It is there for patches: a whole head of hair has no other side.
+- **Done** is one undo step in Maya and Blender. Never moved, the groom is added as it goes there by itself.
+  Moved, a patch is laid straight down on the mesh, a head of hair onto the skin nearest it. The guides stand where they were shown, and
   hair grows under the patch only: a map named `patch`, read by the Scatter's density, keeps it there.
   It is per vertex, or an image when the mesh's faces are big beside the patch and it has UVs (with
   neither, GroomLab says so: subdivide the mesh). It is a map as any other: paint it to change the edge.

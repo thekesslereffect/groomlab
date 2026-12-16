@@ -370,7 +370,8 @@ def _target_args(target, scene):
 def plan(path, target=None, by_hand=True):
     """How the asset at `path` goes on `target` (None: its own scalps), the core's, every host's:
     {"way": "own", "same", "hand", "bounds" or "markers", "grooms": [{index, name, mirroredName,
-    scalp, way}]}. `by_hand`: whether a patch (brows, a beard) may be answered "hand"."""
+    scalp, way}]}. `by_hand`: "hand" where the artist is to set it down with the pointer, else how it
+    goes there by itself."""
     args = _target_args(target, groom.scene_of(target)) if target is not None else {}
     return _call("library_plan", path=os.path.abspath(path), byHand=bool(by_hand), **args)
 
@@ -668,24 +669,27 @@ class Placing(object):
             self.folder = ""
 
     def finish(self, context):
-        """Done: the groom on the mesh, with its mirrored copy a groom of its own. add()'s dict."""
+        """Done: the groom on the mesh, with its mirrored copy a groom of its own: as add() puts it there
+        while it was not moved, else from where it lies. add()'s dict."""
         spots, target = self.state["spots"], self.target
         if not spots:
             raise HelperError("state", "click on the mesh to set the groom down first")
         out = None
         from . import library_links
         paths = [self.path] + ([self.mirrored_path()] if len(spots) > 1 else [])
+        in_place = self.state["way"] != "hand"
         self._end()
         try:
-            made = {"grooms": [], "meshes": [], "placement": "hand", "target": target}
+            made = add(context, self.path, target, self.linked) if in_place else {
+                "grooms": [], "meshes": [], "placement": "hand", "target": target}
             world = target.matrix_world.copy()
             into = world.inverted_safe()
             scale = abs(world.to_3x3().determinant()) ** (1.0 / 3.0) or 1.0
-            for k, (path, spot) in enumerate(zip(paths, spots)):
+            for k, (path, spot) in list(enumerate(zip(paths, spots)))[1 if in_place else 0:]:
                 # The spot in the mesh's own space: its points there, its way out, its reach.
                 place = {"method": "closest", "pose": [list(row) for row in into @ Matrix(spot["matrix"])],
                          "patch": spot["radius"] / scale,
-                         "facing": list((world.to_3x3().transposed() @ Vector(spot["normal"])).normalized())}
+                         "facing": list((world.to_3x3().transposed() @ Vector(spot["facing"])).normalized())}
                 for part in self.parts:
                     name = part["mirroredName"] if k else part["name"]
                     scalp = _load(context, path, _holder(target, name), part, name, self.asset["folder"], place)
@@ -709,8 +713,8 @@ class Placing(object):
 
 
 def start(context, path, target, changed=None, ended=None, linked=False):
-    """Starts placing the asset at `path` on `target`: it lies where it lay on its own head on one
-    alike, else waits for the pointer (library_window.py's operator feeds it). Returns the Placing."""
+    """Starts placing the asset at `path` on `target`: it lies in its place on the mesh it was made on
+    and on one alike, else waits for the pointer (library_window.py's operator feeds it). Returns the Placing."""
     if active() is not None:
         active().cancel()
     _active[0] = Placing(context, path, target, changed=changed, ended=ended, linked=linked)

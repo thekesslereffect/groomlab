@@ -111,6 +111,9 @@ struct TransferOptions {
     // back() finds nothing, so a projected map is 0 there: a groom placed on a part of a bigger
     // mesh (patch_placement.h). Not for the uv method.
     float reach = 0.0f;
+    // With a reach: every point of the new one belongs to it all the same (a whole head of hair set down by
+    // hand on a head: none of it is lost in the folds of an ear).
+    bool whole = false;
     // With a reach, closest and bounds: the way (world space) the old scalp is laid onto the new one,
     // straight down along it like a decal, instead of each point going to the closest one (which
     // gathers a patch on the side of a nose). Zero, the default: the closest point.

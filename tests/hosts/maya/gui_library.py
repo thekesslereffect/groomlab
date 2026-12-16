@@ -201,9 +201,42 @@ def add():
     from groomlab.ui import library_window, transfer_window
     w = library_window.window()
     cmds.select(state["head"])
-    made = w.add()
+    from groomlab import library_placing
+    w.add()
     process_events(50)
-    check("added on the selected mesh (%s)" % w.status.text(), bool(made) and made["placement"] == "same")
+    placing = library_placing.active()
+    check("its own mesh: placed by hand too, in its place from the start (%s)" % w.place_card.hint.text(),
+          placing is not None and placing.in_place and w.place_card.isVisible() and w.place_card.done.isEnabled())
+    if placing is None:
+        _done()
+        return
+    check("a head of hair has no other side", not w.place_card.mirror.isVisible())
+    _view("add_0_in_place")
+    w.place_card.done.click()
+    process_events(50)
+    made = cmds.ls(selection=True, long=True)
+    check("Done at once: added as it was (%s)" % w.status.text(), len(made) == 1 and library_placing.active() is None)
+    # Taken hold of at its front with the mouse and pulled aside: it goes round the head with it.
+    cmds.delete(made)
+    cmds.select(state["head"])
+    persp_panel()
+    cmds.viewFit(state["head"])
+    process_events(50)
+    w.add()
+    process_events(50)
+    placing = library_placing.active()
+    box = cmds.exactWorldBoundingBox(state["head"])
+    x, y = _pixel([(box[k] + box[k + 3]) / 2 for k in range(3)])
+    _mouse("press", x, y)
+    check("a click leaves it in its place", placing.in_place)
+    for k in range(1, 6):
+        _mouse("move", x + 8 * k, y, held=True)
+    _mouse("release", x + 40, y)
+    check("a drag moves it (%.1f degrees; %s)" % (placing.placer.turn, w.place_card.hint.text()), not placing.in_place)
+    _view("add_1_dragged")
+    w.place_card.done.click()
+    process_events(50)
+    check("added where it was put (%s)" % w.status.text(), library_placing.active() is None and len(cmds.ls(selection=True)) == 1)
     check("beside the groom there", len(cmds.ls(type="groomLabShape")) == 3)
     body = cmds.polyCube(name="body", width=60, height=180, depth=30)[0]
     cmds.select(body)
@@ -450,7 +483,7 @@ def link():
     cmds.select(head)
     check("no card without links", not w.link_card.isVisible() and not w.linked.isChecked())
     w.linked.setChecked(True)
-    made = w.add()
+    made = w.add().finish()
     process_events(50)
     groom = cmds.ls(made["grooms"], long=True)[0]
     check("added linked (%s)" % w.status.text(), library_links.info(groom)["state"] == "current" and w.link_card.isVisible())

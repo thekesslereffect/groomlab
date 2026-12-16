@@ -173,6 +173,17 @@ void PatchPlacer::setSize(float size) {
     if (std::isfinite(size)) size_ = std::clamp(size, kMinSize, kMaxSize);
 }
 
+void PatchPlacer::lay(const Vec3f& point, const Vec3f& normal, const Mat3f& rotation) {
+    if (!(normal.length() > 0.0f)) return;
+    point_ = point;
+    normal_ = normal.normalized();
+    onMesh_ = down_ = true;
+    const Vec3f side = anyPerpendicular(anchor_.normal);
+    const Vec3f from = rotateBetween(side, anchor_.normal, normal_), to = across(rotation * side, normal_);
+    const float turn = std::atan2(normal_.dot(from.cross(to)), from.dot(to)) / kDegree;
+    setTurn(std::abs(turn) < 0.05f ? 0.0f : turn);  // (none, but for the rounding)
+}
+
 Similarity PatchPlacer::pose() const {
     auto turned = [&](const Vec3f& v) {
         return rotateAxisAngle(rotateBetween(v, anchor_.normal, normal_), normal_, turn_ * kDegree);
@@ -438,6 +449,7 @@ TransferOptions patchTransferOptions(float radius, const Vec3f& facing) {
     options.method = TransferMethod::Closest;
     options.reach = radius;
     options.along = facing;
+    options.whole = !(facing.length() > 0.0f);
     return options;
 }
 

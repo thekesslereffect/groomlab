@@ -205,7 +205,8 @@ class LibraryTest(unittest.TestCase):
         groom = self.brow()
         count, box = strands(groom), cmds.exactWorldBoundingBox(groom)
         path = library.save(groom, "Brow").path
-        self.assertEqual(library.plan(path, "browHead").way, "same")  # (its own mesh: as it was)
+        self.assertEqual(library.plan(path, "browHead", by_hand=False).way, "same")
+        self.assertEqual(library.plan(path, "browHead").way, "hand")  # (its own mesh too: it starts in its place)
         new_scene("patch2")
         target = cmds.polySphere(name="body", radius=30.0, subdivisionsX=60, subdivisionsY=40)[0]
         self.assertEqual(library.plan(path, target).way, "hand")
@@ -228,6 +229,73 @@ class LibraryTest(unittest.TestCase):
         library_placing.place(path, target, point=(10, 5, 27), mirror=True)
         cmds.undo()  # one step
         self.assertEqual(set(cmds.ls(long=True)), nodes)
+
+    def test_its_own_mesh_starts_in_place(self):
+        """The mesh it was made on: Done at once puts it back strand for strand, moved it goes where it was put."""
+        from groomlab import library_placing
+        new_scene("inplace")
+        groom = self.brow()
+        count, box = strands(groom), cmds.exactWorldBoundingBox(groom)
+        path = library.save(groom, "Brow").path
+        new_scene("inplace2")
+        head = ball("another")
+        middle = lambda g: [sum(cmds.exactWorldBoundingBox(g)[k::3]) / 2 for k in range(3)]
+        placing = library_placing.start(path, head)
+        self.assertTrue(placing.in_place)
+        for a, b in zip(cmds.exactWorldBoundingBox(placing.sides[0].grooms[0]), box):
+            self.assertAlmostEqual(a, b, places=2)
+        nodes = cmds.ls(type="groomLabShape")
+        made = placing.finish()
+        self.assertEqual((made["placement"], made["meshes"], strands(made["grooms"][0])), ("same", [], count))
+        self.assertNotEqual(nodes, cmds.ls(type="groomLabShape"))
+        self.assertNotIn("patch", groomlab.list_maps(made["grooms"][0]))
+        for a, b in zip(cmds.exactWorldBoundingBox(made["grooms"][0]), box):
+            self.assertAlmostEqual(a, b, places=3)
+        cmds.delete(cmds.listRelatives(made["grooms"], parent=True, fullPath=True))
+        for both in (False, True):
+            nodes = set(cmds.ls(long=True))
+            placing = library_placing.start(path, head, linked=both)
+            placing.set_mirror(both)
+            self.assertEqual(len(placing.finish()["grooms"]), 2 if both else 1)
+            cmds.undo()  # one step
+            self.assertEqual(set(cmds.ls(long=True)), nodes)
+        # Its other side: the groom itself exactly, the copy from where it was shown.
+        placing = library_placing.start(path, head, linked=True)
+        placing.set_mirror(True)
+        made = placing.finish()["grooms"]
+        self.assertEqual([g.split("|")[1] for g in cmds.ls(made, long=True)], ["brow_L", "brow_R"])
+        self.assertEqual(strands(made[0]), count)
+        self.assertLess(abs(middle(made[0])[0] + middle(made[1])[0]), 0.5)
+        self.assertTrue(all(library_links.info(g)["state"] == "current" for g in made))
+        # Moved: where it was put.
+        placing = library_placing.start(path, head)
+        placing.put((-5, 3, 8))
+        self.assertFalse(placing.in_place)
+        shown = middle(placing.sides[0].grooms[0])
+        self.assertLess(shown[0], -1.0)  # (it was on the other side)
+        made = placing.finish()
+        self.assertEqual(made["placement"], "hand")
+        self.assertLess(max(abs(a - b) for a, b in zip(shown, middle(made["grooms"][0]))), 0.5, (shown, middle(made["grooms"][0])))
+        self.assertLess(abs(strands(made["grooms"][0]) - count), 0.35 * count)
+
+    def test_a_head_of_hair_is_turned_on_its_head(self):
+        from groomlab import library_placing
+        new_scene("turned")
+        groom = groom_on(ball())
+        count = strands(groom)
+        path = library.save(groom, "Hair").path
+        for name, target, size in (("same", ball("head2"), 1.0), ("bounds", ball("head3", 12.0), 1.2)):
+            placing = library_placing.start(path, target)
+            self.assertTrue(placing.in_place)
+            self.assertAlmostEqual(placing.placer.size, size, places=2)
+            self.assertEqual([placing.spots()[0].facing[k] for k in range(3)], [0, 0, 0])
+            placing.set_turn(30)
+            made = placing.finish()
+            self.assertEqual(made["placement"], "hand")
+            groom = made["grooms"][0]
+            self.assertEqual(groomlab.errors(groom), [])
+            self.assertNotIn("patch", groomlab.list_maps(groom))  # (all over the head, as it was)
+            self.assertLess(abs(strands(groom) - count), 0.1 * count, (name, strands(groom), count))
 
     def test_placing_shows_the_groom_and_leaves_nothing(self):
         from groomlab import library_placing

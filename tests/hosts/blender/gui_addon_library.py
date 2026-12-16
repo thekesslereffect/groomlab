@@ -214,8 +214,11 @@ def steps():
         send("LEFTMOUSE", "PRESS", tile("Long Hair"))
         send("LEFTMOUSE", "RELEASE", tile("Long Hair"))
         yield 0.05
-    yield 1.5
-    check(groom.is_groom(bpy.data.objects["Bare"]), "a double-click adds it on the selected mesh (%s)" % lw.model.status)
+    yield 1.0
+    check(library.active() is not None, "a double-click shows it on the selected mesh (%s)" % lw.model.status)
+    yield from click(middle("library:place:done"))
+    yield 1.0
+    check(groom.is_groom(bpy.data.objects["Bare"]), "Done adds it on the selected mesh (%s)" % lw.model.status)
     shot("window_2_added")
     with in_view():
         bpy.ops.ed.undo()
@@ -337,6 +340,20 @@ def steps():
     yield from click(middle("library:linked"))
     check(lw.model.linked, "Linked is on")
     yield from click(middle("library:add"))
+    yield 1.0
+    placing = library.active()
+    check(placing is not None and placing.state["way"] != "hand" and widget("library:place:mirror") is None,
+          "a head of hair starts in its place, to be adjusted (%s)" % lw.model.status)
+    shot("link_00_in_place")
+    front = screen((0.0, -0.08, 0.0))
+    yield from drag(front, (front[0] + 40, front[1]))
+    check(placing.state["way"] == "hand", "a drag slides it round the head (%.1f degrees)" % placing.state["turn"])
+    shot("link_01_dragged")
+    yield from click(middle("library:place:cancel"))
+    yield 0.5
+    yield from click(middle("library:add"))
+    yield 1.0
+    yield from click(middle("library:place:done"))
     yield 1.5
     bare = bpy.data.objects["Bare"]
     path = lw.model.path

@@ -119,8 +119,11 @@ class LibraryTest(unittest.TestCase):
         mesh = library.add(context, found["assets"][0]["path"])["meshes"][0]
         self.assertEqual((names(), mesh.name), (["Base Head"], "Base Head"))
         self.assertEqual(library.target_mesh(context), mesh)
-        self.assertEqual(library.plan(saved["path"], mesh)["way"], "same")
-        made = library.add(context, saved["path"], mesh)
+        self.assertEqual(library.plan(saved["path"], mesh, by_hand=False)["way"], "same")
+        self.assertEqual(library.plan(saved["path"], mesh)["way"], "hand")
+        placing = library.start(context, saved["path"], mesh)  # (in its place from the start: Done leaves it there)
+        self.assertEqual((placing.state["way"], placing.state["patch"]), ("same", False))
+        made = placing.finish(context)
         self.assertEqual((made["placement"], made["grooms"]), ("same", [mesh]))
         self.assertLess(abs(len(roots(mesh)) - count), 0.02 * count)
 
@@ -130,6 +133,13 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual((again.parent, again.hide_render, again.hide_select), (mesh, True, True))
         self.assertNotEqual(again.groomlab.uid, mesh.groomlab.uid)
         self.assertNotEqual(again.data, mesh.data)
+        # Turned first: it goes where it was put, as much hair.
+        placing = library.start(context, saved["path"], mesh)
+        placing.set(turn=25.0)
+        self.assertEqual(placing.state["way"], "hand")
+        turned = placing.finish(context)
+        self.assertEqual(turned["placement"], "hand")
+        self.assertLess(abs(len(roots(turned["grooms"][0])) - count), 0.1 * count)
         mesh.location.x = 2.0
         context.view_layer.update()
         self.assertAlmostEqual(float(roots(again)[:, 0].mean()), float(roots(mesh)[:, 0].mean()), places=4)

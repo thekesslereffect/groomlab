@@ -348,7 +348,7 @@ LinkedPlacement placeLinkedGroom(const GroomLink& link, const std::vector<GroomF
         out.way = "transfer";
         out.pose = outOfFrame(link.pose, frameAt(*mesh, link.at));
         if (zUp(upAxis)) out.pose->rotation = times(out.pose->rotation, transposed(kYToZ));
-        const Vec3f facing = link.mirrored ? Vec3f{-anchor.normal.x, anchor.normal.y, anchor.normal.z} : anchor.normal;
+        const Vec3f facing = !anchor.patch ? Vec3f{} : link.mirrored ? Vec3f{-anchor.normal.x, anchor.normal.y, anchor.normal.z} : anchor.normal;
         out.options = patchTransferOptions(anchor.reach() * out.pose->scale, (out.pose->rotation * facing).normalized());
         return out;
     }

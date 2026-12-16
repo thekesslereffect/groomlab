@@ -484,22 +484,28 @@ TEST(PatchPlacement, PlanSaysWhichGroomGoesWhere) {
     EXPECT_EQ(own.grooms[2].scalp, 2);
 
     const std::vector<GroomFile> head = {headFile("hair", ball())};
-    EXPECT_EQ(planGroomAsset(head, ball().get(), "Y", "").way, "same");
-    EXPECT_EQ(planGroomAsset(head, other.get(), "Y", "").way, "bounds");
+    EXPECT_EQ(planGroomAsset(head, ball().get(), "Y", "", false).way, "same");
+    EXPECT_EQ(planGroomAsset(head, other.get(), "Y", "", false).way, "bounds");
     const MeshPtr body = scaledBall({1, 6, 1});
     auto longer = std::make_shared<ScalpMesh>(other->points(), other->triangles());
     std::vector<Vec3f> stretched = other->points();
     for (Vec3f& p : stretched) p.y *= 6.0f;
-    EXPECT_EQ(planGroomAsset(head, std::make_shared<ScalpMesh>(longer->withPoints(stretched)).get(), "Y", "").way, "markers");
-    EXPECT_EQ(planGroomAsset(head, body.get(), "Y", "").way, "same");  // the same mesh, posed
+    const auto shaped = std::make_shared<ScalpMesh>(longer->withPoints(stretched));
+    EXPECT_EQ(planGroomAsset(head, shaped.get(), "Y", "").way, "markers");
+    EXPECT_EQ(planGroomAsset(head, body.get(), "Y", "", false).way, "same");  // the same mesh, posed
 
-    // A patch is set down by hand, but not on the mesh it was made on, nor where there is no pointer.
+    // By hand wherever there is a pointer, the mesh it was made on too.
+    EXPECT_EQ(planGroomAsset(head, ball().get(), "Y", "").way, "hand");
+    EXPECT_EQ(planGroomAsset(head, other.get(), "Y", "").way, "hand");
+    EXPECT_EQ(planGroomAsset(head, nullptr, "Y", "").way, "own");
     const std::vector<GroomFile> brow = {browFile()};
     const GroomAssetPlan hand = planGroomAsset(brow, other.get(), "Y", "brow");
     EXPECT_EQ(hand.way, "hand");
     EXPECT_TRUE(hand.anchor.patch);
     EXPECT_EQ(planGroomAsset(brow, other.get(), "Y", "brow", false).way, "bounds");
-    EXPECT_EQ(planGroomAsset(brow, brow[0].data.scalp.get(), "Y", "brow").way, "same");
+    EXPECT_EQ(planGroomAsset(brow, shaped.get(), "Y", "brow").way, "hand");
+    EXPECT_EQ(planGroomAsset(brow, brow[0].data.scalp.get(), "Y", "brow").way, "hand");
+    EXPECT_EQ(planGroomAsset(brow, brow[0].data.scalp.get(), "Y", "brow", false).way, "same");
 }
 
 TEST(PatchPlacement, PlacingFollowsTheRay) {
@@ -570,6 +576,108 @@ TEST(PatchPlacement, PlacingStartsWhereItLayOnAMeshAlike) {
     GroomPlacing onFloor({browFile()}, test::makePlane(4, 100.0f), "Y");
     EXPECT_FALSE(onFloor.fit());
     EXPECT_TRUE(onFloor.spots().empty());
+    EXPECT_EQ(onHead.way(), "hand");  // (a patch, on another mesh: put on from where it lies)
+}
+
+// On the mesh it was made on it starts where it lay, and goes back strand for strand unless it is moved.
+TEST(PatchPlacement, PlacingStartsInItsPlaceOnItsOwnMesh) {
+    const GroomFile brow = browFile();
+    const ScalpMesh& own = *brow.data.scalp;
+    GroomPlacing placing({brow}, brow.data.scalp, "Y");
+    ASSERT_TRUE(placing.fit());
+    EXPECT_FLOAT_EQ(placing.placer().size(), 1.0f);
+    EXPECT_FLOAT_EQ(placing.placer().turn(), 0.0f);
+    for (const Vec3f& p : own.points()) expectNear(placing.spots()[0].pose.apply(p), p, 1e-3f);
+    EXPECT_EQ(placing.way(), "same");
+    placing.setMirror(true);  // (the copy is put on from its spot, the groom itself stays as it was)
+    EXPECT_EQ(placing.way(), "same");
+    const float turn = placing.placer().turn();
+    placing.placer().setTurn(turn + 10.0f);
+    EXPECT_EQ(placing.way(), "hand");
+    placing.placer().setTurn(turn);
+    EXPECT_EQ(placing.way(), "same");
+    placing.placer().setSize(1.2f);
+    EXPECT_EQ(placing.way(), "hand");
+
+    // The mesh carried off, turned and grown since: in its place there.
+    Similarity moved;
+    const Vec3f axis = Vec3f{1, 2, 0.5f}.normalized();
+    const Vec3f x = rotateAxisAngle({1, 0, 0}, axis, 1.1f), y = rotateAxisAngle({0, 1, 0}, axis, 1.1f), z = rotateAxisAngle({0, 0, 1}, axis, 1.1f);
+    moved.rotation = Mat3f{{Vec3f{x.x, y.x, z.x}, Vec3f{x.y, y.y, z.y}, Vec3f{x.z, y.z, z.z}}};
+    moved.scale = 1.5f;
+    moved.translation = {40, 180, -7};
+    std::vector<Vec3f> points = own.points();
+    for (Vec3f& p : points) p = moved.apply(p);
+    GroomPlacing there({brow}, std::make_shared<ScalpMesh>(own.withPoints(points)), "Y");
+    ASSERT_TRUE(there.fit());
+    EXPECT_NEAR(there.placer().size(), 1.5f, 1e-3f);
+    const Similarity pose = there.spots()[0].pose;
+    for (const Vec3f& p : own.points()) expectNear(pose.apply(p), moved.apply(p), 0.02f);
+    EXPECT_EQ(there.way(), "same");
+}
+
+// A drag takes the groom along by where it was pressed: it does not jump to the pointer.
+TEST(PatchPlacement, ADragTakesItAlong) {
+    const Vec3f in{0, 0, -1};
+    const MeshPtr target = test::makeSphere(40, 60, 20.0f);
+    GroomPlacing placing({browFile()}, target, "Y");
+    ASSERT_TRUE(placing.press(PatchPlacer::Drag::Move, 0, 0, {4, 3, 100}, in));
+    placing.release();
+    const Vec3f was = placing.spots()[0].point;
+    const float beside = 0.5f * placing.spots()[0].radius;
+    ASSERT_TRUE(placing.press(PatchPlacer::Drag::Move, 0, 0, {4 + beside, 3, 100}, in));
+    ASSERT_TRUE(placing.drag(1, 0, {4 + beside, 3, 100}, in));
+    expectNear(placing.spots()[0].point, was, 0.05f);
+    ASSERT_TRUE(placing.drag(2, 0, {4 + beside, 5, 100}, in));
+    EXPECT_NEAR(placing.spots()[0].point.x, was.x, 0.3f);
+    EXPECT_NEAR(placing.spots()[0].point.y, was.y + 2.0f, 0.3f);
+    placing.release();
+    // Pressed well beside it: fetched there.
+    ASSERT_TRUE(placing.press(PatchPlacer::Drag::Move, 0, 0, {-12, -6, 100}, in));
+    ASSERT_TRUE(placing.drag(1, 0, {-12, -6, 100}, in));
+    EXPECT_NEAR(placing.spots()[0].point.x, -12.0f, 1e-2f);
+    EXPECT_NEAR(placing.spots()[0].point.y, -6.0f, 1e-2f);
+}
+
+// ... and set down turned, it is all there: no part of the mesh is left bald, whatever way it faces.
+TEST(PatchPlacement, AHeadOfHairIsSetDownWhole) {
+    GroomPlacing placing({headFile("hair", ball())}, ball(), "Y");
+    ASSERT_TRUE(placing.fit());
+    placing.placer().setTurn(30.0f);
+    const GroomPlacing::Spot spot = placing.spots()[0];
+    const TransferOptions options = patchTransferOptions(spot.radius, spot.facing);
+    EXPECT_TRUE(options.whole);
+    EXPECT_FALSE(patchTransferOptions(1.0f, {0, 1, 0}).whole);
+    // A shell within the ball, its faces turned in, as the wall of an ear: the nearest skin faces away.
+    std::vector<Vec3f> points = ball()->points();
+    for (Vec3f& p : points) p = p * 0.97f;
+    std::vector<ScalpMesh::Triangle> triangles = ball()->triangles();
+    for (ScalpMesh::Triangle& t : triangles) std::swap(t[0], t[1]);
+    const ScalpMesh in(points, triangles);
+    for (const float v : projectVertexMap(std::vector<float>(ball()->pointCount(), 1.0f), 1, ScalpMapping(*ball(), in, options))) EXPECT_FLOAT_EQ(v, 1.0f);
+}
+
+// A whole head of hair: held at its top, and slid round the head by wherever it is taken hold of.
+TEST(PatchPlacement, AHeadOfHairSlidesRoundTheHead) {
+    const Vec3f in{0, 0, -1};
+    const MeshPtr target = test::makeSphere(40, 60, 20.0f);
+    GroomPlacing placing({headFile("hair", ball())}, target, "Y");
+    ASSERT_TRUE(placing.fit());
+    EXPECT_EQ(placing.way(), "bounds");
+    expectNear(placing.spots()[0].facing, {0, 0, 0}, 0.0f);
+    const float size = placing.placer().size();
+    ASSERT_TRUE(placing.press(PatchPlacer::Drag::Move, 0, 0, {0, 0, 100}, in));
+    EXPECT_EQ(placing.way(), "bounds");  // (a click moves nothing)
+    const float up = 20.0f * std::sin(0.2f);
+    ASSERT_TRUE(placing.drag(0, 9, {0, up, 100}, in));  // its front up by 0.2 radians: its top goes back
+    const Vec3f top = placing.spots()[0].point;
+    expectNear(top, {0, 20.0f * std::cos(0.2f), -20.0f * std::sin(0.2f)}, 0.1f);
+    EXPECT_FLOAT_EQ(placing.placer().size(), size);
+    EXPECT_EQ(placing.way(), "hand");
+    placing.release();
+    ASSERT_TRUE(placing.press(PatchPlacer::Drag::Move, 0, 0, {0, 0, 100}, in));
+    ASSERT_TRUE(placing.drag(9, 0, {20.0f * std::sin(0.3f), 0, 100}, in));  // ... sideways: round the head's own axis
+    expectNear(placing.spots()[0].pose.rotation * Vec3f{1, 0, 0}, {std::cos(0.3f), 0, -std::sin(0.3f)}, 0.01f);
 }
 
 TEST(PatchPlacement, OtherSidesNames) {

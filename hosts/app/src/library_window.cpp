@@ -404,7 +404,8 @@ public:
         size_->setValue(p->placing().placer().size());
         mirror_->setChecked(p->placing().mirror());
         done_->setEnabled(p->ready());
-        hint_->setText(words(p->placing().placer().down() ? "placeDown" : "placeFirst"));
+        mirror_->setVisible(p->placing().placer().anchor().patch);  // (a whole head of hair has no other side)
+        hint_->setText(words(p->placing().way() != "hand" ? "placeThere" : p->placing().placer().down() ? "placeDown" : "placeFirst"));
         filling_ = false;
     }
 
@@ -1020,13 +1021,21 @@ void LibraryWindow::add(bool ownScalp) {
     say(words("adding", {{"name", asset.name}}));
     const bool linked = linked_->isChecked() && asset.kind == "groom";
     const LibraryAdded made = main_->addFromLibrary(qs(asset.path), on, linked);
+    if (asset.kind == "scalp") {
+        say(words("addedScalp", {{"name", asset.name}}));
+    } else {
+        sayAdded(asset.name, made, on, linked, false);
+    }
+}
+
+void LibraryWindow::sayAdded(const std::string& name, const LibraryAdded& made, const LibraryTarget& on, bool linked, bool both) {
     const bool match = made.way == QStringLiteral("markers");
-    const char* said = asset.kind == "scalp"                     ? "addedScalp"
-                       : on.on == LibraryTarget::On::Own         ? "added"
-                       : match                                   ? "otherShape"
-                       : made.way == QStringLiteral("bounds")    ? "addedFitted"
-                                                                 : "addedOn";
-    QString text = words(said, {{"name", asset.name},
+    const char* said = on.on == LibraryTarget::On::Own         ? "added"
+                       : match                                 ? "otherShape"
+                       : made.way == QStringLiteral("bounds")  ? "addedFitted"
+                       : both                                  ? "addedBoth"
+                                                               : "addedOn";
+    QString text = words(said, {{"name", name},
                                 {"mesh", on.name.toStdString()},
                                 {"again", actionText("label", "library.matchPoints").toStdString()}});
     if (linked && !match) text += words("addedLinked");
@@ -1041,23 +1050,22 @@ void LibraryWindow::place() {
     if (on.on == LibraryTarget::On::Own) throw std::runtime_error(words("noTarget").toStdString());
     card_->closeCard();
     adding_ = qs(current()->name);
-    addingOn_ = on.name;
+    addingOn_ = on;
     say(words("adding", {{"name", current()->name}}));
     main_->startLibraryPlacing(qs(current()->path), on, linked_->isChecked());
     say({});
-    placeCard_->open(adding_, addingOn_);
+    placeCard_->open(adding_, on.name);
     refreshTargets();
     main_->activateWindow();  // (the viewport takes Enter and Esc)
 }
 
 void LibraryWindow::refreshPlacing() { placeCard_->refresh(); }
 
-void LibraryWindow::placingEnded(bool added, bool bothSides, const QString& failed) {
+void LibraryWindow::placingEnded(const LibraryAdded* added, bool bothSides, const QString& failed) {
     placeCard_->hide();
     refreshTargets();
     if (added) {
-        say(words(bothSides ? "addedBoth" : "addedOn", {{"name", adding_.toStdString()}, {"mesh", addingOn_.toStdString()}}) +
-            (linked_->isChecked() ? words("addedLinked") : QString()));
+        sayAdded(adding_.toStdString(), *added, addingOn_, linked_->isChecked(), bothSides);
     } else {
         say(failed, true);
     }

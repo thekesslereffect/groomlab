@@ -69,6 +69,8 @@ public:
     float size() const { return size_; }  // times the groom's own size
     void setSize(float size);
     const PatchAnchor& anchor() const { return anchor_; }
+    // Set down at `point`, facing `normal`, turned so its pose turns as `rotation` does.
+    void lay(const Vec3f& point, const Vec3f& normal, const Mat3f& rotation);
 
     // The groom's own space to where it is placed: its anchor on the mesh, the patch's way out the
     // mesh's, turned the least to get there (upright stays upright round a head) and then by turn().
@@ -106,7 +108,8 @@ std::string mirroredSideName(const std::string& name);
 // The map a placed groom is kept to its patch by: 1 under its own scalp, 0 everywhere else.
 constexpr const char* kPatchMap = "patch";
 // How a placed patch is transferred, its hair of `radius` there: by the closest method, laid straight
-// down along `facing` (the patch's way out where it lies), no farther than its radius.
+// down along `facing` (the patch's way out where it lies; zero, for a
+// whole head of hair: to the skin nearest it, the new mesh all its own), no farther than its radius.
 TransferOptions patchTransferOptions(float radius, const Vec3f& facing);
 // What a transfer by `mapping` (with a reach) leaves to do for a groom set down on a part of a
 // mesh, its maps projected (`projected`: their names): the graph returned grows hair on the patch

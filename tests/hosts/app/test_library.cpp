@@ -69,6 +69,14 @@ protected:
         return found;
     }
     static void press(QWidget* window, const char* name) { part<QPushButton>(window, name)->click(); }
+    // Add to Document on the mesh it goes on: in its place from the start, left there.
+    static void addInPlace(MainWindow& window, LibraryWindow* library) {
+        library->run("library.add");
+        ASSERT_TRUE(window.libraryPlacing()) << library->status().toStdString();
+        EXPECT_NE(window.libraryPlacing()->placing().way(), "hand");
+        press(library, "libraryPlaceDone");
+        EXPECT_FALSE(window.libraryPlacing());
+    }
 
     static void grab(QWidget* window, const char* name) {
         const char* to = std::getenv("GROOMLAB_APP_GRAB");
@@ -249,7 +257,7 @@ TEST_F(AppLibrary, GroomsAndScalpsSavedFoundAndAdded) {
 
         // The same mesh: exactly where it was, a second groom of the document on it.
         EXPECT_EQ(library->target().index, 0);
-        library->run("library.add");
+        addInPlace(window, library);
         ASSERT_EQ(window.groomCount(), 2) << library->status().toStdString();
         EXPECT_EQ(window.activeGroom(), 1);
         EXPECT_EQ(window.document()->name(), "Long_Curls");
@@ -278,7 +286,7 @@ TEST_F(AppLibrary, GroomsAndScalpsSavedFoundAndAdded) {
     EXPECT_TRUE(window.document()->session().authoredHierarchy() == nullptr || window.document()->session().authoredHierarchy()->guides().empty());
     // The assets of several grooms, each a groom of the document.
     ASSERT_TRUE(library->pick(QStringLiteral("Both")));
-    library->run("library.add");
+    addInPlace(window, library);
     EXPECT_EQ(window.groomCount(), 4) << library->status().toStdString();
     // Removed: out of the library, its files kept.
     ASSERT_TRUE(library->pick(QStringLiteral("Both")));
@@ -306,6 +314,7 @@ TEST_F(AppLibrary, FittedToAnotherHead) {
     LibraryWindow* library = window.openLibrary();
     ASSERT_TRUE(library->pick(QStringLiteral("Hair")));
     library->run("library.add");
+    if (window.libraryPlacing()) press(library, "libraryPlaceDone");  // (a head alike: fitted from the start)
     ASSERT_EQ(window.groomCount(), 2) << library->status().toStdString();
     if (library->status().contains(QStringLiteral("Remove it in the Outliner"))) {
         EXPECT_EQ(window.document()->file().data.scalp->topologyFingerprint(), head->topologyFingerprint());
@@ -318,6 +327,31 @@ TEST_F(AppLibrary, FittedToAnotherHead) {
         EXPECT_TRUE(window.transferWindow()->isVisible());
     }
     grab(library, "library_fitted");
+}
+
+// A head of hair on the mesh it was made on: turned there by hand, all of it still there.
+TEST_F(AppLibrary, TurnedOnItsOwnHead) {
+    std::size_t hairs = 0;
+    {
+        MainWindow window;
+        ASSERT_TRUE(window.addSampleMesh(QStringLiteral("nika")));
+        ASSERT_TRUE(window.applyPreset(QStringLiteral("hair_basics")));
+        hairs = roots(*window.document()).size();
+        save(window.openLibrary(), "Hair");
+    }
+    MainWindow window;
+    ASSERT_TRUE(window.addSampleMesh(QStringLiteral("nika")));
+    LibraryWindow* library = window.openLibrary();
+    ASSERT_TRUE(library->pick(QStringLiteral("Hair")));
+    library->run("library.add");
+    ASSERT_TRUE(window.libraryPlacing()) << library->status().toStdString();
+    EXPECT_EQ(window.libraryPlacing()->placing().way(), "same");
+    emit part<ValueSlider>(library, "libraryPlaceTurn")->valueChanged(20.0);
+    EXPECT_EQ(window.libraryPlacing()->placing().way(), "hand");
+    grab(library, "library_turned");
+    press(library, "libraryPlaceDone");
+    ASSERT_EQ(window.groomCount(), 2) << library->status().toStdString();
+    EXPECT_NEAR(static_cast<double>(roots(*window.document()).size()), static_cast<double>(hairs), 0.02 * static_cast<double>(hairs));
 }
 
 // A linked groom: its hair is the library's; its original changed as a document of its own and saved
@@ -350,7 +384,7 @@ TEST_F(AppLibrary, LinkedGroomFollowsItsOriginal) {
     ASSERT_TRUE(library->pick(QStringLiteral("Long Curls")));
     EXPECT_FALSE(part<QFrame>(library, "libraryLinkCard")->isVisibleTo(library));
     part<QCheckBox>(library, "libraryLinked")->setChecked(true);
-    library->run("library.add");
+    addInPlace(window, library);
     ASSERT_EQ(window.groomCount(), 2) << library->status().toStdString();
     EXPECT_TRUE(library->status().contains(QStringLiteral("linked"))) << library->status().toStdString();
     ASSERT_EQ(window.libraryLinks().size(), 1u);

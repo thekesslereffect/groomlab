@@ -282,7 +282,7 @@ def target_surface(mesh):
 
 def plan(path, target=None, by_hand=True):
     """How the asset at `path` goes on mesh `target` (None: its own scalps): the core's GroomAssetPlan,
-    every host's. `by_hand`: whether a patch (brows, a beard) may be answered as "hand"."""
+    every host's. `by_hand`: "hand" where the artist is to set it down with the pointer, else how it goes there by itself."""
     asset = groomlab_core.library_asset(os.path.abspath(path))
     return groomlab_core.plan_library_asset(asset.path, target_surface(target) if target else None,
                                             cmds.upAxis(query=True, axis=True).upper(), asset.name, by_hand)

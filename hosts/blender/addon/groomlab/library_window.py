@@ -309,6 +309,13 @@ def _add(context, own_scalp):
         return _place(context, found, target)
     made = library.add(context, found["path"], target, linked=model.linked)
     _push_undo("add from library")
+    _added(found, made, target, model.linked)
+    return made
+
+
+def _added(found, made, target, linked, both=False):
+    """Says what was added, and starts what is left to do for it."""
+    name = found["name"]
     if not made["grooms"]:
         say(_t("addedScalp", name=name))
     elif made["placement"] == "markers":
@@ -318,10 +325,9 @@ def _add(context, own_scalp):
     elif made["placement"] == "bounds":
         say(_t("addedFittedPick", name=name, mesh=target.name, own=definitions.label("library.addOwnScalp")))
     elif target is not None:
-        say(_t("addedOn", name=name, mesh=target.name) + (_t("addedLinked") if model.linked else ""))
+        say(_t("addedBoth" if both else "addedOn", name=name, mesh=target.name) + (_t("addedLinked") if linked else ""))
     else:
-        say(_t("added", name=name) + (_t("addedLinked") if model.linked else ""))
-    return made
+        say(_t("added", name=name) + (_t("addedLinked") if linked else ""))
 
 
 def _place(context, found, target):
@@ -341,9 +347,7 @@ def start_tool(context):
 def _placed(found, made):
     """The placing ended: `made`, or None when it was canceled."""
     if made:
-        both = len(made["grooms"]) > len(found["grooms"])
-        say(_t("addedBoth" if both else "addedOn", name=found["name"], mesh=made["target"].name) +
-            (_t("addedLinked") if library_links.link_text(made["grooms"][0]) else ""))
+        _added(found, made, made["target"], bool(library_links.link_text(made["grooms"][0])), len(made["grooms"]) > len(found["grooms"]))
     _redraw()
 
 
@@ -1019,17 +1023,25 @@ def _save_card(layout, card):
         ("ok", card["ok"], accept_card, True, not card["name"].strip())])
 
 
+def _placing_hint(placing):
+    now = placing.state
+    return _t("placeThere" if now["way"] != "hand" else "placeDown" if now["down"] else "placeFirst")
+
+
 def _place_card(layout, placing):
     """The card shown while a groom is placed by hand: how to, its turn and size, Mirror, Done."""
     now, row = placing.state, layout.row
+    hint = _placing_hint(placing)
 
     def fill(x, w):
-        _wrapped(layout, "library:place:hint", _t("placeDown" if now["down"] else "placeFirst"), "about", x, w)
+        _wrapped(layout, "library:place:hint", hint, "about", x, w)
         for key, tip, span, shown in (("turn", "turnTip", (-180.0, 180.0), "%.0f°"), ("size", "placeSizeTip", (0.1, 3.0), "%.2f×")):
             value = uikit.Value(_t(key), "FLOAT", lambda key=key: placing.state[key],
                                 lambda v, key=key: placing.set(**{key: float(v)}), _t(tip), span)
             value.text = lambda v=None, value=value, shown=shown: shown % (value.get() if v is None else v)
             layout.add(uikit.Slider("library:place:" + key, (x, _take(layout, row)[1], w, row), value))
+        if not now["patch"]:  # (a whole head of hair has no other side)
+            return
         mirror = uikit.Value(_t("mirror"), "BOOLEAN", lambda: placing.state["mirror"],
                              lambda v: _said(placing.set, mirror=bool(v)), _t("mirrorTip"))
         layout.add(uikit.Check("library:place:mirror", (x, _take(layout, row)[1], w, row), mirror))
@@ -1335,7 +1347,7 @@ class GROOMLAB_OT_library_place(bpy.types.Operator):
         placing = library.active()
         if placing is None:
             return self._ended(context, {"FINISHED"})
-        context.workspace.status_text_set(_t("placeDown" if placing.state["down"] else "placeFirst"))
+        context.workspace.status_text_set(_placing_hint(placing))
         pressed = event.value == "PRESS"
         if event.type == "ESC" and pressed:
             placing.cancel()

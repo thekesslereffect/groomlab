@@ -30,15 +30,17 @@ struct GroomAssetPlan {
     // How the asset goes on the target as a whole:
     //   "own"      no target: each groom on a mesh made from its own scalp
     //   "same"     the target is the mesh it was made on: as saved
-    //   "hand"     a patch (brows, a beard) for another mesh: set down by hand (GroomPlacing)
     //   "bounds"   a mesh of about the same proportions: fitted to it, the size too
     //   "markers"  a mesh of another shape: matching points have to be clicked
+    //   "hand"     with a pointer, instead of any of these but a head of hair on another shape: it
+    //              starts where it would go by itself (a patch on another shape: at the pointer), and
+    //              the artist moves, turns and sizes it from there (GroomPlacing)
     std::string way = "own";
     PatchAnchor anchor;  // "hand": where it is held
 };
 // `grooms` as read (readGroomFiles) for `target` (null: none), a mesh in a world whose up axis is
 // `upAxis`. A groom with no name is called `fallback`. `byHand` false never answers "hand" (a
-// script adding without a pointer): a patch is then fitted or matched as any other.
+// script adding without a pointer): how it goes there by itself.
 GroomAssetPlan planGroomAsset(const std::vector<GroomFile>& grooms, const ScalpMesh* target, const std::string& upAxis,
                               const std::string& fallback, bool byHand = true);
 
@@ -54,18 +56,26 @@ public:
     // is found on that). The grooms are the asset's, as read.
     GroomPlacing(const std::vector<GroomFile>& grooms, MeshPtr target, const std::string& upAxis);
 
-    // Where it starts: on a mesh of about the proportions of its own scalp (another head), set down at
-    // the same place and size, to adjust from there. False: it waits for the pointer.
+    // Where it starts: on the mesh it was made on (moved or posed since, too) where it lay, on one of
+    // about the same proportions (another head) at the same place and size, to adjust from there.
+    // False: it waits for the pointer.
     bool fit();
+    // How the groom itself (not its mirrored copy) goes on the mesh when the artist is done: "same" or
+    // "bounds" while it lies where fit() put it, added as planGroomAsset says without a pointer: strand
+    // for strand, or fitted. "hand" once it was moved, turned or sized, and for a patch on another
+    // mesh: put on from its spot.
+    std::string way() const;
     // Set down at the target's point nearest `point`, facing `normal` (none: the target's way out there).
     void put(const Vec3f& point, const std::optional<Vec3f>& normal = {});
 
     // The pointer at (x, y) pixels (x to the right, y up), its ray into the target's world. Each
-    // returns whether the groom moved. A press beside the mesh sets nothing down.
+    // returns whether the groom moved. A press beside the mesh sets nothing down. A drag takes it along
+    // by where it was pressed (a press well beside a patch fetches it there); a head of hair slides
+    // round the head as one.
     bool hover(const Vec3f& origin, const Vec3f& direction);
     bool press(PatchPlacer::Drag drag, float x, float y, const Vec3f& origin, const Vec3f& direction);
     bool drag(float x, float y, const Vec3f& origin, const Vec3f& direction);
-    void release() { placer_.release(); }
+    void release();
 
     PatchPlacer& placer() { return placer_; }
     const PatchPlacer& placer() const { return placer_; }
@@ -78,6 +88,8 @@ public:
         Similarity pose;
         Vec3f point, normal;  // its middle on the target, and the way out there
         float radius = 0.0f;  // the hair's reach round it (patchTransferOptions' and keepGroomToPatch's)
+        Vec3f facing;         // patchTransferOptions': a patch's normal; zero for a head of hair, whose
+                              // sides would be pressed flat along any one way
     };
     std::vector<Spot> spots() const;
 
@@ -85,12 +97,24 @@ private:
     struct Held {
         Vec3f point, normal;
     };
-    std::optional<Held> under(const Vec3f& origin, const Vec3f& direction) const;
+    // Where a drag took hold of it.
+    struct Grab {
+        SurfacePoint at;
+        Similarity pose;
+        Vec3f point;
+    };
+    std::optional<SurfacePoint> under(const Vec3f& origin, const Vec3f& direction) const;
     Held held(const SurfacePoint& at) const;
+    void grab(const SurfacePoint& at);
+    void layAsOnItsOwn();  // (on the mesh it was made on)
 
-    MeshPtr target_;
+    MeshPtr target_, own_;  // own_: the asset's own scalp
     PatchPlacer placer_;
-    Vec3f lo_, hi_;  // the asset's own scalp
+    std::string planned_;  // how it goes on target_ by itself (planGroomAsset's)
+    Vec3f lo_, hi_;  // the asset's own scalps
+    std::optional<Similarity> start_;  // where fit() put it
+    std::optional<Grab> grab_;
+    bool moving_ = false;  // the drag under way moves it
     bool mirror_ = false;
 };
 

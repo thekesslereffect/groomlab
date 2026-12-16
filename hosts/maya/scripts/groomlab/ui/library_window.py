@@ -304,7 +304,8 @@ class _PlaceCard(QtWidgets.QFrame):
         self.size.setValue(p.placer.size)
         self.done.setEnabled(p.placer.on_mesh)
         self.again.setVisible(not p.tool_on)
-        self.hint.setText(_t("placeDown" if p.placer.down else "placeFirst"))
+        self.mirror.setVisible(p.placer.anchor.patch)  # (a whole head of hair has no other side)
+        self.hint.setText(_t("placeThere" if p.in_place else "placeDown" if p.placer.down else "placeFirst"))
 
     def close_card(self):
         self.placing = None
@@ -772,8 +773,6 @@ class LibraryWindow(QtWidgets.QWidget):
         return self._said(self._add, own_scalp)
 
     def _add(self, own_scalp):
-        import groomlab
-        from groomlab.ui import transfer_window
         asset = self.current()
         if asset is None:
             return None
@@ -786,6 +785,12 @@ class LibraryWindow(QtWidgets.QWidget):
         if not made["grooms"]:
             self.say(_t("addedScalp", name=asset.name))
             return made
+        return self._added(asset, made, target, self.linked.isChecked())
+
+    def _added(self, asset, made, target, linked, both=False):
+        """Says what was added, and opens what is left to do for it."""
+        import groomlab
+        from groomlab.ui import transfer_window
         groomlab.pin_new_groom(made["grooms"][0])
         on = _leaf(library._transform(target)) if target else ""
         if made["placement"] == "markers":
@@ -794,7 +799,7 @@ class LibraryWindow(QtWidgets.QWidget):
         elif made["placement"] == "bounds":
             self.say(_t("addedFitted", name=asset.name, mesh=on, again=definitions.label("library.matchPoints")))
         else:
-            self.say(_t("addedOn" if on else "added", name=asset.name, mesh=on) + (_t("addedLinked") if self.linked.isChecked() else ""))
+            self.say(_t("addedBoth" if both else "addedOn" if on else "added", name=asset.name, mesh=on) + (_t("addedLinked") if linked else ""))
         self.refresh_links()
         return made
 
@@ -815,16 +820,13 @@ class LibraryWindow(QtWidgets.QWidget):
 
     def _placed(self, made):
         """The placing ended: `made`, or None when it was canceled."""
-        import groomlab
         if not widgets.alive(self):
             return
         placing = self.place_card.placing
         self.place_card.close_card()
         self.refresh_target()
         if made and placing is not None:
-            groomlab.pin_new_groom(made["grooms"][0])
-            self.say(_t("addedBoth" if placing.mirror else "addedOn", name=placing.asset.name,
-                        mesh=_leaf(library._transform(made["target"]))) + (_t("addedLinked") if placing.linked else ""))
+            self._added(placing.asset, made, made["target"], placing.linked, placing.mirror)
 
     def match_points(self):
         """The asset on its own scalp with the Transfer Groom window open onto the selected mesh."""

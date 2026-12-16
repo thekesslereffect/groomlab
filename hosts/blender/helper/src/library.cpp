@@ -107,10 +107,12 @@ json placingJson(const Placing& p) {
         spots.push_back({{"matrix", matrixOut(s.pose, p.space)},
                          {"point", pointOut(s.point, p.space)},
                          {"normal", directionOut(s.normal, p.space)},
+                         {"facing", directionOut(s.facing, p.space)},
                          {"radius", p.space.lengthToHost(s.radius)}});
     }
     const PatchPlacer& placer = p.core.placer();
-    return {{"down", placer.down()}, {"turn", placer.turn()}, {"size", placer.size()}, {"mirror", p.core.mirror()}, {"spots", spots}};
+    return {{"down", placer.down()}, {"turn", placer.turn()}, {"size", placer.size()}, {"mirror", p.core.mirror()},
+            {"patch", placer.anchor().patch}, {"way", p.core.way()}, {"spots", spots}};
 }
 
 // The host's matrix (a similarity: 16 numbers in rows) as what it does to the groom's points.

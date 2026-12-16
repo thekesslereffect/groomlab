@@ -1104,7 +1104,13 @@ class LibraryTest(HelperTestCase):
         path = self.save(s, "Brow_L")["path"]
         plan = self.h.call("library_plan", path=path, space=self.SPACE)
         self.assertEqual(plan["way"], "own")
-        self.assertEqual(self.h.call("library_plan", path=path, space=self.SPACE, **self.mesh())["way"], "same")
+        self.assertEqual(self.h.call("library_plan", path=path, space=self.SPACE, **self.mesh())["way"], "hand")
+        self.assertEqual(self.h.call("library_plan", path=path, space=self.SPACE, byHand=False, **self.mesh())["way"], "same")
+        p = self.h.call("place_begin", path=path, space=self.SPACE, **self.mesh())
+        self.assertEqual((p["way"], p["patch"], p["down"]), ("same", True, True))  # (in its place from the start)
+        self.assertTrue(np.allclose(p["spots"][0]["matrix"], np.eye(4), atol=1e-3), p["spots"][0]["matrix"])
+        self.assertEqual(self.h.call("place_set", placing=p["placing"], turn=5.0)["way"], "hand")
+        self.h.call("place_end", placing=p["placing"])
         # Another mesh: twice the head, stood aside, its faces turned round so it is not the same one.
         points, counts, indices, uvs = HEAD
         offset = np.array([1.0, 0.5, 0.2])
@@ -1128,7 +1134,7 @@ class LibraryTest(HelperTestCase):
         want = at * 2.0 + offset + np.array([0.02, 0.0, 0.05])
         event = dict(placing=p["placing"], origin=[want[0], -3.0, want[2]], direction=down, x=10, y=10)
         self.assertFalse(self.h.call("place_event", kind="hover", **event)["moved"])  # (it is down)
-        self.h.call("place_event", kind="press", **event)
+        self.h.call("place_event", kind="press", **dict(event, origin=[spot["point"][0], -3.0, spot["point"][2]]))
         self.assertTrue(self.h.call("place_event", kind="drag", **event)["moved"])
         moved = self.h.call("place_event", kind="release", placing=p["placing"])["spots"][0]
         self.assertTrue(np.allclose(np.array(moved["point"])[[0, 2]], want[[0, 2]], atol=1e-3), (moved["point"], want))

@@ -20,6 +20,7 @@ from maya import cmds
 
 import groomlab_core
 
+from groomlab import library
 from groomlab.base import ensure_plugin, no_undo, undo_chunk, _scalp_shape, _shape_of
 from groomlab.library import _own_files, _transform, target_surface
 
@@ -126,6 +127,11 @@ class Placing(object):
     placer = property(lambda self: self.core.placer, doc="The gestures' state: turn, size, down, on_mesh, anchor.")
     mirror = property(lambda self: self.core.mirror, doc="Whether its mirrored copy goes on the other side too.")
 
+    @property
+    def in_place(self):
+        """It lies where it goes by itself: Done adds it as library.add does (strand for strand, or fitted)."""
+        return self.core.way() != "hand"
+
     def _name(self):
         return self.asset.name
 
@@ -133,8 +139,9 @@ class Placing(object):
         return cmds.objExists(self.target) and all(s.alive() for s in self.sides)
 
     def fit(self):
-        """Set down where the asset's own place is on a mesh of about the same proportions (brows of one
-        head on another), to adjust from there; left to follow the pointer on any other."""
+        """Set down where the asset's own place is on the mesh it was made on, or on one of about the same
+        proportions (brows of one head on another), to adjust from there; left to follow the pointer on any
+        other."""
         if not self.core.fit():
             return False
         self.refresh()
@@ -233,15 +240,20 @@ class Placing(object):
     # ---- Ending
 
     def finish(self):
-        """Done: the groom on the mesh, with its mirrored copy. Returns library.add's dict."""
+        """Done: the groom on the mesh, with its mirrored copy: as library.add puts it there while it was not
+        moved, else from where it lies. Returns library.add's dict."""
         if not self.placer.on_mesh:
             raise ValueError("click on the mesh to set the groom down first")
         spots = self.spots()
-        paths = [self.path] + ([self._mirrored_path()] if self.mirror else [])
+        sides = list(zip([self.path] + ([self._mirrored_path()] if self.mirror else []), spots, (False, True)))
+        in_place = self.in_place
         self._drop()
         made = None
         try:
-            made = _settle(self.asset, paths, spots, self.target, self.linked)
+            with undo_chunk("place from library"):
+                made = library.add(self.path, self.target, linked=self.linked) if in_place else None
+                if not in_place or self.mirror:
+                    made = _settle(self.asset, sides[1:] if in_place else sides, self.target, self.linked, made)
         finally:
             self._clean()
             if self.ended:
@@ -289,22 +301,23 @@ class _unmodified(object):
             cmds.file(modified=False)
 
 
-def _settle(asset, paths, spots, target, linked=False):
-    """Each file's grooms moved to its spot and put on `target`, one undo step."""
+def _settle(asset, sides, target, linked=False, made=None):
+    """The grooms of each side (file, spot, whether it is the mirrored copy) moved to its spot and put on
+    `target`, one undo step. `made`: what was added before, to go on with."""
     from groomlab import library_links
     from groomlab.transfer import transfer_groom
-    out = {"grooms": [], "meshes": [], "placement": "hand", "target": target}
+    out = made or {"grooms": [], "meshes": [], "placement": "hand", "target": target}
     surface = target_surface(target) if linked else None
     with undo_chunk("place from library"):
-        for i, (path, spot) in enumerate(zip(paths, spots)):
-            grooms, scalps = _bring(path, groomlab_core.mirrored_side_name(asset.name) if i else asset.name, in_place=False)
+        for path, spot, mirrored in sides:
+            grooms, scalps = _bring(path, groomlab_core.mirrored_side_name(asset.name) if mirrored else asset.name, in_place=False)
             for scalp in scalps:
                 cmds.xform(scalp, matrix=groomlab_core.similarity_matrix(spot.pose), worldSpace=True)
             for index, groom in grooms:
                 _own_files(groom, os.path.dirname(asset.path))
-                transfer_groom(groom, target, method="closest", patch=spot.radius, facing=[spot.normal[k] for k in range(3)])
+                transfer_groom(groom, target, method="closest", patch=spot.radius, facing=[spot.facing[k] for k in range(3)])
                 if linked:
-                    library_links.set_link(groom, groomlab_core.library_link_by_hand(asset.path, index, spot, surface, i > 0, _up_axis()))
+                    library_links.set_link(groom, groomlab_core.library_link_by_hand(asset.path, index, spot, surface, mirrored, _up_axis()))
             cmds.delete(scalps)
             out["grooms"] += [g for _, g in grooms]
         cmds.select([_transform(g) for g in out["grooms"]])
@@ -312,9 +325,9 @@ def _settle(asset, paths, spots, target, linked=False):
 
 
 def start(path, target, changed=None, ended=None, linked=False):
-    """Starts placing the asset at `path` on mesh `target` with the mouse: it follows the pointer (or
-    lies where it lay on its own head, on one alike), a click sets it down, then a drag moves it,
-    Ctrl+drag turns it, Shift+drag sizes it, Enter is done and Esc cancels. Returns the Placing."""
+    """Starts placing the asset at `path` on mesh `target` with the mouse: it lies in its place on the
+    mesh it was made on and on one alike, else it follows the pointer and a click sets it down; then a drag
+    moves it, Ctrl+drag turns it, Shift+drag sizes it, Enter is done and Esc cancels. Returns the Placing."""
     global _active
     if _active is not None:
         _active.cancel()
@@ -395,9 +408,11 @@ def _watch_scene():
 
     def gone():
         global _active
-        placing, _active = _active, None
-        if placing is not None:
-            placing._clean()
-            if placing.ended:
-                placing.ended(None)
+        placing = _active
+        if placing is None or placing.alive():  # (said once Maya is idle: this one may be of the new scene)
+            return
+        _active = None
+        placing._clean()
+        if placing.ended:
+            placing.ended(None)
     _jobs.append(cmds.scriptJob(event=["deleteAll", gone], protected=True))

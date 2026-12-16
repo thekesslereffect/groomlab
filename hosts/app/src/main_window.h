@@ -318,7 +318,8 @@ public:
     // The Transfer window from the open groom's scalp onto `target`.
     void matchLibraryPoints(const LibraryTarget& target);
     // The asset set down by hand on `target` with the viewport's pointer; endLibraryPlacing brings
-    // it in (`done`) or lets it go (the window hears: LibraryWindow::placingEnded).
+    // it in (`done`; as addFromLibrary does while it was not moved) or lets it go (the window hears:
+    // LibraryWindow::placingEnded).
     LibraryPlacing* startLibraryPlacing(const QString& path, const LibraryTarget& target, bool linked = false);
     LibraryPlacing* libraryPlacing() const { return libraryPlacing_.get(); }
     bool endLibraryPlacing(bool done);
@@ -762,7 +763,7 @@ private:
     void adoptGrooms(std::vector<std::unique_ptr<GroomDocument>> grooms);
     std::string freeLibraryName(const std::string& base, std::set<std::string>* taken) const;
     GroomMesh libraryMesh(const LibraryTarget& target, MeshPtr* now = nullptr);  // `now`: as posed at the document's time
-    void finishLibraryPlacing(const LibraryPlacing& placing, const GroomMesh& on, const MeshPtr& now, bool linked);
+    LibraryAdded finishLibraryPlacing(const LibraryPlacing& placing, const LibraryTarget& target, const GroomMesh& on, const MeshPtr& now, bool linked);
     // The open groom made another by `change` (an update, its undo): everything that holds its scene
     // lets go and takes it up again, the view as it was.
     void changeScene(const std::function<void()>& change);
@@ -1000,6 +1001,7 @@ private:
     FeatherDesignerWindow* featherDesignerWindow_ = nullptr;  // GroomLab > Feather Designer... (a child window)
     LibraryWindow* libraryWindow_ = nullptr;  // GroomLab > Groom Library... (a child window)
     std::unique_ptr<LibraryPlacing> libraryPlacing_;  // the asset being set down by hand
+    LibraryTarget placingTarget_;
     GroomMesh placingOn_;  // the mesh it goes on, and that mesh as posed
     MeshPtr placingNow_;
     bool placingLinked_ = false;
