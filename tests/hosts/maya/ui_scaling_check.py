@@ -582,6 +582,7 @@ def main():
                     and content.isAncestorOf(tools.correctives), "the card and the lists scroll")
             _expect(not [lab for lab, _grid in tools.tool_grids if lab.isVisibleTo(tools)],
                     "the brush trays have no names")
+            _expect(all(tray.isVisibleTo(tools) for tray in tools.tool_trays), "all brush trays visible on Tools")
             _expect(all(tray.toolTip() for tray in tools.tool_trays), "each tray's name: its tooltip")
             _expect(tools.guides_section.mapTo(content, tools.guides_section.rect().topLeft()).y()
                     > tools.hint.mapTo(content, tools.hint.rect().topLeft()).y(),

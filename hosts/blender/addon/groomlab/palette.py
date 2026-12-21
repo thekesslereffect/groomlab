@@ -38,9 +38,8 @@ from .ui import _wrap
 
 NO_TOOL = "Pick a tool, then drag over the groom in the viewport."
 # Blender's keys (palette.json's gestures are Maya's: middle-drag, the hotkey set).
-GESTURES = ("B + drag: radius · M + drag: strength · Ctrl: the opposite (Length shortens, Lift lays down, Shape shrinks; "
-            "painting, toward 0) · Shift+drag: smooth (the guides, a painted map, the Tube brush's channel) · select "
-            "guides with the Select tool")
+GESTURES = ("B + drag changes radius. M + drag changes strength. Ctrl reverses the brush. "
+            "With Shape and Trim brushes, " + defs.text("shapeGestures"))
 TABS = {"TOOLS": "tools", "PAINT": "paint", "PHOTOS": "photos"}  # palette.json's pages (Correctives: a Tools section)
 _lists_for = [None]
 
