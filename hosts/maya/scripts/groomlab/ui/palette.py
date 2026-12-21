@@ -1375,7 +1375,7 @@ class ToolPalette(QtWidgets.QWidget):
         for item in definitions.resolve(empty["items"]):
             if item["kind"] == "action":
                 make = QtWidgets.QPushButton(item["label"])
-                make.setProperty("role", "primary")
+                make.setProperty("role", "primary" if item["id"] == "groom.create" else "disclosure")
                 make.setToolTip(item["tip"])
                 make.clicked.connect(lambda _=False, fn=bind(item): fn())
                 column.addWidget(make)
@@ -1947,6 +1947,7 @@ class ToolPalette(QtWidgets.QWidget):
     # menu's: menu.ACTIONS): method names, or functions of the palette.
     ACTIONS = {
         "groom.create": "create_groom",
+        "library.open": "open_library",
         "agent.link": "toggle_agent_link",
         "sample.nika": lambda self: self.add_sample("nika"),
         "sample.manny": lambda self: self.add_sample("manny"),
@@ -2808,6 +2809,10 @@ class ToolPalette(QtWidgets.QWidget):
 
     def stop_agent_link(self):
         self.toggle_agent_link(False)
+
+    def open_library(self):
+        from groomlab.ui import menu
+        menu.open_library()
 
     def create_groom(self):
         from groomlab.ui import menu

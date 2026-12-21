@@ -1029,14 +1029,30 @@ std::optional<double> presetScalpSize(const ScalpMesh& scalp) {
 bool starterLookGiven(const std::string& graphJson, const std::vector<std::string>& lookTypes) {
     const json g = json::parse(graphJson, nullptr, false);
     if (!g.is_object()) return false;
-    std::set<std::pair<std::string, std::string>> own;  // the default graph's (name, type)
-    for (const json& n : json::parse(defaultGraphJson()).value("nodes", json::array())) {
-        own.emplace(n.value("name", std::string()), n.value("type", std::string()));
-    }
-    for (const json& n : g.value("nodes", json::array())) {
-        const std::string type = n.value("type", std::string());
-        if (std::find(lookTypes.begin(), lookTypes.end(), type) == lookTypes.end()) continue;
-        if (!own.count({n.value("name", std::string()), type})) return true;
+    const auto feeding = GraphEdit(graphJson).feedingOutput();
+    static const auto defaults = [] {
+        GraphEdit original(defaultGraphJson());
+        original.completeParams();
+        std::map<std::pair<std::string, std::string>, json> params;
+        for (const auto& n : json::parse(original.toJson()).value("nodes", json::array())) {
+            params[{n.at("name").get<std::string>(), n.at("type").get<std::string>()}] = n.value("params", json::object());
+        }
+        return params;
+    }();
+    for (const auto& n : g.value("nodes", json::array())) {
+        const auto type = n.value("type", std::string());
+        const auto name = n.value("name", std::string());
+        if (std::find(lookTypes.begin(), lookTypes.end(), type) == lookTypes.end() || n.value("bypass", false) ||
+            std::find(feeding.begin(), feeding.end(), name) == feeding.end()) continue;
+        const auto original = defaults.find({name, type});
+        if (original == defaults.end()) return true;
+        // HairColor's values are independent of the scalp size. Fitted distances on the
+        // default Noise, for example, are not evidence that the artist edited the look.
+        if (type == "HairColor" && n.contains("params")) {
+            for (const auto& [key, value] : n.at("params").items()) {
+                if (original->second.contains(key) && original->second.at(key) != value) return true;
+            }
+        }
     }
     return false;
 }

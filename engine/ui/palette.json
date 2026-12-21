@@ -20,7 +20,8 @@
       "title": "Start a groom",
       "items": [
         {"id": "groom.create", "tip": "Select the scalp mesh (and any guide curves), then click: a new groom on it", "tips": {"app": "Pick a mesh file (.obj or .abc): a new groom on it"}},
-        {"submenu": "Add Sample Mesh", "id": "samples", "tip": "No mesh yet? A sample to start from, added at the origin and selected: Nika (a head and shoulders), Manny (a head), a wolf or Buddy (a posable rig)", "ref": "menus/samples"},
+        "library.open",
+        {"submenu": "Try a Sample", "id": "samples", "tip": "No mesh yet? A sample to start from, added at the origin and selected: Nika (a head and shoulders), Manny (a head), a wolf or Buddy (a posable rig)", "ref": "menus/samples"},
         {"submenu": "Import", "id": "import", "tip": "Bring a groom in: XGen, Yeti, Alembic curves (on the selected mesh) or a groom file", "tips": {"app": "Bring a groom in: Alembic curves or a groom file"}, "ref": "menus/output.import"}
       ]
     },
@@ -40,8 +41,8 @@
       "title": "Your first groom",
       "dismissTip": "Hide these steps (for good)",
       "steps": [
-        {"id": "guides", "label": "Place some guides", "tip": "Place: click the scalp, or drag to lay down many."},
-        {"id": "look", "label": "Give it a look", "tip": "Graph Editor > Presets picks a whole look; or add Clump, Curl or Noise."}
+        {"id": "guides", "label": "Place some guides", "tip": "Click the scalp to place a guide. In a new groom the first guide shapes all the hair. Add another to share the area, then use Comb."},
+        {"id": "look", "label": "Give it a look", "tip": "Adjust HairColor or pick Graph Editor > Presets to preview a look and add it to this graph."}
       ],
       "lookTypes": ["Clump", "Noise", "Curl", "Flyaway", "Tangle", "Wet", "Twist", "Braid", "Gravity", "Displace",
                     "HairColor", "Bend", "Direction", "Transform", "SelfCollide", "Static"]
