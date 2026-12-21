@@ -35,10 +35,15 @@ void readFieldValues(const ScalarField& field, const StrandSet& in, const std::v
     field.validate(in);
     out->readsPositions = field.readsPositions();
     if (pointsAllowed && field.perPoint()) {
-        out->mode = FieldValues::kPerPoint;  // (by the whole set's points: a view reads them there)
-        out->values.assign(in.pointCount(), 0.0f);
+        out->mode = FieldValues::kPerPoint;
+        // Only the view's points. The CPU engine scatters these to its reusable field buffer
+        // at the same offsets as the base strand positions, never reading the gaps.
+        std::vector<std::size_t> offset(which.size() + 1);
+        for (std::size_t k = 0; k < which.size(); ++k) offset[k + 1] = offset[k] + in.strandPointCount(which[k]);
+        out->values.assign(offset.back(), 0.0f);
         parallelFor(0, which.size(), [&](std::size_t k) {
-            const std::size_t begin = in.strandBegin(which[k]);
+            // A view covering all points retains the regular indexed layout, even if reordered.
+            const auto begin = offset.back() == in.pointCount() ? in.strandBegin(which[k]) : offset[k];
             for (std::size_t i = 0; i < in.strandPointCount(which[k]); ++i) out->values[begin + i] = field.atPoint(in, which[k], i);
         }, 64);
     } else {

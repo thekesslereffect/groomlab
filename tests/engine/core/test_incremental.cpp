@@ -33,6 +33,7 @@
 #include "groomlab/paths.h"
 #include "groomlab/presets.h"
 #include "groomlab/map_ref.h"
+#include "groomlab/look/look_cpu.h"
 #include "groomlab/operators.h"
 #include "groomlab/parts.h"
 #include "groomlab/random.h"
@@ -119,6 +120,26 @@ std::shared_ptr<StrandSet> someStrands(std::size_t count, std::uint64_t seed) {
     std::vector<float>& m = *out->mutableStrandChannel("mask");
     for (std::size_t i = 0; i < count; ++i) m[i] = rng.uniform(0, 1);
     return out;
+}
+
+TEST(Incremental, PointFieldsPackOnlyTheDabAndGravityWeightsWetLength) {
+    auto in = someStrands(1000, 19);
+    in->addStrand(4500, {{0, 0, 0}, {0, 1, 0}, {0, 4, 0}});
+    auto& wet = in->addPointChannel("wetness", 0.0f);
+    wet.back() = 1.0f;
+    wet[in->strandBegin(23)] = 0.5f;
+    EXPECT_FLOAT_EQ(gpu::strandWetness(*in, true)->back(), 0.375f);
+    EXPECT_FLOAT_EQ(gpu::strandWetness(*in, false)->back(), 0.0f);
+    MapRef map;
+    map.source = MapRef::Source::Attribute;
+    map.name = "wetness";
+    ParamSet params;
+    params.set("strength", map);
+    gpu::FieldValues data;
+    gpu::readFieldValues(ScalarField(params, "strength", nullptr), *in, {1000, 23}, true, &data);
+    ASSERT_EQ(data.values.size(), 11u);
+    EXPECT_FLOAT_EQ(data.values[2], 1.0f);
+    EXPECT_FLOAT_EQ(data.values[3], 0.5f);
 }
 
 // A copy of `strands` with `dabs` strands moved (some points of each), as a brush dab moves some.

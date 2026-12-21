@@ -75,6 +75,36 @@ float clumpSpread(const StrandSet& s, const std::vector<float>& ids, std::size_t
     return count ? static_cast<float>(total / static_cast<double>(count)) : 0.0f;
 }
 
+TEST(Wet, PartiallySubmergedStrandsKeepTheWaterline) {
+    WetBed bed;
+    MapRef ramp;
+    ramp.source = MapRef::Source::Expression;
+    ramp.name = "t";
+    bed.g.node(bed.wet).params().set("wetness", ramp);
+    const auto before = bed.input();
+    const auto after = bed.output();
+    const auto* values = after->pointChannel("wetness");
+    ASSERT_TRUE(values);
+    bool bent = false;
+    for (std::size_t i = 0; i < after->strandCount(); ++i) {
+        const auto b = after->strandBegin(i), n = after->strandPointCount(i);
+        EXPECT_FLOAT_EQ((*values)[b], 0);
+        EXPECT_NEAR((*values)[b + n - 1], 1, 1e-5);
+        EXPECT_EQ(after->positions()[b], before->positions()[b]);
+        bent |= (after->positions()[b + n - 1] - before->positions()[b + n - 1]).length() > 0.0f;
+    }
+    EXPECT_TRUE(bent);
+    auto wet = OperatorRegistry::instance().create(op::kWet);
+    ramp.source = MapRef::Source::Attribute;
+    ramp.name = "wetness";
+    wet->params().set("wetness", ramp);
+    auto again = std::get<StrandsPtr>(wet->evaluate(EvalContext{}, {Value(after)}));
+    EXPECT_EQ(*again->pointChannel("wetness"), *values);
+    wet->setNodeVersion(2);
+    auto legacy = std::get<StrandsPtr>(wet->evaluate(EvalContext{}, {Value(after)}));
+    EXPECT_EQ(*legacy->pointChannel("wetness"), std::vector<float>(after->pointCount(), 0.0f));
+}
+
 TEST(Wet, DryIsTheStrandsAsTheyCame) {
     WetBed bed;
     bed.g.node(bed.wet).params().set("wetness", 0.0);

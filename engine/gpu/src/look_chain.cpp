@@ -258,7 +258,9 @@ bool subdividing(const Graph& graph, NodeId id) {
 
 // A Wet at a wetness of 0: dry, it hands its input on as it came (WetOp) and runs no level.
 bool dryWet(const Graph& graph, NodeId id) {
-    return graph.node(id).typeName() == op::kWet && !(graph.node(id).params().getDouble("wetness") > 0.0);
+    if (graph.node(id).typeName() != op::kWet) return false;
+    const auto& p = graph.node(id).params();
+    return !p.field("wetness") && !ownMap(p, "wetness") && !(p.getDouble("wetness") > 0.0);
 }
 
 // A Cull's keep or a Split's select (mode map) the run cannot change: a number, a texture or a color
@@ -2340,7 +2342,7 @@ bool LookInputs::read(const GraphDocument& doc, const LookChain& chain, const Lo
             // they come to it: the run's, while nothing before it gathers or splits them.
             const StrandsPtr in = inputStrands(graph, id);
             if (in) {
-                auto wet = strandWetness(*in);
+                auto wet = strandWetness(*in, graph.node(id).nodeVersion() >= 3);
                 if (wet) {
                     const StrandsPtr base = baseStrands(graph, chain);
                     if (!base || base->strandCount() != in->strandCount()) {
