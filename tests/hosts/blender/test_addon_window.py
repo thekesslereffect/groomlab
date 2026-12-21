@@ -257,6 +257,22 @@ class Window(unittest.TestCase):
         for op in ("window_toggle", "window_interact", "window_scroll"):
             self.assertTrue(hasattr(bpy.ops.groomlab, op), op)
 
+    def test_editor_menu(self):
+        row = drawn.DrawnLayout("column")
+        drawn.draw_panel(palette.GROOMLAB_MT_editor_views, row, bpy.context)
+        self.assertEqual([c.args["text"] for c in row.children], ["Graph Editor", "Modifier Stack"])
+        self.assertTrue(row.children[1].args["props"]._values["show_stack"])
+        try:
+            self.assertEqual(bpy.ops.groomlab.window_toggle(show_stack=True), {"FINISHED"})
+            self.assertTrue(window.state.shown and window.stack_editor)
+            self.assertTrue(window.state.folds["groomlab_modifier_stack"])
+            # Clicking the selected stack icon again keeps the window open.
+            self.assertEqual(bpy.ops.groomlab.window_toggle(show_stack=True), {"FINISHED"})
+            self.assertTrue(window.state.shown)
+        finally:
+            window.stack_editor = False
+            window.state.shown = False
+
     def test_toggle(self):
         window.state.shown = False
         self.assertEqual(bpy.ops.groomlab.window_toggle(), {"FINISHED"})
@@ -266,6 +282,42 @@ class Window(unittest.TestCase):
 
 
 class Drawn(unittest.TestCase):
+    def test_stack_click_drag_and_cancel(self):
+        from unittest.mock import Mock, patch
+        ops = importlib.import_module(bu.MODULE + ".ops")
+        scalp = types.SimpleNamespace(groomlab=types.SimpleNamespace(graph_json="original"))
+        win = types.SimpleNamespace(scale=1, widgets=[], content=(0, 0, 200, 200))
+        names = ["a", "b", "c"]
+        for i, name in enumerate(names):
+            button = drawn.StackButton(name, (10, 80 - i * 20, 150, 20), name, Mock())
+            button.node = name
+            win.widgets.append(button)
+
+        def send(drag, y, kind="LEFTMOUSE"):
+            event = types.SimpleNamespace(type=kind, value="RELEASE", mouse_region_x=40, mouse_region_y=y)
+            return drag.event(win, None, event)
+
+        with patch.object(ops, "active_groom", return_value=scalp), patch.object(drawn, "run_operator") as run:
+            def press():
+                return drawn.StackDrag(win.widgets[0], 90, scalp, names)
+            self.assertEqual(send(press(), 89), "FINISHED")
+            win.widgets[0].action.assert_called_once()
+            self.assertEqual(send(press(), 5), "CANCELLED")
+            self.assertEqual(send(press(), 48, "ESC"), "CANCELLED")
+            self.assertEqual(send(press(), 83), "CANCELLED")
+            stale = press()
+            scalp.groomlab.graph_json = "changed"
+            self.assertEqual(send(stale, 48), "CANCELLED")
+            drag = press()
+            self.assertEqual(send(drag, 48, "MOUSEMOVE"), "RUNNING")
+            self.assertEqual(drag.line, 40)
+            run.assert_not_called()
+            self.assertEqual(send(drag, 48), "FINISHED")
+            run.assert_called_once_with("groomlab.stack_edit", dict(action="move", node="a", target="c"), "EXEC_DEFAULT")
+            drag = drawn.StackDrag(win.widgets[2], 50, scalp, names)
+            self.assertEqual(send(drag, 98), "FINISHED")
+            run.assert_called_with("groomlab.stack_edit", dict(action="move", node="c", target="a"), "EXEC_DEFAULT")
+
     def test_toggles_as_pills(self):
         """The brush's toggles (palette.pills): in the window pills, as the Simple mock's chips (each
         as wide as its name, a row less 2 px tall, 6 px apart, wrapping); in the sidebar toggle

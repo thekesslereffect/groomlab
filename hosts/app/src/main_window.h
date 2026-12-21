@@ -985,6 +985,10 @@ private:
     bool layoutShown_ = false;     // the first showing set the docks' sizes (or a saved layout did)
     NodeGraphView* graph_ = nullptr;
     QListWidget* nodes_ = nullptr;
+    QToolButton* modifierMode_ = nullptr;
+    QToolButton* addEffect_ = nullptr;
+    QWidget* modifierActions_ = nullptr;
+    QLabel* modifierHint_ = nullptr;
     ParamPanel* params_ = nullptr;       // the nodes panel's
     ParamPanel* graphParams_ = nullptr;  // the graph's selected node's (beside the graph)
     LookPanel* look_ = nullptr;

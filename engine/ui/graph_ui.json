@@ -2,6 +2,16 @@
   "$schema": "./ui.schema.json",
   "version": 1,
   "graph": {
+    "modifierStack": {
+      "title": "Modifier Stack", "graph": "Open Node Graph", "add": "Add Effect",
+      "effects": ["Clump", "Curl", "Noise", "Flyaway", "Length", "Wet", "HairColor", "Width"],
+      "up": "Move up", "down": "Move down", "toggle": "Enable or bypass effect",
+      "duplicate": "Duplicate", "remove": "Remove", "select": "Edit effect settings",
+      "choose": "Choose Graph Editor or Modifier Stack",
+      "move": "Drag to reorder effects. Effects run from bottom to top.",
+      "partial": "Open the node graph for branches, linked inputs and sculpt edits.",
+      "empty": "Add an effect to shape the hair."
+    },
     "guideRegionsTip": "Guide Regions. Each color marks the guide with the strongest weight on those strands. Click again to return to regular shading.",
     "categoryColors": {
       "Sources": "#48BEAA", "Grow": "#4FD1C5", "Color": "#FF7AB6", "Shape": "#5A96F0", "Deform": "#6EAAFA",

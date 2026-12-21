@@ -193,6 +193,7 @@ public:
     QToolButton* guidesEyeButton() const { return guidesEye_; }
     QToolButton* tubesEyeButton() const { return tubesEye_; }
     QToolButton* graphButton() const { return graph_; }
+    void setEditorMode(bool stack);
     // The guides' split button's arrow and its popup (the window fills it: Parts, Flow, Instances,
     // Smoothed, Width, Points, Colors).
     QToolButton* guidesDisplayButton() const { return guidesDisplay_; }
@@ -233,6 +234,7 @@ signals:
     void guidesVisibilityToggled(bool visible);  // the guides' eye: every guide group (Properties > Guides)
     void tubesVisibilityToggled(bool visible);   // the tubes' eye: with every tool (the display's Tubes)
     void graphRequested();
+    void modifierStackRequested();
     void findRequested();          // the header's search: Find Command
     void agentStopRequested();     // the Agent badge's Stop
     void groomPicked(int index);   // the picker's menu: another groom of the document
@@ -279,6 +281,9 @@ private:
     QToolButton* eye_ = nullptr;
     QToolButton* guidesEye_ = nullptr;
     QToolButton* graph_ = nullptr;
+    QToolButton* editorMenu_ = nullptr;
+    QAction* graphChoice_ = nullptr;
+    QAction* stackChoice_ = nullptr;
     QToolButton* more_ = nullptr;
     QWidget* agentBadge_ = nullptr;
     QMenu* moreMenu_ = nullptr;

@@ -17,6 +17,7 @@
 #include <QIcon>
 #include <QLabel>
 #include <QListWidget>
+#include <QActionGroup>
 #include <QMenu>
 #include <QPushButton>
 #include <QResizeEvent>
@@ -468,10 +469,34 @@ GroomTools::GroomTools(QWidget* parent) : QWidget(parent) {
     }
     agentBadge_->setVisible(false);
     head->addWidget(agentBadge_);
-    graph_ = glyphButton("graph", withShortcut(qs(header.at("graph").value("tip", std::string())), "view.graph"), header_);
+    // Keep the selected editor one click away, as with the guides' split button.
+    const auto& stack = defs().get("graph/modifierStack");
+    graph_ = glyphButton("graph", {}, header_);
     graph_->setObjectName(QStringLiteral("openGraph"));
-    connect(graph_, &QToolButton::clicked, this, &GroomTools::graphRequested);
+    editorMenu_ = glyphButton("chevron_down", qs(stack.at("choose").get<std::string>()), header_);
+    editorMenu_->setObjectName(QStringLiteral("editorMenu"));
+    editorMenu_->setAccessibleName(editorMenu_->toolTip());
+    editorMenu_->setFixedSize(14, 26);
+    editorMenu_->setIconSize(QSize(10, 10));
+    editorMenu_->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; width: 0px; }"));
+    editorMenu_->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(editorMenu_);
+    menu->setObjectName(QStringLiteral("editorViews"));
+    editorMenu_->setMenu(menu);
+    auto* views = new QActionGroup(menu);
+    graphChoice_ = menu->addAction(graph_->icon(), qs(defs().action("graph.open").at("label").get<std::string>()));
+    stackChoice_ = menu->addAction(tinted(uiIcon("layers"), theme::textDim(), theme::text(), 16, devicePixelRatioF()),
+                                   qs(stack.at("title").get<std::string>()));
+    for (auto* action : {graphChoice_, stackChoice_}) {
+        action->setCheckable(true);
+        views->addAction(action);
+    }
+    connect(graphChoice_, &QAction::triggered, this, &GroomTools::graphRequested);
+    connect(stackChoice_, &QAction::triggered, this, &GroomTools::modifierStackRequested);
+    connect(graph_, &QToolButton::clicked, this, [this] { (stackChoice_->isChecked() ? stackChoice_ : graphChoice_)->trigger(); });
+    setEditorMode(false);
     head->addWidget(graph_);
+    head->addWidget(editorMenu_);
     // Find Command: every command, brush and graph preset by name (Ctrl+K).
     find_ = glyphButton("search", qs(defs().action("commands.find").value("tip", std::string())) + tr(" (Ctrl+K)"), header_);
     find_->setObjectName(QStringLiteral("findCommand"));
@@ -812,6 +837,14 @@ QToolButton* GroomTools::menuChip(const ui::Item& item, const ui::Bindings& bind
     chip->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     chip->menu()->setObjectName(QStringLiteral("outputMenu_") + qs(item.id));
     return chip;
+}
+
+void GroomTools::setEditorMode(bool stack) {
+    auto* choice = stack ? stackChoice_ : graphChoice_;
+    choice->setChecked(true);
+    graph_->setIcon(choice->icon());
+    graph_->setAccessibleName(choice->text());
+    graph_->setToolTip(stack ? choice->text() : withShortcut(qs(defs().get("palette/header/graph/tip").get<std::string>()), "view.graph"));
 }
 
 void GroomTools::setGroomName(const QString& name) {
@@ -1218,6 +1251,7 @@ void GroomTools::refreshVisibility() {
     tubesEye_->setEnabled(open);
     tubesDisplay_->setEnabled(open);
     graph_->setEnabled(open);
+    editorMenu_->setEnabled(open);
     refreshCard();
 }
 

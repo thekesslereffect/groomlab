@@ -30,6 +30,7 @@
 #include "groomlab/paths.h"
 #include "groomlab/node_catalog.h"
 #include "groomlab/node_library.h"
+#include "groomlab/modifier_stack.h"
 #include "groomlab/preset_preview.h"
 #include "groomlab/presets.h"
 #include "groomlab/process_caches.h"
@@ -161,6 +162,8 @@ struct GraphPortals {
 }  // namespace
 
 void bindGraph(py::module_& m) {
+    m.def("modifier_stack", &modifierStackJson, py::arg("graph"), py::arg("action") = "", py::arg("name") = "",
+          py::arg("type") = "", py::arg("groom_size") = py::none(), py::arg("target") = "");
     py::enum_<PortType>(m, "PortType", "What a port carries.")
         .value("Strands", PortType::Strands)
         .value("Guides", PortType::Guides)

@@ -4,6 +4,29 @@ icon: graph
 description: The Graph Editor, node categories, Clump and the other main nodes, guide interpolation and its influence settings, strand attributes, masking with Groups, and animating parameters.
 ---
 
+## Start with the Modifier Stack
+
+In **Groom Tools**, click the arrow beside the Graph Editor icon and choose **Modifier Stack**.
+The icon changes to stacked layers. Click it to reopen the stack, or use the arrow to switch
+back to **Graph Editor**.
+
+Effects run **from bottom to top**. Drag an effect
+by its name and drop it between rows. Move it up to run it later, or down to run it earlier.
+One undo restores the previous order. You can also use the arrows to move one row at a time.
+Click an effect to adjust its settings.
+
+In Blender, choosing **Modifier Stack** opens the floating GroomLab window for dragging.
+
+**Add Effect** puts a new effect at the top, just below final resampling if present.
+Bypass an effect to compare the result, or duplicate it to layer
+another pass. Removing an effect reconnects its neighbors.
+
+The stack edits the groom's node graph. When a connection branches or an effect takes extra
+inputs, the stack shows only the effects after that point. Switch to **Graph Editor** to
+edit the rest.
+
+## Work in the Graph Editor
+
 The guides define the overall shape of the groom. The node graph, edited in the **Graph Editor**,
 generates the render strands from them: how many strands there are, how they are interpolated from the guides, and the
 clumping, curl, frizz, width and color applied on top. To edit the graph:

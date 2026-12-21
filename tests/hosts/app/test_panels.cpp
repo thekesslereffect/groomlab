@@ -5173,6 +5173,62 @@ TEST(AppPanels, ToolLabelsUnderTheTilesAndCompactTiles) {
     EXPECT_TRUE(toggle->isChecked());
 }
 
+TEST(AppPanels, FullBrushCatalogAndModifierStack) {
+    MainWindow window;
+    ASSERT_TRUE(window.openGroom(QString::fromStdString(kSampleGroom)));
+    GroomTools* tools = window.shell()->groomTools();
+    tools->showTab("tools");
+    for (const char* id : {"place", "draw", "comb", "lift", "cut", "select", "freeze"}) {
+        ASSERT_NE(tools->tile(id), nullptr);
+        EXPECT_TRUE(tools->tile(id)->isVisibleTo(tools)) << id;
+    }
+    auto* views = tools->findChild<QMenu*>("editorViews");
+    ASSERT_TRUE(views);
+    ASSERT_EQ(views->actions().size(), 2);
+    auto* graphAction = views->actions().front();
+    auto* stack = views->actions().back();
+    EXPECT_TRUE(graphAction->isChecked());
+    EXPECT_FALSE(graphAction->icon().isNull());
+    EXPECT_FALSE(stack->icon().isNull());
+    stack->trigger();
+    EXPECT_EQ(tools->graphButton()->accessibleName(), stack->text());
+    EXPECT_EQ(tools->graphButton()->icon().cacheKey(), stack->icon().cacheKey());
+    EXPECT_TRUE(window.findChild<QToolButton*>("modifierMode")->isChecked());
+    auto* list = window.findChild<QListWidget*>("groomNodeList");
+    ASSERT_TRUE(list);
+    ASSERT_EQ(list->dragDropMode(), QAbstractItemView::InternalMove);
+    ASSERT_GE(list->count(), 3);
+    const auto graph = window.document()->viewGraph();
+    const int last = list->count() - 1;
+    for (int from : {last, 0}) {
+        const auto name = list->item(from)->data(Qt::UserRole);
+        ASSERT_TRUE(list->model()->moveRow({}, from, {}, from ? 0 : last + 1));
+        QApplication::processEvents();
+        ASSERT_EQ(list->currentRow(), from ? 0 : last);
+        EXPECT_EQ(list->currentItem()->data(Qt::UserRole), name);
+        EXPECT_NE(window.document()->viewGraph(), graph);
+        window.overlay()->undoButton()->click();
+        QApplication::processEvents();
+        EXPECT_EQ(window.document()->viewGraph(), graph);
+        EXPECT_EQ(list->item(from)->data(Qt::UserRole), name);
+    }
+    auto* duplicate = window.findChild<QToolButton*>("modifier_duplicate");
+    ASSERT_TRUE(duplicate && duplicate->isEnabled());
+    const auto before = window.document()->nodeCount();
+    duplicate->click();
+    EXPECT_EQ(window.document()->nodeCount(), before + 1);
+    window.findChild<QToolButton*>("modifier_remove")->click();
+    EXPECT_EQ(window.document()->nodeCount(), before);
+    window.shell()->showPanel(AppShell::Panel::Nodes, false);
+    tools->graphButton()->click();
+    EXPECT_TRUE(window.shell()->panelShown(AppShell::Panel::Nodes));
+    graphAction->trigger();
+    EXPECT_TRUE(window.shell()->graphShown());
+    EXPECT_FALSE(window.shell()->panelShown(AppShell::Panel::Nodes));
+    EXPECT_EQ(tools->graphButton()->accessibleName(), graphAction->text());
+    EXPECT_EQ(list->dragDropMode(), QAbstractItemView::NoDragDrop);
+}
+
 TEST(AppPanels, GroomToolsTilesPickToolsAndTheEyeHidesTheGroom) {
     MainWindow window;
     window.resize(1280, 720);

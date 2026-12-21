@@ -165,6 +165,23 @@ class GraphEditorTest(unittest.TestCase):
         self.assertEqual(tool_ops.shortcuts(), list(tool_ops.SHORTCUTS))  # the fallback matches the helper's
         self.assertGreater(groom.runtime(self.head).last["strandCount"], 100)
 
+    def test_1b_modifier_stack(self):
+        before = {n.name for n in self.head.groomlab.nodes}
+        graph.edit_stack(self.head, "add", "", "Curl")
+        made, = {n.name for n in self.head.groomlab.nodes} - before
+        self.assertEqual(self.head.groomlab.params_node, made)
+        graph.edit_stack(self.head, "toggle", made, "")
+        rows = graph.modifier_stack(self.head)["rows"]
+        self.assertTrue(next(row for row in rows if row["name"] == made)["bypass"])
+        for index in (-1, 0):
+            graph.edit_stack(self.head, "move", made, "", target=rows[index]["name"])
+            rows = graph.modifier_stack(self.head)["rows"]
+            self.assertEqual(rows[index]["name"], made)
+            self.assertTrue(rows[index]["bypass"])
+            self.assertEqual(self.head.groomlab.params_node, made)
+        graph.edit_stack(self.head, "remove", made, "")
+        self.assertEqual({n.name for n in self.head.groomlab.nodes}, before)
+
     def test_2_edits_in_the_tree(self):
         head, tree = self.head, self.tree()
         rt = groom.runtime(head)

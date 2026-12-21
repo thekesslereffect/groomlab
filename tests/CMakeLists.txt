@@ -50,6 +50,7 @@ add_executable(groomlab_tests
     engine/core/test_geometry.cpp
     engine/core/test_golden.cpp
     engine/core/test_surface_paths.cpp
+    engine/core/test_modifier_stack.cpp
     engine/core/test_graph.cpp
     engine/core/test_graph_pins.cpp
     engine/core/test_graph_arrange.cpp

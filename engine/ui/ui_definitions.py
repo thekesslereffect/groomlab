@@ -296,6 +296,8 @@ def containers():
     out.pop("palette/sections", None)
     out.pop("palette/starter/steps", None)
     out.pop("palette/starter/lookTypes", None)
+    # The stack lists operator types, not action IDs.
+    out.pop("graph/modifierStack/effects", None)
     out["markingMenu/tail"] = [e for e in doc["markingMenu"]["tail"] if isinstance(e, str)]
     out["radialMenu"] = radial_actions(doc)
     return out

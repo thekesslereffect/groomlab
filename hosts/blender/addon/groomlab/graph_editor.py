@@ -256,6 +256,8 @@ class GROOMLAB_OT_graph_open(_GraphOperator):
             tree = graph_tree.rebuild(scalp)
         except HelperError as e:
             return _fail(self, e)
+        from . import window as panel
+        panel.stack_editor = False
         screen = getattr(context, "screen", None)
         if screen is None or bpy.app.background:
             return {"FINISHED"}  # no interface: the tree is made

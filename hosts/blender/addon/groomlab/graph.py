@@ -338,6 +338,31 @@ def _changed(scalp, rt):
     groom.mark(scalp, "eval")
 
 
+_stack_cache = (None, None)
+
+
+def modifier_stack(scalp):
+    """One helper query per changed graph, never one per viewport redraw."""
+    global _stack_cache
+    text = scalp.groomlab.graph_json
+    if text != _stack_cache[0]:
+        _stack_cache = (text, _call("modifier_stack", graph=text))
+    return _stack_cache[1]
+
+
+def edit_stack(scalp, action, name, kind, target=""):
+    if action != "select":
+        rt = _ensure(scalp)
+        r = _edit(rt, op="modifier_stack", action=action, name=name, type=kind, target=target)
+        _authored(scalp, r)
+        name = r["selected"]
+    g = scalp.groomlab
+    for index, item in enumerate(g.nodes):
+        if item.name == name:
+            g.node_index = index
+            break
+
+
 def add_node(scalp, type_name, after=None):
     """A node of `type_name` after `after` as every host adds a node after the selected one (the
     editor's wireAfterNode: into its first link the node fits in, else fed by it on its first input

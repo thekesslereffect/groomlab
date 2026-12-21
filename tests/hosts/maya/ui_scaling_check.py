@@ -489,6 +489,14 @@ def main():
             _expect(not tools.findChildren(QtWidgets.QTabBar), "no tab row")
             _expect(all(tools.header.isAncestorOf(b) for b in tools.header_buttons)
                     and tools.header.isAncestorOf(tools.grooms), "the groom's buttons beside its picker")
+            picker = tools.editor_picker
+            _expect(picker.arrow.menu() == picker.menu and picker.graph_action.isChecked(),
+                    "the editor menu starts on Graph Editor")
+            picker.set_stack(True)
+            _expect(picker.button.accessibleName() == picker.stack_action.text()
+                    and not picker.button.icon().isNull() and picker.button.text() == "",
+                    "the same icon button switches to Modifier Stack")
+            picker.set_stack(False)
             sheet = tools.styleSheet()
             _expect("QToolButton[role=\"tool\"]:checked { background: %s; border-color: %s;"
                     % (t.token("accentSoft"), t.token("accentEdge")) in sheet, "checked tile: the soft accent")
