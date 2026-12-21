@@ -33,7 +33,7 @@ def card_size(node):
     """(w, h) of a node's card in graph units (graph_canvas.Graph._box draws it so)."""
     ins = [s for s in node.inputs if s.enabled and not s.hide]
     outs = [s for s in node.outputs if s.enabled and not s.hide]
-    extra = node.gl_type == "Clump" or graph_tree.shows_tubes(node)
+    extra = node.gl_type in ("Clump", "Interpolate") or graph_tree.shows_tubes(node)
     label = graph_tree.label_of(node.gl_type)
     type_row = node.name != label and node.name != node.gl_type and len(ins) <= 1 and len(outs) <= 1
     rows = max(len(ins), len(outs), 1) + (1 if type_row else 0)

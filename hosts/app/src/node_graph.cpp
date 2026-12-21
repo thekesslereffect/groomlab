@@ -2887,7 +2887,9 @@ bool NodeGraphView::event(QEvent* event) {
         if (inputsButtonAt(scene, &node)) {
             tip = tr("Expand Inputs: show or hide all connectable parameter ports");
         } else if (clumpColorsButtonAt(scene, &node)) {
-            tip = tr("Clump Colors: color the strands by this node's clumps (its clumpChannel); again: as they were");
+            tip = nodes_[node].type == "Interpolate"
+                      ? QString::fromStdString(ui::Definitions::shipped().get("graph/guideRegionsTip").get<std::string>())
+                      : tr("Clump Colors: color the strands by this node's clumps (its clumpChannel); again: as they were");
         } else if (braidTubesButtonAt(scene, &node)) {
             const Node& n = nodes_[node];
             tip = n.tubesAsGuides ? tr("Show Guides: draws the guides this node makes in the viewport, in its color")

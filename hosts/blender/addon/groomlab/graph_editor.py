@@ -391,13 +391,22 @@ class GROOMLAB_OT_graph_clump_colors(_GraphOperator):
     bl_idname = "groomlab.graph_clump_colors"
     bl_label = "Clump Colors"
 
-    node: StringProperty(options={"SKIP_SAVE"}, description="The Clump node")
+    node: StringProperty(options={"SKIP_SAVE"}, description="The Clump or Interpolate node")
+
+    @classmethod
+    def description(cls, context, properties):
+        scalp = context_groom(context)
+        node = graph_tree.node_named(graph_tree.tree_of(scalp), properties.node) if scalp else None
+        if node and node.gl_type == "Interpolate":
+            from . import definitions
+            return definitions.get("graph/guideRegionsTip")
+        return cls.__doc__
 
     def execute(self, context):
         scalp = context_groom(context)
         tree = graph_tree.tree_of(scalp)
         node = graph_tree.node_named(tree, self.node)
-        if node is None or node.gl_type != "Clump":
+        if node is None or node.gl_type not in ("Clump", "Interpolate"):
             return {"CANCELLED"}
         d = scalp.groomlab_tools
         uid = scalp.groomlab.uid
@@ -405,15 +414,17 @@ class GROOMLAB_OT_graph_clump_colors(_GraphOperator):
             before = _COLOR_BEFORE_CLUMP.pop(uid, "solid")
             d.strand_color = "solid" if before == "clump" else before
             return {"FINISHED"}
-        channel = graph_tree.clump_channel(node)
+        channel = graph_tree.clump_color_source(scalp, node)
         if not channel:
             self.report({"INFO"}, "%s writes no clump channel (its clumpChannel is empty)" % node.gl_name)
             return {"CANCELLED"}
         if d.strand_color != "clump":
             _COLOR_BEFORE_CLUMP[uid] = d.strand_color
-        d.strand_color_source = graph_tree.clump_color_source(scalp, node)  # its own clumps (#77)
+        d.strand_color_source = channel
         d.strand_color = "clump"
-        self.report({"INFO"}, "Strands colored by %s's clumps (%s)" % (node.gl_name, channel))
+        from . import definitions
+        self.report({"INFO"}, definitions.get("graph/guideRegionsTip") if node.gl_type == "Interpolate" else
+                    "Strands colored by %s's clumps (%s)" % (node.gl_name, channel))
         return {"FINISHED"}
 
 

@@ -130,6 +130,7 @@
     "graph": {
       "type": "object",
       "properties": {
+        "guideRegionsTip": {"type": "string"},
         "categoryColors": {"type": "object", "additionalProperties": {"$ref": "#/$defs/color"}},
         "portColors": {"type": "object", "additionalProperties": {"$ref": "#/$defs/color"}},
         "keyStates": {"type": "object", "additionalProperties": {

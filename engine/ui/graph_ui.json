@@ -2,6 +2,7 @@
   "$schema": "./ui.schema.json",
   "version": 1,
   "graph": {
+    "guideRegionsTip": "Guide Regions. Each color marks the guide with the strongest weight on those strands. Click again to return to regular shading.",
     "categoryColors": {
       "Sources": "#48BEAA", "Grow": "#4FD1C5", "Color": "#FF7AB6", "Shape": "#5A96F0", "Deform": "#6EAAFA",
       "Collide": "#64B4C8", "Look": "#AA78F0", "Fields & Curves": "#D67AD6", "Utility": "#8C949E", "Output": "#F5B042",

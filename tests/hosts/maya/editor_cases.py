@@ -1847,6 +1847,7 @@ class GraphEditorTest(unittest.TestCase):
         self.editor.show()
         QtWidgets.QApplication.processEvents()
         name = self.editor.add_node("Clump")
+        self.assertIn("clumpColors", self.editor.items["interpolate"].toggle_rects())
         self.assertNotIn("clumpColors", self.editor.items["length"].toggle_rects())
         self.editor.set_param(name, "clumpChannel", "bigClumpId")
         cmds.setAttr(self.groom + ".strandColorMode", review.ATTRIBUTE_MODE)

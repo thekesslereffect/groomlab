@@ -2273,7 +2273,7 @@ json Helper::run(const std::string& cmd, const json& args) {
         const std::string source = optString(args, "source", "");
         json sources = json::object(), lit = json::array();
         for (const std::string& name : edit.nodeNames()) {
-            if (edit.nodeType(name) != "Clump") continue;
+            if (edit.nodeType(name) != "Clump" && edit.nodeType(name) != "Interpolate") continue;
             sources[name] = edit.clumpColorSource(name);
             if (edit.clumpColored(name, source)) lit.push_back(name);
         }

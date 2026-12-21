@@ -930,7 +930,7 @@ class NodeItem(QtWidgets.QGraphicsItem):
         if self.mappable():
             rects["inputs"] = QtCore.QRectF(left, 8, size, size)
             left -= size + 4
-        if self.op_type == "Clump":  # Clump Colors: the strands colored by its clumps
+        if self.op_type in ("Clump", "Interpolate"):  # Clump Colors: the strands colored by its clumps
             rects["clumpColors"] = QtCore.QRectF(left, 8, size, size)
         elif self.tubes:  # Show Tubes: its section tubes (a Braid's) or its guides' tubes drawn in the viewport
             rects["braidTubes"] = QtCore.QRectF(left, 8, size, size)
@@ -1091,7 +1091,8 @@ class NodeItem(QtWidgets.QGraphicsItem):
         tips = {"focus": "Focus: show the groom up to this node in the viewport (%s); a Clump's centers show as "
                          "dots" % shortcut_keys("graph.view"),
                 "inputs": "Expand Inputs: show or hide all connectable parameter ports",
-                "clumpColors": "Clump Colors: color the strands by this node's clumps (its clumpChannel); again: as they were",
+                "clumpColors": definitions.get("graph/guideRegionsTip") if self.op_type == "Interpolate" else
+                               "Clump Colors: color the strands by this node's clumps (its clumpChannel); again: as they were",
                 "braidTubes": ("Show Guides: draws the guides this node makes in the viewport, in its color"
                                if self.tubes_as_guides else
                                "Show Tubes: draws the braid's section tubes in the viewport" if self.op_type == "Braid" else
@@ -4202,7 +4203,7 @@ class GraphEditor(QtWidgets.QWidget):
             self.silently(lambda: cmds.setAttr(self.groom + ".strandColorMode", 0 if before == review.CLUMP_MODE else before))
             self._repaint_toggles()
             return
-        channel = self.clump_channel(name)
+        channel = self.model.clump_color_source(name)
         if not channel:
             self.report("%s writes no clump channel (its clumpChannel is empty)" % name)
             return
@@ -4212,11 +4213,12 @@ class GraphEditor(QtWidgets.QWidget):
         groom = self.groom
 
         def colored():
-            cmds.setAttr(groom + ".strandColorSource", self.model.clump_color_source(name), type="string")
+            cmds.setAttr(groom + ".strandColorSource", channel, type="string")
             cmds.setAttr(groom + ".strandColorMode", review.CLUMP_MODE)
         self.silently(colored)
         self._repaint_toggles()
-        self.report("strands colored by %s's clumps (%s)" % (name, channel))
+        self.report(definitions.get("graph/guideRegionsTip") if self.model.node_type(name) == "Interpolate" else
+                    "strands colored by %s's clumps (%s)" % (name, channel))
 
     def _repaint_toggles(self):
         for item in self.items.values():

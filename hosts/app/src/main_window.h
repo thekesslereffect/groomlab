@@ -870,7 +870,7 @@ private:
     // tubes shown (the color modes and Show Tubes are the line path's: its lines and surfaces share
     // one depth, where the lookdev's hair is drawn over the builder's surfaces).
     void applyLookdev();
-    std::string clumpChannelOf(const std::string& node, bool* isClump = nullptr) const;
+
     int colorModeBeforeClump_ = 0;  // kSolidColors
     // While the Paint brush is on a map (Maya's show_while_painting): the strands colored by it
     // (0 to 1) and, a guide layer, the guides; endPaintView puts back what the display showed

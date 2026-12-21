@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "groomlab/groom_session.h"
+#include "guide_influence.h"
 #include "groomlab/field.h"
 #include "groomlab/preview_core.h"
 #include "groomlab/sculpt_strands.h"
@@ -4213,7 +4214,12 @@ std::shared_ptr<const std::vector<float>> GroomSession::nodeStrandChannel(const 
     if (const std::vector<float>* points = at.pointChannel(channel); points && points->size() == at.pointCount()) {
         return pointValuesOn(at, *points, shown);
     }
+    std::vector<float> regions;
     const std::vector<float>* values = at.strandChannel(channel);
+    if (channel == kGuideRegions && doc->graph.node(found->second).typeName() == op::kInterpolate) {
+        regions = guideRegions(doc->graph.node(found->second), *strands);
+        values = &regions;
+    }
     if (!values || values->size() != at.strandCount()) return nullptr;
     const std::vector<StrandId>& from = at.ids();
     const std::vector<StrandId>& to = shown.ids();

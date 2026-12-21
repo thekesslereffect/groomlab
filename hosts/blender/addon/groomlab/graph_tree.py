@@ -446,7 +446,7 @@ class GroomLabNodeBase(object):
 
     def draw_buttons(self, context, layout):
         linkable = [p["name"] for p in node_param_specs(self) if p.get("port")]
-        clump = self.gl_type == "Clump"
+        clump = self.gl_type in ("Clump", "Interpolate")
         braid = shows_tubes(self)
         on_scalp = shows_on_scalp(self)
         if linkable or clump or braid or on_scalp:
@@ -2065,7 +2065,7 @@ def clump_colored(scalp, node):
     """Whether the strands show this Clump's clumps (its Clump Colors lit): colored by clump from its
     channel as this node wrote it ("<channel>@<node>"; a bare channel, from grooms before, lights the
     last Clump writing it)."""
-    if scalp is None or not clump_channel(node) or scalp.groomlab_tools.strand_color != "clump":
+    if scalp is None or scalp.groomlab_tools.strand_color != "clump":
         return False
     return node.gl_name in clump_colors(scalp)["lit"]
 
