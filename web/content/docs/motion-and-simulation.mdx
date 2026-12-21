@@ -111,6 +111,8 @@ the standalone app, groom files and on the farm, with the same results.
 | `realHair`, `stiffness` | On by default (Simulates saved before 0.53: off): bend and weigh as real hair, so short guides stand, long ones hang, whatever their point count (`stiffness` 1 is real hair, as Gravity's and Jiggle's; `hairScale`, advanced, the real centimetres a scene unit holds). |
 | `rootStiffness`, `rootStiffnessProfile` | How firmly each part of a guide is held to its groomed shape (`rootStiffness`, mappable, can be painted per guide), multiplied by the root-to-tip profile: stiff roots, free tips. |
 | `damping`, `drag` | How quickly motion dies out; air drag (also the coupling to the wind). |
+| `directionalDrag` | At 0, air drag is equal in every direction. At 1, motion along a hair experiences a quarter of the drag across it. |
+| `fiberAspect` | In real hair mode, the width-to-depth ratio of the fiber. 1 is round. Try 2 and 0.5 to swap the easy bending direction while preserving area. |
 | `mass` | Hair mass: drag and other hair move heavier hair less (gravity accelerates all hair equally). |
 | `strength` | Fraction of the simulated motion applied, 0-1: paint 0 where guides should stay as groomed. |
 | `gravity`, `gravityDirection` | 980 (cm/s²), straight down. |

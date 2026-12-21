@@ -120,6 +120,8 @@ struct SimSettings {
     float bend = 0.5f;       // the groomed curvature kept, 0-1 (0: a rope)
     float twist = 0.5f;      // the groomed twist kept, 0-1
     float damping = 0.1f;    // motion relative to the root dies out, 0-1
+    float directionalDrag = 0.0f;  // blend isotropic air drag toward drag across the shaft
+    float fiberAspect = 1.0f;      // material frame radii X/Y, at constant cross-sectional area
     float drag = 0.05f;      // air drag toward the wind's air, 0-1
     float gravity = 980.0f;  // scene units per second squared (cm: 980)
     Vec3f gravityDirection{0.0f, -1.0f, 0.0f};

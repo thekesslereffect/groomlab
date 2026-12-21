@@ -289,6 +289,37 @@ std::vector<Vec3f> stepGuide(SimCache& cache, const SimSettings& s, const Guides
     return cache.frame(cache.lastFrame())->guides()[0].points;
 }
 
+TEST(Simulation, OvalFibersAndDirectionalAir) {
+    auto guides = std::make_shared<GuideSet>();
+    guides->add(1, test::straightCurve({0, 0, 0}, {7, 0, 0}, 16));
+    auto tip = [&](float aspect, float directional, float wind) {
+        SimSettings s = unitSettings();
+        s.realHair = true;
+        s.gravity = 980;
+        s.fiberAspect = aspect;
+        s.directionalDrag = directional;
+        s.windSpeed = wind;
+        s.windGust = 0;
+        s.windDirection = {1, 0, 0};
+        s.drag = 0.6f;
+        SimCache cache;
+        return stepGuide(cache, s, guides, 90).back();
+    };
+    const float round = tip(1, 0, 0).y;
+    const float wide = tip(2, 0, 0).y, deep = tip(0.5f, 0, 0).y;
+    EXPECT_LT(std::min(wide, deep), round);
+    EXPECT_GT(std::max(wide, deep), round);
+    EXPECT_GT((tip(1, 1, 80) - tip(1, 0, 80)).length(), 1e-5f);
+    auto op = OperatorRegistry::instance().create(op::kSimulate);
+    const auto start = SimSettings::fromParams(op->params()).hash();
+    op->params().set("directionalDrag", 0.8);
+    const auto wind = SimSettings::fromParams(op->params()).hash();
+    EXPECT_NE(wind, start);
+    op->params().set("realHair", true);
+    op->params().set("fiberAspect", 2.0);
+    EXPECT_NE(SimSettings::fromParams(op->params()).hash(), wind);
+}
+
 TEST(Simulation, RealHairBendsByItsLengthWhateverItsPoints) {
     // realHair: a level guide of 2, 10 and 40 cm (gravity 980 cm/s^2, free past its root), settled
     // at 6 to 41 points. Real hair's cantilever: 2 cm stands (its tip about (L / 4.6)^3 / 6 radians

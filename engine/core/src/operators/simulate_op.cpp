@@ -68,6 +68,12 @@ public:
             notAnimatable({"drag", 0.05, "Air drag, 0-1: slows the hair against the air (and carries it with the wind) "
                                          "(mappable, per point)"})
                 .range(0, 1),
+            notAnimatable({"directionalDrag", 0.0, "Air resistance by direction. At 0 drag is equal in every direction. "
+                                                  "At 1 air slides along the shaft with a quarter of the drag across it.", "fraction"})
+                .range(0, 1).adv(),
+            notAnimatable({"fiberAspect", 1.0, "Fiber cross-section, width divided by depth. 1 is round. At 2 it bends "
+                                              "more easily in one direction, at 0.5 in the other. Keeps the same area."})
+                .range(0.25, 4).when("realHair", {"true"}).adv(),
             notAnimatable({"mass", 1.0, "How heavy the hair is (mappable, per point): the air (drag, wind) and other hair "
                                         "move heavier hair less, and along a guide its heavier points move less; gravity "
                                         "pulls all hair alike"})
