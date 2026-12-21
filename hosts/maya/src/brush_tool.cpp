@@ -1429,8 +1429,11 @@ void BrushContext::drawAffected(MHWRender::MUIDrawManager& draw, short x, short 
     const BrushToolSettings& s = tool_.settings;
     if (lines.empty() && (s.tool != BrushToolSettings::Tool::Brush || !shape_)) return;
     draw.beginDrawable();
-    draw.setColor(mayaColor(brushHoverColor(s)));
-    draw.setLineWidth(3.0f);
+    MColor color = mayaColor(brushHoverColor(s));
+    const bool placing = s.tool == BrushToolSettings::Tool::Place;
+    if (placing) color.a = 0.65f;
+    draw.setColor(color);
+    draw.setLineWidth(placing ? 2.0f : 3.0f);
     draw.setDepthPriority(6);
     for (const std::vector<Vec3f>& points : lines) {
         MPointArray line;

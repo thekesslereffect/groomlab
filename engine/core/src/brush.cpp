@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "groomlab/brush.h"
+#include "place_preview.h"
 #include "groomlab/portable_math.h"
 
 #include <algorithm>
@@ -2326,13 +2327,13 @@ void setPlacementTube(PlaceSettings& s, const std::string& json) {
     s.tube = std::move(tube);
 }
 
-GuideId placeGuide(GuideHierarchy& hierarchy, const ScalpMesh& scalp, const PlaceSettings& s, const SurfacePoint& at) {
-    if (at.root.face < 0) throw std::invalid_argument("placeGuide: not a point on the scalp");
-    const GroupId gid = targetGroup(hierarchy, s.group);
+namespace {
+
+std::vector<Vec3f> placementPoints(const GuideHierarchy& hierarchy, GroupId gid, const ScalpMesh& scalp,
+                                   const PlaceSettings& s, const SurfacePoint& at, NeighborMatch& match, bool& matched) {
     const int segments = newGuideSegments(hierarchy, gid, s.segments, s.length);
     std::vector<Vec3f> pts;
-    NeighborMatch match;
-    bool matched = false;
+    matched = false;
     if (s.matchNeighbors) {
         // Interpolate the nearby guides of the group, or of the groups at its level
         // while it has none; for a child group with neither, the shape of the
@@ -2351,6 +2352,29 @@ GuideId placeGuide(GuideHierarchy& hierarchy, const ScalpMesh& scalp, const Plac
     if (pts.empty()) {
         for (int i = 0; i <= segments; ++i) pts.push_back(at.position + at.normal * (s.length * i / segments));
     }
+    return pts;
+}
+
+}  // namespace
+
+std::vector<Vec3f> previewPrimary(const GuideHierarchy& source, GroupId group, const ScalpMesh& scalp,
+                                  const PlaceSettings& settings, const SurfacePoint& at) {
+    NeighborMatch match;
+    bool matched;
+    auto points = placementPoints(source, group, scalp, settings, at, match, matched);
+    // Binding a new primary can move its points (e.g. on a deformed scalp).
+    GuideHierarchy scratch;
+    const auto id = scratch.addGuide(scratch.addGroup("primary"), std::move(points));
+    scratch.evaluateSubtrees(&scalp, {id});
+    return scratch.guides().front().points;
+}
+
+GuideId placeGuide(GuideHierarchy& hierarchy, const ScalpMesh& scalp, const PlaceSettings& s, const SurfacePoint& at) {
+    if (at.root.face < 0) throw std::invalid_argument("placeGuide: not a point on the scalp");
+    const GroupId gid = targetGroup(hierarchy, s.group);
+    NeighborMatch match;
+    bool matched;
+    auto pts = placementPoints(hierarchy, gid, scalp, s, at, match, matched);
     // The placement's shape, its sections the two nearest guides' blended (else the placement's own).
     const TubeProfile own = placementTube(hierarchy, s);
     const TubeProfile tube = matched ? neighborTube(hierarchy, neighborGroups(hierarchy, gid), at, pts.size(), own) : own;

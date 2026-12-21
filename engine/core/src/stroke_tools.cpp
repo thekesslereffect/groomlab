@@ -2,6 +2,7 @@
 // The tools as functions of data (stroke.h): settings, Place, Draw, Part and Flow, map dabs.
 
 #include "groomlab/stroke.h"
+#include "place_preview.h"
 
 #include <algorithm>
 #include <map>
@@ -38,6 +39,7 @@ std::array<float, 3> brushRingColor(const BrushToolSettings& s) {
 std::array<float, 3> brushPathColor(const BrushToolSettings&) { return {1.0f, 0.3f, 0.3f}; }
 
 std::array<float, 3> brushHoverColor(const BrushToolSettings& s) {
+    if (s.tool == BrushToolSettings::Tool::Place) return {0.35f, 0.88f, 1.0f};
     if (s.brush.mode == BrushMode::Erase) return {1.0f, 0.35f, 0.3f};
     return {1.0f, 1.0f, 1.0f};
 }
@@ -251,12 +253,19 @@ std::optional<double> brushSettingValue(const BrushToolSettings& s, const std::s
 
 // ---- Place, Draw, Part, Flow ------------------------------------------------------------------
 
-std::string placeGroup(GuideHierarchy& h, const BrushSettings& b) {
+static std::string existingPlaceGroup(const GuideHierarchy& h, const BrushSettings& b) {
     if (!b.group.empty()) return b.group;
     const int level = std::max(b.level, 0);
     for (const GuideGroup& g : h.groups()) {
         if (h.groupDepth(g.id) == level) return g.name;
     }
+    return {};
+}
+
+std::string placeGroup(GuideHierarchy& h, const BrushSettings& b) {
+    const auto existing = existingPlaceGroup(h, b);
+    if (!existing.empty()) return existing;
+    const int level = std::max(b.level, 0);
     if (level == 0) return "primary";
     for (const GuideGroup& g : h.groups()) {
         if (h.groupDepth(g.id) == level - 1) {
@@ -278,6 +287,24 @@ PlaceSettings placeSettings(GuideHierarchy& h, const BrushToolSettings& s) {
 }
 
 }  // namespace
+
+std::vector<std::vector<Vec3f>> previewPlacement(const GuideHierarchy& source, const ScalpMesh& scalp,
+                                                 const BrushToolSettings& settings, const SurfacePoint& at) {
+    const auto group = source.findGroup(existingPlaceGroup(source, settings.brush));
+    if (group != kNoGroup && source.groupDepth(group) == 0 && !StrokeSymmetry::of(settings.brush, &scalp).on()) {
+        PlaceSettings p = settings.place;
+        p.collide = settings.brush.collide;
+        return {previewPrimary(source, group, scalp, p, scalp.closestPoint(at.position))};
+    }
+    // Child guides bind to a parent. The second mirrored guide can match the
+    // first. Run those clicks on an isolated hierarchy, including group creation.
+    GuideHierarchy scratch = source;
+    const auto first = scratch.guides().size();
+    placeWithSymmetry(scratch, scalp, settings, at, false);
+    std::vector<std::vector<Vec3f>> lines;
+    for (auto i = first; i < scratch.guides().size(); ++i) lines.push_back(scratch.guides()[i].points);
+    return lines;
+}
 
 std::size_t placeWithSymmetry(GuideHierarchy& h, const ScalpMesh& scalp, const BrushToolSettings& s, const SurfacePoint& at,
                               bool spaced) {

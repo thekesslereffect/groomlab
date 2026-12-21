@@ -3,6 +3,7 @@
 
 #include "groomlab/portable_math.h"
 #include "groomlab/stroke.h"
+#include "place_preview.h"
 #include "groomlab/feather_designs.h"
 
 #include <algorithm>
@@ -1525,12 +1526,24 @@ std::vector<std::vector<Vec3f>> BrushTool::affectedLines(StrokeHost& host, const
     syncClone();
     using Tool = BrushToolSettings::Tool;
     const bool clone = settings.tool == Tool::Clone;
-    if ((settings.tool != Tool::Brush && !clone) || !host.attach()) return lines;
-    if (clone && !clip_.empty() && !captureArmed_) {
+    const bool place = settings.tool == Tool::Place;
+    if ((settings.tool != Tool::Brush && !clone && !place) || !host.attach()) return lines;
+    if (place || (clone && !clip_.empty() && !captureArmed_)) {
         const MeshPtr scalp = host.scalp();
         Vec3f origin, dir;
         SurfacePoint at;
         if (!scalp || !view.ray(x, y, origin, dir) || !scalp->intersectRay(origin, dir, &at)) return lines;
+        if (place) {
+            if (host.shotSculpt() || !host.sculptNode().empty()) return lines;
+            const auto current = host.authoredHierarchy();
+            try {
+                if (current) return previewPlacement(*current, *scalp, settings, at);
+                return previewPlacement(GuideHierarchy{}, *scalp, settings, at);
+            } catch (const std::invalid_argument&) {
+                // E.g. an empty parent group. Only a click should report a placement error.
+                return lines;
+            }
+        }
         lines = clonePreview(*scalp, clip_, at, 0.0f);
         const StrokeSymmetry sym = StrokeSymmetry::of(settings.brush, scalp.get());
         if (sym.on()) {
