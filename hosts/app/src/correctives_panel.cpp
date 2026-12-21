@@ -170,8 +170,9 @@ void CorrectivesPanel::setSculptDisplay(QComboBox* strands, ValueSlider* density
     name->setToolTip(strands->toolTip());
     displayRows_->addWidget(fieldRow(displaySection_->content(), name, strands));
     density->setParent(displaySection_->content());
-    density->setCaption(tr("Strand density"));
-    density->setToolTip(tr("The share of the strands evaluated while a stroke is live (all of them again when it ends)"));
+    const auto& share = defs().get("choices/sculptDensity");
+    density->setCaption(qs(share.at("label").get<std::string>()));
+    density->setToolTip(qs(share.at("tip").get<std::string>()));
     displayRows_->addWidget(density);
     segments->setParent(displaySection_->content());
     segments->setCaption(tr("Strand points"));

@@ -1356,6 +1356,28 @@ TEST(Incremental, FillingTubesALiveStrokesDabsKeepEachStrandsTube) {
     EXPECT_EQ(released.strands->contentHash(), fresh.evaluate(request).strands->contentHash()) << "the release fills anew";
 }
 
+TEST(Incremental, AutomaticSculptDensityChangesOnlyBetweenStrokes) {
+    SculptFeedback feedback;
+    feedback.sample(300);
+    feedback.sample(54);
+    EXPECT_EQ(feedback.share(), 1.0f);
+    feedback.finish();
+    EXPECT_EQ(feedback.share(), 0.5f);
+    for (const double ms : {33.0, 8.0}) {
+        feedback.sample(500);
+        feedback.sample(ms);
+        feedback.finish();
+        EXPECT_EQ(feedback.share(), ms > 10 ? 0.5f : 1.0f);
+    }
+    GroomSession session(sphereGroom(kInterpolateGraph, 40, 0));
+    SessionStrokeHost host(session);
+    ViewRequest request;
+    request.sculptDensity = 0;
+    const auto full = session.evaluate(request).strands->strandCount();
+    EXPECT_GT(strokeAndCompare(session, host, request, {"comb"}, 4), 0u);
+    EXPECT_EQ(session.evaluate(request).strands->strandCount(), full);
+}
+
 TEST(Incremental, GuideWeightFromAGuideLayerFollowsStrokes) {
     // guideWeight read from the guides' painted clump value: painting it weighs those guides again
     // (the strands they reach bound again), combing keeps the weights, sliding moves their roots.

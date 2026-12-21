@@ -920,6 +920,8 @@ class GroomLabTools(bpy.types.PropertyGroup):
     # While sculpting
     sculpt_display: EnumProperty(name=defs.get("choices/sculptDisplay")["label"], items=SCULPT_DISPLAY, default="normal",
                                  description=defs.get("choices/sculptDisplay")["tip"])
+    auto_density: BoolProperty(name=defs.get("choices/sculptDensity")["items"][0]["label"], default=False,
+                               description=defs.get("choices/sculptDensity")["tip"])
     full_density: BoolProperty(name="Full density", default=True,
                                description="Keep every strand of the preview up while a stroke is live, instead of a "
                                            "lighter share of them (slower on heavy grooms, but nothing pops)")

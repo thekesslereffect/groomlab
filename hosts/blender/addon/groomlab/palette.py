@@ -1035,7 +1035,9 @@ class VIEW3D_PT_groomlab_tools(bpy.types.Panel):
         body = fold(layout, "sculpt_display", "Display while sculpting")  # (what a corrective greys: the tiles say it)
         if body is not None:
             body.prop(t, "sculpt_display", text="Strands")
-            body.prop(t, "full_density")
+            body.prop(t, "auto_density")
+            if not t.auto_density:
+                body.prop(t, "full_density")
             body.prop(t, "sculpt_segments")
 
     def draw_maps(self, layout, context, t):

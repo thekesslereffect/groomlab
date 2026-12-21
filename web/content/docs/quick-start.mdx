@@ -22,9 +22,8 @@ too, with credit: "Nika head by Nick Rutlinh (GroomLab), CC BY 4.0", "Manny head
 
 This creates a groom node with a default graph, scaled to the scalp's size:
 <Node type="Scalp" /> → <Node type="Scatter" /> → <Node type="Interpolate" /> ← <Node type="Guides" /> → <Node type="Length" /> → <Node type="Noise" /> → <Node type="HairColor" /> → <Node type="Width" /> → <Node type="Resample" /> → <Node type="Output" />.
-The viewport draws 10% of the strands (`previewDensity`). The preview is a subset of the render
-strands, not a separate low-density groom, so clumps and curls look the same at any preview
-density.
+The viewport uses a subset of the render strands. Adjust **Preview Density** to show fewer or more
+strands. The point budget can also limit how many you see.
 
 </Step>
 <Step>

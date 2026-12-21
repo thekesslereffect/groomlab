@@ -1017,7 +1017,7 @@ MStatus GroomShape::initialize() {
     eAttr.setStorable(true);
     aSculptDensity = nAttr.create("sculptDensity", "glsdn", MFnNumericData::kFloat, 1.0, &status);
     CHECK_MSTATUS_AND_RETURN_IT(status);
-    nAttr.setMin(0.01);
+    nAttr.setMin(0.0);  // Auto
     nAttr.setMax(1.0);
     nAttr.setStorable(true);
     // The most segments a strand carries while a stroke is live (ViewRequest::sculptSegments; 0: the graph's own).

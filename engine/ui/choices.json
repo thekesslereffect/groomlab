@@ -53,6 +53,11 @@
         {"value": "part", "label": "Part out", "tip": "Hair points away from the click (a cowlick)"}
       ]
     },
+    "sculptDensity": {
+      "label": "Strand density (0 auto)",
+      "tip": "Set 0 for Auto. Between strokes GroomLab adjusts the CPU preview toward 30 updates per second. Full preview returns on release.",
+      "items": [{"value": 0, "label": "Auto density"}]
+    },
     "sculptDisplay": {
       "label": "Strands",
       "tip": "How strands draw while a stroke is live (they also drop to a lighter density unless Full density is on)",
