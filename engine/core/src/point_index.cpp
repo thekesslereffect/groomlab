@@ -156,32 +156,41 @@ std::size_t PointIndex::kNearest(const Vec3f& p, std::size_t k, std::size_t* ind
         if (found < k) ++found;
     };
 
-    // Depth-first with a small explicit stack; each entry is a subtree (its
-    // range) and the squared distance to its parent's splitting plane, for pruning.
+    // Descend the near side directly. Save only far subtrees that can still improve the
+    // result, and check again on return as the search radius can only shrink. Visiting the
+    // median first, then near, then far preserves the order of equal-distance hits.
     struct Entry {
         std::uint32_t begin, end;
         float planeDistance2;
     };
-    Entry stack[2 * kMaxDepth + 2];
+    Entry stack[kMaxDepth + 1];
     int top = 0;
-    stack[top++] = {0, static_cast<std::uint32_t>(points_.size()), 0.0f};
-    while (top > 0) {
-        const Entry e = stack[--top];
-        if (found == k && e.planeDistance2 >= distances2[k - 1]) continue;
-        const std::uint32_t mid = e.begin + (e.end - e.begin) / 2;
-        consider(mid);
-
-        const int axis = axes_[mid];
-        const float diff = coord(p, axis) - coord(points_[mid], axis);
-        // Children: left [begin, mid), right [mid + 1, end); empty ones are skipped.
-        const Entry left{e.begin, mid, 0.0f}, right{mid + 1, e.end, 0.0f};
-        Entry nearChild = diff < 0 ? left : right;
-        Entry farChild = diff < 0 ? right : left;
-        farChild.planeDistance2 = diff * diff;
-        if (farChild.begin < farChild.end && top < 2 * kMaxDepth + 1) stack[top++] = farChild;
-        if (nearChild.begin < nearChild.end && top < 2 * kMaxDepth + 1) stack[top++] = nearChild;
+    Entry e{0, static_cast<std::uint32_t>(points_.size()), {}};
+    for (;;) {
+        while (e.begin < e.end) {
+            const std::uint32_t mid = e.begin + (e.end - e.begin) / 2;
+            consider(mid);
+            if (e.end == e.begin + 1) break;
+            const int axis = axes_[mid];
+            const float diff = coord(p, axis) - coord(points_[mid], axis);
+            Entry far = e;
+            if (diff < 0) {
+                e.end = mid;
+                far.begin = mid + 1;
+            } else {
+                e.begin = mid + 1;
+                far.end = mid;
+            }
+            if (far.begin < far.end && (found < k || diff * diff < distances2[k - 1])) {
+                far.planeDistance2 = diff * diff;
+                stack[top++] = far;
+            }
+        }
+        do {
+            if (top == 0) return found;
+            e = stack[--top];
+        } while (found == k && e.planeDistance2 >= distances2[k - 1]);
     }
-    return found;
 }
 
 }  // namespace groomlab
