@@ -823,6 +823,53 @@ def preset_categories():
     return order
 
 
+_sample_images = None
+
+
+def _clear_sample():
+    global _sample_images
+    if _sample_images is not None:
+        from bpy.utils import previews
+        previews.remove(_sample_images)
+        _sample_images = None
+
+
+class GROOMLAB_OT_graph_preview_preset(bpy.types.Operator):
+    """See the preset on sample hair without changing the groom"""
+    bl_idname = "groomlab.graph_preview_preset"
+    bl_label = "Preview on Sample Hair"
+
+    name: StringProperty()
+
+    def execute(self, context):
+        import os
+        import tempfile
+        from bpy.utils import previews
+        global _sample_images
+        try:
+            png = bytes(process.call("preview_preset", name=self.name)["png"])
+            _clear_sample()
+            _sample_images = previews.new()
+            with tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, "sample.png")
+                with open(path, "wb") as out:
+                    out.write(png)
+                image = _sample_images.load("sample", path, "IMAGE", force_reload=True)
+                # Force the full image to load before removing the temporary file.
+                image.image_pixels[:]
+                icon = image.icon_id
+        except (HelperError, OSError, RuntimeError) as error:
+            _clear_sample()
+            self.report({"WARNING"}, str(error))
+            return {"CANCELLED"}
+
+        def draw(menu, _context):
+            menu.layout.template_icon(icon_value=icon, scale=14)
+
+        context.window_manager.popup_menu(draw, title="Sample Hair - " + self.name)
+        return {"FINISHED"}
+
+
 class GROOMLAB_OT_graph_preset(_GraphOperator):
     """Apply a preset, or insert its look after the selected node as one Compound"""
     bl_idname = "groomlab.graph_preset"
@@ -1184,6 +1231,7 @@ def _bind_editor():
     bind("graph.delete", "groomlab.graph_delete")
     bind("graph.upgrade", "groomlab.graph_upgrade_nodes")
     bind("graph.reload", "groomlab.graph_reload")
+    bind("preset.preview", "groomlab.graph_preview_preset", lambda ctx, item: {"name": item["value"]})
     bind("preset.apply", "groomlab.graph_preset", lambda ctx, item: {"name": item["value"], "mode": "APPLY"})
     bind("preset.insert", "groomlab.graph_preset", lambda ctx, item: {"name": item["value"], "mode": "INSERT"})
 
@@ -1887,6 +1935,7 @@ class GROOMLAB_PT_graph_presets(bpy.types.Panel):
             if category not in ("ALL", "", p.get("category") or ""):
                 continue
             row = col.row(align=True)
+            row.operator("groomlab.graph_preview_preset", text="", icon="HIDE_OFF").name = p["name"]
             op = row.operator("groomlab.graph_preset", text=p.get("title") or p["name"])
             op.name, op.mode = p["name"], "APPLY"
             op = row.operator("groomlab.graph_preset", text="", icon="NODE_INSERT_ON")
@@ -2080,7 +2129,7 @@ classes = (GROOMLAB_OT_graph_open, GROOMLAB_OT_graph_add_search, GROOMLAB_OT_gra
            GROOMLAB_OT_graph_view_node, GROOMLAB_OT_graph_clump_colors, GROOMLAB_OT_graph_color_by_channel, GROOMLAB_OT_graph_braid_tubes, GROOMLAB_OT_graph_scalp_view, GROOMLAB_OT_graph_bypass, GROOMLAB_OT_graph_detach, GROOMLAB_OT_graph_evaluation, GROOMLAB_OT_graph_set_output,
            GROOMLAB_OT_graph_upgrade_node, GROOMLAB_OT_graph_upgrade_nodes, GROOMLAB_OT_graph_layer_select, GROOMLAB_OT_graph_layer_add,
            GROOMLAB_OT_graph_layer_remove, GROOMLAB_OT_graph_layer_move, GROOMLAB_OT_graph_fold, GROOMLAB_OT_graph_pick_attribute, GROOMLAB_OT_graph_pick_mesh_attribute, GROOMLAB_OT_graph_tidy, GROOMLAB_OT_graph_reload,
-           GROOMLAB_OT_graph_preset, GROOMLAB_OT_graph_presets_refresh, GROOMLAB_MT_graph_presets,
+           GROOMLAB_OT_graph_preview_preset, GROOMLAB_OT_graph_preset, GROOMLAB_OT_graph_presets_refresh, GROOMLAB_MT_graph_presets,
            GROOMLAB_MT_graph_edit, GROOMLAB_PT_graph_node, GROOMLAB_PT_graph_groom, GROOMLAB_PT_graph_presets)
 
 # Maya's keys (shortcuts.h): Tab adds, F frames, V views, B bypasses, Ctrl+D duplicates, Ctrl+G groups
@@ -2113,6 +2162,7 @@ def register():
 
 def unregister():
     import nodeitems_utils
+    _clear_sample()
     for km, kmi in _keymaps:
         try:
             km.keymap_items.remove(kmi)

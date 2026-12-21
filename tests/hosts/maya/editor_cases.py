@@ -2048,7 +2048,7 @@ class GraphEditorTest(unittest.TestCase):
             self.assertEqual(basics.statusTip(), info["description"])
             self.assertTrue(hair.toolTipsVisible())
             # Each preset: Apply beside Insert After Selected Node.
-            self.assertEqual([a.text() for a in basics.menu().actions()], ["Apply", "Insert After Selected Node"])
+            self.assertEqual([a.text() for a in basics.menu().actions()], ["Preview on Sample Hair...", "Replace Graph", "Add to Current Graph"])
             loose = [a for a in actions if a.data() == "my_look"]
             self.assertEqual([a.text() for a in loose], ["My look"])
             self.assertIn("Add-ons", [m.title() for m in subs])

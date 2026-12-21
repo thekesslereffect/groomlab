@@ -359,7 +359,7 @@ TEST(AppUi, MenusFromOtherContainersTakeTheAppsGeneratorsAndFillers) {
     ASSERT_TRUE(category && !category->actions().isEmpty());
     const QMenu* preset = category->actions().front()->menu();
     ASSERT_TRUE(preset);
-    EXPECT_EQ(shown(preset), (std::vector<std::string>{"Apply on a Mesh...", "Insert After Selected Node"}));  // no groom open
+    EXPECT_EQ(shown(preset), (std::vector<std::string>{"Preview on Sample Hair...", "Apply on a Mesh...", "Add to Current Graph"}));  // no groom open
     EXPECT_FALSE(preset->actions().back()->isEnabled());
     EXPECT_FALSE(preset->menuAction()->toolTip().isEmpty());
     emit presets.aboutToShow();

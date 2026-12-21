@@ -19,6 +19,8 @@
 #include <QDir>
 #include <QDockWidget>
 #include <QFile>
+#include <QMessageBox>
+#include <QPixmap>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QKeySequenceEdit>
@@ -55,6 +57,7 @@
 #include "groomlab/brush.h"
 #include "groomlab/brush_catalog.h"
 #include "groomlab/display.h"
+#include "groomlab/preset_preview.h"
 #include "groomlab/presets.h"
 
 namespace groomlab::app {
@@ -515,6 +518,22 @@ ui::Bindings AppActions::bindings(MainWindow& w) {
     b["backdrop.add"] = {run([m] { m->graph_->addBackdrop(); }), {}, groomOpen};
 
     // Presets (graph_ui.json's presetMenu and presetItem; the generator gives each preset's path).
+    b["preset.preview"] = {[m](const json& value, bool) {
+        QFile file(str(value));
+        const auto title = QObject::tr("Sample Hair - %1").arg(QFileInfo(file).completeBaseName());
+        try {
+            if (!file.open(QIODevice::ReadOnly)) throw std::runtime_error(file.errorString().toStdString());
+            const auto png = presetPreviewPng(file.readAll().toStdString());
+            QPixmap image;
+            if (!image.loadFromData(png.data(), static_cast<uint>(png.size()), "PNG")) throw std::runtime_error("Could not load preview");
+            QMessageBox preview(m);
+            preview.setWindowTitle(title);
+            preview.setIconPixmap(image);
+            preview.exec();
+        } catch (const std::exception& error) {
+            QMessageBox::information(m, title, QString::fromUtf8(error.what()));
+        }
+    }};
     b["preset.apply"] = {[m](const json& value, bool) {
         if (m->document_) m->applyPreset(str(value));
         else m->startFromPreset(str(value));  // no groom open: the preset on a new groom (a mesh asked for)
@@ -583,7 +602,7 @@ ui::Generators AppActions::generators(MainWindow& w) {
             return json{{"submenu", info.title},
                         {"id", "preset/" + info.name},
                         {"tip", info.description.empty() ? info.name : info.description},
-                        {"items", json::array({apply, {{"id", "preset.insert"}, {"value", info.path}}})}};
+                        {"items", json::array({{{"id", "preset.preview"}, {"value", info.path}}, apply, {{"id", "preset.insert"}, {"value", info.path}}})}};
         };
         json out = json::array();
         for (const std::string& category : order) {

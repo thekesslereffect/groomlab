@@ -526,9 +526,10 @@ class GraphEditorTest(unittest.TestCase):
         hair = next(k for k, (label, _) in gu._submenus.items() if label == "Hair")
         first = gu._submenus[hair][1][0]  # a preset: Apply, Insert After Selected Node
         self.assertEqual(first[0], "menu")
-        self.assertEqual([(e[1], e[2], e[3]["mode"]) for e in gu._submenus[first[2]][1]],
-                         [("Apply", "groomlab.graph_preset", "APPLY"),
-                          ("Insert After Selected Node", "groomlab.graph_preset", "INSERT")])
+        self.assertEqual([(e[1], e[2], e[3].get("mode")) for e in gu._submenus[first[2]][1]],
+                         [("Preview on Sample Hair...", "groomlab.graph_preview_preset", None),
+                          ("Replace Graph", "groomlab.graph_preset", "APPLY"),
+                          ("Add to Current Graph", "groomlab.graph_preset", "INSERT")])
         tip = ge.GROOMLAB_OT_graph_preset.description(bpy.context, type("P", (), {"name": "frizz", "mode": "INSERT"}))
         self.assertIn("Compound", tip)
         self.assertTrue(tip.startswith((ge.preset_info("frizz").get("description") or "frizz").rstrip(".")))

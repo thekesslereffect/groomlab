@@ -789,6 +789,8 @@ class GroomTest(HelperTestCase):
         self.assert_matches_cli(s, 0.1, "inserted")
         presets = {p["name"] for p in self.h.call("list_presets")["presets"]}
         self.assertTrue({"hair_basics", "frizz", "curly"} <= presets)
+        preview = self.h.call("preview_preset", name="hair_basics")["png"]
+        self.assertEqual(bytes(preview[:4]), b"\x89PNG")
 
         # The node library (Maya's and the app's): the shipped compound nodes listed, one added as
         # the Compound holding its copy, evaluated by the core as the CLI evaluates the saved groom.

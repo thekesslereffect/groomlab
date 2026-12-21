@@ -153,7 +153,7 @@
       "graph.copy",
       "graph.paste"
     ],
-    "presetItem": ["preset.apply", "preset.insert"],
+    "presetItem": ["preset.preview", "preset.apply", "preset.insert"],
     "keyMenu": [
       "param.setKey",
       "param.deleteKey",

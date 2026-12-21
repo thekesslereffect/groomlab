@@ -104,6 +104,7 @@ add_library(groomlab_core_objects OBJECT
     src/param_conditions.cpp
     src/paths.cpp
     src/presets.cpp
+    src/preset_preview.cpp
     src/profile.cpp
     src/shortcuts.cpp
     src/png.cpp

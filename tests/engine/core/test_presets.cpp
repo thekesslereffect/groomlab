@@ -27,6 +27,7 @@
 #include "groomlab/graph_io.h"
 #include "groomlab/groom_file.h"
 #include "groomlab/groom_session.h"
+#include "groomlab/preset_preview.h"
 #include "groomlab/presets.h"
 #include "groomlab/random.h"
 #include "test_helpers.h"
@@ -637,6 +638,21 @@ TEST(Presets, InsertingAPresetWrapsItsLookAsACompoundAfterTheNode) {
     EXPECT_THROW(insertPresetJson(graph, bare.dump(), 40.0, ""), std::runtime_error);
     EXPECT_EQ(presetNodeName("cards_mid"), "cardsMid");
     EXPECT_EQ(presetNodeName("wet"), "wet");
+}
+
+TEST(Presets, PreviewIsRepeatableAndReflectsTheLook) {
+    const auto basic = readPreset("hair_basics");
+    const auto png = presetPreviewPng(basic);
+    ASSERT_GT(png.size(), 1000u);
+    EXPECT_EQ(png.front(), 137);
+    EXPECT_EQ(png, presetPreviewPng(basic));
+    auto changed = nlohmann::json::parse(basic);
+    for (auto& node : changed["nodes"]) {
+        if (node["type"] == "HairColor") node["params"]["melanin"] = 0.01;
+    }
+    EXPECT_NE(png, presetPreviewPng(changed.dump()));
+    changed["nodes"][0]["type"] = "Script";
+    EXPECT_THROW(presetPreviewPng(changed.dump()), std::exception);
 }
 
 TEST(Presets, EveryAddOnInsertsIntoEveryBasePreset) {

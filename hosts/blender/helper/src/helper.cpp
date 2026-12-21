@@ -55,6 +55,7 @@
 #include "groomlab/instances.h"
 #include "groomlab/node_library.h"
 #include "groomlab/paths.h"
+#include "groomlab/preset_preview.h"
 #include "groomlab/presets.h"
 #include "groomlab/scales.h"
 #include "groomlab/scalp_mesh.h"
@@ -2832,6 +2833,7 @@ json Helper::run(const std::string& cmd, const json& args) {
     }
 
     // ---- Presets ----
+    if (cmd == "preview_preset") return {{"png", presetPreviewPng(readText(presetFile(args, nullptr)))}};
     if (cmd == "list_presets") {
         json presets = json::array();
         for (const PresetInfo& p : listPresets(presetDirs())) {

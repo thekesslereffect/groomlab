@@ -3155,6 +3155,7 @@ class GraphEditor(QtWidgets.QWidget):
         "node.import": lambda self: self.import_nodes(None),
         "node.openFolder": "open_nodes_folder",
         "preset.save": "save_preset",
+        "preset.preview": "preview_preset",
         "preset.apply": "load_preset",
         "preset.insert": "insert_preset",
     }
@@ -6329,6 +6330,22 @@ class GraphEditor(QtWidgets.QWidget):
         entries = [e if e == "-" else {"id": e, "value": info["name"]} for e in definitions.get("graph/presetItem")]
         widgets.fill_menu(sub, entries, definitions.binder(self.ACTIONS, self))
         return action
+
+    def preview_preset(self, name):
+        import groomlab_core
+        from groomlab import presets
+        try:
+            data = groomlab_core.preset_preview_png(json.dumps(presets.read_preset(name)))
+            image = QtGui.QPixmap()
+            if not image.loadFromData(data):
+                raise ValueError("Could not load preview")
+        except (ValueError, OSError, RuntimeError) as e:
+            self.report("preset %s: %s" % (name, e))
+            return
+        preview = QtWidgets.QMessageBox(self)
+        preview.setWindowTitle("Sample Hair - " + name)
+        preview.setIconPixmap(image)
+        preview.exec_()
 
     def insert_preset(self, name):
         """The preset's look (every node between its sources and its Output) as one Compound named
