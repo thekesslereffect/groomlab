@@ -574,8 +574,17 @@ void MainWindow::refreshStats() {
     // Zoomed into a locked photo's view (the camera kept): how far, and the key back to all of it.
     const OrbitCamera& camera = viewport_->camera();
     const QString view2D = camera.zoomed2D() ? tr("2D %1% · F whole view").arg(qRound(camera.zoom2D() * 100.0f)) : QString();
+    QStringList details;
+    const int fps = viewport_->property("redrawFps").toInt();
+    details << (fps ? tr("%1 FPS").arg(fps) : tr("— FPS"));
+    if (view && view->strands) {
+        details << tr("%1 points").arg(QLocale(QLocale::English).toString(static_cast<qulonglong>(view->strands->pointCount())));
+        const bool reduced = lastRequest_ && view->density + 1e-6f < lastRequest_->density;
+        details << (reduced ? tr("Reduced %1%") : tr("Preview %1%")).arg(view->density * 100, 0, 'f', 1);
+    }
+    if (!view2D.isEmpty()) details << view2D;
     host_->setStats(strands, lastDabMs_ > 0.0 ? lastDabMs_ : 0.0, gpu ? tr("GPU") : tr("LINES"),
-                    gpu ? theme::purple() : theme::textMuted(), guides, guidesFrom, view2D);
+                    gpu ? theme::purple() : theme::textMuted(), guides, guidesFrom, details.join(QStringLiteral(" · ")));
     const bool refining = r.lookdev() && r.lighting().quality == Quality::Refine;
     host_->setRefine(refining, r.accumulatedFrames(), std::clamp(r.lighting().refineFrames, 1, LookdevRenderer::kMaxAccumulatedFrames),
                      viewport_->lastFrameMs());

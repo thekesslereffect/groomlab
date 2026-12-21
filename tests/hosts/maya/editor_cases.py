@@ -4684,7 +4684,7 @@ class DockableWindowsTest(unittest.TestCase):
                              ["Simulate Guides (nHair)...", "Bake Simulation to Cache...", "Remove Simulation"])
             render = next(menu.MENU + "|" + i for i in cmds.menu(menu.MENU, query=True, itemArray=True)
                           if cmds.menuItem(i, query=True, label=True) == "Render")
-            self.assertEqual(entries_of("Review", parent=render), ["Density Heatmap", "Strand Count HUD", "Turntable",
+            self.assertEqual(entries_of("Review", parent=render), ["Density Heatmap", "Performance HUD", "Turntable",
                                                     "Render Turntable..."])
             for item in (menu.HEATMAP_ITEM, menu.HUD_ITEM):  # check items, their state as the menu opens
                 self.assertIn(cmds.menuItem(item, query=True, checkBox=True), (True, False))

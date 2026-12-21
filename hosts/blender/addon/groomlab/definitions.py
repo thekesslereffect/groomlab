@@ -46,6 +46,7 @@ FILES = _ui.FILES
 folder = _ui.folder
 document = _ui.document
 get = _ui.get
+RedrawRate = _ui.RedrawRate
 action = _ui.action
 label = _ui.label
 tip = _ui.tip

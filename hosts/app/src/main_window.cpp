@@ -121,7 +121,22 @@ MainWindow::MainWindow() {
     statsTimer_->setSingleShot(true);
     statsTimer_->setInterval(kStatsIdleMs);
     connect(statsTimer_, &QTimer::timeout, this, [this] { refreshStats(); });
-    connect(viewport_, &Viewport::frameDrawn, this, [this] {
+    connect(viewport_, &Viewport::frameDrawn, this, [this, clock = QElapsedTimer{}, previous = qint64(0), frames = 0]() mutable {
+        // Count completed viewport frames only. Ignore idle gaps between interactions.
+        const qint64 now = clock.isValid() ? clock.elapsed() : 0;
+        if (!clock.isValid() || now - previous > 1000) {
+            clock.start();
+            previous = frames = 0;
+            viewport_->setProperty("redrawFps", 0);
+        } else {
+            previous = now;
+            ++frames;
+            if (now >= 500) {
+                viewport_->setProperty("redrawFps", qRound(frames * 1000.0 / now));
+                clock.restart();
+                previous = frames = 0;
+            }
+        }
         scheduleStats();
         // While frames follow each other (a refine's), the timer below may wait behind them:
         // a commit evaluated lands after this frame (a posted call goes before timers).

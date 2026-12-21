@@ -152,7 +152,7 @@
     "tube.unbraid": {"label": "Unbraid", "tip": "Take the braid mark off the selected tubes: their hair is plain again (a tube under another braid stays in that one)", "icon": "shape", "hosts": ["app", "maya"]},
 
     "review.heatmap": {"label": "Density Heatmap", "tip": "Color strands by root density: blue sparse, green typical, red bunched", "checkable": true},
-    "review.hud": {"label": "Strand Count HUD", "tip": "The active groom's strand, render strand and guide counts in the viewport", "checkable": true},
+    "review.hud": {"label": "Performance HUD", "tip": "Show viewport FPS, strands, points, guides, preview density and evaluation time", "checkable": true},
     "review.turntable": {"label": "Turntable", "tip": "A camera orbiting the groom over 120 frames, with a key, fill and rim light (the viewport looks through it)",
                         "tips": {"app": "The camera turns round the groom (again: it stops)"}},
     "render.turntable": {"label": "Render Turntable...", "tip": "Render the groom going round in Arnold, in the background, for dailies", "hosts": ["maya"]},

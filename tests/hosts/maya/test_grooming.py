@@ -971,6 +971,8 @@ class GroomingTest(unittest.TestCase):
         cmds.select(self.groom)
         from groomlab import review
         self.assertIn("strands", review.hud_text())
+        self.assertIn("points", review.hud_text())
+        self.assertIn("FPS", review.hud_text())
 
         rig = groomlab.turntable(self.groom, frames=48, start=1)
         self.assertEqual(len(rig["lights"]), 3)

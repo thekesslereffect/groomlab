@@ -560,6 +560,11 @@ def check_loaders():
         spec = importlib.util.spec_from_file_location("groomlab_definitions_" + loader, path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        rate = module.RedrawRate()
+        for frame in range(31):
+            label = rate.tick(frame / 60.0)
+        if label != "60 FPS" or rate.tick(3.0) == label:
+            fail("%s: HUD redraw rate must exclude idle time" % loader)
         module._ui._doc = copy.deepcopy(cases["doc"])  # (the shared reader, engine/ui/ui_definitions.py)
         for case in cases["cases"]:
             gens = dict((name, (lambda made: lambda entry: copy.deepcopy(made))(made))

@@ -804,6 +804,7 @@ json writeStrands(Session& s, const ViewResult& view, const json& args, bool gro
     }
     arrays["attributes"] = attributes;
     result["attributesAvailable"] = available;
+    result["viewDensity"] = view.density;
     result["strandCount"] = S;
     result["pointCount"] = P;
     return arrays;

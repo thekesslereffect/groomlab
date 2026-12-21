@@ -227,7 +227,7 @@ labels, search words and number decimals come from the core (`node_catalog.h`, t
 | The hair's look (HairColor: melanin, redness, tints, specular, roughness, tilt; lobes) | the HairColor node, Create Hair Shader | present: the look card's swatches and its melanin, redness and roughness sliders edit the groom's last HairColor node (undoable, saved with the groom; the node panel has the rest); a viewport-only override lives under More settings, tagged "viewport only" |
 | Lighting presets, lights, environment, exposure, tone map, background | Review > Turntable's lights (Maya's) | present (the look card: beyond Maya's viewport) |
 | Density heatmap | Review > Density Heatmap | present (the Density color mode) |
-| Strand count HUD | Review > Strand Count HUD | present (the stats line) |
+| Performance HUD | Review > Performance HUD | present (the stats line) |
 | Turntable | Review > Turntable | present *new*: Tools > Turntable turns the camera |
 | Render turntable (Arnold batch, mp4) | Review > Render Turntable... | Maya only: Arnold's batch render (the app's Render refines in the viewport) |
 | Per-node times, card stats, errors | `groom_stats`, `card_stats`, `errors` | present *new*: the graph's ms badges; the cards panel's stats; errors as toasts |

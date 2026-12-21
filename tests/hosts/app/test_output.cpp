@@ -481,6 +481,8 @@ TEST(AppOutput, StrandCountHudToggles) {
     EXPECT_TRUE(bindings.at("review.hud").checked(nullptr));
     window.setHud(true);  // (the line said now, not after the frames stop)
     EXPECT_NE(window.overlay()->statsText().indexOf(QStringLiteral("guides")), -1) << window.overlay()->statsText().toStdString();
+    EXPECT_TRUE(window.overlay()->statsText().contains(QStringLiteral("points")));
+    EXPECT_TRUE(window.overlay()->statsText().contains(QStringLiteral("FPS")));
     bindings.at("review.hud").trigger(nullptr, false);
     EXPECT_FALSE(window.hud());
     EXPECT_FALSE(window.overlay()->statsWanted());

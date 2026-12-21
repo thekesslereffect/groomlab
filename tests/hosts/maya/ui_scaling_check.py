@@ -264,7 +264,7 @@ def main():
         _expect("Save Groom File As..." in [l for l, _, _ in sub["Groom File"]], "one groom-file block")
         render_sub = {l: children for l, children, _ in sub["Render"]}
         review = {l: kw for l, _, kw in render_sub["Review"]}
-        _expect("checkBox" in review["Density Heatmap"] and "checkBox" in review["Strand Count HUD"], "checkable")
+        _expect("checkBox" in review["Density Heatmap"] and "checkBox" in review["Performance HUD"], "checkable")
         _expect("Braid on Curves..." in [l for l, _, _ in sub["Add"]], "a dialog item ends in ...")
         studio_items = [l for l, _, _ in render_sub["Studio"]]
         _expect(studio_items[0] == "Portrait" and studio_items[-1] == "Remove Studio", "Studio: %r" % studio_items)

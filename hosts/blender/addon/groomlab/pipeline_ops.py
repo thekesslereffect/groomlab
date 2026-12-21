@@ -944,23 +944,26 @@ class GROOMLAB_OT_turntable(_Tipped, GroomOperator):
 
 
 _hud = [None]
+_hud_rates = {}
 
 
 def hud_text(context):
-    """The HUD line for the active groom (Maya's review.hud_text): strands shown, at render, guides, ms."""
+    """The current groom counts and evaluation time. Each viewport adds its own redraw rate."""
     scalp = active_groom(context)
     if scalp is None:
         return "GroomLab: no groom"
     rt = groom.runtime_if_any(scalp)
     last = rt.last if rt is not None else {}
     strands = int(last.get("strandCount") or 0)
-    density = max(float(scalp.groomlab.preview_density), 1e-6)
+    preview = float(scalp.groomlab.preview_density)
+    density = preview if last.get("viewDensity") is None else float(last["viewDensity"])
     t = context.scene.groomlab_tools
     guides = t.guide_count if tools.is_hierarchy(scalp) else \
         (len(scalp.groomlab.guides.data.curves) if scalp.groomlab.guides is not None else 0)
-    return "%s: %s strands (%s at render) | %s guides | %.0f ms" % (
-        scalp.name, format(strands, ","), format(int(round(strands / density)), ","), format(guides, ","),
-        float(last.get("milliseconds") or 0.0))
+    return "%s: %s strands (%s at render) | %s points | %s guides | %s %.1f%% | %.0f ms" % (
+        scalp.name, format(strands, ","), format(int(round(strands / max(density, 1e-6))), ","),
+        format(int(last.get("pointCount") or 0), ","), format(guides, ","),
+        "Reduced" if density < preview - 1e-6 else "Preview", density * 100, float(last.get("milliseconds") or 0.0))
 
 
 def draw_hud():
@@ -976,7 +979,14 @@ def draw_hud():
     blf.enable(0, blf.SHADOW)
     blf.shadow(0, 3, 0.0, 0.0, 0.0, 0.8)
     blf.position(0, 20 * scale, region.height - 80 * scale, 0)
-    blf.draw(0, hud_text(context))
+    import time
+    from .definitions import RedrawRate
+    key = region.as_pointer()
+    if key not in _hud_rates:
+        if len(_hud_rates) >= 32:
+            _hud_rates.clear()
+        _hud_rates[key] = RedrawRate()
+    blf.draw(0, _hud_rates[key].tick(time.monotonic()) + " | " + hud_text(context))
     blf.disable(0, blf.SHADOW)
 
 

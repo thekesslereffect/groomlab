@@ -377,7 +377,9 @@ MStatus GraphStatsCmd::doIt(const MArgList& args) {
             setResult(values);
             return MS::kSuccess;
         }
-        setResult(MString(shape->graphStatsJson().c_str()));
+        auto stats = nlohmann::json::parse(shape->graphStatsJson());
+        stats["viewDensity"] = shape->evaluatedDensity();
+        setResult(MString(stats.dump().c_str()));
         return MS::kSuccess;
     });
 }
