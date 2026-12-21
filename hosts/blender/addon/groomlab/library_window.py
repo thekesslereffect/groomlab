@@ -332,6 +332,7 @@ def _added(found, made, target, linked, both=False):
 
 def _place(context, found, target):
     _close_card()
+    state.scroll = 0.0
     placing = library.start(context, found["path"], target, changed=_redraw, ended=lambda made: _placed(found, made),
                             linked=model.linked)
     start_tool(context)
@@ -826,6 +827,11 @@ def content(layout, context):
     row, gap = layout.row, layout.gap
     x0, w = layout.x, layout.w
     placing = library.active()
+    if placing is not None:
+        # The browser cannot change the picked asset during placement. Keep the controls
+        # and Done/Cancel at the top even in a short viewport or at a large UI scale.
+        _place_card(layout, placing)
+        return
 
     # Finding.
     r = _take(layout, row)
@@ -846,7 +852,12 @@ def content(layout, context):
 
     # The pictures.
     if model.assets:
-        room = context.region.height / s - 420  # (the rest of the window, with a card open)
+        # Leave room for the size, destination and action rows. Reserving space for a
+        # nonexistent card can clip the second row of assets on high-DPI screens.
+        footer = row + 3 * gap + (18 + 18 + 8 + 10 + 8) * s
+        room = (layout.y - footer) / s - win.state.scroll
+        if model.card is not None or model.links():
+            room = min(room, context.region.height / s - 420)
         height = min(max(_Grid.height_for(w, s), GRID_MIN), GRID_MAX, max(room, 150))
         layout.add(_Grid(_take(layout, height * s, 8 * s), s))
     else:
@@ -857,9 +868,7 @@ def content(layout, context):
         _wrapped(layout, "library:emptyBody", _t(words + "About"), "emptyBody", x0, w, align="center")
         layout.space(22)
 
-    if placing is not None:
-        _place_card(layout, placing)
-    elif model.card is not None:
+    if model.card is not None:
         _save_card(layout, model.card)
 
     else:
@@ -877,7 +886,7 @@ def content(layout, context):
     # Where it goes, and whether it stays linked.
     words = definitions.label("library.linked")
     wide = uikit.text_width(words, t.font_size * s) + (t.size("switch", "width", 28) + 36) * s
-    if found is not None and placing is None:
+    if found is not None:
         target = library.target_mesh(context) if found["kind"] == "groom" else None
         where = _t("whereScalp") if found["kind"] == "scalp" else _t("whereTarget", mesh=target.name) if target else _t("whereOwn")
         r = _take(layout, 18 * s)
@@ -891,8 +900,8 @@ def content(layout, context):
     r = _take(layout, row)
     x = x0
     for action, enabled in (("saveGroom", picked_grooms(context)), ("saveScalp", picked_meshes(context))):
-        x += _button(layout, action, x, r, not enabled or placing is not None) + gap
-    _button(layout, "add", None, r, found is None or placing is not None, primary=True)
+        x += _button(layout, action, x, r, not enabled) + gap
+    _button(layout, "add", None, r, found is None, primary=True)
     if model.status:
         _wrapped(layout, "library:status", model.status, "status" if model.warning else "about", x0, w)
 
