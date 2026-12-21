@@ -77,6 +77,37 @@ class GraphEditorTest(unittest.TestCase):
     def tearDown(self):
         self.editor.deleteLater()
 
+    def test_modifier_stack_edits_the_same_graph(self):
+        editor = self.editor
+        picker = editor.editor_picker
+        self.assertTrue(picker.graph_action.isChecked())
+        picker.stack_action.trigger()
+        self.assertTrue(editor.stack_mode.isChecked())
+        self.assertEqual(picker.button.accessibleName(), "Modifier Stack")
+        self.assertFalse(picker.button.icon().isNull())
+        before = set(editor.items)
+        editor.stack_edit("add", "Curl")
+        made, = set(editor.items) - before
+        self.assertEqual(editor.stack_rows[editor.stack_list.currentRow()]["name"], made)
+        editor.stack_edit("toggle")
+        self.assertTrue(editor.stack_rows[editor.stack_list.currentRow()]["bypass"])
+        from groomlab.ui.qt import QtCore, QtWidgets
+
+        rows = editor.stack_list.model()
+        root = QtCore.QModelIndex()
+        for gap, expected in [(rows.rowCount(), rows.rowCount() - 1), (0, 0)]:
+            self.assertTrue(rows.moveRow(root, editor.stack_list.currentRow(), root, gap))
+            QtWidgets.QApplication.processEvents()
+            self.assertEqual(editor.stack_list.currentRow(), expected)
+            self.assertEqual(editor.stack_rows[expected]["name"], made)
+            self.assertTrue(editor.stack_rows[expected]["bypass"])
+        self.assertEqual(editor.model.source_of("output", "strands"), made)
+        editor.stack_edit("remove")
+        self.assertEqual(set(editor.items), before)
+        picker.graph_action.trigger()
+        self.assertEqual(picker.button.accessibleName(), "Graph Editor")
+        self.assertFalse(editor.view.isHidden())
+
     def test_shows_the_groom_graph(self):
         model = self.editor.model
         self.assertEqual(set(self.editor.items), set(model.order))
@@ -1847,6 +1878,7 @@ class GraphEditorTest(unittest.TestCase):
         self.editor.show()
         QtWidgets.QApplication.processEvents()
         name = self.editor.add_node("Clump")
+        self.assertIn("clumpColors", self.editor.items["interpolate"].toggle_rects())
         self.assertNotIn("clumpColors", self.editor.items["length"].toggle_rects())
         self.editor.set_param(name, "clumpChannel", "bigClumpId")
         cmds.setAttr(self.groom + ".strandColorMode", review.ATTRIBUTE_MODE)
@@ -2047,7 +2079,7 @@ class GraphEditorTest(unittest.TestCase):
             self.assertEqual(basics.statusTip(), info["description"])
             self.assertTrue(hair.toolTipsVisible())
             # Each preset: Apply beside Insert After Selected Node.
-            self.assertEqual([a.text() for a in basics.menu().actions()], ["Apply", "Insert After Selected Node"])
+            self.assertEqual([a.text() for a in basics.menu().actions()], ["Preview on Sample Hair...", "Replace Graph", "Add to Current Graph"])
             loose = [a for a in actions if a.data() == "my_look"]
             self.assertEqual([a.text() for a in loose], ["My look"])
             self.assertIn("Add-ons", [m.title() for m in subs])
@@ -4683,7 +4715,7 @@ class DockableWindowsTest(unittest.TestCase):
                              ["Simulate Guides (nHair)...", "Bake Simulation to Cache...", "Remove Simulation"])
             render = next(menu.MENU + "|" + i for i in cmds.menu(menu.MENU, query=True, itemArray=True)
                           if cmds.menuItem(i, query=True, label=True) == "Render")
-            self.assertEqual(entries_of("Review", parent=render), ["Density Heatmap", "Strand Count HUD", "Turntable",
+            self.assertEqual(entries_of("Review", parent=render), ["Density Heatmap", "Performance HUD", "Turntable",
                                                     "Render Turntable..."])
             for item in (menu.HEATMAP_ITEM, menu.HUD_ITEM):  # check items, their state as the menu opens
                 self.assertIn(cmds.menuItem(item, query=True, checkBox=True), (True, False))
@@ -4761,6 +4793,30 @@ class DockableWindowsTest(unittest.TestCase):
             self.assertIsNone(editor.bake_to_guides("nope", group="baked"))  # reported, not raised
         finally:
             editor.deleteLater()
+
+    def test_docked_editor_picker(self):
+        import gc
+        from groomlab.ui import graph_editor, palette
+        from groomlab.ui.qt import QtWidgets
+
+        tools = palette.show()
+        editor = graph_editor.show(self.groom)
+        try:
+            QtWidgets.QApplication.processEvents()
+            gc.collect()
+            for picker in (tools.editor_picker, editor.editor_picker):
+                self.assertEqual(picker.arrow.menu().actions(), [picker.graph_action, picker.stack_action])
+            tools.editor_picker.stack_action.trigger()
+            self.assertTrue(editor.stack_mode.isChecked())
+            self.assertTrue(editor.view.isHidden())
+            tools.editor_picker.button.click()
+            self.assertTrue(editor.stack_mode.isChecked())
+            editor.editor_picker.graph_action.trigger()
+            self.assertFalse(editor.view.isHidden())
+            self.assertTrue(tools.editor_picker.graph_action.isChecked())
+        finally:
+            editor.close()
+            tools.close()
 
     def test_a_pinned_groom_holds_the_graph_editor(self):
         from groomlab.ui import graph_editor

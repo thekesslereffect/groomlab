@@ -542,7 +542,8 @@ def evaluate_live(scalp):
     """The strands from the live stroke's guides at a fraction of the density (Maya's sculpt density)."""
     scene = groom.scene_of(scalp)
     rt = groom.ensure(scalp, scene)
-    density = 1.0 if scene.groomlab_tools.full_density else LIVE_DENSITY
+    t = scene.groomlab_tools
+    density = 0.0 if t.auto_density else 1.0 if t.full_density else LIVE_DENSITY
     try:
         groom.evaluate(scalp, rt, "preview", sculptDensity=density,
                        sculptSegments=int(scene.groomlab_tools.sculpt_segments))

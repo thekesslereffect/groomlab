@@ -673,6 +673,10 @@ void LookEngine::putFields(const LookFields& fields, const std::vector<StagePara
     if (fields.serial && fields.serial == fieldSerial_ && fieldLayout_.size() == fields.stages.size() * kFieldSlots * 2) return;
     std::vector<std::uint32_t> layout(fields.stages.size() * kFieldSlots * 2, 0);
     std::vector<float> values;
+    // CPU stage views can have one per-point map (the first field). Reserve its address
+    // range in the layout without packing a full zero-padded copy into values.
+    const FieldFloats* compact = nullptr;
+    std::size_t prefix = 0;
     // The fields the GPU makes per strand (FieldCS): their programs, per-strand values and core
     // strands, one buffer of words.
     std::vector<std::uint32_t> programs;
@@ -684,10 +688,16 @@ void LookEngine::putFields(const LookFields& fields, const std::vector<StagePara
             const std::size_t strands = k < stages.size() ? stageStrands(stages[k]) : strandCount_;
             const std::size_t points = k < stages.size() ? stagePoints(stages[k]) : pointCount_;
             const std::size_t want = f.mode == FieldValues::kPerPoint ? points : f.mode == FieldValues::kPerStrand ? strands : 0;
+            if (view_ && k == 0 && i == 0 && f.mode == FieldValues::kPerPoint && f.values.size() < want) {
+                compact = &f.values;
+                prefix = want;
+                layout[0] = FieldValues::kPerPoint;
+                continue;
+            }
             if (f.values.size() != want) throw std::runtime_error("GPU preview: mapped values read from other strands than the base");
             layout[(k * kFieldSlots + i) * 2] = static_cast<std::uint32_t>(f.mode);
-            if (values.size() >= kFieldOffsetLimit) throw std::runtime_error("GPU preview: too many mapped values");
-            layout[(k * kFieldSlots + i) * 2 + 1] = static_cast<std::uint32_t>(values.size());
+            if (prefix + values.size() >= kFieldOffsetLimit) throw std::runtime_error("GPU preview: too many mapped values");
+            layout[(k * kFieldSlots + i) * 2 + 1] = static_cast<std::uint32_t>(prefix + values.size());
             values.insert(values.end(), f.values.begin(), f.values.end());
             if (const FieldProgram* p = f.program.get()) {
                 if (f.mode != FieldValues::kPerStrand || p->statics.size() != strands * p->slotCount) {
@@ -727,8 +737,8 @@ void LookEngine::putFields(const LookFields& fields, const std::vector<StagePara
         bool any = false;
         for (std::size_t i = kDirectFields; i < static_cast<std::size_t>(kMappedFields); ++i) any = any || layout[(k * kFieldSlots + i) * 2] != 0;
         if (!any) continue;
-        if (values.size() + kMappedFields >= kFieldOffsetLimit) throw std::runtime_error("GPU preview: too many mapped values");
-        fieldTables_[k] = static_cast<std::uint32_t>(values.size()) + 1u;
+        if (prefix + values.size() + kMappedFields >= kFieldOffsetLimit) throw std::runtime_error("GPU preview: too many mapped values");
+        fieldTables_[k] = static_cast<std::uint32_t>(prefix + values.size()) + 1u;
         for (std::size_t i = kDirectFields; i < static_cast<std::size_t>(kMappedFields); ++i) {
             const std::size_t at = (k * kFieldSlots + i) * 2;
             const std::uint32_t word = (layout[at] << 30) | layout[at + 1];
@@ -743,16 +753,29 @@ void LookEngine::putFields(const LookFields& fields, const std::vector<StagePara
     }
     // None mapped, as the buffer holds: nothing to write (a write may wait on what the GPU still
     // has to do with the buffer).
-    if (values.empty() && layout == fieldLayout_ && fieldsEmpty_ && has(kFields)) {
+    if (!compact && values.empty() && layout == fieldLayout_ && fieldsEmpty_ && has(kFields)) {
         fieldSerial_ = fields.serial;
         return;
     }
-    fieldsEmpty_ = values.empty();
-    if (values.empty()) values.push_back(0.0f);
-    write(kFields, values.data(), values.size() * 4, true);  // (FieldCS writes the values it makes)
+    fieldsEmpty_ = !compact && values.empty();
+    if (compact) {
+        auto* dst = static_cast<float*>(writable(kFields, (prefix + values.size()) * sizeof(float)));
+        std::size_t offset = 0;
+        for (const auto strand : *view_) {
+            const auto n = base_->strandPointCount(strand);
+            if (offset + n > compact->size()) throw std::runtime_error("Incomplete field for strand view");
+            if (n) std::copy_n(compact->data() + offset, n, dst + base_->strandBegin(strand));
+            offset += n;
+        }
+        if (offset != compact->size()) throw std::runtime_error("Field does not match strand view");
+        std::copy(values.begin(), values.end(), dst + prefix);
+    } else {
+        if (values.empty()) values.push_back(0.0f);
+        write(kFields, values.data(), values.size() * 4, true);  // (FieldCS writes the values it makes)
+    }
     fieldLayout_ = std::move(layout);
     fieldSerial_ = fields.serial;
-    fieldMegabytes_ = static_cast<double>(values.size() * 4) / 1e6;
+    fieldMegabytes_ = static_cast<double>(((compact ? compact->size() : 0) + values.size()) * 4) / 1e6;
     runUploadMegabytes_ += fieldMegabytes_;
 }
 

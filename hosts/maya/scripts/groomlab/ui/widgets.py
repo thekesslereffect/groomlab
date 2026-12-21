@@ -930,6 +930,65 @@ def tool_icon(name, t=None, size=48):
     return result
 
 
+class EditorPicker(QtWidgets.QWidget):
+    """The current editor and its dropdown. In Groom Tools, click the icon to reopen it."""
+
+    requested = QtCore.Signal(bool)
+
+    def __init__(self, launcher=False):
+        super().__init__()
+        from groomlab.ui import definitions, theme
+        spec = definitions.get("graph/modifierStack")
+        box = QtWidgets.QHBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
+        self.button = glyph_button("graphLine")
+        self.button.setIconSize(QtCore.QSize(theme.px(20), theme.px(20)))
+        self.button.setFixedSize(theme.px(26), theme.px(26))
+        box.addWidget(self.button)
+        self.arrow = glyph_button("chevronDown", spec["choose"])
+        self.menu = QtWidgets.QMenu(self.arrow)
+        self.arrow.setMenu(self.menu)
+        self.arrow.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.arrow.setAccessibleName(spec["choose"])
+        self.arrow.setFixedWidth(theme.px(14))
+        self.arrow.setIconSize(QtCore.QSize(theme.px(10), theme.px(10)))
+        self.arrow.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0px; }")
+        box.addWidget(self.arrow)
+        # Keep the active view on the picker itself. Maya may clear a menu
+        # when docking a toolbar, which deletes actions owned by the menu.
+        self.group = qt.QActionGroup(self)
+        self.graph_action = qt.QAction(definitions.action("graph.open")["label"], self)
+        self.stack_action = qt.QAction(spec["title"], self)
+        for action in (self.graph_action, self.stack_action):
+            action.setCheckable(True)
+            self.group.addAction(action)
+            self.menu.addAction(action)
+        self.graph_action.setChecked(True)
+        self.stack_action.toggled.connect(self.sync)
+        self.group.triggered.connect(lambda action: self.requested.emit(action == self.stack_action))
+        if launcher:
+            self.button.clicked.connect(lambda: self.requested.emit(self.stack_action.isChecked()))
+        else:
+            self.button.setMenu(self.menu)
+            self.button.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+            self.button.setStyleSheet(self.arrow.styleSheet())
+        self.sync()
+
+    def set_stack(self, on):
+        (self.stack_action if on else self.graph_action).setChecked(True)
+
+    def sync(self):
+        self.graph_action.setIcon(glyph("graphLine"))
+        self.stack_action.setIcon(glyph("layers"))
+        on = self.stack_action.isChecked()
+        action = self.stack_action if on else self.graph_action
+        self.button.glyph = "layers" if on else "graphLine"
+        self.button.setIcon(action.icon())
+        self.button.setAccessibleName(action.text())
+        self.button.setToolTip(action.text())
+
+
 def glyph_button(name, tip="", slot=None, checkable=False, menu=None):
     """A small borderless button showing a line glyph (GLYPHS; it follows the theme's text color):
     the Groom Tools' header and list actions. `slot` runs on a click; `menu` opens instead."""

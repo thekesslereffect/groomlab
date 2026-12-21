@@ -165,6 +165,23 @@ class GraphEditorTest(unittest.TestCase):
         self.assertEqual(tool_ops.shortcuts(), list(tool_ops.SHORTCUTS))  # the fallback matches the helper's
         self.assertGreater(groom.runtime(self.head).last["strandCount"], 100)
 
+    def test_1b_modifier_stack(self):
+        before = {n.name for n in self.head.groomlab.nodes}
+        graph.edit_stack(self.head, "add", "", "Curl")
+        made, = {n.name for n in self.head.groomlab.nodes} - before
+        self.assertEqual(self.head.groomlab.params_node, made)
+        graph.edit_stack(self.head, "toggle", made, "")
+        rows = graph.modifier_stack(self.head)["rows"]
+        self.assertTrue(next(row for row in rows if row["name"] == made)["bypass"])
+        for index in (-1, 0):
+            graph.edit_stack(self.head, "move", made, "", target=rows[index]["name"])
+            rows = graph.modifier_stack(self.head)["rows"]
+            self.assertEqual(rows[index]["name"], made)
+            self.assertTrue(rows[index]["bypass"])
+            self.assertEqual(self.head.groomlab.params_node, made)
+        graph.edit_stack(self.head, "remove", made, "")
+        self.assertEqual({n.name for n in self.head.groomlab.nodes}, before)
+
     def test_2_edits_in_the_tree(self):
         head, tree = self.head, self.tree()
         rt = groom.runtime(head)
@@ -526,9 +543,10 @@ class GraphEditorTest(unittest.TestCase):
         hair = next(k for k, (label, _) in gu._submenus.items() if label == "Hair")
         first = gu._submenus[hair][1][0]  # a preset: Apply, Insert After Selected Node
         self.assertEqual(first[0], "menu")
-        self.assertEqual([(e[1], e[2], e[3]["mode"]) for e in gu._submenus[first[2]][1]],
-                         [("Apply", "groomlab.graph_preset", "APPLY"),
-                          ("Insert After Selected Node", "groomlab.graph_preset", "INSERT")])
+        self.assertEqual([(e[1], e[2], e[3].get("mode")) for e in gu._submenus[first[2]][1]],
+                         [("Preview on Sample Hair...", "groomlab.graph_preview_preset", None),
+                          ("Replace Graph", "groomlab.graph_preset", "APPLY"),
+                          ("Add to Current Graph", "groomlab.graph_preset", "INSERT")])
         tip = ge.GROOMLAB_OT_graph_preset.description(bpy.context, type("P", (), {"name": "frizz", "mode": "INSERT"}))
         self.assertIn("Compound", tip)
         self.assertTrue(tip.startswith((ge.preset_info("frizz").get("description") or "frizz").rstrip(".")))
@@ -847,6 +865,10 @@ class GraphEditorTest(unittest.TestCase):
         settle(head)
         d = head.groomlab_tools
         d.strand_color = "random"
+        self.assertEqual(bpy.ops.groomlab.graph_clump_colors(node="interpolate"), {"FINISHED"})
+        self.assertEqual(d.strand_color_source, "guideRegions@interpolate")
+        self.assertEqual(bpy.ops.groomlab.graph_clump_colors(node="interpolate"), {"FINISHED"})
+        self.assertEqual(d.strand_color, "random")
         self.assertFalse(gt.clump_colored(head, node_of(self.tree(), made)))
         self.assertEqual(bpy.ops.groomlab.graph_clump_colors(node=made), {"FINISHED"})
         # Its own clumps, named ("<channel>@<node>", #77).
@@ -1198,8 +1220,8 @@ class GraphEditorTest(unittest.TestCase):
             gx, gy = gt.get_location(node)
             self.assertAlmostEqual(x, ox + gx * g.k, 3)
             self.assertAlmostEqual(y + h, oy + gy * g.k, 3)  # (the location is the card's top left)
-            # (A button wider: a Clump's Clump Colors, a Braid's or a guide node's Show Tubes, as the app's.)
-            own = node.gl_type == "Clump" or gt.shows_tubes(node)
+            # Leave one more button for Clump Colors, Guide Regions or Show Tubes.
+            own = node.gl_type in ("Clump", "Interpolate") or gt.shows_tubes(node)
             self.assertAlmostEqual(w, (canvas.NODE_W + (canvas.CLUMP_W if own else 0.0)) * g.k, 3)
             rows = max(len(box.inputs), len(box.outputs), 1) + (1 if box.type_row else 0)
             self.assertAlmostEqual(h, (canvas.HEADER + 2 * canvas.PAD + rows * canvas.ROW) * g.k, 3)

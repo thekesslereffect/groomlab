@@ -11,8 +11,7 @@ description: Create a groom on a scalp mesh, place and comb guides, generate chi
 
 Select the scalp mesh and choose **GroomLab > Create Groom from Selection**.
 
-No mesh yet? **GroomLab > Add Sample Mesh** (or the button under Create Groom from Selection in
-Groom Tools) adds **Nika** (a head and shoulders), **Manny** (a head), a sitting **wolf** or
+No mesh yet? **GroomLab > Add Sample Mesh** (or **Try a Sample** in Groom Tools) adds **Nika** (a head and shoulders), **Manny** (a head), a sitting **wolf** or
 **Buddy**, a posable cartoon character rig, already selected. Buddy's body is selected: groom it, then
 pose the rig with its controls (head_CTL, the arms, the fingers...) and the hair follows (see
 [Follow the scalp](/docs/motion-and-simulation#follow-the-scalp)). All are free to use, commercially
@@ -22,25 +21,33 @@ too, with credit: "Nika head by Nick Rutlinh (GroomLab), CC BY 4.0", "Manny head
 
 This creates a groom node with a default graph, scaled to the scalp's size:
 <Node type="Scalp" /> → <Node type="Scatter" /> → <Node type="Interpolate" /> ← <Node type="Guides" /> → <Node type="Length" /> → <Node type="Noise" /> → <Node type="HairColor" /> → <Node type="Width" /> → <Node type="Resample" /> → <Node type="Output" />.
-The viewport draws 10% of the strands (`previewDensity`). The preview is a subset of the render
-strands, not a separate low-density groom, so clumps and curls look the same at any preview
-density.
+The viewport uses a subset of the render strands. Adjust **Preview Density** to show fewer or more
+strands. The point budget can also limit how many you see.
 
 </Step>
 <Step>
 
 ### Open the Groom Tools
 
-**GroomLab > Groom Tools** docks beside the viewport. The **Tools** tab lists the brushes as
-icons; the active brush's settings are shown below the tabs.
+**GroomLab > Groom Tools** docks beside the viewport. The **Tools** tab shows the full brush
+catalog grouped by task. Select a brush to see its settings below the grid.
 
 </Step>
 <Step>
 
 ### Place guides
 
-Pick **Place** and click on the scalp, or drag to place several. A new guide takes the shape of
-the guides near it, and the strands update as you work.
+Pick **Place** and hover over the scalp. A light blue guide shows what a click will place,
+including the shape it takes from nearby guides. With symmetry on you can see both sides.
+Click to place one guide or drag to place several.
+
+In a new groom the first guide shapes hair across the scalp. Place a second guide to share
+the area. Click **Guide Regions** on Interpolate in the Graph Editor to see which guide has
+the most influence on each strand. Click again to restore the colors.
+
+**Where should hair grow?** Start with selected scalp faces for a patch, or choose **Paint >
++ New Map > for a setting > Density** and hold Ctrl while painting to remove hair. **Erase**
+removes guides, so nearby guides can still shape hair there.
 
 </Step>
 <Step>
@@ -48,9 +55,13 @@ the guides near it, and the strands update as you work.
 ### Shape them
 
 Shape the guides with **Comb**, then refine them with Smooth, Lift, Swing, Attract
-and the other shaping brushes. **Stretch** lets Comb change guide length. Hold **B**
-(radius) or **M** (strength) and drag to resize the brush. Shift+drag over guides to select
-them (all other guides freeze); Ctrl does the brush's opposite (Length shortens, Lift lays down). See [Guides & brushes](/docs/guides-and-brushes).
+and the other shaping brushes. **Stretch** lets Comb change guide length. Middle-drag changes
+the brush radius. Shift+middle-drag changes its strength. With GroomLab hotkeys installed,
+**B** and **M** plus drag do the same.
+
+**Shift+drag smooths.** With Comb, **Ctrl+Shift+drag** selects guides and freezes the rest.
+Ctrl+Shift+drag over empty space to unfreeze all. Ctrl alone does the brush's opposite
+(Length shortens, Lift lays down). See [Guides & brushes](/docs/guides-and-brushes).
 
 </Step>
 <Step>

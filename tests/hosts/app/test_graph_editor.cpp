@@ -356,6 +356,12 @@ TEST(AppGraphEditor, AClumpsClumpColorsButtonColorsByItsClumps) {
     graph->refresh();
     QCoreApplication::processEvents();
     ASSERT_TRUE(w.window.setDisplayText(QStringLiteral("colorMode=random")));
+    const auto interpolate = nodeOf(*doc, "Interpolate");
+    ASSERT_FALSE(interpolate.empty());
+    emit graph->clumpColorsToggled(interpolate);
+    EXPECT_TRUE(graph->clumpColored(interpolate));
+    emit graph->clumpColorsToggled(interpolate);
+    EXPECT_FALSE(graph->clumpColored(interpolate));
     const QRectF card = graph->nodeRect(clump);
     const qreal scale = graph->viewScale();
     const QPointF button(card.right() - 86.0 * scale, card.top() + 14.0 * scale);

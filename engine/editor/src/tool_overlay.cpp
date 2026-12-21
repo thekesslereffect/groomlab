@@ -81,6 +81,9 @@ BrushOverlay brushOverlay(BrushTool& tool, StrokeHost* host, const ToolView& vie
             lines.clear();
         }
         for (const std::vector<Vec3f>& line : lines) appendColoredLine(out.lines, line, brushHoverColor(s));
+        if (s.tool == Tool::Place) {
+            for (std::size_t i = 3; i < out.lines.colors.size(); i += 4) out.lines.colors[i] = 0.65f;
+        }
     }
     const MeshPtr scalp = host ? host->scalp() : nullptr;
     // Symmetry on: the scalp's line of symmetry in red.

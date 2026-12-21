@@ -797,6 +797,33 @@ TEST(Stroke, CloneLeavesFrozenGuidesAndReplaces) {
     EXPECT_THROW(scriptedStroke(*g.host, s, {from, from}), std::invalid_argument);
 }
 
+TEST(Stroke, PlaceHoverMatchesNeighborsAndMirrorWithoutEditing) {
+    for (const int axis : {-1, 0}) {
+        Groom groom(24);
+        const ToolView view = frontView();
+        BrushTool tool;
+        tool.settings.setMode("place");
+        tool.settings.place.matchNeighbors = true;
+        tool.settings.brush.mirrorAxis = axis;
+        const auto before = groom.session->authoredHierarchy()->guides().size();
+        float x = 0, y = 0;
+        view.project(Vec3f(0.2f, 0.6f, 0.77f).normalized(), x, y);
+        x = std::round(x);
+        y = std::round(y);
+        const auto preview = tool.affectedLines(*groom.host, view, x, y);
+        ASSERT_EQ(preview.size(), axis < 0 ? 1u : 2u);
+        ASSERT_EQ(groom.session->authoredHierarchy()->guides().size(), before);
+        ASSERT_TRUE(tool.stroke(*groom.host, view, {{x, y}}));
+        const auto placed = groom.session->authoredHierarchy();
+        ASSERT_EQ(placed->guides().size(), before + preview.size());
+        for (std::size_t i = 0; i < preview.size(); ++i) {
+            const auto& points = placed->guides()[before + i].points;
+            ASSERT_EQ(points.size(), preview[i].size());
+            for (std::size_t j = 0; j < points.size(); ++j) EXPECT_LT((points[j] - preview[i][j]).length(), 1e-6f);
+        }
+    }
+}
+
 TEST(Stroke, PlaceDrawPartAndFlowTools) {
     Groom g(10);
     const ToolView view = frontView();
@@ -806,8 +833,15 @@ TEST(Stroke, PlaceDrawPartAndFlowTools) {
     tool.settings.place.matchNeighbors = false;
     float x = 0, y = 0;
     view.project(Vec3f(0.2f, 0.6f, 0.77f).normalized(), x, y);
+    EXPECT_TRUE(tool.affectedLines(*g.host, view, -1000, -1000).empty());
+    const auto ghost = tool.affectedLines(*g.host, view, std::round(x), std::round(y));
+    ASSERT_EQ(ghost.size(), 1u);
+    EXPECT_EQ(g.session->authoredHierarchy()->guides().size(), guides);
     ASSERT_TRUE(tool.stroke(*g.host, view, {{std::round(x), std::round(y)}}));
     EXPECT_EQ(g.session->authoredHierarchy()->guides().size(), guides + 1);
+    const auto placed = g.session->authoredHierarchy()->guides().back().points;
+    ASSERT_EQ(ghost.front().size(), placed.size());
+    for (std::size_t i = 0; i < placed.size(); ++i) EXPECT_LT((placed[i] - ghost.front()[i]).length(), 1e-6f);
     // A part drawn across the scalp, erased again with Ctrl.
     tool.settings.setMode("part");
     tool.settings.partName = "crown";

@@ -273,7 +273,7 @@ class Graph(object):
     def _box(self, node):
         ins = [s for s in node.inputs if s.enabled and not s.hide]
         outs = [s for s in node.outputs if s.enabled and not s.hide]
-        clump = node.gl_type == "Clump"
+        clump = node.gl_type in ("Clump", "Interpolate")
         braid = not clump and graph_tree.shows_tubes(node)
         on_scalp = not clump and not braid and graph_tree.shows_on_scalp(node)
         label = graph_tree.label_of(node.gl_type)

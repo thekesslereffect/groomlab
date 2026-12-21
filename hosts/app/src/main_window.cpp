@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "main_window.h"
+#include "groomlab/modifier_stack.h"
 
 #include "agent_link.h"
 
@@ -121,7 +122,22 @@ MainWindow::MainWindow() {
     statsTimer_->setSingleShot(true);
     statsTimer_->setInterval(kStatsIdleMs);
     connect(statsTimer_, &QTimer::timeout, this, [this] { refreshStats(); });
-    connect(viewport_, &Viewport::frameDrawn, this, [this] {
+    connect(viewport_, &Viewport::frameDrawn, this, [this, clock = QElapsedTimer{}, previous = qint64(0), frames = 0]() mutable {
+        // Count completed viewport frames only. Ignore idle gaps between interactions.
+        const qint64 now = clock.isValid() ? clock.elapsed() : 0;
+        if (!clock.isValid() || now - previous > 1000) {
+            clock.start();
+            previous = frames = 0;
+            viewport_->setProperty("redrawFps", 0);
+        } else {
+            previous = now;
+            ++frames;
+            if (now >= 500) {
+                viewport_->setProperty("redrawFps", qRound(frames * 1000.0 / now));
+                clock.restart();
+                previous = frames = 0;
+            }
+        }
         scheduleStats();
         // While frames follow each other (a refine's), the timer below may wait behind them:
         // a commit evaluated lands after this frame (a posted call goes before timers).
@@ -591,7 +607,37 @@ void MainWindow::refreshNodes() {
     nodes_->blockSignals(true);
     nodes_->clear();
     int select = -1;
-    if (document_) {
+    modifierHint_->hide();
+    if (modifierMode_->isChecked()) {
+        const auto& spec = ui::Definitions::shipped().get("graph/modifierStack");
+        addEffect_->setEnabled(false);
+        try {
+            if (document_) {
+                const auto stack = nlohmann::json::parse(modifierStackJson(document_->viewGraph().dump()));
+                addEffect_->setEnabled(stack.at("canAdd").get<bool>());
+                for (const auto& row : stack.at("rows")) {
+                    const auto name = row.at("name").get<std::string>();
+                    const bool bypass = row.at("bypass").get<bool>();
+                    auto* item = new QListWidgetItem(QString::fromStdString(nodeLabel(row.at("type").get<std::string>()) + "  ·  " + name)
+                                                     + (bypass ? tr("  bypassed") : QString()), nodes_);
+                    item->setData(Qt::UserRole, QString::fromStdString(name));
+                    item->setData(Qt::UserRole + 1, row.at("up").get<bool>());
+                    item->setData(Qt::UserRole + 2, row.at("down").get<bool>());
+                    item->setData(Qt::UserRole + 3, bypass);
+                    item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
+                    item->setToolTip(QString::fromStdString(spec.at("move").get<std::string>()));
+                    if (QString::fromStdString(name) == current) select = nodes_->count() - 1;
+                }
+                const bool partial = stack.at("partial").get<bool>();
+                modifierHint_->setText(QString::fromStdString(spec.at(partial ? "partial" : "empty").get<std::string>()));
+                modifierHint_->setVisible(partial || !nodes_->count());
+                if (select < 0 && nodes_->count()) select = 0;
+            }
+        } catch (const std::exception&) {
+            modifierHint_->setText(QString::fromStdString(spec.at("partial").get<std::string>()));
+            modifierHint_->show();
+        }
+    } else if (document_) {
         for (const GroomDocument::NodeInfo& node : document_->nodes()) {
             // The type by its label ("Linked Groom" for a Reference node), as every host shows it.
             auto* item = new QListWidgetItem(QString::fromStdString(node.name + "  (" + nodeLabel(node.type) + ")") +
@@ -603,6 +649,12 @@ void MainWindow::refreshNodes() {
     }
     nodes_->blockSignals(false);
     if (select >= 0) nodes_->setCurrentRow(select);
+    else if (modifierMode_->isChecked()) {
+        params_->showNode({});
+        for (auto* button : modifierActions_->findChildren<QToolButton*>()) {
+            if (button != addEffect_) button->setEnabled(false);
+        }
+    }
 }
 
 void MainWindow::refreshUndoActions() {

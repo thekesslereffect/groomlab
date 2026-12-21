@@ -145,6 +145,19 @@ constexpr float kReferenceStep = 1.0f / 96.0f;
 // Real hair (SimSettings::realHair): its torsional stiffness against its bending, GJ / EI
 // (G about E / 2.6 for keratin, J = 2 I for a round fibre).
 constexpr float kRealTwistShare = 0.77f;
+
+// Area held fixed: Ix/Iround = b/a, Iy/Iround = a/b, and the elliptical
+// torsion constant relative to the circle is 2ab/(a²+b²).
+float twistRatio(float aspect) { return 2.0f / (aspect + 1.0f / aspect); }
+
+// Decompose the velocity relative to the air. The decay is exponential in
+// time in both directions, including for the per-point drag and mass maps.
+Vec3f airDecay(const Vec3f& relative, const Vec3f& tangent, float decay, float directional) {
+    const Vec3f across = relative * decay;
+    if (directional <= 0.0f || decay == 1.0f) return across;
+    const float along = pm::pow(decay, 1.0f - 0.75f * directional);
+    return across + tangent * ((along - decay) * tangent.dot(relative));
+}
 // The length of hair point j (of n, from b) stands for: half of each segment it ends (the tip: half
 // its own); the root its first segment's half.
 float realPointLength(const std::vector<float>& lengths, std::size_t b, std::size_t n, std::size_t j) {
@@ -448,6 +461,7 @@ struct RodSegment {
     float w = 0.0f;        // its tip point's inverse mass (0: held)
     float W = 0.0f;        // its orientation's inverse inertia (per radian)
     float stretch = 0.0f;  // the stretch row's compliance, along the segment (0: rigid)
+    float bendY = -1.0f;
     float bend = -1.0f;    // the bend rows' compliance (negative: none)
     float twist = -1.0f;   // the twist row's
 };
@@ -518,7 +532,7 @@ Q4 rodTarget(std::size_t j, const Q4* q, const Q4& rootRot, const Q4* rest) {
 
 // One segment's settings for a substep over the lanes (RodSegment's).
 struct RodSegment4 {
-    F4 length, w, W, stretch, bend, twist;
+    F4 length, w, W, stretch, bend, bendY, twist;
 };
 
 // Four guides' solve (one per thread): their inputs side by side, the system factored for a
@@ -594,7 +608,7 @@ void rodFactor(std::size_t n, const Q4& rootRot, RodWork& work) {
             d.m[2][3 + k] = d.m[3 + k][2] = t.z;
         }
         const F4 turn = all(0.25f) * (s.W + WBefore);
-        const F4 comp[3] = {s.bend, s.bend, s.twist};
+        const F4 comp[3] = {s.bend, s.bendY, s.twist};
         for (int r = 0; r < 3; ++r) {
             for (int c = 0; c < 3; ++c) d.m[3 + r][3 + c] = r == c ? turn + maxOf(zero, comp[r]) : zero;
         }
@@ -676,7 +690,7 @@ void rodIteration(std::size_t n, const Q4& rootRot, RodWork& work) {
         g[1] = select(has, g1, zero);
         g[2] = select(has, g2, zero);
         g[3] = select(has, mask[3] * (-c.x - s.bend * lam[3]), zero);
-        g[4] = select(has, mask[4] * (-c.y - s.bend * lam[4]), zero);
+        g[4] = select(has, mask[4] * (-c.y - s.bendY * lam[4]), zero);
         g[5] = select(has, mask[5] * (-c.z - s.twist * lam[5]), zero);
         if (j > 1) {
             const Block6& ub = work.u[j - 1];
@@ -778,6 +792,7 @@ void rodSolve(std::size_t n, const RodLane* lanes, int count, int iterations, Ro
         s.w = f4Of([j](const RodLane& r) { return r.seg[j].w; });
         s.W = f4Of([j](const RodLane& r) { return r.seg[j].W; });
         s.stretch = f4Of([j](const RodLane& r) { return r.seg[j].stretch; });
+        s.bendY = f4Of([j](const RodLane& r) { return r.seg[j].bendY; });
         s.bend = f4Of([j](const RodLane& r) { return r.seg[j].bend; });
         s.twist = f4Of([j](const RodLane& r) { return r.seg[j].twist; });
     }
@@ -842,6 +857,8 @@ SimSettings SimSettings::fromParams(const ParamSet& p, int nodeVersion) {
     s.twist = f("twist", s.twist);
     s.damping = f("damping", s.damping);
     s.drag = f("drag", s.drag);
+    s.directionalDrag = std::clamp(static_cast<float>(p.getDouble("directionalDrag")), 0.0f, 1.0f);
+    if (p.has("fiberAspect")) s.fiberAspect = std::clamp(static_cast<float>(p.getDouble("fiberAspect")), 0.25f, 4.0f);
     s.gravity = f("gravity", s.gravity);
     s.gravityDirection = p.getVec3("gravityDirection", s.gravityDirection);
     const std::string underGravity = p.getString("groomedUnderGravity", "preload");
@@ -914,6 +931,8 @@ std::uint64_t SimSettings::hash() const {
                           windFrequency, inertia, collisionOffset, friction, repulsion, repulsionRadius}) {
         h = hashFloat(h, v);
     }
+    if (directionalDrag > 0.0f) h = hashFloat(hashCombine(h, 0xB146), directionalDrag);
+    if (realHair && fiberAspect != 1.0f) h = hashFloat(hashCombine(h, 0xB147), fiberAspect);
     h = hashCombine(h, rootStiffnessProfile.straight ? 1 : 0);
     for (const auto& [t, v] : rootStiffnessProfile.keys) h = hashFloat(hashFloat(h, t), v);
     h = hashCombine(h, collideScalp ? 1 : 0);
@@ -1186,9 +1205,11 @@ struct GuideSolver::Impl {
         // Real hair: each segment's rows from EI over its length (bendC and twistC per segment,
         // l^3 / EI: realSegmentC), each point's mass the hair beside it.
         const float ei = s.realHair ? s.realBending() : 0.0f;
+        const float aspect = s.realHair ? s.fiberAspect : 1.0f;
         auto segmentC = [&](float l, float stiffnessShare) { return l * l * l / (ei * stiffnessShare); };
         auto turnFor = [&](const Vec3f& t, float l2, float bendC, float twistC) {
-            const Vec3f a{bendC / (4.0f * l2), bendC / (4.0f * l2), twistC / (4.0f * l2)};
+            const Vec3f a{bendC * aspect / (4.0f * l2), (bendC / aspect) / (4.0f * l2),
+                          (twistC / twistRatio(aspect)) / (4.0f * l2)};
             Vec3f r{};
             for (int k = 0; k < 4; ++k) {
                 const Vec3f there = rotate(conj(turnOfHalfAngle(r)), t);  // in the rest turn's frame
@@ -1205,6 +1226,7 @@ struct GuideSolver::Impl {
             thread_local std::vector<Vec3f> torques;
             torques.assign(n, Vec3f{});
             Vec3f moment{};  // the points beyond, weighted: sum of m p
+            Vec3f force{}, torque{};
             float weight = 0.0f, most = 0.0f, buckle = 0.0f;
             for (std::size_t j = n; j-- > 1;) {
                 const std::size_t i = b + j;
@@ -1212,12 +1234,20 @@ struct GuideSolver::Impl {
                 moment += x[i] * pointMass;
                 weight += pointMass;
                 const Vec3f arm = moment - x[i - 1] * weight;
-                torques[j] = rotate(conj(q[i]), arm.cross(g));  // in the segment's frame (z along it)
+                if (s.directionalDrag > 0.0f) {
+                    const Vec3f tangent = rotate(q[i], {0, 0, 1});
+                    const float decay = pm::exp(-10.0f * s.drag * h / std::max(1e-3f, s.mass));
+                    force += airDecay(gravity, tangent, decay, s.directionalDrag) * (pointMass * pm::exp(-20.0f * s.damping * h));
+                    torque += (x[i] - x[i - 1]).cross(force);
+                    torques[j] = rotate(conj(q[i]), torque);
+                } else {
+                    torques[j] = rotate(conj(q[i]), arm.cross(g));
+                }
                 const float l2 = std::max(prev.lengths[i] * prev.lengths[i], 1e-8f);
                 const float bc = s.realHair ? segmentC(prev.lengths[i], 1.0f) : bendC;
                 const float tc = s.realHair ? segmentC(prev.lengths[i], kRealTwistShare) : twistC;
                 most = std::max(most, 2.0f * turnFor(torques[j], l2, bc, tc).length());  // the turn's angle
-                buckle = std::max(buckle, -arm.dot(g) * bc / l2);
+                buckle = std::max(buckle, -arm.dot(g) * bc * std::max(aspect, 1.0f / aspect) / l2);
             }
             float share = most > kMostPreload ? kMostPreload / most : 1.0f;
             if (buckle > kMostBuckle) share = std::min(share, kMostBuckle / buckle);
@@ -1689,6 +1719,10 @@ void GuideSolver::Impl::solve(const SimInputs& in, int frames, const std::functi
                 continue;
             }
             const float dragHere = custom ? ps.drag[i] : dragFactor;
+            auto inAirAt = [&](const Vec3f& velocity) {
+                if (s.directionalDrag <= 0.0f) return air + (velocity - air) * dragHere;
+                return air + airDecay(velocity - air, rotate(q[i], {0, 0, 1}), dragHere, s.directionalDrag);
+            };
             const float dampHere = custom ? ps.damp[i] : dampFactor;
             Vec3f vel;
             if (wetting) {
@@ -1698,12 +1732,12 @@ void GuideSolver::Impl::solve(const SimInputs& in, int frames, const std::functi
                 const float heavier = s.wetHeavier * s.wetWeight;
                 vel = restGravity.empty() ? v[i] + gravity * (h * (1.0f + heavier * wet[i] * (1.0f - u))) + lift * (h * u)
                                           : v[i] + pull * h + gravity * (h * heavier * wet[i] * (1.0f - u)) + lift * (h * u);
-                const Vec3f inAir = air + (vel - air) * dragHere;
+                const Vec3f inAir = inAirAt(vel);
                 const Vec3f inWater = flow + (vel - flow) * waterDragFactor;
                 vel = inAir + (inWater - inAir) * u;
             } else {
                 vel = v[i] + pull * h;
-                vel = air + (vel - air) * dragHere;
+                vel = inAirAt(vel);
             }
             vel = rootVelocity + (vel - rootVelocity) * dampHere;
             p[j] = x[i] + vel * h;
@@ -1735,7 +1769,13 @@ void GuideSolver::Impl::solve(const SimInputs& in, int frames, const std::functi
                                           : complianceOf(bendHere * (1.0f - 0.5f * s.wetWeight * wet[i])) * scale;
             const float tc = custom ? ps.twistCompliance[i] : twistCompliance;
             seg.bend = bc >= 0.0f ? bc * next.invMassQ[i] : -1.0f;
+            seg.bendY = seg.bend;
             seg.twist = tc >= 0.0f ? tc * next.invMassQ[i] : -1.0f;
+            if (s.realHair && s.fiberAspect != 1.0f) {
+                seg.bend *= s.fiberAspect;
+                seg.bendY /= s.fiberAspect;
+                seg.twist /= twistRatio(s.fiberAspect);
+            }
         }
         return true;
     };

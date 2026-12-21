@@ -121,20 +121,6 @@ void MainWindow::applyDisplayOptions() {
     else redisplay();
 }
 
-std::string MainWindow::clumpChannelOf(const std::string& node, bool* isClump) const {
-    if (isClump) *isClump = false;
-    if (!document_ || node.empty()) return {};
-    for (const nlohmann::json& n : document_->graph().value("nodes", nlohmann::json::array())) {
-        if (n.value("name", std::string()) != node) continue;
-        if (n.value("type", std::string()) != "Clump") return {};
-        if (isClump) *isClump = true;
-        const nlohmann::json params = n.value("params", nlohmann::json::object());
-        const auto it = params.find("clumpChannel");
-        return it != params.end() && it->is_string() ? it->get<std::string>() : std::string("clumpId");
-    }
-    return {};
-}
-
 void MainWindow::refreshClumpColored() {
     if (!graph_) return;
     std::vector<std::string> lit;
@@ -143,7 +129,7 @@ void MainWindow::refreshClumpColored() {
         for (const nlohmann::json& n : document_->graph().value("nodes", nlohmann::json::array())) {
             const std::string name = n.value("name", std::string());
             // Its own source ("<channel>@<node>"), or a bare channel's last writer (GraphEdit::clumpColored).
-            if (n.value("type", std::string()) == "Clump" && edit.clumpColored(name, settings_.colorSource)) lit.push_back(name);
+            if (edit.clumpColored(name, settings_.colorSource)) lit.push_back(name);
         }
     }
     graph_->setClumpColoredNodes(std::move(lit));
@@ -210,7 +196,7 @@ void MainWindow::toggleClumpColors(const std::string& node) {
         refreshClumpColored();
         return;
     }
-    const std::string channel = clumpChannelOf(node);
+    const std::string channel = GraphEdit(document_->graph().dump()).clumpColorSource(node);
     if (channel.empty()) {
         report(tr("%1 writes no clump channel (its clumpChannel is empty)").arg(QString::fromStdString(node)));
         return;
@@ -220,7 +206,7 @@ void MainWindow::toggleClumpColors(const std::string& node) {
     {
         // The node's own clumps ("<channel>@<node>", issue #77), though a later Clump writes the same channel.
         const QSignalBlocker block(colorSource_);
-        colorSource_->setEditText(QString::fromStdString(GraphEdit(document_->graph().dump()).clumpColorSource(node)));
+        colorSource_->setEditText(QString::fromStdString(channel));
     }
     if (mode != kClumpColors) colorMode_->setCurrentIndex(std::max(0, colorMode_->findData(kClumpColors)));
     else applyDisplayOptions();
@@ -588,8 +574,17 @@ void MainWindow::refreshStats() {
     // Zoomed into a locked photo's view (the camera kept): how far, and the key back to all of it.
     const OrbitCamera& camera = viewport_->camera();
     const QString view2D = camera.zoomed2D() ? tr("2D %1% · F whole view").arg(qRound(camera.zoom2D() * 100.0f)) : QString();
+    QStringList details;
+    const int fps = viewport_->property("redrawFps").toInt();
+    details << (fps ? tr("%1 FPS").arg(fps) : tr("— FPS"));
+    if (view && view->strands) {
+        details << tr("%1 points").arg(QLocale(QLocale::English).toString(static_cast<qulonglong>(view->strands->pointCount())));
+        const bool reduced = lastRequest_ && view->density + 1e-6f < lastRequest_->density;
+        details << (reduced ? tr("Reduced %1%") : tr("Preview %1%")).arg(view->density * 100, 0, 'f', 1);
+    }
+    if (!view2D.isEmpty()) details << view2D;
     host_->setStats(strands, lastDabMs_ > 0.0 ? lastDabMs_ : 0.0, gpu ? tr("GPU") : tr("LINES"),
-                    gpu ? theme::purple() : theme::textMuted(), guides, guidesFrom, view2D);
+                    gpu ? theme::purple() : theme::textMuted(), guides, guidesFrom, details.join(QStringLiteral(" · ")));
     const bool refining = r.lookdev() && r.lighting().quality == Quality::Refine;
     host_->setRefine(refining, r.accumulatedFrames(), std::clamp(r.lighting().refineFrames, 1, LookdevRenderer::kMaxAccumulatedFrames),
                      viewport_->lastFrameMs());

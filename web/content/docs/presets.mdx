@@ -6,20 +6,20 @@ description: The shipped graph presets (hair, fur, feathers, scales, motion, tec
 
 <Callout title="In the app and in Blender">
   **App:** the **Presets** pill beside the **Graph** pill (or **View > Graph Presets**, or **Start
-  from a preset** on the start card). Each preset has **Apply** and **Insert after selected node**;
+  from a preset** on the start card). Each preset has **Replace Graph** and **Add to Current Graph**.
   **Save as Preset...**, **Copy Graph** and **Paste Graph** are in the same menu
   ([GroomLab app](/docs/app#presets)).
 
   **Blender:** **Presets** in the Graph Editor's header, in the sidebar's **GroomLab** tab and in
-  the top bar's **GroomLab** menu, with apply and insert as here. **Create Groom from Selection**
-  asks for a preset to start from ([Blender](/docs/blender#presets-and-the-graph)).
+  the top bar's **GroomLab** menu, after creating a groom ([Blender](/docs/blender#presets-and-the-graph)).
 </Callout>
 
 ## Load one
 
 In the Graph Editor, **Presets** lists the presets by category. Hover a preset for a one-line
-description; pick it to load its graph, laid out left to right (backdrops label the branches of
-the technique presets).
+description. Choose **Preview on Sample Hair...** to see the shape and color on a small lock at
+a common density. This leaves your groom untouched. The preview supports self-contained hair
+looks. Presets that need custom maps, guide groups or other geometry require a groom.
 
 - **Scaled to the scalp.** The hair presets are built on a 20 cm head, the fur presets on a
   wolf-sized body (100 cm). On a larger or smaller scalp, lengths and widths are scaled with its
@@ -32,8 +32,8 @@ the technique presets).
 - **Descriptive node names.** For example, `frizzNoise` is a Noise applied to a fraction of the
   strands (frizz is a Noise setting, not a separate node); `curlsControl` is a slider on the
   groom.
-- **Insert instead of replace.** Each preset's submenu has **Apply** (replaces the graph) and
-  **Insert After Selected Node**: the preset's look (every node between its sources and its
+- **Insert instead of replace.** Each preset's submenu has **Replace Graph** and
+  **Add to Current Graph**: the preset's look (every node between its sources and its
   Output) is inserted as one Compound after the selected node (or before the Output), scaled to
   your scalp, in one undo step. The **Add-ons** below are small looks meant for this.
 - **Exposed controls.** An inserted Compound shows the look's main parameters on its own panel
@@ -121,7 +121,7 @@ Each scale preset is a single Scales node after the strands: the node holds the 
 
 ## Add-ons
 
-Small looks meant for **Insert After Selected Node**; each adds one effect to an existing groom.
+Small looks meant for **Add to Current Graph**; each adds one effect to an existing groom.
 They can also be applied on their own.
 
 | Preset | What it adds |

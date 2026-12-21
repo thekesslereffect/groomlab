@@ -930,7 +930,7 @@ class NodeItem(QtWidgets.QGraphicsItem):
         if self.mappable():
             rects["inputs"] = QtCore.QRectF(left, 8, size, size)
             left -= size + 4
-        if self.op_type == "Clump":  # Clump Colors: the strands colored by its clumps
+        if self.op_type in ("Clump", "Interpolate"):  # Clump Colors: the strands colored by its clumps
             rects["clumpColors"] = QtCore.QRectF(left, 8, size, size)
         elif self.tubes:  # Show Tubes: its section tubes (a Braid's) or its guides' tubes drawn in the viewport
             rects["braidTubes"] = QtCore.QRectF(left, 8, size, size)
@@ -1091,7 +1091,8 @@ class NodeItem(QtWidgets.QGraphicsItem):
         tips = {"focus": "Focus: show the groom up to this node in the viewport (%s); a Clump's centers show as "
                          "dots" % shortcut_keys("graph.view"),
                 "inputs": "Expand Inputs: show or hide all connectable parameter ports",
-                "clumpColors": "Clump Colors: color the strands by this node's clumps (its clumpChannel); again: as they were",
+                "clumpColors": definitions.get("graph/guideRegionsTip") if self.op_type == "Interpolate" else
+                               "Clump Colors: color the strands by this node's clumps (its clumpChannel); again: as they were",
                 "braidTubes": ("Show Guides: draws the guides this node makes in the viewport, in its color"
                                if self.tubes_as_guides else
                                "Show Tubes: draws the braid's section tubes in the viewport" if self.op_type == "Braid" else
@@ -3154,6 +3155,7 @@ class GraphEditor(QtWidgets.QWidget):
         "node.import": lambda self: self.import_nodes(None),
         "node.openFolder": "open_nodes_folder",
         "preset.save": "save_preset",
+        "preset.preview": "preview_preset",
         "preset.apply": "load_preset",
         "preset.insert": "insert_preset",
     }
@@ -3206,6 +3208,9 @@ class GraphEditor(QtWidgets.QWidget):
         self.groom_box = QtWidgets.QComboBox()
         self.groom_box.setMinimumWidth(theme.px(180))
         self.groom_box.activated.connect(lambda i: self.pick_groom(self.groom_box.itemText(i)))
+        self.editor_picker = widgets.EditorPicker()
+        self.stack_mode = self.editor_picker.stack_action
+        toolbar.addWidget(self.editor_picker)
         toolbar.addWidget(self.groom_box)
         self.pin_button = QtWidgets.QToolButton()
         self.pin_button.setObjectName("graphPin")
@@ -3364,6 +3369,7 @@ class GraphEditor(QtWidgets.QWidget):
         QtWidgets.QHBoxLayout(self.scope_bar).setContentsMargins(6, 3, 6, 3)
         self.scope_bar.hide()
         side.addWidget(self.scope_bar)
+        self.build_modifier_stack(side)
         side.addWidget(self.view, 1)
         splitter.addWidget(graph_side)
         # The selected backdrop's or dot's card over the param panel.
@@ -3413,6 +3419,7 @@ class GraphEditor(QtWidgets.QWidget):
     def restyle(self, t):
         """A new theme: the graph's colors, and the param panel's widgets."""
         apply_theme(t)
+        self.editor_picker.sync()
         for button in self.findChildren(QtWidgets.QToolButton):
             if getattr(button, "glyph", None):
                 button.setIcon(widgets.glyph(button.glyph))
@@ -4072,6 +4079,8 @@ class GraphEditor(QtWidgets.QWidget):
         self.update_attribute_notes()
         self.selection_changed()
         self._fill_scope_bar()
+        if self.stack_mode.isChecked():
+            self.refresh_stack()
 
     def is_linked(self, node, port, is_output):
         """Whether a port has a link (from the sets the last rebuild made: the scene is rebuilt on
@@ -4202,7 +4211,7 @@ class GraphEditor(QtWidgets.QWidget):
             self.silently(lambda: cmds.setAttr(self.groom + ".strandColorMode", 0 if before == review.CLUMP_MODE else before))
             self._repaint_toggles()
             return
-        channel = self.clump_channel(name)
+        channel = self.model.clump_color_source(name)
         if not channel:
             self.report("%s writes no clump channel (its clumpChannel is empty)" % name)
             return
@@ -4212,11 +4221,12 @@ class GraphEditor(QtWidgets.QWidget):
         groom = self.groom
 
         def colored():
-            cmds.setAttr(groom + ".strandColorSource", self.model.clump_color_source(name), type="string")
+            cmds.setAttr(groom + ".strandColorSource", channel, type="string")
             cmds.setAttr(groom + ".strandColorMode", review.CLUMP_MODE)
         self.silently(colored)
         self._repaint_toggles()
-        self.report("strands colored by %s's clumps (%s)" % (name, channel))
+        self.report(definitions.get("graph/guideRegionsTip") if self.model.node_type(name) == "Interpolate" else
+                    "strands colored by %s's clumps (%s)" % (name, channel))
 
     def _repaint_toggles(self):
         for item in self.items.values():
@@ -6327,6 +6337,150 @@ class GraphEditor(QtWidgets.QWidget):
         entries = [e if e == "-" else {"id": e, "value": info["name"]} for e in definitions.get("graph/presetItem")]
         widgets.fill_menu(sub, entries, definitions.binder(self.ACTIONS, self))
         return action
+
+    def preview_preset(self, name):
+        import groomlab_core
+        from groomlab import presets
+        try:
+            data = groomlab_core.preset_preview_png(json.dumps(presets.read_preset(name)))
+            image = QtGui.QPixmap()
+            if not image.loadFromData(data):
+                raise ValueError("Could not load preview")
+        except (ValueError, OSError, RuntimeError) as e:
+            self.report("preset %s: %s" % (name, e))
+            return
+        preview = QtWidgets.QMessageBox(self)
+        preview.setWindowTitle("Sample Hair - " + name)
+        preview.setIconPixmap(image)
+        preview.exec_()
+
+    def build_modifier_stack(self, side):
+        spec = definitions.get("graph/modifierStack")
+        self.stack_mode.toggled.connect(self.show_stack)
+        self.stack_page = QtWidgets.QWidget()
+        body = QtWidgets.QVBoxLayout(self.stack_page)
+        controls = QtWidgets.QHBoxLayout()
+        self.stack_add = QtWidgets.QToolButton()
+        self.stack_add.setText(spec["add"])
+        self.stack_add.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        menu = QtWidgets.QMenu(self.stack_add)
+        for kind in spec["effects"]:
+            menu.addAction(kind).triggered.connect(lambda _=False, k=kind: self.stack_edit("add", k))
+        self.stack_add.setMenu(menu)
+        controls.addWidget(self.stack_add)
+        controls.addStretch()
+        self.stack_actions = {}
+        for key, glyph in (("toggle", "eye"), ("up", "up"), ("down", "down"), ("duplicate", "duplicate"), ("remove", "delete")):
+            button = widgets.glyph_button(glyph, spec[key], checkable=key == "toggle")
+            button.setAccessibleName(spec[key])
+            button.clicked.connect(lambda _=False, action=key: self.stack_edit(action))
+            controls.addWidget(button)
+            self.stack_actions[key] = button
+        body.addLayout(controls)
+        self.stack_hint = QtWidgets.QLabel()
+        self.stack_hint.setWordWrap(True)
+        body.addWidget(self.stack_hint)
+        self.stack_rows = []
+        self.stack_list = QtWidgets.QListWidget()
+        self.stack_list.setDragDropMode(QtWidgets.QAbstractItemView.InternalMove)
+        self.stack_list.setDefaultDropAction(QtCore.Qt.MoveAction)
+        self.stack_list.setToolTip(spec["move"])
+        self.stack_list.model().rowsMoved.connect(self.stack_moved)
+        self.stack_list.currentRowChanged.connect(self.stack_select)
+        body.addWidget(self.stack_list, 1)
+        side.addWidget(self.stack_page, 1)
+        self.stack_page.hide()
+
+    def show_stack(self, on):
+        self.stack_page.setVisible(on)
+        self.view.setVisible(not on)
+        if on:
+            self.refresh_stack()
+        else:
+            self.view.setFocus()
+
+    def refresh_stack(self, selected=None):
+        import groomlab_core
+        spec = definitions.get("graph/modifierStack")
+        if selected is None:
+            selected = next((i.name for i in self.scene.selectedItems() if isinstance(i, NodeItem)), None)
+        data = {"rows": [], "canAdd": False, "partial": True}
+        if self.model is not None:
+            try:
+                data = json.loads(groomlab_core.modifier_stack(self.model.to_json()))
+            except (ValueError, RuntimeError) as error:
+                self.report(str(error))
+        self.stack_add.setEnabled(data["canAdd"])
+        self.stack_hint.setText(spec["partial" if data["partial"] else "empty"])
+        self.stack_hint.setVisible(data["partial"] or not data["rows"])
+        self.stack_rows = data["rows"]
+        self.stack_list.blockSignals(True)
+        self.stack_list.clear()
+        index = 0 if self.stack_rows else -1
+        for i, row in enumerate(self.stack_rows):
+            if row["name"] == selected:
+                index = i
+            label = "%s  ·  %s" % (row["type"], row["name"])
+            item = QtWidgets.QListWidgetItem(label + ("  (bypassed)" if row["bypass"] else ""))
+            item.setFlags(item.flags() & ~QtCore.Qt.ItemIsDropEnabled)
+            self.stack_list.addItem(item)
+        self.stack_list.setCurrentRow(index)
+        self.stack_list.blockSignals(False)
+        self.stack_select(index)
+
+    def stack_select(self, index):
+        row = self.stack_rows[index] if 0 <= index < len(self.stack_rows) else None
+        for key, button in self.stack_actions.items():
+            button.setEnabled(row is not None and row.get(key, True))
+        toggle = self.stack_actions["toggle"]
+        toggle.setChecked(bool(row and not row["bypass"]))
+        toggle.glyph = "eye" if toggle.isChecked() else "eyeOff"
+        toggle.setIcon(widgets.glyph(toggle.glyph))
+        self.scene.clearSelection()
+        if row and row["name"] in self.items:
+            self.items[row["name"]].setSelected(True)
+
+    def stack_moved(self, _parent, first, last, _destination, gap):
+        # The destination gap is measured before Qt removes the dragged row.
+        index = gap - 1 if gap > first else gap
+        if first != last or index == first:
+            return
+        rows = self.stack_rows
+        target = rows[index]["name"]
+        rows.insert(index, rows.pop(first))
+
+        def commit():
+            # Defer rebuilding until Qt has finished the drop. A groom change
+            # or an undo in the meantime replaces the rows and cancels it.
+            if widgets.alive(self) and self.stack_rows is rows and self.stack_mode.isChecked():
+                self.stack_list.setCurrentRow(index)
+                self.stack_edit("move", target=target)
+
+        QtCore.QTimer.singleShot(0, commit)
+
+    def stack_edit(self, action, kind="", target=""):
+        import groomlab
+        import groomlab_core
+        index = self.stack_list.currentRow()
+        name = self.stack_rows[index]["name"] if index >= 0 else ""
+        if self.model is None:
+            return
+        try:
+            change = json.loads(groomlab_core.modifier_stack(self.model.to_json(), action, name, kind,
+                                                           self.model.groom_size, target))
+            model = gm.GraphModel(self.catalog, change["graph"])
+        except (gm.GraphError, ValueError, RuntimeError) as error:
+            if action == "move":
+                self.refresh_stack(name)
+            self.report(str(error))
+            return
+        model.groom_size = self.model.groom_size
+        with groomlab.undo_chunk(action + " effect"):
+            self.model = model
+            self.model.ensure_layout()
+            self.rebuild()
+            self.refresh_stack(change["selected"])
+            self.changed()
 
     def insert_preset(self, name):
         """The preset's look (every node between its sources and its Output) as one Compound named

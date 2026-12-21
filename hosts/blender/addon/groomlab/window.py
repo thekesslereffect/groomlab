@@ -23,6 +23,7 @@ from . import drawn, groom, palette, process, uikit
 
 TITLE = "GroomLab"
 state = uikit.WindowState()
+stack_editor = False  # The header remembers its editor for this session.
 DEBUG = bool(os.environ.get("GROOMLAB_WINDOW_DEBUG"))
 _draw_handle = [None]
 _list_areas = {}       # the lists drawn last: id -> (rect, rows they can scroll)
@@ -381,8 +382,20 @@ class GROOMLAB_OT_window_toggle(bpy.types.Operator):
     bl_label = "GroomLab Window"
     bl_options = {"REGISTER"}
 
+    show_stack: bpy.props.BoolProperty(options={"HIDDEN", "SKIP_SAVE"})
+
+    @classmethod
+    def description(cls, context, properties):
+        return palette._stack["title"] if properties.show_stack else cls.__doc__
+
     def execute(self, context):
-        if state.shown and (context.area is None or context.area.as_pointer() == state.area
+        global stack_editor
+        if self.show_stack:
+            stack_editor = True
+            context.scene.groomlab_tools.tab = "TOOLS"
+            state.folds["groomlab_modifier_stack"] = True
+            state.scroll = 0
+        elif state.shown and (context.area is None or context.area.as_pointer() == state.area
                             or context.area.type != "VIEW_3D"):
             uikit.close(state)
             save_settings()

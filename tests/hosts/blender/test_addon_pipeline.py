@@ -758,6 +758,7 @@ class PipelineOpsTest(unittest.TestCase):
         t = self.scene.groomlab_tools
         t.show_hud = True
         self.assertIn("strands", pipeline_ops.hud_text(bpy.context))
+        self.assertIn("points", pipeline_ops.hud_text(bpy.context))
         self.assertIn("20 guides", pipeline_ops.hud_text(bpy.context))
         t.show_hud = False
         self.assertEqual(bpy.ops.groomlab.turntable(frames=48), {"FINISHED"})

@@ -551,7 +551,7 @@ private:
     bool inputsButtonAt(const QPointF& scene, int* node) const;
     bool viewButtonAt(const QPointF& scene, int* node) const;
     bool clumpColorsButtonAt(const QPointF& scene, int* node) const;
-    static bool clumpColorable(const Node& node) { return node.type == "Clump"; }
+    static bool clumpColorable(const Node& node) { return node.type == "Clump" || node.type == "Interpolate"; }
     // Show Tubes: a Braid's button, and a node's giving guides (their tubes), where a Clump has
     // Clump Colors (left of the other toggles).
     bool braidTubesButtonAt(const QPointF& scene, int* node) const;

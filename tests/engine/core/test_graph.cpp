@@ -794,8 +794,16 @@ TEST(GraphInserts, PartsOpenTheHairAndTheStarterCountsTheGroomsOwnLook) {
     const std::vector<std::string> looks = {"Clump", "Noise", "Curl", "HairColor"};
     EXPECT_FALSE(starterLookGiven(defaultGraphJson(), looks));
     GraphEdit curled(defaultGraphJson());
-    curled.addNode("Curl");
+    const auto curl = curled.addNode("Curl");
+    EXPECT_FALSE(starterLookGiven(curled.toJson(), looks));
+    curled.connect("resample", curl, "strands");
+    curled.connect(curl, "output", "strands");
     EXPECT_TRUE(starterLookGiven(curled.toJson(), looks));
+    auto tinted = nlohmann::json::parse(defaultGraphJson());
+    for (auto& node : tinted["nodes"]) {
+        if (node["type"] == "HairColor") node["params"]["melanin"] = 0.01;
+    }
+    EXPECT_TRUE(starterLookGiven(tinted.dump(), looks));
 }
 
 TEST(GraphInserts, DrawingFlowMakesTheFlowNodeOnce) {

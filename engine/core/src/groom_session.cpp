@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "groomlab/groom_session.h"
+#include "guide_influence.h"
 #include "groomlab/field.h"
 #include "groomlab/preview_core.h"
 #include "groomlab/sculpt_strands.h"
@@ -1246,8 +1247,27 @@ void GroomSession::setCacheIntermediates(bool enabled) {
 
 // ---- Previews -------------------------------------------------------------------------------
 
+void SculptFeedback::sample(double ms) {
+    if (!std::isfinite(ms) || ms <= 0.0) return;
+    // Press can include a cold build. Let it seed the estimate but give steady dabs more weight.
+    average_ = ++samples_ <= 2 ? ms : 0.75 * average_ + 0.25 * ms;
+}
+
+void SculptFeedback::finish() {
+    if (samples_ < 2) {
+        samples_ = 0;
+        return;
+    }
+    samples_ = 0;
+    // A dead band and powers of two avoid rebuilding a warm view for small timing changes.
+    constexpr double target = 1000.0 / 30.0;
+    if (average_ > target * 1.2) share_ = std::max(1.0f / 32.0f, share_ * 0.5f);
+    if (average_ < target * 0.45) share_ = std::min(1.0f, share_ * 2.0f);
+}
+
 void GroomSession::setPreviewHierarchy(std::shared_ptr<GuideHierarchy> preview, bool final) {
     if (previewHierarchy_ && !preview) releaseSpares();  // a guide stroke's preview over
+    if (previewHierarchy_ && !preview && !liveStroke_) sculptFeedback_.finish();
     previewHierarchy_ = std::move(preview);
     previewFinal_ = previewHierarchy_ && final;
     followPreview_.reset();
@@ -1381,6 +1401,7 @@ bool GroomSession::setLiveStroke(bool on) {
         strokeDensityUsed_ = false;
         return false;
     }
+    if (!previewHierarchy_) sculptFeedback_.finish();
     const bool again = strokeDensityUsed_;  // something evaluated at the stroke's density
     strokeDensityUsed_ = false;
     releaseSpares();
@@ -1848,6 +1869,8 @@ std::shared_ptr<const std::vector<Vec3f>> GroomSession::clumpCenterDots(GraphDoc
 // ---- Evaluation -----------------------------------------------------------------------------
 
 const ViewResult& GroomSession::evaluate(const ViewRequest& request) {
+    const bool autoDab = hasPreview() && request.sculptDensity == 0 && request.wantStrands && request.stopAt.empty();
+    const auto dabStart = autoDab ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const ProfileScope whole("session.evaluate");
     ProfilePhases phase("session.prepareTime");
     std::vector<std::string> errors;
@@ -1885,7 +1908,7 @@ const ViewResult& GroomSession::evaluate(const ViewRequest& request) {
     // While a brush stroke is live, fewer strands keep the viewport responsive, evaluated on a
     // document of their own (the view's cache stays for the release); so too a live param drag of
     // a groom bigger than the request's dragStrands (setCpuDrag: a drag the GPU preview does not take).
-    if (hasPreview()) ctx.previewDensity *= request.sculptDensity;
+    if (hasPreview()) ctx.previewDensity *= sculptShare(request);
     // ... and fewer points along each (request.sculptSegments), on that document too.
     if (hasPreview()) ctx.strokeSegments = strokeSegmentsFor(request);
     if (liveStroke_) strokeDensityUsed_ = true;
@@ -2312,6 +2335,9 @@ const ViewResult& GroomSession::evaluate(const ViewRequest& request) {
     out.flow = flow_;
     out.errors = std::move(errors);
     out.messages = std::move(messages);
+    if (autoDab && out.errors.empty() && strandsChanged && out.strands && !out.strandsKept) {
+        sculptFeedback_.sample(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - dabStart).count());
+    }
     // What a drag thins against (ViewRequest::dragStrands): the strands of the last view shown whole.
     if (!sculpting && out.strands && !out.strandsKept) fullViewStrands_ = out.strands->strandCount();
     return out;
@@ -2612,7 +2638,7 @@ GroomSession::WarmedFor GroomSession::warmAsk(const ViewRequest& request, std::u
     ask.doc = doc;
     ask.evaluation = evaluation;
     ask.strokeDoc = strokeDocGeneration_;
-    ask.density = request.density * request.sculptDensity;
+    ask.density = request.density * sculptShare(request);
     ask.segments = strokeSegmentsFor(request);
     ask.budget = request.pointBudget;
     ask.time = request.time;
@@ -2645,7 +2671,7 @@ int GroomSession::strokeSegmentsFor(const ViewRequest& request) const {
 }
 
 bool GroomSession::warmStroke(const ViewRequest& request) {
-    const float density = request.density * request.sculptDensity;
+    const float density = request.density * sculptShare(request);
     const int segments = strokeSegmentsFor(request);
     // (Nothing evaluated yet: no inputs bound to warm it with.)
     if (!doc_ || hasPreview() || (density == request.density && segments == 0) || view_.versions.evaluation == 0) return false;
@@ -2692,7 +2718,7 @@ bool GroomSession::warmStroke(const ViewRequest& request) {
 }
 
 std::shared_ptr<DetachedEvaluation> GroomSession::detachWarm(const ViewRequest& request) {
-    const float density = request.density * request.sculptDensity;
+    const float density = request.density * sculptShare(request);
     const int segments = strokeSegmentsFor(request);
     if (!doc_ || hasPreview() || (density == request.density && segments == 0) || view_.versions.evaluation == 0) return nullptr;
     if (warmedAlready(request)) return nullptr;  // (nothing changed since it last warmed: no copy, no run)
@@ -2754,7 +2780,7 @@ std::shared_ptr<DetachedEvaluation> GroomSession::detachStroke(const ViewRequest
         previewMapImage_ || !sims_.empty() || request.wantCards || request.wantStrandMeshes || !request.stopAt.empty()) {
         return nullptr;
     }
-    const float density = request.density * request.sculptDensity;
+    const float density = request.density * sculptShare(request);
     const int segments = strokeSegmentsFor(request);
     if (density == request.density && segments == 0) return nullptr;  // the view's own document: nothing to lend
     // The inputs as evaluate(request) binds them now, the preview a copy of the tool's guides as
@@ -2810,6 +2836,7 @@ bool GroomSession::adoptStroke(DetachedEvaluation& run) {
     // The document back, unless the graph was set again (it is another graph's) or a stroke
     // document was made meanwhile (the session's own evaluation: it stands).
     if (!run.doc_ || run.strokeGraph_ != graphGeneration_ || sculptDoc_) return false;
+    if (!run.error_ && run.request_.sculptDensity == 0 && hasPreview()) sculptFeedback_.sample(run.ms_);
     sculptDoc_ = std::move(run.doc_);
     return true;
 }
@@ -4187,7 +4214,12 @@ std::shared_ptr<const std::vector<float>> GroomSession::nodeStrandChannel(const 
     if (const std::vector<float>* points = at.pointChannel(channel); points && points->size() == at.pointCount()) {
         return pointValuesOn(at, *points, shown);
     }
+    std::vector<float> regions;
     const std::vector<float>* values = at.strandChannel(channel);
+    if (channel == kGuideRegions && doc->graph.node(found->second).typeName() == op::kInterpolate) {
+        regions = guideRegions(doc->graph.node(found->second), *strands);
+        values = &regions;
+    }
     if (!values || values->size() != at.strandCount()) return nullptr;
     const std::vector<StrandId>& from = at.ids();
     const std::vector<StrandId>& to = shown.ids();

@@ -130,6 +130,10 @@
     "graph": {
       "type": "object",
       "properties": {
+        "modifierStack": {"type": "object", "properties": {
+          "effects": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}},
+          "additionalProperties": {"type": "string"}},
+        "guideRegionsTip": {"type": "string"},
         "categoryColors": {"type": "object", "additionalProperties": {"$ref": "#/$defs/color"}},
         "portColors": {"type": "object", "additionalProperties": {"$ref": "#/$defs/color"}},
         "keyStates": {"type": "object", "additionalProperties": {

@@ -1506,5 +1506,20 @@ TEST(Session, APaintedMapPickedForAParamTakesAtOnce) {
     expectSameStrands(*none.strands, *plain);
 }
 
+TEST(Session, GuideRegionsAreOnlyAViewOfTheLastBinding) {
+    GroomSession session(groomData());
+    ViewRequest request;
+    request.density = 0.25f;
+    const auto strands = session.evaluate(request).strands;
+    ASSERT_TRUE(strands);
+    const auto hash = strands->contentHash();
+    auto regions = session.nodeStrandChannel("interpolate", "guideRegions", *strands);
+    ASSERT_TRUE(regions);
+    EXPECT_EQ(regions->size(), strands->strandCount());
+    EXPECT_GT(std::set<float>(regions->begin(), regions->end()).size(), 1u);
+    EXPECT_FALSE(strands->strandChannel("guideRegions"));
+    EXPECT_EQ(strands->contentHash(), hash);
+}
+
 }  // namespace
 }  // namespace groomlab

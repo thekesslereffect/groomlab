@@ -357,7 +357,10 @@ std::map<std::string, json> Definitions::containers() const {
     for (const char* top : {"menus", "palette", "lists", "graph"}) {
         if (const json* node = member(doc_, top)) walk(top, *node);
     }
-    for (const char* gone : {"palette/tabs", "palette/sections", "palette/starter/steps", "palette/starter/lookTypes"}) out.erase(gone);
+    // The stack lists operator types, not action IDs.
+    for (const char* gone : {"palette/tabs", "palette/sections", "palette/starter/steps", "palette/starter/lookTypes",
+                             "graph/modifierStack/effects"})
+        out.erase(gone);
     json tail = json::array();
     if (const json* t = find("markingMenu/tail")) {
         for (const json& e : *t) {

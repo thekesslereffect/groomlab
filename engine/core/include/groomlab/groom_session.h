@@ -57,9 +57,23 @@ constexpr double kLiveCardBuildBudgetMs = 250.0;
 constexpr int kSculptSegments = 32;
 
 // What to evaluate.
+// Measured on CPU previews only. The share changes at release so the preview
+// stays on one stable ID subset throughout a gesture and can be warmed at idle.
+class SculptFeedback {
+public:
+    float share() const { return share_; }
+    void sample(double milliseconds);
+    void finish();
+
+private:
+    float share_ = 1.0f;
+    double average_ = 0.0;
+    unsigned samples_ = 0;
+};
+
 struct ViewRequest {
     float density = 1.0f;        // the graph's preview density (EvalContext::previewDensity)
-    float sculptDensity = 1.0f;  // multiplies `density` while a stroke is live (hasPreview)
+    float sculptDensity = 1.0f;  // share while a stroke is live, 0 for automatic CPU feedback
     // While a stroke is live, each strand carries at most this many segments (EvalContext::
     // strokeSegments: every Scatter and every Resample of strands capped; the guides the brush
     // edits keep theirs), evaluated on the stroke's document of its own (as for sculptDensity), so
@@ -1208,6 +1222,8 @@ private:
 
     bool liveStroke_ = false;
     bool strokeDensityUsed_ = false;
+    SculptFeedback sculptFeedback_;
+    float sculptShare(const ViewRequest& r) const { return r.sculptDensity == 0 ? sculptFeedback_.share() : r.sculptDensity; }
 
     // Cards.
     std::string cardMapsText_;

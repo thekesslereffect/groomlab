@@ -30,6 +30,8 @@
 #include "groomlab/paths.h"
 #include "groomlab/node_catalog.h"
 #include "groomlab/node_library.h"
+#include "groomlab/modifier_stack.h"
+#include "groomlab/preset_preview.h"
 #include "groomlab/presets.h"
 #include "groomlab/process_caches.h"
 #include "groomlab/shortcuts.h"
@@ -160,6 +162,8 @@ struct GraphPortals {
 }  // namespace
 
 void bindGraph(py::module_& m) {
+    m.def("modifier_stack", &modifierStackJson, py::arg("graph"), py::arg("action") = "", py::arg("name") = "",
+          py::arg("type") = "", py::arg("groom_size") = py::none(), py::arg("target") = "");
     py::enum_<PortType>(m, "PortType", "What a port carries.")
         .value("Strands", PortType::Strands)
         .value("Guides", PortType::Guides)
@@ -1706,6 +1710,11 @@ void bindGraph(py::module_& m) {
     m.def("node_spec_json", [](const std::string& node) { return nodeSpecJson(node); }, py::arg("node_json"),
           "A node's ports and params (operator_specs' form) from its own JSON: a Compound's from its definition, "
           "an Input's from its type, the exposed params' ports.");
+
+    m.def("preset_preview_png", [](const std::string& preset) {
+        const auto bytes = presetPreviewPng(preset);
+        return py::bytes(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    }, py::arg("preset_json"));
 
     // Graph presets (presets.h): what every host reads the preset files through. The Maya host's
     // presets.py fits a preset to a scalp size here, so the app and Maya fit the same way.

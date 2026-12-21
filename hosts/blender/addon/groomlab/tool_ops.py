@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The Groom Tools' operators: picking a tool (a tile, the pie menu, a key), the tool itself in
 the 3D viewport (a modal operator: the brush ring under the cursor, strokes with the pen's
-pressure, Ctrl the opposite action, Shift selecting guides with a guide brush (a drag paints them
-in, a click adds the guides in the ring; painting, Shift smooths), lasso, box and
-click selection, B / M held + drag for the radius / strength, Page Up / Down for the level, S for
+pressure, Ctrl the opposite action, Shift smoothing, Ctrl+Shift selecting with a shaping
+brush, lasso, box and click selection, B / M held + drag for the radius / strength, Page Up / Down for the level, S for
 Select, Y for the pie menu, Ctrl+Z / Ctrl+Shift+Z the helper's undo and redo, Esc to leave),
 guide group and map edits, and the pie menu standing in for Maya's marking menu (the same radial
 layout, the rest of the catalog below it).
@@ -572,9 +571,13 @@ class GROOMLAB_OT_tool_modal(bpy.types.Operator):
         tool = context.scene.groomlab_tools.tool
         info = tools.tool_info(tool)
         label = info["label"] if info else tool
-        text = ("GroomLab %s: drag over the groom · Shift smooth · Ctrl+click selects the guides in the ring (the rest frozen) · "
-                "Ctrl+drag paint selection · Ctrl+Shift+drag lasso · B/M + drag radius/strength · %s pie · S select · Ctrl+Z undo · "
-                "Esc or W leave" % (label, pie_key()))
+        if info and info.get("category") in ("Shape", "Trim"):
+            hint = defs.text("shapeGestures")
+        elif tool == "select":
+            hint = "Drag a lasso. Shift toggles, Ctrl removes, Ctrl+Shift adds."
+        else:
+            hint = info.get("hint", "").split(". ")[0] if info else ""
+        text = "GroomLab %s   %s   B/M + drag radius/strength   %s pie   S select   Esc leave" % (label, hint, pie_key())
         try:
             context.workspace.status_text_set(text)
         except Exception:

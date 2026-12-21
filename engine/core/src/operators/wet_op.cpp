@@ -105,14 +105,17 @@ Ramp levelProfile(std::int64_t k, std::int64_t levels, float wetness) {
 // Version 2: a level of clumps `sizeCm` apart (real centimetres)'s profile at `wetness`, over
 // kWetSpanCm from the root (its position x / kWetSpanCm): engaging from sqrt(sizeCm L_ec), farther
 // out the less wet.
-Ramp levelProfileAbsolute(float sizeCm, float wetness) {
+float absolutePull(float sizeCm, float wetness, float x) {
     const float start = std::sqrt(std::max(sizeCm, 0.0f) * kElastocapillaryCm) * (kDampFactor + (1.0f - kDampFactor) * wetness);
     const float width = kBlend * start;
     const float tight = wetness * (2.0f - wetness);
-    auto at = [&](float x) {
-        const float t = std::min(x / kWetSpanCm, 1.0f);
-        return tight * (kRootTight + (kTipTight - kRootTight) * t) * (width > 0.0f ? smoothstep(0.0f, 1.0f, (x - start) / width) : 1.0f);
-    };
+    const float t = std::min(x / kWetSpanCm, 1.0f);
+    return tight * (kRootTight + (kTipTight - kRootTight) * t) * (width > 0.0f ? smoothstep(0.0f, 1.0f, (x - start) / width) : 1.0f);
+}
+
+Ramp levelProfileAbsolute(float sizeCm, float wetness) {
+    const float start = std::sqrt(std::max(sizeCm, 0.0f) * kElastocapillaryCm) * (kDampFactor + (1.0f - kDampFactor) * wetness);
+    const float width = kBlend * start;
     std::vector<float> xs;
     for (std::size_t i = 0; i < kProfileKeys; ++i) xs.push_back(kWetSpanCm * static_cast<float>(i) / static_cast<float>(kProfileKeys - 1));
     if (start < kWetSpanCm) xs.push_back(start);
@@ -122,45 +125,48 @@ Ramp levelProfileAbsolute(float sizeCm, float wetness) {
     for (const float x : xs) {
         const float t = x / kWetSpanCm;
         if (!ramp.keys.empty() && t - ramp.keys.back().first < 1e-4f) continue;
-        ramp.keys.emplace_back(t, at(x));
+        ramp.keys.emplace_back(t, absolutePull(sizeCm, wetness, x));
     }
     return ramp;
 }
 
-// A level's pull per point where the wetness is mapped: strand s's level profile at its own
-// wetness (levelProfile, as the Clump's profile would be at a wetness of the node's), read by the
-// level's Clump as its strength, its profile then 1. The wetness of each strand, read once on the
-// strands Wet takes: every level keeps their order.
+// Each level takes the curve left by the preceding Clump. Walk it once, carrying
+// the arc length forward, even if a field is later sampled out of order.
 class WetLevelPull : public FieldValue {
 public:
-    // (`sizeCm` > 0: version 2's, the level's clumps that far apart in real centimetres, a scene
-    // unit `hairScale` of them: its profile over the arc length from the root.)
-    WetLevelPull(std::shared_ptr<const std::vector<float>> wetness, std::int64_t k, std::int64_t levels, bool local, float sizeCm = 0.0f,
-                 float hairScale = 1.0f)
-        : wetness_(std::move(wetness)), k_(k), levels_(levels), local_(local), sizeCm_(sizeCm), hairScale_(hairScale) {}
+    WetLevelPull(const StrandSet& in, const std::vector<float>& wetness, bool points, std::int64_t k, std::int64_t levels,
+                 bool local, float sizeCm, float hairScale, bool absolute)
+        : local_(local), pull_(in.pointCount()) {
+        parallelFor(0, in.strandCount(), [&](std::size_t s) {
+            const std::size_t begin = in.strandBegin(s), n = in.strandPointCount(s);
+            const Vec3f* p = in.strandPoints(s);
+            // Preserve the interpolated ramp for a strand-wide value. Varying wetness
+            // uses the analytic curve to avoid building a ramp at every point.
+            const float w = points ? 0.0f : wetness[s];
+            if (!points && !(w > 0.0f)) return;
+            thread_local Ramp profile;
+            thread_local float lastW = -1, lastSize = -1;
+            thread_local std::int64_t lastK = -1, lastLevels = -1;
+            const float sizeKey = absolute ? sizeCm : -1.0f;
+            if (!points && (lastW != w || lastSize != sizeKey || lastK != k || lastLevels != levels)) {
+                profile = absolute ? levelProfileAbsolute(sizeCm, w) : levelProfile(k, levels, w);
+                lastW = w;
+                lastSize = sizeKey;
+                lastK = k;
+                lastLevels = levels;
+            }
+            float arc = 0.0f;
+            for (std::size_t j = 0; j < n; ++j) {
+                if (absolute && j) arc += (p[j] - p[j - 1]).length();
+                const float t = absolute ? std::min(arc * hairScale / kWetSpanCm, 1.0f) : paramAt(j, n);
+                pull_[begin + j] = points ? absolutePull(sizeCm, wetness[begin + j], t * kWetSpanCm) : profile(t);
+            }
+        }, 128);
+    }
     float atRoot(const StrandRoot&) const override { return 0.0f; }
     float at(const StrandSet& strands, std::size_t s) const override { return atPoint(strands, s, 0); }
     float atPoint(const StrandSet& strands, std::size_t s, std::size_t point) const override {
-        const float w = s < wetness_->size() ? (*wetness_)[s] : 0.0f;
-        if (!(w > 0.0f)) return 0.0f;
-        // (A strand's points are read one after another: its profile made once for them.)
-        thread_local std::int64_t madeK = -1, madeLevels = -1;
-        thread_local float madeWetness = -1.0f, madeSize = -1.0f;
-        thread_local Ramp profile;
-        if (madeK != k_ || madeLevels != levels_ || madeWetness != w || madeSize != sizeCm_) {
-            profile = sizeCm_ > 0.0f ? levelProfileAbsolute(sizeCm_, w) : levelProfile(k_, levels_, w);
-            madeK = k_;
-            madeLevels = levels_;
-            madeWetness = w;
-            madeSize = sizeCm_;
-        }
-        if (sizeCm_ > 0.0f) {  // the arc length to the point, in real centimetres, over the profile's span
-            const Vec3f* p = strands.strandPoints(s);
-            float arc = 0.0f;
-            for (std::size_t i = 1; i <= point && i < strands.strandPointCount(s); ++i) arc += (p[i] - p[i - 1]).length();
-            return profile(std::min(arc * hairScale_ / kWetSpanCm, 1.0f));
-        }
-        return profile(paramAt(point, strands.strandPointCount(s)));
+        return pull_[strands.strandBegin(s) + point];
     }
     bool perPoint() const override { return true; }
     float maximum() const override { return 1.0f; }
@@ -168,10 +174,8 @@ public:
     bool strandLocal() const override { return local_; }
 
 private:
-    std::shared_ptr<const std::vector<float>> wetness_;
-    std::int64_t k_, levels_;
     bool local_;
-    float sizeCm_, hairScale_;
+    std::vector<float> pull_;
 };
 
 class WetOp : public Operator {
@@ -182,7 +186,8 @@ public:
     // 2: where each level of clumps forms a length along the hair in centimetres (the elastocapillary
     // length's), not a share of it (version 1): short wet hair barely bundles, long wet hair bundles
     // close to the root. `hairScale`: real centimetres a scene unit holds.
-    int version() const override { return 2; }
+    // Version 3 keeps wet tips on dry strands and vice versa.
+    int version() const override { return 3; }
     // clumpChannel's name for the biggest clumps, with each smaller level's halvings after it
     // (clumpId, clumpId1, clumpId2...), and the wetness per point.
     std::vector<ChannelWrite> channelWrites() const override {
@@ -202,7 +207,7 @@ public:
             ParamSpec{"wetness", 0.7,
                       "How wet the hair is, 0-1: small clumps near the root merging into bigger ones toward the tip, "
                       "forming closer to the root and tighter the wetter it is. 0: dry, the strands as they came "
-                      "(animate it from 1 to 0 to dry the hair out; mappable: each strand as wet as it is where it grows)",
+                      "(animate it from 1 to 0 to dry the hair out; mappable along each hair, older nodes use the root)",
                       "fraction"}
                 .range(0, 1),
             notAnimatable({"clumpSize", 1.5,
@@ -239,15 +244,20 @@ public:
         // A mapped wetness: each strand's (0-1), its levels' pull by it (WetLevelPull).
         const ScalarField wetnessField(params(), "wetness", scalpOf(ctx));
         wetnessField.validate(*in);
-        std::shared_ptr<std::vector<float>> wetnessOf;
+        const bool points = nodeVersion() >= 3 && wetnessField.perPoint();
+        std::vector<float> wetnessOf;
         if (!wetnessField.isConstant() && !in->empty()) {
-            wetnessOf = std::make_shared<std::vector<float>>(in->strandCount());
+            wetnessOf.resize(points ? in->pointCount() : in->strandCount());
             parallelFor(0, in->strandCount(), [&](std::size_t s) {
-                const float w = wetnessField.at(*in, s);
-                (*wetnessOf)[s] = std::isfinite(w) ? std::clamp(w, 0.0f, 1.0f) : 0.0f;
+                const std::size_t start = points ? in->strandBegin(s) : s;
+                const std::size_t count = points ? in->strandPointCount(s) : 1;
+                for (std::size_t j = 0; j < count; ++j) {
+                    const float w = points ? wetnessField.atPoint(*in, s, j) : wetnessField.at(*in, s);
+                    wetnessOf[start + j] = std::isfinite(w) ? std::clamp(w, 0.0f, 1.0f) : 0.0f;
+                }
             });
         }
-        if ((!wetnessOf && !(wetness > 0.0f)) || in->empty()) return in;  // dry: as it came
+        if ((wetnessOf.empty() && !(wetness > 0.0f)) || in->empty()) return in;  // dry: as it came
         const std::int64_t levels = wetLevelCount(params());
         const double size = params().getDouble("clumpSize");
         const double randomness = params().getDouble("randomness");
@@ -262,7 +272,9 @@ public:
         // Clumps (the GPU preview) takes their centers from it.
         auto kept = std::make_shared<WetState>();
         kept->wetness = wetness;
-        bool keeps = true;
+        // A mapped pull runs on the CPU. Release each level's per-point scratch as soon
+        // as the Clump has read it, and offer no scalar-only state to the GPU.
+        bool keeps = wetnessOf.empty();
         {
             // The levels' Clumps, kept from one evaluation to the next (each keeps its pick of
             // centers, so a change of the wetness alone picks none again); one evaluation at a time.
@@ -278,9 +290,9 @@ public:
                 const bool absolute = nodeVersion() >= 2;
                 const auto sizeCm = static_cast<float>(size * pm::pow(2.0, -static_cast<double>(j)) * hairScale);
                 p.set("profileSpan", 0.0);
-                if (wetnessOf) {
-                    p.setField("strength", std::make_shared<WetLevelPull>(wetnessOf, k, levels, wetnessField.strandLocal(),
-                                                                          absolute ? sizeCm : 0.0f, static_cast<float>(hairScale)));
+                if (!wetnessOf.empty()) {
+                    p.setField("strength", std::make_shared<WetLevelPull>(*strands, wetnessOf, points, k, levels, wetnessField.strandLocal(),
+                                                                          sizeCm, static_cast<float>(hairScale), absolute && (points || sizeCm > 0)));
                     p.set("profile", Ramp::constant(1.0f));
                 } else {
                     p.setField("strength", nullptr);
@@ -299,6 +311,10 @@ public:
                 p.set("seed", static_cast<std::int64_t>(hashCombine(hash64(seed ^ 0x3E7C1u), static_cast<std::uint64_t>(j)) >> 1));
                 strands = valueAs<StrandsPtr>(clump.evaluate(ctx, {Value(strands), Value{}}));
                 if (!strands) throw GraphError("Wet: a level made no strands");
+                if (!wetnessOf.empty()) {
+                    p.setField("strength", nullptr);
+                    continue;
+                }
                 kept->params.push_back(p);
                 kept->levels.emplace_back();
                 keeps = keeps && clumpState(clump, strands, &kept->levels.back());
@@ -309,10 +325,12 @@ public:
             for (std::int64_t j = 0; j < levels; ++j) out->removeStrandChannel(channelOf(j));
         }
         std::vector<float>& wet = out->addPointChannel(kWetnessChannel, wetness);
-        if (wetnessOf) {
+        if (points) {
+            wet = std::move(wetnessOf);
+        } else if (!wetnessOf.empty()) {
             parallelFor(0, out->strandCount(), [&](std::size_t s) {
                 const std::size_t begin = out->strandBegin(s), n = out->strandPointCount(s);
-                std::fill(wet.begin() + static_cast<std::ptrdiff_t>(begin), wet.begin() + static_cast<std::ptrdiff_t>(begin + n), (*wetnessOf)[s]);
+                std::fill(wet.begin() + static_cast<std::ptrdiff_t>(begin), wet.begin() + static_cast<std::ptrdiff_t>(begin + n), wetnessOf[s]);
             });
         }
         StrandsPtr result(out);

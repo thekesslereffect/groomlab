@@ -1277,13 +1277,8 @@ class ToolPalette(QtWidgets.QWidget):
         self.guides_eye.setObjectName("guidesVisible")
         self.guides_eye.toggled.connect(self.guides_visibility)
         self.eye_menu(self.guides_eye, header["guides"].get("items", []))
-        self.header_icons = {}
-        graph = self.header_button(None, header["graph"]["tip"])
-        t = theme.current()
-        graph.setIcon(widgets.tinted_icon("graphLine", t.token("textDim"), hover=t.color("ui.text"),
-                                          disabled=t.token("textDisabled")))
-        graph.clicked.connect(self.open_graph)
-        self.header_icons["graph"] = graph
+        self.editor_picker = widgets.EditorPicker(launcher=True)
+        self.editor_picker.requested.connect(self.open_editor)
         # The guides' eye is a split button: the eye shows or hides them, the arrow beside it opens
         # how they draw (the Attribute Editor's Display > Guides, and the tubes' display).
         self.guides_display = self.header_button("chevronDown", "How the guides draw: width, points, colors, "
@@ -1319,7 +1314,7 @@ class ToolPalette(QtWidgets.QWidget):
         self.agent_badge = self.make_agent_badge()
         top.addWidget(self.agent_badge)
         self.header_buttons = [self.visible, self.guides_eye, self.guides_display, self.tubes_eye, self.tubes_display,
-                               graph, find, more]
+                               self.editor_picker, find, more]
         for b in self.header_buttons:
             top.addWidget(b)
         self.header = QtWidgets.QWidget()
@@ -1375,7 +1370,7 @@ class ToolPalette(QtWidgets.QWidget):
         for item in definitions.resolve(empty["items"]):
             if item["kind"] == "action":
                 make = QtWidgets.QPushButton(item["label"])
-                make.setProperty("role", "primary")
+                make.setProperty("role", "primary" if item["id"] == "groom.create" else "disclosure")
                 make.setToolTip(item["tip"])
                 make.clicked.connect(lambda _=False, fn=bind(item): fn())
                 column.addWidget(make)
@@ -1947,6 +1942,7 @@ class ToolPalette(QtWidgets.QWidget):
     # menu's: menu.ACTIONS): method names, or functions of the palette.
     ACTIONS = {
         "groom.create": "create_groom",
+        "library.open": "open_library",
         "agent.link": "toggle_agent_link",
         "sample.nika": lambda self: self.add_sample("nika"),
         "sample.manny": lambda self: self.add_sample("manny"),
@@ -2322,9 +2318,7 @@ class ToolPalette(QtWidgets.QWidget):
         for tool, tiles in list(self.tiles.items()) + [(k, [self.buttons[k]]) for k in ("invert", "unfreeze")]:
             for button in tiles:
                 self.paint_tile(button, tool, t)
-        for name, button in self.header_icons.items():
-            button.setIcon(widgets.tinted_icon("graphLine", t.token("textDim"), hover=t.color("ui.text"),
-                                               disabled=t.token("textDisabled")))
+        self.editor_picker.sync()
         for button in self.findChildren(QtWidgets.QToolButton):
             if getattr(button, "glyph", None):
                 button.setIcon(widgets.glyph(button.glyph))
@@ -2808,6 +2802,10 @@ class ToolPalette(QtWidgets.QWidget):
 
     def stop_agent_link(self):
         self.toggle_agent_link(False)
+
+    def open_library(self):
+        from groomlab.ui import menu
+        menu.open_library()
 
     def create_groom(self):
         from groomlab.ui import menu
@@ -3652,9 +3650,13 @@ class ToolPalette(QtWidgets.QWidget):
             groomlab.clear_parts(groom)
             self.fill_parts(groom)
 
-    def open_graph(self):
+    def open_editor(self, stack):
         from groomlab.ui import graph_editor
-        graph_editor.show()  # the current groom (a pinned Graph Editor stays on its own)
+        editor = graph_editor.show()  # a pinned Graph Editor stays on its own groom
+        if getattr(self, "_editor_mode", None) is not editor.stack_mode:
+            self._editor_mode = editor.stack_mode
+            editor.stack_mode.toggled.connect(self.editor_picker.set_stack)
+        editor.editor_picker.set_stack(stack)
 
 _window = None
 

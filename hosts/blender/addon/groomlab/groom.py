@@ -954,7 +954,7 @@ def evaluate(scalp, rt, mode="preview", **extra):
     rt.messages = [m.get("text", "") for m in r.get("messages") or []]
     rt.attributes = [x["name"] for x in r.get("attributesAvailable") or []]
     rt.look = dict(r.get("look") or {})
-    rt.last = {k: r.get(k) for k in ("strandCount", "pointCount", "milliseconds", "serial", "sameTopology",
+    rt.last = {k: r.get(k) for k in ("strandCount", "pointCount", "viewDensity", "milliseconds", "serial", "sameTopology",
                                      "nodesEvaluated", "nodesIncremental", "following")}
     rt.last["mode"] = mode
     hair = scalp.groomlab.hair

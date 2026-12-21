@@ -11,7 +11,7 @@ run once from a clean folder.
                                 [--stage-only] [--no-smoke] [--no-window]
 
 1. Installs the build's App component (cmake --install --component App, hosts/app/CMakeLists.txt)
-   into a clean staging folder: GroomLab.exe, Qt's DLLs and plugins (windeployqt), tbb.dll, the
+   into a clean staging folder: GroomLab.exe, Qt's DLLs and plugins (windeployqt), the TBB runtime, the
    MSVC runtime app-local, the graph presets, the sample meshes (meshes/: CC BY 4.0), THIRD_PARTY_NOTICES.txt, licenses/ (Qt's LGPL
    notice and texts) and README_BETA.txt (hosts/app/package).
 2. Checks it: every file the manifest below requires is there, nothing it forbids (symbols, test
@@ -62,7 +62,6 @@ REQUIRED = [
     "iconengines/qsvgicon.dll",  # the UI's icons are SVG
     "imageformats/qsvg.dll", "imageformats/qjpeg.dll",
     "tls/qschannelbackend.dll",  # HTTPS to the update feed (Windows' TLS)
-    "tbb.dll",
     "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "vcruntime140.dll", "vcruntime140_1.dll",
     "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.txt", "README_BETA.txt",
     "licenses/QT_NOTICE.txt", "licenses/LGPL-3.0.txt", "licenses/GPL-3.0.txt",
@@ -148,6 +147,13 @@ def check_imports(folder):
         normal, _delayed = pe_imports(path)
         rel = os.path.relpath(path, folder).replace(os.sep, "/").lower()
         provided = set().union(*[names for prefix, names in HOST_PROVIDED.items() if rel.startswith(prefix)])
+        # The standalone SDK ships classic TBB. A combined build for Maya 2026+ uses
+        # oneTBB. Require the imported runtime beside the app, even if Windows has a copy.
+        if rel == "groomlab.exe":
+            runtime = {name.lower() for name in normal} & {"tbb.dll", "tbb12.dll"}
+            if not runtime:
+                missing.append("GroomLab.exe imports no TBB runtime")
+            missing.extend("missing %s" % name for name in sorted(runtime - present))
         for name in normal:
             low = name.lower()
             if low in present or low in provided or low.startswith(("api-ms-win-", "ext-ms-")) or \

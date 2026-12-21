@@ -17,6 +17,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QToolButton>
+#include <QMenu>
+#include "groomlab/modifier_stack.h"
+#include "groomlab/node_catalog.h"
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
@@ -37,6 +41,7 @@
 #include "tube_panel.h"
 #include "marking_menu.h"
 #include "cards_panel.h"
+#include "card_parts.h"
 #include "correctives_panel.h"
 #include "export_panel.h"
 #include "find_command.h"
@@ -61,10 +66,120 @@ void MainWindow::buildPanels() {
     nodesLayout->setContentsMargins(0, 0, 0, 0);
     auto* split = new QSplitter(Qt::Vertical, nodesHost);
     nodes_ = new QListWidget(split);
+    nodes_->setObjectName("groomNodeList");
+    nodes_->setDefaultDropAction(Qt::MoveAction);
     params_ = new ParamPanel(split);
     split->addWidget(nodes_);
     split->addWidget(params_);
     split->setStretchFactor(1, 1);
+    const auto& stackSpec = ui::Definitions::shipped().get("graph/modifierStack");
+    auto word = [&](const char* key) { return QString::fromStdString(stackSpec.at(key).get<std::string>()); };
+    auto* modes = new QHBoxLayout;
+    modifierMode_ = makeGlyph(QStringLiteral("layers"), word("title"), nodesHost, true);
+    modifierMode_->setObjectName("modifierMode");
+    modifierMode_->setAccessibleName(word("title"));
+    modes->addWidget(modifierMode_);
+    modes->addStretch();
+    auto* openGraph = makeGlyph(QStringLiteral("graph"), word("graph"), nodesHost);
+    openGraph->setAccessibleName(word("graph"));
+    connect(openGraph, &QToolButton::clicked, this, [this] {
+        setGraphShown(true);
+        if (document_ && nodes_->currentItem()) graph_->selectNode(nodes_->currentItem()->data(Qt::UserRole).toString().toStdString());
+    });
+    modes->addWidget(openGraph);
+    nodesLayout->addLayout(modes);
+    modifierActions_ = new QWidget(nodesHost);
+    auto* actions = new QHBoxLayout(modifierActions_);
+    actions->setContentsMargins(0, 0, 0, 0);
+    actions->setSpacing(2);
+    addEffect_ = new QToolButton(modifierActions_);
+    addEffect_->setText(word("add"));
+    addEffect_->setPopupMode(QToolButton::InstantPopup);
+    auto* effects = new QMenu(addEffect_);
+    addEffect_->setMenu(effects);
+    actions->addWidget(addEffect_);
+    actions->addStretch();
+    auto editStack = [this](const std::string& action, const std::string& type = {}, const std::string& target = {}) {
+        if (!document_) return;
+        const auto* row = nodes_->currentItem();
+        if (!row && action != "add") return;
+        const std::string name = row ? row->data(Qt::UserRole).toString().toStdString() : "";
+        const auto size = paramScalpSize(document_->file().data.scalp.get(), document_->session().groomScale());
+        std::string selected;
+        const auto error = document_->editGraph(action + " effect", [&](nlohmann::json& graph) {
+            const auto change = nlohmann::json::parse(modifierStackJson(graph.dump(), action, name, type, size, target));
+            selected = change.at("selected").get<std::string>();
+            graph = change.at("graph");
+        });
+        if (!error.empty()) {
+            if (action == "move") refreshNodes();
+            report(QString::fromStdString(error));
+            return;
+        }
+        graphEdited();
+        for (int i = 0; i < nodes_->count(); ++i) {
+            if (nodes_->item(i)->data(Qt::UserRole).toString().toStdString() == selected) nodes_->setCurrentRow(i);
+        }
+    };
+    connect(nodes_->model(), &QAbstractItemModel::rowsMoved, this,
+            [this, editStack](const QModelIndex&, int first, int last, const QModelIndex&, int gap) {
+        if (first != last || !modifierMode_->isChecked()) return;
+        // Qt reports the insertion gap before removing the source. The last
+        // crossed item now sits beside the moved one.
+        const int row = gap > first ? gap - 1 : gap;
+        if (row == first) return;
+        const QPersistentModelIndex moved(nodes_->model()->index(row, 0));
+        const auto target = nodes_->item(row + (row < first ? 1 : -1))->data(Qt::UserRole).toString().toStdString();
+        // Rebuilding the list inside Qt's drop handler would invalidate its indexes.
+        QTimer::singleShot(0, this, [this, moved, target, editStack] {
+            if (!moved.isValid() || !modifierMode_->isChecked()) return;
+            nodes_->setCurrentRow(moved.row());
+            editStack("move", {}, target);
+        });
+    });
+    for (const auto& effect : stackSpec.at("effects")) {
+        const auto type = effect.get<std::string>();
+        effects->addAction(QString::fromStdString(nodeLabel(type)), this, [editStack, type] { editStack("add", type); });
+    }
+    auto control = [&](const char* action, const QString& icon, int role) {
+        auto* button = makeGlyph(icon, word(action), modifierActions_);
+        button->setObjectName(QStringLiteral("modifier_") + action);
+        button->setAccessibleName(word(action));
+        button->setEnabled(false);
+        actions->addWidget(button);
+        connect(button, &QToolButton::clicked, this, [editStack, action] { editStack(action); });
+        connect(nodes_, &QListWidget::currentItemChanged, button, [button, role](QListWidgetItem* row) {
+            button->setEnabled(row && (!role || row->data(role).toBool()));
+            if (button->isCheckable()) {
+                const bool enabled = row && !row->data(Qt::UserRole + 3).toBool();
+                button->setChecked(enabled);
+                button->setIcon(lineIcon(enabled ? "eye" : "eye_off", button->devicePixelRatioF(), 15));
+            }
+        });
+        return button;
+    };
+    control("toggle", QStringLiteral("eye"), 0)->setCheckable(true);
+    control("up", QStringLiteral("chevron_up"), Qt::UserRole + 1);
+    control("down", QStringLiteral("chevron_down"), Qt::UserRole + 2);
+    control("duplicate", QStringLiteral("copy"), 0);
+    control("remove", QStringLiteral("glyph_delete"), 0);
+    nodesLayout->addWidget(modifierActions_);
+    modifierHint_ = new QLabel(nodesHost);
+    modifierHint_->setWordWrap(true);
+    nodesLayout->addWidget(modifierHint_);
+    modifierHint_->hide();
+    modifierActions_->hide();
+    connect(modifierMode_, &QToolButton::toggled, this, [this](bool on) {
+        groomTools_->setEditorMode(on);
+        modifierActions_->setVisible(on);
+        nodes_->setDragDropMode(on ? QAbstractItemView::InternalMove : QAbstractItemView::NoDragDrop);
+        refreshNodes();
+    });
+    connect(groomTools_, &GroomTools::modifierStackRequested, this, [this] {
+        if (graphShown()) setGraphShown(false);
+        modifierMode_->setChecked(true);
+        shell_->showPanel(AppShell::Panel::Nodes, true);
+    });
     nodesLayout->addWidget(split);
     shell_->setPanelContent(AppShell::Panel::Nodes, tr("Node List"), theme::blue(), nodesHost);
     connect(nodes_, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* item, QListWidgetItem*) {
@@ -272,7 +387,13 @@ void MainWindow::buildPanels() {
     });
     connect(groomTools_, &GroomTools::hairVisibilityToggled, this, [this](bool on) { setHairVisible(on); });
     connect(groomTools_, &GroomTools::guidesVisibilityToggled, this, [this](bool on) { setGuidesVisible(on); });
-    connect(groomTools_, &GroomTools::graphRequested, this, [this] { setGraphShown(true); });
+    connect(groomTools_, &GroomTools::graphRequested, this, [this] {
+        if (modifierMode_->isChecked()) {
+            modifierMode_->setChecked(false);
+            shell_->showPanel(AppShell::Panel::Nodes, false);
+        }
+        setGraphShown(true);
+    });
     connect(groomTools_, &GroomTools::toolStopRequested, this, [this] {
         if (viewport_->toolMode() == Viewport::ToolMode::Brush) viewport_->setToolMode(Viewport::ToolMode::Camera);
     });

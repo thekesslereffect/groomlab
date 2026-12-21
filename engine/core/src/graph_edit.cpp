@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "groomlab/graph_edit.h"
+#include "guide_influence.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1878,11 +1879,13 @@ std::string GraphEdit::clumpChannel(const std::string& node) const {
 }
 
 std::string GraphEdit::clumpColorSource(const std::string& node) const {
+    if (const auto* n = impl_->find(node); n && n->value("type", std::string()) == "Interpolate") return std::string(kGuideRegions) + "@" + node;
     const std::string channel = clumpChannel(node);
     return channel.empty() ? std::string() : channel + "@" + node;
 }
 
 bool GraphEdit::clumpColored(const std::string& node, const std::string& source) const {
+    if (const auto* n = impl_->find(node); n && n->value("type", std::string()) == "Interpolate") return source == clumpColorSource(node);
     const std::string channel = clumpChannel(node);
     if (channel.empty() || source.empty()) return false;
     if (source == channel + "@" + node) return true;

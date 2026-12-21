@@ -449,8 +449,8 @@ void MainWindow::buildProperties() {
     }
     sculptDisplay_->setCurrentIndex(std::clamp(settings_.sculptDisplay, 0, std::max(0, sculptDisplay_->count() - 1)));
     keep("sculptDisplay", sculptDisplay_);
-    sculptDensity_ = rowSlider(0.01, 1.0, 2, 0.05, theme::emerald());
-    sculptDensity_->setLimits(0.01, 1.0);
+    sculptDensity_ = rowSlider(0.0, 1.0, 2, 0.05, theme::emerald());
+    sculptDensity_->setLimits(0.0, 1.0);
     sculptDensity_->setValue(brush_.sculptDensity);
     keep("sculptDensity", sculptDensity_);
     sculptSegments_ = rowSlider(0.0, 64.0, 0, 1.0, theme::emerald());

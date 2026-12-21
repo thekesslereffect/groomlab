@@ -2130,10 +2130,9 @@ class CorrectivesBox(_GroomTab):
         line, _label = widgets.field_row("Strands", self.sculpt_display)
         rows.addWidget(line)
         self.sculpt_density = widgets.SoftSlider(0.25, 0.0, 1.0, minimum=0.0, maximum=1.0, key=None,
-                                                 label="Strand density")
+                                                 label=definitions.get("choices/sculptDensity")["label"])
         self.sculpt_density.setObjectName("sculptDensity")
-        self.sculpt_density.setToolTip("The share of the strands evaluated while a stroke is live (the rest come "
-                                       "back when it ends)")
+        self.sculpt_density.setToolTip(definitions.get("choices/sculptDensity")["tip"])
         self.sculpt_density.committed.connect(self.set_sculpt_density)
         rows.addWidget(self.sculpt_density)
         self.sculpt_segments = widgets.SoftSlider(32, 0, 64, integer=True, minimum=0, maximum=1024, key=None,

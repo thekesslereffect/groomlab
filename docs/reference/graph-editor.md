@@ -16,7 +16,7 @@ Loading the plugin adds a **GroomLab** menu:
   guides through an ImportCurves node, a groom made first on a selected mesh) and **Add** (Feathers..., Braid on Curves..., Cards,
   Collider, Wind, Jiggle).
 - **Simulate** (Add Simulate Node, Simulate Range, Bake Simulation, Clear Simulation; nHair under
-  **Legacy**), **Review** (Density Heatmap and Strand Count HUD, check items; Turntable, Render
+  **Legacy**), **Review** (Density Heatmap and Performance HUD, check items; Turntable, Render
   Turntable...), **Render** (Render from Groom File..., Render as Curves, and Select RenderMan Procedural
   while RenderMan for Maya is loaded: see [Rendering with RenderMan](rendering.md#rendering-with-renderman)) and **Export** (Alembic...,
   USD..., Unreal Groom..., the game cards, the scales).

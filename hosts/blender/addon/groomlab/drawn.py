@@ -407,6 +407,81 @@ class CurvePreview(uikit.Widget):
         return None
 
 
+class StackButton(uikit.Button):
+    def press(self, win, context, event):
+        from . import graph, ops
+        scalp = ops.active_groom(context)
+        if scalp is None:
+            return None
+        names = [row["name"] for row in graph.modifier_stack(scalp)["rows"]]
+        if self.node not in names:
+            return None
+        return StackDrag(self, event.mouse_region_y, scalp, names)
+
+
+class StackDrag(uikit.ClickInteraction):
+    """Click to edit. While dragging, only draw the gap, then commit once on release."""
+
+    def __init__(self, widget, y, scalp, names):
+        super().__init__(widget)
+        self.origin = y
+        self.scalp, self.graph = scalp, scalp.groomlab.graph_json
+        self.names = names
+        self.dragging = False
+        self.line = None
+
+    def destination(self, win, x, y):
+        self.line = None
+        if not uikit.contains(win.content, x, y):
+            return None
+        # Only visible widgets are laid out here. Resolve the nearest gap
+        # in the full order so the user can scroll past the original row.
+        rows = [w for w in win.widgets if isinstance(w, StackButton)]
+        if not rows:
+            return None
+        row = min(rows, key=lambda w: abs(y - w.rect[1] - w.rect[3] / 2))
+        bottom, height = row.rect[1], row.rect[3]
+        above = y >= bottom + height / 2
+        edge = bottom + height if above else bottom
+        if abs(y - edge) > height / 2:
+            return None
+        source = self.names.index(self.widget.node)
+        gap = self.names.index(row.node) + (0 if above else 1)
+        dest = gap - 1 if gap > source else gap
+        if dest == source:
+            return None
+        self.line = edge
+        return self.names[dest]
+
+    def event(self, win, context, event):
+        from . import ops
+        scalp = ops.active_groom(context)
+        if (event.type in ("ESC", "RIGHTMOUSE", "WINDOW_DEACTIVATE") or scalp is None
+                or scalp != self.scalp or scalp.groomlab.graph_json != self.graph):
+            return "CANCELLED"
+        if event.type in ("WHEELUPMOUSE", "WHEELDOWNMOUSE"):
+            delta = 40 if event.type == "WHEELDOWNMOUSE" else -40
+            win.state.scroll = min(win.overflow, max(0, win.state.scroll + delta))
+            self.dragging, self.line = True, None
+            return "RUNNING"
+        if not self.dragging and abs(event.mouse_region_y - self.origin) < 4 * win.scale:
+            return super().event(win, context, event)
+        self.dragging = True
+        target = self.destination(win, event.mouse_region_x, event.mouse_region_y)
+        if event.type == "LEFTMOUSE" and event.value == "RELEASE":
+            if target is None:
+                return "CANCELLED"
+            run_operator("groomlab.stack_edit", dict(action="move", node=self.widget.node, target=target), "EXEC_DEFAULT")
+            return "FINISHED"
+        return "RUNNING"
+
+    def draw(self, p, win):
+        if self.line is not None:
+            x, y, w, h = win.content
+            edge = min(y + h - p.scale, max(y + p.scale, self.line))
+            p.rect((x + 8 * p.scale, edge - p.scale, w - 16 * p.scale, 2 * p.scale), p.theme.accent)
+
+
 class MenuButton(uikit.Button):
     """A menu's button: a press opens it drawn (editors.PopupMenu), else as Blender's own popup.
     `before` (a list row's ⋯): run first (the row picked, what the menu acts on)."""
@@ -881,6 +956,12 @@ class Placer(object):
         if st.tiles and a.get("icon") and text:
             return uikit.Tile(self.wid("tile", props.get("tool", idname)), rect, text, run, a["icon"],
                               bool(a.get("depress")), tooltip=tip)
+        if idname == "groomlab.stack_edit" and props.get("action") == "select":
+            from . import palette
+            button = StackButton(self.wid("effect", props["node"]), rect, text, run,
+                                 tooltip=palette._stack["move"], depress=bool(a.get("depress")), align="left")
+            button.node = props["node"]
+            return button
         if idname == "groomlab.row_popup" and props.get("menu"):
             # A list row's ⋯: its menu drawn here (the row picked first), as the other menus are.
             def pick(props=dict(props)):

@@ -38,9 +38,8 @@ from .ui import _wrap
 
 NO_TOOL = "Pick a tool, then drag over the groom in the viewport."
 # Blender's keys (palette.json's gestures are Maya's: middle-drag, the hotkey set).
-GESTURES = ("B + drag: radius · M + drag: strength · Ctrl: the opposite (Length shortens, Lift lays down, Shape shrinks; "
-            "painting, toward 0) · Shift+drag: smooth (the guides, a painted map, the Tube brush's channel) · select "
-            "guides with the Select tool")
+GESTURES = ("B + drag changes radius. M + drag changes strength. Ctrl reverses the brush. "
+            "With Shape and Trim brushes, " + defs.text("shapeGestures"))
 TABS = {"TOOLS": "tools", "PAINT": "paint", "PHOTOS": "photos"}  # palette.json's pages (Correctives: a Tools section)
 _lists_for = [None]
 
@@ -391,7 +390,13 @@ def header_buttons(row, context):
         op.what, op.mode = "TUBES", "TOGGLE"
         tubes.popover(GROOMLAB_PT_tube_display.__name__, text="", icon="DISCLOSURE_TRI_DOWN")
     agent_link.draw_badge(row)  # (while an AI agent is connected: the badge and its Stop)
-    row.operator("groomlab.graph_open", text="", icon_value=icons.icon("ui_network" if window else "graph"))
+    from . import window as panel
+    editor = row.row(align=True)
+    if panel.stack_editor:
+        editor.operator("groomlab.window_toggle", text="", icon_value=icons.icon("ui_layers" if window else "layers")).show_stack = True
+    else:
+        editor.operator("groomlab.graph_open", text="", icon_value=icons.icon("ui_network" if window else "graph"))
+    editor.menu("GROOMLAB_MT_editor_views", text="", icon="DISCLOSURE_TRI_DOWN")
     row.operator("groomlab.find_command", text="", icon="VIEWZOOM")
     row.menu("GROOMLAB_MT_tools_more", text="", icon="DOWNARROW_HLT")
 
@@ -418,6 +423,98 @@ def editing_text(context, tool):
     if kind in ("layer", "node"):
         return "%s on %s%s" % (group, name, tubes), "SHAPEKEY_DATA"
     return "%s on Base groom%s" % (group, tubes), "NONE"
+
+
+_stack = defs.get("graph/modifierStack")
+
+
+class GROOMLAB_OT_stack_edit(bpy.types.Operator):
+    bl_idname = "groomlab.stack_edit"
+    bl_label = _stack["title"]
+    bl_options = {"UNDO", "INTERNAL"}
+    action: StringProperty()
+    node: StringProperty()
+    kind: StringProperty()
+    target: StringProperty()
+
+    @classmethod
+    def description(cls, context, properties):
+        return _stack.get(properties.action, _stack["title"])
+
+    def execute(self, context):
+        from . import graph
+        scalp = active_groom(context)
+        if scalp is None:
+            return {"CANCELLED"}
+        try:
+            graph.edit_stack(scalp, self.action, self.node, self.kind, self.target)
+        except (ValueError, RuntimeError) as error:
+            self.report({"WARNING"}, str(error))
+            return {"CANCELLED"}
+        return {"FINISHED"}
+
+
+class GROOMLAB_MT_editor_views(bpy.types.Menu):
+    bl_idname = "GROOMLAB_MT_editor_views"
+    bl_label = _stack["choose"]
+
+    def draw(self, context):
+        from . import window
+        self.layout.operator("groomlab.graph_open", text=defs.action("graph.open")["label"],
+                             icon_value=icons.icon("graph"), depress=not window.stack_editor)
+        self.layout.operator("groomlab.window_toggle", text=_stack["title"],
+                             icon_value=icons.icon("layers"), depress=window.stack_editor).show_stack = True
+
+
+class GROOMLAB_MT_effects(bpy.types.Menu):
+    bl_idname = "GROOMLAB_MT_effects"
+    bl_label = _stack["add"]
+
+    def draw(self, context):
+        for kind in _stack["effects"]:
+            op = self.layout.operator("groomlab.stack_edit", text=kind)
+            op.action, op.kind = "add", kind
+
+
+def draw_modifier_stack(layout, context, scalp):
+    from . import graph, ui
+    from . import window
+    if not window.stack_editor:
+        return
+    body = fold(layout, "modifier_stack", _stack["title"], default_closed=False)
+    if body is None or scalp is None:
+        return
+    try:
+        stack = graph.modifier_stack(scalp)
+    except (ValueError, RuntimeError) as error:
+        body.label(text=str(error), icon="ERROR")
+        return
+    bar = body.row(align=True)
+    add = bar.row(align=True)
+    add.enabled = stack["canAdd"]
+    add.menu("GROOMLAB_MT_effects", text=_stack["add"], icon="ADD")
+    if stack["partial"] or not stack["rows"]:
+        body.label(text=_stack["partial" if stack["partial"] else "empty"])
+    g = scalp.groomlab
+    selected = False
+    for effect in stack["rows"]:
+        name = effect["name"]
+        row = body.row(align=True)
+        active = name == g.params_node
+        selected |= active
+        for action, icon in (("toggle", "HIDE_ON" if effect["bypass"] else "HIDE_OFF"), ("select", "NONE"),
+                             ("up", "TRIA_UP"), ("down", "TRIA_DOWN"), ("duplicate", "DUPLICATE"), ("remove", "X")):
+            item = row.row(align=True)
+            item.enabled = effect.get(action, True)
+            text = "%s · %s" % (effect["type"], name) if action == "select" else ""
+            op = item.operator("groomlab.stack_edit", text=text, icon=icon, depress=active and action == "select")
+            op.action, op.node = action, name
+    if selected:
+        settings = body.column(align=True)
+        by_name = {param.name: param for param in g.params}
+        for param in g.params:
+            if graph.visible(param, by_name):
+                ui.draw_param(settings, param, context.scene)
 
 
 class VIEW3D_PT_groomlab_tools(bpy.types.Panel):
@@ -471,6 +568,7 @@ class VIEW3D_PT_groomlab_tools(bpy.types.Panel):
         layout.row(align=True).prop(t, "tab", expand=True)
         tab = current_tab(t)
         if tab == "TOOLS":  # the brushes, the brush's card, then what they work on
+            draw_modifier_stack(layout, context, scalp)
             self.draw_trays(layout, context, t)
             self.draw_card(layout, context, t, scalp, t.tool if t.tool != "paint" else "")
             if section_shown("groups", context):
@@ -1035,7 +1133,9 @@ class VIEW3D_PT_groomlab_tools(bpy.types.Panel):
         body = fold(layout, "sculpt_display", "Display while sculpting")  # (what a corrective greys: the tiles say it)
         if body is not None:
             body.prop(t, "sculpt_display", text="Strands")
-            body.prop(t, "full_density")
+            body.prop(t, "auto_density")
+            if not t.auto_density:
+                body.prop(t, "full_density")
             body.prop(t, "sculpt_segments")
 
     def draw_maps(self, layout, context, t):
@@ -1417,7 +1517,7 @@ class VIEW3D_PT_groomlab_tools_display(GroomToolsSubpanel, bpy.types.Panel):
 
 
 # Under the main panel: Display (the strands' colors), folded.
-classes = (VIEW3D_PT_groomlab_tools, GROOMLAB_OT_row_popup, GROOMLAB_OT_map_show_reader, GROOMLAB_PT_guide_display,
+classes = (GROOMLAB_OT_stack_edit, GROOMLAB_MT_editor_views, GROOMLAB_MT_effects, VIEW3D_PT_groomlab_tools, GROOMLAB_OT_row_popup, GROOMLAB_OT_map_show_reader, GROOMLAB_PT_guide_display,
            GROOMLAB_PT_tube_display,
            GROOMLAB_PT_group_segments, GROOMLAB_PT_corrective_weight, GROOMLAB_MT_tube_levels,
            GROOMLAB_MT_tube_library, GROOMLAB_UL_groups, GROOMLAB_UL_maps, GROOMLAB_UL_parts,

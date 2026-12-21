@@ -264,7 +264,7 @@ def main():
         _expect("Save Groom File As..." in [l for l, _, _ in sub["Groom File"]], "one groom-file block")
         render_sub = {l: children for l, children, _ in sub["Render"]}
         review = {l: kw for l, _, kw in render_sub["Review"]}
-        _expect("checkBox" in review["Density Heatmap"] and "checkBox" in review["Strand Count HUD"], "checkable")
+        _expect("checkBox" in review["Density Heatmap"] and "checkBox" in review["Performance HUD"], "checkable")
         _expect("Braid on Curves..." in [l for l, _, _ in sub["Add"]], "a dialog item ends in ...")
         studio_items = [l for l, _, _ in render_sub["Studio"]]
         _expect(studio_items[0] == "Portrait" and studio_items[-1] == "Remove Studio", "Studio: %r" % studio_items)
@@ -489,6 +489,14 @@ def main():
             _expect(not tools.findChildren(QtWidgets.QTabBar), "no tab row")
             _expect(all(tools.header.isAncestorOf(b) for b in tools.header_buttons)
                     and tools.header.isAncestorOf(tools.grooms), "the groom's buttons beside its picker")
+            picker = tools.editor_picker
+            _expect(picker.arrow.menu() == picker.menu and picker.graph_action.isChecked(),
+                    "the editor menu starts on Graph Editor")
+            picker.set_stack(True)
+            _expect(picker.button.accessibleName() == picker.stack_action.text()
+                    and not picker.button.icon().isNull() and picker.button.text() == "",
+                    "the same icon button switches to Modifier Stack")
+            picker.set_stack(False)
             sheet = tools.styleSheet()
             _expect("QToolButton[role=\"tool\"]:checked { background: %s; border-color: %s;"
                     % (t.token("accentSoft"), t.token("accentEdge")) in sheet, "checked tile: the soft accent")
@@ -582,6 +590,7 @@ def main():
                     and content.isAncestorOf(tools.correctives), "the card and the lists scroll")
             _expect(not [lab for lab, _grid in tools.tool_grids if lab.isVisibleTo(tools)],
                     "the brush trays have no names")
+            _expect(all(tray.isVisibleTo(tools) for tray in tools.tool_trays), "all brush trays visible on Tools")
             _expect(all(tray.toolTip() for tray in tools.tool_trays), "each tray's name: its tooltip")
             _expect(tools.guides_section.mapTo(content, tools.guides_section.rect().topLeft()).y()
                     > tools.hint.mapTo(content, tools.hint.rect().topLeft()).y(),

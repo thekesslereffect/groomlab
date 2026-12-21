@@ -152,7 +152,7 @@
     "tube.unbraid": {"label": "Unbraid", "tip": "Take the braid mark off the selected tubes: their hair is plain again (a tube under another braid stays in that one)", "icon": "shape", "hosts": ["app", "maya"]},
 
     "review.heatmap": {"label": "Density Heatmap", "tip": "Color strands by root density: blue sparse, green typical, red bunched", "checkable": true},
-    "review.hud": {"label": "Strand Count HUD", "tip": "The active groom's strand, render strand and guide counts in the viewport", "checkable": true},
+    "review.hud": {"label": "Performance HUD", "tip": "Show viewport FPS, strands, points, guides, preview density and evaluation time", "checkable": true},
     "review.turntable": {"label": "Turntable", "tip": "A camera orbiting the groom over 120 frames, with a key, fill and rim light (the viewport looks through it)",
                         "tips": {"app": "The camera turns round the groom (again: it stops)"}},
     "render.turntable": {"label": "Render Turntable...", "tip": "Render the groom going round in Arnold, in the background, for dailies", "hosts": ["maya"]},
@@ -379,8 +379,9 @@
     "node.import": {"label": "Import Node...", "tip": "Copy a .glnode file (a compound node someone shared) into your node library and add it (or drop the file on the graph)"},
     "node.openFolder": {"label": "Open Nodes Folder", "tip": "Your node library's folder (Documents/GroomLab/nodes): the standalone app and Blender read it too"},
     "preset.save": {"label": "Save as Preset..."},
-    "preset.apply": {"label": "Apply", "tip": "Replace this groom's graph with the preset, sizes fitted to this scalp, the maps it reads made: one undo step"},
-    "preset.insert": {"label": "Insert After Selected Node", "tip": "Keep this graph and add the preset's look to it as one Compound after the selected node (before the Output when none is selected), fitted to this scalp: one undo step"},
+    "preset.preview": {"label": "Preview on Sample Hair...", "tip": "See the preset on a sample lock of hair without changing your groom"},
+    "preset.apply": {"label": "Replace Graph", "tip": "Replace this groom's graph with the preset, sizes fitted to this scalp, the maps it reads made: one undo step"},
+    "preset.insert": {"label": "Add to Current Graph", "tip": "Keep this graph and add the preset's look to it as one Compound after the selected node (before the Output when none is selected), fitted to this scalp: one undo step"},
 
     "param.setKey": {"label": "Set Key", "tip": "Key this param at the current frame: it becomes a keyable attribute on the groom (Maya: S over it, its curve in Maya's Graph Editor; Blender: the scalp's ctl_ property)", "tips": {"app": "Key this param at the current frame: it is driven by a Control node of its own, its value keyed on the timeline and saved with the groom"}, "tipDisabled": "Cannot be keyed: {why}", "enabled": ["param.canKey"]},
     "param.deleteKey": {"label": "Delete Key", "enabled": ["param.keyed"]},

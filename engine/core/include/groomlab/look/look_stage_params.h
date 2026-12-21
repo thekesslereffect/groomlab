@@ -122,9 +122,9 @@ std::shared_ptr<ClumpInputs> clumpInputs(std::shared_ptr<const std::vector<std::
 std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<StrandId>& ids, std::uint64_t seed,
                                                          const std::vector<float>* lockRadius = nullptr, float packing = 0.0f);
 
-// Each strand's wetness (0-1) as a Wet before it wrote it (its `wetness` channel, per strand or at
-// the root per point); null without the channel: the hair dry.
-std::shared_ptr<const std::vector<float>> strandWetness(const StrandSet& in);
+// Gravity v3 averages the wet fraction along the actual arc, independent of point spacing.
+// Older nodes read the root. Null without the channel.
+std::shared_ptr<const std::vector<float>> strandWetness(const StrandSet& in, bool alongHair);
 
 // Each strand's draw key by its clump (Noise's coherence clump, StageInputs::drawKeys): the clump
 // number in the strand channel `channel` (a Clump's clumpId) made a key apart from every strand ID's

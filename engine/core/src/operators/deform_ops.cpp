@@ -444,7 +444,8 @@ public:
     // and fur stand and long hair hangs (the gravito-bending length 4.6 cm of a 70 micron hair);
     // `stiffness` 1 is real hair, `hairScale` the real length of a scene unit's. Version 1: the same
     // droop at any length, `stiffness` 0-1 how much a strand resisted it.
-    int version() const override { return 2; }
+    // 3: account for wet tips even when the root is dry.
+    int version() const override { return 3; }
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Curves}}; }
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
@@ -503,7 +504,7 @@ private:
         // result's copy.
         EngineStage engine{gpu::StageKind::Gravity, params(), scalp};
         engine.nodeVersion = nodeVersion();  // (version 2: real hair's weight and stiffness by its length)
-        if (nodeVersion() >= 2) engine.wetness = gpu::strandWetness(*in);  // (wet hair hangs flatter)
+        if (nodeVersion() >= 2) engine.wetness = gpu::strandWetness(*in, nodeVersion() >= 3);  // (wet hair hangs flatter)
         if (nodeVersion() >= 2 && params().getBool("byWidth")) engine.bendScales = gpu::widthBendScales(*in, params().getDouble("hairScale"));
         if (!worldDirection.isConstant()) {
             engine.direction = [&](std::size_t s) {

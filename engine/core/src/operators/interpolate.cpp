@@ -175,6 +175,7 @@
 #include "groomlab/graph.h"
 #include "groomlab/look/look_cpu.h"
 #include "groomlab/operator_state.h"
+#include "../guide_influence.h"
 #include "groomlab/operators.h"
 #include "groomlab/parallel.h"
 #include "groomlab/paths.h"
@@ -3522,6 +3523,37 @@ private:
 bool interpolateState(const Operator& op, const StrandsPtr& output, InterpolateState* state) {
     const auto* interpolate = dynamic_cast<const InterpolateOp*>(&op);
     return interpolate && interpolate->state(output, state);
+}
+
+std::vector<float> guideRegions(const Operator& op, const StrandsPtr& output) {
+    InterpolateState state;
+    if (!interpolateState(op, output, &state) || !state.guides) return {};
+    // The input cache can be evicted. An unthinned Interpolate preserves its IDs and order.
+    if (!state.strands && state.strandCount == output->strandCount()) state.strands = output;
+    if (!state.strands) return {};
+    const auto* binding = static_cast<const Binding*>(state.binding.get());
+    if (!binding || state.strandCount != state.strands->strandCount()) return {};
+    // Match the kept-guide order. Hash stable IDs into exactly representable color keys.
+    std::vector<float> keys;
+    for (const Guide& guide : state.guides->guides()) {
+        if (guide.points.size() >= 2) keys.push_back(static_cast<float>(hash64(guide.id) & 0xFFFFFFu));
+    }
+    if (keys.size() != state.roots.size()) return {};
+    std::vector<float> result(output->strandCount(), std::numeric_limits<float>::quiet_NaN());
+    // The visible preview can omit core strands. Match by ID without another spatial query.
+    std::size_t src = 0;
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        while (src < state.strandCount && state.strands->ids()[src] != output->ids()[i]) ++src;
+        if (src == state.strandCount) return {};
+        const Binding::Record r = binding->record(src++);
+        if (!r.bound || !r.count) continue;
+        std::uint32_t strongest = 0;
+        for (std::uint32_t j = 1; j < r.count; ++j) {
+            if (r.weight(j) > r.weight(strongest)) strongest = j;
+        }
+        if (r.guide(strongest) < keys.size()) result[i] = keys[r.guide(strongest)];
+    }
+    return result;
 }
 
 void interpolateRecords(const InterpolateState& state, InterpolateRecords* records) {

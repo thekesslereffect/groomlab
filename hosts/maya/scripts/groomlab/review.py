@@ -58,16 +58,20 @@ def auto_strand_color_range(groom, source=None):
 def groom_stats(groom):
     """{"strands", "points", "guides", "render_strands", "ms"} of a groom as the viewport shows it."""
     stats = json.loads(cmds.groomLabGraphStats(groom))
-    preview = max(cmds.getAttr(groom + ".previewDensity"), 1e-6)
+    preview = cmds.getAttr(groom + ".previewDensity")
+    density = stats.get("viewDensity", preview)
     return {
         "strands": stats.get("strands", 0),
         "points": stats.get("points", 0),
         "guides": stats.get("guides", 0),
-        "render_strands": int(round(stats.get("strands", 0) / preview)),
+        "render_strands": int(round(stats.get("strands", 0) / max(density, 1e-6))),
+        "density": density,
+        "reduced": density < preview - 1e-6,
         "ms": sum(stats.get("times", {}).values()),
     }
 
 
+_hud_rate = None
 _hud_cache = [0.0, None, ""]  # time, groom, text
 
 
@@ -76,18 +80,24 @@ def hud_text():
     import time
     import groomlab
     groom = groomlab.active_groom()
-    now = time.time()
+    global _hud_rate
+    if _hud_rate is None:
+        from .ui.definitions import RedrawRate
+        _hud_rate = RedrawRate()
+    now = time.monotonic()
+    fps = _hud_rate.tick(now)
     if groom == _hud_cache[1] and now - _hud_cache[0] < 0.5:
-        return _hud_cache[2]
+        return fps + " | " + _hud_cache[2]
     if not groom:
         text = "no groom"
     else:
         s = groom_stats(groom)
-        text = "%s: %s strands (%s at render) | %s guides | %.0f ms" % (
+        text = "%s: %s strands (%s at render) | %s points | %s guides | %s %.1f%% | %.0f ms" % (
             groom.split("|")[-1], format(s["strands"], ","), format(s["render_strands"], ","),
-            format(s["guides"], ","), s["ms"])
+            format(s["points"], ","), format(s["guides"], ","), "Reduced" if s["reduced"] else "Preview",
+            100 * s["density"], s["ms"])
     _hud_cache[:] = [now, groom, text]
-    return text
+    return fps + " | " + text
 
 
 def show_hud(on=True):

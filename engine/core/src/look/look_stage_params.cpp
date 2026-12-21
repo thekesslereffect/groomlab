@@ -582,15 +582,38 @@ std::shared_ptr<const std::vector<float>> clumpVariation(const std::vector<Stran
     return variation;
 }
 
-std::shared_ptr<const std::vector<float>> strandWetness(const StrandSet& in) {
-    const std::vector<float>* perStrand = in.strandChannel("wetness");
-    const std::vector<float>* perPoint = perStrand ? nullptr : in.pointChannel("wetness");
+std::shared_ptr<const std::vector<float>> strandWetness(const StrandSet& in, bool alongHair) {
+    const auto* perStrand = in.strandChannel("wetness");
+    const auto* perPoint = in.pointChannel("wetness");
     if (!perStrand && !perPoint) return nullptr;
     auto wet = std::make_shared<std::vector<float>>(in.strandCount(), 0.0f);
-    for (std::size_t s = 0; s < in.strandCount(); ++s) {
-        const float w = perStrand ? (*perStrand)[s] : in.strandPointCount(s) ? (*perPoint)[in.strandBegin(s)] : 0.0f;
-        (*wet)[s] = std::clamp(std::isfinite(w) ? w : 0.0f, 0.0f, 1.0f);
-    }
+    auto amount = [](float w) { return std::clamp(std::isfinite(w) ? w : 0.0f, 0.0f, 1.0f); };
+    parallelFor(0, in.strandCount(), [&](std::size_t s) {
+        if (perStrand && (!alongHair || !perPoint)) {
+            (*wet)[s] = amount((*perStrand)[s]);
+            return;
+        }
+        const auto begin = in.strandBegin(s), count = in.strandPointCount(s);
+        if (!count) return;
+        const float root = amount((*perPoint)[begin]);
+        (*wet)[s] = root;
+        if (!alongHair) return;
+        // Uniform channels (the usual Wet) keep their exact value and cost no arc lengths.
+        std::size_t i = 1;
+        while (i < count && (*perPoint)[begin + i] == root) ++i;
+        if (i == count) return;
+        const auto* p = in.strandPoints(s);
+        double integral = 0, length = 0;
+        float previous = root;
+        for (i = 1; i < count; ++i) {
+            const float next = amount((*perPoint)[begin + i]);
+            const double ds = (p[i] - p[i - 1]).length();
+            integral += ds * 0.5 * (previous + next);
+            length += ds;
+            previous = next;
+        }
+        if (length > 0) (*wet)[s] = static_cast<float>(integral / length);
+    }, 1024);
     return wet;
 }
 
@@ -692,14 +715,20 @@ void holdAtBraidSeams(StageKind kind, const ParamSet& params, const StrandSet& i
     const FieldValues::Mode was = amplitude->mode;
     const FieldFloats before = amplitude->values;
     const std::size_t strands = which ? which->size() : in.strandCount();
-    amplitude->values.assign(in.pointCount(), 1.0f);
+    std::vector<std::size_t> offsets;
+    if (which && was == FieldValues::kPerPoint && before.size() != in.pointCount()) {
+        offsets.resize(strands + 1);
+        for (std::size_t k = 0; k < strands; ++k) offsets[k + 1] = offsets[k] + in.strandPointCount((*which)[k]);
+    }
+    amplitude->values.assign(offsets.empty() ? in.pointCount() : offsets.back(), 1.0f);
     parallelFor(0, strands, [&](std::size_t k) {
         const std::size_t s = which ? (*which)[k] : k, begin = in.strandBegin(s), n = in.strandPointCount(s);
         for (std::size_t i = 0; i < n; ++i) {
             const float m = std::clamp((*cross)[begin + i] / falloff, 0.0f, 1.0f);
             const float held = 1.0f - hold * m * m * (3.0f - 2.0f * m);
-            const float v = was == FieldValues::kPerPoint ? before[begin + i] : was == FieldValues::kPerStrand ? before[k] : 1.0f;
-            amplitude->values[begin + i] = v * held;
+            const auto index = (offsets.empty() ? begin : offsets[k]) + i;
+            const float v = was == FieldValues::kPerPoint ? before[index] : was == FieldValues::kPerStrand ? before[k] : 1.0f;
+            amplitude->values[index] = v * held;
         }
     }, 1024);
     if (was == FieldValues::kNumber) amplitude->fixed = true;  // (the Braid's channel: nothing in a run writes it)

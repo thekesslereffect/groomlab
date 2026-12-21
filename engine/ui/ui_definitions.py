@@ -296,6 +296,8 @@ def containers():
     out.pop("palette/sections", None)
     out.pop("palette/starter/steps", None)
     out.pop("palette/starter/lookTypes", None)
+    # The stack lists operator types, not action IDs.
+    out.pop("graph/modifierStack/effects", None)
     out["markingMenu/tail"] = [e for e in doc["markingMenu"]["tail"] if isinstance(e, str)]
     out["radialMenu"] = radial_actions(doc)
     return out
@@ -319,3 +321,24 @@ def radial_actions(doc=None):
             if "action" in row and row["action"] not in ids:
                 ids.append(row["action"])
     return ids
+
+
+class RedrawRate:
+    """Sample host draw callbacks without scheduling continuous viewport refreshes."""
+
+    def __init__(self):
+        self.last = self.start = None
+        self.frames = 0
+        self.label = "— FPS"
+
+    def tick(self, now):
+        if self.last is None or now - self.last > 1.0:
+            self.start, self.frames, self.label = now, 0, "— FPS"
+        else:
+            self.frames += 1
+            elapsed = now - self.start
+            if elapsed >= 0.5:
+                self.label = "%.0f FPS" % (self.frames / elapsed)
+                self.start, self.frames = now, 0
+        self.last = now
+        return self.label

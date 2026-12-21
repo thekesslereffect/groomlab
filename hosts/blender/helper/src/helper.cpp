@@ -55,6 +55,8 @@
 #include "groomlab/instances.h"
 #include "groomlab/node_library.h"
 #include "groomlab/paths.h"
+#include "groomlab/modifier_stack.h"
+#include "groomlab/preset_preview.h"
 #include "groomlab/presets.h"
 #include "groomlab/scales.h"
 #include "groomlab/scalp_mesh.h"
@@ -804,6 +806,7 @@ json writeStrands(Session& s, const ViewResult& view, const json& args, bool gro
     }
     arrays["attributes"] = attributes;
     result["attributesAvailable"] = available;
+    result["viewDensity"] = view.density;
     result["strandCount"] = S;
     result["pointCount"] = P;
     return arrays;
@@ -1981,7 +1984,7 @@ json Helper::run(const std::string& cmd, const json& args) {
             // While a stroke is live the strands step back to this fraction (the app's 0.35), so
             // each dab evaluates fast; the evaluation after the stroke has every strand again.
             request.sculptDensity = static_cast<float>(optNumber(args, "sculptDensity", 1.0));
-            if (!(request.sculptDensity > 0.0f && request.sculptDensity <= 1.0f)) fail("bad_request", "sculptDensity must be above 0, at most 1");
+            if (!(request.sculptDensity >= 0.0f && request.sculptDensity <= 1.0f)) fail("bad_request", "sculptDensity must be 0 (auto) to 1");
             // ... and each strand carries at most this many segments (0: all of them).
             const double segments = optNumber(args, "sculptSegments", kSculptSegments);
             if (!(segments >= 0.0 && segments <= 1024.0)) fail("bad_request", "sculptSegments must be between 0 and 1024");
@@ -2273,7 +2276,7 @@ json Helper::run(const std::string& cmd, const json& args) {
         const std::string source = optString(args, "source", "");
         json sources = json::object(), lit = json::array();
         for (const std::string& name : edit.nodeNames()) {
-            if (edit.nodeType(name) != "Clump") continue;
+            if (edit.nodeType(name) != "Clump" && edit.nodeType(name) != "Interpolate") continue;
             sources[name] = edit.clumpColorSource(name);
             if (edit.clumpColored(name, source)) lit.push_back(name);
         }
@@ -2476,7 +2479,7 @@ json Helper::run(const std::string& cmd, const json& args) {
         // What the 3D view's panels add (a scalp's, a collider's, a simulation's nodes, a preset's
         // parts...) goes into the whole graph, whatever compound the Graph Editor is in.
         static const std::set<std::string> kWhole = {
-            "insert_scalp",  "insert_simulate", "remove_scalp_nodes", "remove_collider_nodes", "insert_part",
+            "modifier_stack", "insert_scalp",  "insert_simulate", "remove_scalp_nodes", "remove_collider_nodes", "insert_part",
             "insert_cards",  "insert_motion",   "insert_drive_guides", "insert_guide_cache",   "insert_collider",
             "insert_braid",  "insert_bun",      "insert_braid_sculpt", "insert_tube_braid", "insert_feathers",      "update_library_node",
             "add_feather_design", "remove_feather_design", "rename_feather_design", "set_feather_design_weight", "set_feather_design_shape",
@@ -2492,6 +2495,16 @@ json Helper::run(const std::string& cmd, const json& args) {
         const std::string before = viewGraphText(s);
         GraphEdit edit(before);
         std::map<std::string, std::string> copied;  // a duplicate's {copy: source}: its Sculpt edits copied
+        if (op == "modifier_stack") {
+            const std::string action = needString(args, "action"), name = optString(args, "name", "");
+            const auto change = json::parse(modifierStackJson(before, action, name, optString(args, "type", ""), scalpSize(s),
+                                                              optString(args, "target", "")));
+            r["selected"] = change.at("selected");
+            if (action == "duplicate") copied[r["selected"].get<std::string>()] = name;
+            auto graph = change.at("graph");
+            if (graph.contains("pins")) prunePins(graph);
+            return commitGraphText(s, action + " effect", before, graph.dump(), {}, r, copied);
+        }
         if (op == "add_node") {
             const json& params = args.contains("params") && args["params"].is_object() ? args["params"] : json::object();
             std::optional<double> x, y;
@@ -2830,7 +2843,10 @@ json Helper::run(const std::string& cmd, const json& args) {
         return r;
     }
 
+    if (cmd == "modifier_stack") return json::parse(modifierStackJson(graphArg(args)));
+
     // ---- Presets ----
+    if (cmd == "preview_preset") return {{"png", presetPreviewPng(readText(presetFile(args, nullptr)))}};
     if (cmd == "list_presets") {
         json presets = json::array();
         for (const PresetInfo& p : listPresets(presetDirs())) {
